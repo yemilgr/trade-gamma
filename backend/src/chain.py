@@ -1,0 +1,159 @@
+"""A snapshot of a ticker's options, from their market data in IB."""
+
+import asyncio
+import math
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
+
+from ib_async import IB, Contract, Ticker
+
+from .contracts import Contracts, ib_date
+from .models import ContractRow, Snapshot
+from .spot import current_spot
+
+ET = ZoneInfo("America/New_York")
+
+
+class NoSpot(LookupError):
+    """IB sent no price for the underlying, so there's no strike window."""
+
+
+def _or_zero(value: float) -> float:
+    # A volume or open interest IB didn't send counts as 0
+    return 0.0 if math.isnan(value) else value
+
+
+def _gamma(ticker: Ticker) -> float | None:
+    # IB's model can come without a gamma at first (it sends −2)
+    return ticker.modelGreeks.gamma if ticker.modelGreeks else None
+
+
+def _open_interest(ticker: Ticker) -> float:
+    # IB sends both, the other one as 0
+    if ticker.contract.right == "C":
+        return ticker.callOpenInterest
+    return ticker.putOpenInterest
+
+
+def _forget(ticker: Ticker):
+    """Clear what ticker holds from an earlier line on its contract: ib_async
+    keeps one Ticker per contract, and IB may not send it all again."""
+    ticker.modelGreeks = None
+    ticker.volume = ticker.callOpenInterest = ticker.putOpenInterest = math.nan
+
+
+def _fields_sent(ticker: Ticker) -> int:
+    """How many of a row's 3 fields IB has sent for ticker: gamma, volume
+    and open interest."""
+    return (
+        (_gamma(ticker) is not None)
+        + (not math.isnan(ticker.volume))
+        + (not math.isnan(_open_interest(ticker)))
+    )
+
+
+def _row(ticker: Ticker) -> ContractRow:
+    contract = ticker.contract
+    return ContractRow(
+        expiration=ib_date(contract.lastTradeDateOrContractMonth),
+        strike=contract.strike,
+        right=contract.right,
+        trading_class=contract.tradingClass,
+        multiplier=int(contract.multiplier),
+        gamma=_gamma(ticker),
+        volume=_or_zero(ticker.volume),
+        oi=_or_zero(_open_interest(ticker)),
+    )
+
+
+class Chain:
+    """Snapshots of tickers' options in the strike window, from IB's market
+    data on the option chain: batch by batch, one batch at a time."""
+
+    def __init__(
+        self,
+        ib: IB,
+        contracts: Contracts,
+        batch_size: int,
+        batch_timeout: float,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
+        self.ib = ib
+        self.contracts = contracts
+        self.batch_size = batch_size
+        self.batch_timeout = batch_timeout
+        self._now = now
+        # One batch at a time, whatever the ticker: IB's market data lines
+        # are shared with TWS and other API clients
+        self._batch_lock = asyncio.Lock()
+        # The snapshots being taken, by the underlying's conId
+        self._taking: dict[int, asyncio.Task[Snapshot]] = {}
+
+    async def snapshot(self, symbol: str) -> Snapshot:
+        """The market data of symbol's options in the strike window, now;
+        one of the ticker already being taken is shared. Raises UnknownTicker
+        for a ticker IB lists no options on, and NoSpot if IB sends no price
+        for it."""
+        underlying = await self.contracts.underlying(symbol)
+        con_id = underlying.conId
+        if con_id not in self._taking:
+            self._taking[con_id] = asyncio.create_task(self._take(underlying))
+            self._taking[con_id].add_done_callback(lambda _: self._taking.pop(con_id))
+        # A caller that gives up mustn't cancel it for the others
+        return await asyncio.shield(self._taking[con_id])
+
+    async def _take(self, underlying: Contract) -> Snapshot:
+        ts = self._now()
+        session: date = ts.astimezone(ET).date()
+        spot = await current_spot(self.ib, underlying)
+        if spot is None:
+            raise NoSpot(f"IB sent no price for {underlying.symbol}")
+        window = await self.contracts.options(underlying, spot, session)
+        options = window.contracts
+        rows = []
+        for start in range(0, len(options), self.batch_size):
+            async with self._batch_lock:
+                rows += await self._batch(options[start : start + self.batch_size])
+        return Snapshot(underlying.symbol, session, ts, spot, "live", window.expirations, rows)
+
+    async def _batch(self, options: list[Contract]) -> list[ContractRow]:
+        """The options' data once it's complete, or as it is once the batch
+        timeout passes with none of it arriving. Their lines are all
+        cancelled before this returns."""
+        # Tick 101 is the open interest
+        tickers = [self.ib.reqMktData(option, "101") for option in options]
+        # Nothing IB sends can arrive before this returns to the event loop
+        for ticker in tickers:
+            _forget(ticker)
+        fields = dict.fromkeys(tickers, 0)
+        missing = 3 * len(tickers)
+        progress = asyncio.Event()
+
+        def on_update(ticker: Ticker):
+            nonlocal missing
+            # Updates of a field already sent, such as the greeks during
+            # the session, aren't new data
+            sent = _fields_sent(ticker)
+            if sent > fields[ticker]:
+                missing -= sent - fields[ticker]
+                fields[ticker] = sent
+                progress.set()
+
+        for ticker in tickers:
+            ticker.updateEvent += on_update
+        try:
+            # ib_async sends 45 requests a second at most, so the last of a
+            # batch can go out seconds after the first: the wait is from
+            # the last field that arrived, not from the request
+            while missing:
+                progress.clear()
+                try:
+                    await asyncio.wait_for(progress.wait(), self.batch_timeout)
+                except TimeoutError:
+                    break
+            return [_row(ticker) for ticker in tickers]
+        finally:
+            for ticker in tickers:
+                ticker.updateEvent -= on_update
+                self.ib.cancelMktData(ticker.contract)

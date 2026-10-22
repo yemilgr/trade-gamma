@@ -1,4 +1,4 @@
-import type { Candle, Interval } from './types.ts'
+import type { Candle, Interval, Profile } from './types.ts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -22,4 +22,9 @@ async function get<T>(path: string): Promise<T> {
 /** The candles of the session in progress, regular trading hours only. */
 export function fetchCandles(symbol: string, interval: Interval): Promise<Candle[]> {
   return get(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}`)
+}
+
+/** The GEX profile of the ticker now: IB takes a few seconds to send its options' data. */
+export function fetchProfile(symbol: string): Promise<Profile> {
+  return get(`/api/profile/${encodeURIComponent(symbol)}`)
 }

@@ -1,21 +1,37 @@
 import { useState } from 'react'
-import type { Interval } from '../types.ts'
+import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { StatusBadge } from './StatusBadge.tsx'
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m']
 
+const METRICS: Metric[] = ['VOL', 'OI']
+
 type Props = {
   // The ticker the input starts with
   defaultSymbol: string
   interval: Interval
+  metric: Metric
   error: string | null
+  // What's being loaded, while it is
+  notice: string | null
   status: ConnectionStatus
   onSymbol: (symbol: string) => void
   onInterval: (interval: Interval) => void
+  onMetric: (metric: Metric) => void
 }
 
-export function TopBar({ defaultSymbol, interval, error, status, onSymbol, onInterval }: Props) {
+export function TopBar({
+  defaultSymbol,
+  interval,
+  metric,
+  error,
+  notice,
+  status,
+  onSymbol,
+  onInterval,
+  onMetric,
+}: Props) {
   const [draft, setDraft] = useState(defaultSymbol)
 
   return (
@@ -49,10 +65,24 @@ export function TopBar({ defaultSymbol, interval, error, status, onSymbol, onInt
           ))}
         </select>
       </div>
-      {error && (
+      <div className="field">
+        <label htmlFor="metric">barras</label>
+        <select
+          id="metric"
+          value={metric}
+          onChange={(event) => onMetric(event.target.value as Metric)}
+        >
+          {METRICS.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      </div>
+      {error ? (
         <span className="top-bar-error" role="alert">
           {error}
         </span>
+      ) : (
+        notice && <span className="top-bar-notice">{notice}</span>
       )}
       <div className="top-bar-end">
         <StatusBadge status={status} />

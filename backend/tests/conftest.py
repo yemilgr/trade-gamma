@@ -5,8 +5,10 @@ and, like the real one, emits disconnectedEvent when the connection ends,
 whether we close it (disconnect) or TWS/Gateway goes away (drop). It
 qualifies contracts and serves historical bars and market data, recording
 each request and the subscriptions still open, and tests stream new data
-through it (update_bar, tick). Ports opens real listening sockets standing
-in for TWS/Gateway API ports.
+through it (update_bar, tick). It lists option chains and their contracts,
+and streams each option's data (option_data) soon after its line is
+requested. Ports opens real listening sockets standing in for TWS/Gateway
+API ports.
 """
 
 import asyncio
@@ -17,7 +19,15 @@ from types import SimpleNamespace
 
 import pytest
 from eventkit import Event
-from ib_async import BarData, BarDataList, Ticker
+from ib_async import (
+    BarData,
+    BarDataList,
+    ContractDetails,
+    Option,
+    OptionChain,
+    OptionComputation,
+    Ticker,
+)
 
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -34,6 +44,7 @@ class FakeIB:
         # Symbols IB doesn't recognise: qualifyContractsAsync returns None for them
         self.unknown_symbols: set[str] = set()
         self._con_ids = itertools.count(1000)
+        self._stock_con_ids: dict[str, int] = {}
         # The bars reqHistoricalDataAsync returns, and every request made
         self.session_bars: list[BarData] = []
         self.historical_requests: list[SimpleNamespace] = []
@@ -41,9 +52,30 @@ class FakeIB:
         self.bar_streams: list[BarDataList] = []
         # While set, IB answers historical requests only once it's set too
         self.history_answer: asyncio.Event | None = None
-        # Market data lines open, by symbol, and the symbol of every line requested
+        # Market data lines open and the key of every line requested: the
+        # symbol, or an option's local symbol (SPY 20261022 765C)
         self.market_data: dict[str, Ticker] = {}
         self.market_data_requests: list[str] = []
+        # Every line requested (+key) and cancelled (-key), in order
+        self.market_data_log: list[str] = []
+        # Like ib_async, one Ticker per contract, reused by each new line
+        self._tickers: dict[str, Ticker] = {}
+        # What each option's line streams once requested, a field per tick
+        # (open interest only with generic tick 101), after its delay in
+        # seconds if it has one; nothing if not here
+        self.option_data: dict[str, dict] = {}
+        self.option_delays: dict[str, float] = {}
+        # What a snapshot of each symbol's market data (reqTickersAsync) holds
+        self.snapshot_data: dict[str, dict] = {}
+        # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
+        # SMART entries' expirations and strikes make the option contracts
+        # IB knows, but for the (expiration, strike) pairs in unlisted_options
+        self.option_chains: dict[str, list[OptionChain]] = {}
+        self.unlisted_options: set[tuple[str, float]] = set()
+        self.contract_details_requests: list = []
+        # How many of the next contract details requests IB answers with an
+        # error, which ib_async returns as no details
+        self.contract_details_errors = 0
 
     async def connectAsync(self, host, port, clientId, timeout, **kwargs):
         if self.rejects:
@@ -69,7 +101,8 @@ class FakeIB:
             if contract.symbol in self.unknown_symbols:
                 qualified.append(None)
                 continue
-            contract.conId = next(self._con_ids)
+            # Like IB, the same conId each time
+            contract.conId = self._stock_con_ids.setdefault(contract.symbol, next(self._con_ids))
             qualified.append(contract)
         return qualified
 
@@ -118,25 +151,117 @@ class FakeIB:
             bars[-1] = bar
         bars.updateEvent.emit(bars, new)
 
+    async def reqSecDefOptParamsAsync(
+        self, underlyingSymbol, futFopExchange, underlyingSecType, underlyingConId
+    ):
+        return self.option_chains.get(underlyingSymbol, [])
+
+    async def reqContractDetailsAsync(self, contract):
+        """The details of every option contract that matches contract's
+        fields; an unset strike or right matches any."""
+        self.contract_details_requests.append(contract)
+        if self.contract_details_errors:
+            self.contract_details_errors -= 1
+            return []
+        return [
+            ContractDetails(contract=option)
+            for option in self._options(contract.symbol)
+            if option.lastTradeDateOrContractMonth == contract.lastTradeDateOrContractMonth
+            and contract.tradingClass in ("", option.tradingClass)
+            and contract.multiplier in ("", option.multiplier)
+            and contract.right in ("", option.right)
+            and contract.strike in (0, option.strike)
+        ]
+
+    def _options(self, symbol: str) -> list[Option]:
+        return [
+            Option(
+                symbol,
+                expiration,
+                strike,
+                right,
+                "SMART",
+                chain.multiplier,
+                "USD",
+                tradingClass=chain.tradingClass,
+                localSymbol=option_key(symbol, expiration, strike, right),
+                conId=hash((chain.tradingClass, expiration, strike, right)),
+            )
+            for chain in self.option_chains.get(symbol, [])
+            if chain.exchange == "SMART"
+            for expiration in chain.expirations
+            for strike in chain.strikes
+            if (expiration, strike) not in self.unlisted_options
+            for right in "CP"
+        ]
+
     # Real ib_async keys tickers by hash(contract), which raises for a
     # contract without a conId, so market data needs a qualified contract.
     def reqMktData(self, contract, genericTickList="", snapshot=False, *args, **kwargs):
         hash(contract)
-        self.market_data_requests.append(contract.symbol)
-        ticker = self.market_data[contract.symbol] = Ticker(contract=contract)
+        if snapshot and genericTickList:
+            raise ValueError("IB error 321: no generic ticks in a snapshot")
+        key = contract.localSymbol or contract.symbol
+        self.market_data_requests.append(key)
+        self.market_data_log.append(f"+{key}")
+        ticker = self.market_data[key] = self._tickers.setdefault(key, Ticker(contract=contract))
+        data = self.option_data.get(key, {})
+        if "101" not in genericTickList.split(","):
+            data = {f: v for f, v in data.items() if not f.endswith("OpenInterest")}
+        loop = asyncio.get_running_loop()
+        for field, value in data.items():
+            loop.call_later(self.option_delays.get(key, 0), self._stream, key, ticker, field, value)
         return ticker
 
-    def cancelMktData(self, contract):
-        del self.market_data[contract.symbol]
+    def _stream(self, key: str, ticker: Ticker, field: str, value):
+        # Nothing arrives on a line cancelled since
+        if self.market_data.get(key) is ticker:
+            self.tick(key, **{field: value})
 
-    def tick(self, symbol: str, at: datetime | None = None, **prices):
-        """IB streams new prices on symbol's open market data line, at a
-        time (now unless given)."""
-        ticker = self.market_data[symbol]
+    def cancelMktData(self, contract):
+        key = contract.localSymbol or contract.symbol
+        del self.market_data[key]
+        self.market_data_log.append(f"-{key}")
+
+    async def reqTickersAsync(self, *contracts):
+        tickers = []
+        for contract in contracts:
+            # Ticker resets its prices in __post_init__, so they're set afterwards
+            ticker = Ticker(contract=contract)
+            for field, value in self.snapshot_data.get(contract.symbol, {}).items():
+                setattr(ticker, field, value)
+            tickers.append(ticker)
+        return tickers
+
+    def tick(self, key: str, at: datetime | None = None, **prices):
+        """IB streams new prices on key's open market data line, at a time
+        (now unless given)."""
+        ticker = self.market_data[key]
         for field, value in prices.items():
             setattr(ticker, field, value)
         ticker.time = at or datetime.now(UTC)
         ticker.updateEvent.emit(ticker)
+
+
+def option_key(symbol: str, expiration: str, strike: float, right: str) -> str:
+    """The local symbol FakeIB gives an option: SPY 20261022 765C"""
+    return f"{symbol} {expiration} {strike:g}{right}"
+
+
+def greeks(gamma: float | None) -> OptionComputation:
+    """IB's model greeks of an option."""
+    return OptionComputation(tickAttrib=0, impliedVol=0.12, gamma=gamma)
+
+
+def option_chain(
+    trading_class: str,
+    expirations: list[str],
+    strikes: list[float],
+    exchange: str = "SMART",
+    multiplier: str = "100",
+) -> OptionChain:
+    """An entry of an option chain, as reqSecDefOptParamsAsync lists it."""
+    return OptionChain(exchange, 0, trading_class, multiplier, expirations, strikes)
 
 
 def bar(at: str, open: float, high: float, low: float, close: float) -> BarData:

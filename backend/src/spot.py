@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from ib_async import IB, Contract, Ticker
 
+from .models import iso_utc
 from .streams import Stream
 
 
@@ -25,8 +26,12 @@ def spot_price(ticker: Ticker) -> float | None:
     return None
 
 
-def _iso(ts: datetime) -> str:
-    return ts.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+async def current_spot(ib: IB, contract: Contract) -> float | None:
+    """The spot now, from a one-off snapshot: ib_async keeps one request id
+    per ticker and kind of request, so a second streaming line on contract
+    would take over a SpotStream's, which could then never be cancelled."""
+    [ticker] = await ib.reqTickersAsync(contract)
+    return spot_price(ticker)
 
 
 class SpotStream(Stream):
@@ -59,6 +64,6 @@ class SpotStream(Stream):
             "type": "spot",
             "symbol": self.contract.symbol,
             "price": price,
-            "ts": _iso(ticker.time or datetime.now(UTC)),
+            "ts": iso_utc(ticker.time or datetime.now(UTC)),
         }
         self._send(self._message)

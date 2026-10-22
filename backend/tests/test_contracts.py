@@ -1,14 +1,28 @@
-"""Resolving the ticker typed in the UI to the underlying contract IB knows."""
+"""Resolving the ticker typed in the UI to the underlying contract IB knows,
+and the option contracts of its strike window."""
+
+from datetime import date
 
 import pytest
+from conftest import option_chain
 
 from src.contracts import Contracts, UnknownTicker
 
+SESSION = date(2026, 10, 22)
+
+
+@pytest.fixture
+def contracts(ib):
+    return Contracts(ib, strike_window_pct=3)
+
+
+def listed(options) -> list[tuple[str, float, str]]:
+    """(expiration, strike, right) of each option, in that order."""
+    return sorted((o.lastTradeDateOrContractMonth, o.strike, o.right) for o in options)
+
 
 @pytest.mark.parametrize("typed, symbol", [("spy", "SPY"), ("AAPL", "AAPL")], ids=["etf", "stock"])
-async def test_a_stock_or_etf_resolves_to_a_smart_routed_usd_stock(ib, typed, symbol):
-    contracts = Contracts(ib)
-
+async def test_a_stock_or_etf_resolves_to_a_smart_routed_usd_stock(contracts, typed, symbol):
     contract = await contracts.underlying(typed)
 
     assert (contract.secType, contract.symbol) == ("STK", symbol)
@@ -16,9 +30,120 @@ async def test_a_stock_or_etf_resolves_to_a_smart_routed_usd_stock(ib, typed, sy
     assert contract.conId
 
 
-async def test_a_ticker_ib_does_not_recognise_is_unknown(ib):
+async def test_a_ticker_ib_does_not_recognise_is_unknown(contracts, ib):
     ib.unknown_symbols.add("ZZZZ")
-    contracts = Contracts(ib)
 
     with pytest.raises(UnknownTicker, match="ZZZZ"):
         await contracts.underlying("ZZZZ")
+
+
+async def test_the_options_are_the_first_two_expirations_on_or_after_the_session(
+    contracts, ib
+):
+    ib.option_chains["SPY"] = [
+        option_chain("SPY", ["20261021", "20261022", "20261023", "20261026"], [100]),
+    ]
+    spy = await contracts.underlying("SPY")
+
+    window = await contracts.options(spy, spot=100, session=SESSION)
+
+    assert listed(window.contracts) == [
+        ("20261022", 100, "C"),
+        ("20261022", 100, "P"),
+        ("20261023", 100, "C"),
+        ("20261023", 100, "P"),
+    ]
+    assert window.expirations == [date(2026, 10, 22), date(2026, 10, 23)]
+
+
+async def test_only_the_chains_smart_entries_on_100_shares_count(contracts, ib):
+    ib.option_chains["SPY"] = [
+        option_chain("SPY", ["20261023", "20261026"], [100]),
+        # On one exchange only, and options on 10 shares
+        option_chain("SPY", ["20261022"], [100], exchange="CBOE"),
+        option_chain("SPY7", ["20261022", "20261023"], [100], multiplier="10"),
+    ]
+    spy = await contracts.underlying("SPY")
+
+    window = await contracts.options(spy, spot=100, session=SESSION)
+
+    assert listed(window.contracts) == [
+        ("20261023", 100, "C"),
+        ("20261023", 100, "P"),
+        ("20261026", 100, "C"),
+        ("20261026", 100, "P"),
+    ]
+
+
+async def test_the_options_are_those_within_the_strike_window_of_the_spot(contracts, ib):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], list(range(90, 111)))]
+    spy = await contracts.underlying("SPY")
+
+    window = await contracts.options(spy, spot=100, session=SESSION)
+
+    # ±3% of 100
+    assert sorted({o.strike for o in window.contracts}) == [97, 98, 99, 100, 101, 102, 103]
+
+
+async def test_strikes_ib_has_no_contract_for_on_an_expiration_are_left_out(contracts, ib):
+    # The chain's strikes are those of all its expirations together
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [99, 99.5, 100])]
+    ib.unlisted_options.add(("20261022", 99.5))
+    spy = await contracts.underlying("SPY")
+
+    window = await contracts.options(spy, spot=100, session=SESSION)
+
+    assert {(o.lastTradeDateOrContractMonth, o.strike) for o in window.contracts} == {
+        ("20261022", 99),
+        ("20261022", 100),
+        ("20261023", 99),
+        ("20261023", 99.5),
+        ("20261023", 100),
+    }
+
+
+async def test_the_contracts_are_fetched_once_per_session_in_twice_the_window(
+    contracts, ib
+):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], list(range(80, 121)))]
+    spy = await contracts.underlying("SPY")
+    await contracts.options(spy, spot=100, session=SESSION)
+    asked = len(ib.contract_details_requests)
+
+    window = await contracts.options(spy, spot=105, session=SESSION)
+
+    assert len(ib.contract_details_requests) == asked
+    # Its window reaches 108, but the band fetched at 100 (±6%) ends at 106
+    assert sorted({o.strike for o in window.contracts}) == [102, 103, 104, 105, 106]
+
+
+async def test_the_next_session_fetches_its_own_contracts(contracts, ib):
+    ib.option_chains["SPY"] = [
+        option_chain("SPY", ["20261022", "20261023", "20261026"], [100]),
+    ]
+    spy = await contracts.underlying("SPY")
+    await contracts.options(spy, spot=100, session=SESSION)
+
+    window = await contracts.options(spy, spot=100, session=date(2026, 10, 23))
+
+    assert {o.lastTradeDateOrContractMonth for o in window.contracts} == {"20261023", "20261026"}
+
+
+async def test_a_ticker_without_options_has_none_to_profile(contracts, ib):
+    spy = await contracts.underlying("BRK A")
+
+    with pytest.raises(UnknownTicker, match="BRK A has no options"):
+        await contracts.options(spy, spot=100, session=SESSION)
+
+
+async def test_an_expiration_ib_failed_to_list_is_asked_for_again_next_time(contracts, ib):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    ib.contract_details_errors = 1
+    spy = await contracts.underlying("SPY")
+    first = await contracts.options(spy, spot=100, session=SESSION)
+
+    second = await contracts.options(spy, spot=100, session=SESSION)
+
+    # The call and put of the expiration listed
+    assert len(first.contracts) == 2
+    assert len(second.contracts) == 4

@@ -1,18 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, fetchCandles } from './api.ts'
+import { ApiError, fetchCandles, fetchProfile } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { TopBar } from './components/TopBar.tsx'
-import type { Candle, Interval, SpotMessage } from './types.ts'
+import type { Candle, Interval, Metric, Profile, ProfileBar, SpotMessage } from './types.ts'
 import { useBackendSocket, type Subscription } from './ws.ts'
 
 // A ticker and interval whose candles loaded
 type Loaded = Subscription & { candles: Candle[] }
 
+// A ticker whose GEX profile is asked for: a new one each time it's loaded
+type ProfileRequest = { symbol: string }
+
+// The last profile request answered, and why it failed if it did
+type ProfileOutcome = { request: ProfileRequest; error: string | null }
+
+// The same empty array each render, so the chart's bars effect doesn't rerun
+const NO_BARS: ProfileBar[] = []
+
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return `${symbol}: ticker desconocido (ni acción ni ETF en IB)`
   }
-  return `${symbol}: no se pudieron cargar las velas (${error instanceof Error ? error.message : error})`
+  return `${symbol}: no se pudieron cargar las velas (${reason(error)})`
+}
+
+function profileError(symbol: string, error: unknown): string {
+  if (error instanceof ApiError && error.status === 404) {
+    return `${symbol}: sin opciones en IB, no hay perfil de GEX`
+  }
+  return `${symbol}: no se pudo cargar el perfil de GEX (${reason(error)})`
 }
 
 function App() {
@@ -21,6 +41,12 @@ function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [spotMessage, setSpotMessage] = useState<SpotMessage | null>(null)
+  // A ticker's profile is worked out once each time it's loaded, not on
+  // an interval change; the last one loaded stays while the next loads
+  const [profileRequest, setProfileRequest] = useState<ProfileRequest>({ symbol: 'SPY' })
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
+  const [metric, setMetric] = useState<Metric>('VOL')
   const chartRef = useRef<GexChartHandle>(null)
 
   useEffect(() => {
@@ -40,6 +66,25 @@ function App() {
     }
   }, [requested])
 
+  useEffect(() => {
+    let current = true
+    fetchProfile(profileRequest.symbol).then(
+      (answer) => {
+        if (!current) return
+        setProfile(answer)
+        setProfileOutcome({ request: profileRequest, error: null })
+      },
+      (failure: unknown) => {
+        if (!current) return
+        const error = profileError(profileRequest.symbol, failure)
+        setProfileOutcome({ request: profileRequest, error })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [profileRequest])
+
   // Messages for another ticker or interval are from before the last change
   const status = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
@@ -49,18 +94,30 @@ function App() {
     }
   })
   const spot = loaded && spotMessage?.symbol === loaded.symbol ? spotMessage.price : null
+  const bars = profile && profile.symbol === loaded?.symbol ? profile.metrics[metric].bars : NO_BARS
+  // Not about a ticker that failed to load and was left behind
+  const profileShown = profileRequest.symbol === requested.symbol
+  const profileAnswered = profileOutcome?.request === profileRequest
+  const profileFailure = profileShown && profileAnswered ? profileOutcome.error : null
+  const profileNotice = profileShown && !profileAnswered ? 'cargando perfil de GEX…' : null
 
   return (
     <div className="app">
       <TopBar
         defaultSymbol={requested.symbol}
         interval={requested.interval}
-        error={error}
+        metric={metric}
+        error={error ?? profileFailure}
+        notice={profileNotice}
         status={status}
-        onSymbol={(symbol) => setRequested({ symbol, interval: requested.interval })}
+        onSymbol={(symbol) => {
+          setRequested({ symbol, interval: requested.interval })
+          setProfileRequest({ symbol })
+        }}
         onInterval={(interval: Interval) =>
           setRequested({ symbol: loaded?.symbol ?? requested.symbol, interval })
         }
+        onMetric={setMetric}
       />
       <main className="chart-area">
         {loaded && (
@@ -70,6 +127,7 @@ function App() {
             interval={loaded.interval}
             candles={loaded.candles}
             spot={spot}
+            bars={bars}
           />
         )}
       </main>

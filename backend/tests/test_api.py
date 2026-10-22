@@ -1,8 +1,8 @@
 """The HTTP and WebSocket API: the IB connection's status, a ticker's
-candles, and its live spot and candles over /ws."""
+candles and GEX profile, and its live spot and candles over /ws."""
 
 import pytest
-from conftest import bar, until
+from conftest import bar, greeks, option_chain, option_key, until
 from fastapi.testclient import TestClient
 
 from src.api import create_app
@@ -127,3 +127,61 @@ def test_subscribing_to_a_ticker_ib_does_not_recognise_keeps_the_socket_open(
         client.portal.call(until, lambda: ib.bar_streams)
         client.portal.call(lambda: ib.tick("SPY", last=763.53))
         assert ws.receive_json()["price"] == 763.53
+
+
+def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
+    serve, ports, ib
+):
+    # Expirations far off, whatever today is
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20990102", "20990105"], [100])]
+    for expiration in ("20990102", "20990105"):
+        ib.option_data[option_key("SPY", expiration, 100, "C")] = {
+            "modelGreeks": greeks(0.05),
+            "volume": 100.0,
+            "callOpenInterest": 200.0,
+            "putOpenInterest": 0.0,
+        }
+        ib.option_data[option_key("SPY", expiration, 100, "P")] = {
+            "modelGreeks": greeks(0.04),
+            "volume": 100.0,
+            "callOpenInterest": 0.0,
+            "putOpenInterest": 300.0,
+        }
+    with serve(ports.listen()) as client:
+        response = client.get("/api/profile/spy")
+
+    profile = response.json()
+    assert (profile["symbol"], profile["spot"], profile["data_mode"]) == ("SPY", 100.0, "live")
+    assert [e["date"] for e in profile["expirations"]] == ["2099-01-02", "2099-01-05"]
+    vol, oi = profile["metrics"]["VOL"], profile["metrics"]["OI"]
+    assert vol["bars"] == [
+        pytest.approx({"strike": 100, "net": 10_000, "call": 50_000, "put": -40_000})
+    ]
+    assert oi["bars"] == [
+        pytest.approx({"strike": 100, "net": -20_000, "call": 100_000, "put": -120_000})
+    ]
+    assert (vol["majors"], vol["zero_gamma"]) == ([], None)
+
+
+@pytest.mark.parametrize(
+    "symbol, error", [("ZZZZ", "ZZZZ is not"), ("BRK A", "BRK A has no options")]
+)
+def test_the_profile_of_a_ticker_without_options_is_a_404(serve, ports, ib, symbol, error):
+    ib.unknown_symbols.add("ZZZZ")
+    ib.snapshot_data["BRK A"] = {"last": 700_000.0}
+    with serve(ports.listen()) as client:
+        response = client.get(f"/api/profile/{symbol}")
+
+    assert response.status_code == 404
+    assert error in response.json()["error"]
+    assert ib.market_data_log == []
+
+
+def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20990102"], [100])]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/profile/SPY")
+
+    assert response.status_code == 503
+    assert "SPY" in response.json()["error"]

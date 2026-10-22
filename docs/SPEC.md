@@ -107,7 +107,7 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_WATCHLIST` | `SPY,QQQ` | Tickers que se graban siempre en horario regular |
 | `GEX_CYCLE_SECONDS` | `60` | Periodo del ciclo |
 | `GEX_BATCH_SIZE` | `80` | Contratos por lote (las 100 líneas de IB se comparten) |
-| `GEX_BATCH_TIMEOUT` | `3` | Espera máxima por lote, en segundos |
+| `GEX_BATCH_TIMEOUT` | `3` | Espera por lote desde el último dato que llegó, en segundos |
 | `GEX_STRIKE_WINDOW_PCT` | `3` | Ventana de strikes: ±% alrededor del spot |
 | `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones |
 | `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
@@ -137,7 +137,7 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
 - **Cadena.** Se pide con `reqSecDefOptParams(symbol, '', secType, conId)`. Se quedan las entradas con `exchange == 'SMART'` y `multiplier == '100'`, y se fusionan todas sus trading classes por fecha (SPX con SPXW, NDX con NDXP, RUT con RUTW).
 - **Vencimientos.** Las 2 primeras fechas que sean iguales o posteriores a la fecha de la sesión y tengan contratos que aún se negocian. Las series AM-settled (los mensuales de SPX, NDX y RUT) dejan de negociarse el día antes de su vencimiento: ese día se excluyen y la fecha se queda solo con la serie PM.
 - **Strikes.**
-  - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Los strikes que IB no reconoce se descartan, porque la lista de `reqSecDefOptParams` es la unión de todos los vencimientos.
+  - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Se piden los `ContractDetails` de cada vencimiento (una petición por vencimiento y trading class) y se quedan los de la banda, así que los strikes que IB no tiene en ese vencimiento ya no aparecen: la lista de `reqSecDefOptParams` es la unión de todos los vencimientos. En SPY son unos 5 s, frente a unos 9 s calificando cada contrato, y sin un "Error 200" por cada strike que no existe.
   - En cada ciclo se usan los de esa caché que estén dentro de ±`GEX_STRIKE_WINDOW_PCT` del spot actual.
   - Si el spot se acerca al borde de la banda, se recalifica.
 - **Horario.** Sale del `liquidHours` de los `ContractDetails` del subyacente.
@@ -149,13 +149,13 @@ Para un ticker:
 
 1. Se toma el spot actual y se seleccionan los contratos de los dos vencimientos dentro de la ventana.
 2. Los contratos se piden en lotes de como mucho `GEX_BATCH_SIZE`. Para cada uno: `reqMktData(c, genericTickList='101', snapshot=False)`. El tick 101 trae el OI, que no está disponible en modo snapshot.
-3. Se espera a que cada contrato del lote tenga `modelGreeks`, volumen y OI, o a que pasen `GEX_BATCH_TIMEOUT` segundos. Después se leen los datos y se cancelan todas las suscripciones (`cancelMktData`).
+3. Se espera a que cada contrato del lote tenga `modelGreeks`, volumen y OI, o a que pasen `GEX_BATCH_TIMEOUT` segundos sin que llegue ninguno de esos datos de ningún contrato. La espera se cuenta desde el último dato y no desde la petición, porque `ib_async` envía como mucho 45 mensajes por segundo: las peticiones de un lote de 80 tardan casi 2 s en salir, y detrás de las cancelaciones del lote anterior. Después se leen los datos y se cancelan todas las suscripciones (`cancelMktData`).
 4. Por contrato:
    - **gamma** = `modelGreeks.gamma` (`gamma_source = 'ib'`).
    - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de `bidGreeks` y `askGreeks`.
    - **Si no hay ni gamma ni IV**, el contrato se descarta (gamma `NULL`).
    - **Volumen y OI que no llegan** cuentan como 0. El OI de una call se lee en `callOpenInterest` y el de una put en `putOpenInterest`.
-5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, rows)`.
+5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, expirations, rows)`. Lleva sus dos vencimientos aunque alguno no tenga contratos en la ventana: las barras son siempre del 1.º.
 
 Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` global). `ib_async` ya limita por su cuenta el ritmo de peticiones.
 
@@ -197,7 +197,8 @@ CREATE TABLE IF NOT EXISTS snapshot (
   session_date TEXT NOT NULL,   -- YYYY-MM-DD (ET)
   ts           TEXT NOT NULL,   -- ISO-8601 UTC
   spot         REAL NOT NULL,
-  data_mode    TEXT NOT NULL    -- 'live' | 'frozen'
+  data_mode    TEXT NOT NULL,   -- 'live' | 'frozen'
+  expirations  TEXT NOT NULL    -- 'YYYY-MM-DD,YYYY-MM-DD': los dos vencimientos
 );
 CREATE INDEX IF NOT EXISTS snapshot_lookup ON snapshot (symbol, session_date, ts);
 
@@ -375,7 +376,7 @@ Frontend: solo `npm run typecheck` (`tsc -b`) y eslint en la v1. La comprobació
 2. **Datos al cierre fuera de horario:** confirmar que `reqMarketDataType(2)` devuelve volumen, OI y greeks de las opciones.
 3. **Series AM-settled:** cómo indica IB su último día de negociación (`lastTradeDateOrContractMonth` o el `lastTradeTime` de `ContractDetails`), para poder excluirlas.
 4. **Líneas de datos y velas:** si las suscripciones con `keepUpToDate` cuentan como líneas de datos. Si cuentan, ajustar `GEX_BATCH_SIZE`.
-5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80.
+5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80. Contados desde la petición, no (22 oct, SPY en TWS paper): en los lotes 2.º y 3.º solo 1 de los 90 contratos del 1DTE tuvo volumen y OI, y con 6 s los 90. Por eso la espera se cuenta desde el último dato que llegó (§7.3).
 6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto.
 7. **Contratos sin operaciones:** IB puede no enviar el tick de volumen; se tratan como 0 al llegar al timeout.
 

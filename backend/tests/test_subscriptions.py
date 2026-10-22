@@ -12,7 +12,7 @@ from src.subscriptions import Subscriptions
 
 @pytest.fixture
 def subscriptions(ib):
-    return Subscriptions(ib, Contracts(ib))
+    return Subscriptions(ib, Contracts(ib, strike_window_pct=3))
 
 
 def of_type(kind: str, messages: list[dict]) -> list[dict]:

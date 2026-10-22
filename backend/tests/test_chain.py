@@ -1,0 +1,253 @@
+"""A snapshot of a ticker's options: their market data, requested from IB
+in batches (docs/SPEC.md §7.3)."""
+
+import asyncio
+from datetime import UTC, date, datetime
+from itertools import groupby
+
+import pytest
+from conftest import greeks, option_chain, option_key
+
+from src.chain import Chain, NoSpot
+from src.contracts import Contracts
+from src.models import ContractRow
+
+NOW = datetime(2026, 10, 22, 19, 44, tzinfo=UTC)
+
+
+@pytest.fixture
+def chain_with(ib):
+    """A Chain over FakeIB, with its clock stopped (at NOW unless given)."""
+
+    def chain_with(
+        batch_size: int = 80, batch_timeout: float = 1.0, now: datetime = NOW
+    ) -> Chain:
+        return Chain(
+            ib,
+            Contracts(ib, strike_window_pct=3),
+            batch_size=batch_size,
+            batch_timeout=batch_timeout,
+            now=lambda: now,
+        )
+
+    return chain_with
+
+
+def row(right: str, strike: float, gamma: float | None, volume: float, oi: float) -> ContractRow:
+    return ContractRow(
+        expiration=date(2026, 10, 22),
+        strike=strike,
+        right=right,
+        trading_class="SPY",
+        multiplier=100,
+        gamma=gamma,
+        volume=volume,
+        oi=oi,
+    )
+
+
+def by_contract(rows: list[ContractRow]) -> list[ContractRow]:
+    return sorted(rows, key=lambda r: (r.expiration, r.strike, r.right))
+
+
+def complete_data(symbol: str, expiration: str, strikes: list[float]):
+    """IB has every field of these options to send."""
+    data = {
+        "modelGreeks": greeks(0.05),
+        "volume": 100.0,
+        "callOpenInterest": 0.0,
+        "putOpenInterest": 0.0,
+    }
+    return {option_key(symbol, expiration, k, right): data for k in strikes for right in "CP"}
+
+
+def batches(market_data_log: list[str]) -> list[set[str]]:
+    """The lines requested together, in order, failing unless each batch
+    was cancelled whole before the next one was requested."""
+    runs = [
+        (kind, {entry[1:] for entry in group})
+        for kind, group in groupby(market_data_log, lambda entry: entry[0])
+    ]
+    requested, cancelled = runs[0::2], runs[1::2]
+    assert {kind for kind, _ in requested} == {"+"} and {kind for kind, _ in cancelled} == {"-"}
+    assert [lines for _, lines in cancelled] == [lines for _, lines in requested]
+    return [lines for _, lines in requested]
+
+
+async def test_a_snapshot_holds_each_contracts_gamma_volume_and_open_interest(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    # IB sends both open interests, the other one as 0
+    ib.option_data[option_key("SPY", "20261022", 100, "C")] = {
+        "modelGreeks": greeks(0.05),
+        "volume": 1200.0,
+        "callOpenInterest": 3400.0,
+        "putOpenInterest": 0.0,
+    }
+    ib.option_data[option_key("SPY", "20261022", 100, "P")] = {
+        "modelGreeks": greeks(0.04),
+        "volume": 800.0,
+        "callOpenInterest": 0.0,
+        "putOpenInterest": 5600.0,
+    }
+
+    snapshot = await chain_with().snapshot("SPY")
+
+    assert (snapshot.symbol, snapshot.session_date, snapshot.ts) == ("SPY", date(2026, 10, 22), NOW)
+    assert (snapshot.spot, snapshot.data_mode) == (100.0, "live")
+    assert by_contract(snapshot.rows) == [
+        row("C", 100, gamma=0.05, volume=1200, oi=3400),
+        row("P", 100, gamma=0.04, volume=800, oi=5600),
+    ]
+
+
+async def test_options_are_requested_in_batches_each_cancelled_before_the_next(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [99, 100, 101])]
+    ib.option_data |= complete_data("SPY", "20261022", [99, 100, 101])
+
+    snapshot = await chain_with(batch_size=4).snapshot("SPY")
+
+    assert [len(lines) for lines in batches(ib.market_data_log)] == [4, 2]
+    assert len(snapshot.rows) == 6
+
+
+async def test_two_batches_are_never_in_flight_at_once_even_for_two_tickers(
+    chain_with, ib
+):
+    for symbol in ("SPY", "QQQ"):
+        ib.snapshot_data[symbol] = {"last": 100.0}
+        ib.option_chains[symbol] = [option_chain(symbol, ["20261022"], [99, 100])]
+        ib.option_data |= complete_data(symbol, "20261022", [99, 100])
+    chain = chain_with(batch_size=2)
+
+    await asyncio.gather(chain.snapshot("SPY"), chain.snapshot("QQQ"))
+
+    assert [len(lines) for lines in batches(ib.market_data_log)] == [2, 2, 2, 2]
+
+
+async def test_a_batch_that_times_out_keeps_the_data_that_did_arrive(chain_with, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    # No open interest for the call, and nothing at all for the put
+    ib.option_data[option_key("SPY", "20261022", 100, "C")] = {
+        "modelGreeks": greeks(0.05),
+        "volume": 1200.0,
+    }
+
+    snapshot = await chain_with(batch_timeout=0.05).snapshot("SPY")
+
+    assert by_contract(snapshot.rows) == [
+        row("C", 100, gamma=0.05, volume=1200, oi=0),
+        row("P", 100, gamma=None, volume=0, oi=0),
+    ]
+    assert ib.market_data == {}
+
+
+async def test_a_batch_ends_as_soon_as_all_its_data_has_arrived(chain_with, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [99, 100])]
+    ib.option_data |= complete_data("SPY", "20261022", [99, 100])
+
+    async with asyncio.timeout(1):
+        await chain_with(batch_timeout=60).snapshot("SPY")
+
+
+async def test_each_snapshot_reads_only_the_data_ib_sends_for_it(chain_with, ib):
+    # ib_async keeps one Ticker per contract, with the data of its last line
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    del ib.option_data[option_key("SPY", "20261022", 100, "P")]
+
+    snapshot = await chain.snapshot("SPY")
+
+    [put] = [r for r in snapshot.rows if r.right == "P"]
+    assert (put.gamma, put.volume, put.oi) == (None, 0, 0)
+
+
+async def test_the_session_is_the_date_in_new_york(chain_with, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data("SPY", expiration, [100])
+
+    # 21:30 on the 22nd in New York
+    snapshot = await chain_with(now=datetime(2026, 10, 23, 1, 30, tzinfo=UTC)).snapshot("SPY")
+
+    assert snapshot.session_date == date(2026, 10, 22)
+    assert min(r.expiration for r in snapshot.rows) == date(2026, 10, 22)
+
+
+async def test_a_ticker_ib_sends_no_price_for_has_no_snapshot(chain_with, ib):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+
+    with pytest.raises(NoSpot, match="SPY"):
+        await chain_with().snapshot("SPY")
+
+    assert ib.market_data_log == []
+
+
+async def test_a_batch_waits_on_while_its_data_keeps_arriving(chain_with, ib):
+    # As IB answers requests that ib_async sends 45 a second at most
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [99, 100, 101])]
+    ib.option_data |= complete_data("SPY", "20261022", [99, 100, 101])
+    for i, key in enumerate(sorted(ib.option_data)):
+        ib.option_delays[key] = 0.1 * i
+
+    snapshot = await chain_with(batch_timeout=0.25).snapshot("SPY")
+
+    # The last one completed 0.5 s after the request, 0.1 s after the one before
+    assert all(row.gamma is not None for row in snapshot.rows)
+
+
+async def test_a_batch_waits_on_for_data_even_if_no_contract_completes(chain_with, ib):
+    # Outside regular hours IB sends volume and open interest, but no greeks
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [99, 100, 101])]
+    data = complete_data("SPY", "20261022", [99, 100, 101])
+    for i, key in enumerate(sorted(data)):
+        ib.option_data[key] = {f: v for f, v in data[key].items() if f != "modelGreeks"}
+        ib.option_delays[key] = 0.1 * i
+
+    snapshot = await chain_with(batch_timeout=0.25).snapshot("SPY")
+
+    assert all(row.volume == 100 for row in snapshot.rows)
+
+
+async def test_snapshots_of_a_ticker_asked_for_at_once_share_ibs_requests(chain_with, ib):
+    # Two clients loading it, or React mounting the app twice in development
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    chain = chain_with()
+
+    first, second = await asyncio.gather(chain.snapshot("SPY"), chain.snapshot("spy"))
+
+    assert first == second
+    assert len(ib.market_data_requests) == 2
+
+
+async def test_a_batch_waits_for_greeks_that_come_without_a_gamma_to_bring_one(
+    chain_with, ib
+):
+    # IB's model can come first with no gamma (its −2), and with one later
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    for key, data in complete_data("SPY", "20261022", [100]).items():
+        ib.option_data[key] = data | {"modelGreeks": greeks(None)}
+    keys = list(ib.option_data)
+    asyncio.get_running_loop().call_later(
+        0.1, lambda: [ib.tick(key, modelGreeks=greeks(0.05)) for key in keys]
+    )
+
+    snapshot = await chain_with(batch_timeout=1).snapshot("SPY")
+
+    assert [row.gamma for row in snapshot.rows] == [0.05, 0.05]

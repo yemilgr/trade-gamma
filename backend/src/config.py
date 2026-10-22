@@ -9,14 +9,17 @@ from dotenv import load_dotenv
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
-def _env_int(name: str, default: int) -> int:
+def _env_number[N: (int, float)](name: str, default: N) -> N:
+    """The variable as a number of default's type, or default if unset."""
     value = os.getenv(name)
     if value is None:
         return default
+    kind = type(default)
     try:
-        return int(value)
+        return kind(value)
     except ValueError:
-        raise ValueError(f"{name} must be an integer, got {value!r}") from None
+        what = "an integer" if kind is int else "a number"
+        raise ValueError(f"{name} must be {what}, got {value!r}") from None
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,12 @@ class Config:
     ib_host: str = "127.0.0.1"
     # Not trade-kit's (1), so both can be connected at once
     ib_client_id: int = 11
+    # Option contracts requested from IB at once, and how long a batch waits
+    # for more of their data after the last that arrived (s)
+    gex_batch_size: int = 80
+    gex_batch_timeout: float = 3.0
+    # Strikes within ±this % of the spot are in the profile
+    gex_strike_window_pct: float = 3.0
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -32,7 +41,10 @@ class Config:
         load_dotenv(ENV_FILE)
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
-            ib_client_id=_env_int("IB_CLIENT_ID", cls.ib_client_id),
-            api_port=_env_int("API_PORT", cls.api_port),
+            ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
+            gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
+            gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),
+            gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),
+            api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

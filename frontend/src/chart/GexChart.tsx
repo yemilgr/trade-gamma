@@ -14,7 +14,8 @@ import {
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { dayET, timeET } from '../time.ts'
-import type { Candle, Interval } from '../types.ts'
+import type { Candle, Interval, ProfileBar } from '../types.ts'
+import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
 // batch two into one render and drop the first
@@ -29,6 +30,8 @@ type Props = {
   // The session's candles as loaded; updates come through ref
   candles: Candle[]
   spot: number | null
+  // The GEX profile's bars, in strike order; none until it loads
+  bars: ProfileBar[]
   ref?: Ref<GexChartHandle>
 }
 
@@ -36,6 +39,7 @@ type Chart = {
   chart: IChartApi
   series: ISeriesApi<'Candlestick'>
   watermark: ITextWatermarkPluginApi<Time>
+  profile: GexProfilePrimitive
   spotLine: IPriceLine | null
 }
 
@@ -81,7 +85,7 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
-export function GexChart({ symbol, interval, candles, spot, ref }: Props) {
+export function GexChart({ symbol, interval, candles, spot, bars, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
 
@@ -117,7 +121,13 @@ export function GexChart({ symbol, interval, candles, spot, ref }: Props) {
       priceLineVisible: false,
     })
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
-    const current: Chart = { chart, series, watermark, spotLine: null }
+    const profile = new GexProfilePrimitive({
+      positive: cssColor('--bar-positive'),
+      negative: cssColor('--bar-negative'),
+      axis: cssColor('--border'),
+    })
+    series.attachPrimitive(profile)
+    const current: Chart = { chart, series, watermark, profile, spotLine: null }
     chartRef.current = current
     // A right offset applied while the chart resizes is lost: apply it after
     let frame = 0
@@ -172,6 +182,10 @@ export function GexChart({ symbol, interval, candles, spot, ref }: Props) {
   useEffect(() => {
     chartRef.current!.watermark.applyOptions({ lines: [watermarkLine(`${symbol} ${interval}`)] })
   }, [symbol, interval])
+
+  useEffect(() => {
+    chartRef.current!.profile.setBars(bars)
+  }, [bars])
 
   return (
     <div className="gex-chart">

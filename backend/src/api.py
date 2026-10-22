@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from . import gex
 from .candles import BAR_SIZES, Interval, session_candles
+from .chain import Chain, NoSpot
 from .contracts import Contracts, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .streams import Listener
@@ -40,8 +42,10 @@ async def receive_subscriptions(
 
 
 def create_app(connection: IBConnection) -> FastAPI:
-    contracts = Contracts(connection.ib)
+    config = connection.config
+    contracts = Contracts(connection.ib, config.gex_strike_window_pct)
     subscriptions = Subscriptions(connection.ib, contracts)
+    chain = Chain(connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -55,6 +59,10 @@ def create_app(connection: IBConnection) -> FastAPI:
     def unknown_ticker(request: Request, error: UnknownTicker):
         return JSONResponse({"error": str(error)}, status_code=404)
 
+    @app.exception_handler(NoSpot)
+    def no_spot(request: Request, error: NoSpot):
+        return JSONResponse({"error": str(error)}, status_code=503)
+
     @app.get("/api/health")
     def health():
         return {"ib": connection.status}
@@ -63,6 +71,10 @@ def create_app(connection: IBConnection) -> FastAPI:
     async def candles(symbol: str, interval: Interval = "5m"):
         contract = await contracts.underlying(symbol)
         return await session_candles(connection.ib, contract, interval)
+
+    @app.get("/api/profile/{symbol}")
+    async def profile(symbol: str):
+        return gex.profile(await chain.snapshot(symbol))
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):

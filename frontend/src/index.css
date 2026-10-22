@@ -9,6 +9,8 @@
   --negative: #e05561;
   --warning: #e0a030;
   --spot: #5bc0de;
+  --bar-positive: rgba(63, 182, 139, 0.75);
+  --bar-negative: rgba(224, 85, 97, 0.75);
   --watermark: rgba(209, 212, 220, 0.07);
 
   color-scheme: dark;
@@ -84,10 +86,18 @@ body {
   outline-offset: -1px;
 }
 
-.top-bar-error {
+.top-bar-error,
+.top-bar-notice {
   align-self: flex-end;
   padding-bottom: 5px;
+}
+
+.top-bar-error {
   color: var(--negative);
+}
+
+.top-bar-notice {
+  color: var(--text-muted);
 }
 
 .status-badge {
