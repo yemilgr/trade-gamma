@@ -10,6 +10,8 @@ Local dashboard that plots the gamma exposure (GEX) map of any optionable ticker
 
 Needs TWS or IB Gateway running with the API enabled. The backend tries ports 7497 and 7496 (TWS), then 4002 and 4001 (Gateway); there is no port setting.
 
+`./app.sh start | stop | restart | status` runs both servers below in the background (pids and logs in `.run/`) and opens the browser; `start --no-open` doesn't. Stopping sends SIGTERM, which `uv` and `npm` pass on, so the backend leaves IB cleanly; uvicorn cancels a request still in flight after 5 s (`timeout_graceful_shutdown` in `main.py`).
+
 ```bash
 # Backend: Python 3.13 via uv, on 127.0.0.1:8000
 cd backend

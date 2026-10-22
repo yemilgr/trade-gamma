@@ -19,6 +19,9 @@ async def serve(config: Config):
             host="127.0.0.1",
             port=config.api_port,
             log_level=config.log_level.lower(),
+            # A profile can take half a minute: shutting down cancels it
+            # after this many seconds, and still disconnects from IB
+            timeout_graceful_shutdown=5,
         )
     )
     await server.serve()

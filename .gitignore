@@ -15,6 +15,9 @@ frontend/dist/
 # Grabaciones de GEX (SQLite)
 data/
 
+# app.sh: pids and logs of the servers it runs
+.run/
+
 # Playwright MCP screenshots and logs
 .playwright-mcp/
 
