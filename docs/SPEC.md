@@ -1,0 +1,400 @@
+# trade-gamma — Spec v1
+
+Fecha: 2026-10-22 · Estado: aprobado en sesión de diseño
+
+Dashboard local para ver el mapa de gamma exposure (GEX) de cualquier ticker con opciones en Interactive Brokers (ETFs como SPY y QQQ, acciones como AAPL y TSLA, índices como SPX, NDX y RUT) sobre su gráfico de velas, con los niveles clave y actualización en vivo.
+
+Referencia visual: [`reference.png`](reference.png) (GEXState FLOW, SPY 5m, 22 oct 2026).
+
+## 1. Decisiones clave
+
+| Decisión | Alternativa descartada | Motivo |
+| --- | --- | --- |
+| Velas + perfil horizontal de GEX por strike sobre el mismo eje de precios | Heatmap strike × vencimiento | Es lo que muestra la referencia |
+| Herramienta local, un usuario, `127.0.0.1`, sin auth | Servicio multiusuario | Corre junto a TWS/Gateway; los datos de IB no se pueden redistribuir |
+| Acciones, ETFs e índices (`Index`) desde la v1 | Solo `Stock` | "Cualquier ticker"; SPX es el mercado de gamma más relevante |
+| Métrica seleccionable VOL / OI, VOL por defecto | Solo OI | La referencia usa volumen ("FLOW"); el OI no se mueve en todo el día |
+| Solo los 2 primeros vencimientos; strikes a ±3% del spot | Muchos vencimientos agregados | Unos 180 contratos en SPY: carga en segundos, no en minutos |
+| Grabar cada foto en SQLite desde la v1 | Solo en vivo | IB no da históricos de opciones vencidas: lo que no se graba se pierde |
+| Gamma de IB, con Black-Scholes propio solo si falta | Black-Scholes siempre | Coincide con lo que muestra TWS |
+| Zero gamma por cruce entre strikes | Barrido de spot ("gamma flip") | Coincide con la referencia (§7.5) |
+| Refresco por lotes de 80 contratos cada 60 s | Streaming permanente | Las 100 líneas de datos de IB se reparten con TWS y trade-kit |
+| FastAPI + uvicorn | Flask | `ib_async` es asyncio; con Flask haría falta un hilo puente |
+| React + Vite + TypeScript + Lightweight Charts v5 | ECharts, D3 | Velas y líneas de precio de serie; el perfil va como plugin propio |
+| Proyecto independiente que copia el patrón de conexión de trade-kit | Depender de trade-kit | trade-kit es un TUI; aquí solo hace falta la conexión |
+
+## 2. Glosario
+
+- **GEX**: gamma exposure en dólares por cada 1% de movimiento del subyacente (§7.5).
+- **Métrica**: `VOL` (volumen del día) u `OI` (open interest del cierre anterior). Es la N de la fórmula.
+- **1.er / 2.º vencimiento**: las dos primeras fechas de vencimiento vigentes. En SPY suelen ser 0DTE y 1DTE; en una acción con semanales, un martes, son el viernes de esa semana y el de la siguiente.
+- **Barras**: GEX neto por strike del 1.er vencimiento.
+- **Nivel mayor (Major)**: el strike con mayor GEX neto positivo (`VOL+`) y el de mayor negativo (`VOL−`) de un vencimiento.
+- **Zero gamma (ZG)**: precio interpolado donde el GEX neto por strike del 1.er vencimiento cambia de signo.
+- **Foto (snapshot)**: los datos crudos de todos los contratos de un ticker en un ciclo.
+- **Perfil**: una foto elegida para mostrarla; "último" es la más reciente.
+- **Sesión**: día de mercado, en fecha ET.
+- **Ciclo**: una pasada de refresco por todos los tickers. **Lote**: grupo de contratos pedidos a IB a la vez.
+- **Ticker activo**: el que tiene al menos una UI suscrita por WebSocket.
+- **Modo de datos**: `live`, o `frozen` (los últimos valores al cierre que da IB, en la UI "cierre").
+
+## 3. Arquitectura
+
+```
+TWS / IB Gateway (localhost, puerto autodetectado)
+        │  ib_async (asyncio)
+┌───────▼──────────────────────────────────────────┐
+│ backend: FastAPI + uvicorn en 127.0.0.1:8000     │
+│   ib_conn → contracts → chain → gex (puro)       │
+│   scheduler · store (SQLite) · candles · api     │
+└───────┬───────────────────────────┬──────────────┘
+        │ REST + WebSocket          │
+┌───────▼───────────────────┐   data/gex.sqlite
+│ frontend: Vite dev server │
+│ React + TS + Lightweight  │
+│ Charts v5                 │
+└───────────────────────────┘
+```
+
+Un solo bucle asyncio, el de uvicorn. La conexión a IB se abre en el `lifespan` de FastAPI. No usar `util.patchAsyncio()` ni `nest_asyncio`.
+
+## 4. Estructura del repo
+
+```
+trade-gamma/
+├── backend/
+│   ├── pyproject.toml        # uv, Python ≥ 3.12
+│   ├── .env.example
+│   ├── main.py               # entrada: uvicorn + lifespan (conecta IB, arranca scheduler)
+│   ├── src/
+│   │   ├── config.py         # Config.from_env()
+│   │   ├── models.py         # dataclasses puras: Snapshot, ContractRow, Profile…
+│   │   ├── ib_conn.py        # conexión, descubrimiento de puerto, reconexión, estado
+│   │   ├── contracts.py      # ticker → subyacente, cadena, vencimientos, strikes, horario
+│   │   ├── chain.py          # ciclo por lotes → Snapshot
+│   │   ├── gex.py            # cálculo puro: GEX, mayores, ZG, Black-Scholes
+│   │   ├── store.py          # SQLite
+│   │   ├── candles.py        # velas históricas + keepUpToDate
+│   │   ├── scheduler.py      # ciclos, watchlist + activos, horario regular
+│   │   └── api.py            # rutas REST + WebSocket
+│   └── tests/
+├── frontend/
+│   ├── package.json
+│   ├── vite.config.ts        # proxy /api y /ws → 127.0.0.1:8000
+│   └── src/
+│       ├── App.tsx
+│       ├── api.ts · ws.ts · types.ts
+│       ├── components/       # TopBar, Legend, StatusBadge, Tooltip
+│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
+└── docs/
+    ├── SPEC.md
+    └── reference.png
+```
+
+Como en trade-kit, `main.py` queda en la raíz de `backend/` y los módulos de `src/` usan imports relativos.
+
+Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm run dev`.
+
+## 5. Configuración (`backend/.env`)
+
+| Variable | Default | Descripción |
+| --- | --- | --- |
+| `IB_HOST` | `127.0.0.1` | Host de TWS/Gateway |
+| `IB_CLIENT_ID` | `11` | Debe ser distinto del de trade-kit (`1`) para poder correr los dos a la vez |
+| `GEX_WATCHLIST` | `SPY,QQQ` | Tickers que se graban siempre en horario regular |
+| `GEX_CYCLE_SECONDS` | `60` | Periodo del ciclo |
+| `GEX_BATCH_SIZE` | `80` | Contratos por lote (las 100 líneas de IB se comparten) |
+| `GEX_BATCH_TIMEOUT` | `3` | Espera máxima por lote, en segundos |
+| `GEX_STRIKE_WINDOW_PCT` | `3` | Ventana de strikes: ±% alrededor del spot |
+| `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones |
+| `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
+| `LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR |
+
+No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), igual que `IBClient._discover_port` en trade-kit. Como aquí solo se leen datos, da igual que la cuenta sea paper o live.
+
+## 6. Comportamiento
+
+- **En horario regular** (según el `liquidHours` del subyacente, que ya cuenta festivos y medias sesiones), cada `GEX_CYCLE_SECONDS` se refrescan la watchlist y los tickers activos, se graba cada foto y se envía por WebSocket.
+- **Fuera de horario**, en fines de semana y en festivos no se pide nada a IB. La vista muestra la última foto grabada. Si un ticker no tiene ninguna grabación, se hace una carga única con `reqMarketDataType(2)`, marcada como `frozen` ("cierre" en la UI).
+- **El 1.er vencimiento cambia en la apertura** de la sesión siguiente, no a las 16:00. Después del cierre se sigue viendo la última foto del día, con su 0DTE.
+- **El backend se arranca a mano.** No hay servicio de arranque automático en la v1: mientras no está en marcha, no se graba nada.
+
+## 7. Backend
+
+### 7.1 Conexión (`ib_conn`)
+
+- Descubrimiento de puerto copiado de trade-kit (`port_listening`, `_discover_port`).
+- `reqMarketDataType(1)` en horario regular y `reqMarketDataType(2)` solo para la carga "cierre".
+- Reconexión automática cuando IB se desconecta, con esperas de 1, 2, 4… hasta 60 s. TWS y Gateway se reinician solos una vez al día. Al reconectar se vuelven a suscribir el spot y las velas activas.
+- El estado (`connected` / `disconnected`) se publica por WebSocket.
+
+### 7.2 Ticker, cadena y horario (`contracts`)
+
+- **Resolución del ticker.** Los índices conocidos van con `Index`: `SPX` en CBOE, `NDX` en NASDAQ y `RUT` en RUSSELL. Todo lo demás va con `Stock(symbol, 'SMART', 'USD')`, que cubre acciones y ETFs. Si `qualifyContracts` no lo reconoce, la API responde 404.
+- **Cadena.** Se pide con `reqSecDefOptParams(symbol, '', secType, conId)`. Se quedan las entradas con `exchange == 'SMART'` y `multiplier == '100'`, y se fusionan todas sus trading classes por fecha (SPX con SPXW, NDX con NDXP, RUT con RUTW).
+- **Vencimientos.** Las 2 primeras fechas que sean iguales o posteriores a la fecha de la sesión y tengan contratos que aún se negocian. Las series AM-settled (los mensuales de SPX, NDX y RUT) dejan de negociarse el día antes de su vencimiento: ese día se excluyen y la fecha se queda solo con la serie PM.
+- **Strikes.**
+  - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Los strikes que IB no reconoce se descartan, porque la lista de `reqSecDefOptParams` es la unión de todos los vencimientos.
+  - En cada ciclo se usan los de esa caché que estén dentro de ±`GEX_STRIKE_WINDOW_PCT` del spot actual.
+  - Si el spot se acerca al borde de la banda, se recalifica.
+- **Horario.** Sale del `liquidHours` de los `ContractDetails` del subyacente.
+- **Spot.** Streaming continuo del subyacente (1 línea): `last`, si no el punto medio, y si no `close`.
+
+### 7.3 Ciclo por lotes (`chain`)
+
+Para un ticker:
+
+1. Se toma el spot actual y se seleccionan los contratos de los dos vencimientos dentro de la ventana.
+2. Los contratos se piden en lotes de como mucho `GEX_BATCH_SIZE`. Para cada uno: `reqMktData(c, genericTickList='101', snapshot=False)`. El tick 101 trae el OI, que no está disponible en modo snapshot.
+3. Se espera a que cada contrato del lote tenga `modelGreeks`, volumen y OI, o a que pasen `GEX_BATCH_TIMEOUT` segundos. Después se leen los datos y se cancelan todas las suscripciones (`cancelMktData`).
+4. Por contrato:
+   - **gamma** = `modelGreeks.gamma` (`gamma_source = 'ib'`).
+   - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de `bidGreeks` y `askGreeks`.
+   - **Si no hay ni gamma ni IV**, el contrato se descarta (gamma `NULL`).
+   - **Volumen y OI que no llegan** cuentan como 0. El OI de una call se lee en `callOpenInterest` y el de una put en `putOpenInterest`.
+5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, rows)`.
+
+Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` global). `ib_async` ya limita por su cuenta el ritmo de peticiones.
+
+### 7.4 Planificador (`scheduler`)
+
+- Los tickers del ciclo son la watchlist más los activos. Un ticker activo que no está en la watchlist también se graba.
+- Los tickers del ciclo se procesan uno detrás de otro. Si un ciclo dura más que `GEX_CYCLE_SECONDS`, el siguiente empieza en cuanto termina y se registra un WARNING.
+- Cada foto se graba, se convierte en perfil y se envía a los suscriptores de ese ticker.
+
+### 7.5 Cálculo (`gex`, puro, sin IB)
+
+- **GEX por contrato**, con métrica m ∈ {VOL, OI}:
+  `gex = signo × Γ × N_m × multiplier × S² × 0.01`
+  - signo = +1 en calls y −1 en puts (supuesto clásico: dealers largos en calls y cortos en puts);
+  - N_VOL = volumen, N_OI = OI;
+  - S = spot de la foto.
+- **GEX neto por strike**, para cada vencimiento: la suma de la call y la put.
+- **Barras**: el GEX neto por strike del 1.er vencimiento.
+- **Niveles mayores**, para cada vencimiento: el strike con el neto máximo > 0 y el strike con el neto mínimo < 0. Si no hay ninguno, el nivel no se muestra.
+- **Zero gamma**, sobre el 1.er vencimiento y con la métrica correspondiente:
+  - Se ordenan los strikes y se ignoran los de neto = 0.
+  - En cada par de strikes consecutivos con signo opuesto se interpola: `zg = k_a + |n_a| / (|n_a| + |n_b|) × (k_b − k_a)`.
+  - Si hay varios cruces, se elige el más cercano al spot. Si no hay ninguno, vale `null`.
+  - Comprobado con la referencia: 763 (≈ −3 px) y 764 (≈ +132 px) dan 763,02, y la referencia muestra `ZG VOL · 763.04`.
+- **Black-Scholes** (solo cuando falta la gamma):
+  - `Γ = φ(d1) / (S σ √T)`, con `d1 = (ln(S/K) + σ²T/2) / (σ√T)` y r = q = 0, que es despreciable a estos plazos.
+  - `T = max(minutos hasta el vencimiento, 1) / 525600`.
+  - El vencimiento es a las 16:00 ET en las series PM y a las 09:30 ET en las AM.
+- **DTE**: días naturales entre la sesión y el vencimiento.
+
+### 7.6 Persistencia (`store`)
+
+SQLite con el `sqlite3` de la librería estándar. Las escrituras van por `asyncio.to_thread` para no bloquear el bucle.
+
+```sql
+CREATE TABLE IF NOT EXISTS snapshot (
+  id           INTEGER PRIMARY KEY,
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,   -- YYYY-MM-DD (ET)
+  ts           TEXT NOT NULL,   -- ISO-8601 UTC
+  spot         REAL NOT NULL,
+  data_mode    TEXT NOT NULL    -- 'live' | 'frozen'
+);
+CREATE INDEX IF NOT EXISTS snapshot_lookup ON snapshot (symbol, session_date, ts);
+
+CREATE TABLE IF NOT EXISTS contract_row (
+  snapshot_id   INTEGER NOT NULL REFERENCES snapshot (id),
+  expiration    TEXT NOT NULL,  -- YYYY-MM-DD
+  strike        REAL NOT NULL,
+  opt_right     TEXT NOT NULL,  -- 'C' | 'P'
+  trading_class TEXT NOT NULL,
+  multiplier    INTEGER NOT NULL,
+  gamma         REAL,           -- NULL = descartado
+  gamma_source  TEXT,           -- 'ib' | 'bs' | NULL
+  iv            REAL,
+  volume        REAL NOT NULL,
+  oi            REAL NOT NULL
+);
+```
+
+- Se guardan los datos crudos y el perfil se calcula al leer. Así, si cambia la fórmula, el cambio se aplica también a todo lo grabado.
+- Son unos 72.000 registros al día por ticker, pocos MB.
+- La lista de perfiles de una sesión es "último" más, por cada marca de :00, :15, :30 y :45, la última foto anterior o igual a esa hora.
+
+### 7.7 Velas (`candles`)
+
+- **Sesión en curso:** `reqHistoricalData(subyacente, endDateTime='', durationStr='1 D', barSizeSetting ∈ {'1 min', '5 mins', '15 mins'}, whatToShow='TRADES', useRTH=True, keepUpToDate=True)`.
+  - Hay una sola suscripción por (ticker, intervalo), compartida entre todos los clientes WebSocket, y se cancela cuando no queda ninguno.
+  - Cada actualización se envía como mensaje `candle`.
+- **Sesión pasada:** la misma petición, sin `keepUpToDate` y con `endDateTime` al cierre de esa sesión.
+- Las velas no se graban.
+
+### 7.8 API
+
+REST (JSON):
+
+| Método | Ruta | Respuesta |
+| --- | --- | --- |
+| GET | `/api/health` | `{"ib": "connected" \| "disconnected", "market": "open" \| "closed"}` |
+| GET | `/api/profile/{symbol}?snapshot=latest\|<id>` | Perfil (ver abajo) |
+| GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
+| GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
+| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close"}]` |
+
+WebSocket `/ws`:
+
+- Del cliente al servidor: `{"type": "subscribe", "symbol": "SPY", "interval": "5m"}`. Sustituye a la suscripción anterior.
+- Del servidor al cliente:
+  - `{"type": "status", "ib": "connected", "market": "open"}`
+  - `{"type": "spot", "symbol": "SPY", "price": 763.53, "ts": "…"}`
+  - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
+  - `{"type": "profile", "profile": {…}}`
+
+Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición:
+
+```json
+{
+  "symbol": "SPY",
+  "snapshot_id": 1842,
+  "ts": "2026-10-22T19:44:00Z",
+  "session_date": "2026-10-22",
+  "data_mode": "live",
+  "spot": 763.53,
+  "discarded": 2,
+  "expirations": [{ "date": "2026-10-22", "dte": 0 }, { "date": "2026-10-23", "dte": 1 }],
+  "strikes": [
+    { "strike": 765, "call_volume": 182340, "put_volume": 40211,
+      "call_oi": 51200, "put_oi": 33870, "call_iv": 0.118, "put_iv": 0.124 }
+  ],
+  "metrics": {
+    "VOL": {
+      "bars": [{ "strike": 765, "net": 1.21e8, "call": 1.57e8, "put": -3.6e7 }],
+      "majors": [
+        { "dte": 0, "positive": 765, "negative": 762 },
+        { "dte": 1, "positive": 770, "negative": 760 }
+      ],
+      "zero_gamma": 763.04
+    },
+    "OI": { "bars": [], "majors": [], "zero_gamma": null }
+  }
+}
+```
+
+Errores:
+
+- Un ticker que no existe devuelve `404 {"error": "…"}`.
+- Si IB está desconectado, lo que necesita IB devuelve `503`, pero lo grabado se sigue sirviendo.
+
+## 8. Frontend
+
+React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con React y un hook para el WebSocket, sin librería de estado aparte. Tema oscuro como el de la referencia. Se mantiene `attributionLogo` de Lightweight Charts, porque lo pide su licencia.
+
+### 8.1 Layout (ver `reference.png`)
+
+- **Barra superior:**
+  - ticker: texto libre, que se carga con Enter;
+  - sesión: las fechas con grabaciones más hoy;
+  - perfil: "último" y una foto cada 15 minutos;
+  - velas: 1m, 5m o 15m;
+  - barras: VOL u OI;
+  - botón **líneas**;
+  - a la derecha, el indicador de estado.
+- **Leyenda:** una etiqueta por cada nivel visible.
+- **Gráfico:** ocupa el resto de la pantalla.
+
+### 8.2 Gráfico
+
+- **Velas:** ocupan la mitad izquierda del panel. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
+- **Perfil de GEX** (un plugin propio de Lightweight Charts):
+  - Las barras salen de un eje vertical fijo al 50% del ancho, una por strike del 1.er vencimiento.
+  - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas.
+  - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: más o menos el 70% del espacio entre strikes.
+  - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
+- **Líneas de precio**, con etiqueta en el eje:
+  - SPOT: línea sólida cian, `SPOT 763.53`.
+  - Zero gamma: punteada blanca, `ZG VOL · 763.04`.
+  - Niveles mayores del 1.er vencimiento: discontinuas, verde `VOL+ 0DTE 765` y roja `VOL− 0DTE 762`.
+  - Niveles mayores del 2.º vencimiento: punteadas, `VOL+ 1DTE 770` y `VOL− 1DTE 760`.
+  - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
+  - Además, píldoras con la misma etiqueta en el borde izquierdo, como en la referencia.
+- **Botón líneas:** oculta los niveles mayores y la zero gamma. El SPOT siempre se ve.
+- **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
+- **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
+- **Avisos:** "cierre" si el modo de datos es `frozen`, y "descartados: N" si N > 0.
+
+### 8.3 Modos de vista
+
+- **En vivo** (sesión de hoy, perfil "último"): el spot y las velas llegan en tiempo real por WebSocket, y el perfil se actualiza en cada ciclo.
+- **Perfil pasado:**
+  - Las barras, los niveles y la zero gamma salen de esa foto, y el SPOT es el de la foto.
+  - Las velas muestran la sesión completa, con una línea vertical en la hora de la foto.
+  - El perfil no se actualiza hasta que se vuelve a "último".
+- **Sesión pasada:** igual que el perfil pasado, pero con las velas pedidas por REST.
+
+### 8.4 Estado de conexión
+
+- **Activo** (verde): WebSocket abierto e IB conectado.
+- **IB desconectado** (ámbar): WebSocket abierto pero IB caído. Se sigue viendo la última foto.
+- **Sin backend** (rojo): WebSocket cerrado. Se reintenta con esperas crecientes y, al reconectar, se vuelve a enviar el `subscribe`.
+
+## 9. Tests
+
+Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-kit/tests/conftest.py`.
+
+- **`gex`**, con los tests escritos primero (TDD):
+  - convención de signo y unidades ($ por 1%);
+  - GEX neto por strike;
+  - niveles mayores, incluido el caso sin positivos o sin negativos;
+  - zero gamma: el ejemplo de la referencia (763 / 764 → 763,02), que se ignoren los netos a 0, que con varios cruces gane el más cercano al spot, y que sin cruce dé `null`;
+  - Black-Scholes contra un valor conocido, y el mínimo de 1 minuto en T;
+  - DTE.
+- **`contracts`:** índice frente a acción, fusión de trading classes (SPX con SPXW), los 2 primeros vencimientos, la exclusión de la serie AM el día de su vencimiento, la ventana de strikes y la banda de calificación.
+- **`chain`**, contra el IB falso:
+  - lotes de como mucho `GEX_BATCH_SIZE`;
+  - todo se cancela al terminar cada lote;
+  - nunca hay dos lotes a la vez;
+  - un timeout deja datos parciales: los que faltan cuentan como 0 o se descartan;
+  - se usa Black-Scholes cuando falta la gamma de IB.
+- **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
+- **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
+
+Frontend: solo `tsc --noEmit` y eslint en la v1. La comprobación visual se hace a mano contra TWS y la referencia.
+
+## 10. Fuera de alcance (v1)
+
+- Heatmap, agregar varios vencimientos o elegir el vencimiento de las barras.
+- Barrido de spot (gamma flip), vanna, charm y DEX.
+- Opciones sobre futuros (ES, NQ).
+- Auth, varios usuarios, despliegue y servicio de arranque automático.
+- Pre-market y post-market. Velas que no sean las normales (por ejemplo Heikin Ashi).
+- Los controles Indicadores, Comparar, Contexto, Enfoque y Público de la referencia, el cambio de idioma y la FAQ.
+- Tests del frontend y alertas.
+
+## 11. Hechos que hay que comprobar al implementar
+
+1. **Permisos de datos de índices:** SPX, NDX y RUT pueden necesitar una suscripción aparte de OPRA. Si falta, la UI debe mostrar un error claro.
+2. **Datos al cierre fuera de horario:** confirmar que `reqMarketDataType(2)` devuelve volumen, OI y greeks de las opciones.
+3. **Series AM-settled:** cómo indica IB su último día de negociación (`lastTradeDateOrContractMonth` o el `lastTradeTime` de `ContractDetails`), para poder excluirlas.
+4. **Líneas de datos y velas:** si las suscripciones con `keepUpToDate` cuentan como líneas de datos. Si cuentan, ajustar `GEX_BATCH_SIZE`.
+5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80.
+6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto.
+7. **Contratos sin operaciones:** IB puede no enviar el tick de volumen; se tratan como 0 al llegar al timeout.
+
+## 12. Orden de construcción
+
+Cada paso es una entrega vertical que se puede comprobar por sí sola.
+
+1. **Esqueleto y conexión.**
+   - Qué incluye: proyecto `uv` con FastAPI, app Vite con React, `.env.example`, conexión a IB con descubrimiento de puerto y reconexión, `/api/health`, y el estado enviado por WebSocket al indicador de la UI.
+   - Hecho cuando el indicador cambia al abrir y cerrar TWS.
+2. **Núcleo de cálculo con TDD.**
+   - Qué incluye: todo `gex.py`.
+   - Hecho cuando los tests de §9 pasan.
+3. **Cadena y una foto bajo demanda.**
+   - Qué incluye: `contracts` y `chain` probados contra el IB falso, y `GET /api/profile/SPY` en vivo, sin grabar.
+   - Hecho cuando los valores cuadran con la cadena de opciones de TWS.
+4. **Gráfico.**
+   - Qué incluye: las velas (REST más actualizaciones por WebSocket), el SPOT, el perfil de barras, los niveles mayores, la zero gamma, el cambio VOL/OI, el tooltip, la leyenda, la cuenta atrás y la marca de agua.
+   - Hecho cuando se parece a la referencia.
+5. **Ciclo continuo.**
+   - Qué incluye: el scheduler de 60 s con la watchlist y los activos, el horario por `liquidHours`, y el envío de fotos por WebSocket.
+6. **Grabación e historial.**
+   - Qué incluye: SQLite, `/api/sessions` y `/api/profiles`, los selectores de sesión y perfil, y la línea vertical del perfil pasado.
+7. **Fuera de horario y acabado.**
+   - Qué incluye: la carga "cierre", los tres estados de conexión y el contador de descartados.
