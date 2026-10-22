@@ -1,0 +1,35 @@
+[project]
+name = "trade-gamma"
+version = "0.1.0"
+description = "Gamma exposure dashboard over Interactive Brokers data"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [
+  { name = "Yemil Godinez", email = "yemilgr@gmail.com" },
+]
+dependencies = [
+    "fastapi>=0.161.0",
+    "ib-async>=2.1.0",
+    "python-dotenv>=1.2.4",
+    "uvicorn>=0.54.0",
+    "websockets>=17.3",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+# A WebSocket test that never gets its message fails instead of hanging
+timeout = 10
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.0",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-timeout>=2.4.0",
+]

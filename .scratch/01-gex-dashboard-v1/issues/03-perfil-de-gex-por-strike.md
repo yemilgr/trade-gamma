@@ -28,4 +28,4 @@ El perfil se calcula una sola vez, al cargar el ticker. El refresco continuo es 
 - [ ] La longitud de cada barra se normaliza con el mayor |neto| de la foto, y su grosor es más o menos el 70% del espacio entre strikes.
 - [ ] Hay tests contra el IB falso que cubren el tamaño de los lotes, la cancelación entre lotes, que nunca se solapen y el timeout con datos parciales.
 - [ ] Comprobación manual: en un par de strikes de SPY, la gamma, el volumen y el OI coinciden con los de la cadena de opciones en TWS.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

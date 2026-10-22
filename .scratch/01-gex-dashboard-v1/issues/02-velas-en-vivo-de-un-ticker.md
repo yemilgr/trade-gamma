@@ -27,4 +27,4 @@ Las velas ocupan la mitad izquierda del panel; la derecha queda libre para el pe
 - [ ] La cuenta atrás va en hora ET y llega a cero justo al cierre de la vela.
 - [ ] Se mantiene el `attributionLogo` de Lightweight Charts.
 - [ ] Hay tests contra el IB falso que cubren la resolución de acciones y ETFs, la suscripción compartida y su cancelación, y la elección del spot.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

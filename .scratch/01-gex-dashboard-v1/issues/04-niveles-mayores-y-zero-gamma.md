@@ -29,4 +29,4 @@ El botón **líneas** oculta y vuelve a mostrar los niveles y la zero gamma; el 
 - [ ] El perfil de la API trae `majors` y `zero_gamma` de las dos métricas.
 - [ ] Los estilos y colores de las líneas son los de §8.2, y la etiqueta lleva el DTE real.
 - [ ] La leyenda y el botón **líneas** funcionan.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

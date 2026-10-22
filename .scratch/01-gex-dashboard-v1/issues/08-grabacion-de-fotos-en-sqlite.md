@@ -20,4 +20,4 @@ Spec: [docs/SPEC.md](../../../docs/SPEC.md), §7.4, §7.6 y §7.8 (`/api/session
 - [ ] `GET /api/profile/{symbol}?snapshot=latest|<id>` sirve el perfil calculado desde lo grabado.
 - [ ] La base de datos va en `GEX_DB_PATH`, y su carpeta se crea si no existe.
 - [ ] Hay tests que cubren: grabar y leer una foto; que el perfil calculado desde lo grabado sea igual al calculado en vivo; y la lista de sesiones.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

@@ -23,4 +23,4 @@ La watchlist y la grabación son del ticket 08.
 - [ ] Los strikes se recalifican cuando el spot se acerca al borde de la banda.
 - [ ] `market` (`open` / `closed`) aparece en `/api/health` y en el mensaje `status`.
 - [ ] Hay tests con el IB falso y un reloj controlado que cubren el periodo del ciclo, el caso en que un ciclo se alarga, el horario regular y la entrada y salida de tickers activos.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

@@ -26,4 +26,4 @@ Spec: [docs/SPEC.md](../../../docs/SPEC.md), §7.3 (paso 4), §7.5 (Black-Schole
 - [ ] El perfil incluye `strikes` (volumen, OI e IV de la call y de la put) y `discarded`.
 - [ ] El tooltip muestra los importes en $M.
 - [ ] El aviso de descartados solo aparece si N > 0.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

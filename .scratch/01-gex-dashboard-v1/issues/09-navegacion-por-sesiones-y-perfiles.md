@@ -22,4 +22,4 @@ En la barra superior eliges la **sesión** (las fechas con grabaciones, más hoy
 - [ ] En un perfil pasado la vista queda congelada, con la línea vertical y el SPOT de la foto.
 - [ ] Volver a "último" retoma la vista en vivo.
 - [ ] Hay tests de la lista de perfiles cada 15 minutos y de las velas de una sesión pasada contra el IB falso.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

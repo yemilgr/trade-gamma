@@ -22,4 +22,4 @@ Fuera del horario regular, en fines de semana y en festivos:
 - [ ] El 1.er vencimiento cambia en la apertura siguiente.
 - [ ] Se deja anotado en `## Comments` si el tipo 2 trae volumen, OI y greeks de las opciones (§11.2). Si no los trae, la UI muestra "sin datos" en vez de un perfil vacío.
 - [ ] Hay tests con un reloj controlado que cubren: dentro y fuera de horario, el ticker con grabación y sin ella, y el cambio de vencimiento.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

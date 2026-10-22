@@ -19,4 +19,4 @@ Spec: [docs/SPEC.md](../../../docs/SPEC.md), §7.1, §7.8 (errores) y §8.4. Voc
 - [ ] El cliente reintenta el WebSocket con esperas crecientes y vuelve a enviar su `subscribe` al reconectar.
 - [ ] Los tres estados del indicador siguen lo que pasa de verdad: activo, IB desconectado y sin backend.
 - [ ] Hay tests con un IB falso que se desconecta y vuelve.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.

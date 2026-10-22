@@ -6,6 +6,35 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Local dashboard that plots the gamma exposure (GEX) map of any optionable ticker (ETFs, stocks, indices) over its candlestick chart, from Interactive Brokers data via [ib_async](https://ib-async.readthedocs.io/). Backend: FastAPI. Frontend: React + Vite + TypeScript with Lightweight Charts. The design is in `docs/SPEC.md` (Spanish), modelled on `docs/reference.png`.
 
+## Setup & Running
+
+Needs TWS or IB Gateway running with the API enabled. The backend tries ports 7497 and 7496 (TWS), then 4002 and 4001 (Gateway); there is no port setting.
+
+```bash
+# Backend: Python 3.13 via uv, on 127.0.0.1:8000
+cd backend
+uv sync
+cp .env.example .env    # IB_HOST, IB_CLIENT_ID (11, not trade-kit's 1), API_PORT…
+uv run main.py
+uv run pytest           # tests drive IBConnection against a fake ib_async.IB (tests/conftest.py)
+
+# Frontend: Vite dev server on 127.0.0.1:5173, proxying /api and /ws to the backend
+cd frontend
+npm install
+npm run dev
+npm run typecheck       # tsc -b (the root tsconfig only holds project references)
+npm run lint
+```
+
+## Architecture
+
+- **`backend/main.py`**: entry point. Builds everything inside `asyncio.run`, so uvicorn and ib_async share one event loop (never `util.patchAsyncio()` / `nest_asyncio`). Keeps ib_async's own logs at WARNING unless `LOG_LEVEL=DEBUG`: its INFO logs every account position.
+- **`backend/src/config.py`**: `Config.from_env()` reads `backend/.env`; real environment variables win.
+- **`backend/src/ib_conn.py`**: `IBConnection`. `connect()` probes the candidate ports and connects read-only (`readonly=True`, `fetchFields=StartupFetchNONE`) to the first listening one. `keep_connected()` reconnects whenever the connection ends, waiting 1, 2, 4… s (at most 60) between failed attempts. `start()` runs it in the background and returns once the first attempt has finished; `stop()` cancels it before disconnecting, since ib_async's `disconnect()` also fires `disconnectedEvent`. `on_status` listeners hear each change of `status` (`IbStatus`: `connected` / `disconnected`).
+- **`backend/src/api.py`**: `create_app(connection)`. The lifespan calls `connection.start()` / `stop()`, so the app serves with a known IB status. `GET /api/health`; `/ws` sends a `status` message on connect and on every change.
+- **`frontend/src/ws.ts`**: `useConnectionStatus()` turns `/ws` status messages into the indicator's three states (`ConnectionStatus`: `active`, `ib-disconnected`, `no-backend`). No reconnect yet (ticket 11).
+- **`frontend/vite.config.ts`**: the dev server proxies `/api` and `/ws` to `127.0.0.1:API_PORT`, read from `backend/.env` (or the environment) like the backend does.
+
 ## Agent skills
 
 ### Issue tracker

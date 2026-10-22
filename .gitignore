@@ -15,6 +15,9 @@ frontend/dist/
 # Grabaciones de GEX (SQLite)
 data/
 
+# Playwright MCP screenshots and logs
+.playwright-mcp/
+
 # IDE
 .vscode/
 .idea/

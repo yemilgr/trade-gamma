@@ -65,7 +65,7 @@ trade-gamma/
 ├── backend/
 │   ├── pyproject.toml        # uv, Python ≥ 3.12
 │   ├── .env.example
-│   ├── main.py               # entrada: uvicorn + lifespan (conecta IB, arranca scheduler)
+│   ├── main.py               # entrada: arranca uvicorn
 │   ├── src/
 │   │   ├── config.py         # Config.from_env()
 │   │   ├── models.py         # dataclasses puras: Snapshot, ContractRow, Profile…
@@ -76,11 +76,11 @@ trade-gamma/
 │   │   ├── store.py          # SQLite
 │   │   ├── candles.py        # velas históricas + keepUpToDate
 │   │   ├── scheduler.py      # ciclos, watchlist + activos, horario regular
-│   │   └── api.py            # rutas REST + WebSocket
+│   │   └── api.py            # rutas REST + WebSocket; su lifespan conecta IB (y arranca el scheduler)
 │   └── tests/
 ├── frontend/
 │   ├── package.json
-│   ├── vite.config.ts        # proxy /api y /ws → 127.0.0.1:8000
+│   ├── vite.config.ts        # proxy /api y /ws → 127.0.0.1:API_PORT (leído de backend/.env)
 │   └── src/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts
@@ -354,7 +354,7 @@ Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-k
 - **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
 - **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
 
-Frontend: solo `tsc --noEmit` y eslint en la v1. La comprobación visual se hace a mano contra TWS y la referencia.
+Frontend: solo `npm run typecheck` (`tsc -b`) y eslint en la v1. La comprobación visual se hace a mano contra TWS y la referencia.
 
 ## 10. Fuera de alcance (v1)
 

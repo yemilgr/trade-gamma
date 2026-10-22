@@ -22,4 +22,4 @@ SPX, NDX y RUT se cargan igual que una acción: velas, spot y perfil.
 - [ ] Las velas y el horario regular de los índices funcionan (§11.6).
 - [ ] Hay tests de la resolución, la fusión de trading classes y la exclusión de la serie AM.
 - [ ] Comprobación manual: SPX carga y sus barras cuadran con la cadena de opciones en TWS.
-- [ ] Pasan `uv run pytest`, `tsc --noEmit` y eslint.
+- [ ] Pasan `uv run pytest`, `npm run typecheck` y eslint.
