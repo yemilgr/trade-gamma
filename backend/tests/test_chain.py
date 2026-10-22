@@ -209,7 +209,8 @@ async def test_a_batch_waits_on_while_its_data_keeps_arriving(chain_with, ib):
 
 
 async def test_a_batch_waits_on_for_data_even_if_no_contract_completes(chain_with, ib):
-    # Outside regular hours IB sends volume and open interest, but no greeks
+    # Volume and open interest, but no greeks, as on live lines outside
+    # regular hours
     ib.snapshot_data["SPY"] = {"last": 100.0}
     ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [99, 100, 101])]
     data = complete_data("SPY", "20261022", [99, 100, 101])
@@ -251,3 +252,35 @@ async def test_a_batch_waits_for_greeks_that_come_without_a_gamma_to_bring_one(
     snapshot = await chain_with(batch_timeout=1).snapshot("SPY")
 
     assert [row.gamma for row in snapshot.rows] == [0.05, 0.05]
+
+
+async def test_outside_regular_hours_a_snapshot_has_ibs_data_at_the_close(chain_with, ib):
+    # Live lines then bring no greeks, so no contract would have a gamma
+    ib.market_open = False
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+
+    snapshot = await chain_with(batch_timeout=0.05).snapshot("SPY")
+
+    assert snapshot.data_mode == "frozen"
+    assert [row.gamma for row in snapshot.rows] == [0.05, 0.05]
+    # The spot and candles stay on live data
+    assert ib.market_data_type == 1
+
+
+async def test_a_snapshot_after_the_open_is_live_though_the_one_before_was_frozen(
+    chain_with, ib
+):
+    # ib_async keeps one Ticker per contract, still marked frozen
+    ib.market_open = False
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    ib.market_open = True
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert snapshot.data_mode == "live"

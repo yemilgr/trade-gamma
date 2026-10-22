@@ -94,12 +94,21 @@ function App() {
     }
   })
   const spot = loaded && spotMessage?.symbol === loaded.symbol ? spotMessage.price : null
-  const bars = profile && profile.symbol === loaded?.symbol ? profile.metrics[metric].bars : NO_BARS
+  const shownProfile = profile && profile.symbol === loaded?.symbol ? profile : null
+  const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
   // Not about a ticker that failed to load and was left behind
   const profileShown = profileRequest.symbol === requested.symbol
   const profileAnswered = profileOutcome?.request === profileRequest
   const profileFailure = profileShown && profileAnswered ? profileOutcome.error : null
-  const profileNotice = profileShown && !profileAnswered ? 'cargando perfil de GEX…' : null
+  // A chart with no bars says why, rather than looking broken
+  const profileNotices = [
+    shownProfile?.data_mode === 'frozen' && 'cierre',
+    shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
+  ].filter(Boolean)
+  const profileNotice =
+    profileShown && !profileAnswered
+      ? 'cargando perfil de GEX…'
+      : profileNotices.join(' · ') || null
 
   return (
     <div className="app">

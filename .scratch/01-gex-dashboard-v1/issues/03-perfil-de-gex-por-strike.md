@@ -69,3 +69,12 @@ El perfil se calcula una sola vez, al cargar el ticker. El refresco continuo es 
     - Ticket 06: se fusionan todas las trading classes SMART de multiplicador 100. SPY también tiene `2SPY`, opciones ajustadas con multiplicador 100 en otras fechas: el día que coincida con uno de los dos primeros vencimientos, entraría en las barras.
     - Ticket 08: guardar las `expirations` en la tabla `snapshot`.
     - Un ticker abandonado a medio cargar sigue pidiendo sus lotes hasta terminar, y retrasa el siguiente.
+
+- 2026-10-23 (debug): "Las barras de GEX nunca salen en el gráfico." Todas las pruebas fueron después de las 16:00 ET, y entonces el perfil salía sin ninguna barra (no "casi vacío"): `GET /api/profile/SPY` daba 0 barras en VOL y en OI.
+  - **Causa:** con el tipo 1, fuera de horario IB envía el volumen y el OI de las opciones pero ningún greek. Ningún contrato tenía gamma, ni del 0DTE ni del 1DTE, y `gex.profile` deja fuera los que no la tienen. El gráfico dibuja bien las barras en cuanto el perfil las trae (comprobado con Playwright con un perfil real).
+  - **Corregido**, adelantando una parte del ticket 10:
+    - Cada lote pide sus líneas con `reqMarketDataType(2)` y vuelve al tipo 1 al cancelarlas. En horario regular el tipo 2 da los datos en vivo, y fuera de él los del cierre. La foto es `frozen` si IB marca alguna línea como congelada (`Ticker.marketDataType` 2), sin calcular el horario. `_forget` también limpia ese campo, porque `ib_async` reutiliza el `Ticker`.
+    - La UI muestra "cierre" con un perfil `frozen`, y "sin datos de VOL" (u OI) cuando la métrica no tiene ninguna barra.
+    - Resultado ahora, fuera de horario: 45 barras en VOL, `data_mode: frozen`.
+  - **Corrige el comentario anterior:** con el tipo 2 sí llegan la gamma (los 184 contratos, 0DTE y 1DTE) y el volumen, pero nunca el OI. Las barras OI salen vacías fuera de horario. SPEC §7.1, §7.3, §8.2 y §11.2 actualizadas.
+  - Sigue pendiente la comprobación manual en horario regular, que también confirma que el tipo 2 da datos en vivo (lo dice la documentación de IB, pero no se ha podido ver).

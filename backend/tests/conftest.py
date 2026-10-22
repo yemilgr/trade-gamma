@@ -7,8 +7,9 @@ qualifies contracts and serves historical bars and market data, recording
 each request and the subscriptions still open, and tests stream new data
 through it (update_bar, tick). It lists option chains and their contracts,
 and streams each option's data (option_data) soon after its line is
-requested. Ports opens real listening sockets standing in for TWS/Gateway
-API ports.
+requested, outside regular hours (market_open) as IB does for the market
+data type asked for. Ports opens real listening sockets standing in for
+TWS/Gateway API ports.
 """
 
 import asyncio
@@ -65,6 +66,11 @@ class FakeIB:
         # seconds if it has one; nothing if not here
         self.option_data: dict[str, dict] = {}
         self.option_delays: dict[str, float] = {}
+        # Outside regular hours, live lines (market data type 1) bring no
+        # greeks; frozen ones (2) bring the data at the close but no open
+        # interest, and IB says they're frozen
+        self.market_open = True
+        self.market_data_type = 1
         # What a snapshot of each symbol's market data (reqTickersAsync) holds
         self.snapshot_data: dict[str, dict] = {}
         # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
@@ -206,6 +212,11 @@ class FakeIB:
         self.market_data_log.append(f"+{key}")
         ticker = self.market_data[key] = self._tickers.setdefault(key, Ticker(contract=contract))
         data = self.option_data.get(key, {})
+        if not self.market_open and self.market_data_type == 2:
+            data = {"marketDataType": 2} | data
+            data = {f: v for f, v in data.items() if not f.endswith("OpenInterest")}
+        elif not self.market_open:
+            data = {f: v for f, v in data.items() if f != "modelGreeks"}
         if "101" not in genericTickList.split(","):
             data = {f: v for f, v in data.items() if not f.endswith("OpenInterest")}
         loop = asyncio.get_running_loop()
@@ -217,6 +228,9 @@ class FakeIB:
         # Nothing arrives on a line cancelled since
         if self.market_data.get(key) is ticker:
             self.tick(key, **{field: value})
+
+    def reqMarketDataType(self, marketDataType: int):
+        self.market_data_type = marketDataType
 
     def cancelMktData(self, contract):
         key = contract.localSymbol or contract.symbol

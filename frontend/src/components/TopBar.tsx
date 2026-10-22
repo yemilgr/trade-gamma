@@ -13,7 +13,7 @@ type Props = {
   interval: Interval
   metric: Metric
   error: string | null
-  // What's being loaded, while it is
+  // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
   status: ConnectionStatus
   onSymbol: (symbol: string) => void

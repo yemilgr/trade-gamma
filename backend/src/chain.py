@@ -9,10 +9,13 @@ from zoneinfo import ZoneInfo
 from ib_async import IB, Contract, Ticker
 
 from .contracts import Contracts, ib_date
-from .models import ContractRow, Snapshot
+from .models import ContractRow, DataMode, Snapshot
 from .spot import current_spot
 
 ET = ZoneInfo("America/New_York")
+
+# IB's market data types
+LIVE, FROZEN = 1, 2
 
 
 class NoSpot(LookupError):
@@ -41,6 +44,7 @@ def _forget(ticker: Ticker):
     keeps one Ticker per contract, and IB may not send it all again."""
     ticker.modelGreeks = None
     ticker.volume = ticker.callOpenInterest = ticker.putOpenInterest = math.nan
+    ticker.marketDataType = LIVE
 
 
 def _fields_sent(ticker: Ticker) -> int:
@@ -112,15 +116,24 @@ class Chain:
         window = await self.contracts.options(underlying, spot, session)
         options = window.contracts
         rows = []
+        frozen = False
         for start in range(0, len(options), self.batch_size):
             async with self._batch_lock:
-                rows += await self._batch(options[start : start + self.batch_size])
-        return Snapshot(underlying.symbol, session, ts, spot, "live", window.expirations, rows)
+                batch, batch_frozen = await self._batch(options[start : start + self.batch_size])
+            rows += batch
+            frozen = frozen or batch_frozen
+        data_mode: DataMode = "frozen" if frozen else "live"
+        return Snapshot(underlying.symbol, session, ts, spot, data_mode, window.expirations, rows)
 
-    async def _batch(self, options: list[Contract]) -> list[ContractRow]:
+    async def _batch(self, options: list[Contract]) -> tuple[list[ContractRow], bool]:
         """The options' data once it's complete, or as it is once the batch
-        timeout passes with none of it arriving. Their lines are all
-        cancelled before this returns."""
+        timeout passes with none of it arriving; and whether IB sent any of
+        it frozen, as at the close. Their lines are all cancelled before
+        this returns."""
+        # Frozen data is live during regular hours, and the data at the
+        # close outside them, when live lines bring no greeks (nor frozen
+        # ones the open interest)
+        self.ib.reqMarketDataType(FROZEN)
         # Tick 101 is the open interest
         tickers = [self.ib.reqMktData(option, "101") for option in options]
         # Nothing IB sends can arrive before this returns to the event loop
@@ -152,8 +165,11 @@ class Chain:
                     await asyncio.wait_for(progress.wait(), self.batch_timeout)
                 except TimeoutError:
                     break
-            return [_row(ticker) for ticker in tickers]
+            frozen = any(ticker.marketDataType == FROZEN for ticker in tickers)
+            return [_row(ticker) for ticker in tickers], frozen
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
                 self.ib.cancelMktData(ticker.contract)
+            # The spot and candles stay on live data
+            self.ib.reqMarketDataType(LIVE)

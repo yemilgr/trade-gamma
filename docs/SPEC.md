@@ -127,7 +127,7 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
 ### 7.1 Conexión (`ib_conn`)
 
 - Descubrimiento de puerto copiado de trade-kit (`port_listening`, `_discover_port`).
-- `reqMarketDataType(1)` en horario regular y `reqMarketDataType(2)` solo para la carga "cierre".
+- Las líneas de las opciones de cada foto se piden con `reqMarketDataType(2)`: en horario regular IB da con él los datos en vivo, y fuera de él los últimos al cierre, porque entonces las líneas en vivo no traen greeks (§11.2). Después de cada lote se vuelve al tipo 1, el del spot.
 - Reconexión automática cuando IB se desconecta, con esperas de 1, 2, 4… hasta 60 s. TWS y Gateway se reinician solos una vez al día. Al reconectar se vuelven a suscribir el spot y las velas activas.
 - El estado (`connected` / `disconnected`) se publica por WebSocket.
 
@@ -155,7 +155,7 @@ Para un ticker:
    - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de `bidGreeks` y `askGreeks`.
    - **Si no hay ni gamma ni IV**, el contrato se descarta (gamma `NULL`).
    - **Volumen y OI que no llegan** cuentan como 0. El OI de una call se lee en `callOpenInterest` y el de una put en `putOpenInterest`.
-5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, expirations, rows)`. Lleva sus dos vencimientos aunque alguno no tenga contratos en la ventana: las barras son siempre del 1.º.
+5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, expirations, rows)`. Lleva sus dos vencimientos aunque alguno no tenga contratos en la ventana: las barras son siempre del 1.º. Su modo de datos es `frozen` si IB marca alguna de sus líneas como congelada (`marketDataType` 2), y si no `live`.
 
 Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` global). `ib_async` ya limita por su cuenta el ritmo de peticiones.
 
@@ -320,7 +320,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Botón líneas:** oculta los niveles mayores y la zero gamma. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
-- **Avisos:** "cierre" si el modo de datos es `frozen`, y "descartados: N" si N > 0.
+- **Avisos:** "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.
 
 ### 8.3 Modos de vista
 
@@ -373,7 +373,7 @@ Frontend: solo `npm run typecheck` (`tsc -b`) y eslint en la v1. La comprobació
 ## 11. Hechos que hay que comprobar al implementar
 
 1. **Permisos de datos de índices:** SPX, NDX y RUT pueden necesitar una suscripción aparte de OPRA. Si falta, la UI debe mostrar un error claro.
-2. **Datos al cierre fuera de horario:** confirmar que `reqMarketDataType(2)` devuelve volumen, OI y greeks de las opciones.
+2. **Datos al cierre fuera de horario:** confirmar que `reqMarketDataType(2)` devuelve volumen, OI y greeks de las opciones. Trae los greeks y el volumen, pero no el OI (22 oct, SPY en TWS paper, después del cierre): en 8 s no llegó el de ningún contrato. Las líneas en vivo, al revés, traen el OI y ningún greek. Por eso fuera de horario las barras OI salen vacías y la UI dice "sin datos de OI".
 3. **Series AM-settled:** cómo indica IB su último día de negociación (`lastTradeDateOrContractMonth` o el `lastTradeTime` de `ContractDetails`), para poder excluirlas.
 4. **Líneas de datos y velas:** si las suscripciones con `keepUpToDate` cuentan como líneas de datos. Si cuentan, ajustar `GEX_BATCH_SIZE`.
 5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80. Contados desde la petición, no (22 oct, SPY en TWS paper): en los lotes 2.º y 3.º solo 1 de los 90 contratos del 1DTE tuvo volumen y OI, y con 6 s los 90. Por eso la espera se cuenta desde el último dato que llegó (§7.3).
