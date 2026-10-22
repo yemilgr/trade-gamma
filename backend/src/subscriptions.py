@@ -1,0 +1,79 @@
+"""What each WebSocket client is subscribed to, and the IB streams behind it."""
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+from ib_async import IB
+
+from .candles import CandleStream, Interval
+from .contracts import Contracts, UnknownTicker
+from .spot import SpotStream
+from .streams import Listener, Stream
+
+
+class Subscription(NamedTuple):
+    symbol: str
+    interval: Interval
+
+
+def _join[K, S: Stream](
+    streams: dict[K, S], key: K, client: Listener, open_stream: Callable[[], S]
+):
+    """Add client to the stream at key, opening it if there is none."""
+    if key not in streams:
+        streams[key] = open_stream()
+    streams[key].add(client)
+
+
+def _leave[K](streams: dict[K, Stream], key: K, client: Listener):
+    """Take client off the stream at key, closing it if it was the last."""
+    stream = streams[key]
+    stream.remove(client)
+    if not stream.listeners:
+        stream.close()
+        del streams[key]
+
+
+class Subscriptions:
+    """Each client is subscribed to one ticker at one candle interval.
+    Clients on the same ticker share its spot line, and those also on the
+    same interval share its candle stream; each is cancelled once its last
+    client leaves."""
+
+    def __init__(self, ib: IB, contracts: Contracts):
+        self.ib = ib
+        self.contracts = contracts
+        self._subscribed: dict[Listener, Subscription] = {}
+        self._spots: dict[str, SpotStream] = {}
+        self._candles: dict[Subscription, CandleStream] = {}
+
+    async def subscribe(self, client: Listener, symbol: str, interval: Interval):
+        """Subscribe client to symbol at interval, instead of whatever it
+        was subscribed to. Raises UnknownTicker, leaving it subscribed to
+        nothing, if IB doesn't recognise symbol."""
+        try:
+            contract = await self.contracts.underlying(symbol)
+        except UnknownTicker:
+            self.unsubscribe(client)
+            raise
+        new = Subscription(contract.symbol, interval)
+        old = self._subscribed.get(client)
+        if new == old:
+            return
+        self._subscribed[client] = new
+        # Join the new streams before leaving the old: one the client
+        # stays on (the spot, when only the interval changes) stays open
+        if old is None or old.symbol != new.symbol:
+            _join(self._spots, new.symbol, client, lambda: SpotStream(self.ib, contract))
+            if old is not None:
+                _leave(self._spots, old.symbol, client)
+        _join(self._candles, new, client, lambda: CandleStream(self.ib, contract, interval))
+        if old is not None:
+            _leave(self._candles, old, client)
+
+    def unsubscribe(self, client: Listener):
+        """Subscribe client to nothing."""
+        old = self._subscribed.pop(client, None)
+        if old is not None:
+            _leave(self._spots, old.symbol, client)
+            _leave(self._candles, old, client)

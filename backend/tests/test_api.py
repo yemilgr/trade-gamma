@@ -1,6 +1,8 @@
-"""How the API reports the IB connection: /api/health and /ws status messages."""
+"""The HTTP and WebSocket API: the IB connection's status, a ticker's
+candles, and its live spot and candles over /ws."""
 
 import pytest
+from conftest import bar, until
 from fastapi.testclient import TestClient
 
 from src.api import create_app
@@ -40,3 +42,88 @@ def test_ws_sends_the_new_status_each_time_ib_drops_or_comes_back(serve, ports, 
         assert ws.receive_json() == {"type": "status", "ib": "disconnected"}
         # TWS is still listening, so the backend reconnects on its own
         assert ws.receive_json() == {"type": "status", "ib": "connected"}
+
+
+def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, ports, ib):
+    ib.session_bars = [
+        bar("2026-10-22T13:30:00Z", 760.00, 761.20, 759.50, 760.90),
+        bar("2026-10-22T13:45:00Z", 760.90, 762.00, 760.40, 761.75),
+    ]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/SPY", params={"interval": "15m"})
+
+    assert response.json() == [
+        {"time": 1792675800, "open": 760.00, "high": 761.20, "low": 759.50, "close": 760.90},
+        {"time": 1792676700, "open": 760.90, "high": 762.00, "low": 760.40, "close": 761.75},
+    ]
+    [request] = ib.historical_requests
+    assert request.contract.symbol == "SPY"
+    assert (request.endDateTime, request.durationStr, request.barSizeSetting) == (
+        "",
+        "1 D",
+        "15 mins",
+    )
+    assert (request.whatToShow, request.useRTH, request.keepUpToDate) == (
+        "TRADES",
+        True,
+        False,
+    )
+
+
+def test_candles_of_a_ticker_ib_does_not_recognise_are_a_404(serve, ports, ib):
+    ib.unknown_symbols.add("ZZZZ")
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/ZZZZ", params={"interval": "5m"})
+
+    assert response.status_code == 404
+    assert "ZZZZ" in response.json()["error"]
+    assert ib.historical_requests == []
+
+
+def test_ws_streams_the_spot_and_candles_of_the_ticker_subscribed_to(serve, ports, ib):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        # On the app's event loop, as IB would
+        client.portal.call(until, lambda: ib.bar_streams)
+        client.portal.call(lambda: ib.tick("SPY", last=763.53))
+        client.portal.call(
+            lambda: ib.update_bar(
+                ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763, 763.53)
+            )
+        )
+
+        spot, candle = ws.receive_json(), ws.receive_json()
+        assert (spot["type"], spot["symbol"], spot["price"]) == ("spot", "SPY", 763.53)
+        assert (candle["type"], candle["symbol"], candle["interval"]) == (
+            "candle",
+            "SPY",
+            "5m",
+        )
+        assert candle["bar"]["close"] == 763.53
+
+
+def test_a_client_closing_its_socket_leaves_the_streams_it_watched(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+            client.portal.call(until, lambda: ib.bar_streams)
+
+        client.portal.call(until, lambda: ib.bar_streams == [] and ib.market_data == {})
+
+
+def test_subscribing_to_a_ticker_ib_does_not_recognise_keeps_the_socket_open(
+    serve, ports, ib
+):
+    ib.unknown_symbols.add("ZZZZ")
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        ws.send_json({"type": "subscribe", "symbol": "ZZZZ", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+
+        client.portal.call(until, lambda: ib.bar_streams)
+        client.portal.call(lambda: ib.tick("SPY", last=763.53))
+        assert ws.receive_json()["price"] == 763.53

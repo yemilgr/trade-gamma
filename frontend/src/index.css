@@ -9,6 +9,7 @@
   --negative: #e05561;
   --warning: #e0a030;
   --spot: #5bc0de;
+  --watermark: rgba(209, 212, 220, 0.07);
 
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -49,6 +50,46 @@ body {
   margin-left: auto;
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.field label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.field input,
+.field select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.field input {
+  width: 80px;
+  text-transform: uppercase;
+}
+
+.field input:focus,
+.field select:focus {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.top-bar-error {
+  align-self: flex-end;
+  padding-bottom: 5px;
+  color: var(--negative);
+}
+
 .status-badge {
   display: inline-flex;
   align-items: center;
@@ -81,4 +122,29 @@ body {
 .chart-area {
   flex: 1;
   min-height: 0;
+}
+
+.gex-chart {
+  position: relative;
+  height: 100%;
+}
+
+.gex-chart-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.candle-countdown {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }

@@ -71,10 +71,13 @@ trade-gamma/
 │   │   ├── models.py         # dataclasses puras: Snapshot, ContractRow, Profile…
 │   │   ├── ib_conn.py        # conexión, descubrimiento de puerto, reconexión, estado
 │   │   ├── contracts.py      # ticker → subyacente, cadena, vencimientos, strikes, horario
+│   │   ├── spot.py           # streaming del spot del subyacente
 │   │   ├── chain.py          # ciclo por lotes → Snapshot
 │   │   ├── gex.py            # cálculo puro: GEX, mayores, ZG, Black-Scholes
 │   │   ├── store.py          # SQLite
 │   │   ├── candles.py        # velas históricas + keepUpToDate
+│   │   ├── streams.py        # suscripción de IB compartida entre clientes WebSocket
+│   │   ├── subscriptions.py  # a qué está suscrito cada cliente WebSocket
 │   │   ├── scheduler.py      # ciclos, watchlist + activos, horario regular
 │   │   └── api.py            # rutas REST + WebSocket; su lifespan conecta IB (y arranca el scheduler)
 │   └── tests/
@@ -83,7 +86,7 @@ trade-gamma/
 │   ├── vite.config.ts        # proxy /api y /ws → 127.0.0.1:API_PORT (leído de backend/.env)
 │   └── src/
 │       ├── App.tsx
-│       ├── api.ts · ws.ts · types.ts
+│       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
 │       ├── components/       # TopBar, Legend, StatusBadge, Tooltip
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
 └── docs/

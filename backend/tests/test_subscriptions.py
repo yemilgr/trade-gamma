@@ -1,0 +1,196 @@
+"""What each WebSocket client watches, and the IB streams it shares with others."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+from conftest import bar, until
+
+from src.contracts import Contracts, UnknownTicker
+from src.subscriptions import Subscriptions
+
+
+@pytest.fixture
+def subscriptions(ib):
+    return Subscriptions(ib, Contracts(ib))
+
+
+def of_type(kind: str, messages: list[dict]) -> list[dict]:
+    return [message for message in messages if message["type"] == kind]
+
+
+async def test_a_client_gets_each_update_of_the_candle_in_progress(subscriptions, ib):
+    client = []
+
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+    [stream] = ib.bar_streams
+    ib.update_bar(stream, bar("2026-10-22T19:55:00Z", 763.10, 763.60, 763.00, 763.53))
+
+    assert of_type("candle", client) == [
+        {
+            "type": "candle",
+            "symbol": "SPY",
+            "interval": "5m",
+            "bar": {
+                "time": 1792698900,
+                "open": 763.10,
+                "high": 763.60,
+                "low": 763.00,
+                "close": 763.53,
+            },
+        }
+    ]
+
+
+async def test_a_client_gets_the_spot_each_time_it_changes(subscriptions, ib):
+    client = []
+
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    ib.tick("SPY", at=datetime(2026, 10, 22, 19, 44, tzinfo=UTC), last=763.53)
+    ib.tick("SPY", bid=763.50, bidSize=300)  # the last price, so the spot, stays
+    ib.tick("SPY", last=763.60)
+
+    first, second = of_type("spot", client)
+    assert first == {
+        "type": "spot",
+        "symbol": "SPY",
+        "price": 763.53,
+        "ts": "2026-10-22T19:44:00Z",
+    }
+    assert second["price"] == 763.60
+
+
+async def test_clients_watching_the_same_ticker_and_interval_share_ibs_streams(
+    subscriptions, ib
+):
+    first, second = [], []
+
+    await subscriptions.subscribe(first.append, "SPY", "5m")
+    await subscriptions.subscribe(second.append, "spy", "5m")
+    await until(lambda: ib.bar_streams)
+    ib.tick("SPY", last=763.53)
+    ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763, 763.5))
+
+    assert ib.market_data_requests == ["SPY"]
+    assert len(ib.historical_requests) == 1
+    assert first == second
+    assert [message["type"] for message in first] == ["spot", "candle"]
+
+
+async def test_ibs_streams_are_cancelled_once_their_last_client_leaves(
+    subscriptions, ib
+):
+    first, second = [].append, [].append
+    await subscriptions.subscribe(first, "SPY", "5m")
+    await subscriptions.subscribe(second, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+
+    subscriptions.unsubscribe(first)
+    assert list(ib.market_data) == ["SPY"] and len(ib.bar_streams) == 1
+
+    subscriptions.unsubscribe(second)
+    assert ib.market_data == {} and ib.bar_streams == []
+
+
+async def test_changing_interval_replaces_the_candle_stream_and_keeps_the_spot_line(
+    subscriptions, ib
+):
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+
+    await subscriptions.subscribe(client, "SPY", "1m")
+    await until(lambda: len(ib.historical_requests) == 2)
+
+    [stream] = ib.bar_streams
+    assert stream.barSizeSetting == "1 min"
+    assert ib.market_data_requests == ["SPY"] and list(ib.market_data) == ["SPY"]
+
+
+async def test_changing_ticker_replaces_both_streams(subscriptions, ib):
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+
+    await subscriptions.subscribe(client, "AAPL", "5m")
+    await until(lambda: len(ib.historical_requests) == 2)
+
+    [stream] = ib.bar_streams
+    assert stream.contract.symbol == "AAPL"
+    assert list(ib.market_data) == ["AAPL"]
+
+
+async def test_a_candle_stream_left_before_ib_answers_is_cancelled_once_it_does(
+    subscriptions, ib
+):
+    ib.history_answer = asyncio.Event()
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    await until(lambda: ib.historical_requests)
+
+    subscriptions.unsubscribe(client)
+    ib.history_answer.set()
+
+    await until(lambda: ib.bar_streams == [])
+
+
+async def test_a_client_joining_a_ticker_already_watched_gets_its_spot_at_once(
+    subscriptions, ib
+):
+    first, second = [], []
+    await subscriptions.subscribe(first.append, "SPY", "5m")
+    ib.tick("SPY", last=763.53)
+
+    await subscriptions.subscribe(second.append, "SPY", "15m")
+
+    assert [(m["type"], m["price"]) for m in second] == [("spot", 763.53)]
+
+
+async def test_a_client_gets_the_last_two_candles_once_its_stream_opens(subscriptions, ib):
+    # They may have changed since the client loaded them over REST
+    ib.session_bars = [
+        bar("2026-10-22T19:45:00Z", 762.0, 762.5, 761.8, 762.4),
+        bar("2026-10-22T19:50:00Z", 762.4, 763.2, 762.3, 763.1),
+        bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763.0, 763.5),
+    ]
+    client = []
+
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await until(lambda: len(of_type("candle", client)) == 2)
+
+    assert [m["bar"]["time"] for m in of_type("candle", client)] == [
+        1792698600,
+        1792698900,
+    ]
+
+
+async def test_a_client_joining_a_candle_stream_gets_its_last_two_candles_at_once(
+    subscriptions, ib
+):
+    ib.session_bars = [
+        bar("2026-10-22T19:50:00Z", 762.4, 763.2, 762.3, 763.1),
+        bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763.0, 763.5),
+    ]
+    await subscriptions.subscribe([].append, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+    ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.9, 763.0, 763.8))
+    second = []
+
+    await subscriptions.subscribe(second.append, "SPY", "5m")
+
+    assert [m["bar"]["close"] for m in of_type("candle", second)] == [763.1, 763.8]
+
+
+async def test_subscribing_to_an_unknown_ticker_drops_the_previous_subscription(
+    subscriptions, ib
+):
+    ib.unknown_symbols.add("ZZZZ")
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+
+    with pytest.raises(UnknownTicker):
+        await subscriptions.subscribe(client, "ZZZZ", "5m")
+
+    assert ib.market_data == {} and ib.bar_streams == []

@@ -1,0 +1,182 @@
+import {
+  CandlestickSeries,
+  createChart,
+  createTextWatermark,
+  LineStyle,
+  TickMarkType,
+  type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
+  type ITextWatermarkPluginApi,
+  type Time,
+  type UTCTimestamp,
+} from 'lightweight-charts'
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { CandleCountdown } from '../components/CandleCountdown.tsx'
+import { dayET, timeET } from '../time.ts'
+import type { Candle, Interval } from '../types.ts'
+
+// Live candles go straight to the chart, one by one: as state, React could
+// batch two into one render and drop the first
+export type GexChartHandle = {
+  /** Draw an update of the candle in progress, or a new one. */
+  updateCandle: (candle: Candle) => void
+}
+
+type Props = {
+  symbol: string
+  interval: Interval
+  // The session's candles as loaded; updates come through ref
+  candles: Candle[]
+  spot: number | null
+  ref?: Ref<GexChartHandle>
+}
+
+type Chart = {
+  chart: IChartApi
+  series: ISeriesApi<'Candlestick'>
+  watermark: ITextWatermarkPluginApi<Time>
+  spotLine: IPriceLine | null
+}
+
+// Gap, in pixels, between the last candle and the centre of the chart
+const CENTRE_GAP = 8
+// Candles are spaced to fill the left half, within these bounds (pixels)
+const MIN_BAR_SPACING = 1
+const MAX_BAR_SPACING = 12
+
+function cssColor(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+function watermarkLine(text: string) {
+  return { text, color: cssColor('--watermark'), fontSize: 72 }
+}
+
+function bar(candle: Candle) {
+  return { ...candle, time: candle.time as UTCTimestamp }
+}
+
+/** Fit the candles into the left half of the chart, the last one at the centre. */
+function keepCandlesLeft({ chart, series }: Chart) {
+  const timeScale = chart.timeScale()
+  const half = timeScale.width() / 2
+  // Not laid out yet: the first size change fits them
+  if (!half) return
+  // One bar more than there are, so the first one isn't cut in half
+  const slots = series.data().length + 1
+  const barSpacing = Math.min(
+    Math.max((half - CENTRE_GAP) / slots, MIN_BAR_SPACING),
+    MAX_BAR_SPACING,
+  )
+  timeScale.applyOptions({ barSpacing, rightOffset: (half + CENTRE_GAP) / barSpacing })
+}
+
+/** Draw candle on the chart, unless it's older than the last one there. */
+function updateCandle(current: Chart, candle: Candle) {
+  const last = current.series.data().at(-1)?.time as number | undefined
+  if (last !== undefined && candle.time < last) return
+  current.series.update(bar(candle))
+  // A new candle: the session still has to fit in the left half
+  if (last === undefined || candle.time > last) keepCandlesLeft(current)
+}
+
+export function GexChart({ symbol, interval, candles, spot, ref }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const chartRef = useRef<Chart | null>(null)
+
+  useEffect(() => {
+    const chart = createChart(containerRef.current!, {
+      autoSize: true,
+      layout: {
+        background: { color: cssColor('--bg') },
+        textColor: cssColor('--text-muted'),
+        // Lightweight Charts' licence asks for its logo
+        attributionLogo: true,
+      },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      rightPriceScale: { borderColor: cssColor('--border') },
+      timeScale: {
+        borderColor: cssColor('--border'),
+        timeVisible: true,
+        tickMarkFormatter: (time: Time, type: TickMarkType) =>
+          type === TickMarkType.Time ? timeET(time as number) : dayET(time as number),
+      },
+      localization: {
+        timeFormatter: (time: Time) => `${dayET(time as number)} ${timeET(time as number)}`,
+      },
+    })
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: cssColor('--positive'),
+      downColor: cssColor('--negative'),
+      borderVisible: false,
+      wickUpColor: cssColor('--positive'),
+      wickDownColor: cssColor('--negative'),
+      // The SPOT line stands for the last price
+      lastValueVisible: false,
+      priceLineVisible: false,
+    })
+    const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
+    const current: Chart = { chart, series, watermark, spotLine: null }
+    chartRef.current = current
+    // A right offset applied while the chart resizes is lost: apply it after
+    let frame = 0
+    const onResize = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => keepCandlesLeft(current))
+    }
+    chart.timeScale().subscribeSizeChange(onResize)
+    return () => {
+      cancelAnimationFrame(frame)
+      chart.timeScale().unsubscribeSizeChange(onResize)
+      chart.remove()
+      chartRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const current = chartRef.current!
+    current.series.setData(candles.map(bar))
+    keepCandlesLeft(current)
+  }, [candles])
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      updateCandle: (candle) => {
+        if (chartRef.current) updateCandle(chartRef.current, candle)
+      },
+    }),
+    [],
+  )
+
+  useEffect(() => {
+    const current = chartRef.current!
+    if (spot === null) {
+      if (current.spotLine) current.series.removePriceLine(current.spotLine)
+      current.spotLine = null
+    } else if (current.spotLine) {
+      current.spotLine.applyOptions({ price: spot })
+    } else {
+      current.spotLine = current.series.createPriceLine({
+        price: spot,
+        color: cssColor('--spot'),
+        lineWidth: 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: 'SPOT',
+      })
+    }
+  }, [spot])
+
+  useEffect(() => {
+    chartRef.current!.watermark.applyOptions({ lines: [watermarkLine(`${symbol} ${interval}`)] })
+  }, [symbol, interval])
+
+  return (
+    <div className="gex-chart">
+      <div className="gex-chart-canvas" ref={containerRef} />
+      <CandleCountdown interval={interval} />
+    </div>
+  )
+}

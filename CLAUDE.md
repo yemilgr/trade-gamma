@@ -16,7 +16,7 @@ cd backend
 uv sync
 cp .env.example .env    # IB_HOST, IB_CLIENT_ID (11, not trade-kit's 1), API_PORT…
 uv run main.py
-uv run pytest           # tests drive IBConnection against a fake ib_async.IB (tests/conftest.py)
+uv run pytest           # tests drive the backend against a fake ib_async.IB (tests/conftest.py)
 
 # Frontend: Vite dev server on 127.0.0.1:5173, proxying /api and /ws to the backend
 cd frontend
@@ -31,8 +31,12 @@ npm run lint
 - **`backend/main.py`**: entry point. Builds everything inside `asyncio.run`, so uvicorn and ib_async share one event loop (never `util.patchAsyncio()` / `nest_asyncio`). Keeps ib_async's own logs at WARNING unless `LOG_LEVEL=DEBUG`: its INFO logs every account position.
 - **`backend/src/config.py`**: `Config.from_env()` reads `backend/.env`; real environment variables win.
 - **`backend/src/ib_conn.py`**: `IBConnection`. `connect()` probes the candidate ports and connects read-only (`readonly=True`, `fetchFields=StartupFetchNONE`) to the first listening one. `keep_connected()` reconnects whenever the connection ends, waiting 1, 2, 4… s (at most 60) between failed attempts. `start()` runs it in the background and returns once the first attempt has finished; `stop()` cancels it before disconnecting, since ib_async's `disconnect()` also fires `disconnectedEvent`. `on_status` listeners hear each change of `status` (`IbStatus`: `connected` / `disconnected`).
-- **`backend/src/api.py`**: `create_app(connection)`. The lifespan calls `connection.start()` / `stop()`, so the app serves with a known IB status. `GET /api/health`; `/ws` sends a `status` message on connect and on every change.
-- **`frontend/src/ws.ts`**: `useConnectionStatus()` turns `/ws` status messages into the indicator's three states (`ConnectionStatus`: `active`, `ib-disconnected`, `no-backend`). No reconnect yet (ticket 11).
+- **`backend/src/api.py`**: `create_app(connection)`. The lifespan calls `connection.start()` / `stop()`, so the app serves with a known IB status. `GET /api/health`; `GET /api/candles/{symbol}` (an `UnknownTicker` is a 404 `{"error"}`); `/ws` sends a `status` message on connect and on every change, and hands each `subscribe` message to `Subscriptions`.
+- **`backend/src/contracts.py`**: `Contracts.underlying(symbol)` resolves a ticker to `Stock(symbol, 'SMART', 'USD')` or raises `UnknownTicker` (indices: ticket 06).
+- **`backend/src/subscriptions.py`**: `Subscriptions`, what each `/ws` client is subscribed to (one ticker at one interval). Clients share one `SpotStream` per ticker (`spot.py`) and one `CandleStream` per (ticker, interval) (`candles.py`); each is cancelled when its last client leaves. Both are `streams.Stream`s, whose `catch_up()` messages go to each new listener: the current spot, and the last two candles (the client loaded the rest over REST, and since then the last one may have changed or closed).
+- **`backend/src/candles.py`**: bars are requested with `formatDate=2`, so their dates are UTC; candle `time` is Unix seconds and the frontend formats it in ET. A `keepUpToDate` subscription starts with the request, so a `CandleStream` closed before IB answers cancels it once IB does. IB answers each cancel with "Error 162 … query cancelled", which ib_async logs as an ERROR.
+- **`frontend/src/ws.ts`**: `useBackendSocket(subscription, onLive)` holds the one `/ws` connection: it sends `subscribe` whenever the ticker or interval changes (and on open), hands `spot` / `candle` messages to `onLive`, and returns the indicator's state (`ConnectionStatus`: `active`, `ib-disconnected`, `no-backend`). No reconnect yet (ticket 11).
+- **`frontend/src/chart/GexChart.tsx`**: Lightweight Charts, created once; props drive it through effects, except live candles, which `App` hands to its `updateCandle` handle (as state, React could batch two into one render and drop the first). The candles are fitted into the left half (`barSpacing` and `rightOffset`, in bars) on each load, each new candle and after each resize, on the next animation frame, because a right offset applied during a resize is lost.
 - **`frontend/vite.config.ts`**: the dev server proxies `/api` and `/ws` to `127.0.0.1:API_PORT`, read from `backend/.env` (or the environment) like the backend does.
 
 ## Agent skills
