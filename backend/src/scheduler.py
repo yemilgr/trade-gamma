@@ -1,0 +1,141 @@
+"""The cycle: every period, during regular hours, a snapshot of each active
+ticker, sent to its subscribers as a profile."""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Coroutine
+from contextlib import suppress
+from datetime import UTC, datetime
+from typing import Literal
+
+from . import gex
+from .chain import Chain, NoSpot
+from .contracts import Contracts, NoHours, UnknownTicker
+from .spot import NotSubscribed
+from .subscriptions import Subscriptions
+
+Market = Literal["open", "closed"]
+
+# The underlying whose regular hours say whether the market is open: those
+# of every ticker profiled (US stocks, ETFs and indices) are NYSE's
+MARKET_CLOCK = "SPY"
+
+log = logging.getLogger(__name__)
+
+
+class Scheduler:
+    def __init__(
+        self,
+        chain: Chain,
+        contracts: Contracts,
+        subscriptions: Subscriptions,
+        cycle_seconds: float,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable] = asyncio.sleep,
+    ):
+        self.chain = chain
+        self.contracts = contracts
+        self.subscriptions = subscriptions
+        self.cycle_seconds = cycle_seconds
+        self._now = now
+        self._sleep = sleep
+        self.market: Market = "closed"
+        # Called with the market's new state each time it changes
+        self.on_market: list[Callable[[Market], None]] = []
+        self._running: asyncio.Task | None = None
+
+    async def start(self):
+        """Run cycles in the background. Returns once the market's state is
+        known."""
+        await self.check_market()
+        self._running = asyncio.create_task(self.run())
+
+    async def stop(self):
+        """Stop running cycles."""
+        if self._running:
+            self._running.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._running
+
+    async def run(self):
+        """A cycle every period, from now on; one that takes longer is
+        followed at once."""
+        while True:
+            started = self._now()
+            await self.check_market()
+            await self.cycle()
+            elapsed = (self._now() - started).total_seconds()
+            if elapsed < self.cycle_seconds:
+                await self._sleep(self.cycle_seconds - elapsed)
+            else:
+                log.warning(
+                    "A cycle took %.0f s, longer than its period of %g s",
+                    elapsed,
+                    self.cycle_seconds,
+                )
+
+    async def cycle(self):
+        """A snapshot of each active ticker in its regular hours, one after
+        another, sent to its subscribers as a profile message."""
+        for symbol in self.subscriptions.active():
+            # It may have left while the tickers before it took their turn
+            if symbol not in self.subscriptions.active():
+                continue
+            try:
+                await self._while_active(symbol, self._refresh(symbol))
+            except (UnknownTicker, NoHours, NoSpot, NotSubscribed, ConnectionError) as error:
+                log.warning("No profile of %s this cycle: %s", symbol, error)
+            except Exception:
+                # The cycle goes on for the other tickers, and the next one
+                log.exception("No profile of %s this cycle", symbol)
+
+    async def check_market(self):
+        """Whether the market is open now, by SPY's regular hours; as it was
+        while IB can't tell."""
+        try:
+            spy = await self.contracts.underlying(MARKET_CLOCK)
+            in_hours = await self.contracts.in_regular_hours(spy, self._now())
+        except (UnknownTicker, NoHours, ConnectionError) as error:
+            log.warning("Can't tell whether the market is open: %s", error)
+            return
+        except Exception:
+            # Neither startup nor the cycles' task ends over it
+            log.exception("Can't tell whether the market is open")
+            return
+        market: Market = "open" if in_hours else "closed"
+        if market != self.market:
+            self.market = market
+            for listener in list(self.on_market):
+                listener(market)
+
+    async def _refresh(self, symbol: str):
+        """Send symbol's profile to its subscribers, if it's in its regular
+        hours."""
+        underlying = await self.contracts.underlying(symbol)
+        if not await self.contracts.in_regular_hours(underlying, self._now()):
+            return
+        snapshot = await self.chain.snapshot(symbol)
+        self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
+
+    async def _while_active(self, symbol: str, work: Coroutine):
+        """Wait for work while symbol has a client, cancelling it otherwise: a
+        ticker IB is slow to answer for, or never does, doesn't hold up the
+        cycle once nobody watches it. A snapshot being taken goes on for
+        anyone else who asked for it."""
+        left = asyncio.Event()
+
+        def on_inactive(inactive: str):
+            if inactive == symbol:
+                left.set()
+
+        self.subscriptions.on_inactive.append(on_inactive)
+        working = asyncio.create_task(work)
+        leaving = asyncio.create_task(left.wait())
+        try:
+            done, _ = await asyncio.wait({working, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            self.subscriptions.on_inactive.remove(on_inactive)
+            working.cancel()
+            leaving.cancel()
+        if working in done:
+            working.result()

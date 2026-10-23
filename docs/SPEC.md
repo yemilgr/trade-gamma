@@ -141,8 +141,8 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
 - **Strikes.**
   - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Se piden los `ContractDetails` de cada vencimiento (una petición por vencimiento y trading class) y se quedan los de la banda, así que los strikes que IB no tiene en ese vencimiento ya no aparecen: la lista de `reqSecDefOptParams` es la unión de todos los vencimientos. En SPY son unos 5 s, frente a unos 9 s calificando cada contrato, y sin un "Error 200" por cada strike que no existe.
   - En cada ciclo se usan los de esa caché que estén dentro de ±`GEX_STRIKE_WINDOW_PCT` del spot actual.
-  - Si el spot se acerca al borde de la banda, se recalifica.
-- **Horario.** Sale del `liquidHours` de los `ContractDetails` del subyacente.
+  - Si el spot se acerca al borde de la banda, se recalifica: en cuanto su ventana se sale de la banda, se piden los de una banda nueva alrededor del spot actual.
+- **Horario.** Sale del `liquidHours` de los `ContractDetails` del subyacente, que se piden una vez por sesión. IB escribe los días en que abre (`20261022:0930-20261022:1600`) y los que no (`20261024:CLOSED`), unos 6 días alrededor de hoy, en la zona del `timeZoneId` (`US/Eastern`).
 - **Spot.** Streaming continuo del subyacente (1 línea): `last`, si no el punto medio, y si no `close`.
 
 ### 7.3 Ciclo por lotes (`chain`)
@@ -164,8 +164,11 @@ Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` gl
 ### 7.4 Planificador (`scheduler`)
 
 - Los tickers del ciclo son la watchlist más los activos. Un ticker activo que no está en la watchlist también se graba.
-- Los tickers del ciclo se procesan uno detrás de otro. Si un ciclo dura más que `GEX_CYCLE_SECONDS`, el siguiente empieza en cuanto termina y se registra un WARNING.
+- Los tickers del ciclo se procesan uno detrás de otro, cada uno solo en su horario regular. Si un ciclo dura más que `GEX_CYCLE_SECONDS`, el siguiente empieza en cuanto termina y se registra un WARNING.
+- Un ticker activo deja de serlo cuando se va su último cliente. Si estaba esperando su foto, el ciclo deja de esperarla y sigue con el siguiente; la foto sigue para quien más la haya pedido. Así, un ticker al que IB tarda en responder, o no responde, no retiene a los demás.
+- Si IB falla con un ticker (sin precio, sin permisos, desconectado), se registra un WARNING y el ciclo sigue con los demás.
 - Cada foto se graba, se convierte en perfil y se envía a los suscriptores de ese ticker.
+- **Mercado.** `market` es `open` durante el horario regular de SPY: todos los tickers que se perfilan (acciones, ETFs e índices de EE. UU.) tienen el de NYSE. Se comprueba al arrancar y al empezar cada ciclo, y cada cambio se envía en un mensaje `status`.
 
 ### 7.5 Cálculo (`gex`, puro, sin IB)
 

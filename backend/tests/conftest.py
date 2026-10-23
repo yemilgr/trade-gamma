@@ -3,7 +3,8 @@
 FakeIB stands in for ib_async.IB. It records every connection it accepts
 and, like the real one, emits disconnectedEvent when the connection ends,
 whether we close it (disconnect) or TWS/Gateway goes away (drop). It
-qualifies contracts and serves historical bars and market data, recording
+qualifies contracts, with an underlying's regular trading hours in its
+details (liquid_hours), and serves historical bars and market data, recording
 each request and the subscriptions still open, and tests stream new data
 through it (update_bar, tick). It lists option chains and their contracts,
 and streams each option's data (option_data) soon after its line is
@@ -17,7 +18,7 @@ API ports.
 import asyncio
 import itertools
 import socket
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -34,6 +35,10 @@ from ib_async import (
 
 from src.config import Config
 from src.ib_conn import IBConnection
+from src.models import ET
+
+# Where the clock starts: 14:00 on a Thursday in New York
+NOW = datetime(2026, 10, 22, 14, 0, tzinfo=ET)
 
 
 class FakeIB:
@@ -46,6 +51,13 @@ class FakeIB:
         self.disconnectedEvent = Event("disconnectedEvent")
         # Symbols IB doesn't recognise: qualifyContractsAsync returns None for them
         self.unknown_symbols: set[str] = set()
+        # Symbols IB never answers a request about their contracts for, as
+        # TWS did for the indices and their options on 23 Oct 2026
+        self.unanswered: set[str] = set()
+        # The symbol of every contract qualified, and of every snapshot of
+        # market data (reqTickersAsync) requested
+        self.qualify_requests: list[str] = []
+        self.snapshot_requests: list[str] = []
         self._con_ids = itertools.count(1000)
         self._stock_con_ids: dict[str, int] = {}
         # The bars reqHistoricalDataAsync returns, and every request made
@@ -86,6 +98,9 @@ class FakeIB:
         self.option_chains: dict[str, list[OptionChain]] = {}
         self.unlisted_options: set[tuple[str, float]] = set()
         self.contract_details_requests: list = []
+        # Each underlying's regular trading hours, as IB writes them in its
+        # contract details (liquidHours), in New York time: none if not here
+        self.liquid_hours: dict[str, str] = {}
         # How many of the next contract details requests IB answers with an
         # error, which ib_async returns as no details
         self.contract_details_errors = 0
@@ -111,6 +126,9 @@ class FakeIB:
     async def qualifyContractsAsync(self, *contracts):
         qualified = []
         for contract in contracts:
+            self.qualify_requests.append(contract.symbol)
+            if contract.symbol in self.unanswered:
+                await asyncio.Future()
             if contract.symbol in self.unknown_symbols:
                 qualified.append(None)
                 continue
@@ -170,12 +188,17 @@ class FakeIB:
         return self.option_chains.get(underlyingSymbol, [])
 
     async def reqContractDetailsAsync(self, contract):
-        """The details of every option contract that matches contract's
-        fields; an unset strike or right matches any."""
+        """An underlying's details, or those of every option contract that
+        matches contract's fields; an unset strike or right matches any."""
         self.contract_details_requests.append(contract)
+        if contract.symbol in self.unanswered:
+            await asyncio.Future()
         if self.contract_details_errors:
             self.contract_details_errors -= 1
             return []
+        if contract.secType != "OPT":
+            hours = self.liquid_hours.get(contract.symbol, "")
+            return [ContractDetails(contract, timeZoneId="US/Eastern", liquidHours=hours)]
         return [
             ContractDetails(contract=option)
             for option in self._options(contract.symbol)
@@ -247,6 +270,7 @@ class FakeIB:
     async def reqTickersAsync(self, *contracts):
         tickers = []
         for contract in contracts:
+            self.snapshot_requests.append(contract.symbol)
             # Ticker resets its prices in __post_init__, so they're set afterwards
             ticker = Ticker(contract=contract)
             if contract.symbol in self.not_subscribed:
@@ -285,6 +309,19 @@ def greeks(gamma: float | None, iv: float | None = 0.12) -> OptionComputation:
     return OptionComputation(tickAttrib=0, impliedVol=iv, gamma=gamma)
 
 
+def complete_data(symbol: str, expiration: str, strikes: list[float]):
+    """IB has every field of these options to send."""
+    data = {
+        "modelGreeks": greeks(0.05),
+        "bidGreeks": greeks(0.05, iv=0.11),
+        "askGreeks": greeks(0.05, iv=0.13),
+        "volume": 100.0,
+        "callOpenInterest": 0.0,
+        "putOpenInterest": 0.0,
+    }
+    return {option_key(symbol, expiration, k, right): data for k in strikes for right in "CP"}
+
+
 def option_chain(
     trading_class: str,
     expirations: list[str],
@@ -301,6 +338,26 @@ def bar(at: str, open: float, high: float, low: float, close: float) -> BarData:
     return BarData(
         date=datetime.fromisoformat(at), open=open, high=high, low=low, close=close
     )
+
+
+class Clock:
+    """The scheduler's time: it stands still but for sleeps, which it
+    records, and the moves of a test."""
+
+    def __init__(self, at: datetime):
+        self.at = at
+        self.sleeps: list[float] = []
+
+    def now(self) -> datetime:
+        return self.at
+
+    def advance(self, seconds: float):
+        self.at += timedelta(seconds=seconds)
+
+    async def sleep(self, seconds: float):
+        self.sleeps.append(seconds)
+        self.advance(seconds)
+        await asyncio.sleep(0)
 
 
 class Ports:
@@ -344,6 +401,11 @@ def ib():
 
 
 @pytest.fixture
+def clock():
+    return Clock(NOW)
+
+
+@pytest.fixture
 def waits():
     """Seconds the connection waited between attempts, in order."""
     return []
@@ -352,15 +414,16 @@ def waits():
 @pytest.fixture
 def connection_to(ib, waits):
     """A new, not yet connected IBConnection to the given candidate ports,
-    over FakeIB, whose waits between attempts are recorded instead of slept."""
+    over FakeIB, whose waits between attempts are recorded instead of slept;
+    its settings are the defaults but for those given."""
 
     async def sleep(seconds):
         waits.append(seconds)
         await asyncio.sleep(0)
 
-    def connection_to(*candidate_ports: int) -> IBConnection:
+    def connection_to(*candidate_ports: int, **config) -> IBConnection:
         return IBConnection(
-            Config(ib_host="127.0.0.1", ib_client_id=11),
+            Config(ib_host="127.0.0.1", ib_client_id=11, **config),
             ib=ib,
             ports=candidate_ports,
             sleep=sleep,
@@ -372,6 +435,11 @@ def connection_to(ib, waits):
 def errors(caplog) -> list[str]:
     """The ERROR messages logged so far."""
     return [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+
+
+def warnings(caplog) -> list[str]:
+    """The WARNING messages logged so far."""
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
 
 
 @pytest.fixture

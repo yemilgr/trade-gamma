@@ -2,35 +2,56 @@
 candles and GEX profile, and its live spot and candles over /ws."""
 
 import pytest
-from conftest import bar, greeks, option_chain, option_key, until
+from conftest import bar, complete_data, greeks, option_chain, option_key, until
 from fastapi.testclient import TestClient
 
 from src.api import create_app
 
 
 @pytest.fixture
-def serve(connection_to):
-    """A TestClient for the app, connecting over FakeIB to the given ports."""
+def serve(connection_to, clock):
+    """A TestClient for the app, connecting over FakeIB to the given ports,
+    with settings the defaults but for those given. Its time is clock's."""
 
-    def serve(*ports: int) -> TestClient:
-        return TestClient(create_app(connection_to(*ports)))
+    def serve(*ports: int, **config) -> TestClient:
+        return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
 
     return serve
 
 
 def test_health_reports_ib_disconnected_while_nothing_listens(serve, ports):
     with serve(ports.free()) as client:
-        assert client.get("/api/health").json() == {"ib": "disconnected"}
+        assert client.get("/api/health").json() == {"ib": "disconnected", "market": "closed"}
 
 
 def test_health_reports_ib_connected_while_tws_listens(serve, ports):
     with serve(ports.listen()) as client:
-        assert client.get("/api/health").json() == {"ib": "connected"}
+        assert client.get("/api/health").json() == {"ib": "connected", "market": "closed"}
+
+
+def test_health_reports_the_market_open_during_spys_regular_hours(serve, ports, ib):
+    # The clock is at 14:00 on the 22nd
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+    with serve(ports.listen()) as client:
+        assert client.get("/api/health").json() == {"ib": "connected", "market": "open"}
 
 
 def test_ws_sends_the_ib_status_as_soon_as_a_client_connects(serve, ports):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
-        assert ws.receive_json() == {"type": "status", "ib": "connected"}
+        assert ws.receive_json() == {"type": "status", "ib": "connected", "market": "closed"}
+
+
+def test_ws_sends_the_new_status_when_the_market_closes(serve, ports, ib, clock):
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+    with (
+        serve(ports.listen(), gex_cycle_seconds=0.05) as client,
+        client.websocket_connect("/ws") as ws,
+    ):
+        assert ws.receive_json()["market"] == "open"
+
+        clock.at = clock.at.replace(hour=16)
+
+        assert ws.receive_json() == {"type": "status", "ib": "connected", "market": "closed"}
 
 
 def test_ws_sends_the_new_status_each_time_ib_drops_or_comes_back(serve, ports, ib):
@@ -39,9 +60,9 @@ def test_ws_sends_the_new_status_each_time_ib_drops_or_comes_back(serve, ports, 
 
         client.portal.call(ib.drop)  # on the app's event loop, as IB would
 
-        assert ws.receive_json() == {"type": "status", "ib": "disconnected"}
+        assert ws.receive_json() == {"type": "status", "ib": "disconnected", "market": "closed"}
         # TWS is still listening, so the backend reconnects on its own
-        assert ws.receive_json() == {"type": "status", "ib": "connected"}
+        assert ws.receive_json() == {"type": "status", "ib": "connected", "market": "closed"}
 
 
 def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, ports, ib):
@@ -102,6 +123,27 @@ def test_ws_streams_the_spot_and_candles_of_the_ticker_subscribed_to(serve, port
             "5m",
         )
         assert candle["bar"]["close"] == 763.53
+
+
+def test_ws_sends_the_profile_of_the_ticker_subscribed_to_each_cycle(serve, ports, ib):
+    # The clock is at 14:00 on the 22nd
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data("SPY", expiration, [100])
+    with (
+        serve(ports.listen(), gex_cycle_seconds=0.05) as client,
+        client.websocket_connect("/ws") as ws,
+    ):
+        ws.receive_json()
+
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+
+        message = ws.receive_json()
+        while message["type"] != "profile":
+            message = ws.receive_json()
+        assert (message["profile"]["symbol"], message["profile"]["data_mode"]) == ("SPY", "live")
 
 
 def test_a_client_closing_its_socket_leaves_the_streams_it_watched(serve, ports, ib):

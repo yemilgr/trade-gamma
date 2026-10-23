@@ -20,7 +20,7 @@ function subscribe(socket: WebSocket, subscription: Subscription | null) {
 
 /**
  * The /ws connection: subscribes to the ticker and interval given, each time
- * they change, and hands their spot and candle messages to onLive. Returns
+ * they change, and hands their spot, candle and profile messages to onLive. Returns
  * IB's status as the backend reports it, or no-backend while /ws is closed.
  */
 export function useBackendSocket(

@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -12,6 +14,7 @@ from .candles import BAR_SIZES, Interval, session_candles
 from .chain import Chain, NoSpot
 from .contracts import Contracts, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
+from .scheduler import Market, Scheduler
 from .spot import NotSubscribed
 from .streams import Listener
 from .subscriptions import Subscriptions
@@ -19,8 +22,8 @@ from .subscriptions import Subscriptions
 log = logging.getLogger(__name__)
 
 
-def status_message(ib_status: IbStatus) -> dict:
-    return {"type": "status", "ib": ib_status}
+def status_message(ib_status: IbStatus, market: Market) -> dict:
+    return {"type": "status", "ib": ib_status, "market": market}
 
 
 async def receive_subscriptions(
@@ -42,16 +45,23 @@ async def receive_subscriptions(
                 log.warning("Not subscribing to %s: %s", symbol, error)
 
 
-def create_app(connection: IBConnection) -> FastAPI:
+def create_app(
+    connection: IBConnection, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+) -> FastAPI:
     config = connection.config
     contracts = Contracts(connection.ib, config.gex_strike_window_pct)
     subscriptions = Subscriptions(connection.ib, contracts)
-    chain = Chain(connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout)
+    chain = Chain(
+        connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
+    )
+    scheduler = Scheduler(chain, contracts, subscriptions, config.gex_cycle_seconds, now=now)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await connection.start()
+        await scheduler.start()
         yield
+        await scheduler.stop()
         await connection.stop()
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
@@ -70,7 +80,7 @@ def create_app(connection: IBConnection) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ib": connection.status}
+        return {"ib": connection.status, "market": scheduler.market}
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m"):
@@ -88,11 +98,13 @@ def create_app(connection: IBConnection) -> FastAPI:
         outbox: asyncio.Queue[dict] = asyncio.Queue()
         send = outbox.put_nowait
 
-        def on_status(ib_status: IbStatus):
-            send(status_message(ib_status))
+        # A change of either IB's status or the market's
+        def on_status(_: IbStatus | Market):
+            send(status_message(connection.status, scheduler.market))
 
         connection.on_status.append(on_status)
-        send(status_message(connection.status))
+        scheduler.on_market.append(on_status)
+        on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
             receive_subscriptions(websocket, subscriptions, send)
@@ -109,6 +121,7 @@ def create_app(connection: IBConnection) -> FastAPI:
             pass
         finally:
             connection.on_status.remove(on_status)
+            scheduler.on_market.remove(on_status)
             closed.cancel()
             subscriptions.unsubscribe(send)
 

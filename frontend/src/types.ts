@@ -2,19 +2,21 @@
 
 export type IbStatus = 'connected' | 'disconnected'
 
+// Whether it's SPY's regular trading hours
+export type Market = 'open' | 'closed'
+
 export type Interval = '1m' | '5m' | '15m'
 
 // A candle, timed by its start in Unix seconds
 export type Candle = { time: number; open: number; high: number; low: number; close: number }
 
-export type StatusMessage = { type: 'status'; ib: IbStatus }
+export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }
 
 export type SpotMessage = { type: 'spot'; symbol: string; price: number; ts: string }
 
 // The candle in progress, each time it changes
 export type CandleMessage = { type: 'candle'; symbol: string; interval: Interval; bar: Candle }
 
-export type LiveMessage = SpotMessage | CandleMessage
 
 // N in the GEX formula: the day's volume, or the open interest
 export type Metric = 'VOL' | 'OI'
@@ -58,5 +60,10 @@ export type Profile = {
   strikes: ProfileStrike[]
   metrics: Record<Metric, MetricProfile>
 }
+
+// A subscribed ticker's profile, each cycle during regular hours
+export type ProfileMessage = { type: 'profile'; profile: Profile }
+
+export type LiveMessage = SpotMessage | CandleMessage | ProfileMessage
 
 export type ServerMessage = StatusMessage | LiveMessage

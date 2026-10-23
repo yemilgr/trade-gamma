@@ -27,6 +27,8 @@ class Config:
     ib_host: str = "127.0.0.1"
     # Not trade-kit's (1), so both can be connected at once
     ib_client_id: int = 11
+    # Seconds from the start of one cycle of snapshots to the next
+    gex_cycle_seconds: float = 60.0
     # Option contracts requested from IB at once, and how long a batch waits
     # for more of their data after the last that arrived (s)
     gex_batch_size: int = 80
@@ -42,6 +44,7 @@ class Config:
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
+            gex_cycle_seconds=_env_number("GEX_CYCLE_SECONDS", cls.gex_cycle_seconds),
             gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),
             gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),

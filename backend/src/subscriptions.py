@@ -46,6 +46,8 @@ class Subscriptions:
         self._subscribed: dict[Listener, Subscription] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
+        # Called with a ticker each time its last client leaves
+        self.on_inactive: list[Callable[[str], None]] = []
 
     async def subscribe(self, client: Listener, symbol: str, interval: Interval):
         """Subscribe client to symbol at interval, instead of whatever it
@@ -66,14 +68,32 @@ class Subscriptions:
         if old is None or old.symbol != new.symbol:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self.ib, contract))
             if old is not None:
-                _leave(self._spots, old.symbol, client)
+                self._leave_ticker(old.symbol, client)
         _join(self._candles, new, client, lambda: CandleStream(self.ib, contract, interval))
         if old is not None:
             _leave(self._candles, old, client)
+
+    def active(self) -> list[str]:
+        """The tickers at least one client is subscribed to."""
+        return list(self._spots)
+
+    def send(self, symbol: str, message: dict):
+        """Send message to each client subscribed to symbol."""
+        for client, subscription in list(self._subscribed.items()):
+            if subscription.symbol == symbol:
+                client(message)
 
     def unsubscribe(self, client: Listener):
         """Subscribe client to nothing."""
         old = self._subscribed.pop(client, None)
         if old is not None:
-            _leave(self._spots, old.symbol, client)
+            self._leave_ticker(old.symbol, client)
             _leave(self._candles, old, client)
+
+    def _leave_ticker(self, symbol: str, client: Listener):
+        """Take client off symbol's spot stream, the ticker's last client
+        possibly."""
+        _leave(self._spots, symbol, client)
+        if symbol not in self._spots:
+            for listener in list(self.on_inactive):
+                listener(symbol)

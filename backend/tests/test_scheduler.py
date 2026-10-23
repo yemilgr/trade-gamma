@@ -1,0 +1,262 @@
+"""The cycle: every period, during regular hours, a snapshot of each active
+ticker, sent to its subscribers as a profile (docs/SPEC.md §7.4)."""
+
+import asyncio
+from datetime import datetime, timedelta
+
+import pytest
+from conftest import NOW, Clock, complete_data, option_chain, until, warnings
+
+from src.chain import Chain
+from src.contracts import Contracts
+from src.models import ET
+from src.scheduler import Scheduler
+from src.subscriptions import Subscriptions
+
+
+@pytest.fixture
+def contracts(ib):
+    return Contracts(ib, strike_window_pct=3)
+
+
+@pytest.fixture
+def subscriptions(ib, contracts):
+    return Subscriptions(ib, contracts)
+
+
+@pytest.fixture
+def scheduler(ib, contracts, subscriptions, clock):
+    chain = Chain(ib, contracts, batch_size=80, batch_timeout=0.05, now=clock.now)
+    return Scheduler(
+        chain, contracts, subscriptions, cycle_seconds=60, now=clock.now, sleep=clock.sleep
+    )
+
+
+def trading(ib, symbol: str):
+    """IB has a regular session on, a price and complete option data for symbol."""
+    ib.liquid_hours[symbol] = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
+    ib.snapshot_data[symbol] = {"last": 100.0}
+    ib.option_chains[symbol] = [option_chain(symbol, ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data(symbol, expiration, [100])
+
+
+def answering_spots_in(ib, clock: Clock, seconds: float) -> list[datetime]:
+    """IB takes seconds on clock to answer each snapshot of a price; the
+    times each was asked for, in order."""
+    asked_at = []
+    answer = ib.reqTickersAsync
+
+    async def slowly(*contracts):
+        asked_at.append(clock.now())
+        clock.advance(seconds)
+        return await answer(*contracts)
+
+    ib.reqTickersAsync = slowly
+    return asked_at
+
+
+def requests(ib) -> tuple[int, ...]:
+    """How many requests of each kind IB has had."""
+    return (
+        len(ib.qualify_requests),
+        len(ib.contract_details_requests),
+        len(ib.snapshot_requests),
+        len(ib.market_data_requests),
+        len(ib.historical_requests),
+    )
+
+
+def profiles(messages: list[dict]) -> list[str]:
+    """The symbol of each profile message, in order."""
+    return [m["profile"]["symbol"] for m in messages if m["type"] == "profile"]
+
+
+async def test_a_cycle_sends_each_active_tickers_profile_to_its_subscribers(
+    ib, subscriptions, scheduler
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    spy_client, qqq_client = [], []
+    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
+    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+
+    await scheduler.cycle()
+
+    assert profiles(spy_client) == ["SPY"]
+    assert profiles(qqq_client) == ["QQQ"]
+    [message] = [m for m in spy_client if m["type"] == "profile"]
+    assert [bar["strike"] for bar in message["profile"]["metrics"]["VOL"]["bars"]] == [100]
+
+
+@pytest.mark.parametrize(
+    "now",
+    [datetime(2026, 10, 22, 16, 30, tzinfo=ET), datetime(2026, 10, 24, 12, 0, tzinfo=ET)],
+    ids=["after-the-close", "saturday"],
+)
+async def test_outside_a_tickers_regular_hours_the_cycle_asks_ib_nothing_for_it(
+    ib, subscriptions, scheduler, clock, now
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    clock.at = now
+    # Which fetches its regular hours, once a session
+    await scheduler.cycle()
+    asked = requests(ib)
+
+    await scheduler.cycle()
+
+    assert profiles(client) == []
+    assert ib.snapshot_requests == []
+    assert [key for key in ib.market_data_requests if key != "SPY"] == []
+    assert requests(ib) == asked
+
+
+async def test_a_ticker_is_in_the_cycle_until_its_last_client_leaves(
+    ib, subscriptions, scheduler
+):
+    trading(ib, "SPY")
+    first, second = [], []
+    await subscriptions.subscribe(first.append, "SPY", "5m")
+    await subscriptions.subscribe(second.append, "SPY", "5m")
+    subscriptions.unsubscribe(first.append)
+    await scheduler.cycle()
+    asked = len(ib.market_data_requests)
+
+    subscriptions.unsubscribe(second.append)
+    await scheduler.cycle()
+
+    assert profiles(second) == ["SPY"]
+    assert len(ib.market_data_requests) == asked
+
+
+async def test_the_cycle_stops_waiting_for_a_ticker_once_its_last_client_leaves(
+    ib, subscriptions, scheduler
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    spy_client, qqq_client = [], []
+    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
+    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+    # From now on, IB answers nothing about SPY's contracts
+    ib.unanswered.add("SPY")
+    cycle = asyncio.create_task(scheduler.cycle())
+    await asyncio.sleep(0.01)
+
+    subscriptions.unsubscribe(spy_client.append)
+
+    async with asyncio.timeout(1):
+        await cycle
+    assert profiles(qqq_client) == ["QQQ"]
+
+
+async def test_cycles_start_a_period_apart(ib, subscriptions, scheduler, clock, background):
+    trading(ib, "SPY")
+    await subscriptions.subscribe([].append, "SPY", "5m")
+    asked_at = answering_spots_in(ib, clock, 20)
+
+    background(scheduler.run())
+    await until(lambda: len(asked_at) >= 3)
+
+    assert asked_at[:3] == [NOW, NOW + timedelta(seconds=60), NOW + timedelta(seconds=120)]
+    assert clock.sleeps[:2] == [40, 40]
+
+
+async def test_a_cycle_longer_than_its_period_is_followed_at_once_with_a_warning(
+    ib, subscriptions, scheduler, clock, background, caplog
+):
+    trading(ib, "SPY")
+    await subscriptions.subscribe([].append, "SPY", "5m")
+    asked_at = answering_spots_in(ib, clock, 90)
+
+    background(scheduler.run())
+    await until(lambda: len(asked_at) >= 3)
+
+    assert asked_at[:3] == [NOW, NOW + timedelta(seconds=90), NOW + timedelta(seconds=180)]
+    assert clock.sleeps == []
+    assert any("took 90 s, longer than its period of 60 s" in w for w in warnings(caplog))
+
+
+async def test_a_ticker_ib_fails_for_leaves_the_others_in_the_cycle(
+    ib, subscriptions, scheduler, caplog
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    # No price for SPY
+    del ib.snapshot_data["SPY"]
+    spy_client, qqq_client = [], []
+    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
+    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+
+    await scheduler.cycle()
+
+    assert (profiles(spy_client), profiles(qqq_client)) == ([], ["QQQ"])
+    assert any("SPY" in w and "IB sent no price" in w for w in warnings(caplog))
+
+
+async def test_a_ticker_whose_last_client_leaves_before_its_turn_is_not_waited_for(
+    ib, subscriptions, scheduler
+):
+    trading(ib, "QQQ")
+    trading(ib, "SPY")
+    # QQQ's turn takes a moment
+    for key in ib.option_data:
+        ib.option_delays[key] = 0.05
+    qqq_client, spy_client = [], []
+    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
+    # From now on, IB answers nothing about SPY's contracts
+    ib.unanswered.add("SPY")
+    cycle = asyncio.create_task(scheduler.cycle())
+    await until(lambda: any(key.startswith("QQQ ") for key in ib.market_data_requests))
+
+    subscriptions.unsubscribe(spy_client.append)
+
+    async with asyncio.timeout(1):
+        await cycle
+    assert profiles(qqq_client) == ["QQQ"]
+
+
+async def test_a_ticker_ib_sends_no_regular_hours_for_is_left_out_with_a_warning(
+    ib, subscriptions, scheduler, caplog
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    # IB answers the request for its hours with an error
+    ib.contract_details_errors = 1
+
+    await scheduler.cycle()
+
+    assert profiles(client) == []
+    assert any("SPY" in w and "no regular hours" in w for w in warnings(caplog))
+
+
+async def test_the_market_is_as_it_was_while_ib_cant_tell(ib, scheduler, clock, caplog):
+    trading(ib, "SPY")
+    await scheduler.check_market()
+    # The next session's hours, which IB answers with an error
+    clock.advance(24 * 60 * 60)
+    ib.contract_details_errors = 1
+
+    await scheduler.check_market()
+
+    assert scheduler.market == "open"
+    assert any("Can't tell whether the market is open" in w for w in warnings(caplog))
+
+
+async def test_an_unexpected_failure_telling_the_market_leaves_it_as_it_was(
+    ib, contracts, scheduler, caplog, monkeypatch
+):
+    trading(ib, "SPY")
+    await scheduler.check_market()
+
+    async def timing_out(*_):
+        raise TimeoutError
+
+    monkeypatch.setattr(contracts, "in_regular_hours", timing_out)
+    await scheduler.check_market()
+
+    assert scheduler.market == "open"
+    assert any("Can't tell whether the market is open" in r.getMessage() for r in caplog.records)

@@ -104,6 +104,9 @@ function App() {
   const status = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
+    } else if (message.type === 'profile') {
+      // Each cycle's, during regular hours
+      if (message.profile.symbol === loaded?.symbol) setProfile(message.profile)
     } else if (message.symbol === loaded?.symbol && message.interval === loaded.interval) {
       chartRef.current?.updateCandle(message.bar)
     }

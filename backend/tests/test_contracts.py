@@ -2,12 +2,13 @@
 and the option contracts of its strike window."""
 
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from conftest import option_chain
 
 from src.contracts import Contracts, UnknownTicker, expiration_of
+from src.models import ET
 
 SESSION = date(2026, 10, 22)
 
@@ -62,6 +63,43 @@ async def test_spx_ndx_and_rut_resolve_to_their_index(contracts, typed, symbol, 
     assert (contract.secType, contract.symbol) == ("IND", symbol)
     assert (contract.exchange, contract.currency) == (exchange, "USD")
     assert contract.conId
+
+
+# As IB writes them, but for a half day on the 23rd
+SPY_HOURS = "20261022:0930-20261022:1600;20261023:0930-20261023:1300;20261024:CLOSED"
+
+
+@pytest.mark.parametrize(
+    "now, open",
+    [
+        (datetime(2026, 10, 22, 9, 29, tzinfo=ET), False),
+        (datetime(2026, 10, 22, 9, 30, tzinfo=ET), True),
+        (datetime(2026, 10, 22, 15, 59, tzinfo=ET), True),
+        (datetime(2026, 10, 22, 16, 0, tzinfo=ET), False),
+        (datetime(2026, 10, 23, 12, 59, tzinfo=ET), True),
+        (datetime(2026, 10, 23, 13, 0, tzinfo=ET), False),
+        (datetime(2026, 10, 24, 12, 0, tzinfo=ET), False),
+    ],
+    ids=["before-open", "open", "last-minute", "close", "half-day", "half-day-close", "closed"],
+)
+async def test_regular_hours_are_those_ib_lists_for_the_underlying(contracts, ib, now, open):
+    ib.liquid_hours["SPY"] = SPY_HOURS
+    spy = await contracts.underlying("SPY")
+
+    assert await contracts.in_regular_hours(spy, now) is open
+
+
+async def test_regular_hours_are_fetched_once_per_session(contracts, ib):
+    ib.liquid_hours["SPY"] = SPY_HOURS
+    spy = await contracts.underlying("SPY")
+    await contracts.in_regular_hours(spy, datetime(2026, 10, 22, 10, 0, tzinfo=ET))
+    await contracts.in_regular_hours(spy, datetime(2026, 10, 22, 16, 0, tzinfo=ET))
+    asked = len(ib.contract_details_requests)
+
+    await contracts.in_regular_hours(spy, datetime(2026, 10, 23, 10, 0, tzinfo=ET))
+
+    assert asked == 1
+    assert len(ib.contract_details_requests) == 2
 
 
 async def test_a_ticker_ib_does_not_recognise_is_unknown(contracts, ib):
@@ -144,11 +182,24 @@ async def test_the_contracts_are_fetched_once_per_session_in_twice_the_window(
     await contracts.options(spy, spot=100, session=SESSION)
     asked = len(ib.contract_details_requests)
 
-    window = await contracts.options(spy, spot=105, session=SESSION)
+    # Its window, 98.94 to 105.06, is within the band fetched at 100 (±6%)
+    window = await contracts.options(spy, spot=102, session=SESSION)
 
     assert len(ib.contract_details_requests) == asked
-    # Its window reaches 108, but the band fetched at 100 (±6%) ends at 106
-    assert sorted({o.strike for o in window.contracts}) == [102, 103, 104, 105, 106]
+    assert sorted({o.strike for o in window.contracts}) == [99, 100, 101, 102, 103, 104, 105]
+
+
+async def test_a_spot_whose_window_reaches_past_the_band_fetches_a_new_band(contracts, ib):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], list(range(80, 121)))]
+    spy = await contracts.underlying("SPY")
+    await contracts.options(spy, spot=100, session=SESSION)
+    asked = len(ib.contract_details_requests)
+
+    # Its window, 101.85 to 108.15, reaches past the band fetched at 100 (±6%)
+    window = await contracts.options(spy, spot=105, session=SESSION)
+
+    assert len(ib.contract_details_requests) > asked
+    assert sorted({o.strike for o in window.contracts}) == [102, 103, 104, 105, 106, 107, 108]
 
 
 async def test_the_next_session_fetches_its_own_contracts(contracts, ib):

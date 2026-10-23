@@ -7,6 +7,9 @@ from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
 from ib_async import IB, Contract, Index, Option, Stock
+from ib_async.contract import TradingSession
+
+from .models import ET
 
 
 class _Index(NamedTuple):
@@ -28,6 +31,10 @@ INDICES = {
 
 class UnknownTicker(LookupError):
     pass
+
+
+class NoHours(LookupError):
+    """IB answered the request for an underlying's trading hours with an error."""
 
 
 def ib_date(text: str) -> date:
@@ -79,24 +86,38 @@ class StrikeWindow(NamedTuple):
 
 
 class _Band(NamedTuple):
-    """A session's expirations, and their contracts in a band around the spot."""
+    """A session's expirations, and their contracts with strikes from low to
+    high, a band around the spot."""
 
     session: date
     expirations: list[date]
     contracts: list[Contract]
+    low: float
+    high: float
+
+    def covers(self, spot: float, reach: float) -> bool:
+        """Whether the band holds every strike within reach of spot."""
+        return self.low <= spot - reach and spot + reach <= self.high
 
 
 class Contracts:
     def __init__(self, ib: IB, strike_window_pct: float):
         self.ib = ib
         self.strike_window_pct = strike_window_pct
-        # By the underlying's conId
+        # The contracts IB qualified, by ticker
+        self._underlyings: dict[str, Contract] = {}
+        # By the underlying's conId: the session's band, and the regular
+        # trading hours IB listed on that session's date
         self._bands: dict[int, _Band] = {}
+        self._hours: dict[int, tuple[date, list[TradingSession]]] = {}
 
     async def underlying(self, symbol: str) -> Contract:
-        """The index (SPX, NDX or RUT), stock or ETF a ticker names. Raises
-        UnknownTicker if IB doesn't recognise it."""
+        """The index (SPX, NDX or RUT), stock or ETF a ticker names, asked of
+        IB the first time only. Raises UnknownTicker if IB doesn't recognise
+        it."""
         symbol = symbol.strip().upper()
+        if symbol in self._underlyings:
+            return self._underlyings[symbol]
         index = INDICES.get(symbol)
         unqualified = (
             Index(symbol, index.exchange, "USD") if index else Stock(symbol, "SMART", "USD")
@@ -104,17 +125,37 @@ class Contracts:
         [contract] = await self.ib.qualifyContractsAsync(unqualified)
         if contract is None:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
+        self._underlyings[symbol] = contract
         return contract
+
+    async def in_regular_hours(self, underlying: Contract, now: datetime) -> bool:
+        """Whether now is within the underlying's regular trading hours as IB
+        lists them (liquidHours), so holidays and half days count. Raises
+        NoHours if IB answers with an error."""
+        session_date = now.astimezone(ET).date()
+        cached = self._hours.get(underlying.conId)
+        if cached is not None and cached[0] == session_date:
+            sessions = cached[1]
+        else:
+            details = await self.ib.reqContractDetailsAsync(underlying)
+            # ib_async answers an error with no details: asked for again next time
+            if not details:
+                raise NoHours(f"IB sent no regular hours for {underlying.symbol}")
+            sessions = details[0].liquidSessions()
+            self._hours[underlying.conId] = (session_date, sessions)
+        return any(session.start <= now < session.end for session in sessions)
 
     async def options(self, underlying: Contract, spot: float, session: date) -> StrikeWindow:
         """The calls and puts of the first two expirations on or after the
         session whose strikes are within the strike window of spot. They're
-        fetched from IB once per session, in a band twice as wide. Raises
-        UnknownTicker if IB lists no options on underlying."""
+        fetched from IB once per session, in a band twice as wide, and again
+        whenever the window reaches past it. Raises UnknownTicker if IB lists
+        no options on underlying."""
         # Half the strike window, in dollars
         reach = spot * self.strike_window_pct / 100
         band = self._bands.get(underlying.conId)
-        if band is None or band.session != session:
+        # Fetched again if the window reaches past the band, as the spot nears its edge
+        if band is None or band.session != session or not band.covers(spot, reach):
             band, listed = await self._fetch(underlying, session, spot, band_reach=2 * reach)
             # Unless IB failed to list an expiration: it's asked for again next time
             if listed:
@@ -166,5 +207,11 @@ class Contracts:
             )
         )
         contracts = [d.contract for ds in details for d in ds]
-        band = _Band(session, expirations, _near(contracts, spot, band_reach))
+        band = _Band(
+            session,
+            expirations,
+            _near(contracts, spot, band_reach),
+            spot - band_reach,
+            spot + band_reach,
+        )
         return band, all(details)

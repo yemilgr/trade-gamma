@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from itertools import groupby
 
 import pytest
-from conftest import greeks, option_chain, option_key
+from conftest import complete_data, greeks, option_chain, option_key
 
 from src.chain import Chain, NoSpot
 from src.contracts import Contracts
@@ -59,19 +59,6 @@ def row(
 
 def by_contract(rows: list[ContractRow]) -> list[ContractRow]:
     return sorted(rows, key=lambda r: (r.expiration, r.strike, r.right))
-
-
-def complete_data(symbol: str, expiration: str, strikes: list[float]):
-    """IB has every field of these options to send."""
-    data = {
-        "modelGreeks": greeks(0.05),
-        "bidGreeks": greeks(0.05, iv=0.11),
-        "askGreeks": greeks(0.05, iv=0.13),
-        "volume": 100.0,
-        "callOpenInterest": 0.0,
-        "putOpenInterest": 0.0,
-    }
-    return {option_key(symbol, expiration, k, right): data for k in strikes for right in "CP"}
 
 
 def batches(market_data_log: list[str]) -> list[set[str]]:
