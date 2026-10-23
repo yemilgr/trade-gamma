@@ -18,6 +18,11 @@ export type GexProfileColors = { positive: string; negative: string; axis: strin
 const EDGE_MARGIN = 8
 // A bar's thickness, as a share of the space between strikes
 const THICKNESS = 0.7
+// How far, in pixels, the pointer can be off a bar and still be on it
+const HIT_SLOP = 2
+
+// Where a bar was last drawn, in CSS pixels from the pane's top left
+type DrawnBar = { bar: ProfileBar; left: number; top: number; right: number; bottom: number }
 
 /** The smallest gap between consecutive strikes, which are in order. */
 function strikeGap(bars: ProfileBar[]): number | null {
@@ -39,6 +44,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private bars: ProfileBar[] = []
   private longest = 0
   private gap: number | null = null
+  private drawn: DrawnBar[] = []
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
@@ -72,6 +78,18 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     return this.views
   }
 
+  /** The bar at a point of the pane, in CSS pixels, as last drawn. */
+  barAt(x: number, y: number): ProfileBar | null {
+    const hit = this.drawn.find(
+      (drawn) =>
+        x >= drawn.left - HIT_SLOP &&
+        x <= drawn.right + HIT_SLOP &&
+        y >= drawn.top - HIT_SLOP &&
+        y <= drawn.bottom + HIT_SLOP,
+    )
+    return hit?.bar ?? null
+  }
+
   /** The price scale reaches every strike, not just the candles. */
   autoscaleInfo(): AutoscaleInfo | null {
     if (!this.bars.length) return null
@@ -82,6 +100,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     const series = this.series
     if (!series) return
+    this.drawn = []
     target.useBitmapCoordinateSpace((scope) => {
       const { context, bitmapSize, horizontalPixelRatio, verticalPixelRatio } = scope
       const centre = Math.round(bitmapSize.width / 2)
@@ -96,8 +115,17 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
         if (y === null || bar.net === 0) continue
         const length = Math.max(1, Math.round((Math.abs(bar.net) / this.longest) * reach))
         const top = Math.round(y * verticalPixelRatio - thickness / 2)
+        const left = bar.net > 0 ? centre : centre - length
+        const height = Math.round(thickness)
         context.fillStyle = bar.net > 0 ? this.colors.positive : this.colors.negative
-        context.fillRect(bar.net > 0 ? centre : centre - length, top, length, Math.round(thickness))
+        context.fillRect(left, top, length, height)
+        this.drawn.push({
+          bar,
+          left: left / horizontalPixelRatio,
+          top: top / verticalPixelRatio,
+          right: (left + length) / horizontalPixelRatio,
+          bottom: (top + height) / verticalPixelRatio,
+        })
       }
     })
   }

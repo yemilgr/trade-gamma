@@ -137,13 +137,13 @@ def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
     ib.option_chains["SPY"] = [option_chain("SPY", ["20990102", "20990105"], [100])]
     for expiration in ("20990102", "20990105"):
         ib.option_data[option_key("SPY", expiration, 100, "C")] = {
-            "modelGreeks": greeks(0.05),
+            "modelGreeks": greeks(0.05, iv=0.118),
             "volume": 100.0,
             "callOpenInterest": 200.0,
             "putOpenInterest": 0.0,
         }
         ib.option_data[option_key("SPY", expiration, 100, "P")] = {
-            "modelGreeks": greeks(0.04),
+            "modelGreeks": greeks(0.04, iv=0.124),
             "volume": 100.0,
             "callOpenInterest": 0.0,
             "putOpenInterest": 300.0,
@@ -154,6 +154,18 @@ def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
     profile = response.json()
     assert (profile["symbol"], profile["spot"], profile["data_mode"]) == ("SPY", 100.0, "live")
     assert [e["date"] for e in profile["expirations"]] == ["2099-01-02", "2099-01-05"]
+    assert profile["discarded"] == 0
+    assert profile["strikes"] == [
+        {
+            "strike": 100,
+            "call_volume": 100,
+            "put_volume": 100,
+            "call_oi": 200,
+            "put_oi": 300,
+            "call_iv": 0.118,
+            "put_iv": 0.124,
+        }
+    ]
     vol, oi = profile["metrics"]["VOL"], profile["metrics"]["OI"]
     assert vol["bars"] == [
         pytest.approx({"strike": 100, "net": 10_000, "call": 50_000, "put": -40_000})

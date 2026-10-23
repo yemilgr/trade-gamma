@@ -10,7 +10,7 @@ from conftest import greeks, option_chain, option_key
 
 from src.chain import Chain, NoSpot
 from src.contracts import Contracts
-from src.models import ContractRow
+from src.models import ContractRow, GammaSource
 
 NOW = datetime(2026, 10, 22, 19, 44, tzinfo=UTC)
 
@@ -33,7 +33,15 @@ def chain_with(ib):
     return chain_with
 
 
-def row(right: str, strike: float, gamma: float | None, volume: float, oi: float) -> ContractRow:
+def row(
+    right: str,
+    strike: float,
+    gamma: float | None,
+    volume: float,
+    oi: float,
+    gamma_source: GammaSource | None = None,
+    iv: float | None = None,
+) -> ContractRow:
     return ContractRow(
         expiration=date(2026, 10, 22),
         strike=strike,
@@ -41,6 +49,8 @@ def row(right: str, strike: float, gamma: float | None, volume: float, oi: float
         trading_class="SPY",
         multiplier=100,
         gamma=gamma,
+        gamma_source=gamma_source,
+        iv=iv,
         volume=volume,
         oi=oi,
     )
@@ -54,6 +64,8 @@ def complete_data(symbol: str, expiration: str, strikes: list[float]):
     """IB has every field of these options to send."""
     data = {
         "modelGreeks": greeks(0.05),
+        "bidGreeks": greeks(0.05, iv=0.11),
+        "askGreeks": greeks(0.05, iv=0.13),
         "volume": 100.0,
         "callOpenInterest": 0.0,
         "putOpenInterest": 0.0,
@@ -74,20 +86,21 @@ def batches(market_data_log: list[str]) -> list[set[str]]:
     return [lines for _, lines in requested]
 
 
-async def test_a_snapshot_holds_each_contracts_gamma_volume_and_open_interest(
+async def test_a_snapshot_holds_each_contracts_gamma_iv_volume_and_open_interest(
     chain_with, ib
 ):
     ib.snapshot_data["SPY"] = {"last": 100.0}
     ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
-    # IB sends both open interests, the other one as 0
+    # IB's model has the gamma and the IV; IB sends both open interests,
+    # the other one as 0
     ib.option_data[option_key("SPY", "20261022", 100, "C")] = {
-        "modelGreeks": greeks(0.05),
+        "modelGreeks": greeks(0.05, iv=0.118),
         "volume": 1200.0,
         "callOpenInterest": 3400.0,
         "putOpenInterest": 0.0,
     }
     ib.option_data[option_key("SPY", "20261022", 100, "P")] = {
-        "modelGreeks": greeks(0.04),
+        "modelGreeks": greeks(0.04, iv=0.124),
         "volume": 800.0,
         "callOpenInterest": 0.0,
         "putOpenInterest": 5600.0,
@@ -98,8 +111,8 @@ async def test_a_snapshot_holds_each_contracts_gamma_volume_and_open_interest(
     assert (snapshot.symbol, snapshot.session_date, snapshot.ts) == ("SPY", date(2026, 10, 22), NOW)
     assert (snapshot.spot, snapshot.data_mode) == (100.0, "live")
     assert by_contract(snapshot.rows) == [
-        row("C", 100, gamma=0.05, volume=1200, oi=3400),
-        row("P", 100, gamma=0.04, volume=800, oi=5600),
+        row("C", 100, gamma=0.05, volume=1200, oi=3400, gamma_source="ib", iv=0.118),
+        row("P", 100, gamma=0.04, volume=800, oi=5600, gamma_source="ib", iv=0.124),
     ]
 
 
@@ -142,7 +155,7 @@ async def test_a_batch_that_times_out_keeps_the_data_that_did_arrive(chain_with,
     snapshot = await chain_with(batch_timeout=0.05).snapshot("SPY")
 
     assert by_contract(snapshot.rows) == [
-        row("C", 100, gamma=0.05, volume=1200, oi=0),
+        row("C", 100, gamma=0.05, volume=1200, oi=0, gamma_source="ib", iv=0.12),
         row("P", 100, gamma=None, volume=0, oi=0),
     ]
     assert ib.market_data == {}
@@ -169,7 +182,7 @@ async def test_each_snapshot_reads_only_the_data_ib_sends_for_it(chain_with, ib)
     snapshot = await chain.snapshot("SPY")
 
     [put] = [r for r in snapshot.rows if r.right == "P"]
-    assert (put.gamma, put.volume, put.oi) == (None, 0, 0)
+    assert (put.gamma, put.iv, put.volume, put.oi) == (None, None, 0, 0)
 
 
 async def test_the_session_is_the_date_in_new_york(chain_with, ib):
@@ -284,3 +297,61 @@ async def test_a_snapshot_after_the_open_is_live_though_the_one_before_was_froze
     snapshot = await chain.snapshot("SPY")
 
     assert snapshot.data_mode == "live"
+
+
+@pytest.mark.parametrize(
+    "bid_iv, ask_iv, iv", [(0.11, 0.13, 0.12), (None, 0.13, 0.13), (0.0, 0.13, 0.13)]
+)
+async def test_without_ibs_model_iv_a_contracts_iv_is_that_at_the_bid_and_the_ask(
+    chain_with, ib, bid_iv, ask_iv, iv
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    for key, data in complete_data("SPY", "20261022", [100]).items():
+        ib.option_data[key] = data | {
+            "modelGreeks": greeks(0.05, iv=None),
+            "bidGreeks": greeks(None, iv=bid_iv),
+            "askGreeks": greeks(None, iv=ask_iv),
+        }
+
+    snapshot = await chain_with(batch_timeout=0.05).snapshot("SPY")
+
+    assert [row.iv for row in snapshot.rows] == pytest.approx([iv, iv])
+
+
+async def test_a_contract_ib_sends_an_iv_but_no_gamma_for_has_black_scholes_gamma(
+    chain_with, ib
+):
+    # At the money, 20% volatility, a year to go: the close of 22 Oct 2026
+    # in New York, to that of 22 Oct 2027
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20271022"], [100])]
+    for key, data in complete_data("SPY", "20271022", [100]).items():
+        ib.option_data[key] = data | {"modelGreeks": greeks(None, iv=0.2)}
+    chain = chain_with(batch_timeout=0.05, now=datetime(2026, 10, 22, 20, 0, tzinfo=UTC))
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert [(row.gamma, row.gamma_source) for row in snapshot.rows] == [
+        (pytest.approx(0.0198476, rel=1e-5), "bs"),
+        (pytest.approx(0.0198476, rel=1e-5), "bs"),
+    ]
+
+
+async def test_a_contract_whose_only_iv_is_0_is_discarded(chain_with, ib):
+    # Black-Scholes would give no gamma from it
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    for key, data in complete_data("SPY", "20261022", [100]).items():
+        ib.option_data[key] = data | {
+            "modelGreeks": greeks(None, iv=0.0),
+            "bidGreeks": greeks(None, iv=None),
+            "askGreeks": greeks(None, iv=0.0),
+        }
+
+    snapshot = await chain_with(batch_timeout=0.05).snapshot("SPY")
+
+    assert [(row.gamma, row.gamma_source, row.iv) for row in snapshot.rows] == [
+        (None, None, None),
+        (None, None, None),
+    ]

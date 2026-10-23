@@ -8,14 +8,16 @@ import {
   type IPriceLine,
   type ISeriesApi,
   type ITextWatermarkPluginApi,
+  type MouseEventParams,
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
+import { Tooltip, type Placement } from '../components/Tooltip.tsx'
 import { dayET, timeET } from '../time.ts'
-import type { Candle, Interval, ProfileBar } from '../types.ts'
+import type { Candle, Interval, ProfileBar, ProfileStrike } from '../types.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { TONE_COLORS, type Level } from './levels.ts'
@@ -35,6 +37,8 @@ type Props = {
   spot: number | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
+  // What IB sent of each strike's call and put, for the tooltip
+  strikes: ProfileStrike[]
   // Its major levels and zero gamma, unless they're hidden
   levels: Level[]
   ref?: Ref<GexChartHandle>
@@ -49,6 +53,9 @@ type Chart = {
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
 }
+
+// The bar under the pointer, and where its tooltip goes
+type Hover = Placement & { bar: ProfileBar }
 
 // Gap, in pixels, between the last candle and the centre of the chart
 const CENTRE_GAP = 8
@@ -98,9 +105,10 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
-export function GexChart({ symbol, interval, candles, spot, bars, levels, ref }: Props) {
+export function GexChart({ symbol, interval, candles, spot, bars, strikes, levels, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
+  const [hover, setHover] = useState<Hover | null>(null)
 
   useEffect(() => {
     const chart = createChart(containerRef.current!, {
@@ -159,8 +167,20 @@ export function GexChart({ symbol, interval, candles, spot, bars, levels, ref }:
       frame = requestAnimationFrame(() => keepCandlesLeft(current))
     }
     chart.timeScale().subscribeSizeChange(onResize)
+    const onCrosshairMove = ({ point }: MouseEventParams<Time>) => {
+      const bar = point ? profile.barAt(point.x, point.y) : null
+      if (!point || !bar) {
+        setHover(null)
+        return
+      }
+      // Towards the middle of the chart, so the tooltip stays on it
+      const pane = chart.paneSize()
+      setHover({ bar, ...point, left: point.x > pane.width / 2, above: point.y > pane.height / 2 })
+    }
+    chart.subscribeCrosshairMove(onCrosshairMove)
     return () => {
       cancelAnimationFrame(frame)
+      chart.unsubscribeCrosshairMove(onCrosshairMove)
       chart.timeScale().unsubscribeSizeChange(onResize)
       chart.remove()
       chartRef.current = null
@@ -235,11 +255,20 @@ export function GexChart({ symbol, interval, candles, spot, bars, levels, ref }:
     )
   }, [levels])
 
+  // A bar of the profile shown, not of one since replaced
+  const hovered = hover && bars.includes(hover.bar) ? hover : null
+
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
       <Legend levels={levels.filter((level) => level.kind === 'major')} />
       <CandleCountdown interval={interval} />
+      {hovered && (
+        <Tooltip
+          {...hovered}
+          sides={strikes.find((entry) => entry.strike === hovered.bar.strike)}
+        />
+      )}
     </div>
   )
 }

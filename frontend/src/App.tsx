@@ -3,7 +3,15 @@ import { ApiError, fetchCandles, fetchProfile } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { profileLevels, type Level } from './chart/levels.ts'
 import { TopBar } from './components/TopBar.tsx'
-import type { Candle, Interval, Metric, Profile, ProfileBar, SpotMessage } from './types.ts'
+import type {
+  Candle,
+  Interval,
+  Metric,
+  Profile,
+  ProfileBar,
+  ProfileStrike,
+  SpotMessage,
+} from './types.ts'
 import { useBackendSocket, type Subscription } from './ws.ts'
 
 // A ticker and interval whose candles loaded
@@ -17,6 +25,7 @@ type ProfileOutcome = { request: ProfileRequest; error: string | null }
 
 // The same empty arrays each render, so the chart's effects don't rerun
 const NO_BARS: ProfileBar[] = []
+const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
 
 function reason(error: unknown): string {
@@ -99,6 +108,7 @@ function App() {
   const spot = loaded && spotMessage?.symbol === loaded.symbol ? spotMessage.price : null
   const shownProfile = profile && profile.symbol === loaded?.symbol ? profile : null
   const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
+  const strikes = shownProfile ? shownProfile.strikes : NO_STRIKES
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
   const levels = useMemo(
@@ -115,6 +125,7 @@ function App() {
   // A chart with no bars says why, rather than looking broken
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
+    shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
     shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
   ].filter(Boolean)
   const profileNotice =
@@ -151,6 +162,7 @@ function App() {
             candles={loaded.candles}
             spot={spot}
             bars={bars}
+            strikes={strikes}
             levels={levels}
           />
         )}

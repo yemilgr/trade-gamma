@@ -31,3 +31,4 @@ Fuera del horario regular, en fines de semana y en festivos:
   - La UI muestra "cierre" y "sin datos de VOL" (u OI).
   - **§11.2:** el tipo 2 trae greeks y volumen, pero no el OI (en 8 s no llegó el de ningún contrato). Las líneas en vivo traen el OI y ningún greek. Fuera de horario, las barras OI salen vacías.
   - **Falta:** no pedir opciones si hay una grabación (08); grabar la foto `frozen`; el cambio del 1.er vencimiento en la apertura. Después de medianoche ET la sesión ya es el día siguiente: el 0DTE pasa a ser el vencimiento de mañana, con los datos al cierre de hoy.
+- 2026-10-23 (ticket 05): A las 04:21 ET, ya en el pre-market, `GET /api/profile/SPY` respondió 503: la foto del spot (`reqTickers`, tipo 1) recibió "Error 10089 … requires additional subscription for API … ARCA/TOP/ALL" y ningún precio. A las 03:44 sí había funcionado (ticket 04). Entre las 04:00 y la apertura, el spot de la carga "cierre" quizá también deba pedirse con el tipo 2.

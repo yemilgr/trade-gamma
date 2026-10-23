@@ -1,13 +1,13 @@
 """The GEX profile of a snapshot: per strike, in dollars per 1% move of the
-underlying, for each metric (docs/SPEC.md §7.5)."""
+underlying, for each metric (docs/SPEC.md §7.5). And the gamma of a contract
+IB sends no gamma for, by Black-Scholes."""
 
 from datetime import UTC, date, datetime
 
 import pytest
 
-from src.gex import profile
-from src.models import ContractRow, Snapshot
-
+from src.gex import black_scholes_gamma, profile
+from src.models import ET, ContractRow, Snapshot
 SESSION = date(2026, 10, 22)
 FIRST, SECOND = date(2026, 10, 22), date(2026, 10, 23)
 
@@ -20,14 +20,18 @@ def row(
     oi: float = 0,
     expiration: date = FIRST,
     multiplier: int = 100,
+    iv: float | None = None,
+    trading_class: str = "SPY",
 ) -> ContractRow:
     return ContractRow(
         expiration=expiration,
         strike=strike,
         right=right,
-        trading_class="SPY",
+        trading_class=trading_class,
         multiplier=multiplier,
         gamma=gamma,
+        gamma_source="ib" if gamma is not None else None,
+        iv=iv,
         volume=volume,
         oi=oi,
     )
@@ -244,7 +248,7 @@ def test_the_profile_names_the_snapshot_and_its_two_expirations():
 
     result = profile(snapshot(*rows, spot=763.53))
 
-    assert {key: value for key, value in result.items() if key != "metrics"} == {
+    assert {key: value for key, value in result.items() if key not in ("strikes", "metrics")} == {
         "symbol": "SPY",
         # Not recorded (ticket 08)
         "snapshot_id": None,
@@ -252,6 +256,7 @@ def test_the_profile_names_the_snapshot_and_its_two_expirations():
         "session_date": "2026-10-22",
         "data_mode": "live",
         "spot": 763.53,
+        "discarded": 0,
         "expirations": [{"date": "2026-10-22", "dte": 0}, {"date": "2026-10-23", "dte": 1}],
     }
 
@@ -265,3 +270,107 @@ def test_the_first_expiration_is_the_chains_even_without_a_strike_in_the_window(
     assert [e["date"] for e in result["expirations"]] == ["2026-10-22", "2026-10-23"]
     assert result["metrics"]["VOL"]["bars"] == []
     assert result["metrics"]["VOL"]["majors"][0] == {"dte": 0, "positive": None, "negative": None}
+
+
+def test_black_scholes_gamma_matches_a_known_value():
+    # At the money, 20% volatility, a year to go: φ(0.1) / (100 × 0.2)
+    gamma = black_scholes_gamma(
+        spot=100.0,
+        strike=100.0,
+        iv=0.2,
+        expiration=date(2027, 10, 22),
+        now=datetime(2026, 10, 22, 16, 0, tzinfo=ET),
+    )
+
+    assert gamma == pytest.approx(0.0198476, rel=1e-5)
+
+
+@pytest.mark.parametrize("hour, minute", [(15, 59), (16, 0), (17, 30)])
+def test_black_scholes_counts_at_least_a_minute_to_expiration(hour, minute):
+    # From a minute before the close on: at the money, 20% volatility
+    gamma = black_scholes_gamma(
+        spot=100.0,
+        strike=100.0,
+        iv=0.2,
+        expiration=date(2026, 10, 22),
+        now=datetime(2026, 10, 22, hour, minute, tzinfo=ET),
+    )
+
+    assert gamma == pytest.approx(14.4613, rel=1e-5)
+
+
+@pytest.mark.parametrize(
+    "am, now",
+    [
+        (False, datetime(2026, 10, 22, 15, 0, tzinfo=ET)),
+        (True, datetime(2026, 10, 22, 8, 30, tzinfo=ET)),
+    ],
+)
+def test_a_pm_series_expires_at_16_et_and_an_am_one_at_0930_et(am, now):
+    # An hour before either: at the money, 20% volatility
+    gamma = black_scholes_gamma(
+        spot=100.0, strike=100.0, iv=0.2, expiration=date(2026, 10, 22), now=now, am=am
+    )
+
+    assert gamma == pytest.approx(1.86695, rel=1e-5)
+
+
+def test_the_profile_has_the_volume_oi_and_iv_of_each_first_expiration_strike():
+    rows = [
+        row("C", 765, gamma=0.02, volume=182_340, oi=51_200, iv=0.118),
+        row("P", 765, gamma=0.03, volume=40_211, oi=33_870, iv=0.124),
+        row("C", 764, gamma=0.02, volume=9_100, oi=20_500, iv=0.121),
+        # Discarded, but what IB sent of it is still the strike's
+        row("P", 764, gamma=None, volume=12, oi=40),
+        row("C", 766, gamma=0.02, volume=500, oi=900, iv=0.2, expiration=SECOND),
+    ]
+
+    strikes = profile(snapshot(*rows, spot=764.5))["strikes"]
+
+    assert strikes == [
+        {
+            "strike": 764,
+            "call_volume": 9_100,
+            "put_volume": 12,
+            "call_oi": 20_500,
+            "put_oi": 40,
+            "call_iv": 0.121,
+            "put_iv": None,
+        },
+        {
+            "strike": 765,
+            "call_volume": 182_340,
+            "put_volume": 40_211,
+            "call_oi": 51_200,
+            "put_oi": 33_870,
+            "call_iv": 0.118,
+            "put_iv": 0.124,
+        },
+    ]
+
+
+def test_the_profile_counts_the_contracts_discarded_for_want_of_a_gamma():
+    # Neither IB's gamma nor an IV to work one out, in either expiration
+    rows = [
+        row("C", 100, gamma=0.02, volume=500),
+        row("P", 100, gamma=None, volume=300),
+        row("C", 101, gamma=None),
+        row("P", 101, gamma=None, expiration=SECOND),
+        row("C", 101, gamma=0.02, expiration=SECOND),
+    ]
+
+    assert profile(snapshot(*rows, spot=100.0))["discarded"] == 3
+
+
+def test_a_strikes_volume_and_oi_add_up_its_trading_classes():
+    # As its bar does: SPY's adjusted 2SPY options can share a date with it
+    rows = [
+        row("C", 765, gamma=0.02, volume=1_000, oi=300, iv=0.118),
+        row("C", 765, gamma=0.02, volume=200, oi=50, iv=0.2, trading_class="2SPY"),
+        row("P", 765, gamma=0.03, volume=400, oi=90, iv=0.124),
+    ]
+
+    [strike] = profile(snapshot(*rows, spot=764.5))["strikes"]
+
+    assert (strike["call_volume"], strike["call_oi"]) == (1_200, 350)
+    assert (strike["put_volume"], strike["put_oi"]) == (400, 90)

@@ -1,14 +1,36 @@
-"""Gamma exposure: a snapshot's profile, worked out without IB."""
+"""Gamma exposure: a snapshot's profile, and the gamma of a contract IB
+sends none for, worked out without IB."""
 
-from datetime import date
+import math
+from datetime import date, datetime, time
 from itertools import pairwise
 from typing import Literal
 
-from .models import ContractRow, Snapshot, iso_utc
+from .models import ET, ContractRow, Snapshot, iso_utc
 
 # N in the GEX formula: the day's volume, or the open interest
 Metric = Literal["VOL", "OI"]
 METRICS: tuple[Metric, ...] = ("VOL", "OI")
+
+MINUTES_A_YEAR = 365 * 24 * 60
+
+# When a series expires on its expiration date: at the close, or at the
+# open for the AM-settled ones (the monthlies of SPX, NDX and RUT)
+PM_EXPIRY, AM_EXPIRY = time(16, 0), time(9, 30)
+
+
+def black_scholes_gamma(
+    spot: float, strike: float, iv: float, expiration: date, now: datetime, am: bool = False
+) -> float:
+    """An option's gamma by Black-Scholes, from its implied volatility, with
+    no rates or dividends: negligible this close to expiration. From a
+    minute before it expires on, it's taken to have a minute left."""
+    expires = datetime.combine(expiration, AM_EXPIRY if am else PM_EXPIRY, ET)
+    minutes = max((expires - now).total_seconds() / 60, 1)
+    t = minutes / MINUTES_A_YEAR
+    d1 = (math.log(spot / strike) + iv**2 * t / 2) / (iv * math.sqrt(t))
+    density = math.exp(-(d1**2) / 2) / math.sqrt(2 * math.pi)
+    return density / (spot * iv * math.sqrt(t))
 
 
 def _gex(row: ContractRow, metric: Metric, spot: float) -> float:
@@ -28,6 +50,33 @@ def _bars(rows: list[ContractRow], metric: Metric, spot: float) -> list[dict]:
         gex = _gex(row, metric, spot)
         bar["net"] += gex
         bar["call" if row.right == "C" else "put"] += gex
+    return [by_strike[strike] for strike in sorted(by_strike)]
+
+
+def _strikes(rows: list[ContractRow]) -> list[dict]:
+    """What IB sent of each strike's call and put in rows, in strike order,
+    whether or not they have a gamma: the volume and open interest of all
+    their trading classes, as in the bars, and the IV of the first that has
+    one."""
+    by_strike: dict[float, dict] = {}
+    for row in rows:
+        entry = by_strike.setdefault(
+            row.strike,
+            {
+                "strike": row.strike,
+                "call_volume": 0.0,
+                "put_volume": 0.0,
+                "call_oi": 0.0,
+                "put_oi": 0.0,
+                "call_iv": None,
+                "put_iv": None,
+            },
+        )
+        side = "call" if row.right == "C" else "put"
+        entry[f"{side}_volume"] += row.volume
+        entry[f"{side}_oi"] += row.oi
+        if entry[f"{side}_iv"] is None:
+            entry[f"{side}_iv"] = row.iv
     return [by_strike[strike] for strike in sorted(by_strike)]
 
 
@@ -90,9 +139,15 @@ def profile(snapshot: Snapshot) -> dict:
         "session_date": snapshot.session_date.isoformat(),
         "data_mode": snapshot.data_mode,
         "spot": snapshot.spot,
+        # Contracts with neither IB's gamma nor an IV to work one out
+        "discarded": sum(row.gamma is None for row in snapshot.rows),
         "expirations": [
             {"date": expiration.isoformat(), "dte": _dte(snapshot, expiration)}
             for expiration in snapshot.expirations
         ],
+        # The 1st expiration's, like the bars
+        "strikes": _strikes(
+            [row for row in snapshot.rows if row.expiration == snapshot.expirations[0]]
+        ),
         "metrics": {metric: _metric_profile(snapshot, metric) for metric in METRICS},
     }

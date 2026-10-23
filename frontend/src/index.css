@@ -212,3 +212,55 @@ body {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+
+.gex-tooltip {
+  position: absolute;
+  z-index: 4;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.gex-tooltip-strike {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.gex-tooltip-gex {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 12px;
+  margin: 0;
+}
+
+.gex-tooltip-gex dt,
+.gex-tooltip-sides th {
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.gex-tooltip-gex dd {
+  margin: 0;
+  text-align: right;
+}
+
+.gex-tooltip-sides {
+  margin-top: 4px;
+  border-collapse: collapse;
+}
+
+.gex-tooltip-sides th,
+.gex-tooltip-sides td {
+  padding: 0 0 0 12px;
+  text-align: right;
+}
+
+.gex-tooltip-sides th:first-child {
+  padding-left: 0;
+  text-align: left;
+}

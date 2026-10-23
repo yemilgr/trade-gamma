@@ -1,0 +1,96 @@
+import type { ProfileBar, ProfileStrike } from '../types.ts'
+
+// Gap, in pixels, between the pointer and the tooltip
+const OFFSET = 12
+
+const millions = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero',
+})
+// Under $10,000, enough digits not to read as 0.00 on an illiquid ticker
+const fewMillions = new Intl.NumberFormat('en-US', {
+  maximumSignificantDigits: 2,
+  signDisplay: 'exceptZero',
+})
+const count = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const percent = new Intl.NumberFormat('en-US', {
+  style: 'percent',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+
+function gex(dollars: number): string {
+  const amount = dollars / 1e6
+  const format = amount && Math.abs(amount) < 0.01 ? fewMillions : millions
+  return `${format.format(amount)} $M`
+}
+
+function iv(value: number | null): string {
+  return value === null ? '—' : percent.format(value)
+}
+
+// Where the tooltip goes: by the pointer, in pixels from the chart's top
+// left, to its left or right and above or below it, so it stays on the chart
+export type Placement = { x: number; y: number; left: boolean; above: boolean }
+
+type Props = Placement & {
+  bar: ProfileBar
+  // What IB sent of the strike's call and put, if the profile has it
+  sides: ProfileStrike | undefined
+}
+
+/** A bar's strike, its GEX in $M, and the volume, OI and IV of its call and put. */
+export function Tooltip({ bar, sides, x, y, left, above }: Props) {
+  const shift = `translate(${left ? '-100%' : '0'}, ${above ? '-100%' : '0'})`
+
+  return (
+    <div
+      className="gex-tooltip"
+      role="tooltip"
+      style={{
+        left: left ? x - OFFSET : x + OFFSET,
+        top: above ? y - OFFSET : y + OFFSET,
+        transform: shift,
+      }}
+    >
+      <div className="gex-tooltip-strike">strike {bar.strike}</div>
+      <dl className="gex-tooltip-gex">
+        <dt>neto</dt>
+        <dd>{gex(bar.net)}</dd>
+        <dt>calls</dt>
+        <dd>{gex(bar.call)}</dd>
+        <dt>puts</dt>
+        <dd>{gex(bar.put)}</dd>
+      </dl>
+      {sides && (
+        <table className="gex-tooltip-sides">
+          <thead>
+            <tr>
+              <th />
+              <th>call</th>
+              <th>put</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>vol</th>
+              <td>{count.format(sides.call_volume)}</td>
+              <td>{count.format(sides.put_volume)}</td>
+            </tr>
+            <tr>
+              <th>OI</th>
+              <td>{count.format(sides.call_oi)}</td>
+              <td>{count.format(sides.put_oi)}</td>
+            </tr>
+            <tr>
+              <th>IV</th>
+              <td>{iv(sides.call_iv)}</td>
+              <td>{iv(sides.put_iv)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}

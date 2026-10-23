@@ -25,6 +25,18 @@ export type DataMode = 'live' | 'frozen'
 // A strike's net GEX, and its call and put parts, in $ per 1% move of the underlying
 export type ProfileBar = { strike: number; net: number; call: number; put: number }
 
+// What IB sent of a strike's call and put: the day's volume, the open
+// interest and the implied volatility (null if IB worked out none)
+export type ProfileStrike = {
+  strike: number
+  call_volume: number
+  put_volume: number
+  call_oi: number
+  put_oi: number
+  call_iv: number | null
+  put_iv: number | null
+}
+
 // An expiration's strikes of largest positive and negative net GEX, if any
 export type Majors = { dte: number; positive: number | null; negative: number | null }
 
@@ -39,7 +51,11 @@ export type Profile = {
   session_date: string
   data_mode: DataMode
   spot: number
+  // Contracts with neither IB's gamma nor an IV to work one out
+  discarded: number
   expirations: { date: string; dte: number }[]
+  // The 1st expiration's, like the bars
+  strikes: ProfileStrike[]
   metrics: Record<Metric, MetricProfile>
 }
 

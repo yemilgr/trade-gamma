@@ -3,9 +3,15 @@
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
+
+# Sessions and expirations are New York's
+ET = ZoneInfo("America/New_York")
 
 Right = Literal["C", "P"]
 DataMode = Literal["live", "frozen"]
+# Where a contract's gamma came from: IB's model, or Black-Scholes on its IV
+GammaSource = Literal["ib", "bs"]
 
 
 def iso_utc(ts: datetime) -> str:
@@ -22,8 +28,12 @@ class ContractRow:
     right: Right
     trading_class: str
     multiplier: int
-    # None: IB sent no gamma, and the contract is left out of the bars
+    # None: neither IB's gamma nor an IV to work one out by Black-Scholes,
+    # so the contract is discarded: left out of the bars
     gamma: float | None
+    gamma_source: GammaSource | None
+    # Implied volatility, None if IB worked out none
+    iv: float | None
     volume: float
     oi: float
 

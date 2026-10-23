@@ -262,9 +262,9 @@ def option_key(symbol: str, expiration: str, strike: float, right: str) -> str:
     return f"{symbol} {expiration} {strike:g}{right}"
 
 
-def greeks(gamma: float | None) -> OptionComputation:
-    """IB's model greeks of an option."""
-    return OptionComputation(tickAttrib=0, impliedVol=0.12, gamma=gamma)
+def greeks(gamma: float | None, iv: float | None = 0.12) -> OptionComputation:
+    """IB's greeks of an option: its model's, or those at the bid or the ask."""
+    return OptionComputation(tickAttrib=0, impliedVol=iv, gamma=gamma)
 
 
 def option_chain(

@@ -152,7 +152,7 @@ Para un ticker:
 3. Se espera a que cada contrato del lote tenga `modelGreeks`, volumen y OI, o a que pasen `GEX_BATCH_TIMEOUT` segundos sin que llegue ninguno de esos datos de ningún contrato. La espera se cuenta desde el último dato y no desde la petición, porque `ib_async` envía como mucho 45 mensajes por segundo: las peticiones de un lote de 80 tardan casi 2 s en salir, y detrás de las cancelaciones del lote anterior. Después se leen los datos y se cancelan todas las suscripciones (`cancelMktData`).
 4. Por contrato:
    - **gamma** = `modelGreeks.gamma` (`gamma_source = 'ib'`).
-   - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de `bidGreeks` y `askGreeks`.
+   - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de las de `bidGreeks` y `askGreeks` que IB haya calculado (si solo hay una, esa). Una IV de 0 cuenta como que no hay.
    - **Si no hay ni gamma ni IV**, el contrato se descarta (gamma `NULL`).
    - **Volumen y OI que no llegan** cuentan como 0. El OI de una call se lee en `callOpenInterest` y el de una put en `putOpenInterest`.
 5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, expirations, rows)`. Lleva sus dos vencimientos aunque alguno no tenga contratos en la ventana: las barras son siempre del 1.º. Su modo de datos es `frozen` si IB marca alguna de sus líneas como congelada (`marketDataType` 2), y si no `live`.
@@ -250,7 +250,7 @@ WebSocket `/ws`:
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
 
-Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`:
+Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos:
 
 ```json
 {

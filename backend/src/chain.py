@@ -4,15 +4,13 @@ import asyncio
 import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo
 
-from ib_async import IB, Contract, Ticker
+from ib_async import IB, Contract, OptionComputation, Ticker
 
 from .contracts import Contracts, ib_date
-from .models import ContractRow, DataMode, Snapshot
+from .gex import black_scholes_gamma
+from .models import ET, ContractRow, DataMode, GammaSource, Snapshot
 from .spot import current_spot
-
-ET = ZoneInfo("America/New_York")
 
 # IB's market data types
 LIVE, FROZEN = 1, 2
@@ -32,6 +30,23 @@ def _gamma(ticker: Ticker) -> float | None:
     return ticker.modelGreeks.gamma if ticker.modelGreeks else None
 
 
+def _implied_vol(greeks: OptionComputation | None) -> float | None:
+    # An IV of 0 is none: Black-Scholes would give no gamma from it
+    return greeks.impliedVol if greeks and greeks.impliedVol else None
+
+
+def _iv(ticker: Ticker) -> float | None:
+    """IB's model's implied volatility, or else the mean of those at the bid
+    and the ask that IB worked out."""
+    model = _implied_vol(ticker.modelGreeks)
+    if model is not None:
+        return model
+    quoted = [
+        iv for iv in map(_implied_vol, (ticker.bidGreeks, ticker.askGreeks)) if iv is not None
+    ]
+    return sum(quoted) / len(quoted) if quoted else None
+
+
 def _open_interest(ticker: Ticker) -> float:
     # IB sends both, the other one as 0
     if ticker.contract.right == "C":
@@ -42,7 +57,7 @@ def _open_interest(ticker: Ticker) -> float:
 def _forget(ticker: Ticker):
     """Clear what ticker holds from an earlier line on its contract: ib_async
     keeps one Ticker per contract, and IB may not send it all again."""
-    ticker.modelGreeks = None
+    ticker.modelGreeks = ticker.bidGreeks = ticker.askGreeks = None
     ticker.volume = ticker.callOpenInterest = ticker.putOpenInterest = math.nan
     ticker.marketDataType = LIVE
 
@@ -57,15 +72,27 @@ def _fields_sent(ticker: Ticker) -> int:
     )
 
 
-def _row(ticker: Ticker) -> ContractRow:
+def _row(ticker: Ticker, spot: float, ts: datetime) -> ContractRow:
+    """ticker's data as a snapshot's row, with spot the underlying's price at
+    ts."""
     contract = ticker.contract
+    expiration = ib_date(contract.lastTradeDateOrContractMonth)
+    gamma, iv = _gamma(ticker), _iv(ticker)
+    source: GammaSource | None = "ib" if gamma is not None else None
+    # Without IB's gamma, Black-Scholes works one out from the IV. Every
+    # series expires at the close until the indices bring AM-settled ones
+    # (ticket 06)
+    if gamma is None and iv is not None:
+        gamma, source = black_scholes_gamma(spot, contract.strike, iv, expiration, ts), "bs"
     return ContractRow(
-        expiration=ib_date(contract.lastTradeDateOrContractMonth),
+        expiration=expiration,
         strike=contract.strike,
         right=contract.right,
         trading_class=contract.tradingClass,
         multiplier=int(contract.multiplier),
-        gamma=_gamma(ticker),
+        gamma=gamma,
+        gamma_source=source,
+        iv=iv,
         volume=_or_zero(ticker.volume),
         oi=_or_zero(_open_interest(ticker)),
     )
@@ -119,17 +146,21 @@ class Chain:
         frozen = False
         for start in range(0, len(options), self.batch_size):
             async with self._batch_lock:
-                batch, batch_frozen = await self._batch(options[start : start + self.batch_size])
+                batch, batch_frozen = await self._batch(
+                    options[start : start + self.batch_size], spot, ts
+                )
             rows += batch
             frozen = frozen or batch_frozen
         data_mode: DataMode = "frozen" if frozen else "live"
         return Snapshot(underlying.symbol, session, ts, spot, data_mode, window.expirations, rows)
 
-    async def _batch(self, options: list[Contract]) -> tuple[list[ContractRow], bool]:
+    async def _batch(
+        self, options: list[Contract], spot: float, ts: datetime
+    ) -> tuple[list[ContractRow], bool]:
         """The options' data once it's complete, or as it is once the batch
-        timeout passes with none of it arriving; and whether IB sent any of
-        it frozen, as at the close. Their lines are all cancelled before
-        this returns."""
+        timeout passes with none of it arriving, with spot the underlying's
+        price at ts; and whether IB sent any of it frozen, as at the close.
+        Their lines are all cancelled before this returns."""
         # Frozen data is live during regular hours, and the data at the
         # close outside them, when live lines bring no greeks (nor frozen
         # ones the open interest)
@@ -166,7 +197,7 @@ class Chain:
                 except TimeoutError:
                     break
             frozen = any(ticker.marketDataType == FROZEN for ticker in tickers)
-            return [_row(ticker) for ticker in tickers], frozen
+            return [_row(ticker, spot, ts) for ticker in tickers], frozen
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
