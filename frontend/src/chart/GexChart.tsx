@@ -13,9 +13,12 @@ import {
 } from 'lightweight-charts'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
+import { Legend } from '../components/Legend.tsx'
 import { dayET, timeET } from '../time.ts'
 import type { Candle, Interval, ProfileBar } from '../types.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
+import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
+import { TONE_COLORS, type Level } from './levels.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
 // batch two into one render and drop the first
@@ -32,6 +35,8 @@ type Props = {
   spot: number | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
+  // Its major levels and zero gamma, unless they're hidden
+  levels: Level[]
   ref?: Ref<GexChartHandle>
 }
 
@@ -40,7 +45,9 @@ type Chart = {
   series: ISeriesApi<'Candlestick'>
   watermark: ITextWatermarkPluginApi<Time>
   profile: GexProfilePrimitive
+  levelLabels: LevelLabelsPrimitive
   spotLine: IPriceLine | null
+  levelLines: IPriceLine[]
 }
 
 // Gap, in pixels, between the last candle and the centre of the chart
@@ -48,6 +55,12 @@ const CENTRE_GAP = 8
 // Candles are spaced to fill the left half, within these bounds (pixels)
 const MIN_BAR_SPACING = 1
 const MAX_BAR_SPACING = 12
+
+// At 1 px, LineStyle.Dashed (2 on, 2 off) looks dotted
+const LEVEL_LINE_STYLES: Record<Level['style'], LineStyle> = {
+  dashed: LineStyle.LargeDashed,
+  dotted: LineStyle.Dotted,
+}
 
 function cssColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -85,7 +98,7 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
-export function GexChart({ symbol, interval, candles, spot, bars, ref }: Props) {
+export function GexChart({ symbol, interval, candles, spot, bars, levels, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
 
@@ -127,7 +140,17 @@ export function GexChart({ symbol, interval, candles, spot, bars, ref }: Props) 
       axis: cssColor('--border'),
     })
     series.attachPrimitive(profile)
-    const current: Chart = { chart, series, watermark, profile, spotLine: null }
+    const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
+    series.attachPrimitive(levelLabels)
+    const current: Chart = {
+      chart,
+      series,
+      watermark,
+      profile,
+      levelLabels,
+      spotLine: null,
+      levelLines: [],
+    }
     chartRef.current = current
     // A right offset applied while the chart resizes is lost: apply it after
     let frame = 0
@@ -187,9 +210,35 @@ export function GexChart({ symbol, interval, candles, spot, bars, ref }: Props) 
     chartRef.current!.profile.setBars(bars)
   }, [bars])
 
+  useEffect(() => {
+    const current = chartRef.current!
+    for (const line of current.levelLines) current.series.removePriceLine(line)
+    current.levelLines = levels.map((level) =>
+      current.series.createPriceLine({
+        price: level.price,
+        color: cssColor(TONE_COLORS[level.tone]),
+        lineWidth: 1,
+        lineStyle: LEVEL_LINE_STYLES[level.style],
+        axisLabelVisible: true,
+        title: level.title,
+      }),
+    )
+    // The major levels also have a pill at the left edge, as in the reference
+    current.levelLabels.setLabels(
+      levels
+        .filter((level) => level.kind === 'major')
+        .map((level) => ({
+          price: level.price,
+          text: level.label,
+          color: cssColor(TONE_COLORS[level.tone]),
+        })),
+    )
+  }, [levels])
+
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
+      <Legend levels={levels.filter((level) => level.kind === 'major')} />
       <CandleCountdown interval={interval} />
     </div>
   )

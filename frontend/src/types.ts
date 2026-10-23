@@ -25,7 +25,14 @@ export type DataMode = 'live' | 'frozen'
 // A strike's net GEX, and its call and put parts, in $ per 1% move of the underlying
 export type ProfileBar = { strike: number; net: number; call: number; put: number }
 
-// A ticker's GEX profile for both metrics; the bars are its 1st expiration's
+// An expiration's strikes of largest positive and negative net GEX, if any
+export type Majors = { dte: number; positive: number | null; negative: number | null }
+
+// What a metric draws: the bars and the zero gamma are the 1st expiration's,
+// and the majors each expiration's, in order
+export type MetricProfile = { bars: ProfileBar[]; majors: Majors[]; zero_gamma: number | null }
+
+// A ticker's GEX profile for both metrics
 export type Profile = {
   symbol: string
   ts: string
@@ -33,7 +40,7 @@ export type Profile = {
   data_mode: DataMode
   spot: number
   expirations: { date: string; dte: number }[]
-  metrics: Record<Metric, { bars: ProfileBar[] }>
+  metrics: Record<Metric, MetricProfile>
 }
 
 export type ServerMessage = StatusMessage | LiveMessage

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, fetchCandles, fetchProfile } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
+import { profileLevels, type Level } from './chart/levels.ts'
 import { TopBar } from './components/TopBar.tsx'
 import type { Candle, Interval, Metric, Profile, ProfileBar, SpotMessage } from './types.ts'
 import { useBackendSocket, type Subscription } from './ws.ts'
@@ -14,8 +15,9 @@ type ProfileRequest = { symbol: string }
 // The last profile request answered, and why it failed if it did
 type ProfileOutcome = { request: ProfileRequest; error: string | null }
 
-// The same empty array each render, so the chart's bars effect doesn't rerun
+// The same empty arrays each render, so the chart's effects don't rerun
 const NO_BARS: ProfileBar[] = []
+const NO_LEVELS: Level[] = []
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -47,6 +49,7 @@ function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
+  const [levelsShown, setLevelsShown] = useState(true)
   const chartRef = useRef<GexChartHandle>(null)
 
   useEffect(() => {
@@ -96,6 +99,15 @@ function App() {
   const spot = loaded && spotMessage?.symbol === loaded.symbol ? spotMessage.price : null
   const shownProfile = profile && profile.symbol === loaded?.symbol ? profile : null
   const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
+  // The same array until the levels change, so the chart doesn't redraw its
+  // price lines on each spot
+  const levels = useMemo(
+    () =>
+      shownProfile && levelsShown
+        ? profileLevels(metric, shownProfile.metrics[metric])
+        : NO_LEVELS,
+    [shownProfile, metric, levelsShown],
+  )
   // Not about a ticker that failed to load and was left behind
   const profileShown = profileRequest.symbol === requested.symbol
   const profileAnswered = profileOutcome?.request === profileRequest
@@ -116,6 +128,7 @@ function App() {
         defaultSymbol={requested.symbol}
         interval={requested.interval}
         metric={metric}
+        levelsShown={levelsShown}
         error={error ?? profileFailure}
         notice={profileNotice}
         status={status}
@@ -127,6 +140,7 @@ function App() {
           setRequested({ symbol: loaded?.symbol ?? requested.symbol, interval })
         }
         onMetric={setMetric}
+        onLevelsShown={setLevelsShown}
       />
       <main className="chart-area">
         {loaded && (
@@ -137,6 +151,7 @@ function App() {
             candles={loaded.candles}
             spot={spot}
             bars={bars}
+            levels={levels}
           />
         )}
       </main>

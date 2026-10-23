@@ -161,7 +161,35 @@ def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
     assert oi["bars"] == [
         pytest.approx({"strike": 100, "net": -20_000, "call": 100_000, "put": -120_000})
     ]
-    assert (vol["majors"], vol["zero_gamma"]) == ([], None)
+
+
+def test_profile_has_the_major_levels_and_zero_gamma_of_each_metric(serve, ports, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20990102", "20990105"], [99, 100, 101])]
+    # Each contract has a gamma of 0.05, so $500 of exposure at a $100 spot;
+    # the volume and open interest of those traded
+    traded = {(99, "C"): (0, 400), (100, "C"): (300, 100), (101, "P"): (100, 300)}
+    for expiration in ("20990102", "20990105"):
+        for strike in (99, 100, 101):
+            for right in "CP":
+                volume, oi = traded.get((strike, right), (0, 0))
+                ib.option_data[option_key("SPY", expiration, strike, right)] = {
+                    "modelGreeks": greeks(0.05),
+                    "volume": float(volume),
+                    "callOpenInterest": float(oi if right == "C" else 0),
+                    "putOpenInterest": float(oi if right == "P" else 0),
+                }
+    with serve(ports.listen()) as client:
+        metrics = client.get("/api/profile/SPY").json()["metrics"]
+
+    # VOL: 99 at 0, 100 at +150,000 and 101 at −50,000
+    vol = metrics["VOL"]
+    assert [(m["positive"], m["negative"]) for m in vol["majors"]] == [(100, 101), (100, 101)]
+    assert vol["zero_gamma"] == pytest.approx(100.75)
+    # OI: 99 at +200,000, 100 at +50,000 and 101 at −150,000
+    oi = metrics["OI"]
+    assert [(m["positive"], m["negative"]) for m in oi["majors"]] == [(99, 101), (99, 101)]
+    assert oi["zero_gamma"] == pytest.approx(100.25)
 
 
 @pytest.mark.parametrize(

@@ -250,7 +250,7 @@ WebSocket `/ws`:
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
 
-Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición:
+Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`:
 
 ```json
 {
@@ -275,7 +275,14 @@ Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Tra
       ],
       "zero_gamma": 763.04
     },
-    "OI": { "bars": [], "majors": [], "zero_gamma": null }
+    "OI": {
+      "bars": [],
+      "majors": [
+        { "dte": 0, "positive": null, "negative": null },
+        { "dte": 1, "positive": null, "negative": null }
+      ],
+      "zero_gamma": null
+    }
   }
 }
 ```

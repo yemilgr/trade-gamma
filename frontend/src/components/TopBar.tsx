@@ -12,6 +12,8 @@ type Props = {
   defaultSymbol: string
   interval: Interval
   metric: Metric
+  // Whether the major levels and the zero gamma are on the chart
+  levelsShown: boolean
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
@@ -19,18 +21,21 @@ type Props = {
   onSymbol: (symbol: string) => void
   onInterval: (interval: Interval) => void
   onMetric: (metric: Metric) => void
+  onLevelsShown: (shown: boolean) => void
 }
 
 export function TopBar({
   defaultSymbol,
   interval,
   metric,
+  levelsShown,
   error,
   notice,
   status,
   onSymbol,
   onInterval,
   onMetric,
+  onLevelsShown,
 }: Props) {
   const [draft, setDraft] = useState(defaultSymbol)
 
@@ -77,6 +82,15 @@ export function TopBar({
           ))}
         </select>
       </div>
+      <button
+        type="button"
+        className="toggle"
+        aria-pressed={levelsShown}
+        title="Niveles mayores y zero gamma"
+        onClick={() => onLevelsShown(!levelsShown)}
+      >
+        líneas
+      </button>
       {error ? (
         <span className="top-bar-error" role="alert">
           {error}

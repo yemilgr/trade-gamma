@@ -1,5 +1,7 @@
 """Gamma exposure: a snapshot's profile, worked out without IB."""
 
+from datetime import date
+from itertools import pairwise
 from typing import Literal
 
 from .models import ContractRow, Snapshot, iso_utc
@@ -29,15 +31,57 @@ def _bars(rows: list[ContractRow], metric: Metric, spot: float) -> list[dict]:
     return [by_strike[strike] for strike in sorted(by_strike)]
 
 
+def _majors(bars: list[dict]) -> dict:
+    """The strikes of an expiration's bars with the largest positive net and
+    the largest negative one, or None for a sign none of them has."""
+    top = max(bars, key=lambda bar: bar["net"], default=None)
+    bottom = min(bars, key=lambda bar: bar["net"], default=None)
+    return {
+        "positive": top["strike"] if top and top["net"] > 0 else None,
+        "negative": bottom["strike"] if bottom and bottom["net"] < 0 else None,
+    }
+
+
+def _zero_gamma(bars: list[dict], spot: float) -> float | None:
+    """Where the net GEX of bars, in strike order, changes sign: of several
+    places, the nearest the spot; None if it never does."""
+    # A strike with no net has no sign
+    signed = [bar for bar in bars if bar["net"] != 0]
+    crossings = [
+        a["strike"] + abs(a["net"]) / (abs(a["net"]) + abs(b["net"])) * (b["strike"] - a["strike"])
+        for a, b in pairwise(signed)
+        if (a["net"] > 0) != (b["net"] > 0)
+    ]
+    return min(crossings, key=lambda crossing: abs(crossing - spot), default=None)
+
+
+def _dte(snapshot: Snapshot, expiration: date) -> int:
+    """Calendar days from the snapshot's session to expiration."""
+    return (expiration - snapshot.session_date).days
+
+
+def _metric_profile(snapshot: Snapshot, metric: Metric) -> dict:
+    """A metric's part of the profile: its bars, major levels and zero gamma."""
+    # Each expiration's net GEX per strike, of its contracts that have a gamma
+    priced = [row for row in snapshot.rows if row.gamma is not None]
+    by_expiration = [
+        _bars([row for row in priced if row.expiration == expiration], metric, snapshot.spot)
+        for expiration in snapshot.expirations
+    ]
+    return {
+        # The bars and the zero gamma are the 1st expiration's
+        "bars": by_expiration[0],
+        "majors": [
+            {"dte": _dte(snapshot, expiration), **_majors(bars)}
+            for expiration, bars in zip(snapshot.expirations, by_expiration)
+        ],
+        "zero_gamma": _zero_gamma(by_expiration[0], snapshot.spot),
+    }
+
+
 def profile(snapshot: Snapshot) -> dict:
     """The snapshot as the chart shows it (docs/SPEC.md §7.8), for both
     metrics."""
-    # The bars are the 1st expiration's contracts that have a gamma
-    first = [
-        row
-        for row in snapshot.rows
-        if row.expiration == snapshot.expirations[0] and row.gamma is not None
-    ]
     return {
         "symbol": snapshot.symbol,
         # Snapshots aren't recorded yet
@@ -47,11 +91,8 @@ def profile(snapshot: Snapshot) -> dict:
         "data_mode": snapshot.data_mode,
         "spot": snapshot.spot,
         "expirations": [
-            {"date": expiration.isoformat(), "dte": (expiration - snapshot.session_date).days}
+            {"date": expiration.isoformat(), "dte": _dte(snapshot, expiration)}
             for expiration in snapshot.expirations
         ],
-        "metrics": {
-            metric: {"bars": _bars(first, metric, snapshot.spot), "majors": [], "zero_gamma": None}
-            for metric in METRICS
-        },
+        "metrics": {metric: _metric_profile(snapshot, metric) for metric in METRICS},
     }

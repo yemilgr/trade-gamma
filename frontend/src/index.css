@@ -9,6 +9,7 @@
   --negative: #e05561;
   --warning: #e0a030;
   --spot: #5bc0de;
+  --zero-gamma: #e8eaed;
   --bar-positive: rgba(63, 182, 139, 0.75);
   --bar-negative: rgba(224, 85, 97, 0.75);
   --watermark: rgba(209, 212, 220, 0.07);
@@ -64,7 +65,8 @@ body {
 }
 
 .field input,
-.field select {
+.field select,
+.toggle {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);
@@ -84,6 +86,23 @@ body {
 .field select:focus {
   outline: 1px solid var(--spot);
   outline-offset: -1px;
+}
+
+.toggle {
+  align-self: flex-end;
+  padding: 0 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.toggle[aria-pressed='true'] {
+  border-color: var(--spot);
+  color: var(--text);
+}
+
+.toggle:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: 1px;
 }
 
 .top-bar-error,
@@ -142,6 +161,41 @@ body {
 .gex-chart-canvas {
   position: absolute;
   inset: 0;
+}
+
+.legend {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legend-line {
+  width: 14px;
+  border-top: 2px dashed;
+}
+
+.legend-line-dotted {
+  border-top-style: dotted;
 }
 
 .candle-countdown {
