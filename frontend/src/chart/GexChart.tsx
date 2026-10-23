@@ -18,6 +18,7 @@ import { Legend } from '../components/Legend.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
 import { dayET, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
+import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
@@ -54,6 +55,7 @@ type Chart = {
   chart: IChartApi
   series: ISeriesApi<'Candlestick'>
   watermark: ITextWatermarkPluginApi<Time>
+  gammaZones: GammaZonesPrimitive
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
   snapshotLine: SnapshotLinePrimitive
@@ -167,6 +169,8 @@ export function GexChart({
       priceLineVisible: false,
     })
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
+    const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
+    series.attachPrimitive(gammaZones)
     const profile = new GexProfilePrimitive(cssColor('--border'))
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
@@ -177,6 +181,7 @@ export function GexChart({
       chart,
       series,
       watermark,
+      gammaZones,
       profile,
       levelLabels,
       snapshotLine,
@@ -284,6 +289,9 @@ export function GexChart({
         title: level.title,
       }),
     )
+    // The background is tinted on each side of the zero gamma, while it's shown
+    const zeroGamma = levels.find((level) => level.kind === 'zero-gamma')
+    current.gammaZones.setZeroGamma(zeroGamma?.price ?? null)
     // The major levels also have a pill at the left edge, as in the reference
     current.levelLabels.setLabels(
       levels

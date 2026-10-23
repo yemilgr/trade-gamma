@@ -327,6 +327,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas. En OI son azules y naranjas, para que no se confundan con las de VOL.
   - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo exterior redondeado.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
+- **Zonas de gamma:** el fondo, verde tenue por encima de la zero gamma (gamma positiva) y rojo tenue por debajo (gamma negativa), a todo el ancho y por debajo de todo lo demás. Siguen la zero gamma de la métrica elegida; sin zero gamma, no hay zonas.
 - **Líneas de precio**, con etiqueta en el eje:
   - SPOT: línea sólida cian, con el ticker como etiqueta: `SPY 763.53`.
   - Zero gamma: punteada blanca, `ZG VOL · 763.04`.
@@ -336,7 +337,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Movimiento esperado del 1.er vencimiento (§7.5): dos líneas grises de puntos espaciados en `spot de la foto ± EM`, `EM 0DTE +3.92` y `EM 0DTE −3.92`. Son las mismas con VOL y con OI, y no se dibujan si el vencimiento no tiene EM.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
   - Además, los niveles mayores llevan píldoras con la misma etiqueta en el borde izquierdo, como en la referencia, y una entrada en la leyenda; la zero gamma y el movimiento esperado, no.
-- **Botón líneas:** oculta los niveles mayores, la zero gamma y el movimiento esperado. El SPOT siempre se ve.
+- **Botón líneas:** oculta los niveles mayores, la zero gamma (y sus zonas) y el movimiento esperado. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
 - **Avisos:** "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.
