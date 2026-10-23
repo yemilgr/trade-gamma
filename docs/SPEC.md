@@ -321,7 +321,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
   - Las barras salen de un eje vertical fijo al 50% del ancho, una por strike del 1.er vencimiento.
   - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas.
-  - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: más o menos el 70% del espacio entre strikes.
+  - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo exterior redondeado.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Líneas de precio**, con etiqueta en el eje:
   - SPOT: línea sólida cian, `SPOT 763.53`.

@@ -16,8 +16,12 @@ export type GexProfileColors = { positive: string; negative: string; axis: strin
 
 // Gap, in pixels, between the longest bar and the edge of the chart
 const EDGE_MARGIN = 8
-// A bar's thickness, as a share of the space between strikes
-const THICKNESS = 0.7
+// A bar's thickness, in pixels
+const THICKNESS = 4
+// The most of the space between strikes a bar takes, so close ones don't merge
+const MAX_GAP_SHARE = 0.7
+// Radius, in pixels, of the corners at a bar's outer end
+const CORNER_RADIUS = 2
 // How far, in pixels, the pointer can be off a bar and still be on it
 const HIT_SLOP = 2
 
@@ -117,8 +121,13 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
         const top = Math.round(y * verticalPixelRatio - thickness / 2)
         const left = bar.net > 0 ? centre : centre - length
         const height = Math.round(thickness)
+        // Rounded at the outer end only: the end on the axis stays square
+        const radius = Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
+        const corners = bar.net > 0 ? [0, radius, radius, 0] : [radius, 0, 0, radius]
         context.fillStyle = bar.net > 0 ? this.colors.positive : this.colors.negative
-        context.fillRect(left, top, length, height)
+        context.beginPath()
+        context.roundRect(left, top, length, height, corners)
+        context.fill()
         this.drawn.push({
           bar,
           left: left / horizontalPixelRatio,
@@ -130,12 +139,12 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     })
   }
 
-  /** A bar's thickness in pixels: most of the space between strikes. */
+  /** A bar's thickness in pixels: fixed, unless the strikes are closer than that. */
   private thickness(series: ISeriesApi<SeriesType, Time>): number {
     const first = this.bars[0].strike
     const a = series.priceToCoordinate(first)
     const b = this.gap === null ? null : series.priceToCoordinate(first + this.gap)
-    if (a === null || b === null) return 1
-    return Math.max(1, Math.abs(b - a) * THICKNESS)
+    if (a === null || b === null) return THICKNESS
+    return Math.max(1, Math.min(THICKNESS, Math.abs(b - a) * MAX_GAP_SHARE))
   }
 }
