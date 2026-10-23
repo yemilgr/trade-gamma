@@ -24,6 +24,11 @@ class Stream:
     def remove(self, listener: Listener):
         self.listeners.discard(listener)
 
+    def reopen(self):
+        """Request the IB subscription again: the connection that held it
+        ended, and IB's new one knows nothing of it."""
+        raise NotImplementedError
+
     def close(self):
         """Cancel the IB subscription."""
         raise NotImplementedError

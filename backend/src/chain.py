@@ -126,14 +126,28 @@ class Chain:
         one of the ticker already being taken is shared. Raises UnknownTicker
         for a ticker IB lists no options on, NotSubscribed if IB refuses its
         price to the account, NoSpot if IB sends none, and NoHours if it answers
-        the request for its trading hours with an error."""
+        the request for its trading hours with an error, and ConnectionError if IB
+        disconnects meanwhile."""
         underlying = await self.contracts.underlying(symbol)
         con_id = underlying.conId
         if con_id not in self._taking:
             self._taking[con_id] = asyncio.create_task(self._take(underlying))
             self._taking[con_id].add_done_callback(lambda _: self._taking.pop(con_id))
-        # A caller that gives up mustn't cancel it for the others
-        return await asyncio.shield(self._taking[con_id])
+        taking = self._taking[con_id]
+        try:
+            # A caller that gives up mustn't cancel it for the others
+            return await asyncio.shield(taking)
+        except asyncio.CancelledError:
+            # Cancelled by abort, not the caller being cancelled too
+            if taking.cancelled() and not asyncio.current_task().cancelling():
+                raise ConnectionError("IB disconnected while taking the snapshot") from None
+            raise
+
+    def abort(self):
+        """Give up the snapshots being taken, as IB went away: they'd wait
+        for answers that never come, and hold up the next ones."""
+        for taking in list(self._taking.values()):
+            taking.cancel()
 
     async def _take(self, underlying: Contract) -> Snapshot:
         ts = self._now()
@@ -202,6 +216,9 @@ class Chain:
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
-                self.ib.cancelMktData(ticker.contract)
+                # IB forgot the lines of a connection that ended
+                if self.ib.isConnected():
+                    self.ib.cancelMktData(ticker.contract)
             # The spot and candles stay on live data
-            self.ib.reqMarketDataType(LIVE)
+            if self.ib.isConnected():
+                self.ib.reqMarketDataType(LIVE)

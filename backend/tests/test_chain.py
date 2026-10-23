@@ -390,3 +390,44 @@ async def test_a_contract_whose_only_iv_is_0_is_discarded(chain_with, ib):
         (None, None, None),
         (None, None, None),
     ]
+
+
+async def test_a_snapshot_in_flight_when_ib_drops_fails_and_the_next_one_is_not_held_up(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    chain = chain_with(batch_timeout=0.05)
+    await chain.contracts.underlying("SPY")
+    # IB never answers for the options' contracts
+    ib.unanswered.add("SPY")
+    taking = asyncio.create_task(chain.snapshot("SPY"))
+    await asyncio.sleep(0.01)
+
+    ib.drop()
+    chain.abort()
+
+    with pytest.raises(ConnectionError):
+        await taking
+    ib.unanswered.clear()
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+    assert [row.gamma for row in (await chain.snapshot("SPY")).rows] == [0.05, 0.05]
+
+
+async def test_a_caller_cancelled_as_ib_drops_is_cancelled_not_failed_with_a_connection_error(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    chain = chain_with()
+    await chain.contracts.underlying("SPY")
+    # IB never answers for SPY's hours
+    ib.unanswered.add("SPY")
+    taking = asyncio.create_task(chain.snapshot("SPY"))
+    await asyncio.sleep(0.01)
+
+    chain.abort()
+    taking.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await taking

@@ -44,6 +44,9 @@ NOW = datetime(2026, 10, 22, 14, 0, tzinfo=ET)
 class FakeIB:
     def __init__(self):
         self.connected_port: int | None = None
+        # What isConnected says: true unless the connection dropped, or a
+        # test says IB is down, so the tests that never connect it can use it
+        self.connected = True
         # (host, port, clientId) of every connection accepted, in order
         self.connections: list[tuple[str, int, int]] = []
         # How many of the next handshakes TWS rejects
@@ -111,6 +114,10 @@ class FakeIB:
             raise ConnectionError(f"clientId {clientId} already in use?")
         self.connections.append((host, port, clientId))
         self.connected_port = port
+        self.connected = True
+
+    def isConnected(self) -> bool:
+        return self.connected
 
     def disconnect(self):
         if self.connected_port is None:
@@ -119,7 +126,13 @@ class FakeIB:
         self.disconnectedEvent.emit()
 
     def drop(self):
-        """TWS/Gateway went away on its own (closed, or its daily restart)."""
+        """TWS/Gateway went away on its own (closed, or its daily restart).
+        Like ib_async's, the connection forgets its market data lines and
+        bar subscriptions: they must be requested again once it's back."""
+        self.connected = False
+        self.market_data.clear()
+        self._tickers.clear()
+        self.bar_streams.clear()
         self.disconnect()
 
     # Contracts and market data

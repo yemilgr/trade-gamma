@@ -1,6 +1,7 @@
 """The underlying's candles for the session, from IB's historical bars."""
 
 import asyncio
+import logging
 from datetime import date
 from typing import Literal
 
@@ -9,6 +10,8 @@ from ib_async import IB, BarData, BarDataList, Contract
 from .streams import Stream
 
 Interval = Literal["1m", "5m", "15m"]
+
+log = logging.getLogger(__name__)
 
 BAR_SIZES: dict[Interval, str] = {"1m": "1 min", "5m": "5 mins", "15m": "15 mins"}
 
@@ -65,16 +68,24 @@ class CandleStream(Stream):
         self.ib = ib
         self.symbol = contract.symbol
         self.interval = interval
+        self.contract = contract
         self._bars: BarDataList | None = None
         self._closed = False
-        self._opening = asyncio.create_task(self._open(contract))
+        self._opening = asyncio.create_task(self._open())
 
-    async def _open(self, contract: Contract):
-        bars = await _session_bars(self.ib, contract, self.interval, keep_up_to_date=True)
+    async def _open(self):
+        try:
+            bars = await _session_bars(
+                self.ib, self.contract, self.interval, keep_up_to_date=True
+            )
+        except ConnectionError as error:
+            # Requested again when IB is back
+            log.warning("No candles of %s this time: %s", self.symbol, error)
+            return
         # The subscription starts with the request: closed before IB
         # answered, it can only be cancelled now
         if self._closed:
-            self.ib.cancelHistoricalData(bars)
+            self._cancel(bars)
             return
         self._bars = bars
         bars.updateEvent += self._on_update
@@ -87,12 +98,26 @@ class CandleStream(Stream):
         changed, or closed and been followed by a new one."""
         return [self._message(bar) for bar in (self._bars or [])[-2:]]
 
+    def reopen(self):
+        """Request the subscription again, dropping what's left of the one
+        the ended connection held, and send the last two candles again."""
+        self._opening.cancel()
+        if self._bars is not None:
+            self._bars.updateEvent -= self._on_update
+            self._bars = None
+        self._opening = asyncio.create_task(self._open())
+
     def close(self):
         """Cancel the subscription, now or as soon as IB answers."""
         self._closed = True
         if self._bars is not None:
             self._bars.updateEvent -= self._on_update
-            self.ib.cancelHistoricalData(self._bars)
+            self._cancel(self._bars)
+
+    def _cancel(self, bars: BarDataList):
+        # The connection that held it may have ended: IB forgot it
+        if self.ib.isConnected():
+            self.ib.cancelHistoricalData(bars)
 
     def _message(self, bar: BarData) -> dict:
         return {

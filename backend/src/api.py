@@ -68,13 +68,29 @@ def create_app(
         now=now,
     )
 
+    resubscribing: set[asyncio.Task] = set()
+
+    # What IB's old connection held is gone with it: its waits are given up,
+    # and what clients watch is requested again from the new one
+    def on_ib_status(status: IbStatus):
+        if status == "disconnected":
+            scheduler.interrupt()
+        else:
+            task = asyncio.create_task(subscriptions.resubscribe())
+            resubscribing.add(task)
+            task.add_done_callback(resubscribing.discard)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        connection.on_status.append(on_ib_status)
         await connection.start()
         await scheduler.start()
         yield
         await scheduler.stop()
         await connection.stop()
+        connection.on_status.remove(on_ib_status)
+        for task in resubscribing:
+            task.cancel()
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
 
@@ -87,7 +103,8 @@ def create_app(
         return JSONResponse({"error": str(error)}, status_code=503)
 
     @app.exception_handler(NoHours)
-    def no_hours(request: Request, error: NoHours):
+    @app.exception_handler(ConnectionError)
+    def needs_ib(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, status_code=503)
 
     @app.exception_handler(NotSubscribed)
@@ -100,6 +117,8 @@ def create_app(
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
+        if connection.status != "connected":
+            raise ConnectionError("IB is disconnected")
         contract = await contracts.underlying(symbol)
         return await session_candles(connection.ib, contract, interval, date)
 

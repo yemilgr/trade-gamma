@@ -52,6 +52,8 @@ class Scheduler:
         # Called with the market's new state each time it changes
         self.on_market: list[Callable[[Market], None]] = []
         self._running: asyncio.Task | None = None
+        # The check of the market and cycle in progress
+        self._round: asyncio.Task | None = None
 
     async def start(self):
         """Run cycles in the background. Returns once the market's state is
@@ -71,8 +73,14 @@ class Scheduler:
         followed at once."""
         while True:
             started = self._now()
-            await self.check_market()
-            await self.cycle()
+            self._round = asyncio.create_task(self._check_and_cycle())
+            try:
+                await asyncio.wait({self._round})
+            finally:
+                # Stopped while it ran
+                self._round.cancel()
+            if not self._round.cancelled():
+                self._round.result()
             elapsed = (self._now() - started).total_seconds()
             if elapsed < self.cycle_seconds:
                 await self._sleep(self.cycle_seconds - elapsed)
@@ -83,10 +91,28 @@ class Scheduler:
                     self.cycle_seconds,
                 )
 
+    async def _check_and_cycle(self):
+        await self.check_market()
+        await self.cycle()
+
+    def interrupt(self):
+        """IB went away: give up the cycle in progress and the snapshots it
+        waits for, which would wait on answers that never come. The next
+        cycle starts on time, and skips IB until it's back."""
+        self.chain.abort()
+        if self._round:
+            self._round.cancel()
+
+    def _ib_up(self) -> bool:
+        return self.contracts.ib.isConnected()
+
     async def cycle(self):
         """A snapshot of each ticker in the watchlist or active, in its regular
         hours, one after another: recorded, and sent to its subscribers as a
-        profile message."""
+        profile message. While IB is down, none."""
+        if not self._ib_up():
+            log.info("IB is disconnected: no cycle until it's back")
+            return
         tickers = [*self.watchlist, *self.subscriptions.active()]
         for symbol in dict.fromkeys(tickers):
             watched = symbol in self.watchlist
@@ -108,6 +134,8 @@ class Scheduler:
     async def check_market(self):
         """Whether the market is open now, by SPY's regular hours; as it was
         while IB can't tell."""
+        if not self._ib_up():
+            return
         try:
             spy = await self.contracts.underlying(MARKET_CLOCK)
             in_hours = await self.contracts.in_regular_hours(spy, self._now())
@@ -137,7 +165,14 @@ class Scheduler:
     async def snapshot_now(self, symbol: str) -> Snapshot:
         """What to show of symbol now: a snapshot taken now in its regular
         hours; outside them its latest recording, asking IB for nothing, or
-        if there's none a frozen one taken now and recorded."""
+        if there's none a frozen one taken now and recorded. While IB is
+        down, the latest recording or else ConnectionError."""
+        if not self._ib_up():
+            # The last one is still there to see; the rest needs IB
+            recorded = await self.store.load(symbol.strip().upper(), "latest")
+            if recorded is None:
+                raise ConnectionError("IB is disconnected")
+            return recorded
         underlying = await self.contracts.underlying(symbol)
         if await self.contracts.in_regular_hours(underlying, self._now()):
             return await self.chain.snapshot(symbol)

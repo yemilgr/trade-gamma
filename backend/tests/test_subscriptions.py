@@ -194,3 +194,67 @@ async def test_subscribing_to_an_unknown_ticker_drops_the_previous_subscription(
         await subscriptions.subscribe(client, "ZZZZ", "5m")
 
     assert ib.market_data == {} and ib.bar_streams == []
+
+
+async def reconnect(ib):
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+
+
+async def test_after_ib_comes_back_the_spot_and_candles_are_requested_again(subscriptions, ib):
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+    ib.drop()
+    await reconnect(ib)
+
+    await subscriptions.resubscribe()
+    await until(lambda: ib.bar_streams)
+
+    assert ib.market_data_requests == ["SPY", "SPY"]
+    ib.tick("SPY", last=763.53)
+    ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763, 763.5))
+    assert [message["type"] for message in client] == ["spot", "candle"]
+
+
+async def test_a_client_leaving_while_ib_is_down_cancels_nothing_it_forgot(subscriptions, ib):
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    await until(lambda: ib.bar_streams)
+    ib.drop()
+
+    subscriptions.unsubscribe(client)
+
+    assert ib.market_data_log == ["+SPY"]
+
+
+async def test_a_client_subscribing_while_ib_is_down_is_subscribed_once_it_comes_back(
+    subscriptions, ib
+):
+    client = []
+    ib.drop()
+
+    with pytest.raises(ConnectionError):
+        await subscriptions.subscribe(client.append, "SPY", "5m")
+    assert subscriptions.active() == []
+    await reconnect(ib)
+    await subscriptions.resubscribe()
+    await until(lambda: ib.bar_streams)
+
+    assert subscriptions.active() == ["SPY"]
+    ib.tick("SPY", last=763.53)
+    assert [message["type"] for message in client] == ["spot"]
+
+
+async def test_a_client_gone_while_ib_was_down_is_not_subscribed_when_it_comes_back(
+    subscriptions, ib
+):
+    client = [].append
+    ib.drop()
+    with pytest.raises(ConnectionError):
+        await subscriptions.subscribe(client, "SPY", "5m")
+
+    subscriptions.unsubscribe(client)
+    await reconnect(ib)
+    await subscriptions.resubscribe()
+
+    assert subscriptions.active() == [] and ib.market_data_requests == []

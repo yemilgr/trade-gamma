@@ -297,6 +297,14 @@ def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib
     assert "SPY" in response.json()["error"]
 
 
+def wait_for(condition):
+    for _ in range(100):
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError("timed out")
+
+
 def record(db_path, symbol: str = "SPY", day: int = 22, hour: int = 19) -> int:
     """Record a snapshot of symbol, as the cycle would, and return its id."""
     snapshot = snapshot_of(
@@ -377,6 +385,38 @@ def test_outside_regular_hours_a_ticker_never_recorded_is_loaded_once_frozen_and
     assert sessions == ["2026-10-22"]
     assert len(ib.snapshot_requests) == 1
     assert ib.market_data_type == 1
+
+
+def test_while_ib_is_down_the_latest_recording_is_still_served_and_what_needs_ib_is_a_503(
+    serve, ports, ib, db_path
+):
+    ib.connected = False
+    newest = record(db_path)
+    with serve(ports.free()) as client:
+        served = client.get("/api/profile/SPY")
+        never_recorded = client.get("/api/profile/QQQ")
+        candles = client.get("/api/candles/SPY")
+
+    assert (served.status_code, served.json()["snapshot_id"]) == (200, newest)
+    assert never_recorded.status_code == 503 and "error" in never_recorded.json()
+    assert candles.status_code == 503 and "error" in candles.json()
+
+
+def test_ib_coming_back_requests_the_spot_and_candles_of_connected_clients_again(
+    serve, ports, ib
+):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        wait_for(lambda: ib.bar_streams)
+
+        # The daily restart: the connection is back at once, with none of its lines
+        client.portal.call(ib.drop)
+        statuses = [ws.receive_json()["ib"], ws.receive_json()["ib"]]
+        wait_for(lambda: ib.bar_streams and "SPY" in ib.market_data)
+
+        assert statuses == ["disconnected", "connected"]
+        assert ib.market_data_requests == ["SPY", "SPY"]
 
 
 def test_profile_snapshot_must_be_latest_or_an_id(serve, ports):

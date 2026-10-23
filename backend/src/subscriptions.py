@@ -1,5 +1,6 @@
 """What each WebSocket client is subscribed to, and the IB streams behind it."""
 
+import logging
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -9,6 +10,9 @@ from .candles import CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .spot import SpotStream
 from .streams import Listener, Stream
+
+
+log = logging.getLogger(__name__)
 
 
 class Subscription(NamedTuple):
@@ -46,13 +50,21 @@ class Subscriptions:
         self._subscribed: dict[Listener, Subscription] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
+        # What clients asked for while IB was down, to subscribe them to
+        # once it's back
+        self._pending: dict[Listener, Subscription] = {}
         # Called with a ticker each time its last client leaves
         self.on_inactive: list[Callable[[str], None]] = []
 
     async def subscribe(self, client: Listener, symbol: str, interval: Interval):
         """Subscribe client to symbol at interval, instead of whatever it
         was subscribed to. Raises UnknownTicker, leaving it subscribed to
-        nothing, if IB doesn't recognise symbol."""
+        nothing, if IB doesn't recognise symbol, and ConnectionError while
+        IB is down: it's subscribed once IB is back, as by resubscribe."""
+        if not self.ib.isConnected():
+            self._pending[client] = Subscription(symbol, interval)
+            raise ConnectionError("IB is disconnected")
+        self._pending.pop(client, None)
         try:
             contract = await self.contracts.underlying(symbol)
         except UnknownTicker:
@@ -73,6 +85,19 @@ class Subscriptions:
         if old is not None:
             _leave(self._candles, old, client)
 
+    async def resubscribe(self):
+        """IB is back: request again every line and subscription its
+        previous connection held, and subscribe the clients that asked for
+        a ticker while it was down."""
+        for stream in [*self._spots.values(), *self._candles.values()]:
+            stream.reopen()
+        pending, self._pending = self._pending, {}
+        for client, (symbol, interval) in pending.items():
+            try:
+                await self.subscribe(client, symbol, interval)
+            except (UnknownTicker, ConnectionError) as error:
+                log.warning("Not subscribing to %s: %s", symbol, error)
+
     def active(self) -> list[str]:
         """The tickers at least one client is subscribed to."""
         return list(self._spots)
@@ -85,6 +110,7 @@ class Subscriptions:
 
     def unsubscribe(self, client: Listener):
         """Subscribe client to nothing."""
+        self._pending.pop(client, None)
         old = self._subscribed.pop(client, None)
         if old is not None:
             self._leave_ticker(old.symbol, client)

@@ -76,10 +76,18 @@ class SpotStream(Stream):
         """The current spot."""
         return [self._message] if self._message else []
 
-    def close(self):
-        """Cancel the market data line."""
+    def reopen(self):
+        """Request the market data line again."""
         self._ticker.updateEvent -= self._on_update
-        self.ib.cancelMktData(self.contract)
+        self._ticker = self.ib.reqMktData(self.contract)
+        self._ticker.updateEvent += self._on_update
+
+    def close(self):
+        """Cancel the market data line, unless the connection that held it
+        has ended."""
+        self._ticker.updateEvent -= self._on_update
+        if self.ib.isConnected():
+            self.ib.cancelMktData(self.contract)
 
     def _on_update(self, ticker: Ticker):
         price = spot_price(ticker)

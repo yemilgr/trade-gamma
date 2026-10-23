@@ -7,6 +7,10 @@ export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
 // What the client watches: one ticker at one candle interval
 export type Subscription = { symbol: string; interval: Interval }
 
+// Milliseconds between attempts to reopen /ws: doubling from the first, capped
+const FIRST_RETRY_MS = 1000
+const MAX_RETRY_MS = 30_000
+
 function wsUrl(): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   return `${scheme}://${location.host}/ws`
@@ -21,7 +25,8 @@ function subscribe(socket: WebSocket, subscription: Subscription | null) {
 /**
  * The /ws connection: subscribes to the ticker and interval given, each time
  * they change, and hands their spot, candle and profile messages to onLive. Returns
- * IB's status as the backend reports it, or no-backend while /ws is closed.
+ * IB's status as the backend reports it, or no-backend while /ws is closed,
+ * which is reopened with growing waits, subscribing again once it is.
  */
 export function useBackendSocket(
   subscription: Subscription | null,
@@ -37,24 +42,43 @@ export function useBackendSocket(
   })
 
   useEffect(() => {
-    const socket = new WebSocket(wsUrl())
-    socketRef.current = socket
-    socket.onopen = () => subscribe(socket, subscriptionRef.current)
-    socket.onmessage = (event) => {
-      const message = JSON.parse(event.data) as ServerMessage
-      if (message.type === 'status') {
-        setStatus(message.ib === 'connected' ? 'active' : 'ib-disconnected')
-      } else {
-        onLiveRef.current(message)
+    let socket: WebSocket | null = null
+    let retry: number | undefined
+    let wait = FIRST_RETRY_MS
+
+    const connect = () => {
+      const opened = new WebSocket(wsUrl())
+      socket = opened
+      socketRef.current = opened
+      opened.onopen = () => subscribe(opened, subscriptionRef.current)
+      opened.onmessage = (event) => {
+        const message = JSON.parse(event.data) as ServerMessage
+        if (message.type === 'status') {
+          // The backend answered: the next outage starts over
+          wait = FIRST_RETRY_MS
+          setStatus(message.ib === 'connected' ? 'active' : 'ib-disconnected')
+        } else {
+          onLiveRef.current(message)
+        }
+      }
+      opened.onclose = () => {
+        socketRef.current = null
+        setStatus('no-backend')
+        retry = window.setTimeout(connect, wait)
+        wait = Math.min(wait * 2, MAX_RETRY_MS)
       }
     }
-    socket.onclose = () => setStatus('no-backend')
+
+    connect()
     return () => {
       // A socket closed here must not report on the one that replaces it
-      socket.onopen = null
-      socket.onmessage = null
-      socket.onclose = null
-      socket.close()
+      window.clearTimeout(retry)
+      if (socket) {
+        socket.onopen = null
+        socket.onmessage = null
+        socket.onclose = null
+        socket.close()
+      }
       socketRef.current = null
     }
   }, [])

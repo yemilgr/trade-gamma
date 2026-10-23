@@ -408,3 +408,58 @@ async def test_a_snapshot_that_cannot_be_recorded_is_still_sent_with_a_warning(
     [message] = [m for m in client if m["type"] == "profile"]
     assert message["profile"]["snapshot_id"] is None
     assert any("SPY" in w and "disk full" in w for w in warnings(caplog))
+
+
+async def test_while_ib_is_down_the_cycle_asks_it_nothing_and_logs_no_errors_then_resumes(
+    ib, subscriptions, scheduler, caplog
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    ib.drop()
+    asked = requests(ib)
+
+    await scheduler.cycle()
+    await scheduler.cycle()
+
+    assert profiles(client) == [] and requests(ib) == asked
+    assert warnings(caplog) == [] and not [r for r in caplog.records if r.levelname == "ERROR"]
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+    await scheduler.cycle()
+    assert profiles(client) == ["SPY"]
+
+
+async def test_a_cycle_waiting_on_ib_when_it_drops_is_interrupted_and_the_next_one_runs(
+    ib, subscriptions, scheduler, background, clock
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    # IB never answers for SPY's hours
+    ib.unanswered.add("SPY")
+    background(scheduler.run())
+    await asyncio.sleep(0.01)
+
+    ib.drop()
+    scheduler.interrupt()
+    ib.unanswered.clear()
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+
+    await until(lambda: profiles(client))
+    assert clock.sleeps[0] == 60
+
+
+async def test_the_latest_recording_is_what_the_profile_is_while_ib_is_down(
+    ib, scheduler, store
+):
+    await store.save(snapshot_of("SPY"))
+    ib.drop()
+
+    assert (await scheduler.snapshot_now("spy")).id == 1
+
+
+async def test_a_profile_never_recorded_needs_ib(ib, scheduler):
+    ib.drop()
+
+    with pytest.raises(ConnectionError):
+        await scheduler.snapshot_now("SPY")
