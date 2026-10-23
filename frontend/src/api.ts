@@ -1,4 +1,4 @@
-import type { Candle, Interval, Profile } from './types.ts'
+import type { Candle, Interval, Profile, ProfileChoice } from './types.ts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -19,12 +19,31 @@ async function get<T>(path: string): Promise<T> {
   return response.json()
 }
 
-/** The candles of the session in progress, regular trading hours only. */
-export function fetchCandles(symbol: string, interval: Interval): Promise<Candle[]> {
-  return get(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}`)
+/** The candles of a past session (YYYY-MM-DD) or, with none given, of the one in progress, regular trading hours only. */
+export function fetchCandles(
+  symbol: string,
+  interval: Interval,
+  session?: string,
+): Promise<Candle[]> {
+  const date = session ? `&date=${session}` : ''
+  return get(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}${date}`)
 }
 
-/** The GEX profile of the ticker now: IB takes a few seconds to send its options' data. */
-export function fetchProfile(symbol: string): Promise<Profile> {
-  return get(`/api/profile/${encodeURIComponent(symbol)}`)
+/**
+ * The GEX profile of the ticker now (IB takes a few seconds to send its
+ * options' data) or, given a snapshot's id, the one recorded.
+ */
+export function fetchProfile(symbol: string, snapshot?: number): Promise<Profile> {
+  const recorded = snapshot === undefined ? '' : `?snapshot=${snapshot}`
+  return get(`/api/profile/${encodeURIComponent(symbol)}${recorded}`)
+}
+
+/** The dates (YYYY-MM-DD) the ticker has recordings of. */
+export function fetchSessions(symbol: string): Promise<string[]> {
+  return get(`/api/sessions/${encodeURIComponent(symbol)}`)
+}
+
+/** The profiles to choose from in a session: the latest, and one every 15 minutes. */
+export function fetchProfiles(symbol: string, session: string): Promise<ProfileChoice[]> {
+  return get(`/api/profiles/${encodeURIComponent(symbol)}?date=${session}`)
 }

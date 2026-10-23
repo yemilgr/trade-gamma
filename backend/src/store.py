@@ -5,11 +5,11 @@ import asyncio
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from .models import ContractRow, Snapshot, iso_utc
+from .models import ET, ContractRow, Snapshot, iso_utc
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS snapshot (
@@ -62,6 +62,32 @@ class Store:
     async def sessions(self, symbol: str) -> list[str]:
         """The dates (YYYY-MM-DD) symbol has recordings of, oldest first."""
         return await asyncio.to_thread(self._sessions, symbol)
+
+    async def profiles(self, symbol: str, session: date) -> list[dict]:
+        """The profiles to choose from in a session: the latest, and for each
+        :00, :15, :30 and :45 (ET) from the first snapshot's to the last's,
+        the last snapshot at or before it (none if there isn't any yet)."""
+        found = await asyncio.to_thread(self._snapshots_of, symbol, session)
+        if not found:
+            return []
+        profiles = [_profile("último", *found[-1])]
+        first, last = (_quarter_hour(ts) for _, ts in (found[0], found[-1]))
+        mark = first
+        while mark <= last:
+            before = [snapshot for snapshot in found if snapshot[1] <= mark]
+            if before:
+                profiles.append(_profile(mark.astimezone(ET).strftime("%H:%M"), *before[-1]))
+            mark += timedelta(minutes=15)
+        return profiles
+
+    def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT id, ts FROM snapshot WHERE symbol = ? AND session_date = ?"
+                " ORDER BY ts, id",
+                (symbol, session.isoformat()),
+            ).fetchall()
+        return [(snapshot_id, datetime.fromisoformat(ts)) for snapshot_id, ts in found]
 
     def _connect(self) -> sqlite3.Connection:
         with self._init:
@@ -157,3 +183,13 @@ class Store:
             ],
             id=snapshot_id,
         )
+
+
+def _quarter_hour(ts: datetime) -> datetime:
+    """The latest :00, :15, :30 or :45 (ET) at or before ts."""
+    local = ts.astimezone(ET)
+    return local.replace(minute=local.minute // 15 * 15, second=0, microsecond=0)
+
+
+def _profile(label: str, snapshot_id: int, ts: datetime) -> dict:
+    return {"id": snapshot_id, "label": label, "ts": iso_utc(ts)}

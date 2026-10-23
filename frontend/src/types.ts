@@ -17,7 +17,6 @@ export type SpotMessage = { type: 'spot'; symbol: string; price: number; ts: str
 // The candle in progress, each time it changes
 export type CandleMessage = { type: 'candle'; symbol: string; interval: Interval; bar: Candle }
 
-
 // N in the GEX formula: the day's volume, or the open interest
 export type Metric = 'VOL' | 'OI'
 
@@ -49,6 +48,8 @@ export type MetricProfile = { bars: ProfileBar[]; majors: Majors[]; zero_gamma: 
 // A ticker's GEX profile for both metrics
 export type Profile = {
   symbol: string
+  // The recorded snapshot it's of; null while it isn't recorded
+  snapshot_id: number | null
   ts: string
   session_date: string
   data_mode: DataMode
@@ -60,6 +61,9 @@ export type Profile = {
   strikes: ProfileStrike[]
   metrics: Record<Metric, MetricProfile>
 }
+
+// A recorded profile to choose from: "último", or a quarter hour like "10:15"
+export type ProfileChoice = { id: number; label: string; ts: string }
 
 // A subscribed ticker's profile, each cycle during regular hours
 export type ProfileMessage = { type: 'profile'; profile: Profile }

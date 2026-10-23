@@ -368,3 +368,70 @@ def test_the_watchlist_is_recorded_each_cycle_with_no_client_connected(serve, po
             time.sleep(0.02)
 
         assert sessions == ["2026-10-22"]
+
+
+def test_profiles_of_a_session_are_listed_without_ib(serve, ports, db_path):
+    # 14:00 and 15:00 ET
+    first = record(db_path, hour=18)
+    last = record(db_path, hour=19)
+    record(db_path, day=21, hour=19)
+    with serve(ports.free()) as client:
+        response = client.get("/api/profiles/spy", params={"date": "2026-10-22"})
+
+    assert response.status_code == 200
+    assert [(p["id"], p["label"]) for p in response.json()] == [
+        (last, "último"),
+        (first, "14:00"),
+        (first, "14:15"),
+        (first, "14:30"),
+        (first, "14:45"),
+        (last, "15:00"),
+    ]
+    assert response.json()[0]["ts"] == "2026-10-22T19:00:00Z"
+
+
+def test_profiles_are_of_todays_session_unless_a_date_is_given(serve, ports, db_path):
+    # The clock is at 14:00 on the 22nd
+    record(db_path, day=21)
+    today = record(db_path, day=22)
+    with serve(ports.free()) as client:
+        response = client.get("/api/profiles/SPY")
+
+    # "último", and the 15:00 mark
+    assert [p["id"] for p in response.json()] == [today, today]
+
+
+def test_profiles_of_a_session_with_no_recordings_are_none(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.get("/api/profiles/SPY", params={"date": "2026-10-22"}).json() == []
+        assert client.get("/api/profiles/SPY", params={"date": "soon"}).status_code == 422
+
+
+def test_candles_of_a_past_session_end_at_its_close_and_are_not_kept_up_to_date(serve, ports, ib):
+    ib.session_bars = [bar("2026-10-21T19:55:00Z", 760.00, 761.20, 759.50, 760.90)]
+    with serve(ports.listen()) as client:
+        response = client.get(
+            "/api/candles/SPY", params={"interval": "5m", "date": "2026-10-21"}
+        )
+
+    assert response.json() == [
+        {"time": 1792612500, "open": 760.00, "high": 761.20, "low": 759.50, "close": 760.90}
+    ]
+    [request] = ib.historical_requests
+    assert request.endDateTime == "20261021 16:00:00 US/Eastern"
+    assert (request.durationStr, request.barSizeSetting) == ("1 D", "5 mins")
+    assert (request.useRTH, request.keepUpToDate, request.formatDate) == (True, False, 2)
+
+
+def test_candles_with_no_date_are_of_the_session_in_progress(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+
+    assert [r.endDateTime for r in ib.historical_requests] == [""]
+
+
+def test_candles_of_a_session_must_be_a_date(serve, ports):
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/SPY", params={"interval": "5m", "date": "x"})
+
+    assert response.status_code == 422

@@ -8,7 +8,7 @@ import pytest
 from test_gex import FIRST, SECOND, SESSION, row
 
 from src.gex import profile
-from src.models import Snapshot
+from src.models import ET, Snapshot
 from src.store import Store
 
 
@@ -91,3 +91,39 @@ async def test_the_database_folder_is_created_if_it_does_not_exist(tmp_path):
     await Store(path).save(snapshot_of())
 
     assert path.exists()
+
+
+async def record_at(store, *times: str, symbol: str = "SPY", session_date: date = SESSION):
+    """Record a snapshot at each time (ET, HH:MM:SS) of session_date; their ids."""
+    ids = []
+    for at in times:
+        ts = datetime.fromisoformat(f"{session_date}T{at}").replace(tzinfo=ET)
+        ids.append(await store.save(snapshot_of(symbol, ts=ts, session_date=session_date)))
+    return ids
+
+
+async def test_profiles_are_the_latest_and_the_last_snapshot_at_or_before_each_quarter_hour(
+    store,
+):
+    _, b, c, d = await record_at(store, "10:01:00", "10:14:30", "10:15:30", "10:44:00")
+
+    profiles = await store.profiles("SPY", SESSION)
+
+    # Nothing is at or before 10:00, and 10:45 is after the last snapshot
+    assert [(p["id"], p["label"]) for p in profiles] == [
+        (d, "último"),
+        (b, "10:15"),
+        (c, "10:30"),
+    ]
+    assert profiles[0]["ts"] == "2026-10-22T14:44:00Z"
+
+
+async def test_the_profiles_of_a_session_are_only_its_own_symbols_snapshots(store):
+    [mine] = await record_at(store, "10:05:00")
+    await record_at(store, "10:05:00", symbol="QQQ")
+    await record_at(store, "10:05:00", session_date=date(2026, 10, 21))
+
+    profiles = await store.profiles("SPY", SESSION)
+
+    assert [p["id"] for p in profiles] == [mine]
+    assert await store.profiles("IWM", SESSION) == []

@@ -20,6 +20,7 @@ import { dayET, timeET } from '../time.ts'
 import type { Candle, Interval, ProfileBar, ProfileStrike } from '../types.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
+import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
 import { TONE_COLORS, type Level } from './levels.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
@@ -35,6 +36,9 @@ type Props = {
   // The session's candles as loaded; updates come through ref
   candles: Candle[]
   spot: number | null
+  // When the profile shown was taken, in Unix seconds, if it isn't the live
+  // one: a vertical line marks the candle it falls in
+  snapshotAt: number | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
   // What IB sent of each strike's call and put, for the tooltip
@@ -50,6 +54,7 @@ type Chart = {
   watermark: ITextWatermarkPluginApi<Time>
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
+  snapshotLine: SnapshotLinePrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
 }
@@ -105,7 +110,17 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
-export function GexChart({ symbol, interval, candles, spot, bars, strikes, levels, ref }: Props) {
+export function GexChart({
+  symbol,
+  interval,
+  candles,
+  spot,
+  snapshotAt,
+  bars,
+  strikes,
+  levels,
+  ref,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
   const [hover, setHover] = useState<Hover | null>(null)
@@ -150,12 +165,15 @@ export function GexChart({ symbol, interval, candles, spot, bars, strikes, level
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
     series.attachPrimitive(levelLabels)
+    const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
+    series.attachPrimitive(snapshotLine)
     const current: Chart = {
       chart,
       series,
       watermark,
       profile,
       levelLabels,
+      snapshotLine,
       spotLine: null,
       levelLines: [],
     }
@@ -221,6 +239,12 @@ export function GexChart({ symbol, interval, candles, spot, bars, strikes, level
       })
     }
   }, [spot])
+
+  useEffect(() => {
+    // The candle the snapshot falls in: the last that started at or before it
+    const candle = candles.findLast((candle) => snapshotAt !== null && candle.time <= snapshotAt)
+    chartRef.current!.snapshotLine.setTime(candle ? (candle.time as UTCTimestamp) : null)
+  }, [snapshotAt, candles])
 
   useEffect(() => {
     chartRef.current!.watermark.applyOptions({ lines: [watermarkLine(`${symbol} ${interval}`)] })

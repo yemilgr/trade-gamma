@@ -1,6 +1,7 @@
 """The underlying's candles for the session, from IB's historical bars."""
 
 import asyncio
+from datetime import date
 from typing import Literal
 
 from ib_async import IB, BarData, BarDataList, Contract
@@ -24,12 +25,19 @@ def candle(bar: BarData) -> dict:
 
 
 async def _session_bars(
-    ib: IB, contract: Contract, interval: Interval, keep_up_to_date: bool
+    ib: IB,
+    contract: Contract,
+    interval: Interval,
+    keep_up_to_date: bool,
+    session: date | None = None,
 ) -> BarDataList:
+    # The session's close (the regular hours' last bar, early on a half day
+    # too), or now
+    end = f"{session:%Y%m%d} 16:00:00 US/Eastern" if session else ""
     # formatDate=2: bars dated in UTC, whatever TWS's time zone
     return await ib.reqHistoricalDataAsync(
         contract,
-        endDateTime="",
+        endDateTime=end,
         durationStr="1 D",
         barSizeSetting=BAR_SIZES[interval],
         whatToShow="TRADES",
@@ -39,10 +47,12 @@ async def _session_bars(
     )
 
 
-async def session_candles(ib: IB, contract: Contract, interval: Interval) -> list[dict]:
-    """The candles of the session in progress (or the last one), regular
-    trading hours only."""
-    bars = await _session_bars(ib, contract, interval, keep_up_to_date=False)
+async def session_candles(
+    ib: IB, contract: Contract, interval: Interval, session: date | None = None
+) -> list[dict]:
+    """The candles of a past session, or of the one in progress (or the last
+    one) if none is given, regular trading hours only."""
+    bars = await _session_bars(ib, contract, interval, keep_up_to_date=False, session=session)
     return [candle(bar) for bar in bars]
 
 

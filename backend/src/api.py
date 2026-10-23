@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -15,6 +15,7 @@ from .candles import BAR_SIZES, Interval, session_candles
 from .chain import Chain, NoSpot
 from .contracts import Contracts, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
+from .models import ET
 from .scheduler import Market, Scheduler
 from .spot import NotSubscribed
 from .store import Store
@@ -94,9 +95,9 @@ def create_app(
         return {"ib": connection.status, "market": scheduler.market}
 
     @app.get("/api/candles/{symbol}")
-    async def candles(symbol: str, interval: Interval = "5m"):
+    async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
         contract = await contracts.underlying(symbol)
-        return await session_candles(connection.ib, contract, interval)
+        return await session_candles(connection.ib, contract, interval, date)
 
     @app.get("/api/profile/{symbol}")
     async def profile(symbol: str, snapshot: int | Literal["latest"] | None = None):
@@ -110,6 +111,11 @@ def create_app(
                 {"error": f"No recorded snapshot {snapshot} of {symbol}"}, status_code=404
             )
         return gex.profile(recorded)
+
+    @app.get("/api/profiles/{symbol}")
+    async def profiles(symbol: str, date: date | None = None):
+        """The recorded profiles of a session (today's by default) to choose from."""
+        return await store.profiles(symbol.strip().upper(), date or now().astimezone(ET).date())
 
     @app.get("/api/sessions/{symbol}")
     async def sessions(symbol: str):

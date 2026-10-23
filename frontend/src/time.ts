@@ -22,6 +22,13 @@ const hoursMinutes = new Intl.DateTimeFormat('es-ES', {
 
 const dayMonth = new Intl.DateTimeFormat('es-ES', { timeZone: ET, day: 'numeric', month: 'short' })
 
+const isoDate = new Intl.DateTimeFormat('en-CA', { timeZone: ET })
+
+/** 2026-10-22: the date in ET, which is the session's when it's regular hours */
+export function dateET(now: Date): string {
+  return isoDate.format(now)
+}
+
 function secondsSinceMidnightET(now: Date): number {
   const parts = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]))
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)

@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchCandles, fetchProfile } from './api.ts'
+import { ApiError, fetchCandles, fetchProfile, fetchProfiles, fetchSessions } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { profileLevels, type Level } from './chart/levels.ts'
 import { TopBar } from './components/TopBar.tsx'
+import { dateET } from './time.ts'
 import type {
   Candle,
   Interval,
   Metric,
   Profile,
   ProfileBar,
+  ProfileChoice,
   ProfileStrike,
   SpotMessage,
 } from './types.ts'
 import { useBackendSocket, type Subscription } from './ws.ts'
 
-// A ticker and interval whose candles loaded
-type Loaded = Subscription & { candles: Candle[] }
+// A ticker and interval whose candles loaded, of a past session (a date) or
+// of the one in progress (null)
+type Loaded = Subscription & { session: string | null; candles: Candle[] }
 
 // A ticker whose GEX profile is asked for: a new one each time it's loaded
 type ProfileRequest = { symbol: string }
@@ -23,10 +26,15 @@ type ProfileRequest = { symbol: string }
 // The last profile request answered, and why it failed if it did
 type ProfileOutcome = { request: ProfileRequest; error: string | null }
 
+// What a ticker has recorded, as last listed, and the profiles to choose
+// from in the session being viewed
+type Recordings = { symbol: string; session: string | null; sessions: string[]; profiles: ProfileChoice[] }
+
 // The same empty arrays each render, so the chart's effects don't rerun
 const NO_BARS: ProfileBar[] = []
 const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
+const NO_STRINGS: string[] = []
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -62,14 +70,20 @@ function App() {
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
+  // A past session (a date) or today's (null); and a past profile of it, by
+  // its quarter hour, or the latest (null)
+  const [session, setSession] = useState<string | null>(null)
+  const [profileLabel, setProfileLabel] = useState<string | null>(null)
+  const [recordings, setRecordings] = useState<Recordings | null>(null)
+  const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
   const chartRef = useRef<GexChartHandle>(null)
 
   useEffect(() => {
     let current = true
-    fetchCandles(requested.symbol, requested.interval).then(
+    fetchCandles(requested.symbol, requested.interval, session ?? undefined).then(
       (candles) => {
         if (!current) return
-        setLoaded({ ...requested, candles })
+        setLoaded({ ...requested, session, candles })
         setError(null)
       },
       (failure: unknown) => {
@@ -79,7 +93,7 @@ function App() {
     return () => {
       current = false
     }
-  }, [requested])
+  }, [requested, session])
 
   useEffect(() => {
     let current = true
@@ -100,19 +114,92 @@ function App() {
     }
   }, [profileRequest])
 
+  // A past session or profile freezes the view: nothing live changes it
+  const frozen = session !== null || profileLabel !== null
+  const symbol = loaded?.symbol
+  // Each cycle's profile message means a new recording to list
+  const [cycles, setCycles] = useState(0)
+
+  // What's recorded: listed again each cycle, since a new snapshot is in it
+  useEffect(() => {
+    if (!symbol) return
+    let current = true
+    Promise.all([fetchSessions(symbol), fetchProfiles(symbol, session ?? dateET(new Date()))]).then(
+      ([sessions, profiles]) => {
+        if (current) setRecordings({ symbol, session, sessions, profiles })
+      },
+      (failure: unknown) => {
+        if (current) {
+          setRecordedFailure(`${symbol}: no se pudieron cargar las grabaciones (${reason(failure)})`)
+        }
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, session, cycles])
+
+  const ofSymbol = recordings && recordings.symbol === symbol ? recordings : null
+  const listed = ofSymbol && ofSymbol.session === session ? ofSymbol.profiles : null
+  let frozenId: number | null = null
+  if (frozen && listed) {
+    const chosen =
+      profileLabel === null ? listed[0] : listed.find((choice) => choice.label === profileLabel)
+    frozenId = chosen?.id ?? null
+  }
+
+  // The recorded profile being viewed
+  useEffect(() => {
+    if (!symbol || frozenId === null) return
+    let current = true
+    fetchProfile(symbol, frozenId).then(
+      (answer) => {
+        if (!current) return
+        setProfile(answer)
+        setRecordedFailure(null)
+      },
+      (failure: unknown) => {
+        if (current) setRecordedFailure(profileError(symbol, failure))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, frozenId])
+
   // Messages for another ticker or interval are from before the last change
   const status = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
     } else if (message.type === 'profile') {
-      // Each cycle's, during regular hours
-      if (message.profile.symbol === loaded?.symbol) setProfile(message.profile)
-    } else if (message.symbol === loaded?.symbol && message.interval === loaded.interval) {
+      // Each cycle's, during regular hours, unless a past one is shown
+      if (message.profile.symbol === loaded?.symbol) {
+        setCycles((count) => count + 1)
+        if (!frozen) setProfile(message.profile)
+      }
+    } else if (
+      message.symbol === loaded?.symbol &&
+      message.interval === loaded.interval &&
+      loaded.session === null
+    ) {
       chartRef.current?.updateCandle(message.bar)
     }
   })
-  const spot = loaded && spotMessage?.symbol === loaded.symbol ? spotMessage.price : null
-  const shownProfile = profile && profile.symbol === loaded?.symbol ? profile : null
+  // Not over the candles of another session, while theirs load or fail to
+  const shownProfile =
+    profile &&
+    profile.symbol === symbol &&
+    loaded?.session === session &&
+    (!frozen || profile.snapshot_id === frozenId)
+      ? profile
+      : null
+  // A past profile has its own SPOT
+  const spot = frozen
+    ? (shownProfile?.spot ?? null)
+    : loaded && spotMessage?.symbol === loaded.symbol
+      ? spotMessage.price
+      : null
+  const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
   const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
   const strikes = shownProfile ? shownProfile.strikes : NO_STRIKES
   // The same array until the levels change, so the chart doesn't redraw its
@@ -124,25 +211,45 @@ function App() {
         : NO_LEVELS,
     [shownProfile, metric, levelsShown],
   )
+  // The session dropdown: the past ones with recordings, newest first
+  const today = dateET(new Date())
+  const pastSessions = ofSymbol
+    ? ofSymbol.sessions.filter((date) => date !== today).reverse()
+    : NO_STRINGS
+  // The quarter hours after "último", once each
+  const profileLabels = listed
+    ? [...new Set(listed.slice(1).map((choice) => choice.label))]
+    : NO_STRINGS
   // Not about a ticker that failed to load and was left behind
   const profileShown = profileRequest.symbol === requested.symbol
   const profileAnswered = profileOutcome?.request === profileRequest
-  const profileFailure = profileShown && profileAnswered ? profileOutcome.error : null
+  const nothingRecorded = frozen && listed !== null && frozenId === null
+  const profileFailure = frozen
+    ? (recordedFailure ?? (nothingRecorded ? `${symbol}: sin perfil grabado` : null))
+    : profileShown && profileAnswered
+      ? profileOutcome.error
+      : null
+  const profileLoading = frozen
+    ? shownProfile === null && profileFailure === null
+    : profileShown && !profileAnswered
   // A chart with no bars says why, rather than looking broken
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
     shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
   ].filter(Boolean)
-  const profileNotice =
-    profileShown && !profileAnswered
-      ? 'cargando perfil de GEX…'
-      : profileNotices.join(' · ') || null
+  const profileNotice = profileLoading
+    ? 'cargando perfil de GEX…'
+    : profileNotices.join(' · ') || null
 
   return (
     <div className="app">
       <TopBar
         defaultSymbol={requested.symbol}
+        sessions={pastSessions}
+        session={session ?? ''}
+        profileLabels={profileLabels}
+        profileLabel={profileLabel ?? ''}
         interval={requested.interval}
         metric={metric}
         levelsShown={levelsShown}
@@ -152,6 +259,27 @@ function App() {
         onSymbol={(symbol) => {
           setRequested({ symbol, interval: requested.interval })
           setProfileRequest({ symbol })
+          setSession(null)
+          setProfileLabel(null)
+          setRecordedFailure(null)
+        }}
+        onSession={(date) => {
+          setSession(date || null)
+          setProfileLabel(null)
+          setRecordedFailure(null)
+          // Back to today's latest: the live view
+          if (!date) {
+            if (frozen) setProfile(null)
+            setProfileRequest({ symbol: requested.symbol })
+          }
+        }}
+        onProfile={(label) => {
+          setProfileLabel(label || null)
+          setRecordedFailure(null)
+          if (!label && session === null) {
+            if (frozen) setProfile(null)
+            setProfileRequest({ symbol: requested.symbol })
+          }
         }}
         onInterval={(interval: Interval) =>
           setRequested({ symbol: loaded?.symbol ?? requested.symbol, interval })
@@ -167,6 +295,7 @@ function App() {
             interval={loaded.interval}
             candles={loaded.candles}
             spot={spot}
+            snapshotAt={snapshotAt}
             bars={bars}
             strikes={strikes}
             levels={levels}
