@@ -217,6 +217,12 @@ export function GexChart({
     keepCandlesLeft(current)
   }, [candles])
 
+  // Another ticker's prices: fit them again, even if the axis was dragged
+  // (which turns autoscale off for good)
+  useEffect(() => {
+    chartRef.current!.series.priceScale().applyOptions({ autoScale: true })
+  }, [symbol])
+
   useImperativeHandle(
     ref,
     () => ({
