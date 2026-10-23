@@ -18,6 +18,9 @@ MINUTES_A_YEAR = 365 * 24 * 60
 # open for the AM-settled ones (the monthlies of SPX, NDX and RUT)
 PM_EXPIRY, AM_EXPIRY = time(16, 0), time(9, 30)
 
+# A regular session, 09:30 to 16:00 ET: the least time an expected move counts
+REGULAR_SESSION_MINUTES = 6.5 * 60
+
 
 def black_scholes_gamma(
     spot: float, strike: float, iv: float, expiration: date, now: datetime, am: bool = False
@@ -31,6 +34,46 @@ def black_scholes_gamma(
     d1 = (math.log(spot / strike) + iv**2 * t / 2) / (iv * math.sqrt(t))
     density = math.exp(-(d1**2) / 2) / math.sqrt(2 * math.pi)
     return density / (spot * iv * math.sqrt(t))
+
+
+def expected_move(snapshot: Snapshot, expiration: date) -> float | None:
+    """How far the snapshot's options price the underlying to move by
+    expiration, in dollars, at 1σ: S × IV_ATM × √T, or None with no IV at the
+    money. T runs to the 16:00 ET close of the expiration date, an AM series's
+    too, and is never less than a regular session, so that a 0DTE's doesn't
+    sink towards the close."""
+    iv = _atm_iv([row for row in snapshot.rows if row.expiration == expiration], snapshot.spot)
+    if iv is None:
+        return None
+    expires = datetime.combine(expiration, PM_EXPIRY, ET)
+    minutes = max((expires - snapshot.ts).total_seconds() / 60, REGULAR_SESSION_MINUTES)
+    return snapshot.spot * iv * math.sqrt(minutes / MINUTES_A_YEAR)
+
+
+def _atm_iv(rows: list[ContractRow], spot: float) -> float | None:
+    """The IV at the spot, interpolated between the strikes of rows (one
+    expiration's) on either side of it, or of the one there is or that has
+    an IV; None if neither has one. A strike's IV is the mean of those of its
+    contracts (call, put, every trading class) that have one."""
+    ivs: dict[float, list[float]] = {}
+    for row in rows:
+        strike_ivs = ivs.setdefault(row.strike, [])
+        # IB's IV of 0 is none
+        if row.iv:
+            strike_ivs.append(row.iv)
+    below = max((strike for strike in ivs if strike <= spot), default=None)
+    above = min((strike for strike in ivs if strike > spot), default=None)
+    around = [
+        (strike, sum(ivs[strike]) / len(ivs[strike]))
+        for strike in (below, above)
+        if strike is not None and ivs[strike]
+    ]
+    if not around:
+        return None
+    if len(around) == 1:
+        return around[0][1]
+    (low, iv_low), (high, iv_high) = around
+    return iv_low + (spot - low) / (high - low) * (iv_high - iv_low)
 
 
 def _gex(row: ContractRow, metric: Metric, spot: float) -> float:
@@ -142,7 +185,12 @@ def profile(snapshot: Snapshot) -> dict:
         # Contracts with neither IB's gamma nor an IV to work one out
         "discarded": sum(row.gamma is None for row in snapshot.rows),
         "expirations": [
-            {"date": expiration.isoformat(), "dte": _dte(snapshot, expiration)}
+            {
+                "date": expiration.isoformat(),
+                "dte": _dte(snapshot, expiration),
+                # In dollars, None with no IV at the money
+                "expected_move": expected_move(snapshot, expiration),
+            }
             for expiration in snapshot.expirations
         ],
         # The 1st expiration's, like the bars

@@ -6,8 +6,9 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from src.gex import black_scholes_gamma, profile
+from src.gex import black_scholes_gamma, expected_move, profile
 from src.models import ET, ContractRow, Snapshot
+
 SESSION = date(2026, 10, 22)
 FIRST, SECOND = date(2026, 10, 22), date(2026, 10, 23)
 
@@ -42,11 +43,12 @@ def snapshot(
     spot: float = 100.0,
     session_date: date = SESSION,
     expirations: tuple[date, date] = (FIRST, SECOND),
+    ts: datetime = datetime(2026, 10, 22, 19, 44, tzinfo=UTC),
 ) -> Snapshot:
     return Snapshot(
         symbol="SPY",
         session_date=session_date,
-        ts=datetime(2026, 10, 22, 19, 44, tzinfo=UTC),
+        ts=ts,
         spot=spot,
         data_mode="live",
         expirations=list(expirations),
@@ -257,8 +259,28 @@ def test_the_profile_names_the_snapshot_and_its_two_expirations():
         "data_mode": "live",
         "spot": 763.53,
         "discarded": 0,
-        "expirations": [{"date": "2026-10-22", "dte": 0}, {"date": "2026-10-23", "dte": 1}],
+        # No IV at the money: no expected move
+        "expirations": [
+            {"date": "2026-10-22", "dte": 0, "expected_move": None},
+            {"date": "2026-10-23", "dte": 1, "expected_move": None},
+        ],
     }
+
+
+def test_each_expiration_of_the_profile_has_its_expected_move():
+    # From 15:44 ET on the 22nd: 6.5 h at the least to its close, and 24 h
+    # 16 min to the 23rd's; 100 × IV × √T
+    rows = [
+        row("C", 100, gamma=0.02, iv=0.2, expiration=FIRST),
+        row("C", 100, gamma=0.02, iv=0.3, expiration=SECOND),
+    ]
+
+    result = profile(snapshot(*rows, spot=100.0))
+
+    assert [e["expected_move"] for e in result["expirations"]] == [
+        pytest.approx(0.544797, rel=1e-5),
+        pytest.approx(1.578971, rel=1e-5),
+    ]
 
 
 def test_the_first_expiration_is_the_chains_even_without_a_strike_in_the_window():
@@ -374,3 +396,103 @@ def test_a_strikes_volume_and_oi_add_up_its_trading_classes():
 
     assert (strike["call_volume"], strike["call_oi"]) == (1_200, 350)
     assert (strike["put_volume"], strike["put_oi"]) == (400, 90)
+
+
+# A year before the 16:00 ET close of A_YEAR_OFF: a T of 1
+A_YEAR_OFF = date(2027, 10, 22)
+A_YEAR_BEFORE = datetime(2026, 10, 22, 16, 0, tzinfo=ET)
+
+
+def a_year_off(*rows: ContractRow, spot: float) -> Snapshot:
+    """A snapshot of rows, taken a year before the close of A_YEAR_OFF."""
+    return snapshot(
+        *rows, spot=spot, expirations=(A_YEAR_OFF, date(2027, 10, 29)), ts=A_YEAR_BEFORE
+    )
+
+
+def test_the_expected_move_is_the_spot_times_the_atm_iv_times_the_root_of_the_time_left():
+    # 100 × 20% × √1
+    rows = [row("C", 100, gamma=0.02, iv=0.2, expiration=A_YEAR_OFF)]
+
+    assert expected_move(a_year_off(*rows, spot=100.0), A_YEAR_OFF) == pytest.approx(20.0)
+
+
+def test_the_atm_iv_interpolates_between_the_strikes_around_the_spot_each_its_contracts_mean():
+    rows = [
+        # 100: the mean of its call, its put and its 2SPY call, 22%
+        row("C", 100, gamma=0.02, iv=0.20, expiration=A_YEAR_OFF),
+        row("P", 100, gamma=0.02, iv=0.24, expiration=A_YEAR_OFF),
+        row("C", 100, gamma=0.02, iv=0.22, expiration=A_YEAR_OFF, trading_class="2SPY"),
+        # With no IV, not in the mean
+        row("P", 100, gamma=None, iv=None, expiration=A_YEAR_OFF, trading_class="2SPY"),
+        # 102: 28%
+        row("C", 102, gamma=0.02, iv=0.30, expiration=A_YEAR_OFF),
+        row("P", 102, gamma=0.02, iv=0.26, expiration=A_YEAR_OFF),
+        # Further from the spot, or of another expiration: left out
+        row("C", 98, gamma=0.02, iv=0.90, expiration=A_YEAR_OFF),
+        row("C", 104, gamma=0.02, iv=0.90, expiration=A_YEAR_OFF),
+        row("C", 101, gamma=0.02, iv=0.90, expiration=date(2027, 10, 29)),
+    ]
+
+    # A quarter of the way from 100 to 102: 22% + ¼ × 6% = 23.5%, × 100.5
+    assert expected_move(a_year_off(*rows, spot=100.5), A_YEAR_OFF) == pytest.approx(23.6175)
+
+
+def test_a_strike_around_the_spot_with_no_iv_takes_the_others():
+    rows = [
+        row("C", 100, gamma=None, iv=None, expiration=A_YEAR_OFF),
+        row("P", 100, gamma=None, iv=None, expiration=A_YEAR_OFF),
+        row("C", 102, gamma=0.02, iv=0.30, expiration=A_YEAR_OFF),
+        # Not around the spot: its IV isn't the missing one's
+        row("C", 98, gamma=0.02, iv=0.90, expiration=A_YEAR_OFF),
+    ]
+
+    assert expected_move(a_year_off(*rows, spot=100.5), A_YEAR_OFF) == pytest.approx(30.15)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [
+            row("C", 100, gamma=None, iv=None, expiration=A_YEAR_OFF),
+            row("P", 102, gamma=None, iv=None, expiration=A_YEAR_OFF),
+            # An IV of another expiration, or not around the spot
+            row("C", 101, gamma=0.02, iv=0.2, expiration=date(2027, 10, 29)),
+            row("C", 104, gamma=0.02, iv=0.2, expiration=A_YEAR_OFF),
+        ],
+    ],
+    ids=["no rows", "no atm iv"],
+)
+def test_there_is_no_expected_move_without_an_atm_iv(rows):
+    assert expected_move(a_year_off(*rows, spot=100.5), A_YEAR_OFF) is None
+
+
+@pytest.mark.parametrize("hour, minute", [(9, 30), (15, 30), (17, 20)])
+def test_the_expected_move_counts_at_least_a_regular_session_to_expiration(hour, minute):
+    # A 0DTE at the open, half an hour before the close, or after it: 6.5 h
+    # left, 100 × 20% × √(390 / 525,600)
+    rows = [row("C", 100, gamma=0.02, iv=0.2)]
+    taken = snapshot(*rows, spot=100.0, ts=datetime(2026, 10, 22, hour, minute, tzinfo=ET))
+
+    assert expected_move(taken, FIRST) == pytest.approx(0.544797, rel=1e-5)
+
+
+def test_the_expected_move_runs_to_16_et_even_where_the_expiration_has_an_am_series():
+    # Friday's SPX monthly, AM-settled, merged into its PM SPXW: from 09:00
+    # ET on Thursday it's 31 h to Friday's close, not 24.5 h to its open
+    thursday, friday = date(2026, 10, 15), date(2026, 10, 16)
+    rows = [
+        row("C", 5800, gamma=0.002, iv=0.2, expiration=friday, trading_class="SPX"),
+        row("C", 5800, gamma=0.002, iv=0.2, expiration=friday, trading_class="SPXW"),
+    ]
+    taken = snapshot(
+        *rows,
+        spot=5800.0,
+        session_date=thursday,
+        expirations=(thursday, friday),
+        ts=datetime(2026, 10, 15, 9, 0, tzinfo=ET),
+    )
+
+    # 5,800 × 20% × √(1,860 / 525,600)
+    assert expected_move(taken, friday) == pytest.approx(69.006, rel=1e-5)

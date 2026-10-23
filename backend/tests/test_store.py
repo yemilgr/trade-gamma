@@ -58,6 +58,20 @@ async def test_the_profile_of_a_recorded_snapshot_is_the_live_one_with_its_id(st
     assert snapshot_id is not None
 
 
+async def test_a_recorded_snapshots_profile_has_each_expirations_expected_move(store):
+    # Worked out when read, so snapshots recorded before it existed have it
+    snapshot_id = await store.save(snapshot_of())
+    recorded = await store.load("SPY", snapshot_id)
+
+    assert recorded is not None
+    # The 1st's: 763.53 × 12.1% (its 765's call and put) × √(6.5 h); the
+    # 2nd has no IV
+    assert [e["expected_move"] for e in profile(recorded)["expirations"]] == [
+        pytest.approx(2.516611, rel=1e-5),
+        None,
+    ]
+
+
 async def test_latest_is_the_symbols_newest_snapshot(store):
     await store.save(snapshot_of(ts=datetime(2026, 10, 22, 19, 45, tzinfo=UTC)))
     newest = await store.save(snapshot_of(ts=datetime(2026, 10, 22, 19, 46, tzinfo=UTC)))

@@ -179,6 +179,12 @@ Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` gl
   - `T = max(minutos hasta el vencimiento, 1) / 525600`.
   - El vencimiento es a las 16:00 ET en las series PM y a las 09:30 ET en las AM.
 - **DTE**: días naturales entre la sesión y el vencimiento.
+- **Movimiento esperado (EM)**, para cada vencimiento: `EM = S × IV_ATM × √T`, a 1σ y en dólares.
+  - S = spot de la foto.
+  - La IV de un strike es la media de las IV de sus contratos que la tengan (call y put, y todas sus trading classes).
+  - IV_ATM: se interpola linealmente entre los dos strikes del vencimiento que rodean al spot. Si uno de los dos no tiene IV, se usa la del otro. Si no la tiene ninguno, o el vencimiento no tiene filas, no hay EM (`null`).
+  - `T = max(minutos hasta las 16:00 ET del día del vencimiento, 390) / 525600`: va hasta el cierre también si el vencimiento tiene una serie AM, y nunca es menor que una sesión regular (6,5 h), para que el EM de un 0DTE no se hunda hacia el cierre.
+  - Solo usa datos grabados, así que también lo tienen las fotos grabadas antes de que existiera.
 
 ### 7.6 Persistencia (`store`)
 
@@ -244,7 +250,7 @@ WebSocket `/ws`:
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
 
-Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos:
+Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos. Cada vencimiento lleva su `expected_move` (§7.5), en dólares, o `null` si no hay:
 
 ```json
 {
@@ -255,7 +261,10 @@ Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Tra
   "data_mode": "live",
   "spot": 763.53,
   "discarded": 2,
-  "expirations": [{ "date": "2026-10-22", "dte": 0 }, { "date": "2026-10-23", "dte": 1 }],
+  "expirations": [
+    { "date": "2026-10-22", "dte": 0, "expected_move": 3.92 },
+    { "date": "2026-10-23", "dte": 1, "expected_move": 9.95 }
+  ],
   "strikes": [
     { "strike": 765, "call_volume": 182340, "put_volume": 40211,
       "call_oi": 51200, "put_oi": 33870, "call_iv": 0.118, "put_iv": 0.124 }

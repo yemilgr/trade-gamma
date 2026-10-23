@@ -56,7 +56,8 @@ export type Profile = {
   spot: number
   // Contracts with neither IB's gamma nor an IV to work one out
   discarded: number
-  expirations: { date: string; dte: number }[]
+  // expected_move: in dollars, at 1σ; null with no IV at the money
+  expirations: { date: string; dte: number; expected_move: number | null }[]
   // The 1st expiration's, like the bars
   strikes: ProfileStrike[]
   metrics: Record<Metric, MetricProfile>
