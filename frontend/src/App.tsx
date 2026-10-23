@@ -43,6 +43,9 @@ function profileError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return `${symbol}: sin opciones en IB, no hay perfil de GEX`
   }
+  if (error instanceof ApiError && error.status === 403) {
+    return `${symbol}: la cuenta no tiene permisos de datos de IB para este ticker (${reason(error)})`
+  }
   return `${symbol}: no se pudo cargar el perfil de GEX (${reason(error)})`
 }
 

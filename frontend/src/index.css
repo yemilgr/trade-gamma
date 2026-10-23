@@ -111,7 +111,12 @@ body {
   padding-bottom: 5px;
 }
 
+/* IB's own words can run long: they're cut short, and shown whole on hover */
 .top-bar-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--negative);
 }
 

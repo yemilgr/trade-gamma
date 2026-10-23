@@ -218,6 +218,18 @@ def test_the_profile_of_a_ticker_without_options_is_a_404(serve, ports, ib, symb
     assert ib.market_data_log == []
 
 
+def test_the_profile_of_a_ticker_the_account_has_no_market_data_for_is_a_403(
+    serve, ports, ib
+):
+    ib.not_subscribed.add("SPX")
+    ib.option_chains["SPX"] = [option_chain("SPXW", ["20990102"], [6000])]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/profile/SPX")
+
+    assert response.status_code == 403
+    assert "Requested market data is not subscribed" in response.json()["error"]
+
+
 def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib):
     ib.option_chains["SPY"] = [option_chain("SPY", ["20990102"], [100])]
     with serve(ports.listen()) as client:

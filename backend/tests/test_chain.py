@@ -11,6 +11,7 @@ from conftest import greeks, option_chain, option_key
 from src.chain import Chain, NoSpot
 from src.contracts import Contracts
 from src.models import ContractRow, GammaSource
+from src.spot import NotSubscribed
 
 NOW = datetime(2026, 10, 22, 19, 44, tzinfo=UTC)
 
@@ -207,6 +208,17 @@ async def test_a_ticker_ib_sends_no_price_for_has_no_snapshot(chain_with, ib):
     assert ib.market_data_log == []
 
 
+async def test_a_ticker_the_account_has_no_market_data_for_has_no_snapshot(chain_with, ib):
+    # As SPX, NDX and RUT without a subscription to their index's data
+    ib.not_subscribed.add("SPX")
+    ib.option_chains["SPX"] = [option_chain("SPXW", ["20261022"], [6000])]
+
+    with pytest.raises(NotSubscribed, match="SPX.*Error 354"):
+        await chain_with().snapshot("SPX")
+
+    assert ib.market_data_log == []
+
+
 async def test_a_batch_waits_on_while_its_data_keeps_arriving(chain_with, ib):
     # As IB answers requests that ib_async sends 45 a second at most
     ib.snapshot_data["SPY"] = {"last": 100.0}
@@ -335,6 +347,26 @@ async def test_a_contract_ib_sends_an_iv_but_no_gamma_for_has_black_scholes_gamm
     assert [(row.gamma, row.gamma_source) for row in snapshot.rows] == [
         (pytest.approx(0.0198476, rel=1e-5), "bs"),
         (pytest.approx(0.0198476, rel=1e-5), "bs"),
+    ]
+
+
+async def test_an_am_settled_contract_expires_at_the_open_the_day_after_ibs_date(
+    chain_with, ib
+):
+    # An SPX monthly with no gamma from IB: at the money, 20% volatility, a
+    # year to go, from the open of 20 Nov 2026 in New York to that of 20 Nov
+    # 2027. IB dates it by its last trading day, the 19th
+    ib.snapshot_data["SPX"] = {"last": 100.0}
+    ib.option_chains["SPX"] = [option_chain("SPX", ["20271119"], [100])]
+    for key, data in complete_data("SPX", "20271119", [100]).items():
+        ib.option_data[key] = data | {"modelGreeks": greeks(None, iv=0.2)}
+    chain = chain_with(batch_timeout=0.05, now=datetime(2026, 11, 20, 14, 30, tzinfo=UTC))
+
+    snapshot = await chain.snapshot("SPX")
+
+    assert [(row.expiration, row.gamma, row.gamma_source) for row in snapshot.rows] == [
+        (date(2027, 11, 20), pytest.approx(0.0198476, rel=1e-5), "bs"),
+        (date(2027, 11, 20), pytest.approx(0.0198476, rel=1e-5), "bs"),
     ]
 
 

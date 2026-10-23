@@ -92,7 +92,7 @@ export function TopBar({
         líneas
       </button>
       {error ? (
-        <span className="top-bar-error" role="alert">
+        <span className="top-bar-error" role="alert" title={error}>
           {error}
         </span>
       ) : (

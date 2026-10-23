@@ -134,8 +134,10 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
 ### 7.2 Ticker, cadena y horario (`contracts`)
 
 - **Resolución del ticker.** Los índices conocidos van con `Index`: `SPX` en CBOE, `NDX` en NASDAQ y `RUT` en RUSSELL. Todo lo demás va con `Stock(symbol, 'SMART', 'USD')`, que cubre acciones y ETFs. Si `qualifyContracts` no lo reconoce, la API responde 404.
-- **Cadena.** Se pide con `reqSecDefOptParams(symbol, '', secType, conId)`. Se quedan las entradas con `exchange == 'SMART'` y `multiplier == '100'`, y se fusionan todas sus trading classes por fecha (SPX con SPXW, NDX con NDXP, RUT con RUTW).
-- **Vencimientos.** Las 2 primeras fechas que sean iguales o posteriores a la fecha de la sesión y tengan contratos que aún se negocian. Las series AM-settled (los mensuales de SPX, NDX y RUT) dejan de negociarse el día antes de su vencimiento: ese día se excluyen y la fecha se queda solo con la serie PM.
+- **Cadena.** Se pide con `reqSecDefOptParams(symbol, '', secType, conId)`. Se quedan las entradas con `exchange == 'SMART'` y `multiplier == '100'`, y se fusionan sus trading classes por fecha de vencimiento. En una acción o un ETF entran todas. En un índice, solo sus dos: SPX con SPXW, NDX con NDXP, RUT con RUTW (SPX también lista `SPXO`, con un solo strike, que se deja fuera).
+- **Vencimientos.** Las 2 primeras fechas que sean iguales o posteriores a la fecha de la sesión y tengan contratos que aún se negocian. Las series AM-settled (los mensuales de SPX, NDX y RUT, cuya trading class se llama como el índice) dejan de negociarse el día antes de su vencimiento. IB las lista con ese último día de negociación (§11.3), así que su vencimiento es el día siguiente a la fecha de IB:
+  - el jueves de antes, el mensual entra en el vencimiento del viernes, fusionado con la serie PM de ese día; el 0DTE del jueves es solo la serie PM;
+  - el viernes ya no se negocia: se excluye y la fecha se queda solo con la serie PM.
 - **Strikes.**
   - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Se piden los `ContractDetails` de cada vencimiento (una petición por vencimiento y trading class) y se quedan los de la banda, así que los strikes que IB no tiene en ese vencimiento ya no aparecen: la lista de `reqSecDefOptParams` es la unión de todos los vencimientos. En SPY son unos 5 s, frente a unos 9 s calificando cada contrato, y sin un "Error 200" por cada strike que no existe.
   - En cada ciclo se usan los de esa caché que estén dentro de ±`GEX_STRIKE_WINDOW_PCT` del spot actual.
@@ -290,6 +292,7 @@ Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Tra
 Errores:
 
 - Un ticker que no existe devuelve `404 {"error": "…"}`.
+- Si IB rechaza el precio del subyacente porque la cuenta no tiene permisos de esos datos (§11.1), el perfil devuelve `403 {"error": "…"}` con el mensaje de IB.
 - Si IB está desconectado, lo que necesita IB devuelve `503`, pero lo grabado se sigue sirviendo.
 
 ## 8. Frontend
@@ -379,12 +382,12 @@ Frontend: solo `npm run typecheck` (`tsc -b`) y eslint en la v1. La comprobació
 
 ## 11. Hechos que hay que comprobar al implementar
 
-1. **Permisos de datos de índices:** SPX, NDX y RUT pueden necesitar una suscripción aparte de OPRA. Si falta, la UI debe mostrar un error claro.
+1. **Permisos de datos de índices:** SPX, NDX y RUT pueden necesitar una suscripción aparte de OPRA. Si falta, la UI debe mostrar un error claro. Sin ella (23 oct, TWS paper), la foto del precio de los tres recibe "Error 354: Requested market data is not subscribed … SPX S&P 500 Stock Index/TOP/ALL" y ningún precio. Las velas históricas sí llegan. El perfil responde 403 (§7.8) y la UI dice que la cuenta no tiene permisos de datos.
 2. **Datos al cierre fuera de horario:** confirmar que `reqMarketDataType(2)` devuelve volumen, OI y greeks de las opciones. Trae los greeks y el volumen, pero no el OI (22 oct, SPY en TWS paper, después del cierre): en 8 s no llegó el de ningún contrato. Las líneas en vivo, al revés, traen el OI y ningún greek. Por eso fuera de horario las barras OI salen vacías y la UI dice "sin datos de OI".
-3. **Series AM-settled:** cómo indica IB su último día de negociación (`lastTradeDateOrContractMonth` o el `lastTradeTime` de `ContractDetails`), para poder excluirlas.
+3. **Series AM-settled:** cómo indica IB su último día de negociación (`lastTradeDateOrContractMonth` o el `lastTradeTime` de `ContractDetails`), para poder excluirlas. Con la fecha misma (23 oct): `reqSecDefOptParams` lista los mensuales de SPX, NDX y RUT el jueves anterior al 3.er viernes en que vencen (`20261119`, `20261217`…), y las series PM, cada día en que vencen. Por eso el vencimiento de una serie AM es el día siguiente a la fecha de IB (§7.2).
 4. **Líneas de datos y velas:** si las suscripciones con `keepUpToDate` cuentan como líneas de datos. Si cuentan, ajustar `GEX_BATCH_SIZE`.
 5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80. Contados desde la petición, no (22 oct, SPY en TWS paper): en los lotes 2.º y 3.º solo 1 de los 90 contratos del 1DTE tuvo volumen y OI, y con 6 s los 90. Por eso la espera se cuenta desde el último dato que llegó (§7.3).
-6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto.
+6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto. Las velas de SPX con `useRTH` van de 09:30 a 15:55 ET (78 velas de 5 min el 22 oct). El `liquidHours` no se pudo ver: el 23 oct, TWS no respondió a ningún `reqContractDetails` de un índice ni de sus opciones (ni error ni datos), y sí a los de acciones y a las opciones de SPY.
 7. **Contratos sin operaciones:** IB puede no enviar el tick de volumen; se tratan como 0 al llegar al timeout.
 
 ## 12. Orden de construcción

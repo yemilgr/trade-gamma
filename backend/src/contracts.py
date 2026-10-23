@@ -3,10 +3,27 @@ option contracts of its strike window."""
 
 import asyncio
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
-from ib_async import IB, Contract, Option, Stock
+from ib_async import IB, Contract, Index, Option, Stock
+
+
+class _Index(NamedTuple):
+    """Where IB lists an index whose options are profiled, and its series."""
+
+    exchange: str
+    # The trading class of its options settled at the close (PM); its
+    # monthlies, named like the index, settle at the open (AM)
+    pm_class: str
+
+
+# The indices whose options are profiled, by symbol
+INDICES = {
+    "SPX": _Index("CBOE", "SPXW"),
+    "NDX": _Index("NASDAQ", "NDXP"),
+    "RUT": _Index("RUSSELL", "RUTW"),
+}
 
 
 class UnknownTicker(LookupError):
@@ -16,6 +33,37 @@ class UnknownTicker(LookupError):
 def ib_date(text: str) -> date:
     """A date as IB writes it: 20261022"""
     return datetime.strptime(text, "%Y%m%d").date()
+
+
+def _profiled(symbol: str, trading_class: str) -> bool:
+    # A stock's options of any trading class, but an index's two only
+    index = INDICES.get(symbol)
+    return index is None or trading_class in (symbol, index.pm_class)
+
+
+def _am_settled(symbol: str, trading_class: str) -> bool:
+    # The indices' monthlies, named like the index (SPX, not SPXW), settle
+    # at the open of their expiration date
+    return symbol in INDICES and trading_class == symbol
+
+
+def _expiration(symbol: str, trading_class: str, last_trade: str) -> date:
+    """The date a series' options expire on, from the last day they trade
+    as IB lists it: that day, but the next for an AM-settled series."""
+    if _am_settled(symbol, trading_class):
+        return ib_date(last_trade) + timedelta(days=1)
+    return ib_date(last_trade)
+
+
+def expiration_of(option: Contract) -> date:
+    """The date option expires on."""
+    return _expiration(option.symbol, option.tradingClass, option.lastTradeDateOrContractMonth)
+
+
+def am_settled(option: Contract) -> bool:
+    """Whether option settles at the open of its expiration date, rather
+    than at the close."""
+    return _am_settled(option.symbol, option.tradingClass)
 
 
 def _near(contracts: list[Contract], spot: float, reach: float) -> list[Contract]:
@@ -46,10 +94,14 @@ class Contracts:
         self._bands: dict[int, _Band] = {}
 
     async def underlying(self, symbol: str) -> Contract:
-        """The stock or ETF a ticker names. Raises UnknownTicker if IB
-        doesn't recognise it."""
+        """The index (SPX, NDX or RUT), stock or ETF a ticker names. Raises
+        UnknownTicker if IB doesn't recognise it."""
         symbol = symbol.strip().upper()
-        [contract] = await self.ib.qualifyContractsAsync(Stock(symbol, "SMART", "USD"))
+        index = INDICES.get(symbol)
+        unqualified = (
+            Index(symbol, index.exchange, "USD") if index else Stock(symbol, "SMART", "USD")
+        )
+        [contract] = await self.ib.qualifyContractsAsync(unqualified)
         if contract is None:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         return contract
@@ -78,14 +130,21 @@ class Contracts:
         chains = await self.ib.reqSecDefOptParamsAsync(
             underlying.symbol, "", underlying.secType, underlying.conId
         )
-        # The trading classes listing each expiration (SPY also has 2SPY,
-        # adjusted options on other dates)
-        classes: dict[str, set[str]] = defaultdict(set)
+        # The series still trading that expire on each date: their trading
+        # class (SPY also has 2SPY, adjusted options on other dates), and the
+        # last day they trade, as IB lists them
+        series: dict[date, set[tuple[str, str]]] = defaultdict(set)
         for chain in chains:
-            if chain.exchange == "SMART" and chain.multiplier == "100":
-                for expiration in chain.expirations:
-                    classes[expiration].add(chain.tradingClass)
-        expirations = sorted(e for e in classes if e >= f"{session:%Y%m%d}")[:2]
+            if (
+                chain.exchange == "SMART"
+                and chain.multiplier == "100"
+                and _profiled(underlying.symbol, chain.tradingClass)
+            ):
+                for last_trade in chain.expirations:
+                    if last_trade >= f"{session:%Y%m%d}":
+                        expiration = _expiration(underlying.symbol, chain.tradingClass, last_trade)
+                        series[expiration].add((chain.tradingClass, last_trade))
+        expirations = sorted(series)[:2]
         if not expirations:
             raise UnknownTicker(f"{underlying.symbol} has no options IB lists")
         # One request lists an expiration's contracts: far quicker than
@@ -95,7 +154,7 @@ class Contracts:
                 self.ib.reqContractDetailsAsync(
                     Option(
                         underlying.symbol,
-                        expiration,
+                        last_trade,
                         exchange="SMART",
                         multiplier="100",
                         currency="USD",
@@ -103,11 +162,9 @@ class Contracts:
                     )
                 )
                 for expiration in expirations
-                for trading_class in sorted(classes[expiration])
+                for trading_class, last_trade in sorted(series[expiration])
             )
         )
         contracts = [d.contract for ds in details for d in ds]
-        band = _Band(
-            session, [ib_date(e) for e in expirations], _near(contracts, spot, band_reach)
-        )
+        band = _Band(session, expirations, _near(contracts, spot, band_reach))
         return band, all(details)

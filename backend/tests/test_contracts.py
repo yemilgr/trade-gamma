@@ -1,12 +1,13 @@
 """Resolving the ticker typed in the UI to the underlying contract IB knows,
 and the option contracts of its strike window."""
 
+from collections import defaultdict
 from datetime import date
 
 import pytest
 from conftest import option_chain
 
-from src.contracts import Contracts, UnknownTicker
+from src.contracts import Contracts, UnknownTicker, expiration_of
 
 SESSION = date(2026, 10, 22)
 
@@ -21,12 +22,45 @@ def listed(options) -> list[tuple[str, float, str]]:
     return sorted((o.lastTradeDateOrContractMonth, o.strike, o.right) for o in options)
 
 
+def classes_by_expiration(options) -> dict[date, set[str]]:
+    """The trading classes of the options expiring on each date."""
+    classes = defaultdict(set)
+    for option in options:
+        classes[expiration_of(option)].add(option.tradingClass)
+    return dict(classes)
+
+
+def index_chain(symbol: str, pm_class: str) -> list:
+    """An index's option chain: its PM-settled series, and its monthlies,
+    settled at the open of the 3rd Friday (20 Nov 2026). IB dates those by
+    their last trading day, the Thursday before."""
+    return [
+        option_chain(pm_class, ["20261118", "20261119", "20261120", "20261123"], [6000]),
+        option_chain(symbol, ["20261119", "20261217"], [6000]),
+    ]
+
+
+SPX_CHAIN = index_chain("SPX", "SPXW")
+
+
 @pytest.mark.parametrize("typed, symbol", [("spy", "SPY"), ("AAPL", "AAPL")], ids=["etf", "stock"])
 async def test_a_stock_or_etf_resolves_to_a_smart_routed_usd_stock(contracts, typed, symbol):
     contract = await contracts.underlying(typed)
 
     assert (contract.secType, contract.symbol) == ("STK", symbol)
     assert (contract.exchange, contract.currency) == ("SMART", "USD")
+    assert contract.conId
+
+
+@pytest.mark.parametrize(
+    "typed, symbol, exchange",
+    [("spx", "SPX", "CBOE"), ("NDX", "NDX", "NASDAQ"), ("RUT", "RUT", "RUSSELL")],
+)
+async def test_spx_ndx_and_rut_resolve_to_their_index(contracts, typed, symbol, exchange):
+    contract = await contracts.underlying(typed)
+
+    assert (contract.secType, contract.symbol) == ("IND", symbol)
+    assert (contract.exchange, contract.currency) == (exchange, "USD")
     assert contract.conId
 
 
@@ -127,6 +161,45 @@ async def test_the_next_session_fetches_its_own_contracts(contracts, ib):
     window = await contracts.options(spy, spot=100, session=date(2026, 10, 23))
 
     assert {o.lastTradeDateOrContractMonth for o in window.contracts} == {"20261023", "20261026"}
+
+
+@pytest.mark.parametrize("symbol, pm_class", [("SPX", "SPXW"), ("NDX", "NDXP"), ("RUT", "RUTW")])
+async def test_an_indexs_monthlies_expire_with_the_pm_series_of_the_day_after_ibs_date(
+    contracts, ib, symbol, pm_class
+):
+    ib.option_chains[symbol] = index_chain(symbol, pm_class)
+    index = await contracts.underlying(symbol)
+
+    window = await contracts.options(index, spot=6000, session=date(2026, 11, 19))
+
+    assert window.expirations == [date(2026, 11, 19), date(2026, 11, 20)]
+    assert classes_by_expiration(window.contracts) == {
+        date(2026, 11, 19): {pm_class},
+        date(2026, 11, 20): {symbol, pm_class},
+    }
+
+
+async def test_on_the_day_an_indexs_monthlies_expire_only_its_pm_series_does(contracts, ib):
+    # They stopped trading the day before
+    ib.option_chains["SPX"] = SPX_CHAIN
+    spx = await contracts.underlying("SPX")
+
+    window = await contracts.options(spx, spot=6000, session=date(2026, 11, 20))
+
+    assert classes_by_expiration(window.contracts) == {
+        date(2026, 11, 20): {"SPXW"},
+        date(2026, 11, 23): {"SPXW"},
+    }
+
+
+async def test_an_indexs_options_of_other_trading_classes_are_left_out(contracts, ib):
+    # IB also lists SPXO on SMART, with a single strike
+    ib.option_chains["SPX"] = [*SPX_CHAIN, option_chain("SPXO", ["20261119"], [6000])]
+    spx = await contracts.underlying("SPX")
+
+    window = await contracts.options(spx, spot=6000, session=date(2026, 11, 19))
+
+    assert {option.tradingClass for option in window.contracts} == {"SPX", "SPXW"}
 
 
 async def test_a_ticker_without_options_has_none_to_profile(contracts, ib):

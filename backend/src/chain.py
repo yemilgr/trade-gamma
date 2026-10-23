@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
 
-from .contracts import Contracts, ib_date
+from .contracts import Contracts, am_settled, expiration_of
 from .gex import black_scholes_gamma
 from .models import ET, ContractRow, DataMode, GammaSource, Snapshot
 from .spot import current_spot
@@ -76,14 +76,14 @@ def _row(ticker: Ticker, spot: float, ts: datetime) -> ContractRow:
     """ticker's data as a snapshot's row, with spot the underlying's price at
     ts."""
     contract = ticker.contract
-    expiration = ib_date(contract.lastTradeDateOrContractMonth)
+    expiration = expiration_of(contract)
     gamma, iv = _gamma(ticker), _iv(ticker)
     source: GammaSource | None = "ib" if gamma is not None else None
-    # Without IB's gamma, Black-Scholes works one out from the IV. Every
-    # series expires at the close until the indices bring AM-settled ones
-    # (ticket 06)
+    # Without IB's gamma, Black-Scholes works one out from the IV
     if gamma is None and iv is not None:
-        gamma, source = black_scholes_gamma(spot, contract.strike, iv, expiration, ts), "bs"
+        am = am_settled(contract)
+        gamma = black_scholes_gamma(spot, contract.strike, iv, expiration, ts, am=am)
+        source = "bs"
     return ContractRow(
         expiration=expiration,
         strike=contract.strike,
@@ -124,8 +124,8 @@ class Chain:
     async def snapshot(self, symbol: str) -> Snapshot:
         """The market data of symbol's options in the strike window, now;
         one of the ticker already being taken is shared. Raises UnknownTicker
-        for a ticker IB lists no options on, and NoSpot if IB sends no price
-        for it."""
+        for a ticker IB lists no options on, NotSubscribed if IB refuses its
+        price to the account, and NoSpot if IB sends none."""
         underlying = await self.contracts.underlying(symbol)
         con_id = underlying.conId
         if con_id not in self._taking:

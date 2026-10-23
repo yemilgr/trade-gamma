@@ -8,8 +8,10 @@ each request and the subscriptions still open, and tests stream new data
 through it (update_bar, tick). It lists option chains and their contracts,
 and streams each option's data (option_data) soon after its line is
 requested, outside regular hours (market_open) as IB does for the market
-data type asked for. Ports opens real listening sockets standing in for
-TWS/Gateway API ports.
+data type asked for. A snapshot of a symbol the account has no market data
+subscription for (not_subscribed) brings no prices, and IB's refusal on
+errorEvent. Ports opens real listening sockets standing in for TWS/Gateway
+API ports.
 """
 
 import asyncio
@@ -73,6 +75,11 @@ class FakeIB:
         self.market_data_type = 1
         # What a snapshot of each symbol's market data (reqTickersAsync) holds
         self.snapshot_data: dict[str, dict] = {}
+        # Symbols whose market data the account has no subscription for: IB
+        # answers a snapshot of one with error 354, and no prices
+        self.not_subscribed: set[str] = set()
+        self.errorEvent = Event("errorEvent")
+        self._req_ids = itertools.count(1)
         # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
         # SMART entries' expirations and strikes make the option contracts
         # IB knows, but for the (expiration, strike) pairs in unlisted_options
@@ -190,7 +197,7 @@ class FakeIB:
                 chain.multiplier,
                 "USD",
                 tradingClass=chain.tradingClass,
-                localSymbol=option_key(symbol, expiration, strike, right),
+                localSymbol=option_key(chain.tradingClass, expiration, strike, right),
                 conId=hash((chain.tradingClass, expiration, strike, right)),
             )
             for chain in self.option_chains.get(symbol, [])
@@ -242,6 +249,16 @@ class FakeIB:
         for contract in contracts:
             # Ticker resets its prices in __post_init__, so they're set afterwards
             ticker = Ticker(contract=contract)
+            if contract.symbol in self.not_subscribed:
+                self.errorEvent.emit(
+                    next(self._req_ids),
+                    354,
+                    "Requested market data is not subscribed. Delayed market data is "
+                    f"available.{contract.symbol} Index/TOP/ALL",
+                    contract,
+                )
+                tickers.append(ticker)
+                continue
             for field, value in self.snapshot_data.get(contract.symbol, {}).items():
                 setattr(ticker, field, value)
             tickers.append(ticker)
@@ -257,9 +274,10 @@ class FakeIB:
         ticker.updateEvent.emit(ticker)
 
 
-def option_key(symbol: str, expiration: str, strike: float, right: str) -> str:
-    """The local symbol FakeIB gives an option: SPY 20261022 765C"""
-    return f"{symbol} {expiration} {strike:g}{right}"
+def option_key(trading_class: str, last_trade: str, strike: float, right: str) -> str:
+    """The local symbol FakeIB gives an option, by its trading class and the
+    last day it trades as IB lists it: SPY 20261022 765C"""
+    return f"{trading_class} {last_trade} {strike:g}{right}"
 
 
 def greeks(gamma: float | None, iv: float | None = 0.12) -> OptionComputation:

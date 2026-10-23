@@ -12,6 +12,7 @@ from .candles import BAR_SIZES, Interval, session_candles
 from .chain import Chain, NoSpot
 from .contracts import Contracts, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
+from .spot import NotSubscribed
 from .streams import Listener
 from .subscriptions import Subscriptions
 
@@ -62,6 +63,10 @@ def create_app(connection: IBConnection) -> FastAPI:
     @app.exception_handler(NoSpot)
     def no_spot(request: Request, error: NoSpot):
         return JSONResponse({"error": str(error)}, status_code=503)
+
+    @app.exception_handler(NotSubscribed)
+    def not_subscribed(request: Request, error: NotSubscribed):
+        return JSONResponse({"error": str(error)}, status_code=403)
 
     @app.get("/api/health")
     def health():
