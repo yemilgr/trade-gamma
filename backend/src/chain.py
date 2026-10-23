@@ -123,7 +123,7 @@ class Chain:
         # By the underlying's conId, the expected move of each expiration in
         # its last snapshot, as a fraction of the spot: the next one's strike
         # windows
-        self._moves: dict[int, dict[date, float]] = {}
+        self._relative_moves: dict[int, dict[date, float]] = {}
 
     async def snapshot(self, symbol: str) -> Snapshot:
         """The market data of symbol's options in the strike window, now;
@@ -159,8 +159,9 @@ class Chain:
         if spot is None:
             raise NoSpot(f"IB sent no price for {underlying.symbol}")
         session = await self.contracts.session(underlying, ts)
-        moves = self._moves.get(underlying.conId)
-        window = await self.contracts.options(underlying, spot, session, moves)
+        window = await self.contracts.options(
+            underlying, spot, session, self._relative_moves.get(underlying.conId)
+        )
         options = window.contracts
         rows = []
         frozen = False
@@ -175,13 +176,18 @@ class Chain:
         snapshot = Snapshot(
             underlying.symbol, session, ts, spot, data_mode, window.expirations, rows
         )
-        # The data at the close leaves none: the next snapshot is the next
-        # session's, or the first since the backend started
-        self._moves[underlying.conId] = {
-            expiration: move / spot
-            for expiration in snapshot.expirations
-            if not frozen and (move := expected_move(snapshot, expiration)) is not None
-        }
+        # Each expiration's expected move, as a fraction of the spot, for the
+        # next snapshot's strike windows. None of an expiration with no IV at
+        # the money, nor of a frozen snapshot (its data is the close's): the
+        # next one then gets ±GEX_STRIKE_WINDOW_PCT, like the first after the
+        # backend starts
+        relative_moves: dict[date, float] = {}
+        if not frozen:
+            for expiration in snapshot.expirations:
+                move = expected_move(snapshot, expiration)
+                if move is not None:
+                    relative_moves[expiration] = move / spot
+        self._relative_moves[underlying.conId] = relative_moves
         return snapshot
 
     async def _batch(

@@ -21,6 +21,14 @@ const MAJOR_COLORS: Record<Metric, { positive: string; negative: string }> = {
   OI: { positive: '--oi-positive', negative: '--oi-negative' },
 }
 
+// A value on each side, with the sign of its label and its side
+function bySide<T>(positive: T, negative: T) {
+  return [
+    [positive, '+', 'positive'],
+    [negative, '−', 'negative'],
+  ] as const
+}
+
 /**
  * The lines a metric's profile draws (docs/SPEC.md §8.2): each expiration's
  * major levels, dashed for the 1st and dotted for the 2nd, then the zero
@@ -30,11 +38,7 @@ export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProf
   const levels: Level[] = []
   majors.forEach(({ dte, positive, negative }, index) => {
     const style = index === 0 ? 'dashed' : 'dotted'
-    const sides = [
-      [positive, '+', 'positive'],
-      [negative, '−', 'negative'],
-    ] as const
-    for (const [strike, sign, side] of sides) {
+    for (const [strike, sign, side] of bySide(positive, negative)) {
       if (strike === null) continue
       const title = `${metric}${sign} ${dte}DTE`
       const color = MAJOR_COLORS[metric][side]
@@ -64,11 +68,7 @@ export function expectedMoveLevels({ spot, expirations }: Profile): Level[] {
   const first = expirations[0]
   if (!first || first.expected_move === null) return []
   const move = first.expected_move
-  const sides = [
-    [spot + move, '+'],
-    [spot - move, '−'],
-  ] as const
-  return sides.map(([price, sign]) => {
+  return bySide(spot + move, spot - move).map(([price, sign]) => {
     // The axis shows the price; the title, how far it is from the spot
     const title = `EM ${first.dte}DTE ${sign}${move.toFixed(2)}`
     return {

@@ -33,11 +33,11 @@ Días naturales entre la sesión y un vencimiento: el viernes, el vencimiento de
 _Evitar_: días de sesión, días hábiles
 
 **Movimiento esperado (EM)**:
-Lo que el mercado de opciones descuenta que se moverá el subyacente hasta un vencimiento, a 1σ, según la IV de su strike ATM; nunca menos que en una sesión entera. Cada vencimiento tiene el suyo.
+Lo que el mercado de opciones descuenta que se moverá el subyacente hasta un vencimiento, a 1σ, según la IV en el spot (interpolada entre los dos strikes que lo rodean); nunca menos que en una sesión entera. Cada vencimiento tiene el suyo.
 _Evitar_: rango esperado, straddle
 
 **Ventana de strikes**:
-Los strikes de un vencimiento que entran en la foto: los que están a menos de un múltiplo fijo de su movimiento esperado del spot.
+Los strikes de un vencimiento que entran en la foto: los que están a menos de un múltiplo fijo (`GEX_EM_MULTIPLE`) de su movimiento esperado del spot (el de la foto anterior), sin pasar nunca de ±`GEX_STRIKE_WINDOW_PCT`, que es también la ventana de un vencimiento sin movimiento esperado; y siempre los 2 strikes más cercanos a cada lado del spot.
 _Evitar_: banda
 
 ### Tiempo y datos

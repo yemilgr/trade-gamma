@@ -25,7 +25,7 @@ def chain_with(ib):
     ) -> Chain:
         return Chain(
             ib,
-            Contracts(ib, strike_window_pct=3),
+            Contracts(ib, strike_window_pct=3, em_multiple=2),
             batch_size=batch_size,
             batch_timeout=batch_timeout,
             now=lambda: now,
@@ -550,7 +550,7 @@ async def test_an_expiration_the_snapshot_before_did_not_have_gets_the_strike_wi
     # 26th is new
     ib.option_chains["SPY"] = [option_chain("SPY", [*EXPIRATIONS, "20261026"], STRIKES)]
     with_iv(ib, 0.2, expirations=[*EXPIRATIONS, "20261026"])
-    chain = Chain(ib, Contracts(ib, strike_window_pct=3), 80, 0.05, now=clock.now)
+    chain = Chain(ib, Contracts(ib, strike_window_pct=3, em_multiple=2), 80, 0.05, now=clock.now)
     await chain.snapshot("SPY")
     clock.advance(24 * 3600)
 

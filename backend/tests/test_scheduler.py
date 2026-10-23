@@ -18,7 +18,7 @@ from src.subscriptions import Subscriptions
 
 @pytest.fixture
 def contracts(ib):
-    return Contracts(ib, strike_window_pct=3)
+    return Contracts(ib, strike_window_pct=3, em_multiple=2)
 
 
 @pytest.fixture

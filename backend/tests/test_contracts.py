@@ -15,7 +15,7 @@ SESSION = date(2026, 10, 22)
 
 @pytest.fixture
 def contracts(ib):
-    return Contracts(ib, strike_window_pct=3)
+    return Contracts(ib, strike_window_pct=3, em_multiple=2)
 
 
 def listed(options) -> list[tuple[str, float, str]]:

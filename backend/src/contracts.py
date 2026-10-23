@@ -91,7 +91,8 @@ def _within(contracts: list[Contract], spot: float, reach: float) -> list[Contra
         *[strike for strike in strikes if strike <= spot][-NEAREST_STRIKES:],
         *[strike for strike in strikes if strike > spot][:NEAREST_STRIKES],
     }
-    return [c for c in contracts if abs(c.strike - spot) <= reach or c.strike in nearest]
+    kept = {c.strike for c in _near(contracts, spot, reach)} | nearest
+    return [c for c in contracts if c.strike in kept]
 
 
 class StrikeWindow(NamedTuple):
@@ -118,7 +119,7 @@ class _Band(NamedTuple):
 
 
 class Contracts:
-    def __init__(self, ib: IB, strike_window_pct: float, em_multiple: float = 2.0):
+    def __init__(self, ib: IB, strike_window_pct: float, em_multiple: float):
         self.ib = ib
         # The widest strike window, and the window of an expiration with no
         # expected move: ±this % of the spot
@@ -196,12 +197,12 @@ class Contracts:
         underlying: Contract,
         spot: float,
         session: date,
-        moves: Mapping[date, float] | None = None,
+        relative_moves: Mapping[date, float] | None = None,
     ) -> StrikeWindow:
         """The calls and puts of the first two expirations on or after the
         session whose strikes are within each one's strike window of spot:
-        ±em_multiple times its expected move in moves, as a fraction of the
-        spot, but never wider than ±strike_window_pct, which is also the window
+        ±em_multiple times its expected move in relative_moves (as a fraction
+        of the spot), but never wider than ±strike_window_pct, which is also the window
         of an expiration with none. They're fetched from IB once per session,
         in a band twice as wide as the widest window, and again whenever that
         reaches past it. Raises UnknownTicker if IB lists no options on
@@ -215,13 +216,16 @@ class Contracts:
             # Unless IB failed to list an expiration: it's asked for again next time
             if listed:
                 self._bands[underlying.conId] = band
-        moves = moves or {}
+        relative_moves = relative_moves or {}
         contracts = []
         for expiration in band.expirations:
             expiring = [c for c in band.contracts if expiration_of(c) == expiration]
-            move = moves.get(expiration)
-            window = reach if move is None else min(self.em_multiple * move * spot, reach)
-            contracts += _within(expiring, spot, window)
+            move = relative_moves.get(expiration)
+            # Half this expiration's strike window, in dollars
+            expiration_reach = (
+                reach if move is None else min(self.em_multiple * move * spot, reach)
+            )
+            contracts += _within(expiring, spot, expiration_reach)
         return StrikeWindow(band.expirations, contracts)
 
     async def _fetch(
