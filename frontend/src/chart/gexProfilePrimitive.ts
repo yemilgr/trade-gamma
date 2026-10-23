@@ -12,7 +12,7 @@ import type { ProfileBar } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
-export type GexProfileColors = { positive: string; negative: string; axis: string }
+export type BarColors = { positive: string; negative: string }
 
 // Gap, in pixels, between the longest bar and the edge of the chart
 const EDGE_MARGIN = 8
@@ -46,22 +46,24 @@ function strikeGap(bars: ProfileBar[]): number | null {
  */
 export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private bars: ProfileBar[] = []
+  private colors: BarColors = { positive: '', negative: '' }
   private longest = 0
   private gap: number | null = null
   private drawn: DrawnBar[] = []
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly colors: GexProfileColors
+  private readonly axis: string
 
-  constructor(colors: GexProfileColors) {
-    this.colors = colors
+  constructor(axis: string) {
+    this.axis = axis
     this.views = [{ renderer: () => ({ draw: (target) => this.draw(target) }) }]
   }
 
-  /** Draw these bars, in strike order, instead of the last ones. */
-  setBars(bars: ProfileBar[]) {
+  /** Draw these bars, in strike order and in these colors, instead of the last ones. */
+  setBars(bars: ProfileBar[], colors: BarColors) {
     this.bars = bars
+    this.colors = colors
     // Lengths are relative to the longest bar
     this.longest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
     this.gap = strikeGap(bars)
@@ -108,7 +110,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     target.useBitmapCoordinateSpace((scope) => {
       const { context, bitmapSize, horizontalPixelRatio, verticalPixelRatio } = scope
       const centre = Math.round(bitmapSize.width / 2)
-      context.fillStyle = this.colors.axis
+      context.fillStyle = this.axis
       context.fillRect(centre, 0, Math.max(1, Math.floor(horizontalPixelRatio)), bitmapSize.height)
       if (!this.longest) return
 

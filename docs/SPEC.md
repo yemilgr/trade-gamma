@@ -320,7 +320,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Velas:** ocupan la mitad izquierda del panel. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
   - Las barras salen de un eje vertical fijo al 50% del ancho, una por strike del 1.er vencimiento.
-  - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas.
+  - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas. En OI son azules y naranjas, para que no se confundan con las de VOL.
   - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo exterior redondeado.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Líneas de precio**, con etiqueta en el eje:
@@ -328,6 +328,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Zero gamma: punteada blanca, `ZG VOL · 763.04`.
   - Niveles mayores del 1.er vencimiento: discontinuas, verde `VOL+ 0DTE 765` y roja `VOL− 0DTE 762`.
   - Niveles mayores del 2.º vencimiento: punteadas, `VOL+ 1DTE 770` y `VOL− 1DTE 760`.
+  - Los de OI van en azul (+) y naranja (−), como sus barras.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
   - Además, píldoras con la misma etiqueta en el borde izquierdo, como en la referencia.
 - **Botón líneas:** oculta los niveles mayores y la zero gamma. El SPOT siempre se ve.

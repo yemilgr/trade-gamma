@@ -17,11 +17,11 @@ import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
 import { dayET, timeET } from '../time.ts'
-import type { Candle, Interval, ProfileBar, ProfileStrike } from '../types.ts'
+import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
-import { TONE_COLORS, type Level } from './levels.ts'
+import type { Level } from './levels.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
 // batch two into one render and drop the first
@@ -41,6 +41,8 @@ type Props = {
   snapshotAt: number | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
+  // What the bars are of, which sets their colors
+  metric: Metric
   // What IB sent of each strike's call and put, for the tooltip
   strikes: ProfileStrike[]
   // Its major levels and zero gamma, unless they're hidden
@@ -72,6 +74,12 @@ const MAX_BAR_SPACING = 12
 const LEVEL_LINE_STYLES: Record<Level['style'], LineStyle> = {
   dashed: LineStyle.LargeDashed,
   dotted: LineStyle.Dotted,
+}
+
+// The CSS variables with each metric's bar colors: OI's apart from VOL's
+const BAR_COLORS: Record<Metric, { positive: string; negative: string }> = {
+  VOL: { positive: '--bar-positive', negative: '--bar-negative' },
+  OI: { positive: '--oi-bar-positive', negative: '--oi-bar-negative' },
 }
 
 function cssColor(name: string): string {
@@ -117,6 +125,7 @@ export function GexChart({
   spot,
   snapshotAt,
   bars,
+  metric,
   strikes,
   levels,
   ref,
@@ -157,11 +166,7 @@ export function GexChart({
       priceLineVisible: false,
     })
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
-    const profile = new GexProfilePrimitive({
-      positive: cssColor('--bar-positive'),
-      negative: cssColor('--bar-negative'),
-      axis: cssColor('--border'),
-    })
+    const profile = new GexProfilePrimitive(cssColor('--border'))
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
     series.attachPrimitive(levelLabels)
@@ -251,8 +256,12 @@ export function GexChart({
   }, [symbol, interval])
 
   useEffect(() => {
-    chartRef.current!.profile.setBars(bars)
-  }, [bars])
+    const colors = BAR_COLORS[metric]
+    chartRef.current!.profile.setBars(bars, {
+      positive: cssColor(colors.positive),
+      negative: cssColor(colors.negative),
+    })
+  }, [bars, metric])
 
   useEffect(() => {
     const current = chartRef.current!
@@ -260,7 +269,7 @@ export function GexChart({
     current.levelLines = levels.map((level) =>
       current.series.createPriceLine({
         price: level.price,
-        color: cssColor(TONE_COLORS[level.tone]),
+        color: cssColor(level.color),
         lineWidth: 1,
         lineStyle: LEVEL_LINE_STYLES[level.style],
         axisLabelVisible: true,
@@ -274,7 +283,7 @@ export function GexChart({
         .map((level) => ({
           price: level.price,
           text: level.label,
-          color: cssColor(TONE_COLORS[level.tone]),
+          color: cssColor(level.color),
         })),
     )
   }, [levels])

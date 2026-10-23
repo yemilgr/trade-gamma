@@ -297,6 +297,7 @@ function App() {
             spot={spot}
             snapshotAt={snapshotAt}
             bars={bars}
+            metric={metric}
             strikes={strikes}
             levels={levels}
           />

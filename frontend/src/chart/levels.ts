@@ -8,15 +8,16 @@ export type Level = {
   label: string
   // The label without its price, which the axis shows next to it
   title: string
-  tone: 'positive' | 'negative' | 'neutral'
+  // The CSS variable with its color, for the line, the pill and the legend
+  color: string
   style: 'dashed' | 'dotted'
 }
 
-// The CSS variable with each tone's color, for the lines and the legend
-export const TONE_COLORS: Record<Level['tone'], string> = {
-  positive: '--positive',
-  negative: '--negative',
-  neutral: '--zero-gamma',
+// The CSS variables with each metric's colors for its major levels: OI's
+// apart from VOL's
+const MAJOR_COLORS: Record<Metric, { positive: string; negative: string }> = {
+  VOL: { positive: '--positive', negative: '--negative' },
+  OI: { positive: '--oi-positive', negative: '--oi-negative' },
 }
 
 /**
@@ -32,10 +33,11 @@ export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProf
       [positive, '+', 'positive'],
       [negative, '−', 'negative'],
     ] as const
-    for (const [strike, sign, tone] of sides) {
+    for (const [strike, sign, side] of sides) {
       if (strike === null) continue
       const title = `${metric}${sign} ${dte}DTE`
-      levels.push({ kind: 'major', price: strike, label: `${title} ${strike}`, title, tone, style })
+      const color = MAJOR_COLORS[metric][side]
+      levels.push({ kind: 'major', price: strike, label: `${title} ${strike}`, title, color, style })
     }
   })
   if (zero_gamma !== null) {
@@ -45,7 +47,7 @@ export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProf
       price: zero_gamma,
       label: `${title} ${zero_gamma.toFixed(2)}`,
       title,
-      tone: 'neutral',
+      color: '--zero-gamma',
       style: 'dotted',
     })
   }
