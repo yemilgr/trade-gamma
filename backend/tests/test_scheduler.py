@@ -11,6 +11,7 @@ from src.chain import Chain
 from src.contracts import Contracts
 from src.models import ET
 from src.scheduler import Scheduler
+from src.store import Store
 from src.subscriptions import Subscriptions
 
 
@@ -25,10 +26,28 @@ def subscriptions(ib, contracts):
 
 
 @pytest.fixture
-def scheduler(ib, contracts, subscriptions, clock):
+def store(tmp_path):
+    return Store(tmp_path / "gex.sqlite")
+
+
+@pytest.fixture
+def watchlist():
+    """The tickers the scheduler records with no client; a test adds to it."""
+    return []
+
+
+@pytest.fixture
+def scheduler(ib, contracts, subscriptions, clock, store, watchlist):
     chain = Chain(ib, contracts, batch_size=80, batch_timeout=0.05, now=clock.now)
     return Scheduler(
-        chain, contracts, subscriptions, cycle_seconds=60, now=clock.now, sleep=clock.sleep
+        chain,
+        contracts,
+        subscriptions,
+        store,
+        watchlist,
+        cycle_seconds=60,
+        now=clock.now,
+        sleep=clock.sleep,
     )
 
 
@@ -260,3 +279,92 @@ async def test_an_unexpected_failure_telling_the_market_leaves_it_as_it_was(
 
     assert scheduler.market == "open"
     assert any("Can't tell whether the market is open" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_cycle_records_a_watchlist_ticker_with_no_client(
+    ib, scheduler, store, watchlist
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+
+    await scheduler.cycle()
+
+    recorded = await store.load("SPY", "latest")
+    assert recorded is not None and recorded.spot == 100.0
+    assert await store.sessions("SPY") == ["2026-10-22"]
+
+
+async def test_a_cycle_records_an_active_ticker_and_sends_the_recorded_id(
+    ib, subscriptions, scheduler, store
+):
+    trading(ib, "QQQ")
+    client = []
+    await subscriptions.subscribe(client.append, "QQQ", "5m")
+
+    await scheduler.cycle()
+
+    recorded = await store.load("QQQ", "latest")
+    assert recorded is not None
+    [message] = [m for m in client if m["type"] == "profile"]
+    assert message["profile"]["snapshot_id"] == recorded.id
+
+
+async def test_a_ticker_in_the_watchlist_and_active_is_recorded_once_a_cycle(
+    ib, subscriptions, scheduler, store, watchlist
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+
+    await scheduler.cycle()
+
+    assert profiles(client) == ["SPY"]
+    first = await store.load("SPY", "latest")
+    assert first is not None and first.id == 1
+
+
+async def test_a_watchlist_ticker_outside_its_regular_hours_is_not_recorded(
+    ib, scheduler, store, watchlist, clock
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    # Before the open
+    clock.at = datetime(2026, 10, 22, 9, 0, tzinfo=ET)
+
+    await scheduler.cycle()
+
+    assert await store.sessions("SPY") == []
+
+
+async def test_a_watchlist_ticker_ib_fails_for_leaves_the_others_recorded(
+    ib, scheduler, store, watchlist
+):
+    trading(ib, "QQQ")
+    # No price for SPY
+    watchlist.extend(["SPY", "QQQ"])
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+
+    await scheduler.cycle()
+
+    assert await store.sessions("SPY") == []
+    assert await store.sessions("QQQ") == ["2026-10-22"]
+
+
+async def test_a_snapshot_that_cannot_be_recorded_is_still_sent_with_a_warning(
+    ib, subscriptions, scheduler, store, caplog, monkeypatch
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+
+    async def failing(snapshot):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save", failing)
+
+    await scheduler.cycle()
+
+    [message] = [m for m in client if m["type"] == "profile"]
+    assert message["profile"]["snapshot_id"] is None
+    assert any("SPY" in w and "disk full" in w for w in warnings(caplog))

@@ -50,3 +50,5 @@ class Snapshot:
     # The first two on or after the session: whether or not each has a row
     expirations: list[date]
     rows: list[ContractRow]
+    # The recorded snapshot's id; None until it's recorded
+    id: int | None = None

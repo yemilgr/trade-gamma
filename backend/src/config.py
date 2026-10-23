@@ -22,11 +22,22 @@ def _env_number[N: (int, float)](name: str, default: N) -> N:
         raise ValueError(f"{name} must be {what}, got {value!r}") from None
 
 
+def _env_tickers(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """The comma-separated tickers of the variable, upper case, or default if
+    unset."""
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return tuple(t for t in (part.strip().upper() for part in value.split(",")) if t)
+
+
 @dataclass(frozen=True)
 class Config:
     ib_host: str = "127.0.0.1"
     # Not trade-kit's (1), so both can be connected at once
     ib_client_id: int = 11
+    # Tickers recorded in their regular hours with no client connected
+    gex_watchlist: tuple[str, ...] = ("SPY", "QQQ")
     # Seconds from the start of one cycle of snapshots to the next
     gex_cycle_seconds: float = 60.0
     # Option contracts requested from IB at once, and how long a batch waits
@@ -35,6 +46,8 @@ class Config:
     gex_batch_timeout: float = 3.0
     # Strikes within ±this % of the spot are in the profile
     gex_strike_window_pct: float = 3.0
+    # The recordings' SQLite file, relative to where the backend runs
+    gex_db_path: Path = Path("data/gex.sqlite")
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -44,10 +57,12 @@ class Config:
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
+            gex_watchlist=_env_tickers("GEX_WATCHLIST", cls.gex_watchlist),
             gex_cycle_seconds=_env_number("GEX_CYCLE_SECONDS", cls.gex_cycle_seconds),
             gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),
             gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),
+            gex_db_path=Path(os.getenv("GEX_DB_PATH", str(cls.gex_db_path))),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

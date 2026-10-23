@@ -1,10 +1,13 @@
-"""The cycle: every period, during regular hours, a snapshot of each active
-ticker, sent to its subscribers as a profile."""
+"""The cycle: every period, during regular hours, a snapshot of each ticker in
+the watchlist and each active one, recorded and sent to its subscribers as a
+profile."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+import sqlite3
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -12,6 +15,7 @@ from . import gex
 from .chain import Chain, NoSpot
 from .contracts import Contracts, NoHours, UnknownTicker
 from .spot import NotSubscribed
+from .store import Store
 from .subscriptions import Subscriptions
 
 Market = Literal["open", "closed"]
@@ -29,6 +33,8 @@ class Scheduler:
         chain: Chain,
         contracts: Contracts,
         subscriptions: Subscriptions,
+        store: Store,
+        watchlist: Sequence[str],
         cycle_seconds: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable] = asyncio.sleep,
@@ -36,6 +42,8 @@ class Scheduler:
         self.chain = chain
         self.contracts = contracts
         self.subscriptions = subscriptions
+        self.store = store
+        self.watchlist = watchlist
         self.cycle_seconds = cycle_seconds
         self._now = now
         self._sleep = sleep
@@ -75,14 +83,21 @@ class Scheduler:
                 )
 
     async def cycle(self):
-        """A snapshot of each active ticker in its regular hours, one after
-        another, sent to its subscribers as a profile message."""
-        for symbol in self.subscriptions.active():
+        """A snapshot of each ticker in the watchlist or active, in its regular
+        hours, one after another: recorded, and sent to its subscribers as a
+        profile message."""
+        tickers = [*self.watchlist, *self.subscriptions.active()]
+        for symbol in dict.fromkeys(tickers):
+            watched = symbol in self.watchlist
             # It may have left while the tickers before it took their turn
-            if symbol not in self.subscriptions.active():
+            if not watched and symbol not in self.subscriptions.active():
                 continue
             try:
-                await self._while_active(symbol, self._refresh(symbol))
+                if watched:
+                    # Recorded whether or not anyone is watching
+                    await self._refresh(symbol)
+                else:
+                    await self._while_active(symbol, self._refresh(symbol))
             except (UnknownTicker, NoHours, NoSpot, NotSubscribed, ConnectionError) as error:
                 log.warning("No profile of %s this cycle: %s", symbol, error)
             except Exception:
@@ -109,12 +124,17 @@ class Scheduler:
                 listener(market)
 
     async def _refresh(self, symbol: str):
-        """Send symbol's profile to its subscribers, if it's in its regular
-        hours."""
+        """Record symbol's snapshot and send its profile to its subscribers, if
+        it's in its regular hours."""
         underlying = await self.contracts.underlying(symbol)
         if not await self.contracts.in_regular_hours(underlying, self._now()):
             return
         snapshot = await self.chain.snapshot(symbol)
+        try:
+            snapshot = replace(snapshot, id=await self.store.save(snapshot))
+        except (OSError, sqlite3.Error) as error:
+            # The live profile doesn't depend on the recording
+            log.warning("Couldn't record %s's snapshot: %s", symbol, error)
         self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
 
     async def _while_active(self, symbol: str, work: Coroutine):

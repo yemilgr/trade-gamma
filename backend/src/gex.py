@@ -133,8 +133,8 @@ def profile(snapshot: Snapshot) -> dict:
     metrics."""
     return {
         "symbol": snapshot.symbol,
-        # Snapshots aren't recorded yet
-        "snapshot_id": None,
+        # None while the snapshot isn't recorded
+        "snapshot_id": snapshot.id,
         "ts": iso_utc(snapshot.ts),
         "session_date": snapshot.session_date.isoformat(),
         "data_mode": snapshot.data_mode,

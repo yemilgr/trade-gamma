@@ -1,19 +1,33 @@
 """The HTTP and WebSocket API: the IB connection's status, a ticker's
 candles and GEX profile, and its live spot and candles over /ws."""
 
+import asyncio
+import time
+from datetime import UTC, date, datetime
+
 import pytest
 from conftest import bar, complete_data, greeks, option_chain, option_key, until
 from fastapi.testclient import TestClient
+from test_store import snapshot_of
 
 from src.api import create_app
+from src.gex import profile as gex_profile
+from src.store import Store
 
 
 @pytest.fixture
-def serve(connection_to, clock):
+def db_path(tmp_path):
+    return tmp_path / "data" / "gex.sqlite"
+
+
+@pytest.fixture
+def serve(connection_to, clock, db_path):
     """A TestClient for the app, connecting over FakeIB to the given ports,
-    with settings the defaults but for those given. Its time is clock's."""
+    with settings the defaults but for those given, and but for recording in
+    db_path and an empty watchlist. Its time is clock's."""
 
     def serve(*ports: int, **config) -> TestClient:
+        config = {"gex_db_path": db_path, "gex_watchlist": (), **config}
         return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
 
     return serve
@@ -279,3 +293,78 @@ def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib
 
     assert response.status_code == 503
     assert "SPY" in response.json()["error"]
+
+
+def record(db_path, symbol: str = "SPY", day: int = 22, hour: int = 19) -> int:
+    """Record a snapshot of symbol, as the cycle would, and return its id."""
+    snapshot = snapshot_of(
+        symbol, ts=datetime(2026, 10, day, hour, tzinfo=UTC), session_date=date(2026, 10, day)
+    )
+    return asyncio.run(Store(db_path).save(snapshot))
+
+
+def test_profile_of_the_latest_snapshot_is_served_from_what_was_recorded_without_ib(
+    serve, ports, db_path
+):
+    record(db_path, hour=18)
+    newest = record(db_path, hour=19)
+    # Nothing listens: IB is disconnected
+    with serve(ports.free()) as client:
+        response = client.get("/api/profile/spy", params={"snapshot": "latest"})
+
+    assert response.status_code == 200
+    recorded = asyncio.run(Store(db_path).load("SPY", newest))
+    assert response.json() == gex_profile(recorded)
+    assert response.json()["snapshot_id"] == newest
+
+
+def test_profile_of_a_snapshot_by_id(serve, ports, db_path):
+    first = record(db_path, hour=18)
+    record(db_path, hour=19)
+    with serve(ports.free()) as client:
+        response = client.get("/api/profile/SPY", params={"snapshot": first})
+
+    assert response.json()["snapshot_id"] == first
+
+
+@pytest.mark.parametrize("snapshot", ["latest", "99"])
+def test_profile_of_a_snapshot_not_recorded_is_a_404(serve, ports, db_path, snapshot):
+    other = record(db_path, "QQQ")
+    with serve(ports.free()) as client:
+        response = client.get("/api/profile/SPY", params={"snapshot": snapshot})
+        by_other_symbols_id = client.get("/api/profile/SPY", params={"snapshot": other})
+
+    assert response.status_code == by_other_symbols_id.status_code == 404
+    assert "SPY" in response.json()["error"]
+
+
+def test_profile_snapshot_must_be_latest_or_an_id(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.get("/api/profile/SPY", params={"snapshot": "oldest"}).status_code == 422
+
+
+def test_sessions_are_the_dates_a_ticker_has_recordings_of(serve, ports, db_path):
+    record(db_path, day=21)
+    record(db_path, day=22)
+    record(db_path, "QQQ", day=20)
+    with serve(ports.free()) as client:
+        assert client.get("/api/sessions/spy").json() == ["2026-10-21", "2026-10-22"]
+        assert client.get("/api/sessions/IWM").json() == []
+
+
+def test_the_watchlist_is_recorded_each_cycle_with_no_client_connected(serve, ports, ib):
+    # The clock is at 14:00 on the 22nd
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data("SPY", expiration, [100])
+    with serve(ports.listen(), gex_cycle_seconds=0.05, gex_watchlist=("SPY",)) as client:
+        sessions = []
+        for _ in range(100):
+            sessions = client.get("/api/sessions/SPY").json()
+            if sessions:
+                break
+            time.sleep(0.02)
+
+        assert sessions == ["2026-10-22"]

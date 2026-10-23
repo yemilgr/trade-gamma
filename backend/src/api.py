@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -16,6 +17,7 @@ from .contracts import Contracts, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .scheduler import Market, Scheduler
 from .spot import NotSubscribed
+from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
 
@@ -54,7 +56,16 @@ def create_app(
     chain = Chain(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
-    scheduler = Scheduler(chain, contracts, subscriptions, config.gex_cycle_seconds, now=now)
+    store = Store(config.gex_db_path)
+    scheduler = Scheduler(
+        chain,
+        contracts,
+        subscriptions,
+        store,
+        config.gex_watchlist,
+        config.gex_cycle_seconds,
+        now=now,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -88,8 +99,21 @@ def create_app(
         return await session_candles(connection.ib, contract, interval)
 
     @app.get("/api/profile/{symbol}")
-    async def profile(symbol: str):
-        return gex.profile(await chain.snapshot(symbol))
+    async def profile(symbol: str, snapshot: int | Literal["latest"] | None = None):
+        """A snapshot taken now, or a recorded one: the latest or by id."""
+        if snapshot is None:
+            return gex.profile(await chain.snapshot(symbol))
+        symbol = symbol.strip().upper()
+        recorded = await store.load(symbol, snapshot)
+        if recorded is None:
+            return JSONResponse(
+                {"error": f"No recorded snapshot {snapshot} of {symbol}"}, status_code=404
+            )
+        return gex.profile(recorded)
+
+    @app.get("/api/sessions/{symbol}")
+    async def sessions(symbol: str):
+        return await store.sessions(symbol.strip().upper())
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
