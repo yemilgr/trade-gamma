@@ -232,18 +232,19 @@ export function GexChart({
       if (current.spotLine) current.series.removePriceLine(current.spotLine)
       current.spotLine = null
     } else if (current.spotLine) {
-      current.spotLine.applyOptions({ price: spot })
+      current.spotLine.applyOptions({ price: spot, title: symbol })
     } else {
+      // Titled with the ticker, as `SPY 763.53`
       current.spotLine = current.series.createPriceLine({
         price: spot,
         color: cssColor('--spot'),
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
-        title: 'SPOT',
+        title: symbol,
       })
     }
-  }, [spot])
+  }, [spot, symbol])
 
   useEffect(() => {
     // The candle the snapshot falls in: the last that started at or before it
