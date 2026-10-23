@@ -45,7 +45,7 @@ type Props = {
   metric: Metric
   // What IB sent of each strike's call and put, for the tooltip
   strikes: ProfileStrike[]
-  // Its major levels and zero gamma, unless they're hidden
+  // Its major levels, zero gamma and expected move, unless they're hidden
   levels: Level[]
   ref?: Ref<GexChartHandle>
 }
@@ -74,6 +74,7 @@ const MAX_BAR_SPACING = 12
 const LEVEL_LINE_STYLES: Record<Level['style'], LineStyle> = {
   dashed: LineStyle.LargeDashed,
   dotted: LineStyle.Dotted,
+  'sparse-dotted': LineStyle.SparseDotted,
 }
 
 // The CSS variables with each metric's bar colors: OI's apart from VOL's

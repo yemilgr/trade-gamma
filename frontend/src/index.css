@@ -10,6 +10,8 @@
   --warning: #e0a030;
   --spot: #5bc0de;
   --zero-gamma: #e8eaed;
+  /* The expected move's edges: gray, apart from every level */
+  --expected-move: #6b7280;
   --bar-positive: rgba(63, 182, 139, 0.75);
   --bar-negative: rgba(224, 85, 97, 0.75);
   /* OI's levels and bars, apart from VOL's green and red */

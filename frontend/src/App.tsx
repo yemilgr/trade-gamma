@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, fetchCandles, fetchProfile, fetchProfiles, fetchSessions } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
-import { profileLevels, type Level } from './chart/levels.ts'
+import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
 import { TopBar } from './components/TopBar.tsx'
 import { dateET } from './time.ts'
 import type {
@@ -207,7 +207,10 @@ function App() {
   const levels = useMemo(
     () =>
       shownProfile && levelsShown
-        ? profileLevels(metric, shownProfile.metrics[metric])
+        ? [
+            ...profileLevels(metric, shownProfile.metrics[metric]),
+            ...expectedMoveLevels(shownProfile),
+          ]
         : NO_LEVELS,
     [shownProfile, metric, levelsShown],
   )

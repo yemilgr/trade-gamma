@@ -310,7 +310,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - barras: VOL u OI;
   - botón **líneas**;
   - a la derecha, el indicador de estado.
-- **Leyenda:** una etiqueta por cada nivel visible.
+- **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
 
 ### 8.2 Gráfico
@@ -327,9 +327,10 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Niveles mayores del 1.er vencimiento: discontinuas, verde `VOL+ 0DTE 765` y roja `VOL− 0DTE 762`.
   - Niveles mayores del 2.º vencimiento: punteadas, `VOL+ 1DTE 770` y `VOL− 1DTE 760`.
   - Los de OI van en azul (+) y naranja (−), como sus barras.
+  - Movimiento esperado del 1.er vencimiento (§7.5): dos líneas grises de puntos espaciados en `spot de la foto ± EM`, `EM 0DTE +3.92` y `EM 0DTE −3.92`. Son las mismas con VOL y con OI, y no se dibujan si el vencimiento no tiene EM.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
-  - Además, píldoras con la misma etiqueta en el borde izquierdo, como en la referencia.
-- **Botón líneas:** oculta los niveles mayores y la zero gamma. El SPOT siempre se ve.
+  - Además, los niveles mayores llevan píldoras con la misma etiqueta en el borde izquierdo, como en la referencia, y una entrada en la leyenda; la zero gamma y el movimiento esperado, no.
+- **Botón líneas:** oculta los niveles mayores, la zero gamma y el movimiento esperado. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
 - **Avisos:** "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.

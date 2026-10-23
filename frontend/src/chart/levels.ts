@@ -1,16 +1,17 @@
-import type { Metric, MetricProfile } from '../types.ts'
+import type { Metric, MetricProfile, Profile } from '../types.ts'
 
-// A price line over the chart: an expiration's major level, or the zero gamma
+// A price line over the chart: an expiration's major level, the zero gamma,
+// or an edge of the 1st expiration's expected move
 export type Level = {
-  kind: 'major' | 'zero-gamma'
+  kind: 'major' | 'zero-gamma' | 'expected-move'
   price: number
-  // VOL+ 0DTE 765, or ZG VOL · 763.04
+  // VOL+ 0DTE 765, ZG VOL · 763.04, or EM 0DTE +3.92
   label: string
   // The label without its price, which the axis shows next to it
   title: string
   // The CSS variable with its color, for the line, the pill and the legend
   color: string
-  style: 'dashed' | 'dotted'
+  style: 'dashed' | 'dotted' | 'sparse-dotted'
 }
 
 // The CSS variables with each metric's colors for its major levels: OI's
@@ -52,4 +53,31 @@ export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProf
     })
   }
   return levels
+}
+
+/**
+ * The edges of the 1st expiration's expected move around the snapshot's spot
+ * (docs/SPEC.md §8.2), gray and sparsely dotted, the same with either metric;
+ * none if it has no expected move.
+ */
+export function expectedMoveLevels({ spot, expirations }: Profile): Level[] {
+  const first = expirations[0]
+  if (!first || first.expected_move === null) return []
+  const move = first.expected_move
+  const sides = [
+    [spot + move, '+'],
+    [spot - move, '−'],
+  ] as const
+  return sides.map(([price, sign]) => {
+    // The axis shows the price; the title, how far it is from the spot
+    const title = `EM ${first.dte}DTE ${sign}${move.toFixed(2)}`
+    return {
+      kind: 'expected-move',
+      price,
+      label: title,
+      title,
+      color: '--expected-move',
+      style: 'sparse-dotted',
+    }
+  })
 }
