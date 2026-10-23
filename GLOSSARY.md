@@ -1,0 +1,64 @@
+# trade-gamma
+
+El mapa de gamma exposure de un ticker con opciones, dibujado sobre su gráfico de velas, para leer dónde los dealers frenan o aceleran el precio.
+
+## Lenguaje
+
+### Exposición
+
+**GEX**:
+Gamma exposure en dólares por cada 1% de movimiento del subyacente (fórmula en `docs/SPEC.md` §7.5).
+
+**Métrica**:
+`VOL` (volumen del día) u `OI` (open interest del cierre anterior): la N de la fórmula del GEX.
+
+**Barras**:
+El GEX neto por strike del 1.er vencimiento.
+_Evitar_: niveles (los niveles son los mayores y la zero gamma)
+
+**Nivel mayor (Major)**:
+El strike con mayor GEX neto positivo (`VOL+`) y el de mayor negativo (`VOL−`) de un vencimiento.
+
+**Zero gamma (ZG)**:
+Precio interpolado donde el GEX neto por strike del 1.er vencimiento cambia de signo.
+_Evitar_: gamma flip (que es otro cálculo, por barrido del spot)
+
+### Cadena
+
+**1.er / 2.º vencimiento**:
+Las dos primeras fechas de vencimiento vigentes. En SPY suelen ser 0DTE y 1DTE (el viernes, 0DTE y 3DTE); en una acción con semanales, un martes, son el viernes de esa semana y el de la siguiente.
+
+**DTE**:
+Días naturales entre la sesión y un vencimiento: el viernes, el vencimiento del lunes es 3DTE.
+_Evitar_: días de sesión, días hábiles
+
+**Movimiento esperado (EM)**:
+Lo que el mercado de opciones descuenta que se moverá el subyacente hasta un vencimiento, a 1σ, según la IV de su strike ATM; nunca menos que en una sesión entera. Cada vencimiento tiene el suyo.
+_Evitar_: rango esperado, straddle
+
+**Ventana de strikes**:
+Los strikes de un vencimiento que entran en la foto: los que están a menos de un múltiplo fijo de su movimiento esperado del spot.
+_Evitar_: banda
+
+### Tiempo y datos
+
+**Sesión**:
+Día de mercado, en fecha ET.
+
+**Ciclo**:
+Una pasada de refresco por todos los tickers.
+
+**Lote**:
+Grupo de contratos pedidos a IB a la vez.
+
+**Foto (snapshot)**:
+Los datos crudos de los contratos de la ventana de strikes de un ticker en un ciclo.
+
+**Perfil**:
+Una foto elegida para mostrarla; "último" es la más reciente.
+
+**Ticker activo**:
+El que tiene al menos una UI suscrita.
+
+**Modo de datos**:
+`live`, o `frozen`: los últimos valores al cierre que da IB, "cierre" en la UI.

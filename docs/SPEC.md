@@ -25,18 +25,7 @@ Referencia visual: [`reference.png`](reference.png) (GEXState FLOW, SPY 5m, 22 o
 
 ## 2. Glosario
 
-- **GEX**: gamma exposure en dólares por cada 1% de movimiento del subyacente (§7.5).
-- **Métrica**: `VOL` (volumen del día) u `OI` (open interest del cierre anterior). Es la N de la fórmula.
-- **1.er / 2.º vencimiento**: las dos primeras fechas de vencimiento vigentes. En SPY suelen ser 0DTE y 1DTE; en una acción con semanales, un martes, son el viernes de esa semana y el de la siguiente.
-- **Barras**: GEX neto por strike del 1.er vencimiento.
-- **Nivel mayor (Major)**: el strike con mayor GEX neto positivo (`VOL+`) y el de mayor negativo (`VOL−`) de un vencimiento.
-- **Zero gamma (ZG)**: precio interpolado donde el GEX neto por strike del 1.er vencimiento cambia de signo.
-- **Foto (snapshot)**: los datos crudos de todos los contratos de un ticker en un ciclo.
-- **Perfil**: una foto elegida para mostrarla; "último" es la más reciente.
-- **Sesión**: día de mercado, en fecha ET.
-- **Ciclo**: una pasada de refresco por todos los tickers. **Lote**: grupo de contratos pedidos a IB a la vez.
-- **Ticker activo**: el que tiene al menos una UI suscrita por WebSocket.
-- **Modo de datos**: `live`, o `frozen` (los últimos valores al cierre que da IB, en la UI "cierre").
+Está en [`GLOSSARY.md`](../GLOSSARY.md), en la raíz del repo.
 
 ## 3. Arquitectura
 
