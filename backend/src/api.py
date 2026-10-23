@@ -52,7 +52,7 @@ def create_app(
     connection: IBConnection, now: Callable[[], datetime] = lambda: datetime.now(UTC)
 ) -> FastAPI:
     config = connection.config
-    contracts = Contracts(connection.ib, config.gex_strike_window_pct)
+    contracts = Contracts(connection.ib, config.gex_strike_window_pct, config.gex_em_multiple)
     subscriptions = Subscriptions(connection.ib, contracts)
     chain = Chain(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now

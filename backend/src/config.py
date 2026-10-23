@@ -44,7 +44,10 @@ class Config:
     # for more of their data after the last that arrived (s)
     gex_batch_size: int = 80
     gex_batch_timeout: float = 3.0
-    # Strikes within ±this % of the spot are in the profile
+    # Each expiration's strike window: ±this many of its expected moves in
+    # the ticker's snapshot before, but never wider than ±this % of the spot,
+    # which is also the window of an expiration with no expected move
+    gex_em_multiple: float = 2.0
     gex_strike_window_pct: float = 3.0
     # The recordings' SQLite file, relative to where the backend runs
     gex_db_path: Path = Path("data/gex.sqlite")
@@ -61,6 +64,7 @@ class Config:
             gex_cycle_seconds=_env_number("GEX_CYCLE_SECONDS", cls.gex_cycle_seconds),
             gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),
+            gex_em_multiple=_env_number("GEX_EM_MULTIPLE", cls.gex_em_multiple),
             gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),
             gex_db_path=Path(os.getenv("GEX_DB_PATH", str(cls.gex_db_path))),
             api_port=_env_number("API_PORT", cls.api_port),

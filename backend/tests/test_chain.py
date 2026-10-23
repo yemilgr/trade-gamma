@@ -431,3 +431,164 @@ async def test_a_caller_cancelled_as_ib_drops_is_cancelled_not_failed_with_a_con
 
     with pytest.raises(asyncio.CancelledError):
         await taking
+
+
+# The strike window by expected move (docs/SPEC.md §7.2): strikes every 0.5
+# from 90 to 110, the spot at 100, and the options of 22 and 23 Oct 2026
+STRIKES = [90 + 0.5 * i for i in range(41)]
+EXPIRATIONS = ("20261022", "20261023")
+
+
+def with_iv(ib, iv: float | None, expirations=EXPIRATIONS):
+    """IB has every field of SPY's options on expirations to send, with iv
+    as their IV, or none."""
+    for expiration in expirations:
+        for key, data in complete_data("SPY", expiration, STRIKES).items():
+            ib.option_data[key] = data | {
+                "modelGreeks": greeks(0.05, iv=iv),
+                "bidGreeks": greeks(0.05, iv=iv),
+                "askGreeks": greeks(0.05, iv=iv),
+            }
+
+
+def strikes_by_expiration(snapshot) -> dict[date, list[float]]:
+    """The strikes of the snapshot's contracts on each expiration, in order."""
+    strikes: dict[date, set[float]] = {}
+    for r in snapshot.rows:
+        strikes.setdefault(r.expiration, set()).add(r.strike)
+    return {expiration: sorted(s) for expiration, s in strikes.items()}
+
+
+def within(low: float, high: float) -> list[float]:
+    return [strike for strike in STRIKES if low <= strike <= high]
+
+
+@pytest.fixture
+def spy_options(ib):
+    """SPY at 100, with its options on 22 and 23 Oct 2026."""
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", list(EXPIRATIONS), STRIKES)]
+
+
+async def test_the_next_snapshot_asks_for_twice_each_expirations_expected_move(
+    chain_with, ib, spy_options
+):
+    with_iv(ib, 0.2)
+    chain = chain_with(batch_timeout=0.05)
+
+    first = await chain.snapshot("SPY")
+    second = await chain.snapshot("SPY")
+
+    # With no expected move before it, ±3%
+    assert strikes_by_expiration(first) == {
+        date(2026, 10, 22): within(97, 103),
+        date(2026, 10, 23): within(97, 103),
+    }
+    # At 15:44 ET, at 20% IV: the 0DTE's EM is 0.54 (that of a whole
+    # session), the 1DTE's, to the close of the 23rd, 1.05
+    assert strikes_by_expiration(second) == {
+        date(2026, 10, 22): within(100 - 1.09, 100 + 1.09),
+        date(2026, 10, 23): within(100 - 2.11, 100 + 2.11),
+    }
+
+
+async def test_a_window_by_expected_move_is_never_wider_than_the_strike_window_pct(
+    chain_with, ib, spy_options
+):
+    # At 100% IV the 1DTE's EM is 5.26: twice that would be ±10.5%
+    with_iv(ib, 1.0)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert strikes_by_expiration(snapshot)[date(2026, 10, 23)] == within(97, 103)
+
+
+async def test_a_window_narrower_than_the_strikes_holds_the_two_nearest_on_each_side(
+    chain_with, ib, spy_options
+):
+    # At 1% IV the 0DTE's EM is 0.03: twice that holds the 100 strike only
+    ib.snapshot_data["SPY"] = {"last": 100.2}
+    with_iv(ib, 0.01)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert strikes_by_expiration(snapshot)[date(2026, 10, 22)] == [99.5, 100, 100.5, 101]
+
+
+async def test_after_a_snapshot_with_no_iv_at_the_money_the_window_is_the_strike_window_pct(
+    chain_with, ib, spy_options
+):
+    chain = chain_with(batch_timeout=0.05)
+    with_iv(ib, 0.2)
+    await chain.snapshot("SPY")
+    # IB sends no IV for the 1DTE's options at the money
+    for strike in (100, 100.5):
+        for right in "CP":
+            ib.option_data[option_key("SPY", "20261023", strike, right)] |= {
+                "modelGreeks": greeks(0.05, iv=None),
+                "bidGreeks": None,
+                "askGreeks": None,
+            }
+    await chain.snapshot("SPY")
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert strikes_by_expiration(snapshot) == {
+        date(2026, 10, 22): within(100 - 1.09, 100 + 1.09),
+        date(2026, 10, 23): within(97, 103),
+    }
+
+
+async def test_an_expiration_the_snapshot_before_did_not_have_gets_the_strike_window_pct(
+    ib, clock, spy_options
+):
+    # The next session: the 0DTE of the 22nd has expired, and that of the
+    # 26th is new
+    ib.option_chains["SPY"] = [option_chain("SPY", [*EXPIRATIONS, "20261026"], STRIKES)]
+    with_iv(ib, 0.2, expirations=[*EXPIRATIONS, "20261026"])
+    chain = Chain(ib, Contracts(ib, strike_window_pct=3), 80, 0.05, now=clock.now)
+    await chain.snapshot("SPY")
+    clock.advance(24 * 3600)
+
+    snapshot = await chain.snapshot("SPY")
+
+    # At 14:00 ET on the 22nd, the 1DTE's EM was 1.09
+    assert strikes_by_expiration(snapshot) == {
+        date(2026, 10, 23): within(100 - 2.18, 100 + 2.18),
+        date(2026, 10, 26): within(97, 103),
+    }
+
+
+async def test_after_a_frozen_snapshot_the_window_is_the_strike_window_pct(
+    chain_with, ib, spy_options
+):
+    # The load at the close, outside regular hours; the next one is in them
+    ib.market_open = False
+    with_iv(ib, 0.2)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    ib.market_open = True
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert strikes_by_expiration(snapshot) == {
+        date(2026, 10, 22): within(97, 103),
+        date(2026, 10, 23): within(97, 103),
+    }
+
+
+async def test_a_window_by_expected_move_fetches_no_contracts_again(
+    chain_with, ib, spy_options
+):
+    with_iv(ib, 0.2)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    asked = len(ib.contract_details_requests)
+
+    await chain.snapshot("SPY")
+
+    assert len(ib.contract_details_requests) == asked

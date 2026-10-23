@@ -14,7 +14,7 @@ Referencia visual: [`reference.png`](reference.png) (GEXState FLOW, SPY 5m, 22 o
 | Herramienta local, un usuario, `127.0.0.1`, sin auth | Servicio multiusuario | Corre junto a TWS/Gateway; los datos de IB no se pueden redistribuir |
 | Acciones, ETFs e índices (`Index`) desde la v1 | Solo `Stock` | "Cualquier ticker"; SPX es el mercado de gamma más relevante |
 | Métrica seleccionable VOL / OI, VOL por defecto | Solo OI | La referencia usa volumen ("FLOW"); el OI no se mueve en todo el día |
-| Solo los 2 primeros vencimientos; strikes a ±3% del spot | Muchos vencimientos agregados | Unos 180 contratos en SPY: carga en segundos, no en minutos |
+| Solo los 2 primeros vencimientos; strikes a ±2 movimientos esperados de cada uno (como mucho ±3% del spot) | Muchos vencimientos agregados; ±3% fijo | Unos 110 contratos en SPY, frente a 180 con ±3%: carga en segundos, no en minutos, y la escala de precios se ajusta a los strikes que importan |
 | Grabar cada foto en SQLite desde la v1 | Solo en vivo | IB no da históricos de opciones vencidas: lo que no se graba se pierde |
 | Gamma de IB, con Black-Scholes propio solo si falta | Black-Scholes siempre | Coincide con lo que muestra TWS |
 | Zero gamma por cruce entre strikes | Barrido de spot ("gamma flip") | Coincide con la referencia (§7.5) |
@@ -97,7 +97,8 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_CYCLE_SECONDS` | `60` | Periodo del ciclo |
 | `GEX_BATCH_SIZE` | `80` | Contratos por lote (las 100 líneas de IB se comparten) |
 | `GEX_BATCH_TIMEOUT` | `3` | Espera por lote desde el último dato que llegó, en segundos |
-| `GEX_STRIKE_WINDOW_PCT` | `3` | Ventana de strikes: ±% alrededor del spot |
+| `GEX_EM_MULTIPLE` | `2` | Ventana de strikes de cada vencimiento: ±este múltiplo de su movimiento esperado |
+| `GEX_STRIKE_WINDOW_PCT` | `3` | Tope de la ventana de strikes (±% alrededor del spot), y la ventana cuando no hay EM |
 | `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones |
 | `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
 | `LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR |
@@ -129,8 +130,13 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
   - el viernes ya no se negocia: se excluye y la fecha se queda solo con la serie PM.
 - **Strikes.**
   - Una vez por sesión se califican los contratos call y put de los dos vencimientos en una banda de ±2 × `GEX_STRIKE_WINDOW_PCT`. Se piden los `ContractDetails` de cada vencimiento (una petición por vencimiento y trading class) y se quedan los de la banda, así que los strikes que IB no tiene en ese vencimiento ya no aparecen: la lista de `reqSecDefOptParams` es la unión de todos los vencimientos. En SPY son unos 5 s, frente a unos 9 s calificando cada contrato, y sin un "Error 200" por cada strike que no existe.
-  - En cada ciclo se usan los de esa caché que estén dentro de ±`GEX_STRIKE_WINDOW_PCT` del spot actual.
-  - Si el spot se acerca al borde de la banda, se recalifica: en cuanto su ventana se sale de la banda, se piden los de una banda nueva alrededor del spot actual.
+  - En cada foto se usan los de esa caché que estén en la ventana de strikes de su vencimiento, alrededor del spot actual:
+    - **Ancho:** ±`GEX_EM_MULTIPLE` × el EM de ese vencimiento (§7.5) en la foto anterior del mismo ticker. Se guarda como fracción del spot (EM / S) y se aplica al spot actual. Así no hace falta un lote previo, y la IV apenas cambia en un ciclo.
+    - **Sin EM anterior** se usa ±`GEX_STRIKE_WINDOW_PCT`: en la primera foto tras arrancar el backend, en un vencimiento que no estaba en la foto anterior (el 2.º de la sesión siguiente), después de una foto `frozen` (la carga "cierre") y después de una foto sin IV ATM en ese vencimiento.
+    - **Tope:** nunca más ancha que ±`GEX_STRIKE_WINDOW_PCT`, así que nunca cuesta más que antes.
+    - **Mínimo:** siempre entran los 2 strikes más cercanos por debajo del spot (o en él) y los 2 más cercanos por encima, de los que IB tiene en ese vencimiento.
+    - En SPY, con k = 2, son unos 110 contratos (2 lotes) en vez de 180 (3 lotes). Las fotos grabadas antes se quedan con su ±3%.
+  - Si el spot se acerca al borde de la banda, se recalifica: en cuanto ±`GEX_STRIKE_WINDOW_PCT` se sale de la banda, se piden los de una banda nueva alrededor del spot actual. La ventana por EM nunca la supera, así que no hace que se recalifique.
 - **Horario.** Sale del `liquidHours` de los `ContractDetails` del subyacente, que se piden una vez por sesión. IB escribe los días en que abre (`20261022:0930-20261022:1600`) y los que no (`20261024:CLOSED`), unos 6 días alrededor de hoy, en la zona del `timeZoneId` (`US/Eastern`).
 - **Spot.** Streaming continuo del subyacente (1 línea): `last`, si no el punto medio, y si no `close`.
 
@@ -138,7 +144,7 @@ No hay `IB_PORT`: se prueban 7497 y 7496 (TWS) y luego 4002 y 4001 (Gateway), ig
 
 Para un ticker:
 
-1. Se toma el spot actual y se seleccionan los contratos de los dos vencimientos dentro de la ventana.
+1. Se toma el spot actual y se seleccionan los contratos de los dos vencimientos dentro de la ventana de strikes de cada uno (§7.2), con el EM de la foto anterior del ticker. Al terminar la foto se guarda su EM por vencimiento, como fracción del spot, para la siguiente.
 2. Los contratos se piden en lotes de como mucho `GEX_BATCH_SIZE`. Para cada uno: `reqMktData(c, genericTickList='101', snapshot=False)`. El tick 101 trae el OI, que no está disponible en modo snapshot.
 3. Se espera a que cada contrato del lote tenga `modelGreeks`, volumen y OI, o a que pasen `GEX_BATCH_TIMEOUT` segundos sin que llegue ninguno de esos datos de ningún contrato. La espera se cuenta desde el último dato y no desde la petición, porque `ib_async` envía como mucho 45 mensajes por segundo: las peticiones de un lote de 80 tardan casi 2 s en salir, y detrás de las cancelaciones del lote anterior. Después se leen los datos y se cancelan todas las suscripciones (`cancelMktData`).
 4. Por contrato:
@@ -367,7 +373,8 @@ Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-k
   - todo se cancela al terminar cada lote;
   - nunca hay dos lotes a la vez;
   - un timeout deja datos parciales: los que faltan cuentan como 0 o se descartan;
-  - se usa Black-Scholes cuando falta la gamma de IB.
+  - se usa Black-Scholes cuando falta la gamma de IB;
+  - la ventana de strikes por EM: ±`GEX_STRIKE_WINDOW_PCT` sin EM anterior, ±k·EM de la foto anterior en cada vencimiento, el tope, el mínimo de 2 strikes a cada lado, y que no se recalifique la banda.
 - **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
 - **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
 

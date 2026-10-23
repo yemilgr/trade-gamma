@@ -17,6 +17,23 @@ def test_the_watchlist_and_the_database_have_defaults(monkeypatch):
     assert loaded.gex_db_path == Path("data/gex.sqlite")
 
 
+def test_the_strike_window_is_twice_the_expected_move_and_at_most_3_percent(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
+    monkeypatch.delenv("GEX_EM_MULTIPLE", raising=False)
+    monkeypatch.delenv("GEX_STRIKE_WINDOW_PCT", raising=False)
+
+    loaded = Config.from_env()
+
+    assert (loaded.gex_em_multiple, loaded.gex_strike_window_pct) == (2, 3)
+
+
+def test_the_expected_move_multiple_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
+    monkeypatch.setenv("GEX_EM_MULTIPLE", "1.5")
+
+    assert Config.from_env().gex_em_multiple == 1.5
+
+
 def test_the_watchlist_is_a_comma_separated_list_of_upper_case_tickers(monkeypatch):
     monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
     monkeypatch.setenv("GEX_WATCHLIST", " spy, iwm ,,SPX ")

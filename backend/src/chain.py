@@ -3,12 +3,12 @@
 import asyncio
 import math
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
 
 from .contracts import Contracts, am_settled, expiration_of
-from .gex import black_scholes_gamma
+from .gex import black_scholes_gamma, expected_move
 from .models import ContractRow, DataMode, GammaSource, Snapshot
 from .spot import current_spot
 
@@ -120,6 +120,10 @@ class Chain:
         self._batch_lock = asyncio.Lock()
         # The snapshots being taken, by the underlying's conId
         self._taking: dict[int, asyncio.Task[Snapshot]] = {}
+        # By the underlying's conId, the expected move of each expiration in
+        # its last snapshot, as a fraction of the spot: the next one's strike
+        # windows
+        self._moves: dict[int, dict[date, float]] = {}
 
     async def snapshot(self, symbol: str) -> Snapshot:
         """The market data of symbol's options in the strike window, now;
@@ -155,7 +159,8 @@ class Chain:
         if spot is None:
             raise NoSpot(f"IB sent no price for {underlying.symbol}")
         session = await self.contracts.session(underlying, ts)
-        window = await self.contracts.options(underlying, spot, session)
+        moves = self._moves.get(underlying.conId)
+        window = await self.contracts.options(underlying, spot, session, moves)
         options = window.contracts
         rows = []
         frozen = False
@@ -167,7 +172,17 @@ class Chain:
             rows += batch
             frozen = frozen or batch_frozen
         data_mode: DataMode = "frozen" if frozen else "live"
-        return Snapshot(underlying.symbol, session, ts, spot, data_mode, window.expirations, rows)
+        snapshot = Snapshot(
+            underlying.symbol, session, ts, spot, data_mode, window.expirations, rows
+        )
+        # The data at the close leaves none: the next snapshot is the next
+        # session's, or the first since the backend started
+        self._moves[underlying.conId] = {
+            expiration: move / spot
+            for expiration in snapshot.expirations
+            if not frozen and (move := expected_move(snapshot, expiration)) is not None
+        }
+        return snapshot
 
     async def _batch(
         self, options: list[Contract], spot: float, ts: datetime
