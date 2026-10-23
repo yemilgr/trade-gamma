@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from . import gex
 from .candles import BAR_SIZES, Interval, session_candles
 from .chain import Chain, NoSpot
-from .contracts import Contracts, UnknownTicker
+from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
 from .scheduler import Market, Scheduler
@@ -86,6 +86,10 @@ def create_app(
     def no_spot(request: Request, error: NoSpot):
         return JSONResponse({"error": str(error)}, status_code=503)
 
+    @app.exception_handler(NoHours)
+    def no_hours(request: Request, error: NoHours):
+        return JSONResponse({"error": str(error)}, status_code=503)
+
     @app.exception_handler(NotSubscribed)
     def not_subscribed(request: Request, error: NotSubscribed):
         return JSONResponse({"error": str(error)}, status_code=403)
@@ -101,9 +105,10 @@ def create_app(
 
     @app.get("/api/profile/{symbol}")
     async def profile(symbol: str, snapshot: int | Literal["latest"] | None = None):
-        """A snapshot taken now, or a recorded one: the latest or by id."""
+        """What to show now (a snapshot taken now, or outside regular hours
+        the latest recorded), or a recorded one: the latest or by id."""
         if snapshot is None:
-            return gex.profile(await chain.snapshot(symbol))
+            return gex.profile(await scheduler.snapshot_now(symbol))
         symbol = symbol.strip().upper()
         recorded = await store.load(symbol, snapshot)
         if recorded is None:

@@ -1,6 +1,6 @@
 """The cycle: every period, during regular hours, a snapshot of each ticker in
 the watchlist and each active one, recorded and sent to its subscribers as a
-profile."""
+profile. Outside them, only a ticker never recorded gets one, frozen."""
 
 import asyncio
 import logging
@@ -13,6 +13,7 @@ from typing import Literal
 
 from . import gex
 from .chain import Chain, NoSpot
+from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
 from .spot import NotSubscribed
 from .store import Store
@@ -124,18 +125,38 @@ class Scheduler:
                 listener(market)
 
     async def _refresh(self, symbol: str):
-        """Record symbol's snapshot and send its profile to its subscribers, if
-        it's in its regular hours."""
+        """Record symbol's snapshot and send its profile to its subscribers:
+        in its regular hours, or outside them if it has no recording yet."""
         underlying = await self.contracts.underlying(symbol)
-        if not await self.contracts.in_regular_hours(underlying, self._now()):
+        in_hours = await self.contracts.in_regular_hours(underlying, self._now())
+        if not in_hours and await self.store.sessions(underlying.symbol):
             return
+        snapshot = await self.record(symbol, in_hours)
+        self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
+
+    async def snapshot_now(self, symbol: str) -> Snapshot:
+        """What to show of symbol now: a snapshot taken now in its regular
+        hours; outside them its latest recording, asking IB for nothing, or
+        if there's none a frozen one taken now and recorded."""
+        underlying = await self.contracts.underlying(symbol)
+        if await self.contracts.in_regular_hours(underlying, self._now()):
+            return await self.chain.snapshot(symbol)
+        return await self.store.load(underlying.symbol, "latest") or await self.record(
+            symbol, in_hours=False
+        )
+
+    async def record(self, symbol: str, in_hours: bool) -> Snapshot:
+        """Take symbol's snapshot and record it. Outside regular hours it's
+        frozen: the data at the close, whatever IB marks it."""
         snapshot = await self.chain.snapshot(symbol)
+        if not in_hours:
+            snapshot = replace(snapshot, data_mode="frozen")
         try:
-            snapshot = replace(snapshot, id=await self.store.save(snapshot))
+            return replace(snapshot, id=await self.store.save(snapshot))
         except (OSError, sqlite3.Error) as error:
             # The live profile doesn't depend on the recording
             log.warning("Couldn't record %s's snapshot: %s", symbol, error)
-        self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
+            return snapshot
 
     async def _while_active(self, symbol: str, work: Coroutine):
         """Wait for work while symbol has a client, cancelling it otherwise: a

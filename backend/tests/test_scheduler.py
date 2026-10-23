@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from conftest import NOW, Clock, complete_data, option_chain, until, warnings
+from test_store import snapshot_of
 
 from src.chain import Chain
 from src.contracts import Contracts
@@ -108,15 +109,16 @@ async def test_a_cycle_sends_each_active_tickers_profile_to_its_subscribers(
     assert [bar["strike"] for bar in message["profile"]["metrics"]["VOL"]["bars"]] == [100]
 
 
-@pytest.mark.parametrize(
-    "now",
-    [datetime(2026, 10, 22, 16, 30, tzinfo=ET), datetime(2026, 10, 24, 12, 0, tzinfo=ET)],
-    ids=["after-the-close", "saturday"],
-)
-async def test_outside_a_tickers_regular_hours_the_cycle_asks_ib_nothing_for_it(
-    ib, subscriptions, scheduler, clock, now
+CLOSED = [datetime(2026, 10, 22, 16, 30, tzinfo=ET), datetime(2026, 10, 24, 12, 0, tzinfo=ET)]
+CLOSED_IDS = ["after-the-close", "saturday"]
+
+
+@pytest.mark.parametrize("now", CLOSED, ids=CLOSED_IDS)
+async def test_outside_regular_hours_a_ticker_with_a_recording_is_asked_of_ib_nothing(
+    ib, subscriptions, scheduler, store, clock, now
 ):
     trading(ib, "SPY")
+    await store.save(snapshot_of("SPY"))
     client = []
     await subscriptions.subscribe(client.append, "SPY", "5m")
     clock.at = now
@@ -130,6 +132,42 @@ async def test_outside_a_tickers_regular_hours_the_cycle_asks_ib_nothing_for_it(
     assert ib.snapshot_requests == []
     assert [key for key in ib.market_data_requests if key != "SPY"] == []
     assert requests(ib) == asked
+    assert await store.sessions("SPY") == ["2026-10-22"]
+
+
+@pytest.mark.parametrize("now", CLOSED, ids=CLOSED_IDS)
+async def test_outside_regular_hours_a_ticker_never_recorded_gets_one_frozen_snapshot(
+    ib, subscriptions, scheduler, store, clock, now
+):
+    trading(ib, "SPY")
+    # At the close, IB's live lines bring no greeks
+    ib.market_open = False
+    client = []
+    await subscriptions.subscribe(client.append, "SPY", "5m")
+    clock.at = now
+
+    await scheduler.cycle()
+    await scheduler.cycle()
+
+    [message] = [m for m in client if m["type"] == "profile"]
+    assert message["profile"]["data_mode"] == "frozen"
+    recorded = await store.load("SPY", "latest")
+    assert (recorded.data_mode, message["profile"]["snapshot_id"]) == ("frozen", recorded.id)
+    # Once: the second cycle finds the recording
+    assert len(ib.snapshot_requests) == 1
+    assert ib.market_data_type == 1
+
+
+async def test_the_one_snapshot_of_a_ticker_never_recorded_is_also_taken_for_the_watchlist(
+    ib, scheduler, store, watchlist, clock
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    clock.at = datetime(2026, 10, 24, 12, 0, tzinfo=ET)
+
+    await scheduler.cycle()
+
+    assert (await store.load("SPY", "latest")).data_mode == "frozen"
 
 
 async def test_a_ticker_is_in_the_cycle_until_its_last_client_leaves(
@@ -324,17 +362,19 @@ async def test_a_ticker_in_the_watchlist_and_active_is_recorded_once_a_cycle(
     assert first is not None and first.id == 1
 
 
-async def test_a_watchlist_ticker_outside_its_regular_hours_is_not_recorded(
+async def test_a_watchlist_ticker_with_a_recording_is_not_recorded_outside_its_regular_hours(
     ib, scheduler, store, watchlist, clock
 ):
     trading(ib, "SPY")
     watchlist.append("SPY")
+    await store.save(snapshot_of("SPY"))
     # Before the open
     clock.at = datetime(2026, 10, 22, 9, 0, tzinfo=ET)
 
     await scheduler.cycle()
 
-    assert await store.sessions("SPY") == []
+    assert await store.sessions("SPY") == ["2026-10-22"]
+    assert (await store.load("SPY", "latest")).id == 1
 
 
 async def test_a_watchlist_ticker_ib_fails_for_leaves_the_others_recorded(

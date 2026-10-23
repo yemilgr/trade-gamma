@@ -12,6 +12,7 @@ from test_store import snapshot_of
 
 from src.api import create_app
 from src.gex import profile as gex_profile
+from src.models import ET
 from src.store import Store
 
 
@@ -189,6 +190,7 @@ def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
     serve, ports, ib
 ):
     # Expirations far off, whatever today is
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
     ib.snapshot_data["SPY"] = {"last": 100.0}
     ib.option_chains["SPY"] = [option_chain("SPY", ["20990102", "20990105"], [100])]
     for expiration in ("20990102", "20990105"):
@@ -336,6 +338,45 @@ def test_profile_of_a_snapshot_not_recorded_is_a_404(serve, ports, db_path, snap
 
     assert response.status_code == by_other_symbols_id.status_code == 404
     assert "SPY" in response.json()["error"]
+
+
+def test_outside_regular_hours_the_profile_is_the_latest_recorded_without_asking_ib_for_options(
+    serve, ports, ib, db_path
+):
+    # The clock is at 14:00 on the 22nd: before the open on the 23rd, say
+    ib.liquid_hours["SPY"] = "20261023:0930-20261023:1600"
+    record(db_path, hour=18)
+    newest = record(db_path, hour=19)
+    with serve(ports.listen()) as client:
+        response = client.get("/api/profile/spy")
+
+    assert response.status_code == 200
+    assert response.json()["snapshot_id"] == newest
+    assert ib.snapshot_requests == []
+    assert ib.market_data_requests == []
+
+
+def test_outside_regular_hours_a_ticker_never_recorded_is_loaded_once_frozen_and_recorded(
+    serve, ports, ib, clock
+):
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
+    # After the close
+    clock.at = datetime(2026, 10, 22, 17, 0, tzinfo=ET)
+    ib.market_open = False
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data("SPY", expiration, [100])
+    with serve(ports.listen()) as client:
+        first = client.get("/api/profile/SPY").json()
+        second = client.get("/api/profile/SPY").json()
+        sessions = client.get("/api/sessions/SPY").json()
+
+    assert (first["data_mode"], first["snapshot_id"] is not None) == ("frozen", True)
+    assert second["snapshot_id"] == first["snapshot_id"]
+    assert sessions == ["2026-10-22"]
+    assert len(ib.snapshot_requests) == 1
+    assert ib.market_data_type == 1
 
 
 def test_profile_snapshot_must_be_latest_or_an_id(serve, ports):

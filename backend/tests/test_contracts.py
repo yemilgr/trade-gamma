@@ -102,6 +102,34 @@ async def test_regular_hours_are_fetched_once_per_session(contracts, ib):
     assert len(ib.contract_details_requests) == 2
 
 
+@pytest.mark.parametrize(
+    "now, session",
+    [
+        (datetime(2026, 10, 22, 10, 0, tzinfo=ET), date(2026, 10, 22)),
+        (datetime(2026, 10, 22, 21, 30, tzinfo=ET), date(2026, 10, 22)),
+        # Before the open, the one before is still the session: the 1st
+        # expiration changes at the open, not at the close or at midnight
+        (datetime(2026, 10, 23, 0, 30, tzinfo=ET), date(2026, 10, 22)),
+        (datetime(2026, 10, 23, 8, 0, tzinfo=ET), date(2026, 10, 22)),
+        (datetime(2026, 10, 23, 9, 30, tzinfo=ET), date(2026, 10, 23)),
+        (datetime(2026, 10, 24, 12, 0, tzinfo=ET), date(2026, 10, 23)),
+        (datetime(2026, 10, 26, 8, 0, tzinfo=ET), date(2026, 10, 23)),
+    ],
+    ids=["open", "after-close", "after-midnight", "pre-market", "next-open", "saturday", "monday"],
+)
+async def test_the_session_changes_at_the_open_not_at_the_close(contracts, ib, now, session):
+    ib.liquid_hours["SPY"] = SPY_HOURS
+    spy = await contracts.underlying("SPY")
+
+    assert await contracts.session(spy, now) == session
+
+
+async def test_the_session_is_the_date_in_new_york_where_ib_lists_no_hours(contracts, ib):
+    spy = await contracts.underlying("SPY")
+
+    assert await contracts.session(spy, datetime(2026, 10, 22, 21, 30, tzinfo=ET)) == SESSION
+
+
 async def test_a_ticker_ib_does_not_recognise_is_unknown(contracts, ib):
     ib.unknown_symbols.add("ZZZZ")
 

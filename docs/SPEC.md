@@ -164,7 +164,7 @@ Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` gl
 ### 7.4 Planificador (`scheduler`)
 
 - Los tickers del ciclo son la watchlist más los activos. Un ticker activo que no está en la watchlist también se graba.
-- Los tickers del ciclo se procesan uno detrás de otro, cada uno solo en su horario regular. Si un ciclo dura más que `GEX_CYCLE_SECONDS`, el siguiente empieza en cuanto termina y se registra un WARNING.
+- Los tickers del ciclo se procesan uno detrás de otro, cada uno en su horario regular; fuera de él, solo un ticker sin ninguna grabación, con una carga única `frozen`. Si un ciclo dura más que `GEX_CYCLE_SECONDS`, el siguiente empieza en cuanto termina y se registra un WARNING.
 - Un ticker activo deja de serlo cuando se va su último cliente. Si estaba esperando su foto, el ciclo deja de esperarla y sigue con el siguiente; la foto sigue para quien más la haya pedido. Así, un ticker al que IB tarda en responder, o no responde, no retiene a los demás.
 - Si IB falla con un ticker (sin precio, sin permisos, desconectado), se registra un WARNING y el ciclo sigue con los demás.
 - Cada foto se graba, se convierte en perfil y se envía a los suscriptores de ese ticker.

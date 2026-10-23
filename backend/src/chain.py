@@ -3,13 +3,13 @@
 import asyncio
 import math
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
 
 from .contracts import Contracts, am_settled, expiration_of
 from .gex import black_scholes_gamma
-from .models import ET, ContractRow, DataMode, GammaSource, Snapshot
+from .models import ContractRow, DataMode, GammaSource, Snapshot
 from .spot import current_spot
 
 # IB's market data types
@@ -125,7 +125,8 @@ class Chain:
         """The market data of symbol's options in the strike window, now;
         one of the ticker already being taken is shared. Raises UnknownTicker
         for a ticker IB lists no options on, NotSubscribed if IB refuses its
-        price to the account, and NoSpot if IB sends none."""
+        price to the account, NoSpot if IB sends none, and NoHours if it answers
+        the request for its trading hours with an error."""
         underlying = await self.contracts.underlying(symbol)
         con_id = underlying.conId
         if con_id not in self._taking:
@@ -136,10 +137,10 @@ class Chain:
 
     async def _take(self, underlying: Contract) -> Snapshot:
         ts = self._now()
-        session: date = ts.astimezone(ET).date()
         spot = await current_spot(self.ib, underlying)
         if spot is None:
             raise NoSpot(f"IB sent no price for {underlying.symbol}")
+        session = await self.contracts.session(underlying, ts)
         window = await self.contracts.options(underlying, spot, session)
         options = window.contracts
         rows = []

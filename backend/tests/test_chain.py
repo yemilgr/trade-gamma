@@ -186,6 +186,22 @@ async def test_the_session_is_the_date_in_new_york(chain_with, ib):
     assert min(r.expiration for r in snapshot.rows) == date(2026, 10, 22)
 
 
+async def test_after_midnight_the_session_and_its_expirations_are_still_the_last_ones(
+    chain_with, ib
+):
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022", "20261023"], [100])]
+    for expiration in ("20261022", "20261023"):
+        ib.option_data |= complete_data("SPY", expiration, [100])
+
+    # 00:30 on the 23rd in New York: the open is hours away
+    snapshot = await chain_with(now=datetime(2026, 10, 23, 4, 30, tzinfo=UTC)).snapshot("SPY")
+
+    assert snapshot.session_date == date(2026, 10, 22)
+    assert snapshot.expirations == [date(2026, 10, 22), date(2026, 10, 23)]
+
+
 async def test_a_ticker_ib_sends_no_price_for_has_no_snapshot(chain_with, ib):
     ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
 

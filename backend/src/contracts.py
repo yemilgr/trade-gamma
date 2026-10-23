@@ -128,22 +128,47 @@ class Contracts:
         self._underlyings[symbol] = contract
         return contract
 
+    async def _sessions(self, underlying: Contract, now: datetime) -> list[TradingSession]:
+        """The regular trading sessions IB lists for the underlying, asked
+        of IB once per New York date. Raises NoHours if IB answers with an
+        error."""
+        session_date = now.astimezone(ET).date()
+        cached = self._hours.get(underlying.conId)
+        if cached is not None and cached[0] == session_date:
+            return cached[1]
+        details = await self.ib.reqContractDetailsAsync(underlying)
+        # ib_async answers an error with no details: asked for again next time
+        if not details:
+            raise NoHours(f"IB sent no regular hours for {underlying.symbol}")
+        sessions = details[0].liquidSessions()
+        self._hours[underlying.conId] = (session_date, sessions)
+        return sessions
+
     async def in_regular_hours(self, underlying: Contract, now: datetime) -> bool:
         """Whether now is within the underlying's regular trading hours as IB
         lists them (liquidHours), so holidays and half days count. Raises
         NoHours if IB answers with an error."""
-        session_date = now.astimezone(ET).date()
-        cached = self._hours.get(underlying.conId)
-        if cached is not None and cached[0] == session_date:
-            sessions = cached[1]
-        else:
-            details = await self.ib.reqContractDetailsAsync(underlying)
-            # ib_async answers an error with no details: asked for again next time
-            if not details:
-                raise NoHours(f"IB sent no regular hours for {underlying.symbol}")
-            sessions = details[0].liquidSessions()
-            self._hours[underlying.conId] = (session_date, sessions)
+        sessions = await self._sessions(underlying, now)
         return any(session.start <= now < session.end for session in sessions)
+
+    async def session(self, underlying: Contract, now: datetime) -> date:
+        """The date of the session whose options are profiled at now: the
+        latest to have opened, so it changes at the open and not at the close
+        or at midnight. With none open yet today (before it, a weekend or a
+        holiday) it's the last weekday before today, though a holiday on that
+        day isn't known; or today where IB lists no hours. Raises NoHours if
+        IB answers with an error."""
+        sessions = await self._sessions(underlying, now)
+        opened = [session.start for session in sessions if session.start <= now]
+        if opened:
+            return max(opened).astimezone(ET).date()
+        today = now.astimezone(ET).date()
+        if not sessions:
+            return today
+        previous = today - timedelta(days=1)
+        while previous.weekday() >= 5:
+            previous -= timedelta(days=1)
+        return previous
 
     async def options(self, underlying: Contract, spot: float, session: date) -> StrikeWindow:
         """The calls and puts of the first two expirations on or after the
