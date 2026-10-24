@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Interval, LiveMessage, ServerMessage } from './types.ts'
+import type { Interval, LiveMessage, Market, ServerMessage } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
 export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
+
+// The indicator's state, and whether it's regular trading hours: null while
+// the backend hasn't said (or /ws is closed)
+export type BackendState = { status: ConnectionStatus; market: Market | null }
 
 // What the client watches: one ticker at one candle interval
 export type Subscription = { symbol: string; interval: Interval }
@@ -25,14 +29,16 @@ function subscribe(socket: WebSocket, subscription: Subscription | null) {
 /**
  * The /ws connection: subscribes to the ticker and interval given, each time
  * they change, and hands their spot, candle and profile messages to onLive. Returns
- * IB's status as the backend reports it, or no-backend while /ws is closed,
- * which is reopened with growing waits, subscribing again once it is.
+ * IB's status and the market's as the backend reports them, or no-backend
+ * while /ws is closed, which is reopened with growing waits, subscribing
+ * again once it is.
  */
 export function useBackendSocket(
   subscription: Subscription | null,
   onLive: (message: LiveMessage) => void,
-): ConnectionStatus {
+): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
+  const [market, setMarket] = useState<Market | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
   const subscriptionRef = useRef<Subscription | null>(null)
   const onLiveRef = useRef(onLive)
@@ -57,6 +63,7 @@ export function useBackendSocket(
           // The backend answered: the next outage starts over
           wait = FIRST_RETRY_MS
           setStatus(message.ib === 'connected' ? 'active' : 'ib-disconnected')
+          setMarket(message.market)
         } else {
           onLiveRef.current(message)
         }
@@ -64,6 +71,7 @@ export function useBackendSocket(
       opened.onclose = () => {
         socketRef.current = null
         setStatus('no-backend')
+        setMarket(null)
         retry = window.setTimeout(connect, wait)
         wait = Math.min(wait * 2, MAX_RETRY_MS)
       }
@@ -94,5 +102,5 @@ export function useBackendSocket(
     }
   }, [symbol, interval])
 
-  return status
+  return { status, market }
 }

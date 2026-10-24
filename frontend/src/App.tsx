@@ -195,7 +195,7 @@ function App() {
   }, [symbol, frozenId])
 
   // Messages for another ticker or interval are from before the last change
-  const status = useBackendSocket(loaded, (message) => {
+  const { status, market } = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
     } else if (message.type === 'profile') {
@@ -323,6 +323,7 @@ function App() {
             symbol={loaded.symbol}
             interval={loaded.interval}
             candles={loaded.candles}
+            countdown={market === 'open' && loaded.session === null}
             spot={spot}
             snapshotAt={snapshotAt}
             profileTs={shownProfile?.ts ?? null}
