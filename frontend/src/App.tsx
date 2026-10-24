@@ -283,6 +283,7 @@ function App() {
         levelsShown={levelsShown}
         error={error ?? profileFailure}
         notice={profileNotice}
+        profileTs={shownProfile?.ts ?? null}
         status={status}
         onSymbol={(symbol) => {
           setRequested({ symbol, interval: requested.interval })
@@ -326,7 +327,6 @@ function App() {
             countdown={market === 'open' && loaded.session === null}
             spot={spot}
             snapshotAt={snapshotAt}
-            profileTs={shownProfile?.ts ?? null}
             bars={bars}
             metric={metric}
             strikes={strikes}

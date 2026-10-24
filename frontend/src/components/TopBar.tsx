@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
+import { ProfileTime } from './ProfileTime.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
@@ -28,6 +29,8 @@ type Props = {
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
+  // When the profile shown was taken (ISO-8601), live or not; null with none
+  profileTs: string | null
   status: ConnectionStatus
   onSymbol: (symbol: string) => void
   onSession: (session: string) => void
@@ -49,6 +52,7 @@ export function TopBar({
   levelsShown,
   error,
   notice,
+  profileTs,
   status,
   onSymbol,
   onSession,
@@ -138,6 +142,7 @@ export function TopBar({
         notice && <span className="top-bar-notice">{notice}</span>
       )}
       <div className="top-bar-end">
+        <ProfileTime ts={profileTs} />
         <StatusBadge status={status} />
       </div>
     </header>

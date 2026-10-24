@@ -15,7 +15,6 @@ import {
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
-import { ProfileTime } from '../components/ProfileTime.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
 import { dayET, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
@@ -44,8 +43,6 @@ type Props = {
   // When the profile shown was taken, in Unix seconds, if it isn't the live
   // one: a vertical line marks the candle it falls in
   snapshotAt: number | null
-  // When the profile shown was taken (ISO-8601), live or not; null with none
-  profileTs: string | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
   // What the bars are of, which sets their colors
@@ -134,7 +131,6 @@ export function GexChart({
   countdown,
   spot,
   snapshotAt,
-  profileTs,
   bars,
   metric,
   strikes,
@@ -320,7 +316,6 @@ export function GexChart({
       <div className="gex-chart-canvas" ref={containerRef} />
       <Legend levels={levels.filter((level) => level.kind === 'major')} />
       {countdown && <CandleCountdown interval={interval} />}
-      <ProfileTime ts={profileTs} />
       {hovered && (
         <Tooltip
           {...hovered}

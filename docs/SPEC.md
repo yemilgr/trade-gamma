@@ -315,9 +315,8 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - velas: 1m, 5m o 15m;
   - barras: VOL u OI;
   - botón **líneas**;
-  - a la derecha, el indicador de estado.
+  - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
-- **Hora del perfil:** abajo a la izquierda, el día y la hora (ET) de la foto del perfil que se muestra: `GEX · 24 oct, 15:44:12 ET`.
 - **Gráfico:** ocupa el resto de la pantalla.
 
 ### 8.2 Gráfico
