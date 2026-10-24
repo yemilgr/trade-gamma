@@ -9,7 +9,11 @@ import {
 } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
+import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
+import { remember, typedTicker, type Ticker } from './launcher.ts'
+import { loadRecents, saveRecents } from './recents.ts'
+import { isLauncherShortcut } from './shortcut.ts'
 import { guessLatestSession } from './time.ts'
 import type {
   Candle,
@@ -87,6 +91,25 @@ function App() {
   const [recordings, setRecordings] = useState<Recordings | null>(null)
   const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
   const chartRef = useRef<GexChartHandle>(null)
+  // The tickers last loaded, kept in the browser; and the ticker last chosen
+  // in the launcher, remembered with its name once its candles load
+  const [recents, setRecents] = useState(loadRecents)
+  const chosen = useRef<Ticker>(typedTicker('SPY'))
+  const [launcherOpen, setLauncherOpen] = useState(false)
+
+  useEffect(() => saveRecents(recents), [recents])
+
+  // ⌘K (Ctrl+K) opens and closes the launcher from anywhere on the page,
+  // not the browser's search
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!isLauncherShortcut(event)) return
+      event.preventDefault()
+      setLauncherOpen((open) => !open)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -95,6 +118,12 @@ function App() {
         if (!current) return
         setLoaded({ ...requested, session, candles })
         setError(null)
+        // A ticker is recent once its candles load
+        const ticker =
+          chosen.current.symbol === requested.symbol
+            ? chosen.current
+            : typedTicker(requested.symbol)
+        setRecents((before) => remember(before, ticker))
       },
       (failure: unknown) => {
         if (current) setError(loadError(requested.symbol, failure))
@@ -272,7 +301,7 @@ function App() {
   return (
     <div className="app">
       <TopBar
-        defaultSymbol={requested.symbol}
+        symbol={requested.symbol}
         latestSession={latestSession}
         session={viewedSession}
         recordedSessions={recordedSessions}
@@ -285,13 +314,7 @@ function App() {
         notice={profileNotice}
         profileTs={shownProfile?.ts ?? null}
         status={status}
-        onSymbol={(symbol) => {
-          setRequested({ symbol, interval: requested.interval })
-          setProfileRequest({ symbol })
-          setSession(null)
-          setProfileLabel(null)
-          setRecordedFailure(null)
-        }}
+        onLauncher={() => setLauncherOpen(true)}
         onSession={(date) => {
           const past = date === latestSession ? null : date
           setSession(past)
@@ -317,6 +340,24 @@ function App() {
         onMetric={setMetric}
         onLevelsShown={setLevelsShown}
       />
+      {launcherOpen && (
+        <TickerLauncher
+          recents={recents}
+          onClose={() => setLauncherOpen(false)}
+          onLoad={(ticker) => {
+            // Back to the live view, its profile asked for again even if
+            // it's the ticker shown
+            const symbol = ticker.symbol
+            chosen.current = ticker
+            setLauncherOpen(false)
+            setRequested({ symbol, interval: requested.interval })
+            setProfileRequest({ symbol })
+            setSession(null)
+            setProfileLabel(null)
+            setRecordedFailure(null)
+          }}
+        />
+      )}
       <main className="chart-area">
         {loaded && (
           <GexChart

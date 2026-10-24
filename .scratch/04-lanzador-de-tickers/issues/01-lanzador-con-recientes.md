@@ -1,6 +1,6 @@
 # 01 — Lanzador con recientes
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Spec: [spec.md](../spec.md), "Solución", historias 1–24 y 34–50, y "Decisiones de implementación" (Frontend: modelo del lanzador, recientes guardados, icono, lanzador, atajo y barra superior). Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**lanzador**, **ticker reciente**).
@@ -34,13 +34,13 @@ El **lanzador** sustituye al campo de texto del ticker. Todavía no busca en IB:
 
 ## Criterios de aceptación
 
-- [ ] vitest es una dependencia de desarrollo y `npm test` prueba el modelo del lanzador. Casos:
+- [x] vitest es una dependencia de desarrollo y `npm test` prueba el modelo del lanzador. Casos:
   - `remember`: al frente, sin duplicados, tope de 8, y conserva nombre y mercado si la entrada nueva no los trae;
   - `rows`: con la consulta vacía; filtrando por símbolo y por nombre; "cargar «XYZ»" solo cuando ninguna fila tiene exactamente ese símbolo;
   - `initialSelection`: el símbolo exacto, y si no hay, la primera fila;
   - `move`: salta las cabeceras y no da la vuelta.
-- [ ] Ya no queda campo de texto del ticker en la barra superior.
-- [ ] Comprobado en el navegador:
+- [x] Ya no queda campo de texto del ticker en la barra superior.
+- [x] Comprobado en el navegador:
   - ⌘K o Ctrl+K con el foco en un selector;
   - Esc y el clic en el fondo;
   - recargar la página conserva los recientes;
@@ -49,7 +49,38 @@ El **lanzador** sustituye al campo de texto del ticker. Todavía no busca en IB:
   - "cargar «XYZ»" carga un ticker nuevo;
   - desde una sesión pasada, cargar un ticker vuelve a la vista en vivo;
   - con ancho de móvil, el lanzador cabe sin scroll horizontal.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md` §8.1: la barra superior, y un apartado nuevo del lanzador;
   - `CLAUDE.md`: el lanzador, el modelo y `npm test` en "Setup & Running".
-- [ ] Pasan `npm run typecheck`, `npm run lint` y `npm test`.
+- [x] Pasan `npm run typecheck`, `npm run lint` y `npm test`.
+
+## Comments
+
+- 2026-10-24 (ticket 01): Hecho.
+  - **Código:**
+    - `launcher.ts` es el modelo puro: `remember`, `rows`, `initialSelection`, `move` y `typedTicker`, con 16 pruebas en `launcher.test.ts` (vitest 5, `npm test`).
+    - `recents.ts` guarda los recientes en `localStorage` (clave `trade-gamma.recents`). Lo que no se puede leer o no se entiende es una lista vacía.
+    - `shortcut.ts` define el atajo.
+    - `components/TickerLauncher.tsx` es el diálogo y `components/TickerIcon.tsx` el monograma.
+    - En `App`, un ticker entra en recientes cuando sus velas cargan, con el nombre y el mercado de la fila elegida.
+    - El botón del ticker sustituye al campo de texto de `TopBar`.
+  - **Desviación:** `rows(query, recents)` todavía no recibe el estado de la búsqueda, porque un parámetro sin usar no pasa eslint. Lo añade el ticket 02, que también tiene que actualizar esa firma en `CLAUDE.md`.
+  - **Revisión de código:**
+    - El clic en el fondo cierra en `mousedown` con `preventDefault`, para que el foco no acabe en `body`.
+    - Un `mousedown` en cualquier parte del diálogo deja el foco en el campo.
+    - Tab no sale del campo.
+    - El campo y la lista tienen `aria-label`.
+    - Los colores de la selección y del fondo son tokens de `:root`.
+  - **Sin cambiar:**
+    - Los índices se definen en dos sitios del frontend: el nombre y el mercado en `launcher.ts`, el monograma y el color en `TickerIcon`.
+    - La selección no se recalcula si los recientes cambian con el lanzador abierto (unas velas que terminan de cargar justo después de abrirlo). No rompe nada.
+  - **Comprobado en el navegador**, con el backend y TWS en marcha:
+    - ⌘K con el foco en el selector de velas, y ⌘K otra vez para cerrar;
+    - Esc y el clic en el fondo, y en los dos casos el foco vuelve al selector;
+    - `qqq` + Enter carga QQQ desde "cargar «QQQ»";
+    - `zzzzq` da "ticker desconocido" y no entra en recientes;
+    - desde la sesión del 22 oct, cargar un ticker vuelve a la última sesión;
+    - recargar la página conserva los recientes, y unos recientes corruptos empiezan como lista vacía;
+    - SPX con `500` e `índice`, y AAPL con su nombre y `NASDAQ` (metidos a mano en `localStorage`; sin búsqueda todavía no hay nombres);
+    - a 390 px de ancho el lanzador cabe (343 px). La barra superior ya se salía antes a ese ancho.
+  - **Pasan** `npm run typecheck`, `npm run lint`, `npm test` (16) y `uv run pytest` (205).

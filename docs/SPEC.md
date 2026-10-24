@@ -309,7 +309,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 ### 8.1 Layout (ver `reference.png`)
 
 - **Barra superior:**
-  - ticker: texto libre, que se carga con Enter;
+  - ticker: un botón con el ticker pedido y la pista `⌘K` (`Ctrl K` fuera de Mac), que abre el lanzador (§8.5);
   - sesión: las fechas con grabaciones más hoy;
   - perfil: "último" y una foto cada 15 minutos;
   - velas: 1m, 5m o 15m;
@@ -357,6 +357,20 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **IB desconectado** (ámbar): WebSocket abierto pero IB caído. Se sigue viendo la última foto.
 - **Sin backend** (rojo): WebSocket cerrado. Se reintenta con esperas crecientes y, al reconectar, se vuelve a enviar el `subscribe`.
 
+### 8.5 Lanzador de tickers
+
+Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
+
+- **Abrir y cerrar:** ⌘K en Mac y Ctrl+K en el resto, desde cualquier parte de la página y sin que se abra la búsqueda del navegador; también con un clic en el botón del ticker. El mismo atajo, Esc o un clic fuera lo cierran sin cambiar nada. Se abre con el campo vacío y con el foco; al cerrarse, el foco vuelve a donde estaba.
+- **Tickers recientes:** los que cargaron bien en este navegador, el último primero, sin repetirse y hasta 8. Se guardan en el `localStorage` del navegador; si no se pueden guardar ni leer, la lista empieza vacía. Un ticker que da error no entra.
+- **Filas:**
+  - Con el campo vacío, la sección RECIENTES con todos.
+  - Al escribir, los recientes cuyo símbolo empieza por lo escrito o cuyo nombre lo contiene, sin distinguir mayúsculas; y al final "cargar «XYZ»" (lo escrito en mayúsculas) si no es el símbolo de ninguna fila.
+  - Cada fila lleva icono, símbolo, nombre si se conoce, y una etiqueta: `índice` en SPX, NDX y RUT (con su nombre fijo: S&P 500, Nasdaq 100, Russell 2000), y si no el mercado principal, si se conoce.
+- **Icono:** un monograma. Los índices tienen uno fijo (`500`, `100`, `2000`); el resto, sus letras sobre un color fijo derivado del símbolo.
+- **Selección:** al escribir, la fila cuyo símbolo es exactamente lo escrito, y si no hay, la primera. ↑/↓ la mueven, saltan las cabeceras y no dan la vuelta; pasar el ratón por una fila la selecciona.
+- **Cargar:** Enter o un clic cargan la fila seleccionada y cierran el lanzador. Se vuelve a la vista en vivo y se pide el perfil otra vez, también con el mismo ticker. Si el ticker no carga, el error sale en la barra superior.
+
 ## 9. Tests
 
 Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-kit/tests/conftest.py`.
@@ -379,7 +393,7 @@ Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-k
 - **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
 - **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
 
-Frontend: solo `npm run typecheck` (`tsc -b`) y eslint en la v1. La comprobación visual se hace a mano contra TWS y la referencia.
+Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el modelo del lanzador (§8.5): los recientes, las filas, la selección inicial y el movimiento con ↑/↓. La comprobación visual se hace a mano contra TWS y la referencia.
 
 ## 10. Fuera de alcance (v1)
 

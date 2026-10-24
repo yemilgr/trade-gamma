@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { LAUNCHER_HINT, LAUNCHER_KEYS } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { ProfileTime } from './ProfileTime.tsx'
@@ -10,8 +10,8 @@ const INTERVALS: Interval[] = ['1m', '5m', '15m']
 const METRICS: Metric[] = ['VOL', 'OI']
 
 type Props = {
-  // The ticker the input starts with
-  defaultSymbol: string
+  // The ticker asked for: the one shown, or the one loading
+  symbol: string
   // The latest session to have opened, the live view's
   latestSession: string
   // The session shown
@@ -32,7 +32,8 @@ type Props = {
   // When the profile shown was taken (ISO-8601), live or not; null with none
   profileTs: string | null
   status: ConnectionStatus
-  onSymbol: (symbol: string) => void
+  // Opens the ticker launcher
+  onLauncher: () => void
   onSession: (session: string) => void
   onProfile: (label: string) => void
   onInterval: (interval: Interval) => void
@@ -41,7 +42,7 @@ type Props = {
 }
 
 export function TopBar({
-  defaultSymbol,
+  symbol,
   latestSession,
   session,
   recordedSessions,
@@ -54,34 +55,30 @@ export function TopBar({
   notice,
   profileTs,
   status,
-  onSymbol,
+  onLauncher,
   onSession,
   onProfile,
   onInterval,
   onMetric,
   onLevelsShown,
 }: Props) {
-  const [draft, setDraft] = useState(defaultSymbol)
-
   return (
     <header className="top-bar">
-      <form
-        className="field"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const typed = draft.trim().toUpperCase()
-          if (typed) onSymbol(typed)
-        }}
-      >
+      <div className="field">
         <label htmlFor="ticker">ticker</label>
-        <input
+        <button
+          type="button"
           id="ticker"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value.toUpperCase())}
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </form>
+          className="ticker-button"
+          aria-haspopup="dialog"
+          aria-keyshortcuts={LAUNCHER_KEYS}
+          title={`Cambiar de ticker (${LAUNCHER_HINT})`}
+          onClick={onLauncher}
+        >
+          {symbol}
+          <kbd>{LAUNCHER_HINT}</kbd>
+        </button>
+      </div>
       <SessionPicker
         latest={latestSession}
         session={session}
