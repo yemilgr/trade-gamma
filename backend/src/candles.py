@@ -17,13 +17,15 @@ BAR_SIZES: dict[Interval, str] = {"1m": "1 min", "5m": "5 mins", "15m": "15 mins
 
 
 def candle(bar: BarData) -> dict:
-    """A bar as the chart draws it, timed by its start in Unix seconds."""
+    """A bar as the chart draws it, timed by its start in Unix seconds. Its
+    volume is None where IB has none: 0 for an index, -1 if unset."""
     return {
         "time": int(bar.date.timestamp()),
         "open": bar.open,
         "high": bar.high,
         "low": bar.low,
         "close": bar.close,
+        "volume": bar.volume if bar.volume > 0 else None,
     }
 
 

@@ -83,15 +83,29 @@ def test_ws_sends_the_new_status_each_time_ib_drops_or_comes_back(serve, ports, 
 
 def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, ports, ib):
     ib.session_bars = [
-        bar("2026-10-22T13:30:00Z", 760.00, 761.20, 759.50, 760.90),
-        bar("2026-10-22T13:45:00Z", 760.90, 762.00, 760.40, 761.75),
+        bar("2026-10-22T13:30:00Z", 760.00, 761.20, 759.50, 760.90, volume=812345),
+        bar("2026-10-22T13:45:00Z", 760.90, 762.00, 760.40, 761.75, volume=40211),
     ]
     with serve(ports.listen()) as client:
         response = client.get("/api/candles/SPY", params={"interval": "15m"})
 
     assert response.json() == [
-        {"time": 1792675800, "open": 760.00, "high": 761.20, "low": 759.50, "close": 760.90},
-        {"time": 1792676700, "open": 760.90, "high": 762.00, "low": 760.40, "close": 761.75},
+        {
+            "time": 1792675800,
+            "open": 760.00,
+            "high": 761.20,
+            "low": 759.50,
+            "close": 760.90,
+            "volume": 812345,
+        },
+        {
+            "time": 1792676700,
+            "open": 760.90,
+            "high": 762.00,
+            "low": 760.40,
+            "close": 761.75,
+            "volume": 40211,
+        },
     ]
     [request] = ib.historical_requests
     assert request.contract.symbol == "SPY"
@@ -105,6 +119,18 @@ def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, port
         True,
         False,
     )
+
+
+def test_a_candle_ib_has_no_volume_for_has_none(serve, ports, ib):
+    # An index's bars have a volume of 0; one IB left unset, -1
+    ib.session_bars = [
+        bar("2026-10-22T13:30:00Z", 5810.0, 5815.2, 5808.1, 5812.4, volume=0),
+        bar("2026-10-22T13:35:00Z", 5812.4, 5813.0, 5809.7, 5810.2, volume=-1),
+    ]
+    with serve(ports.listen()) as client:
+        candles = client.get("/api/candles/SPX", params={"interval": "5m"}).json()
+
+    assert [candle["volume"] for candle in candles] == [None, None]
 
 
 def test_candles_of_a_ticker_ib_does_not_recognise_are_a_404(serve, ports, ib):
@@ -509,14 +535,23 @@ def test_profiles_of_a_session_with_no_recordings_are_none(serve, ports):
 
 
 def test_candles_of_a_past_session_end_at_its_close_and_are_not_kept_up_to_date(serve, ports, ib):
-    ib.session_bars = [bar("2026-10-21T19:55:00Z", 760.00, 761.20, 759.50, 760.90)]
+    ib.session_bars = [
+        bar("2026-10-21T19:55:00Z", 760.00, 761.20, 759.50, 760.90, volume=1523400)
+    ]
     with serve(ports.listen()) as client:
         response = client.get(
             "/api/candles/SPY", params={"interval": "5m", "date": "2026-10-21"}
         )
 
     assert response.json() == [
-        {"time": 1792612500, "open": 760.00, "high": 761.20, "low": 759.50, "close": 760.90}
+        {
+            "time": 1792612500,
+            "open": 760.00,
+            "high": 761.20,
+            "low": 759.50,
+            "close": 760.90,
+            "volume": 1523400,
+        }
     ]
     [request] = ib.historical_requests
     assert request.endDateTime == "20261021 16:00:00 US/Eastern"

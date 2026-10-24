@@ -25,7 +25,9 @@ async def test_a_client_gets_each_update_of_the_candle_in_progress(subscriptions
     await subscriptions.subscribe(client.append, "SPY", "5m")
     await until(lambda: ib.bar_streams)
     [stream] = ib.bar_streams
-    ib.update_bar(stream, bar("2026-10-22T19:55:00Z", 763.10, 763.60, 763.00, 763.53))
+    ib.update_bar(
+        stream, bar("2026-10-22T19:55:00Z", 763.10, 763.60, 763.00, 763.53, volume=2361)
+    )
 
     assert of_type("candle", client) == [
         {
@@ -38,6 +40,7 @@ async def test_a_client_gets_each_update_of_the_candle_in_progress(subscriptions
                 "high": 763.60,
                 "low": 763.00,
                 "close": 763.53,
+                "volume": 2361,
             },
         }
     ]

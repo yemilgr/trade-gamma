@@ -2,8 +2,10 @@ import {
   CandlestickSeries,
   createChart,
   createTextWatermark,
+  HistogramSeries,
   LineStyle,
   TickMarkType,
+  type HistogramData,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
@@ -11,6 +13,7 @@ import {
   type MouseEventParams,
   type Time,
   type UTCTimestamp,
+  type WhitespaceData,
 } from 'lightweight-charts'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
@@ -57,6 +60,7 @@ type Props = {
 type Chart = {
   chart: IChartApi
   series: ISeriesApi<'Candlestick'>
+  volume: ISeriesApi<'Histogram'>
   watermark: ITextWatermarkPluginApi<Time>
   gammaZones: GammaZonesPrimitive
   profile: GexProfilePrimitive
@@ -74,6 +78,11 @@ const CENTRE_GAP = 8
 // Candles are spaced to fill the left half, within these bounds (pixels)
 const MIN_BAR_SPACING = 1
 const MAX_BAR_SPACING = 12
+
+// The volume's own price scale, hidden, and the share of the pane it's
+// left at the bottom of
+const VOLUME_SCALE = 'volume'
+const VOLUME_HEIGHT = 0.2
 
 // At 1 px, LineStyle.Dashed (2 on, 2 off) looks dotted
 const LEVEL_LINE_STYLES: Record<Level['style'], LineStyle> = {
@@ -96,8 +105,16 @@ function watermarkLine(text: string) {
   return { text, color: cssColor('--watermark'), fontSize: 72 }
 }
 
-function bar(candle: Candle) {
-  return { ...candle, time: candle.time as UTCTimestamp }
+function bar({ time, open, high, low, close }: Candle) {
+  return { time: time as UTCTimestamp, open, high, low, close }
+}
+
+/** The candle's volume bar, in its color; none where IB has no volume. */
+function volumeBar(candle: Candle): HistogramData | WhitespaceData {
+  const time = candle.time as UTCTimestamp
+  if (candle.volume === null) return { time }
+  const color = cssColor(candle.close >= candle.open ? '--volume-positive' : '--volume-negative')
+  return { time, value: candle.volume, color }
 }
 
 /** Fit the candles into the left half of the chart, the last one at the centre. */
@@ -120,6 +137,7 @@ function updateCandle(current: Chart, candle: Candle) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
+  current.volume.update(volumeBar(candle))
   // A new candle: the session still has to fit in the left half
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
@@ -162,6 +180,16 @@ export function GexChart({
         timeFormatter: (time: Time) => `${dayET(time as number)} ${timeET(time as number)}`,
       },
     })
+    // Added first, so the candles are drawn over it
+    const volume = chart.addSeries(HistogramSeries, {
+      priceScaleId: VOLUME_SCALE,
+      priceFormat: { type: 'volume' },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    })
+    chart.priceScale(VOLUME_SCALE).applyOptions({
+      scaleMargins: { top: 1 - VOLUME_HEIGHT, bottom: 0 },
+    })
     const series = chart.addSeries(CandlestickSeries, {
       upColor: cssColor('--positive'),
       downColor: cssColor('--negative'),
@@ -184,6 +212,7 @@ export function GexChart({
     const current: Chart = {
       chart,
       series,
+      volume,
       watermark,
       gammaZones,
       profile,
@@ -223,6 +252,7 @@ export function GexChart({
   useEffect(() => {
     const current = chartRef.current!
     current.series.setData(candles.map(bar))
+    current.volume.setData(candles.map(volumeBar))
     keepCandlesLeft(current)
   }, [candles])
 

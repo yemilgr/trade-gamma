@@ -7,8 +7,16 @@ export type Market = 'open' | 'closed'
 
 export type Interval = '1m' | '5m' | '15m'
 
-// A candle, timed by its start in Unix seconds
-export type Candle = { time: number; open: number; high: number; low: number; close: number }
+// A candle, timed by its start in Unix seconds; volume null where IB has
+// none (an index)
+export type Candle = {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number | null
+}
 
 export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }
 

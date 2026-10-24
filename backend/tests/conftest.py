@@ -390,10 +390,17 @@ def option_chain(
     return OptionChain(exchange, 0, trading_class, multiplier, expirations, strikes)
 
 
-def bar(at: str, open: float, high: float, low: float, close: float) -> BarData:
+def bar(
+    at: str, open: float, high: float, low: float, close: float, volume: float = 0
+) -> BarData:
     """A bar starting at an ISO-8601 UTC time, dated as with formatDate=2."""
     return BarData(
-        date=datetime.fromisoformat(at), open=open, high=high, low=low, close=close
+        date=datetime.fromisoformat(at),
+        open=open,
+        high=high,
+        low=low,
+        close=close,
+        volume=volume,
     )
 
 

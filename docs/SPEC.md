@@ -234,6 +234,7 @@ CREATE TABLE IF NOT EXISTS contract_row (
 - **Sesión en curso:** `reqHistoricalData(subyacente, endDateTime='', durationStr='1 D', barSizeSetting ∈ {'1 min', '5 mins', '15 mins'}, whatToShow='TRADES', useRTH=True, keepUpToDate=True)`.
   - Hay una sola suscripción por (ticker, intervalo), compartida entre todos los clientes WebSocket, y se cancela cuando no queda ninguno.
   - Cada actualización se envía como mensaje `candle`.
+- **Volumen:** cada vela lleva el de su barra (`BarData.volume`), en acciones. Un volumen de 0 o menos se envía como `null`: IB da 0 en las velas de los índices (SPX, NDX, RUT), que no tienen volumen.
 - **Sesión pasada:** la misma petición, sin `keepUpToDate` y con `endDateTime` al cierre de esa sesión.
 - Las velas no se graban.
 
@@ -247,7 +248,7 @@ REST (JSON):
 | GET | `/api/profile/{symbol}?snapshot=latest\|<id>` | Perfil (ver abajo) |
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
-| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close"}]` |
+| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]` (`volume` `null` si no hay, §7.7) |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
@@ -331,6 +332,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 ### 8.2 Gráfico
 
 - **Velas:** ocupan la mitad izquierda del panel. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
+- **Volumen:** un histograma bajo las velas, en el 20% inferior del panel, superpuesto como en TradingView y con su propia escala oculta. La escala de las velas no cambia, así que el perfil conserva toda la altura. Cada barra es del color de su vela (verde si el cierre ≥ la apertura, roja si no), semitransparente. Sin etiqueta en el eje ni lectura del valor; una vela sin volumen no tiene barra, así que un índice no dibuja ninguna.
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
   - Las barras salen de un eje vertical fijo al 50% del ancho, una por strike del 1.er vencimiento.
   - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas. En OI son azules y naranjas, para que no se confundan con las de VOL.
@@ -425,6 +427,7 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
 5. **Timeout por lote:** si 3 s bastan para que lleguen los greeks y el OI de un lote de 80. Contados desde la petición, no (22 oct, SPY en TWS paper): en los lotes 2.º y 3.º solo 1 de los 90 contratos del 1DTE tuvo volumen y OI, y con 6 s los 90. Por eso la espera se cuenta desde el último dato que llegó (§7.3).
 6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto. Las velas de SPX con `useRTH` van de 09:30 a 15:55 ET (78 velas de 5 min el 22 oct). El `liquidHours` no se pudo ver: el 23 oct, TWS no respondió a ningún `reqContractDetails` de un índice ni de sus opciones (ni error ni datos), y sí a los de acciones y a las opciones de SPY.
 7. **Contratos sin operaciones:** IB puede no enviar el tick de volumen; se tratan como 0 al llegar al timeout.
+8. **Volumen de las velas:** en qué unidades lo da IB y qué da para un índice. En acciones, no en lotes de 100, y consolidado (24 oct, TWS paper): la vela de 15 min de las 09:30 del 23 oct de SPY trae 1.995.799; TradingView (`AMEX:SPY`, que solo cuenta una bolsa) da 291.438 para la misma vela, y de 6 a 7 veces menos en las demás. Las de SPX traen 0, no −1 (§7.7).
 
 ## 12. Orden de construcción
 
