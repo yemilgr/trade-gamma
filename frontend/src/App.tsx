@@ -10,11 +10,12 @@ import {
 } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
+import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { loadRecents, saveRecents } from './recents.ts'
-import { isLauncherShortcut } from './shortcut.ts'
+import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP } from './shortcut.ts'
 import { guessLatestSession } from './time.ts'
 import type {
   Candle,
@@ -93,20 +94,32 @@ function App() {
   const [recents, setRecents] = useState(loadRecents)
   const chosen = useRef<Ticker>(typedTicker('SPY'))
   const [launcherOpen, setLauncherOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   useEffect(() => saveRecents(recents), [recents])
 
-  // ⌘K (Ctrl+K) opens and closes the launcher from anywhere on the page,
-  // not the browser's search
+  // The shortcuts work from anywhere on the page, not as the browser's own:
+  // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
+  // closing the other; ⌥R (Alt+R) resets the chart, with neither open
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!isLauncherShortcut(event)) return
-      event.preventDefault()
-      setLauncherOpen((open) => !open)
+      if (LAUNCHER.matches(event)) {
+        event.preventDefault()
+        setShortcutsOpen(false)
+        setLauncherOpen((open) => !open)
+      } else if (SHORTCUTS_HELP.matches(event)) {
+        event.preventDefault()
+        setLauncherOpen(false)
+        setShortcutsOpen((open) => !open)
+      } else if (RESET_VIEW.matches(event)) {
+        // Nor does a Mac type ® in the field focused
+        event.preventDefault()
+        if (!launcherOpen && !shortcutsOpen) chartRef.current?.resetView()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [launcherOpen, shortcutsOpen])
 
   useEffect(() => {
     let current = true
@@ -355,6 +368,7 @@ function App() {
           }}
         />
       )}
+      {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       <main className="chart-area">
         {loaded && (
           <GexChart

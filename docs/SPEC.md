@@ -77,8 +77,9 @@ trade-gamma/
 │   └── src/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
-│       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts · shortcut.ts
-│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, Legend, StatusBadge, Tooltip, ProfileTime
+│       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
+│       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
+│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
 └── docs/
     ├── SPEC.md
@@ -384,6 +385,28 @@ Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
 - **Selección:** al escribir, la fila cuyo símbolo es exactamente lo escrito, y si no hay, la primera. ↑/↓ la mueven, saltan las cabeceras y los avisos ("buscando…") y no dan la vuelta; pasar el ratón por una fila la selecciona.
 - **Cargar:** Enter o un clic cargan la fila seleccionada y cierran el lanzador. Se vuelve a la vista en vivo y se pide el perfil otra vez, también con el mismo ticker. Si el ticker no carga, el error sale en la barra superior.
 
+### 8.6 Atajos de teclado
+
+Funcionan desde cualquier parte de la página, en lugar de lo que haría el navegador con esas teclas.
+
+| Atajo | En Mac | En el resto | Qué hace |
+|---|---|---|---|
+| Cambiar de ticker | ⌘K | Ctrl+K | Abre y cierra el lanzador (§8.5). |
+| Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
+| Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
+
+- **Restablecer el gráfico:**
+  - la escala de precios vuelve a ajustarse sola, aunque se haya arrastrado;
+  - las velas vuelven a llenar el ancho a la izquierda de la franja de las barras, con la última a 8 px de ella, aunque se haya hecho zoom o desplazado el gráfico.
+  - No hace nada con el lanzador o la ayuda abiertos.
+  - Va por la tecla, no por el carácter: en Mac, ⌥R escribe `®`.
+- **Ayuda:**
+  - una ventana con cada atajo, lo que hace y sus teclas;
+  - se cierra con el mismo atajo, con Esc o con un clic fuera;
+  - al cerrarse, el foco vuelve a donde estaba.
+  - ⌘/ vale también con Shift, porque en un teclado español `/` es Shift+7.
+- Abrir el lanzador cierra la ayuda, y abrir la ayuda cierra el lanzador.
+
 ## 9. Tests
 
 Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-kit/tests/conftest.py`.
@@ -406,7 +429,7 @@ Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-k
 - **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
 - **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
 
-Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el modelo del lanzador (§8.5): los recientes, las filas, la selección inicial y el movimiento con ↑/↓. La comprobación visual se hace a mano contra TWS y la referencia.
+Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el modelo del lanzador (§8.5): los recientes, las filas, la selección inicial y el movimiento con ↑/↓; y para los atajos de teclado (§8.6): qué teclas son cada uno, en Mac y en el resto. La comprobación visual se hace a mano contra TWS y la referencia.
 
 ## 10. Fuera de alcance (v1)
 

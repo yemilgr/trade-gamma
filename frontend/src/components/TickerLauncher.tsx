@@ -131,7 +131,7 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
 
   return (
     <div
-      className="launcher-backdrop"
+      className="dialog-backdrop"
       // On mousedown, with its default stopped, so the focus put back as the
       // launcher closes stays there
       onMouseDown={(event) => {

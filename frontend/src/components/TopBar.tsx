@@ -1,4 +1,4 @@
-import { LAUNCHER_HINT, LAUNCHER_KEYS } from '../shortcut.ts'
+import { LAUNCHER } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { ProfileTime } from './ProfileTime.tsx'
@@ -71,12 +71,12 @@ export function TopBar({
           id="ticker"
           className="ticker-button"
           aria-haspopup="dialog"
-          aria-keyshortcuts={LAUNCHER_KEYS}
-          title={`Cambiar de ticker (${LAUNCHER_HINT})`}
+          aria-keyshortcuts={LAUNCHER.keys}
+          title={`Cambiar de ticker (${LAUNCHER.hint})`}
           onClick={onLauncher}
         >
           {symbol}
-          <kbd>{LAUNCHER_HINT}</kbd>
+          <kbd>{LAUNCHER.hint}</kbd>
         </button>
       </div>
       <SessionPicker

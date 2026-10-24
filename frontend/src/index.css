@@ -148,8 +148,9 @@ kbd {
   margin-left: auto;
 }
 
-/* The ticker launcher: centered near the top, over the page dimmed */
-.launcher-backdrop {
+/* The dialogs (the ticker launcher, the shortcuts): centered near the top,
+   over the page dimmed */
+.dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -286,6 +287,54 @@ kbd {
 
 .launcher-foot kbd + kbd {
   margin-left: 3px;
+}
+
+/* The shortcuts' help: each one's description and its keys */
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  max-height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.shortcuts:focus {
+  outline: none;
+}
+
+.shortcuts h2 {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.shortcuts-list {
+  margin: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+}
+
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 16px;
+  font-size: 13px;
+}
+
+.shortcuts-row dd {
+  margin: 0;
+}
+
+.shortcuts .launcher-foot {
+  justify-content: flex-end;
 }
 
 /* A ticker's icon: its letters, or an index's monogram, on its color */

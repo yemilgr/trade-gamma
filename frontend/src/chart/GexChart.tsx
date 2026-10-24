@@ -32,6 +32,8 @@ import type { Level } from './levels.ts'
 export type GexChartHandle = {
   /** Draw an update of the candle in progress, or a new one. */
   updateCandle: (candle: Candle) => void
+  /** Back to the view as loaded, however it was scrolled, zoomed or scaled. */
+  resetView: () => void
 }
 
 type Props = {
@@ -141,6 +143,13 @@ function updateCandle(current: Chart, candle: Candle) {
   current.volume.update(volumeBar(candle))
   // A new candle: the session still has to fit left of the bars
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
+}
+
+/** The prices fitted again, and the candles left of the bars, scrolled to the last. */
+function resetView(current: Chart) {
+  current.series.priceScale().applyOptions({ autoScale: true })
+  // Its right offset also scrolls the chart back to it
+  keepCandlesLeft(current)
 }
 
 export function GexChart({
@@ -268,6 +277,9 @@ export function GexChart({
     () => ({
       updateCandle: (candle) => {
         if (chartRef.current) updateCandle(chartRef.current, candle)
+      },
+      resetView: () => {
+        if (chartRef.current) resetView(chartRef.current)
       },
     }),
     [],
