@@ -22,7 +22,7 @@ import { Tooltip, type Placement } from '../components/Tooltip.tsx'
 import { dayET, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
-import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
+import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
 import type { Level } from './levels.ts'
@@ -73,9 +73,9 @@ type Chart = {
 // The bar under the pointer, and where its tooltip goes
 type Hover = Placement & { bar: ProfileBar }
 
-// Gap, in pixels, between the last candle and the centre of the chart
-const CENTRE_GAP = 8
-// Candles are spaced to fill the left half, within these bounds (pixels)
+// Gap, in pixels, between the last candle and the bars' strip
+const STRIP_GAP = 8
+// Candles are spaced to fill the room left of the strip, within these bounds (pixels)
 const MIN_BAR_SPACING = 1
 const MAX_BAR_SPACING = 12
 
@@ -117,19 +117,20 @@ function volumeBar(candle: Candle): HistogramData | WhitespaceData {
   return { time, value: candle.volume, color }
 }
 
-/** Fit the candles into the left half of the chart, the last one at the centre. */
+/** Fit the candles into the chart left of the bars' strip, the last one by it. */
 function keepCandlesLeft({ chart, series }: Chart) {
   const timeScale = chart.timeScale()
-  const half = timeScale.width() / 2
+  const width = timeScale.width()
   // Not laid out yet: the first size change fits them
-  if (!half) return
+  if (!width) return
+  const strip = stripWidth(width)
   // One bar more than there are, so the first one isn't cut in half
   const slots = series.data().length + 1
   const barSpacing = Math.min(
-    Math.max((half - CENTRE_GAP) / slots, MIN_BAR_SPACING),
+    Math.max((width - strip - STRIP_GAP) / slots, MIN_BAR_SPACING),
     MAX_BAR_SPACING,
   )
-  timeScale.applyOptions({ barSpacing, rightOffset: (half + CENTRE_GAP) / barSpacing })
+  timeScale.applyOptions({ barSpacing, rightOffset: (strip + STRIP_GAP) / barSpacing })
 }
 
 /** Draw candle on the chart, unless it's older than the last one there. */
@@ -138,7 +139,7 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
-  // A new candle: the session still has to fit in the left half
+  // A new candle: the session still has to fit left of the bars
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
@@ -203,7 +204,7 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
-    const profile = new GexProfilePrimitive(cssColor('--border'))
+    const profile = new GexProfilePrimitive()
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
     series.attachPrimitive(levelLabels)

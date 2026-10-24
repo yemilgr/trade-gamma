@@ -331,12 +331,12 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 
 ### 8.2 Gráfico
 
-- **Velas:** ocupan la mitad izquierda del panel. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
+- **Velas:** ocupan el ancho a la izquierda de la franja de las barras, y la última queda a 8 px de ella. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
 - **Volumen:** un histograma bajo las velas, en el 20% inferior del panel, superpuesto como en TradingView y con su propia escala oculta. La escala de las velas no cambia, así que el perfil conserva toda la altura. Cada barra es del color de su vela (verde si el cierre ≥ la apertura, roja si no), semitransparente. Sin etiqueta en el eje ni lectura del valor; una vela sin volumen no tiene barra, así que un índice no dibuja ninguna.
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
-  - Las barras salen de un eje vertical fijo al 50% del ancho, una por strike del 1.er vencimiento.
-  - Las positivas son verdes y van a la derecha; las negativas son rojas y van a la izquierda, por encima de las velas. En OI son azules y naranjas, para que no se confundan con las de VOL.
-  - Longitud: `|net| / max|net| × (mitad del ancho − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo exterior redondeado.
+  - Como un perfil de volumen: las barras ocupan una franja propia a la derecha, pegada a la escala de precios, del 25% del ancho del panel y nunca de menos de 120 px. Hay una por strike del 1.er vencimiento.
+  - Todas salen del borde derecho y crecen hacia la izquierda; el signo lo da el color: las positivas son verdes y las negativas rojas. En OI son azules y naranjas, para que no se confundan con las de VOL. Sin línea de eje.
+  - Longitud: `|net| / max|net| × (ancho de la franja − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo izquierdo redondeado.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Zonas de gamma:** el fondo, verde tenue por encima de la zero gamma (gamma positiva) y rojo tenue por debajo (gamma negativa), a todo el ancho y por debajo de todo lo demás. Siguen la zero gamma de la métrica elegida; sin zero gamma, no hay zonas.
 - **Líneas de precio**, con etiqueta en el eje:

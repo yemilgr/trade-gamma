@@ -14,7 +14,11 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
 export type BarColors = { positive: string; negative: string }
 
-// Gap, in pixels, between the longest bar and the edge of the chart
+// The share of the pane's width the bars' strip takes at its right edge, and
+// the least it takes, in pixels
+const STRIP_SHARE = 0.25
+const MIN_STRIP_WIDTH = 120
+// Gap, in pixels, between the longest bar and the strip's left edge
 const EDGE_MARGIN = 8
 // A bar's thickness, in pixels
 const THICKNESS = 4
@@ -38,11 +42,16 @@ function strikeGap(bars: ProfileBar[]): number | null {
   return gap
 }
 
+/** The width, in CSS pixels, of the strip the bars take at the right of a pane this wide. */
+export function stripWidth(paneWidth: number): number {
+  return Math.min(paneWidth, Math.max(paneWidth * STRIP_SHARE, MIN_STRIP_WIDTH))
+}
+
 /**
- * The GEX profile over a series' chart: a bar per strike out of a vertical
- * axis fixed at the centre, positive ones to the right and negative ones to
- * the left, over the candles. Bars sit at their strike on the series' price
- * scale, so they follow its zoom and scroll.
+ * The GEX profile beside a series' chart, like a volume profile: a bar per
+ * strike out of the pane's right edge, positive and negative ones alike
+ * growing to the left, in a strip of their own. Bars sit at their strike on
+ * the series' price scale, so they follow its zoom and scroll.
  */
 export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private bars: ProfileBar[] = []
@@ -53,10 +62,8 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly axis: string
 
-  constructor(axis: string) {
-    this.axis = axis
+  constructor() {
     this.views = [{ renderer: () => ({ draw: (target) => this.draw(target) }) }]
   }
 
@@ -109,23 +116,22 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     this.drawn = []
     target.useBitmapCoordinateSpace((scope) => {
       const { context, bitmapSize, horizontalPixelRatio, verticalPixelRatio } = scope
-      const centre = Math.round(bitmapSize.width / 2)
-      context.fillStyle = this.axis
-      context.fillRect(centre, 0, Math.max(1, Math.floor(horizontalPixelRatio)), bitmapSize.height)
       if (!this.longest) return
 
-      const reach = centre - EDGE_MARGIN * horizontalPixelRatio
+      const edge = bitmapSize.width
+      const strip = stripWidth(bitmapSize.width / horizontalPixelRatio)
+      const reach = Math.max(0, strip - EDGE_MARGIN) * horizontalPixelRatio
       const thickness = this.thickness(series) * verticalPixelRatio
       for (const bar of this.bars) {
         const y = series.priceToCoordinate(bar.strike)
         if (y === null || bar.net === 0) continue
         const length = Math.max(1, Math.round((Math.abs(bar.net) / this.longest) * reach))
         const top = Math.round(y * verticalPixelRatio - thickness / 2)
-        const left = bar.net > 0 ? centre : centre - length
+        const left = edge - length
         const height = Math.round(thickness)
-        // Rounded at the outer end only: the end on the axis stays square
+        // Rounded at the outer, left end only: the end on the edge stays square
         const radius = Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
-        const corners = bar.net > 0 ? [0, radius, radius, 0] : [radius, 0, 0, radius]
+        const corners = [radius, 0, 0, radius]
         context.fillStyle = bar.net > 0 ? this.colors.positive : this.colors.negative
         context.beginPath()
         context.roundRect(left, top, length, height, corners)
