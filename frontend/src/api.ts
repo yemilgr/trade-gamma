@@ -1,4 +1,4 @@
-import type { Candle, Interval, Profile, ProfileChoice } from './types.ts'
+import type { Candle, Interval, Profile, ProfileChoice, SearchMatch } from './types.ts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -7,6 +7,11 @@ export class ApiError extends Error {
     super(message)
     this.status = status
   }
+}
+
+/** Why a request failed, in the error's words. */
+export function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -51,4 +56,9 @@ export function fetchProfiles(symbol: string, session: string): Promise<ProfileC
 /** The latest session (YYYY-MM-DD) to have opened: the one in progress, or the last one. */
 export function fetchSession(symbol: string): Promise<string> {
   return get(`/api/session/${encodeURIComponent(symbol)}`)
+}
+
+/** The tickers whose symbol or name matches what's typed, as IB finds them, that can be profiled. */
+export function fetchSearch(query: string): Promise<SearchMatch[]> {
+  return get(`/api/search?q=${encodeURIComponent(query)}`)
 }

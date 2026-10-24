@@ -17,6 +17,7 @@ from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
 from .scheduler import Market, Scheduler
+from .search import Search
 from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
@@ -58,6 +59,7 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     store = Store(config.gex_db_path)
+    search = Search(connection.ib)
     scheduler = Scheduler(
         chain,
         contracts,
@@ -94,6 +96,11 @@ def create_app(
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
 
+    # What asks IB, while it's down, is a 503 rather than an answer never coming
+    def require_ib():
+        if connection.status != "connected":
+            raise ConnectionError("IB is disconnected")
+
     @app.exception_handler(UnknownTicker)
     def unknown_ticker(request: Request, error: UnknownTicker):
         return JSONResponse({"error": str(error)}, status_code=404)
@@ -117,17 +124,24 @@ def create_app(
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
-        if connection.status != "connected":
-            raise ConnectionError("IB is disconnected")
+        require_ib()
         contract = await contracts.underlying(symbol)
         return await session_candles(connection.ib, contract, interval, date)
+
+    @app.get("/api/search")
+    async def search_tickers(q: str = ""):
+        """The tickers that match q, by symbol or name, that can be profiled:
+        none for nothing typed, IB up or not."""
+        if not q.strip():
+            return []
+        require_ib()
+        return await search.find(q)
 
     @app.get("/api/session/{symbol}")
     async def session(symbol: str) -> date:
         """The latest session to have opened: the one in progress, or outside
         regular hours the last one (Friday's on a weekend), as IB lists them."""
-        if connection.status != "connected":
-            raise ConnectionError("IB is disconnected")
+        require_ib()
         return await contracts.session(await contracts.underlying(symbol), now())
 
     @app.get("/api/profile/{symbol}")

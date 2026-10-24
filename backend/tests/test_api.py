@@ -3,10 +3,11 @@ candles and GEX profile, and its live spot and candles over /ws."""
 
 import asyncio
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 
 import pytest
-from conftest import bar, complete_data, greeks, option_chain, option_key, until
+from conftest import bar, complete_data, description, greeks, option_chain, option_key, until
 from fastapi.testclient import TestClient
 from test_store import snapshot_of
 
@@ -535,3 +536,91 @@ def test_candles_of_a_session_must_be_a_date(serve, ports):
         response = client.get("/api/candles/SPY", params={"interval": "5m", "date": "x"})
 
     assert response.status_code == 422
+
+
+def test_search_lists_the_us_stocks_with_options_ib_finds(serve, ports, ib):
+    ib.matching_symbols = [
+        description("AAPL", "APPLE INC", "NASDAQ"),
+        description("AAPL", "APPLE INC-CDR", "AEQLIT", currency="CAD"),
+        description("APLE", "APPLE HOSPITALITY REIT INC", "NYSE", derivatives=()),
+        description("AAPL", "APPLE INC", "MEXI", sec_type="IND"),
+        description("AAPL", "", "", sec_type="FUT", derivatives=("FOP",)),
+    ]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/search", params={"q": "apple"})
+
+    assert response.json() == [
+        {"symbol": "AAPL", "name": "APPLE INC", "kind": "stock", "exchange": "NASDAQ"}
+    ]
+    assert ib.symbol_searches == ["apple"]
+
+
+def test_search_lists_a_symbol_ib_finds_twice_once(serve, ports, ib):
+    ib.matching_symbols = [
+        description("SPY", "SPDR S&P 500 ETF TRUST", "ARCA"),
+        description("SPY", "SPDR S&P 500 ETF TRUST", "BATS"),
+    ]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/search", params={"q": "spy"})
+
+    assert response.json() == [
+        {"symbol": "SPY", "name": "SPDR S&P 500 ETF TRUST", "kind": "stock", "exchange": "ARCA"}
+    ]
+
+
+def test_search_lists_first_the_indices_whose_symbol_starts_with_the_query(serve, ports, ib):
+    ib.matching_symbols = [description("SPY", "SPDR S&P 500 ETF TRUST", "ARCA")]
+    with serve(ports.listen()) as client:
+        sp = client.get("/api/search", params={"q": "SP"}).json()
+        r = client.get("/api/search", params={"q": "r"}).json()
+
+    assert [(m["symbol"], m["kind"]) for m in sp] == [("SPX", "index"), ("SPY", "stock")]
+    assert sp[0] == {"symbol": "SPX", "name": "S&P 500", "kind": "index", "exchange": "CBOE"}
+    assert r[0] == {"symbol": "RUT", "name": "Russell 2000", "kind": "index", "exchange": "RUSSELL"}
+
+
+def test_search_for_nothing_lists_nothing_and_asks_ib_nothing(serve, ports, ib):
+    ib.matching_symbols = [description("SPY", "SPDR S&P 500 ETF TRUST", "ARCA")]
+    with serve(ports.listen()) as client:
+        assert client.get("/api/search").json() == []
+        assert client.get("/api/search", params={"q": "  "}).json() == []
+
+    assert ib.symbol_searches == []
+
+
+def test_search_while_ib_is_disconnected_is_a_503(serve, ports, ib):
+    with serve(ports.free()) as client:
+        response = client.get("/api/search", params={"q": "spy"})
+
+    assert response.status_code == 503
+    assert response.json()["error"]
+    assert ib.symbol_searches == []
+
+
+def test_search_for_nothing_lists_nothing_while_ib_is_disconnected(serve, ports):
+    with serve(ports.free()) as client:
+        response = client.get("/api/search", params={"q": " "})
+
+    assert (response.status_code, response.json()) == (200, [])
+
+
+def test_search_ib_does_not_answer_is_a_503(serve, ports, ib):
+    ib.matching_symbols = None
+    with serve(ports.listen()) as client:
+        response = client.get("/api/search", params={"q": "spy"})
+
+    assert response.status_code == 503
+    assert "search" in response.json()["error"]
+
+
+def test_search_asks_ib_one_search_at_a_time(serve, ports, ib):
+    # IB takes no new search until it has answered the one before
+    ib.matching_symbols = [description("SPY", "SPDR S&P 500 ETF TRUST", "ARCA")]
+    ib.search_seconds = 0.1
+    with serve(ports.listen()) as client, ThreadPoolExecutor() as pool:
+        searches = [pool.submit(client.get, "/api/search", params={"q": q}) for q in ("s", "sp")]
+        responses = [search.result() for search in searches]
+
+    assert [r.status_code for r in responses] == [200, 200]
+    assert sorted(ib.symbol_searches) == ["s", "sp"]
+    assert ib.most_searches_in_flight == 1

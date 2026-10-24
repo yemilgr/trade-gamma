@@ -26,6 +26,8 @@ from eventkit import Event
 from ib_async import (
     BarData,
     BarDataList,
+    Contract,
+    ContractDescription,
     ContractDetails,
     Option,
     OptionChain,
@@ -107,6 +109,16 @@ class FakeIB:
         # How many of the next contract details requests IB answers with an
         # error, which ib_async returns as no details
         self.contract_details_errors = 0
+        # What a search for symbols (reqMatchingSymbolsAsync) answers,
+        # whatever is searched for: None, as ib_async returns when IB
+        # doesn't answer in 4 s; and every search made
+        self.matching_symbols: list[ContractDescription] | None = []
+        self.symbol_searches: list[str] = []
+        # How long IB takes to answer a search, and the most searches it
+        # has had to answer at once
+        self.search_seconds = 0.0
+        self._searches_in_flight = 0
+        self.most_searches_in_flight = 0
 
     async def connectAsync(self, host, port, clientId, timeout, **kwargs):
         if self.rejects:
@@ -301,6 +313,18 @@ class FakeIB:
             tickers.append(ticker)
         return tickers
 
+    async def reqMatchingSymbolsAsync(self, pattern: str):
+        self.symbol_searches.append(pattern)
+        self._searches_in_flight += 1
+        self.most_searches_in_flight = max(
+            self.most_searches_in_flight, self._searches_in_flight
+        )
+        try:
+            await asyncio.sleep(self.search_seconds)
+            return self.matching_symbols
+        finally:
+            self._searches_in_flight -= 1
+
     def tick(self, key: str, at: datetime | None = None, **prices):
         """IB streams new prices on key's open market data line, at a time
         (now unless given)."""
@@ -315,6 +339,26 @@ def option_key(trading_class: str, last_trade: str, strike: float, right: str) -
     """The local symbol FakeIB gives an option, by its trading class and the
     last day it trades as IB lists it: SPY 20261022 765C"""
     return f"{trading_class} {last_trade} {strike:g}{right}"
+
+
+def description(
+    symbol: str,
+    name: str = "",
+    exchange: str = "NASDAQ",
+    sec_type: str = "STK",
+    currency: str = "USD",
+    derivatives: tuple[str, ...] = ("OPT", "WAR"),
+) -> ContractDescription:
+    """A contract as a search for symbols lists it: by default a US stock
+    with options."""
+    contract = Contract(
+        symbol=symbol,
+        secType=sec_type,
+        primaryExchange=exchange,
+        currency=currency,
+        description=name,
+    )
+    return ContractDescription(contract, list(derivatives))
 
 
 def greeks(gamma: float | None, iv: float | None = 0.12) -> OptionComputation:

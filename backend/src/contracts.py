@@ -14,19 +14,21 @@ from .models import ET
 
 
 class _Index(NamedTuple):
-    """Where IB lists an index whose options are profiled, and its series."""
+    """Where IB lists an index whose options are profiled, its series, and
+    its name."""
 
     exchange: str
     # The trading class of its options settled at the close (PM); its
     # monthlies, named like the index, settle at the open (AM)
     pm_class: str
+    name: str
 
 
 # The indices whose options are profiled, by symbol
 INDICES = {
-    "SPX": _Index("CBOE", "SPXW"),
-    "NDX": _Index("NASDAQ", "NDXP"),
-    "RUT": _Index("RUSSELL", "RUTW"),
+    "SPX": _Index("CBOE", "SPXW", "S&P 500"),
+    "NDX": _Index("NASDAQ", "NDXP", "Nasdaq 100"),
+    "RUT": _Index("RUSSELL", "RUTW", "Russell 2000"),
 }
 
 

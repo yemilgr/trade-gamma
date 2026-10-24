@@ -66,6 +66,15 @@ export type Profile = {
 // A recorded profile to choose from: "último", or a quarter hour like "10:15"
 export type ProfileChoice = { id: number; label: string; ts: string }
 
+// A ticker IB's search finds that can be profiled: a stock or ETF with
+// options, or an index, with its name and primary exchange
+export type SearchMatch = {
+  symbol: string
+  name: string
+  kind: 'stock' | 'index'
+  exchange: string
+}
+
 // A subscribed ticker's profile, each cycle during regular hours
 export type ProfileMessage = { type: 'profile'; profile: Profile }
 

@@ -207,6 +207,11 @@ kbd {
   letter-spacing: 0.06em;
 }
 
+.launcher-notice {
+  padding: 8px 16px;
+  color: var(--text-muted);
+}
+
 .launcher-empty {
   padding: 16px;
   color: var(--text-muted);

@@ -29,37 +29,58 @@ export function typedTicker(symbol: string): Ticker {
 // The most recent tickers kept: as many as fit with no scroll
 export const MAX_RECENTS = 8
 
+// A ticker with the name and exchange it lacks, if known elsewhere
+function filled(ticker: Ticker, known: Ticker | undefined): Ticker {
+  return {
+    ...ticker,
+    name: ticker.name ?? known?.name ?? null,
+    exchange: ticker.exchange ?? known?.exchange ?? null,
+  }
+}
+
 /**
  * The recent tickers with one loaded: it goes first, and the oldest past 8
  * drops out. A ticker typed in keeps the name and exchange it had.
  */
 export function remember(recents: Ticker[], loaded: Ticker): Ticker[] {
   const before = recents.find((recent) => recent.symbol === loaded.symbol)
-  const first = {
-    ...loaded,
-    name: loaded.name ?? before?.name ?? null,
-    exchange: loaded.exchange ?? before?.exchange ?? null,
-  }
+  const first = filled(loaded, before)
   const others = recents.filter((recent) => recent !== before)
   return [first, ...others].slice(0, MAX_RECENTS)
 }
 
-// A section's heading, a ticker to load, or what's typed, to load as it is
+// Where IB's search for what's typed is at: not asked (nothing typed),
+// waiting for its answer, failed and why, or its answer
+export type SearchState =
+  | { state: 'idle' }
+  | { state: 'pending' }
+  | { state: 'failed'; reason: string }
+  | { state: 'done'; matches: Ticker[] }
+
+// A section's heading, a word on where IB's search is at, a ticker to
+// load, or what's typed, to load as it is
 export type Row =
   | { type: 'heading'; label: string }
+  | { type: 'notice'; text: string }
   | { type: 'ticker'; ticker: Ticker }
   | { type: 'typed'; symbol: string }
 
 /**
  * The launcher's rows for what's typed: the recent tickers that match it,
- * under RECIENTES; and last, what's typed, to load as it is, unless a row
- * has that symbol.
+ * under RECIENTES, named after what IB finds if they have no name; what IB
+ * finds but those, under RESULTADOS; and last, what's typed, to load as it
+ * is, unless a row has that symbol.
  */
-export function rows(query: string, recents: Ticker[]): Row[] {
+export function rows(query: string, recents: Ticker[], search: SearchState): Row[] {
   const typed = query.trim().toUpperCase()
-  const matching = recents.filter(
-    (ticker) => ticker.symbol.startsWith(typed) || ticker.name?.toUpperCase().includes(typed),
-  )
+  const matches = search.state === 'done' ? search.matches : []
+  const matching = recents
+    .filter(
+      (ticker) => ticker.symbol.startsWith(typed) || ticker.name?.toUpperCase().includes(typed),
+    )
+    .map((ticker) => filled(ticker, matches.find((match) => match.symbol === ticker.symbol)))
+  const listed = new Set(matching.map((ticker) => ticker.symbol))
+  const found = matches.filter((match) => !listed.has(match.symbol))
   const shown: Row[] = []
   if (matching.length > 0) {
     shown.push(
@@ -67,30 +88,45 @@ export function rows(query: string, recents: Ticker[]): Row[] {
       ...matching.map((ticker): Row => ({ type: 'ticker', ticker })),
     )
   }
-  if (typed && !matching.some((ticker) => ticker.symbol === typed)) {
+  if (found.length > 0) {
+    shown.push(
+      { type: 'heading', label: `RESULTADOS (${found.length})` },
+      ...found.map((ticker): Row => ({ type: 'ticker', ticker })),
+    )
+  } else if (search.state === 'pending' || search.state === 'failed') {
+    const text = search.state === 'pending' ? 'buscando…' : search.reason
+    shown.push({ type: 'heading', label: 'RESULTADOS' }, { type: 'notice', text })
+  }
+  if (typed && !listed.has(typed) && !found.some((ticker) => ticker.symbol === typed)) {
     shown.push({ type: 'typed', symbol: typed })
   }
   return shown
 }
 
+// Whether a row loads something: not a heading or a notice
+function loads(row: Row): boolean {
+  return row.type === 'ticker' || row.type === 'typed'
+}
+
 /**
  * The row selected as what's typed changes: the one whose symbol it is, else
- * the first past the headings; null with none.
+ * the first that loads something; null with none.
  */
 export function initialSelection(query: string, shown: Row[]): number | null {
   const typed = query.trim().toUpperCase()
   const exact = shown.findIndex((row) => row.type === 'ticker' && row.ticker.symbol === typed)
-  const first = exact === -1 ? shown.findIndex((row) => row.type !== 'heading') : exact
+  const first = exact === -1 ? shown.findIndex(loads) : exact
   return first === -1 ? null : first
 }
 
 /**
  * The row selected a step down (1) or up (-1) from the one that is, past
- * the headings; the same one at either end, with no wrapping round.
+ * the headings and notices; the same one at either end, with no wrapping
+ * round.
  */
 export function move(shown: Row[], selected: number, step: 1 | -1): number {
   for (let next = selected + step; next >= 0 && next < shown.length; next += step) {
-    if (shown[next].type !== 'heading') return next
+    if (loads(shown[next])) return next
   }
   return selected
 }

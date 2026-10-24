@@ -6,6 +6,7 @@ import {
   fetchProfiles,
   fetchSession,
   fetchSessions,
+  reasonOf,
 } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
@@ -47,15 +48,11 @@ const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
 const NO_STRINGS: string[] = []
 
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return `${symbol}: ticker desconocido (ni acción ni ETF en IB)`
   }
-  return `${symbol}: no se pudieron cargar las velas (${reason(error)})`
+  return `${symbol}: no se pudieron cargar las velas (${reasonOf(error)})`
 }
 
 function profileError(symbol: string, error: unknown): string {
@@ -63,9 +60,9 @@ function profileError(symbol: string, error: unknown): string {
     return `${symbol}: sin opciones en IB, no hay perfil de GEX`
   }
   if (error instanceof ApiError && error.status === 403) {
-    return `${symbol}: la cuenta no tiene permisos de datos de IB para este ticker (${reason(error)})`
+    return `${symbol}: la cuenta no tiene permisos de datos de IB para este ticker (${reasonOf(error)})`
   }
-  return `${symbol}: no se pudo cargar el perfil de GEX (${reason(error)})`
+  return `${symbol}: no se pudo cargar el perfil de GEX (${reasonOf(error)})`
 }
 
 function App() {
@@ -186,7 +183,7 @@ function App() {
       },
       (failure: unknown) => {
         if (current) {
-          setRecordedFailure(`${symbol}: no se pudieron cargar las grabaciones (${reason(failure)})`)
+          setRecordedFailure(`${symbol}: no se pudieron cargar las grabaciones (${reasonOf(failure)})`)
         }
       },
     )

@@ -1,6 +1,40 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { initialSelection, move, rows, typedTicker, type Row, type Ticker } from '../launcher.ts'
+import { ApiError, fetchSearch, reasonOf } from '../api.ts'
+import {
+  initialSelection,
+  move,
+  rows,
+  typedTicker,
+  type Row,
+  type SearchState,
+  type Ticker,
+} from '../launcher.ts'
+import type { SearchMatch } from '../types.ts'
 import { TickerIcon } from './TickerIcon.tsx'
+
+// IB is asked once typing stops for this long
+const SEARCH_DELAY_MS = 250
+
+// The same objects each render, so the selection can tell when they change
+const IDLE: SearchState = { state: 'idle' }
+const PENDING: SearchState = { state: 'pending' }
+
+// The answer to a search: for what was typed when it was asked
+type Answer = { query: string; search: SearchState }
+
+function failureOf(error: unknown): SearchState {
+  // The backend's 503: IB is down, or didn't answer the search
+  const reason =
+    error instanceof ApiError && error.status === 503
+      ? 'sin búsqueda: IB desconectado o sin respuesta'
+      : `no se pudo buscar en IB (${reasonOf(error)})`
+  return { state: 'failed', reason }
+}
+
+// A match as a row shows it: a name or exchange IB left blank is none
+function tickerOf(match: SearchMatch): Ticker {
+  return { ...match, name: match.name || null, exchange: match.exchange || null }
+}
 
 type Props = {
   // The recent tickers, the last loaded first
@@ -9,8 +43,8 @@ type Props = {
   onClose: () => void
 }
 
-// What a row loads, if it's not a heading
-function tickerOf(row: Row): Ticker | null {
+// What a row loads, if it's not a heading or a notice
+function loadedBy(row: Row): Ticker | null {
   if (row.type === 'ticker') return row.ticker
   if (row.type === 'typed') return typedTicker(row.symbol)
   return null
@@ -23,24 +57,33 @@ function labelOf(ticker: Ticker): string | null {
 
 /**
  * The ticker launcher: a search field over the recent tickers that match
- * what's typed, and what's typed, to load as it is. Up and down choose,
- * Enter or a click loads, Escape or a click outside closes.
+ * what's typed, what IB finds for it, and what's typed, to load as it is.
+ * Up and down choose, Enter or a click loads, Escape or a click outside
+ * closes.
  */
 export function TickerLauncher({ recents, onLoad, onClose }: Props) {
   const [query, setQuery] = useState('')
-  const shown = rows(query, recents)
-  // The row moved to with the arrows or the pointer, among the rows of the
-  // query and recent tickers it was moved among: once either changes (a
-  // ticker's candles can load with the launcher open), the selection is the
-  // initial one again
-  const [moved, setMoved] = useState<{ query: string; recents: Ticker[]; index: number } | null>(
-    null,
-  )
+  // IB's answer for what's typed, if it's the last one to come; an answer
+  // for what was typed before is never shown
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const asked = query.trim()
+  const search = !asked ? IDLE : answer?.query === asked ? answer.search : PENDING
+  const shown = rows(query, recents, search)
+  // The row moved to with the arrows or the pointer, among the rows it was
+  // moved among: once what's typed, the recent tickers (a ticker's candles
+  // can load with the launcher open) or IB's answer change, the selection
+  // is the initial one again
+  const [moved, setMoved] = useState<{
+    query: string
+    recents: Ticker[]
+    search: SearchState
+    index: number
+  } | null>(null)
   const selected =
-    moved && moved.query === query && moved.recents === recents
+    moved && moved.query === query && moved.recents === recents && moved.search === search
       ? moved.index
       : initialSelection(query, shown)
-  const select = (index: number) => setMoved({ query, recents, index })
+  const select = (index: number) => setMoved({ query, recents, search, index })
   // Focus goes back where it was once the launcher closes
   const [focused] = useState(() => document.activeElement)
   const input = useRef<HTMLInputElement>(null)
@@ -54,13 +97,35 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
     }
   }, [focused])
 
+  // IB is asked once typing stops
+  useEffect(() => {
+    if (!asked) return
+    let current = true
+    const timer = setTimeout(() => {
+      fetchSearch(asked).then(
+        (matches) => {
+          if (current) {
+            setAnswer({ query: asked, search: { state: 'done', matches: matches.map(tickerOf) } })
+          }
+        },
+        (failure: unknown) => {
+          if (current) setAnswer({ query: asked, search: failureOf(failure) })
+        },
+      )
+    }, SEARCH_DELAY_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [asked])
+
   // The row selected stays in view as it moves
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
 
   const load = (index: number | null) => {
-    const ticker = index === null ? null : tickerOf(shown[index])
+    const ticker = index === null ? null : loadedBy(shown[index])
     if (ticker) onLoad(ticker)
   }
 
@@ -128,7 +193,14 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
                 </li>
               )
             }
-            const ticker = tickerOf(row)!
+            if (row.type === 'notice') {
+              return (
+                <li key="notice" className="launcher-notice" role="presentation">
+                  {row.text}
+                </li>
+              )
+            }
+            const ticker = loadedBy(row)!
             const label = labelOf(ticker)
             return (
               <li

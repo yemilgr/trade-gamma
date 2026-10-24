@@ -65,6 +65,7 @@ trade-gamma/
 │   │   ├── gex.py            # cálculo puro: GEX, mayores, ZG, Black-Scholes
 │   │   ├── store.py          # SQLite
 │   │   ├── candles.py        # velas históricas + keepUpToDate
+│   │   ├── search.py         # búsqueda de tickers en IB (reqMatchingSymbols)
 │   │   ├── streams.py        # suscripción de IB compartida entre clientes WebSocket
 │   │   ├── subscriptions.py  # a qué está suscrito cada cliente WebSocket
 │   │   ├── scheduler.py      # ciclos, watchlist + activos, horario regular
@@ -247,6 +248,7 @@ REST (JSON):
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
 | GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close"}]` |
+| GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
 
@@ -302,6 +304,12 @@ Errores:
 - Un ticker que no existe devuelve `404 {"error": "…"}`.
 - Si IB rechaza el precio del subyacente porque la cuenta no tiene permisos de esos datos (§11.1), el perfil devuelve `403 {"error": "…"}` con el mensaje de IB.
 - Si IB está desconectado, lo que necesita IB devuelve `503`, pero lo grabado se sigue sirviendo.
+
+### 7.9 Búsqueda (`search`)
+
+- `reqMatchingSymbols(lo escrito)`: IB busca por símbolo y por nombre. Solo quedan los contratos `STK` en USD con `OPT` entre sus derivados (acciones y ETFs de EE. UU. con opciones, que IB no distingue), cada símbolo una vez, con su nombre (`description`) y su mercado principal (`primaryExchange`).
+- Delante van los índices de §7.2 cuyo símbolo empieza por lo escrito, con su nombre fijo (S&P 500, Nasdaq 100, Russell 2000).
+- Lo escrito vacío no pregunta a IB. IB no admite una búsqueda nueva hasta que responde la anterior, así que se hacen de una en una. Si IB no responde (ib_async se rinde a los 4 s), es un `503`.
 
 ## 8. Frontend
 
@@ -366,10 +374,12 @@ Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
 - **Tickers recientes:** los que cargaron bien en este navegador, el último primero, sin repetirse y hasta 8. Se guardan en el `localStorage` del navegador; si no se pueden guardar ni leer, la lista empieza vacía. Un ticker que da error no entra.
 - **Filas:**
   - Con el campo vacío, la sección RECIENTES con todos.
-  - Al escribir, los recientes cuyo símbolo empieza por lo escrito o cuyo nombre lo contiene, sin distinguir mayúsculas; y al final "cargar «XYZ»" (lo escrito en mayúsculas) si no es el símbolo de ninguna fila.
+  - Al escribir, los recientes cuyo símbolo empieza por lo escrito o cuyo nombre lo contiene, sin distinguir mayúsculas; debajo, RESULTADOS (n), lo que encuentra la búsqueda (§7.9) salvo esos recientes; y al final "cargar «XYZ»" (lo escrito en mayúsculas) si no es el símbolo de ninguna fila.
+  - La búsqueda se pide 250 ms después de la última tecla, y una respuesta para algo escrito antes no se muestra nunca. Mientras responde, RESULTADOS dice "buscando…"; si falla (IB desconectado, o sin respuesta), lo dice ahí, y los recientes y "cargar «XYZ»" siguen.
+  - Un reciente sin nombre toma el de la búsqueda, y un ticker cargado desde una fila guarda en recientes su nombre y su mercado.
   - Cada fila lleva icono, símbolo, nombre si se conoce, y una etiqueta: `índice` en SPX, NDX y RUT (con su nombre fijo: S&P 500, Nasdaq 100, Russell 2000), y si no el mercado principal, si se conoce.
 - **Icono:** un monograma. Los índices tienen uno fijo (`500`, `100`, `2000`); el resto, sus letras sobre un color fijo derivado del símbolo.
-- **Selección:** al escribir, la fila cuyo símbolo es exactamente lo escrito, y si no hay, la primera. ↑/↓ la mueven, saltan las cabeceras y no dan la vuelta; pasar el ratón por una fila la selecciona.
+- **Selección:** al escribir, la fila cuyo símbolo es exactamente lo escrito, y si no hay, la primera. ↑/↓ la mueven, saltan las cabeceras y los avisos ("buscando…") y no dan la vuelta; pasar el ratón por una fila la selecciona.
 - **Cargar:** Enter o un clic cargan la fila seleccionada y cierran el lanzador. Se vuelve a la vista en vivo y se pide el perfil otra vez, también con el mismo ticker. Si el ticker no carga, el error sale en la barra superior.
 
 ## 9. Tests
