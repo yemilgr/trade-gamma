@@ -139,5 +139,5 @@ Un **lanzador**: con ⌘K (Ctrl+K fuera de Mac), desde cualquier parte de la pá
 
 ## Notas
 
-- El CDN de logos no se ha comprobado en esta sesión: si `image-stock/<SYMBOL>.png` deja de servir o pide clave, basta cambiar la URL en el componente del icono; el monograma cubre el fallo mientras tanto. Pedir el logo revela al CDN qué tickers se miran; para un dashboard local se acepta.
+- El CDN de logos, comprobado el 2026-10-24 (ticket 03): sirve PNG sin clave, da 404 para un símbolo sin logo y manda `access-control-allow-origin: *`. Si deja de servir o pide clave, basta cambiar la URL en el componente del icono; el monograma cubre el fallo mientras tanto. Pedir el logo revela al CDN qué tickers se miran; para un dashboard local se acepta.
 - Al terminar: actualizar `docs/SPEC.md` §8.1 (la barra superior ya no tiene "ticker: texto libre", y el lanzador tiene su propio apartado), la lista de endpoints de la API, y el `CLAUDE.md` (el endpoint, el módulo de búsqueda, el lanzador y `npm test`).

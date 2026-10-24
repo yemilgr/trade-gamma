@@ -212,7 +212,7 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
                 onPointerMove={() => select(index)}
                 onClick={() => load(index)}
               >
-                <TickerIcon ticker={ticker} />
+                <TickerIcon ticker={ticker} withLogo={row.type === 'ticker'} />
                 {row.type === 'typed' ? (
                   <span className="launcher-row-typed">
                     cargar «<strong>{row.symbol}</strong>»
