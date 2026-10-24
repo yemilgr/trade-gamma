@@ -299,6 +299,7 @@ function App() {
             candles={loaded.candles}
             spot={spot}
             snapshotAt={snapshotAt}
+            profileTs={shownProfile?.ts ?? null}
             bars={bars}
             metric={metric}
             strikes={strikes}

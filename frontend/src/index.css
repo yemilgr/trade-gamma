@@ -228,6 +228,22 @@ body {
   pointer-events: none;
 }
 
+/* Right of Lightweight Charts' logo (left 10px, bottom 10px, 35×19), above the time axis */
+.profile-time {
+  position: absolute;
+  bottom: 38px;
+  left: 54px;
+  z-index: 3;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .gex-tooltip {
   position: absolute;
   z-index: 4;

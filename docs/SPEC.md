@@ -76,7 +76,7 @@ trade-gamma/
 │   └── src/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
-│       ├── components/       # TopBar, Legend, StatusBadge, Tooltip
+│       ├── components/       # TopBar, Legend, StatusBadge, Tooltip, ProfileTime
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
 └── docs/
     ├── SPEC.md
@@ -317,6 +317,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - botón **líneas**;
   - a la derecha, el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
+- **Hora del perfil:** abajo a la izquierda, el día y la hora (ET) de la foto del perfil que se muestra: `GEX · 24 oct, 15:44:12 ET`.
 - **Gráfico:** ocupa el resto de la pantalla.
 
 ### 8.2 Gráfico
