@@ -62,3 +62,12 @@ El que tiene al menos una UI suscrita.
 
 **Modo de datos**:
 `live`, o `frozen`: los últimos valores al cierre que da IB, "cierre" en la UI.
+
+### Vista
+
+**Lanzador**:
+La ventana flotante (⌘K) para buscar un ticker y cambiar a él.
+_Evitar_: paleta, buscador
+
+**Ticker reciente**:
+Uno que se cargó bien en este navegador; los más recientes primero, hasta 8. Un ticker que no se pudo cargar no lo es.
