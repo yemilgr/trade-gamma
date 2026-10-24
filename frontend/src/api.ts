@@ -47,3 +47,8 @@ export function fetchSessions(symbol: string): Promise<string[]> {
 export function fetchProfiles(symbol: string, session: string): Promise<ProfileChoice[]> {
   return get(`/api/profiles/${encodeURIComponent(symbol)}?date=${session}`)
 }
+
+/** The latest session (YYYY-MM-DD) to have opened: the one in progress, or the last one. */
+export function fetchSession(symbol: string): Promise<string> {
+  return get(`/api/session/${encodeURIComponent(symbol)}`)
+}

@@ -115,6 +115,157 @@ body {
   outline-offset: 1px;
 }
 
+/* The session: a weekday a step at a time, or any up to the latest on a calendar */
+.session-picker {
+  position: relative;
+}
+
+.session-picker-row {
+  display: flex;
+  gap: 2px;
+}
+
+.session-picker-row button,
+.session-calendar button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.session-picker-row button {
+  height: 28px;
+}
+
+.session-picker-step {
+  width: 24px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.session-picker-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 112px;
+  padding: 0 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-picker-latest {
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--spot);
+}
+
+.session-picker-row button:disabled,
+.session-calendar button:disabled {
+  color: var(--border);
+  cursor: default;
+}
+
+.session-picker-row button:focus-visible,
+.session-calendar button:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.session-calendar {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  width: 232px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.session-calendar-head,
+.session-calendar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.session-calendar-head {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.session-calendar-head button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.session-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.session-calendar-weekday {
+  font-size: 11px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.session-calendar-grid button {
+  position: relative;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-calendar-grid button:not(:disabled):hover {
+  border-color: var(--border);
+}
+
+.session-calendar-grid button[aria-pressed='true'] {
+  border-color: var(--spot);
+  font-weight: 600;
+}
+
+/* A dot under the days with GEX recordings */
+.session-calendar-grid button.recorded::after,
+.session-calendar-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--positive);
+}
+
+.session-calendar-grid button.recorded::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 2px);
+}
+
+.session-calendar-dot {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.session-calendar-foot {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.session-calendar-foot button {
+  height: 22px;
+  padding: 0 8px;
+}
+
 .top-bar-error,
 .top-bar-notice {
   align-self: flex-end;

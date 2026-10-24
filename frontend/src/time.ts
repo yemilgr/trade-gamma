@@ -70,3 +70,62 @@ export function dayET(unixSeconds: number): string {
 export function dayTimeET(iso: string): string {
   return dayTime.format(Date.parse(iso))
 }
+
+// Sessions are dates (2026-10-23), worked on at noon UTC so no time zone moves their day
+function sessionDay(session: string): Date {
+  return new Date(`${session}T12:00:00Z`)
+}
+
+function sessionOf(day: Date): string {
+  return day.toISOString().slice(0, 10)
+}
+
+/** Whether a date (2026-10-24) is a Saturday or Sunday, with no session */
+export function isWeekend(session: string): boolean {
+  const weekday = sessionDay(session).getUTCDay()
+  return weekday === 0 || weekday === 6
+}
+
+/** The date step days after a session's, weekends skipped: the next session's, or with -1 the one before */
+export function stepSession(session: string, step: 1 | -1): string {
+  const day = sessionDay(session)
+  do day.setUTCDate(day.getUTCDate() + step)
+  while (isWeekend(sessionOf(day)))
+  return sessionOf(day)
+}
+
+/** The weekday on or before a date: a weekend's Friday */
+export function weekdayOnOrBefore(session: string): string {
+  return isWeekend(session) ? stepSession(session, -1) : session
+}
+
+/**
+ * The latest session to have opened at now, as a guess while the backend
+ * hasn't said (it knows holidays): today's from 9:30 ET on a weekday, else
+ * the last weekday's.
+ */
+export function guessLatestSession(now: Date): string {
+  const today = dateET(now)
+  return !isWeekend(today) && secondsSinceMidnightET(now) >= 9.5 * 3600
+    ? today
+    : stepSession(today, -1)
+}
+
+const sessionLabel = new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+})
+
+/** vie, 23 oct */
+export function sessionLabelOf(session: string): string {
+  return sessionLabel.format(sessionDay(session))
+}
+
+const monthLabel = new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+
+/** octubre de 2026, for a month's first session date or any date in it */
+export function monthLabelOf(session: string): string {
+  return monthLabel.format(sessionDay(session))
+}

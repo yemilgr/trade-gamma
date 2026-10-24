@@ -122,6 +122,14 @@ def create_app(
         contract = await contracts.underlying(symbol)
         return await session_candles(connection.ib, contract, interval, date)
 
+    @app.get("/api/session/{symbol}")
+    async def session(symbol: str) -> date:
+        """The latest session to have opened: the one in progress, or outside
+        regular hours the last one (Friday's on a weekend), as IB lists them."""
+        if connection.status != "connected":
+            raise ConnectionError("IB is disconnected")
+        return await contracts.session(await contracts.underlying(symbol), now())
+
     @app.get("/api/profile/{symbol}")
     async def profile(symbol: str, snapshot: int | Literal["latest"] | None = None):
         """What to show now (a snapshot taken now, or outside regular hours

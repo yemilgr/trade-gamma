@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, fetchCandles, fetchProfile, fetchProfiles, fetchSessions } from './api.ts'
+import {
+  ApiError,
+  fetchCandles,
+  fetchProfile,
+  fetchProfiles,
+  fetchSession,
+  fetchSessions,
+} from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
 import { TopBar } from './components/TopBar.tsx'
-import { dateET } from './time.ts'
+import { guessLatestSession } from './time.ts'
 import type {
   Candle,
   Interval,
@@ -27,8 +34,8 @@ type ProfileRequest = { symbol: string }
 type ProfileOutcome = { request: ProfileRequest; error: string | null }
 
 // What a ticker has recorded, as last listed, and the profiles to choose
-// from in the session being viewed
-type Recordings = { symbol: string; session: string | null; sessions: string[]; profiles: ProfileChoice[] }
+// from in the session being viewed (a date)
+type Recordings = { symbol: string; session: string; sessions: string[]; profiles: ProfileChoice[] }
 
 // The same empty arrays each render, so the chart's effects don't rerun
 const NO_BARS: ProfileBar[] = []
@@ -70,8 +77,11 @@ function App() {
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
-  // A past session (a date) or today's (null); and a past profile of it, by
-  // its quarter hour, or the latest (null)
+  // The latest session to have opened: today's from its open, else the
+  // last one's (Friday's on a weekend). A guess until the backend says
+  const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
+  // A past session (a date) or the latest (null); and a past profile of it,
+  // by its quarter hour, or the latest (null)
   const [session, setSession] = useState<string | null>(null)
   const [profileLabel, setProfileLabel] = useState<string | null>(null)
   const [recordings, setRecordings] = useState<Recordings | null>(null)
@@ -120,13 +130,30 @@ function App() {
   // Each cycle's profile message means a new recording to list
   const [cycles, setCycles] = useState(0)
 
-  // What's recorded: listed again each cycle, since a new snapshot is in it
+  // The latest session, asked again each cycle: a new one starts at the open.
+  // While the backend can't say (IB is down) the guess stands
   useEffect(() => {
     if (!symbol) return
     let current = true
-    Promise.all([fetchSessions(symbol), fetchProfiles(symbol, session ?? dateET(new Date()))]).then(
+    fetchSession(symbol).then(
+      (latest) => {
+        if (current) setLatestSession(latest)
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, cycles])
+
+  // What's recorded: listed again each cycle, since a new snapshot is in it
+  const viewedSession = session ?? latestSession
+  useEffect(() => {
+    if (!symbol) return
+    let current = true
+    Promise.all([fetchSessions(symbol), fetchProfiles(symbol, viewedSession)]).then(
       ([sessions, profiles]) => {
-        if (current) setRecordings({ symbol, session, sessions, profiles })
+        if (current) setRecordings({ symbol, session: viewedSession, sessions, profiles })
       },
       (failure: unknown) => {
         if (current) {
@@ -137,10 +164,10 @@ function App() {
     return () => {
       current = false
     }
-  }, [symbol, session, cycles])
+  }, [symbol, viewedSession, cycles])
 
   const ofSymbol = recordings && recordings.symbol === symbol ? recordings : null
-  const listed = ofSymbol && ofSymbol.session === session ? ofSymbol.profiles : null
+  const listed = ofSymbol && ofSymbol.session === viewedSession ? ofSymbol.profiles : null
   let frozenId: number | null = null
   if (frozen && listed) {
     const chosen =
@@ -214,11 +241,8 @@ function App() {
         : NO_LEVELS,
     [shownProfile, metric, levelsShown],
   )
-  // The session dropdown: the past ones with recordings, newest first
-  const today = dateET(new Date())
-  const pastSessions = ofSymbol
-    ? ofSymbol.sessions.filter((date) => date !== today).reverse()
-    : NO_STRINGS
+  // Marked on the session picker's calendar
+  const recordedSessions = ofSymbol ? ofSymbol.sessions : NO_STRINGS
   // The quarter hours after "último", once each
   const profileLabels = listed
     ? [...new Set(listed.slice(1).map((choice) => choice.label))]
@@ -249,8 +273,9 @@ function App() {
     <div className="app">
       <TopBar
         defaultSymbol={requested.symbol}
-        sessions={pastSessions}
-        session={session ?? ''}
+        latestSession={latestSession}
+        session={viewedSession}
+        recordedSessions={recordedSessions}
         profileLabels={profileLabels}
         profileLabel={profileLabel ?? ''}
         interval={requested.interval}
@@ -267,11 +292,12 @@ function App() {
           setRecordedFailure(null)
         }}
         onSession={(date) => {
-          setSession(date || null)
+          const past = date === latestSession ? null : date
+          setSession(past)
           setProfileLabel(null)
           setRecordedFailure(null)
-          // Back to today's latest: the live view
-          if (!date) {
+          // Back to the latest session's latest profile: the live view
+          if (past === null) {
             if (frozen) setProfile(null)
             setProfileRequest({ symbol: requested.symbol })
           }

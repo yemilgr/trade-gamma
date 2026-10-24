@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
+import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m']
@@ -10,10 +11,12 @@ const METRICS: Metric[] = ['VOL', 'OI']
 type Props = {
   // The ticker the input starts with
   defaultSymbol: string
-  // The past sessions with recordings, newest first; today's is always there
-  sessions: string[]
-  // The session shown: a date, or '' for today's
+  // The latest session to have opened, the live view's
+  latestSession: string
+  // The session shown
   session: string
+  // The sessions with recordings
+  recordedSessions: string[]
   // The quarter hours to choose from besides "último"
   profileLabels: string[]
   // The profile shown: a quarter hour, or '' for "último"
@@ -36,8 +39,9 @@ type Props = {
 
 export function TopBar({
   defaultSymbol,
-  sessions,
+  latestSession,
   session,
+  recordedSessions,
   profileLabels,
   profileLabel,
   interval,
@@ -74,19 +78,12 @@ export function TopBar({
           spellCheck={false}
         />
       </form>
-      <div className="field">
-        <label htmlFor="session">sesión</label>
-        <select
-          id="session"
-          value={session}
-          onChange={(event) => onSession(event.target.value)}
-        >
-          <option value="">hoy</option>
-          {sessions.map((date) => (
-            <option key={date}>{date}</option>
-          ))}
-        </select>
-      </div>
+      <SessionPicker
+        latest={latestSession}
+        session={session}
+        recorded={recordedSessions}
+        onSession={onSession}
+      />
       <div className="field">
         <label htmlFor="profile">perfil</label>
         <select

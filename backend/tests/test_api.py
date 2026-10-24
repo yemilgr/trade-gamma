@@ -433,6 +433,25 @@ def test_sessions_are_the_dates_a_ticker_has_recordings_of(serve, ports, db_path
         assert client.get("/api/sessions/IWM").json() == []
 
 
+def test_the_session_is_the_one_in_progress_during_regular_hours(serve, ports, ib):
+    # The clock is at 14:00 on Thursday the 22nd
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
+    with serve(ports.listen()) as client:
+        assert client.get("/api/session/spy").json() == "2026-10-22"
+
+
+def test_on_a_weekend_the_session_is_fridays(serve, ports, ib, clock):
+    ib.liquid_hours["SPY"] = "20261023:0930-20261023:1600;20261026:0930-20261026:1600"
+    clock.at = datetime(2026, 10, 24, 11, 0, tzinfo=ET)
+    with serve(ports.listen()) as client:
+        assert client.get("/api/session/SPY").json() == "2026-10-23"
+
+
+def test_the_session_needs_ib(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.get("/api/session/SPY").status_code == 503
+
+
 def test_the_watchlist_is_recorded_each_cycle_with_no_client_connected(serve, ports, ib):
     # The clock is at 14:00 on the 22nd
     ib.liquid_hours["SPY"] = "20261022:0930-20261022:1600"
