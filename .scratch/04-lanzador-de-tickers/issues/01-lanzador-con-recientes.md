@@ -71,9 +71,11 @@ El **lanzador** sustituye al campo de texto del ticker. Todavía no busca en IB:
     - Tab no sale del campo.
     - El campo y la lista tienen `aria-label`.
     - Los colores de la selección y del fondo son tokens de `:root`.
-  - **Sin cambiar:**
-    - Los índices se definen en dos sitios del frontend: el nombre y el mercado en `launcher.ts`, el monograma y el color en `TickerIcon`.
-    - La selección no se recalcula si los recientes cambian con el lanzador abierto (unas velas que terminan de cargar justo después de abrirlo). No rompe nada.
+  - **Después de la revisión:**
+    - Los índices del frontend están en una sola tabla, `INDICES` de `launcher.ts`, con el nombre, el mercado, el monograma y el color. El backend sigue teniendo la suya.
+    - La selección se deriva de lo escrito y de los recientes. Cuando cambia cualquiera de los dos (por ejemplo, unas velas que terminan de cargar con el lanzador abierto), vuelve a ser la inicial.
+    - El árbol de ficheros del §4 de `docs/SPEC.md` lista los ficheros nuevos.
+  - **Sin cambiar:** la barra superior se sale de la pantalla a anchos de móvil. Ya pasaba antes y queda fuera de este ticket.
   - **Comprobado en el navegador**, con el backend y TWS en marcha:
     - ⌘K con el foco en el selector de velas, y ⌘K otra vez para cerrar;
     - Esc y el clic en el fondo, y en los dos casos el foco vuelve al selector;

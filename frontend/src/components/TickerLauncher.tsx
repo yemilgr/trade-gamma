@@ -29,7 +29,18 @@ function labelOf(ticker: Ticker): string | null {
 export function TickerLauncher({ recents, onLoad, onClose }: Props) {
   const [query, setQuery] = useState('')
   const shown = rows(query, recents)
-  const [selected, setSelected] = useState(() => initialSelection('', shown))
+  // The row moved to with the arrows or the pointer, among the rows of the
+  // query and recent tickers it was moved among: once either changes (a
+  // ticker's candles can load with the launcher open), the selection is the
+  // initial one again
+  const [moved, setMoved] = useState<{ query: string; recents: Ticker[]; index: number } | null>(
+    null,
+  )
+  const selected =
+    moved && moved.query === query && moved.recents === recents
+      ? moved.index
+      : initialSelection(query, shown)
+  const select = (index: number) => setMoved({ query, recents, index })
   // Focus goes back where it was once the launcher closes
   const [focused] = useState(() => document.activeElement)
   const input = useRef<HTMLInputElement>(null)
@@ -87,16 +98,12 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
             value={query}
             autoComplete="off"
             spellCheck={false}
-            onChange={(event) => {
-              const typed = event.target.value
-              setQuery(typed)
-              setSelected(initialSelection(typed, rows(typed, recents)))
-            }}
+            onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault()
                 const step = event.key === 'ArrowDown' ? 1 : -1
-                if (selected !== null) setSelected(move(shown, selected, step))
+                if (selected !== null) select(move(shown, selected, step))
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 load(selected)
@@ -130,7 +137,7 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
                 className="launcher-row"
                 role="option"
                 aria-selected={index === selected}
-                onPointerMove={() => setSelected(index)}
+                onPointerMove={() => select(index)}
                 onClick={() => load(index)}
               >
                 <TickerIcon ticker={ticker} />

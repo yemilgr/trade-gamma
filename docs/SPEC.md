@@ -76,7 +76,8 @@ trade-gamma/
 │   └── src/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
-│       ├── components/       # TopBar, Legend, StatusBadge, Tooltip, ProfileTime
+│       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts · shortcut.ts
+│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, Legend, StatusBadge, Tooltip, ProfileTime
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
 └── docs/
     ├── SPEC.md

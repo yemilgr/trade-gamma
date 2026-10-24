@@ -7,11 +7,15 @@ export type Kind = 'stock' | 'index'
 // What a row shows of a ticker: its name and primary exchange, if known
 export type Ticker = { symbol: string; name: string | null; kind: Kind; exchange: string | null }
 
-// The indices the backend profiles (its INDICES), with their names and exchanges
-export const INDICES: Record<string, { name: string; exchange: string }> = {
-  SPX: { name: 'S&P 500', exchange: 'CBOE' },
-  NDX: { name: 'Nasdaq 100', exchange: 'NASDAQ' },
-  RUT: { name: 'Russell 2000', exchange: 'RUSSELL' },
+// The indices the backend profiles (its INDICES): their names and exchanges,
+// and the monogram and color that stand for their logos
+export const INDICES: Record<
+  string,
+  { name: string; exchange: string; monogram: string; color: string }
+> = {
+  SPX: { name: 'S&P 500', exchange: 'CBOE', monogram: '500', color: '#c62828' },
+  NDX: { name: 'Nasdaq 100', exchange: 'NASDAQ', monogram: '100', color: '#1e88a8' },
+  RUT: { name: 'Russell 2000', exchange: 'RUSSELL', monogram: '2000', color: '#6a4fb3' },
 }
 
 /** A ticker typed in: an index by its name, else a stock with nothing known but its symbol. */
