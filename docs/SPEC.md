@@ -384,7 +384,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Zonas de gamma:** el fondo, verde tenue por encima de la zero gamma (gamma positiva) y rojo tenue por debajo (gamma negativa), a todo el ancho y por debajo de todo lo demás. Siguen la zero gamma de la métrica elegida; sin zero gamma, no hay zonas.
 - **Líneas de precio**, con etiqueta en el eje:
-  - SPOT: línea sólida cian, con el ticker como etiqueta: `SPY 763.53`.
+  - SPOT: solo la etiqueta cian en el eje, con el ticker, sin línea: `SPY 763.53`.
   - Zero gamma: punteada blanca, `ZG VOL · 763.04`.
   - Niveles mayores del 1.er vencimiento: discontinuas, verde `VOL+ 0DTE 765` y roja `VOL− 0DTE 762`.
   - Niveles mayores del 2.º vencimiento: punteadas, `VOL+ 1DTE 770` y `VOL− 1DTE 760`.

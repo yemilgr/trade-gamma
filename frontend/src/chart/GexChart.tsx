@@ -212,7 +212,7 @@ export function GexChart({
       borderVisible: false,
       wickUpColor: cssColor('--positive'),
       wickDownColor: cssColor('--negative'),
-      // The SPOT line stands for the last price
+      // The SPOT label stands for the last price
       lastValueVisible: false,
       priceLineVisible: false,
     })
@@ -299,12 +299,11 @@ export function GexChart({
     } else if (current.spotLine) {
       current.spotLine.applyOptions({ price: spot, title: symbol })
     } else {
-      // Titled with the ticker, as `SPY 763.53`
+      // Only its label on the axis, titled with the ticker, as `SPY 763.53`
       current.spotLine = current.series.createPriceLine({
         price: spot,
         color: cssColor('--spot'),
-        lineWidth: 1,
-        lineStyle: LineStyle.Solid,
+        lineVisible: false,
         axisLabelVisible: true,
         title: symbol,
       })
