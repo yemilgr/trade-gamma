@@ -25,6 +25,21 @@ export const LAUNCHER: Shortcut = {
     modifier(event, mac) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k',
 }
 
+// A letter or digit typed outside a text field opens the launcher with it,
+// as TradingView does; Shift for capitals, but no ⌥, which types others on
+// a Mac. Its keys are a range aria-keyshortcuts can't name: no button has it
+export const TYPED_TICKER: Shortcut = {
+  hint: 'A–Z 0–9',
+  keys: 'A-Z',
+  description: 'Buscar el ticker que se escribe',
+  matches: (event) =>
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.isComposing &&
+    /^[a-z0-9]$/i.test(event.key),
+}
+
 // With Shift or not: on a Spanish keyboard / is Shift+7
 export const SHORTCUTS_HELP: Shortcut = {
   hint: IS_MAC ? '⌘/' : 'Ctrl /',
@@ -44,4 +59,4 @@ export const RESET_VIEW: Shortcut = {
 }
 
 // As the help lists them
-export const SHORTCUTS: Shortcut[] = [LAUNCHER, RESET_VIEW, SHORTCUTS_HELP]
+export const SHORTCUTS: Shortcut[] = [LAUNCHER, TYPED_TICKER, RESET_VIEW, SHORTCUTS_HELP]

@@ -37,6 +37,8 @@ function tickerOf(match: SearchMatch): Ticker {
 }
 
 type Props = {
+  // What's typed as it opens: the key that opened it, or nothing
+  initialQuery: string
   // The recent tickers, the last loaded first
   recents: Ticker[]
   onLoad: (ticker: Ticker) => void
@@ -61,8 +63,8 @@ function labelOf(ticker: Ticker): string | null {
  * Up and down choose, Enter or a click loads, Escape or a click outside
  * closes.
  */
-export function TickerLauncher({ recents, onLoad, onClose }: Props) {
-  const [query, setQuery] = useState('')
+export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props) {
+  const [query, setQuery] = useState(initialQuery)
   // IB's answer for what's typed, if it's the last one to come; an answer
   // for what was typed before is never shown
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -90,8 +92,11 @@ export function TickerLauncher({ recents, onLoad, onClose }: Props) {
   const list = useRef<HTMLUListElement>(null)
   const id = useId()
 
+  // With the caret after what it opened with, to type on
   useEffect(() => {
-    input.current?.focus()
+    const field = input.current
+    field?.focus()
+    field?.setSelectionRange(field.value.length, field.value.length)
     return () => {
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
     }

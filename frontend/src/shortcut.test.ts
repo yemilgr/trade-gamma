@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { LAUNCHER, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP } from './shortcut.ts'
+import { LAUNCHER, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 
 // A key press: no modifier unless given
 function press(key: string, code: string, modifiers: Partial<KeyboardEvent> = {}): KeyboardEvent {
@@ -10,6 +10,7 @@ function press(key: string, code: string, modifiers: Partial<KeyboardEvent> = {}
     ctrlKey: false,
     altKey: false,
     shiftKey: false,
+    isComposing: false,
     ...modifiers,
   } as KeyboardEvent
 }
@@ -61,10 +62,48 @@ describe('RESET_VIEW', () => {
   })
 })
 
-test('keys on their own are no shortcut', () => {
+describe('TYPED_TICKER', () => {
+  test('is a letter, with Shift or not, or a digit', () => {
+    for (const event of [
+      press('q', 'KeyQ'),
+      press('Q', 'KeyQ', { shiftKey: true }),
+      press('7', 'Digit7'),
+    ]) {
+      expect(TYPED_TICKER.matches(event)).toBe(true)
+    }
+  })
+
+  test('not with ⌘, Ctrl or Alt', () => {
+    expect(TYPED_TICKER.matches(press('q', 'KeyQ', { metaKey: true }))).toBe(false)
+    expect(TYPED_TICKER.matches(press('q', 'KeyQ', { ctrlKey: true }))).toBe(false)
+    expect(TYPED_TICKER.matches(press('œ', 'KeyQ', { altKey: true }))).toBe(false)
+    expect(TYPED_TICKER.matches(press('q', 'KeyQ', { altKey: true }))).toBe(false)
+  })
+
+  test('not a space, punctuation or a named key', () => {
+    for (const [key, code] of [
+      [' ', 'Space'],
+      ['.', 'Period'],
+      ['/', 'Slash'],
+      ['Enter', 'Enter'],
+      ['Escape', 'Escape'],
+      ['ArrowDown', 'ArrowDown'],
+      ['Dead', 'BracketLeft'],
+    ]) {
+      expect(TYPED_TICKER.matches(press(key, code))).toBe(false)
+    }
+  })
+
+  test('not while an IME composes', () => {
+    expect(TYPED_TICKER.matches(press('q', 'KeyQ', { isComposing: true }))).toBe(false)
+  })
+})
+
+test('keys on their own are no shortcut but a typed ticker', () => {
   for (const event of [press('k', 'KeyK'), press('/', 'Slash'), press('r', 'KeyR')]) {
     for (const mac of [true, false]) {
-      expect(SHORTCUTS.some((shortcut) => shortcut.matches(event, mac))).toBe(false)
+      const matched = SHORTCUTS.filter((shortcut) => shortcut.matches(event, mac))
+      expect(matched).toEqual(event.key === '/' ? [] : [TYPED_TICKER])
     }
   }
 })

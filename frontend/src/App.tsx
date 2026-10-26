@@ -15,7 +15,7 @@ import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { loadRecents, saveRecents } from './recents.ts'
-import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP } from './shortcut.ts'
+import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
 import type {
   Candle,
@@ -70,6 +70,14 @@ function profileError(symbol: string, error: unknown): string {
   return `${symbol}: no se pudo cargar el perfil de GEX (${reasonOf(error)})`
 }
 
+// Whether a key pressed there types in it
+function inTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+  )
+}
+
 function App() {
   // What was asked for, and what the chart shows: the last one that loaded
   const [requested, setRequested] = useState<Subscription>({ symbol: 'SPY', interval: '5m' })
@@ -102,33 +110,40 @@ function App() {
   // in the launcher, remembered with its name once its candles load
   const [recents, setRecents] = useState(loadRecents)
   const chosen = useRef<Ticker>(typedTicker('SPY'))
-  const [launcherOpen, setLauncherOpen] = useState(false)
+  // What the launcher opened with, null while it's closed
+  const [launcher, setLauncher] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   useEffect(() => saveRecents(recents), [recents])
 
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
-  // closing the other; ⌥R (Alt+R) resets the chart, with neither open
+  // closing the other; ⌥R (Alt+R) resets the chart, with neither open; and
+  // a letter or digit typed outside a text field opens the launcher with it
+  // (from a select too, which keeps the focus once chosen with the pointer)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (LAUNCHER.matches(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
-        setLauncherOpen((open) => !open)
+        setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
         event.preventDefault()
-        setLauncherOpen(false)
+        setLauncher(null)
         setShortcutsOpen((open) => !open)
       } else if (RESET_VIEW.matches(event)) {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
-        if (!launcherOpen && !shortcutsOpen) chartRef.current?.resetView()
+        if (launcher === null && !shortcutsOpen) chartRef.current?.resetView()
+      } else if (TYPED_TICKER.matches(event) && launcher === null && !inTextField(event.target)) {
+        event.preventDefault()
+        setShortcutsOpen(false)
+        setLauncher(event.key)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcherOpen, shortcutsOpen])
+  }, [launcher, shortcutsOpen])
 
   useEffect(() => {
     let current = true
@@ -377,7 +392,7 @@ function App() {
         notice={notice}
         profileTs={shownProfile?.ts ?? null}
         status={status}
-        onLauncher={() => setLauncherOpen(true)}
+        onLauncher={() => setLauncher('')}
         onSession={(date) => {
           const past = date === latestSession ? null : date
           setSession(past)
@@ -407,16 +422,17 @@ function App() {
         onMetric={setMetric}
         onLevelsShown={setLevelsShown}
       />
-      {launcherOpen && (
+      {launcher !== null && (
         <TickerLauncher
+          initialQuery={launcher}
           recents={recents}
-          onClose={() => setLauncherOpen(false)}
+          onClose={() => setLauncher(null)}
           onLoad={(ticker) => {
             // Back to the live view, its profile asked for again even if
             // it's the ticker shown
             const symbol = ticker.symbol
             chosen.current = ticker
-            setLauncherOpen(false)
+            setLauncher(null)
             // Not the last one's failure, so the chart says it's loading
             setError(null)
             setRequested({ symbol, interval: requested.interval })
