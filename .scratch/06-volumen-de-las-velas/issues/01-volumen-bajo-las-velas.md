@@ -1,6 +1,6 @@
 # 01 — Volumen bajo las velas
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Relacionado: `docs/SPEC.md` §7.7 (velas), §7.8 (`/api/candles`) y §8.2 (gráfico).

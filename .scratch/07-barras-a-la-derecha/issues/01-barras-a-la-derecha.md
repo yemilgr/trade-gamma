@@ -1,6 +1,6 @@
 # 01 — Barras a la derecha, como un perfil de volumen
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Relacionado: `docs/SPEC.md` §8.2 (gráfico).
