@@ -52,6 +52,15 @@ export function lastSessionLength(times: readonly number[]): number {
 }
 
 /**
+ * The indexes of the candles, by their times in Unix seconds, that open a
+ * session after another: the first of each date in ET but the first's.
+ */
+export function sessionStarts(times: readonly number[]): number[] {
+  const dates = times.map((time) => dateET(new Date(time * 1000)))
+  return dates.flatMap((date, index) => (index > 0 && date !== dates[index - 1] ? [index] : []))
+}
+
+/**
  * Whether a new candle, by its time in Unix seconds, opens another session
  * than the last one's (none: the first): a date in ET of its own.
  */

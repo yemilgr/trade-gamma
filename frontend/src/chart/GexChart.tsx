@@ -19,11 +19,12 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
-import { dayET, lastSessionLength, opensSession, timeET } from '../time.ts'
+import { dayET, lastSessionLength, opensSession, sessionStarts, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
+import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
 import type { Level } from './levels.ts'
 
@@ -67,6 +68,7 @@ type Chart = {
   volume: ISeriesApi<'Histogram'>
   watermark: ITextWatermarkPluginApi<Time>
   gammaZones: GammaZonesPrimitive
+  sessionLines: SessionLinesPrimitive
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
   snapshotLine: SnapshotLinePrimitive
@@ -140,17 +142,25 @@ function keepCandlesLeft({ chart, series }: Chart) {
   timeScale.applyOptions({ barSpacing, rightOffset: (strip + STRIP_GAP) / barSpacing })
 }
 
+/** A line before each session's first candle but the first's. */
+function markSessions({ series, sessionLines }: Chart) {
+  sessionLines.setStarts(sessionStarts(series.data().map((candle) => candle.time as number)))
+}
+
 /** Draw candle on the chart, unless it's older than the last one there. */
 function updateCandle(current: Chart, candle: Candle) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
-  // A candle that opens a session fits it. Any other leaves the view as it
-  // is: at the last candle, Lightweight Charts shifts it by one
-  // (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of the
-  // bars); dragged away from it, it stays put
-  if (opensSession(last, candle.time)) keepCandlesLeft(current)
+  // A candle that opens a session fits it, after a line. Any other leaves
+  // the view as it is: at the last candle, Lightweight Charts shifts it by
+  // one (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of
+  // the bars); dragged away from it, it stays put
+  if (opensSession(last, candle.time)) {
+    markSessions(current)
+    keepCandlesLeft(current)
+  }
 }
 
 /** The prices fitted again, and the last session left of the bars, scrolled to its last candle. */
@@ -222,6 +232,9 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
+    // Over the zones, under the candles
+    const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
+    series.attachPrimitive(sessionLines)
     const profile = new GexProfilePrimitive()
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
@@ -234,6 +247,7 @@ export function GexChart({
       volume,
       watermark,
       gammaZones,
+      sessionLines,
       profile,
       levelLabels,
       snapshotLine,
@@ -272,6 +286,7 @@ export function GexChart({
     const current = chartRef.current!
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
+    markSessions(current)
     keepCandlesLeft(current)
   }, [candles])
 

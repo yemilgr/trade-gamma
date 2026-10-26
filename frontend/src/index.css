@@ -23,6 +23,8 @@
   --volume-positive: rgba(63, 182, 139, 0.4);
   --volume-negative: rgba(224, 85, 97, 0.4);
   --watermark: rgba(209, 212, 220, 0.07);
+  /* The line between one session and the next: --text-muted, faint */
+  --session-line: rgba(138, 147, 166, 0.3);
   /* The background above the zero gamma and below it: a faint tint */
   --positive-zone: rgba(63, 182, 139, 0.06);
   --negative-zone: rgba(224, 85, 97, 0.06);

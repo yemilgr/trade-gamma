@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { candlesEndET, lastSessionLength, opensSession } from './time.ts'
+import { candlesEndET, lastSessionLength, opensSession, sessionStarts } from './time.ts'
 
 // Unix seconds of an ISO-8601 time
 function at(iso: string): number {
@@ -36,6 +36,35 @@ describe('lastSessionLength', () => {
     // 19:55 and 20:05 ET on the 22nd: the second is the 23rd in UTC
     const times = [at('2026-10-21T19:55:00Z'), at('2026-10-22T23:55:00Z'), at('2026-10-23T00:05:00Z')]
     expect(lastSessionLength(times)).toBe(2)
+  })
+})
+
+describe('sessionStarts', () => {
+  test('is the first candle of each session after the first', () => {
+    const times = [
+      at('2026-10-21T13:30:00Z'),
+      at('2026-10-21T19:55:00Z'),
+      at('2026-10-22T13:30:00Z'),
+      at('2026-10-22T13:35:00Z'),
+      at('2026-10-23T19:55:00Z'),
+      // 09:30 ET on Monday, after Friday's close
+      at('2026-10-26T13:30:00Z'),
+    ]
+    expect(sessionStarts(times)).toEqual([2, 4, 5])
+  })
+
+  test('is none with one session', () => {
+    expect(sessionStarts([at('2026-10-22T13:30:00Z'), at('2026-10-22T19:55:00Z')])).toEqual([])
+  })
+
+  test('is none without candles', () => {
+    expect(sessionStarts([])).toEqual([])
+  })
+
+  test('goes by the date in New York, not in UTC', () => {
+    // 19:55 and 20:05 ET on the 22nd: the second is the 23rd in UTC
+    const times = [at('2026-10-22T23:55:00Z'), at('2026-10-23T00:05:00Z')]
+    expect(sessionStarts(times)).toEqual([])
   })
 })
 
