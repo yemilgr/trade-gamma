@@ -113,8 +113,24 @@ class CandleCache:
     ) -> list[dict]:
         """The candles of the history up to a past session, or up to the
         last one, regular trading hours only. Raises UnknownTicker if IB
-        doesn't recognise symbol."""
-        contract = await self.contracts.underlying(symbol)
+        doesn't recognise symbol. While IB is down, or if it fails to answer,
+        those in the cache; ConnectionError if it has none, as whether symbol
+        exists can't be told."""
+        cached = symbol.strip().upper()
+        if not self.ib.isConnected():
+            return await self._cached(cached, interval, session, "IB is disconnected")
+        try:
+            contract = await self.contracts.underlying(symbol)
+            await self._refreshed(contract, interval, session)
+        except ConnectionError as error:
+            candles = await self._cached(cached, interval, session, str(error))
+            log.warning("Candles of %s at %s from the cache: %s", cached, interval, error)
+            return candles
+        return await self.store.candles(
+            contract.symbol, interval, self.history_sessions, session
+        )
+
+    async def _refreshed(self, contract: Contract, interval: Interval, session: date | None):
         key = (contract.symbol, interval)
         # One request to IB at a time per (ticker, interval), shared: a
         # caller arriving meanwhile waits for it, then asks only for what its
@@ -127,9 +143,16 @@ class CandleCache:
         refreshing.add_done_callback(lambda _: self._refreshing.pop(key))
         # A caller that gives up mustn't cancel it for the others
         await asyncio.shield(refreshing)
-        return await self.store.candles(
-            contract.symbol, interval, self.history_sessions, session
-        )
+
+    async def _cached(
+        self, symbol: str, interval: Interval, session: date | None, reason: str
+    ) -> list[dict]:
+        """The candles of the history in the cache, or ConnectionError (for
+        reason) if it has none."""
+        candles = await self.store.candles(symbol, interval, self.history_sessions, session)
+        if not candles:
+            raise ConnectionError(reason)
+        return candles
 
     async def save_closed(self, symbol: str, interval: Interval, closed: dict):
         """Cache a live candle (as candle() gives it) that just closed, and

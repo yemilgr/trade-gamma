@@ -78,6 +78,12 @@ export function dayET(unixSeconds: number): string {
   return dayMonth.format(unixSeconds * 1000)
 }
 
+/** 24 oct, 15:55, in ET: when the candle at a time in Unix seconds ends */
+export function candlesEndET(lastCandle: number, interval: Interval): string {
+  const end = lastCandle + INTERVAL_SECONDS[interval]
+  return `${dayET(end)}, ${timeET(end)}`
+}
+
 /** 24 oct, 15:44:12, in ET, for an ISO-8601 time */
 export function dayTimeET(iso: string): string {
   return dayTime.format(Date.parse(iso))

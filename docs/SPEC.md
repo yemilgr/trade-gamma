@@ -275,7 +275,8 @@ CREATE TABLE IF NOT EXISTS candle_cover (
   - Una historia que acaba antes de la primera vela de la caché se pide hasta esa vela, para que la caché no tenga huecos. Una sesión pasada que ya está en la caché, con su historia, no le pide nada a IB.
   - Una petición en curso por (ticker, intervalo) la comparten todos los que la piden. Una carga de la sesión en curso con la cobertura de hace menos de 15 s no pide nada: IB no admite dos peticiones idénticas en menos de 15 s.
   - IB responde a un error, o a una petición que no contesta en 60 s, sin velas (ib_async): entonces la cobertura no avanza, y esas sesiones se vuelven a pedir en la siguiente carga.
-- Sin IB, `/api/candles` responde `503` (el servicio desde la caché sin IB llega en el ticket 02 de la funcionalidad 10).
+- **Sin IB** (`ib.isConnected()` falso), la historia sale solo de la caché, con el ticker en mayúsculas y sin espacios como clave, también la de una sesión pasada. Sin ninguna vela que servir es un `503`, no un `404`: sin IB no se puede saber si el ticker existe.
+- Si IB falla a mitad de una carga (`ConnectionError`: ib_async falla así las peticiones pendientes cuando se cae la conexión), se sirve lo que tenga la caché, con un WARNING; si no tiene nada, el `503`.
 
 ### 7.8 API
 
@@ -343,7 +344,7 @@ Errores:
 
 - Un ticker que no existe devuelve `404 {"error": "…"}`.
 - Si IB rechaza el precio del subyacente porque la cuenta no tiene permisos de esos datos (§11.1), el perfil devuelve `403 {"error": "…"}` con el mensaje de IB.
-- Si IB está desconectado, lo que necesita IB devuelve `503`, pero lo grabado se sigue sirviendo.
+- Si IB está desconectado, lo que necesita IB devuelve `503`, pero lo grabado se sigue sirviendo: el perfil grabado y las velas de la caché (§7.7). Unas velas que no están en la caché son un `503`, también las de un ticker que no existe.
 
 ### 7.9 Búsqueda (`search`)
 
@@ -390,7 +391,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Botón líneas:** oculta los niveles mayores, la zero gamma (y sus zonas) y el movimiento esperado. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
-- **Avisos:** "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.
+- **Avisos:** "velas guardadas · hasta 24 oct, 15:55" en la vista en vivo con IB desconectado (el fin de la última vela del gráfico, en ET: las velas son las de la caché, no en vivo), "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.
 
 ### 8.3 Modos de vista
 
@@ -404,7 +405,8 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 ### 8.4 Estado de conexión
 
 - **Activo** (verde): WebSocket abierto e IB conectado.
-- **IB desconectado** (ámbar): WebSocket abierto pero IB caído. Se sigue viendo la última foto.
+- **IB desconectado** (ámbar): WebSocket abierto pero IB caído. Se siguen viendo las velas de la caché, con su volumen y el aviso «velas guardadas · hasta …» (§8.2), y la última foto. Un ticker que no está en la caché da el error de carga.
+- Cada vez que el estado pasa a **activo** desde otro (vuelve IB, o el backend), se vuelven a pedir las velas de la vista y, en la vista en vivo, el perfil, sin vaciar lo que hay en pantalla: se rellena el hueco entre la caché y las velas en vivo, y una carga que falló sin IB se completa sola. No la primera vez que el backend responde, con la primera carga en marcha, salvo que esta haya fallado.
 - **Sin backend** (rojo): WebSocket cerrado. Se reintenta con esperas crecientes y, al reconectar, se vuelve a enviar el `subscribe`.
 
 ### 8.5 Lanzador de tickers

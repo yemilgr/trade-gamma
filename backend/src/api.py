@@ -128,7 +128,6 @@ def create_app(
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
         """The history of candles up to a past session, or up to the last one."""
-        require_ib()
         return await candle_cache.candles(symbol, interval, date)
 
     @app.get("/api/search")

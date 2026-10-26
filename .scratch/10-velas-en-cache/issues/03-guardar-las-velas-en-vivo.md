@@ -17,7 +17,7 @@ Que la caché esté al día durante la sesión sin pedir nada más a IB: si IB c
 
 ## Criterios de aceptación
 
-- [ ] Pruebas por la API y `/ws` (con `FakeIB.update_bar`):
+- [x] Pruebas por la API y `/ws` (con `FakeIB.update_bar`):
   - con un cliente suscrito, una vela nueva hace que la anterior quede en la caché: tras `FakeIB.drop()`, `/api/candles` la trae;
   - la cobertura avanza con las velas en vivo que siguen a la carga, y no avanza si hay un hueco antes;
   - un fallo de escritura deja un WARNING y los mensajes `candle` siguen llegando.
@@ -37,3 +37,4 @@ Que la caché esté al día durante la sesión sin pedir nada más a IB: si IB c
     - con la carpeta de la base ocupada por un archivo, queda el WARNING «Couldn't cache…» y los mensajes `candle` siguen llegando.
     - Las pruebas esperan a la escritura leyendo `Store.candles`, solo para sincronizar: lo que se comprueba sale por REST y `/ws`.
   - Pasan 231 del backend y 38 del frontend.
+- 2026-10-26 (ticket 02): la prueba «una vela que cierra en el stream queda en la caché hasta su fin» comprueba además que, tras `FakeIB.drop()` (con TWS cerrado), `/api/candles` trae esas mismas velas, la que cerró incluida.

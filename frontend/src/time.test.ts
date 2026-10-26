@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { lastSessionLength } from './time.ts'
+import { candlesEndET, lastSessionLength } from './time.ts'
 
 // Unix seconds of an ISO-8601 time
 function at(iso: string): number {
@@ -36,5 +36,16 @@ describe('lastSessionLength', () => {
     // 19:55 and 20:05 ET on the 22nd: the second is the 23rd in UTC
     const times = [at('2026-10-21T19:55:00Z'), at('2026-10-22T23:55:00Z'), at('2026-10-23T00:05:00Z')]
     expect(lastSessionLength(times)).toBe(2)
+  })
+})
+
+describe('candlesEndET', () => {
+  test('is when the last candle ends, in New York', () => {
+    // The 5-minute candle of 15:50 ET on the 24th
+    expect(candlesEndET(at('2026-10-24T19:50:00Z'), '5m')).toBe('24 oct, 15:55')
+  })
+
+  test('goes by the interval', () => {
+    expect(candlesEndET(at('2026-10-22T13:30:00Z'), '15m')).toBe('22 oct, 09:45')
   })
 })

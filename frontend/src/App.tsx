@@ -16,7 +16,7 @@ import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP } from './shortcut.ts'
-import { guessLatestSession } from './time.ts'
+import { candlesEndET, guessLatestSession } from './time.ts'
 import type {
   Candle,
   Interval,
@@ -27,11 +27,14 @@ import type {
   ProfileStrike,
   SpotMessage,
 } from './types.ts'
-import { useBackendSocket, type Subscription } from './ws.ts'
+import { comesBack, useBackendSocket, type ConnectionStatus, type Subscription } from './ws.ts'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
 type Loaded = Subscription & { session: string | null; candles: Candle[] }
+
+// The start of the last live candle of a ticker at an interval
+type LiveCandle = Subscription & { time: number }
 
 // A ticker whose GEX profile is asked for: a new one each time it's loaded
 type ProfileRequest = { symbol: string }
@@ -72,6 +75,11 @@ function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [spotMessage, setSpotMessage] = useState<SpotMessage | null>(null)
+  const [liveCandle, setLiveCandle] = useState<LiveCandle | null>(null)
+  // The backend's status as last heard (null before it first answers), and
+  // how many times it came back able to serve what it couldn't
+  const [heard, setHeard] = useState<ConnectionStatus | null>(null)
+  const [comebacks, setComebacks] = useState(0)
   // A ticker's profile is worked out once each time it's loaded, not on
   // an interval change; the last one loaded stays while the next loads
   const [profileRequest, setProfileRequest] = useState<ProfileRequest>({ symbol: 'SPY' })
@@ -142,7 +150,7 @@ function App() {
     return () => {
       current = false
     }
-  }, [requested, session])
+  }, [requested, session, comebacks])
 
   useEffect(() => {
     let current = true
@@ -169,8 +177,8 @@ function App() {
   // Each cycle's profile message means a new recording to list
   const [cycles, setCycles] = useState(0)
 
-  // The latest session, asked again each cycle: a new one starts at the open.
-  // While the backend can't say (IB is down) the guess stands
+  // The latest session, asked again each cycle (a new one starts at the
+  // open) and when IB is back. While the backend can't say the guess stands
   useEffect(() => {
     if (!symbol) return
     let current = true
@@ -183,7 +191,7 @@ function App() {
     return () => {
       current = false
     }
-  }, [symbol, cycles])
+  }, [symbol, cycles, comebacks])
 
   // What's recorded: listed again each cycle, since a new snapshot is in it
   const viewedSession = session ?? latestSession
@@ -249,8 +257,26 @@ function App() {
       loaded.session === null
     ) {
       chartRef.current?.updateCandle(message.bar)
+      // Only a new candle changes how far they go
+      const { symbol, interval } = message
+      const time = message.bar.time
+      setLiveCandle((last) =>
+        last?.symbol === symbol && last.interval === interval && last.time === time
+          ? last
+          : { symbol, interval, time },
+      )
     }
   })
+  // IB, or the backend, back: the view is asked for again, to fill the gap
+  // between the cache and the live candles, or to load what failed without
+  // them. What's on screen stays while it loads
+  if (status !== heard && !(heard === null && status === 'no-backend')) {
+    setHeard(status)
+    if (comesBack(heard, status, error !== null)) {
+      setComebacks((count) => count + 1)
+      if (!frozen) setProfileRequest({ symbol: profileRequest.symbol })
+    }
+  }
   // Not over the candles of another session, while theirs load or fail to
   const shownProfile =
     profile &&
@@ -298,15 +324,31 @@ function App() {
   const profileLoading = frozen
     ? shownProfile === null && profileFailure === null
     : profileShown && !profileAnswered
+  // The last candle on the chart: loaded, or live since
+  const lastCandle = loaded?.candles.at(-1)?.time
+  const lastLive =
+    liveCandle?.symbol === loaded?.symbol && liveCandle?.interval === loaded?.interval
+      ? liveCandle?.time
+      : undefined
+  const candlesThrough = Math.max(lastCandle ?? -Infinity, lastLive ?? -Infinity)
+  // Without IB, the live view's candles are the cache's: up to when
+  const candlesNotice =
+    loaded &&
+    loaded.session === null &&
+    !frozen &&
+    status === 'ib-disconnected' &&
+    Number.isFinite(candlesThrough) &&
+    `velas guardadas · hasta ${candlesEndET(candlesThrough, loaded.interval)}`
   // A chart with no bars says why, rather than looking broken
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
     shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
   ].filter(Boolean)
-  const profileNotice = profileLoading
-    ? 'cargando perfil de GEX…'
-    : profileNotices.join(' · ') || null
+  const notice =
+    [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
+      .filter(Boolean)
+      .join(' · ') || null
 
   return (
     <div className="app">
@@ -321,7 +363,7 @@ function App() {
         metric={metric}
         levelsShown={levelsShown}
         error={error ?? profileFailure}
-        notice={profileNotice}
+        notice={notice}
         profileTs={shownProfile?.ts ?? null}
         status={status}
         onLauncher={() => setLauncherOpen(true)}

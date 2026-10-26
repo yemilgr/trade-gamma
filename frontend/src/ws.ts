@@ -20,6 +20,21 @@ function wsUrl(): string {
   return `${scheme}://${location.host}/ws`
 }
 
+/**
+ * Whether the backend can now serve what it couldn't, as the status goes
+ * from heard (null before the backend first answers) to status: IB is back,
+ * or the backend. Not the backend's first answer, while the page's first
+ * load is under way, unless that load failed.
+ */
+export function comesBack(
+  heard: ConnectionStatus | null,
+  status: ConnectionStatus,
+  failed: boolean,
+): boolean {
+  if (status !== 'active' || heard === 'active') return false
+  return heard !== null || failed
+}
+
 function subscribe(socket: WebSocket, subscription: Subscription | null) {
   if (subscription) {
     socket.send(JSON.stringify({ type: 'subscribe', ...subscription }))

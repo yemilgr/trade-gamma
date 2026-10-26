@@ -265,6 +265,60 @@ def test_days_ib_sent_nothing_for_are_asked_for_again(serve, ports, ib):
     assert len(sessions_of(second)) == 20
 
 
+def test_while_ib_is_down_the_candles_in_the_cache_are_served(serve, ports, ib):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    port = ports.listen()
+    with serve(port) as client:
+        loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        # TWS closes
+        ports.stop(port)
+        client.portal.call(ib.drop)
+        latest = client.get("/api/candles/spy ", params={"interval": "5m"})
+        past = client.get("/api/candles/SPY", params={"interval": "5m", "date": "2026-10-21"})
+
+    assert len(ib.historical_requests) == 1
+    assert (latest.status_code, latest.json()) == (200, loaded)
+    sessions = sessions_of(past.json())
+    assert (len(sessions), sessions[0], sessions[-1]) == (19, "2026-09-25", "2026-10-21")
+
+
+def test_while_ib_is_down_candles_of_a_ticker_not_in_the_cache_are_a_503_not_a_404(
+    serve, ports, ib
+):
+    # Without IB, whether a ticker exists can't be told
+    ib.connected = False
+    ib.unknown_symbols.add("XYZ")
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.free()) as client:
+        responses = [client.get(f"/api/candles/{symbol}") for symbol in ("XYZ", "SPY")]
+
+    assert [r.status_code for r in responses] == [503, 503]
+    assert all("IB" in r.json()["error"] for r in responses)
+    assert ib.historical_requests == []
+
+
+def test_ib_failing_during_a_load_serves_the_cache(serve, ports, ib, clock, caplog):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        clock.advance(60)
+        # TWS goes away with the request for the gap in flight
+        ib.history_error = ConnectionError("Socket disconnect")
+        response = client.get("/api/candles/SPY", params={"interval": "5m"})
+
+    assert len(ib.historical_requests) == 2
+    assert (response.status_code, response.json()) == (200, loaded)
+    assert any("Socket disconnect" in w for w in warnings(caplog))
+
+
+def test_ib_failing_during_a_load_with_nothing_in_the_cache_is_a_503(serve, ports, ib):
+    ib.history_error = ConnectionError("Socket disconnect")
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/SPY", params={"interval": "5m"})
+
+    assert response.status_code == 503
+
+
 def test_a_candle_ib_has_no_volume_for_has_none(serve, ports, ib):
     # An index's bars have a volume of 0; one IB left unset, -1
     ib.session_bars = [
@@ -371,7 +425,8 @@ def test_a_candle_that_closes_on_the_stream_is_cached_up_to_its_end(
         *weekday_bars(date(2026, 10, 21), 19),
         bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000),
     ]
-    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+    port = ports.listen()
+    with serve(port) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
         client.get("/api/candles/SPY", params={"interval": "5m"})
         ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
@@ -385,8 +440,13 @@ def test_a_candle_that_closes_on_the_stream_is_cached_up_to_its_end(
         # Within 15 s of its end: the cache is up to date
         clock.at = datetime(2026, 10, 22, 14, 5, 5, tzinfo=ET)
         candles = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        # TWS closes: the cache still has it
+        ports.stop(port)
+        client.portal.call(ib.drop)
+        without_ib = client.get("/api/candles/SPY", params={"interval": "5m"})
 
     assert ib_loads(ib) == ["20 D"]
+    assert (without_ib.status_code, without_ib.json()) == (200, candles)
     assert candles[-2:] == [
         {
             "time": unix("2026-10-22T17:55:00Z"),

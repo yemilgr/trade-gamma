@@ -5,7 +5,7 @@ and, like the real one, emits disconnectedEvent when the connection ends,
 whether we close it (disconnect) or TWS/Gateway goes away (drop). It
 qualifies contracts, with an underlying's regular trading hours in its
 details (liquid_hours), and serves historical bars (those of the sessions
-asked for) and market data, recording
+asked for, or an error: history_error) and market data, recording
 each request and the subscriptions still open, and tests stream new data
 through it (update_bar, tick). It lists option chains and their contracts,
 and streams each option's data (option_data) soon after its line is
@@ -77,6 +77,9 @@ class FakeIB:
         self.bar_streams: list[BarDataList] = []
         # While set, IB answers historical requests only once it's set too
         self.history_answer: asyncio.Event | None = None
+        # What historical requests raise, if anything: ib_async fails those
+        # pending with ConnectionError when the connection drops
+        self.history_error: Exception | None = None
         # Market data lines open and the key of every line requested: the
         # symbol, or an option's local symbol (SPY 20261022 765C)
         self.market_data: dict[str, Ticker] = {}
@@ -197,6 +200,8 @@ class FakeIB:
             self.bar_streams.append(bars)
         if self.history_answer:
             await self.history_answer.wait()
+        if self.history_error:
+            raise self.history_error
         return bars
 
     def _bars_within(self, end: str, duration: str) -> list[BarData]:
