@@ -4,7 +4,7 @@ candles and GEX profile, and its live spot and candles over /ws."""
 import asyncio
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from conftest import bar, complete_data, description, greeks, option_chain, option_key, until
@@ -109,16 +109,151 @@ def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, port
     ]
     [request] = ib.historical_requests
     assert request.contract.symbol == "SPY"
-    assert (request.endDateTime, request.durationStr, request.barSizeSetting) == (
-        "",
-        "1 D",
-        "15 mins",
-    )
+    assert (request.endDateTime, request.barSizeSetting) == ("", "15 mins")
     assert (request.whatToShow, request.useRTH, request.keepUpToDate) == (
         "TRADES",
         True,
         False,
     )
+
+
+def weekday_bars(last: date, count: int) -> list:
+    """IB's bars of the count weekdays up to last, two each: at 09:30 and at
+    15:45 ET."""
+    bars = []
+    day = last
+    while len(bars) < 2 * count:
+        if day.weekday() < 5:
+            for hour, minute in ((15, 45), (9, 30)):
+                at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=ET)
+                bars.append(bar(at.isoformat(), 760, 761, 759, 760.5, volume=1000))
+        day -= timedelta(days=1)
+    return sorted(bars, key=lambda b: b.date)
+
+
+def sessions_of(candles: list[dict]) -> list[str]:
+    """The sessions (ET dates) candles are of, in order, each once."""
+    days = (datetime.fromtimestamp(c["time"], ET).date().isoformat() for c in candles)
+    return list(dict.fromkeys(days))
+
+
+def test_a_first_load_asks_ib_for_the_whole_history_and_serves_its_last_20_sessions(
+    serve, ports, ib
+):
+    # The clock is at 14:00 on Thursday the 22nd; IB has 30 sessions up to it
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        candles = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    sessions = sessions_of(candles)
+    assert (len(sessions), sessions[0], sessions[-1]) == (20, "2026-09-25", "2026-10-22")
+    assert len(candles) == 40
+    [request] = ib.historical_requests
+    assert (request.endDateTime, request.durationStr, request.keepUpToDate) == (
+        "",
+        "20 D",
+        False,
+    )
+
+
+def test_a_load_after_the_first_asks_ib_only_for_the_sessions_since_the_cache_ends(
+    serve, ports, ib, clock
+):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        # The next morning, with the candle of 09:30 on Friday the 23rd
+        clock.at = datetime(2026, 10, 23, 9, 40, tzinfo=ET)
+        ib.session_bars.append(bar("2026-10-23T13:30:00Z", 761, 762, 760, 761.5, volume=900))
+        candles = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    # The session the cache ends in, and the one since
+    assert [(r.endDateTime, r.durationStr) for r in ib.historical_requests[1:]] == [("", "2 D")]
+    sessions = sessions_of(candles)
+    assert (len(sessions), sessions[0], sessions[-1]) == (20, "2026-09-28", "2026-10-23")
+    times = [c["time"] for c in candles]
+    assert times == sorted(set(times)) and len(times) == 39
+
+
+def test_a_past_session_in_the_cache_is_served_with_its_history_without_asking_ib(
+    serve, ports, ib
+):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        # The history up to the 20th, then on to now (the 22nd)
+        client.get("/api/candles/SPY", params={"interval": "5m", "date": "2026-10-20"})
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        candles = client.get(
+            "/api/candles/SPY", params={"interval": "5m", "date": "2026-10-21"}
+        ).json()
+
+    assert len(ib.historical_requests) == 2
+    sessions = sessions_of(candles)
+    assert (len(sessions), sessions[0], sessions[-1]) == (20, "2026-09-24", "2026-10-21")
+
+
+def test_a_past_session_before_the_cache_is_asked_for_up_to_where_the_cache_starts(
+    serve, ports, ib
+):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 60)
+    with serve(ports.listen()) as client:
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        # A month before the history in the cache
+        past = client.get("/api/candles/SPY", params={"interval": "5m", "date": "2026-08-20"})
+        # Between the two: it has no gap
+        between = client.get("/api/candles/SPY", params={"interval": "5m", "date": "2026-09-10"})
+
+    assert sessions_of(past.json())[-1] == "2026-08-20"
+    # The cache starts on the 25th of September
+    assert [r.endDateTime for r in ib.historical_requests[1:]] == [
+        "20260925 16:00:00 US/Eastern"
+    ]
+    sessions = sessions_of(between.json())
+    assert (len(sessions), sessions[-1]) == (20, "2026-09-10")
+
+
+def test_two_loads_at_once_of_a_ticker_at_an_interval_ask_ib_once(serve, ports, ib):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    # IB answers only once both are waiting
+    ib.history_answer = asyncio.Event()
+    with serve(ports.listen()) as client, ThreadPoolExecutor() as pool:
+        loads = [
+            pool.submit(client.get, "/api/candles/SPY", params={"interval": "5m"})
+            for _ in range(2)
+        ]
+        wait_for(lambda: ib.historical_requests)
+        time.sleep(0.1)
+        client.portal.call(ib.history_answer.set)
+        responses = [load.result() for load in loads]
+
+    assert len(ib.historical_requests) == 1
+    assert responses[0].json() == responses[1].json()
+    assert len(sessions_of(responses[0].json())) == 20
+
+
+def test_a_load_within_15_s_of_the_last_asks_ib_nothing(serve, ports, ib, clock):
+    # IB refuses a request identical to one less than 15 s before
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        clock.advance(10)
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        clock.advance(10)
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+
+    assert [r.durationStr for r in ib.historical_requests[1:]] == ["1 D"]
+
+
+def test_days_ib_sent_nothing_for_are_asked_for_again(serve, ports, ib):
+    # As ib_async answers an error, or a request IB didn't answer in time
+    with serve(ports.listen()) as client:
+        first = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+        second = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    assert first == []
+    assert [r.durationStr for r in ib.historical_requests] == ["20 D", "20 D"]
+    assert len(sessions_of(second)) == 20
 
 
 def test_a_candle_ib_has_no_volume_for_has_none(serve, ports, ib):
@@ -555,7 +690,7 @@ def test_candles_of_a_past_session_end_at_its_close_and_are_not_kept_up_to_date(
     ]
     [request] = ib.historical_requests
     assert request.endDateTime == "20261021 16:00:00 US/Eastern"
-    assert (request.durationStr, request.barSizeSetting) == ("1 D", "5 mins")
+    assert request.barSizeSetting == "5 mins"
     assert (request.useRTH, request.keepUpToDate, request.formatDate) == (True, False, 2)
 
 

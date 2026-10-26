@@ -46,3 +46,12 @@ def test_an_empty_watchlist_is_no_tickers(monkeypatch):
     monkeypatch.setenv("GEX_WATCHLIST", "")
 
     assert Config.from_env().gex_watchlist == ()
+
+
+def test_the_candle_history_is_20_sessions_unless_set(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
+    monkeypatch.delenv("CANDLE_HISTORY_SESSIONS", raising=False)
+    assert Config.from_env().candle_history_sessions == 20
+
+    monkeypatch.setenv("CANDLE_HISTORY_SESSIONS", "30")
+    assert Config.from_env().candle_history_sessions == 30

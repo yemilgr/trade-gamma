@@ -102,7 +102,8 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_BATCH_TIMEOUT` | `3` | Espera por lote desde el último dato que llegó, en segundos |
 | `GEX_EM_MULTIPLE` | `2` | Ventana de strikes de cada vencimiento: ±este múltiplo de su movimiento esperado |
 | `GEX_STRIKE_WINDOW_PCT` | `3` | Tope de la ventana de strikes (±% alrededor del spot), y la ventana cuando no hay EM |
-| `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones |
+| `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones y de la caché de velas |
+| `CANDLE_HISTORY_SESSIONS` | `20` | Sesiones de velas de cada carga (la historia), la última incluida, en todos los intervalos |
 | `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
 | `LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR |
 
@@ -230,14 +231,49 @@ CREATE TABLE IF NOT EXISTS contract_row (
 - Son unos 72.000 registros al día por ticker, pocos MB.
 - La lista de perfiles de una sesión es "último" más, por cada marca de :00, :15, :30 y :45, la última foto anterior o igual a esa hora.
 
+La **caché de velas** (§7.7) va en dos tablas más de la misma base:
+
+```sql
+CREATE TABLE IF NOT EXISTS candle (
+  symbol       TEXT NOT NULL,
+  interval     TEXT NOT NULL,     -- '1m' | '5m' | '15m'
+  time         INTEGER NOT NULL,  -- inicio de la vela, Unix s
+  session_date TEXT NOT NULL,     -- YYYY-MM-DD (ET)
+  open         REAL NOT NULL,
+  high         REAL NOT NULL,
+  low          REAL NOT NULL,
+  close        REAL NOT NULL,
+  volume       REAL,              -- NULL = sin volumen (§7.7)
+  PRIMARY KEY (symbol, interval, time)
+);
+CREATE INDEX IF NOT EXISTS candle_session ON candle (symbol, interval, session_date);
+
+CREATE TABLE IF NOT EXISTS candle_cover (
+  symbol   TEXT NOT NULL,
+  interval TEXT NOT NULL,
+  through  TEXT NOT NULL,         -- ISO-8601 UTC: hasta aquí, sin huecos
+  PRIMARY KEY (symbol, interval)
+);
+```
+
+- Las velas se escriben con upsert por `(symbol, interval, time)`: una vela que se guardó en curso la sobrescribe la siguiente carga.
+- La **cobertura** es el instante (`through`) hasta el que la caché de un ticker e intervalo está completa, sin huecos, desde su primera vela. Después de una petición a IB, es el momento de la petición, o el cierre de la sesión pedida si es pasada. Nunca retrocede.
+- No se purga: son unas 500 filas por sesión y ticker en los tres intervalos.
+
 ### 7.7 Velas (`candles`)
 
 - **Sesión en curso:** `reqHistoricalData(subyacente, endDateTime='', durationStr='1 D', barSizeSetting ∈ {'1 min', '5 mins', '15 mins'}, whatToShow='TRADES', useRTH=True, keepUpToDate=True)`.
   - Hay una sola suscripción por (ticker, intervalo), compartida entre todos los clientes WebSocket, y se cancela cuando no queda ninguno.
   - Cada actualización se envía como mensaje `candle`.
+  - Solo da las actualizaciones y las dos últimas velas para ponerse al día; la historia llega por REST.
 - **Volumen:** cada vela lleva el de su barra (`BarData.volume`), en acciones. Un volumen de 0 o menos se envía como `null`: IB da 0 en las velas de los índices (SPX, NDX, RUT), que no tienen volumen.
-- **Sesión pasada:** la misma petición, sin `keepUpToDate` y con `endDateTime` al cierre de esa sesión.
-- Las velas no se graban.
+- **Historia:** cada carga (`/api/candles`, §7.8) trae las últimas `CANDLE_HISTORY_SESSIONS` (20) sesiones, la última incluida: las que acaban en la sesión en curso (o la última), o en la sesión pasada pedida. Salen de la **caché de velas** (§7.6), y a IB solo se le pide lo que falta en ella, sin `keepUpToDate` (`CandleCache`):
+  - **En frío** (la caché no tiene la historia entera): `durationStr='20 D'`, con `endDateTime` vacío (hasta ahora) o al cierre de la sesión pasada. Con `useRTH=True`, «N D» cuenta sesiones (§11.9).
+  - **En caliente:** desde la sesión en que acaba la cobertura hasta ahora (o hasta la sesión pedida), esa incluida. Se piden tantas sesiones como días entre semana hay en ese tramo, porque los festivos no se saben de antemano: alguna de más, sin riesgo, porque la caché se escribe con upsert.
+  - Una historia que acaba antes de la primera vela de la caché se pide hasta esa vela, para que la caché no tenga huecos. Una sesión pasada que ya está en la caché, con su historia, no le pide nada a IB.
+  - Una petición en curso por (ticker, intervalo) la comparten todos los que la piden. Una carga de la sesión en curso con la cobertura de hace menos de 15 s no pide nada: IB no admite dos peticiones idénticas en menos de 15 s.
+  - IB responde a un error, o a una petición que no contesta en 60 s, sin velas (ib_async): entonces la cobertura no avanza, y esas sesiones se vuelven a pedir en la siguiente carga.
+- Sin IB, `/api/candles` responde `503` (el servicio desde la caché sin IB llega en el ticket 02 de la funcionalidad 10).
 
 ### 7.8 API
 
@@ -249,7 +285,7 @@ REST (JSON):
 | GET | `/api/profile/{symbol}?snapshot=latest\|<id>` | Perfil (ver abajo) |
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
-| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]` (`volume` `null` si no hay, §7.7) |
+| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7) |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
@@ -332,7 +368,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 
 ### 8.2 Gráfico
 
-- **Velas:** ocupan el ancho a la izquierda de la franja de las barras, y la última queda a 8 px de ella. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
+- **Velas:** las de la última sesión de los datos (las de la misma fecha ET que la última vela) ocupan el ancho a la izquierda de la franja de las barras, y la última queda a 8 px de ella. La historia (§7.7) queda a la izquierda, a un arrastre de distancia; ⌥R vuelve a la última sesión. Una vela nueva que abre otra sesión pasa el ajuste a esa sesión. El `rightOffset` del eje de tiempo se recalcula al cambiar el tamaño de la ventana.
 - **Volumen:** un histograma bajo las velas, en el 20% inferior del panel, superpuesto como en TradingView y con su propia escala oculta. La escala de las velas no cambia, así que el perfil conserva toda la altura. Cada barra es del color de su vela (verde si el cierre ≥ la apertura, roja si no), semitransparente. Sin etiqueta en el eje ni lectura del valor; una vela sin volumen no tiene barra, así que un índice no dibuja ninguna.
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
   - Como un perfil de volumen: las barras ocupan una franja propia a la derecha, pegada a la escala de precios, del 25% del ancho del panel y nunca de menos de 120 px. Hay una por strike del 1.er vencimiento.
@@ -451,6 +487,9 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
 6. **Horario de los índices:** que el `liquidHours` de SPX dé el horario regular correcto. Las velas de SPX con `useRTH` van de 09:30 a 15:55 ET (78 velas de 5 min el 22 oct). El `liquidHours` no se pudo ver: el 23 oct, TWS no respondió a ningún `reqContractDetails` de un índice ni de sus opciones (ni error ni datos), y sí a los de acciones y a las opciones de SPY.
 7. **Contratos sin operaciones:** IB puede no enviar el tick de volumen; se tratan como 0 al llegar al timeout.
 8. **Volumen de las velas:** en qué unidades lo da IB y qué da para un índice. En acciones, no en lotes de 100, y consolidado (24 oct, TWS paper): la vela de 15 min de las 09:30 del 23 oct de SPY trae 1.995.799; TradingView (`AMEX:SPY`, que solo cuenta una bolsa) da 291.438 para la misma vela, y de 6 a 7 veces menos en las demás. Las de SPX traen 0, no −1 (§7.7).
+9. **«N D» de las velas históricas:** si con `useRTH=True` cuenta sesiones o días naturales. Cuenta sesiones (26 oct, SPY en 15 min, TWS paper): `2 D` hasta el lunes 1 dic 2025 trae el viernes 28 nov y el 1 dic, saltándose el fin de semana y Acción de Gracias, y `5 D`, del 24 nov al 1 dic, cinco sesiones. `1 D` un sábado trae la del viernes, y un lunes antes de la apertura, también. Por eso la historia en frío pide `20 D` (§7.7).
+10. **Velas en frío:** cuánto tarda IB en dar 20 sesiones de 1 min de SPY, y si pone límite («Time length exceed max», error 162). No lo pone (26 oct, TWS paper): `20 D` en 1 min trae 7.800 velas de 20 sesiones en 1,9 s, sin error (`1 M`, 22 sesiones, tardó 14 s). Desde el dashboard, la primera carga de SPY tarda unos 7 s en 1 min, 0,6 s en 5 min y 5 s en 15 min, y una carga en caliente, menos de 0,1 s. No hace falta partirla en trozos.
+11. **Velas de varios días:** si las de 5 y 15 min de una petición de varios días son las mismas que las de una petición de un día. Lo son (26 oct, SPY, TWS paper): en tres sesiones de las 20 (28 sep, 12 oct y 23 oct), las 234 velas de 5 min y las 78 de 15 min coinciden en precios y volumen, la de las 09:30 incluida (1.995.799 en la de 15 min del 23 oct, como en el hecho 8).
 
 ## 12. Orden de construcción
 

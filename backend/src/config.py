@@ -51,6 +51,9 @@ class Config:
     gex_strike_window_pct: float = 3.0
     # The recordings' SQLite file, relative to where the backend runs
     gex_db_path: Path = Path("data/gex.sqlite")
+    # Sessions of candles each load brings, the last one included, at every
+    # interval
+    candle_history_sessions: int = 20
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -67,6 +70,9 @@ class Config:
             gex_em_multiple=_env_number("GEX_EM_MULTIPLE", cls.gex_em_multiple),
             gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),
             gex_db_path=Path(os.getenv("GEX_DB_PATH", str(cls.gex_db_path))),
+            candle_history_sessions=_env_number(
+                "CANDLE_HISTORY_SESSIONS", cls.candle_history_sessions
+            ),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

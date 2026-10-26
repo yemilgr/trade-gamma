@@ -19,7 +19,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
-import { dayET, timeET } from '../time.ts'
+import { dayET, lastSessionLength, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
@@ -39,7 +39,7 @@ export type GexChartHandle = {
 type Props = {
   symbol: string
   interval: Interval
-  // The session's candles as loaded; updates come through ref
+  // The history's candles as loaded; updates come through ref
   candles: Candle[]
   // Whether a candle is in progress, its countdown shown: not with the
   // market closed, nor in a past session
@@ -119,7 +119,10 @@ function volumeBar(candle: Candle): HistogramData | WhitespaceData {
   return { time, value: candle.volume, color }
 }
 
-/** Fit the candles into the chart left of the bars' strip, the last one by it. */
+/**
+ * Fit the last session's candles into the chart left of the bars' strip,
+ * the last one by it; the history before them is left of the chart.
+ */
 function keepCandlesLeft({ chart, series }: Chart) {
   const timeScale = chart.timeScale()
   const width = timeScale.width()
@@ -127,7 +130,7 @@ function keepCandlesLeft({ chart, series }: Chart) {
   if (!width) return
   const strip = stripWidth(width)
   // One bar more than there are, so the first one isn't cut in half
-  const slots = series.data().length + 1
+  const slots = lastSessionLength(series.data().map((candle) => candle.time as number)) + 1
   const barSpacing = Math.min(
     Math.max((width - strip - STRIP_GAP) / slots, MIN_BAR_SPACING),
     MAX_BAR_SPACING,
@@ -141,11 +144,12 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
-  // A new candle: the session still has to fit left of the bars
+  // A new candle: the session (a new one, if it opens one) still has to fit
+  // left of the bars
   if (last === undefined || candle.time > last) keepCandlesLeft(current)
 }
 
-/** The prices fitted again, and the candles left of the bars, scrolled to the last. */
+/** The prices fitted again, and the last session left of the bars, scrolled to its last candle. */
 function resetView(current: Chart) {
   current.series.priceScale().applyOptions({ autoScale: true })
   // Its right offset also scrolls the chart back to it

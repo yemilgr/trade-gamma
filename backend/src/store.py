@@ -1,5 +1,6 @@
 """Snapshots recorded in SQLite: the raw data of each contract, so a profile
-is worked out when it's read (docs/SPEC.md §7.6)."""
+is worked out when it's read; and the candles cache, the candles IB sent of
+each ticker at each interval (docs/SPEC.md §7.6)."""
 
 import asyncio
 import sqlite3
@@ -7,7 +8,7 @@ import threading
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from .models import ET, ContractRow, Snapshot, iso_utc
 
@@ -37,7 +38,36 @@ CREATE TABLE IF NOT EXISTS contract_row (
   oi            REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS contract_row_snapshot ON contract_row (snapshot_id);
+
+CREATE TABLE IF NOT EXISTS candle (
+  symbol       TEXT NOT NULL,
+  interval     TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  session_date TEXT NOT NULL,
+  open         REAL NOT NULL,
+  high         REAL NOT NULL,
+  low          REAL NOT NULL,
+  close        REAL NOT NULL,
+  volume       REAL,
+  PRIMARY KEY (symbol, interval, time)
+);
+CREATE INDEX IF NOT EXISTS candle_session ON candle (symbol, interval, session_date);
+
+CREATE TABLE IF NOT EXISTS candle_cover (
+  symbol   TEXT NOT NULL,
+  interval TEXT NOT NULL,
+  through  TEXT NOT NULL,
+  PRIMARY KEY (symbol, interval)
+);
 """
+
+
+class Cover(NamedTuple):
+    """What a ticker's candles at an interval are cached for, with no gaps:
+    from its first cached session up to the instant through."""
+
+    first: date
+    through: datetime
 
 
 class Store:
@@ -79,6 +109,83 @@ class Store:
                 profiles.append(_profile(mark.astimezone(ET).strftime("%H:%M"), *before[-1]))
             mark += timedelta(minutes=15)
         return profiles
+
+    async def save_candles(
+        self, symbol: str, interval: str, candles: list[dict], through: datetime
+    ):
+        """Cache candles (as candle() gives them), each replacing the one of
+        its time if any, and move the cover on to through, unless it's
+        already past it: it never goes back. Whoever saves them makes sure
+        the cache is left with no gaps."""
+        await asyncio.to_thread(self._save_candles, symbol, interval, candles, through)
+
+    async def candles(
+        self, symbol: str, interval: str, sessions: int, until: date | None = None
+    ) -> list[dict]:
+        """The cached candles of the last sessions (dates with any) up to
+        until, or the last one cached, in time order."""
+        return await asyncio.to_thread(self._candles, symbol, interval, sessions, until)
+
+    async def cover(self, symbol: str, interval: str) -> Cover | None:
+        """What symbol's candles at interval are cached for, or None if none
+        are."""
+        return await asyncio.to_thread(self._cover, symbol, interval)
+
+    def _save_candles(self, symbol: str, interval: str, candles: list[dict], through: datetime):
+        with closing(self._connect()) as db, db:
+            db.executemany(
+                "INSERT OR REPLACE INTO candle VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        symbol,
+                        interval,
+                        c["time"],
+                        datetime.fromtimestamp(c["time"], ET).date().isoformat(),
+                        c["open"],
+                        c["high"],
+                        c["low"],
+                        c["close"],
+                        c["volume"],
+                    )
+                    for c in candles
+                ],
+            )
+            # UTC times to the second sort as text
+            db.execute(
+                "INSERT INTO candle_cover VALUES (?, ?, ?) ON CONFLICT (symbol, interval)"
+                " DO UPDATE SET through = max(through, excluded.through)",
+                (symbol, interval, iso_utc(through)),
+            )
+
+    def _candles(
+        self, symbol: str, interval: str, sessions: int, until: date | None
+    ) -> list[dict]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT time, open, high, low, close, volume FROM candle"
+                " WHERE symbol = ? AND interval = ? AND session_date IN ("
+                "  SELECT DISTINCT session_date FROM candle"
+                "  WHERE symbol = ? AND interval = ? AND session_date <= ?"
+                "  ORDER BY session_date DESC LIMIT ?"
+                " ) ORDER BY time",
+                (symbol, interval, symbol, interval, (until or date.max).isoformat(), sessions),
+            ).fetchall()
+        return [
+            {"time": t, "open": o, "high": h, "low": low, "close": c, "volume": v}
+            for t, o, h, low, c, v in found
+        ]
+
+    def _cover(self, symbol: str, interval: str) -> Cover | None:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT (SELECT min(session_date) FROM candle WHERE symbol = ? AND interval = ?),"
+                " through FROM candle_cover WHERE symbol = ? AND interval = ?",
+                (symbol, interval, symbol, interval),
+            ).fetchone()
+        if found is None or found[0] is None:
+            return None
+        first, through = found
+        return Cover(date.fromisoformat(first), datetime.fromisoformat(through))
 
     def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
         with closing(self._connect()) as db:

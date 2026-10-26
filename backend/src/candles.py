@@ -1,12 +1,17 @@
-"""The underlying's candles for the session, from IB's historical bars."""
+"""The underlying's candles, from IB's historical bars: the history from the
+candles cache, and the session's kept up to date."""
 
 import asyncio
 import logging
-from datetime import date
-from typing import Literal
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal, NamedTuple
 
 from ib_async import IB, BarData, BarDataList, Contract
 
+from .contracts import Contracts
+from .models import ET
+from .store import Store
 from .streams import Stream
 
 Interval = Literal["1m", "5m", "15m"]
@@ -35,15 +40,16 @@ async def _session_bars(
     interval: Interval,
     keep_up_to_date: bool,
     session: date | None = None,
+    days: int = 1,
 ) -> BarDataList:
-    # The session's close (the regular hours' last bar, early on a half day
-    # too), or now
+    # The days up to the session's close (the regular hours' last bar, early
+    # on a half day too), or up to now
     end = f"{session:%Y%m%d} 16:00:00 US/Eastern" if session else ""
     # formatDate=2: bars dated in UTC, whatever TWS's time zone
     return await ib.reqHistoricalDataAsync(
         contract,
         endDateTime=end,
-        durationStr="1 D",
+        durationStr=f"{days} D",
         barSizeSetting=BAR_SIZES[interval],
         whatToShow="TRADES",
         useRTH=True,
@@ -52,13 +58,127 @@ async def _session_bars(
     )
 
 
-async def session_candles(
-    ib: IB, contract: Contract, interval: Interval, session: date | None = None
-) -> list[dict]:
-    """The candles of a past session, or of the one in progress (or the last
-    one) if none is given, regular trading hours only."""
-    bars = await _session_bars(ib, contract, interval, keep_up_to_date=False, session=session)
-    return [candle(bar) for bar in bars]
+# IB refuses a request identical to one made less than 15 s before: a cache
+# brought up to now that recently is up to date
+RECENT = timedelta(seconds=15)
+
+
+class _Sessions(NamedTuple):
+    """Sessions to ask IB for ("N D", with useRTH IB counts sessions): this
+    many, up to the close of last, or up to now if last is None."""
+
+    count: int
+    last: date | None
+
+
+def _close(session: date) -> datetime:
+    # 16:00 ET, the regular hours' close (later than a half day's)
+    return datetime.combine(session, time(16), ET)
+
+
+def _weekdays(first: date, last: date) -> int:
+    """How many weekdays there are from first to last, both included: the
+    most sessions there can be (holidays aren't known ahead)."""
+    return sum((first + timedelta(days=n)).weekday() < 5 for n in range((last - first).days + 1))
+
+
+class CandleCache:
+    """The history of a ticker's candles at an interval, served from the
+    candles cache, asking IB only for what's missing from it."""
+
+    def __init__(
+        self,
+        ib: IB,
+        store: Store,
+        contracts: Contracts,
+        history_sessions: int,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
+        self.ib = ib
+        self.store = store
+        self.contracts = contracts
+        self.history_sessions = history_sessions
+        self._now = now
+        # The cache being brought up to date, by (ticker, interval)
+        self._refreshing: dict[tuple[str, Interval], asyncio.Task[None]] = {}
+
+    async def candles(
+        self, symbol: str, interval: Interval, session: date | None = None
+    ) -> list[dict]:
+        """The candles of the history up to a past session, or up to the
+        last one, regular trading hours only. Raises UnknownTicker if IB
+        doesn't recognise symbol."""
+        contract = await self.contracts.underlying(symbol)
+        key = (contract.symbol, interval)
+        # One request to IB at a time per (ticker, interval), shared: a
+        # caller arriving meanwhile waits for it, then asks only for what its
+        # own history still misses (nothing, if it's the same)
+        while (refreshing := self._refreshing.get(key)) is not None:
+            await asyncio.shield(refreshing)
+        refreshing = self._refreshing[key] = asyncio.create_task(
+            self._refresh(contract, interval, session)
+        )
+        refreshing.add_done_callback(lambda _: self._refreshing.pop(key))
+        # A caller that gives up mustn't cancel it for the others
+        await asyncio.shield(refreshing)
+        return await self.store.candles(
+            contract.symbol, interval, self.history_sessions, session
+        )
+
+    async def _refresh(self, contract: Contract, interval: Interval, session: date | None):
+        """Ask IB for what the cache is missing of the history up to session."""
+        now = self._now()
+        missing = await self._missing(contract.symbol, interval, session, now)
+        if missing is None:
+            return
+        bars = await _session_bars(
+            self.ib,
+            contract,
+            interval,
+            keep_up_to_date=False,
+            session=missing.last,
+            days=missing.count,
+        )
+        # IB answers an error, or a request it gave up on, with no bars: the
+        # cache can't be said to hold those sessions
+        if not bars:
+            return
+        through = now if missing.last is None else min(_close(missing.last), now)
+        await self.store.save_candles(
+            contract.symbol, interval, [candle(bar) for bar in bars], through
+        )
+
+    async def _missing(
+        self, symbol: str, interval: Interval, session: date | None, now: datetime
+    ) -> _Sessions | None:
+        """The sessions to ask IB for so that the cache holds the history up
+        to session (or now), and still has no gaps; None if it already does."""
+        history = self.history_sessions
+        cover = await self.store.cover(symbol, interval)
+        if cover is None:
+            return _Sessions(history, session)
+        whole = await self._has_history(symbol, interval, session)
+        if whole and cover.through >= (
+            now - RECENT if session is None else min(_close(session), now)
+        ):
+            return None
+        # A history that ends before the cache starts goes on up to it (a
+        # session more, at most, as its last is counted twice)
+        if session is not None and session < cover.first:
+            return _Sessions(history + _weekdays(session, cover.first), cover.first)
+        # The session the cache ends in and those since, and the whole
+        # history if it has less
+        last = session or now.astimezone(ET).date()
+        since = _weekdays(cover.through.astimezone(ET).date(), last)
+        count = since if whole else max(since, history)
+        return _Sessions(count, session) if count else None
+
+    async def _has_history(self, symbol: str, interval: Interval, session: date | None) -> bool:
+        """Whether the cache holds every session of the history up to session."""
+        cached = await self.store.candles(symbol, interval, self.history_sessions, session)
+        days = {datetime.fromtimestamp(c["time"], ET).date() for c in cached}
+        return len(days) == self.history_sessions
+
 
 
 class CandleStream(Stream):

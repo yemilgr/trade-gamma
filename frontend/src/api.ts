@@ -24,7 +24,11 @@ async function get<T>(path: string): Promise<T> {
   return response.json()
 }
 
-/** The candles of a past session (YYYY-MM-DD) or, with none given, of the one in progress, regular trading hours only. */
+/**
+ * The candles of the history (CANDLE_HISTORY_SESSIONS sessions) up to a past
+ * session (YYYY-MM-DD) or, with none given, up to the one in progress,
+ * regular trading hours only.
+ */
 export function fetchCandles(
   symbol: string,
   interval: Interval,

@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from . import gex
-from .candles import BAR_SIZES, Interval, session_candles
+from .candles import BAR_SIZES, CandleCache, Interval
 from .chain import Chain, NoSpot
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -59,6 +59,9 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     store = Store(config.gex_db_path)
+    candle_cache = CandleCache(
+        connection.ib, store, contracts, config.candle_history_sessions, now=now
+    )
     search = Search(connection.ib)
     scheduler = Scheduler(
         chain,
@@ -124,9 +127,9 @@ def create_app(
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
+        """The history of candles up to a past session, or up to the last one."""
         require_ib()
-        contract = await contracts.underlying(symbol)
-        return await session_candles(connection.ib, contract, interval, date)
+        return await candle_cache.candles(symbol, interval, date)
 
     @app.get("/api/search")
     async def search_tickers(q: str = ""):

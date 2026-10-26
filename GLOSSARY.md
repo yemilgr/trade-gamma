@@ -63,6 +63,16 @@ El que tiene al menos una UI suscrita.
 **Modo de datos**:
 `live`, o `frozen`: los últimos valores al cierre que da IB, "cierre" en la UI.
 
+**Caché de velas**:
+Las velas del subyacente que llegaron de IB, guardadas en SQLite por ticker e intervalo. A diferencia de una foto, se pueden volver a pedir a IB: la caché sirve para verlas sin IB y para no pedirlas dos veces.
+_Evitar_: grabación de velas
+
+**Historia**:
+Las sesiones de velas que trae cada carga, la última incluida (`CANDLE_HISTORY_SESSIONS`, 20).
+
+**Cobertura**:
+Hasta qué instante la caché de velas de un ticker e intervalo está completa, sin huecos, desde su primera vela.
+
 ### Vista
 
 **Lanzador**:

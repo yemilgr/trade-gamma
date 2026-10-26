@@ -1,5 +1,5 @@
-"""Recorded snapshots in SQLite: raw contract data in, the same snapshot out
-(docs/SPEC.md §7.6)."""
+"""Recorded snapshots in SQLite: raw contract data in, the same snapshot out;
+and the candles cache (docs/SPEC.md §7.6)."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -9,7 +9,7 @@ from test_gex import FIRST, SECOND, SESSION, row
 
 from src.gex import profile
 from src.models import ET, Snapshot
-from src.store import Store
+from src.store import Cover, Store
 
 
 @pytest.fixture
@@ -141,3 +141,100 @@ async def test_the_profiles_of_a_session_are_only_its_own_symbols_snapshots(stor
 
     assert [p["id"] for p in profiles] == [mine]
     assert await store.profiles("IWM", SESSION) == []
+
+
+def candle_at(at: str, close: float = 760.0, volume: float | None = 1000) -> dict:
+    """A candle as candle() gives it, starting at an ISO-8601 UTC time."""
+    return {
+        "time": int(datetime.fromisoformat(at).timestamp()),
+        "open": 759.0,
+        "high": 761.0,
+        "low": 758.0,
+        "close": close,
+        "volume": volume,
+    }
+
+
+def day_of(candle: dict) -> str:
+    return datetime.fromtimestamp(candle["time"], ET).date().isoformat()
+
+
+async def cache(
+    store,
+    candles: list[dict],
+    symbol: str = "SPY",
+    interval: str = "5m",
+    through: datetime = datetime(2026, 10, 22, 20, tzinfo=UTC),
+):
+    """Cache candles, as IB sent them up to through."""
+    await store.save_candles(symbol, interval, candles, through=through)
+
+
+async def test_cached_candles_are_the_last_sessions_up_to_a_date_in_time_order(store):
+    # 09:30 and 15:55 ET of four sessions, saved out of order
+    days = ["2026-10-19", "2026-10-21", "2026-10-20", "2026-10-22"]
+    await cache(store, [candle_at(f"{d}T{t}Z") for d in days for t in ("19:55:00", "13:30:00")])
+
+    last_two = await store.candles("SPY", "5m", 2)
+    up_to_the_21st = await store.candles("SPY", "5m", 2, until=date(2026, 10, 21))
+
+    assert [day_of(c) for c in last_two] == ["2026-10-21"] * 2 + ["2026-10-22"] * 2
+    assert [c["time"] for c in last_two] == sorted(c["time"] for c in last_two)
+    assert [day_of(c) for c in up_to_the_21st] == ["2026-10-20"] * 2 + ["2026-10-21"] * 2
+
+
+async def test_a_session_is_the_candles_date_in_new_york(store):
+    # 19:55 ET on the 21st is already the 22nd in UTC
+    await cache(store, [candle_at("2026-10-21T23:55:00Z"), candle_at("2026-10-22T13:30:00Z")])
+
+    assert [day_of(c) for c in await store.candles("SPY", "5m", 1)] == ["2026-10-22"]
+
+
+async def test_a_cached_candle_reads_back_as_it_was_saved_with_no_volume_as_none(store):
+    candles = [candle_at("2026-10-22T13:30:00Z", volume=None), candle_at("2026-10-22T13:35:00Z")]
+    await cache(store, candles, symbol="SPX")
+
+    assert await store.candles("SPX", "5m", 20) == candles
+
+
+async def test_a_candle_saved_again_replaces_the_one_cached(store):
+    # The one in progress when the history was asked for, then closed
+    await cache(store, [candle_at("2026-10-22T13:30:00Z", close=760.1)])
+    await cache(store, [candle_at("2026-10-22T13:30:00Z", close=760.9)])
+
+    assert [c["close"] for c in await store.candles("SPY", "5m", 20)] == [760.9]
+
+
+async def test_the_candles_of_each_ticker_and_interval_are_cached_apart(store):
+    await cache(store, [candle_at("2026-10-22T13:30:00Z", close=1)])
+    await cache(store, [candle_at("2026-10-22T13:30:00Z", close=2)], interval="1m")
+    await cache(store, [candle_at("2026-10-22T13:30:00Z", close=3)], symbol="QQQ")
+
+    assert [c["close"] for c in await store.candles("SPY", "5m", 20)] == [1]
+    assert [c["close"] for c in await store.candles("SPY", "1m", 20)] == [2]
+    assert await store.candles("IWM", "5m", 20) == []
+    assert await store.cover("SPY", "15m") is None
+
+
+async def test_the_cover_runs_from_the_first_cached_session_and_never_goes_back(store):
+    await cache(
+        store,
+        [candle_at("2026-10-21T13:30:00Z"), candle_at("2026-10-22T13:30:00Z")],
+        through=datetime(2026, 10, 22, 18, tzinfo=UTC),
+    )
+    # A past session's, ending before the cover
+    await cache(
+        store, [candle_at("2026-10-20T13:30:00Z")], through=datetime(2026, 10, 20, 20, tzinfo=UTC)
+    )
+
+    assert await store.cover("SPY", "5m") == Cover(
+        first=date(2026, 10, 20), through=datetime(2026, 10, 22, 18, tzinfo=UTC)
+    )
+
+    await cache(
+        store, [candle_at("2026-10-22T18:30:00Z")], through=datetime(2026, 10, 22, 19, tzinfo=UTC)
+    )
+
+    assert await store.cover("SPY", "5m") == Cover(
+        first=date(2026, 10, 20), through=datetime(2026, 10, 22, 19, tzinfo=UTC)
+    )

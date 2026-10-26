@@ -39,6 +39,18 @@ export function dateET(now: Date): string {
   return isoDate.format(now)
 }
 
+/**
+ * How many candles at the end, by their times in Unix seconds, are of the
+ * last one's session: those of the same date in ET.
+ */
+export function lastSessionLength(times: readonly number[]): number {
+  if (!times.length) return 0
+  const last = dateET(new Date(times.at(-1)! * 1000))
+  let start = times.length - 1
+  while (start > 0 && dateET(new Date(times[start - 1] * 1000)) === last) start--
+  return times.length - start
+}
+
 function secondsSinceMidnightET(now: Date): number {
   const parts = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]))
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)

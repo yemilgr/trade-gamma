@@ -4,7 +4,8 @@ FakeIB stands in for ib_async.IB. It records every connection it accepts
 and, like the real one, emits disconnectedEvent when the connection ends,
 whether we close it (disconnect) or TWS/Gateway goes away (drop). It
 qualifies contracts, with an underlying's regular trading hours in its
-details (liquid_hours), and serves historical bars and market data, recording
+details (liquid_hours), and serves historical bars (those of the sessions
+asked for) and market data, recording
 each request and the subscriptions still open, and tests stream new data
 through it (update_bar, tick). It lists option chains and their contracts,
 and streams each option's data (option_data) soon after its line is
@@ -18,6 +19,7 @@ API ports.
 import asyncio
 import itertools
 import socket
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -44,7 +46,9 @@ NOW = datetime(2026, 10, 22, 14, 0, tzinfo=ET)
 
 
 class FakeIB:
-    def __init__(self):
+    def __init__(self, now: Callable[[], datetime] = lambda: datetime.now(UTC)):
+        # IB's time, for what's asked of it "until now"
+        self.now = now
         self.connected_port: int | None = None
         # What isConnected says: true unless the connection dropped, or a
         # test says IB is down, so the tests that never connect it can use it
@@ -65,7 +69,8 @@ class FakeIB:
         self.snapshot_requests: list[str] = []
         self._con_ids = itertools.count(1000)
         self._stock_con_ids: dict[str, int] = {}
-        # The bars reqHistoricalDataAsync returns, and every request made
+        # The bars IB has, and every historical request made: one gets those
+        # of the sessions its durationStr spans up to its endDateTime, or now
         self.session_bars: list[BarData] = []
         self.historical_requests: list[SimpleNamespace] = []
         # keepUpToDate subscriptions still open
@@ -185,7 +190,7 @@ class FakeIB:
             keepUpToDate=keepUpToDate,
         )
         self.historical_requests.append(request)
-        bars = BarDataList(self.session_bars)
+        bars = BarDataList(self._bars_within(endDateTime, durationStr))
         bars.contract, bars.barSizeSetting = contract, barSizeSetting
         # Like ib_async, a subscription starts with the request, not the answer
         if keepUpToDate:
@@ -193,6 +198,19 @@ class FakeIB:
         if self.history_answer:
             await self.history_answer.wait()
         return bars
+
+    def _bars_within(self, end: str, duration: str) -> list[BarData]:
+        """The bars of the N sessions of "N D" up to end's date (YYYYMMDD
+        hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
+        not calendar days (docs/SPEC.md §11)."""
+        if end:
+            last = datetime.strptime(end[:8], "%Y%m%d").date()
+        else:
+            last = self.now().astimezone(ET).date()
+        day_of = {b.date: b.date.astimezone(ET).date() for b in self.session_bars}
+        sessions = sorted({day for day in day_of.values() if day <= last})
+        wanted = set(sessions[-int(duration.removesuffix(" D")) :])
+        return [b for b in self.session_bars if day_of[b.date] in wanted]
 
     def cancelHistoricalData(self, bars):
         self.bar_streams.remove(bars)
@@ -460,8 +478,8 @@ def ports():
 
 
 @pytest.fixture
-def ib():
-    return FakeIB()
+def ib(clock):
+    return FakeIB(now=clock.now)
 
 
 @pytest.fixture
