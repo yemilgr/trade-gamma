@@ -1,6 +1,6 @@
 # 04 — La watchlist mantiene su caché
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [10 — Velas en caché](../spec.md): "Planificador" y "Datos de IB" (límites). Relacionado: `docs/SPEC.md` §7.4 (planificador).

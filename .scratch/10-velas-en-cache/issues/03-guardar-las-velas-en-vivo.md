@@ -1,6 +1,6 @@
 # 03 — Las velas en vivo se guardan
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [10 — Velas en caché](../spec.md): "Grabación" (cobertura) y "Backend: velas" (`CandleStream`). Relacionado: `docs/SPEC.md` §7.7.

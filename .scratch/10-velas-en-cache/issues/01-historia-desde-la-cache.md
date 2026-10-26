@@ -1,6 +1,6 @@
 # 01 — Historia de 20 sesiones desde la caché
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [10 — Velas en caché](../spec.md): "Datos de IB", "Grabación", "Backend: velas", "API", "Configuración" y "Frontend" (`GexChart`). Relacionado: `docs/SPEC.md` §7.6, §7.7, §7.8 y §8.2.
