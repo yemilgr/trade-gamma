@@ -54,13 +54,13 @@ def create_app(
 ) -> FastAPI:
     config = connection.config
     contracts = Contracts(connection.ib, config.gex_strike_window_pct, config.gex_em_multiple)
-    subscriptions = Subscriptions(connection.ib, contracts)
-    chain = Chain(
-        connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
-    )
     store = Store(config.gex_db_path)
     candle_cache = CandleCache(
         connection.ib, store, contracts, config.candle_history_sessions, now=now
+    )
+    subscriptions = Subscriptions(connection.ib, contracts, candle_cache)
+    chain = Chain(
+        connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     search = Search(connection.ib)
     scheduler = Scheduler(

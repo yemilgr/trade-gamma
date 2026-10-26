@@ -6,13 +6,17 @@ from datetime import UTC, datetime
 import pytest
 from conftest import bar, until
 
+from src.candles import CandleCache
 from src.contracts import Contracts, UnknownTicker
+from src.store import Store
 from src.subscriptions import Subscriptions
 
 
 @pytest.fixture
-def subscriptions(ib):
-    return Subscriptions(ib, Contracts(ib, strike_window_pct=3, em_multiple=2))
+def subscriptions(ib, tmp_path):
+    contracts = Contracts(ib, strike_window_pct=3, em_multiple=2)
+    cache = CandleCache(ib, Store(tmp_path / "gex.sqlite"), contracts, history_sessions=20)
+    return Subscriptions(ib, contracts, cache)
 
 
 def of_type(kind: str, messages: list[dict]) -> list[dict]:

@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS candle_cover (
 ```
 
 - Las velas se escriben con upsert por `(symbol, interval, time)`: una vela que se guardó en curso la sobrescribe la siguiente carga.
-- La **cobertura** es el instante (`through`) hasta el que la caché de un ticker e intervalo está completa, sin huecos, desde su primera vela. Después de una petición a IB, es el momento de la petición, o el cierre de la sesión pedida si es pasada. Nunca retrocede.
+- La **cobertura** es el instante (`through`) hasta el que la caché de un ticker e intervalo está completa, sin huecos, desde su primera vela. Después de una petición a IB, es el momento de la petición, o el cierre de la sesión pedida si es pasada. Después de guardar una vela en vivo (§7.7), su fin, siempre que la cobertura ya llegara a su inicio. Nunca retrocede.
 - No se purga: son unas 500 filas por sesión y ticker en los tres intervalos.
 
 ### 7.7 Velas (`candles`)
@@ -266,6 +266,8 @@ CREATE TABLE IF NOT EXISTS candle_cover (
   - Hay una sola suscripción por (ticker, intervalo), compartida entre todos los clientes WebSocket, y se cancela cuando no queda ninguno.
   - Cada actualización se envía como mensaje `candle`.
   - Solo da las actualizaciones y las dos últimas velas para ponerse al día; la historia llega por REST.
+  - Cuando llega una vela nueva, la que acaba de cerrar (`bars[-2]`) se guarda en la caché de velas (§7.6). La cobertura avanza hasta su fin solo si ya llegaba a su inicio, así que nunca tapa un hueco: la siguiente carga se lo pide a IB. Así, si IB cae a media sesión, la caché llega hasta la caída.
+  - La vela en curso no se guarda en cada actualización: se pierde como mucho una. Un fallo al escribir (`OSError`, `sqlite3.Error`) es un WARNING, y el stream sigue enviando velas. Al cancelar la suscripción se cancela también lo que quede por escribir.
 - **Volumen:** cada vela lleva el de su barra (`BarData.volume`), en acciones. Un volumen de 0 o menos se envía como `null`: IB da 0 en las velas de los índices (SPX, NDX, RUT), que no tienen volumen.
 - **Historia:** cada carga (`/api/candles`, §7.8) trae las últimas `CANDLE_HISTORY_SESSIONS` (20) sesiones, la última incluida: las que acaban en la sesión en curso (o la última), o en la sesión pasada pedida. Salen de la **caché de velas** (§7.6), y a IB solo se le pide lo que falta en ella, sin `keepUpToDate` (`CandleCache`):
   - **En frío** (la caché no tiene la historia entera): `durationStr='20 D'`, con `endDateTime` vacío (hasta ahora) o al cierre de la sesión pasada. Con `useRTH=True`, «N D» cuenta sesiones (§11.9).

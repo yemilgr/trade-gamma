@@ -7,7 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from conftest import bar, complete_data, description, greeks, option_chain, option_key, until
+from conftest import (
+    bar,
+    complete_data,
+    description,
+    greeks,
+    option_chain,
+    option_key,
+    until,
+    warnings,
+)
 from fastapi.testclient import TestClient
 from test_store import snapshot_of
 
@@ -332,6 +341,118 @@ def test_a_client_closing_its_socket_leaves_the_streams_it_watched(serve, ports,
 
         client.portal.call(until, lambda: ib.bar_streams == [] and ib.market_data == {})
 
+
+def cached_times(db_path, symbol: str = "SPY", interval: str = "5m") -> list[int]:
+    """The times of symbol's candles in the cache: what a test waits for to
+    be written."""
+    return [c["time"] for c in asyncio.run(Store(db_path).candles(symbol, interval, 20))]
+
+
+def unix(at: str) -> int:
+    return int(datetime.fromisoformat(at).timestamp())
+
+
+def live(client, ib, candle):
+    """IB updates the candle in progress on the stream, or opens a new one
+    if it starts later."""
+    client.portal.call(lambda: ib.update_bar(ib.bar_streams[0], candle))
+
+
+def ib_loads(ib) -> list[str]:
+    """The durationStr of each request for candles to load (not to stream)."""
+    return [r.durationStr for r in ib.historical_requests if not r.keepUpToDate]
+
+
+def test_a_candle_that_closes_on_the_stream_is_cached_up_to_its_end(
+    serve, ports, ib, clock, db_path
+):
+    # The clock is at 14:00 on the 22nd: IB has the history up to 13:55
+    ib.session_bars = [
+        *weekday_bars(date(2026, 10, 21), 19),
+        bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000),
+    ]
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        wait_for(lambda: ib.bar_streams)
+
+        live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.3, 763.0, 763.1, volume=200))
+        live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.6, 763.0, 763.4, volume=500))
+        # The candle of 14:00 closes
+        live(client, ib, bar("2026-10-22T18:05:00Z", 763.4, 763.4, 763.2, 763.2, volume=50))
+        wait_for(lambda: unix("2026-10-22T18:00:00Z") in cached_times(db_path))
+        # Within 15 s of its end: the cache is up to date
+        clock.at = datetime(2026, 10, 22, 14, 5, 5, tzinfo=ET)
+        candles = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    assert ib_loads(ib) == ["20 D"]
+    assert candles[-2:] == [
+        {
+            "time": unix("2026-10-22T17:55:00Z"),
+            "open": 762.5,
+            "high": 763.0,
+            "low": 762.4,
+            "close": 762.9,
+            "volume": 1000,
+        },
+        {
+            "time": unix("2026-10-22T18:00:00Z"),
+            "open": 763.2,
+            "high": 763.6,
+            "low": 763.0,
+            "close": 763.4,
+            "volume": 500,
+        },
+    ]
+
+
+def test_a_candle_that_closes_on_the_stream_after_a_gap_is_cached_but_the_cover_stays(
+    serve, ports, ib, clock, db_path
+):
+    ib.session_bars = [
+        *weekday_bars(date(2026, 10, 21), 19),
+        bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000),
+    ]
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        # The cache is up to 14:00
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        wait_for(lambda: ib.bar_streams)
+
+        # The candle of 14:05 never arrives
+        live(client, ib, bar("2026-10-22T18:10:00Z", 763.0, 763.5, 762.8, 763.4, volume=300))
+        live(client, ib, bar("2026-10-22T18:15:00Z", 763.4, 763.5, 763.3, 763.3, volume=40))
+        wait_for(lambda: unix("2026-10-22T18:10:00Z") in cached_times(db_path))
+        clock.at = datetime(2026, 10, 22, 14, 15, 5, tzinfo=ET)
+        candles = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    # The cache isn't up to date: IB is asked for the session again
+    assert ib_loads(ib) == ["20 D", "1 D"]
+    assert candles[-1]["time"] == unix("2026-10-22T18:10:00Z")
+
+
+def test_a_candle_the_cache_cant_be_written_for_is_a_warning_and_the_stream_goes_on(
+    serve, ports, ib, db_path, caplog
+):
+    # A file where the database's folder would go
+    db_path.parent.write_text("")
+    ib.session_bars = [bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000)]
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        wait_for(lambda: ib.bar_streams)
+
+        # The candle of 13:55 closes, and can't be cached
+        live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.3, 763.0, 763.1, volume=200))
+        wait_for(lambda: any("Couldn't cache" in w for w in warnings(caplog)))
+        live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.6, 763.0, 763.4, volume=500))
+        live(client, ib, bar("2026-10-22T18:05:00Z", 763.4, 763.4, 763.2, 763.2, volume=50))
+        closes = [ws.receive_json()["bar"]["close"] for _ in range(4)]
+
+    # The last one IB had (catch_up), then each update
+    assert closes == [762.9, 763.1, 763.4, 763.2]
 
 def test_subscribing_to_a_ticker_ib_does_not_recognise_keeps_the_socket_open(
     serve, ports, ib

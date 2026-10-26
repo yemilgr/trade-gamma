@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from ib_async import IB
 
-from .candles import CandleStream, Interval
+from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .spot import SpotStream
 from .streams import Listener, Stream
@@ -42,11 +42,13 @@ class Subscriptions:
     """Each client is subscribed to one ticker at one candle interval.
     Clients on the same ticker share its spot line, and those also on the
     same interval share its candle stream; each is cancelled once its last
-    client leaves."""
+    client leaves. The candles that close on a stream go to the candles
+    cache."""
 
-    def __init__(self, ib: IB, contracts: Contracts):
+    def __init__(self, ib: IB, contracts: Contracts, candle_cache: CandleCache):
         self.ib = ib
         self.contracts = contracts
+        self.candle_cache = candle_cache
         self._subscribed: dict[Listener, Subscription] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
@@ -81,7 +83,12 @@ class Subscriptions:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self.ib, contract))
             if old is not None:
                 self._leave_ticker(old.symbol, client)
-        _join(self._candles, new, client, lambda: CandleStream(self.ib, contract, interval))
+        _join(
+            self._candles,
+            new,
+            client,
+            lambda: CandleStream(self.ib, contract, interval, self.candle_cache),
+        )
         if old is not None:
             _leave(self._candles, old, client)
 

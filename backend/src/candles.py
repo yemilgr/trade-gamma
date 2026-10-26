@@ -3,6 +3,7 @@ candles cache, and the session's kept up to date."""
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal, NamedTuple
@@ -19,6 +20,11 @@ Interval = Literal["1m", "5m", "15m"]
 log = logging.getLogger(__name__)
 
 BAR_SIZES: dict[Interval, str] = {"1m": "1 min", "5m": "5 mins", "15m": "15 mins"}
+LENGTHS: dict[Interval, timedelta] = {
+    "1m": timedelta(minutes=1),
+    "5m": timedelta(minutes=5),
+    "15m": timedelta(minutes=15),
+}
 
 
 def candle(bar: BarData) -> dict:
@@ -125,6 +131,15 @@ class CandleCache:
             contract.symbol, interval, self.history_sessions, session
         )
 
+    async def save_closed(self, symbol: str, interval: Interval, closed: dict):
+        """Cache a live candle (as candle() gives it) that just closed, and
+        move the cover on to its end if it already reached its start: never
+        over a gap, which the next load asks IB for."""
+        start = datetime.fromtimestamp(closed["time"], UTC)
+        await self.store.save_candles(
+            symbol, interval, [closed], start + LENGTHS[interval], since=start
+        )
+
     async def _refresh(self, contract: Contract, interval: Interval, session: date | None):
         """Ask IB for what the cache is missing of the history up to session."""
         now = self._now()
@@ -183,16 +198,20 @@ class CandleCache:
 
 class CandleStream(Stream):
     """IB's bars for one (ticker, interval), kept up to date: each update of
-    the candle in progress goes to every listener as a candle message."""
+    the candle in progress goes to every listener as a candle message, and
+    each candle that closes to the candles cache."""
 
-    def __init__(self, ib: IB, contract: Contract, interval: Interval):
+    def __init__(self, ib: IB, contract: Contract, interval: Interval, cache: CandleCache):
         super().__init__()
         self.ib = ib
         self.symbol = contract.symbol
         self.interval = interval
         self.contract = contract
+        self.cache = cache
         self._bars: BarDataList | None = None
         self._closed = False
+        # The candles that closed being cached: a minute apart at least
+        self._saving: set[asyncio.Task[None]] = set()
         self._opening = asyncio.create_task(self._open())
 
     async def _open(self):
@@ -230,8 +249,11 @@ class CandleStream(Stream):
         self._opening = asyncio.create_task(self._open())
 
     def close(self):
-        """Cancel the subscription, now or as soon as IB answers."""
+        """Cancel the subscription, now or as soon as IB answers, and the
+        caching of a candle not yet written: the next load asks IB for it."""
         self._closed = True
+        for saving in self._saving:
+            saving.cancel()
         if self._bars is not None:
             self._bars.updateEvent -= self._on_update
             self._cancel(self._bars)
@@ -250,4 +272,19 @@ class CandleStream(Stream):
         }
 
     def _on_update(self, bars: BarDataList, has_new_bar: bool):
+        # The one before the new candle has closed: the one in progress
+        # isn't cached, as it changes every few seconds
+        if has_new_bar and len(bars) > 1:
+            saving = asyncio.create_task(self._save(candle(bars[-2])))
+            self._saving.add(saving)
+            saving.add_done_callback(self._saving.discard)
         self._send(self._message(bars[-1]))
+
+    async def _save(self, closed: dict):
+        try:
+            await self.cache.save_closed(self.symbol, self.interval, closed)
+        except (OSError, sqlite3.Error) as error:
+            # The live candles don't depend on the cache
+            log.warning(
+                "Couldn't cache the %s candle of %s: %s", self.interval, self.symbol, error
+            )

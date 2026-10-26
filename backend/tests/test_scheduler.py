@@ -8,6 +8,7 @@ import pytest
 from conftest import NOW, Clock, complete_data, option_chain, until, warnings
 from test_store import snapshot_of
 
+from src.candles import CandleCache
 from src.chain import Chain
 from src.contracts import Contracts
 from src.models import ET
@@ -22,8 +23,8 @@ def contracts(ib):
 
 
 @pytest.fixture
-def subscriptions(ib, contracts):
-    return Subscriptions(ib, contracts)
+def subscriptions(ib, contracts, store):
+    return Subscriptions(ib, contracts, CandleCache(ib, store, contracts, history_sessions=20))
 
 
 @pytest.fixture

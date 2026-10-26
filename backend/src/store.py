@@ -111,13 +111,19 @@ class Store:
         return profiles
 
     async def save_candles(
-        self, symbol: str, interval: str, candles: list[dict], through: datetime
+        self,
+        symbol: str,
+        interval: str,
+        candles: list[dict],
+        through: datetime,
+        since: datetime | None = None,
     ):
         """Cache candles (as candle() gives them), each replacing the one of
         its time if any, and move the cover on to through, unless it's
-        already past it: it never goes back. Whoever saves them makes sure
-        the cache is left with no gaps."""
-        await asyncio.to_thread(self._save_candles, symbol, interval, candles, through)
+        already past it: it never goes back. With since, only if the cover
+        already reaches since, so that a gap before it stays one; else
+        whoever saves them makes sure the cache is left with no gaps."""
+        await asyncio.to_thread(self._save_candles, symbol, interval, candles, through, since)
 
     async def candles(
         self, symbol: str, interval: str, sessions: int, until: date | None = None
@@ -131,7 +137,14 @@ class Store:
         are."""
         return await asyncio.to_thread(self._cover, symbol, interval)
 
-    def _save_candles(self, symbol: str, interval: str, candles: list[dict], through: datetime):
+    def _save_candles(
+        self,
+        symbol: str,
+        interval: str,
+        candles: list[dict],
+        through: datetime,
+        since: datetime | None,
+    ):
         with closing(self._connect()) as db, db:
             db.executemany(
                 "INSERT OR REPLACE INTO candle VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -151,11 +164,18 @@ class Store:
                 ],
             )
             # UTC times to the second sort as text
-            db.execute(
-                "INSERT INTO candle_cover VALUES (?, ?, ?) ON CONFLICT (symbol, interval)"
-                " DO UPDATE SET through = max(through, excluded.through)",
-                (symbol, interval, iso_utc(through)),
-            )
+            if since is None:
+                db.execute(
+                    "INSERT INTO candle_cover VALUES (?, ?, ?) ON CONFLICT (symbol, interval)"
+                    " DO UPDATE SET through = max(through, excluded.through)",
+                    (symbol, interval, iso_utc(through)),
+                )
+            else:
+                db.execute(
+                    "UPDATE candle_cover SET through = max(through, ?)"
+                    " WHERE symbol = ? AND interval = ? AND through >= ?",
+                    (iso_utc(through), symbol, interval, iso_utc(since)),
+                )
 
     def _candles(
         self, symbol: str, interval: str, sessions: int, until: date | None
