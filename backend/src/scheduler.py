@@ -1,6 +1,7 @@
 """The cycle: every period, during regular hours, a snapshot of each ticker in
 the watchlist and each active one, recorded and sent to its subscribers as a
-profile. Outside them, only a ticker never recorded gets one, frozen."""
+profile. Outside them, only a ticker never recorded gets one, frozen; and the
+watchlist's candles cache is brought up to its last session's close."""
 
 import asyncio
 import logging
@@ -12,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from . import gex
+from .candles import BAR_SIZES, CandleCache
 from .chain import Chain, NoSpot
 from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
@@ -35,6 +37,7 @@ class Scheduler:
         contracts: Contracts,
         subscriptions: Subscriptions,
         store: Store,
+        candle_cache: CandleCache,
         watchlist: Sequence[str],
         cycle_seconds: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -44,6 +47,7 @@ class Scheduler:
         self.contracts = contracts
         self.subscriptions = subscriptions
         self.store = store
+        self.candle_cache = candle_cache
         self.watchlist = watchlist
         self.cycle_seconds = cycle_seconds
         self._now = now
@@ -96,10 +100,11 @@ class Scheduler:
         await self.cycle()
 
     def interrupt(self):
-        """IB went away: give up the cycle in progress and the snapshots it
-        waits for, which would wait on answers that never come. The next
-        cycle starts on time, and skips IB until it's back."""
+        """IB went away: give up the cycle in progress and the snapshots and
+        candles it waits for, which would wait on answers that never come.
+        The next cycle starts on time, and skips IB until it's back."""
         self.chain.abort()
+        self.candle_cache.abort()
         if self._round:
             self._round.cancel()
 
@@ -130,6 +135,32 @@ class Scheduler:
             except Exception:
                 # The cycle goes on for the other tickers, and the next one
                 log.exception("No profile of %s this cycle", symbol)
+        # After the snapshots, so as not to hold up the profiles
+        await self._update_candles()
+
+    async def _update_candles(self):
+        """Bring each watchlist ticker's candles cache, at each interval, up
+        to the close of its last session, outside its regular hours: in them,
+        a ticker with clients caches its live candles, and one without is
+        brought up to date at the close. One after another, asking IB for
+        nothing once the last session is cached."""
+        now = self._now()
+        for symbol in self.watchlist:
+            for interval in BAR_SIZES:
+                try:
+                    underlying = await self.contracts.underlying(symbol)
+                    if await self.contracts.in_regular_hours(underlying, now):
+                        break
+                    close = await self.contracts.last_close(underlying, now)
+                    cover = await self.store.cover(underlying.symbol, interval)
+                    if cover is None or cover.through < close:
+                        await self.candle_cache.update(symbol, interval)
+                except (UnknownTicker, NoHours, ConnectionError) as error:
+                    log.warning(
+                        "No %s candles of %s cached this cycle: %s", interval, symbol, error
+                    )
+                except Exception:
+                    log.exception("No %s candles of %s cached this cycle", interval, symbol)
 
     async def check_market(self):
         """Whether the market is open now, by SPY's regular hours; as it was

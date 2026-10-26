@@ -311,6 +311,22 @@ def test_ib_failing_during_a_load_serves_the_cache(serve, ports, ib, clock, capl
     assert any("Socket disconnect" in w for w in warnings(caplog))
 
 
+def test_a_load_waiting_on_ib_when_it_drops_serves_the_cache(serve, ports, ib, clock):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client, ThreadPoolExecutor() as pool:
+        loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        clock.advance(60)
+        # IB never answers the request for the gap
+        ib.history_answer = asyncio.Event()
+        load = pool.submit(client.get, "/api/candles/SPY", params={"interval": "5m"})
+        wait_for(lambda: len(ib.historical_requests) == 2)
+
+        client.portal.call(ib.drop)
+        response = load.result(timeout=2)
+
+    assert (response.status_code, response.json()) == (200, loaded)
+
+
 def test_ib_failing_during_a_load_with_nothing_in_the_cache_is_a_503(serve, ports, ib):
     ib.history_error = ConnectionError("Socket disconnect")
     with serve(ports.listen()) as client:

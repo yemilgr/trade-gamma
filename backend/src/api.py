@@ -68,6 +68,7 @@ def create_app(
         contracts,
         subscriptions,
         store,
+        candle_cache,
         config.gex_watchlist,
         config.gex_cycle_seconds,
         now=now,

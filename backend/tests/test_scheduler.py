@@ -2,10 +2,11 @@
 ticker, sent to its subscribers as a profile (docs/SPEC.md §7.4)."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from conftest import NOW, Clock, complete_data, option_chain, until, warnings
+from test_api import weekday_bars
 from test_store import snapshot_of
 
 from src.candles import CandleCache
@@ -23,8 +24,14 @@ def contracts(ib):
 
 
 @pytest.fixture
-def subscriptions(ib, contracts, store):
-    return Subscriptions(ib, contracts, CandleCache(ib, store, contracts, history_sessions=20))
+def candle_cache(ib, contracts, store, clock):
+    """The candles cache, the scheduler's and the subscriptions', as in the app."""
+    return CandleCache(ib, store, contracts, history_sessions=20, now=clock.now)
+
+
+@pytest.fixture
+def subscriptions(ib, contracts, candle_cache):
+    return Subscriptions(ib, contracts, candle_cache)
 
 
 @pytest.fixture
@@ -39,13 +46,14 @@ def watchlist():
 
 
 @pytest.fixture
-def scheduler(ib, contracts, subscriptions, clock, store, watchlist):
+def scheduler(ib, contracts, subscriptions, clock, store, candle_cache, watchlist):
     chain = Chain(ib, contracts, batch_size=80, batch_timeout=0.05, now=clock.now)
     return Scheduler(
         chain,
         contracts,
         subscriptions,
         store,
+        candle_cache,
         watchlist,
         cycle_seconds=60,
         now=clock.now,
@@ -464,3 +472,150 @@ async def test_a_profile_never_recorded_needs_ib(ib, scheduler):
 
     with pytest.raises(ConnectionError):
         await scheduler.snapshot_now("SPY")
+
+
+def candles_asked(ib) -> list[tuple[str, str, str]]:
+    """The (symbol, bar size, duration) of each historical request IB has had."""
+    return [
+        (r.contract.symbol, r.barSizeSetting, r.durationStr) for r in ib.historical_requests
+    ]
+
+
+# After the close on Thursday the 22nd
+AFTER_THE_CLOSE = datetime(2026, 10, 22, 16, 30, tzinfo=ET)
+
+
+async def test_after_the_close_a_cycle_brings_the_watchlists_candles_cache_up_to_date_once(
+    ib, scheduler, store, watchlist, clock
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    watchlist.extend(["SPY", "QQQ"])
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    clock.at = AFTER_THE_CLOSE
+
+    await scheduler.cycle()
+    asked = candles_asked(ib)
+    clock.advance(60)
+    await scheduler.cycle()
+
+    assert sorted(asked) == sorted(
+        (symbol, size, "20 D")
+        for symbol in ("SPY", "QQQ")
+        for size in ("1 min", "5 mins", "15 mins")
+    )
+    assert candles_asked(ib) == asked
+    for symbol in ("SPY", "QQQ"):
+        for interval in ("1m", "5m", "15m"):
+            cached = await store.candles(symbol, interval, 20)
+            assert datetime.fromtimestamp(cached[-1]["time"], ET).date() == date(2026, 10, 22)
+
+
+async def test_in_regular_hours_the_watchlists_candles_cache_is_asked_of_ib_nothing(
+    ib, scheduler, watchlist
+):
+    # The clock is at 14:00 on the 22nd
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+
+    await scheduler.cycle()
+
+    assert ib.snapshot_requests == ["SPY"]
+    assert ib.historical_requests == []
+
+
+async def test_the_watchlists_candles_cache_is_brought_up_to_date_after_each_sessions_close(
+    ib, scheduler, watchlist, clock
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    ib.session_bars = weekday_bars(date(2026, 10, 23), 30)
+    clock.at = AFTER_THE_CLOSE
+    await scheduler.cycle()
+    # Before Friday's open, and after its close: a half day, closing at 13:00
+    ib.liquid_hours["SPY"] = "20261023:0930-20261023:1300"
+    clock.at = datetime(2026, 10, 23, 9, 0, tzinfo=ET)
+    await scheduler.cycle()
+    clock.at = datetime(2026, 10, 23, 13, 30, tzinfo=ET)
+    await scheduler.cycle()
+    clock.advance(60)
+    await scheduler.cycle()
+
+    # The session the cache ended in and Friday's, at each interval
+    assert [duration for _, _, duration in candles_asked(ib)[3:]] == ["2 D"] * 3
+
+
+async def test_the_cycles_snapshots_are_taken_before_the_candles_cache_is_brought_up_to_date(
+    ib, scheduler, watchlist, clock
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    watchlist.extend(["SPY", "QQQ"])
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    # Neither has a recording yet, so each gets a frozen snapshot
+    clock.at = AFTER_THE_CLOSE
+    asked = []
+    for name in ("reqTickersAsync", "reqHistoricalDataAsync"):
+        answer = getattr(ib, name)
+
+        async def logged(*args, answer=answer, name=name, **kwargs):
+            asked.append(name)
+            return await answer(*args, **kwargs)
+
+        setattr(ib, name, logged)
+
+    await scheduler.cycle()
+
+    assert asked == ["reqTickersAsync"] * 2 + ["reqHistoricalDataAsync"] * 6
+
+
+async def test_a_watchlist_ticker_ib_fails_for_leaves_the_others_candles_cached_with_a_warning(
+    ib, scheduler, store, watchlist, clock, caplog
+):
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    watchlist.extend(["SPY", "QQQ"])
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    clock.at = AFTER_THE_CLOSE
+    answer = ib.reqHistoricalDataAsync
+
+    async def failing_for_spy(contract, *args, **kwargs):
+        if contract.symbol == "SPY":
+            raise ConnectionError("IB went quiet")
+        return await answer(contract, *args, **kwargs)
+
+    ib.reqHistoricalDataAsync = failing_for_spy
+
+    await scheduler.cycle()
+
+    for interval in ("1m", "5m", "15m"):
+        assert await store.cover("SPY", interval) is None
+        assert await store.cover("QQQ", interval) is not None
+    assert any("SPY" in w and "IB went quiet" in w for w in warnings(caplog))
+
+
+async def test_bringing_the_candles_cache_up_to_date_when_ib_drops_is_interrupted(
+    ib, scheduler, store, watchlist, clock, background
+):
+    trading(ib, "SPY")
+    watchlist.append("SPY")
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    clock.at = AFTER_THE_CLOSE
+    # IB never answers this request for candles
+    ib.history_answer = asyncio.Event()
+    background(scheduler.run())
+    await until(lambda: ib.historical_requests)
+
+    ib.drop()
+    scheduler.interrupt()
+    ib.history_answer = None
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+
+    async def cached() -> bool:
+        return all([await store.cover("SPY", i) for i in ("1m", "5m", "15m")])
+
+    async with asyncio.timeout(2):
+        while not await cached():
+            await asyncio.sleep(0.005)
+    assert clock.sleeps[0] == 60

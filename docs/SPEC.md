@@ -167,6 +167,10 @@ Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` gl
 - Un ticker activo deja de serlo cuando se va su último cliente. Si estaba esperando su foto, el ciclo deja de esperarla y sigue con el siguiente; la foto sigue para quien más la haya pedido. Así, un ticker al que IB tarda en responder, o no responde, no retiene a los demás.
 - Si IB falla con un ticker (sin precio, sin permisos, desconectado), se registra un WARNING y el ciclo sigue con los demás.
 - Cada foto se graba, se convierte en perfil y se envía a los suscriptores de ese ticker.
+- **Caché de velas de la watchlist.** Después de las fotos de todos los tickers, para que no retrase el perfil, el ciclo pone al día la caché de velas (§7.7) de cada ticker de la watchlist en 1m, 5m y 15m, aunque no tenga clientes. Va de un (ticker, intervalo) en otro, con la misma `CandleCache` que la API, así que comparte con ella la petición en curso.
+  - Solo fuera del horario regular, y solo si la cobertura no llega al cierre de la última sesión: el fin de la última sesión cerrada según el `liquidHours` (antes en un día de media sesión), o las 16:00 ET del último día entre semana si hoy no ha cerrado ninguna. Así se pide una vez tras cada cierre, y nada hasta el siguiente.
+  - En horario regular no pide nada: un ticker con clientes guarda sus velas en vivo, y uno sin clientes se pone al día al cierre.
+  - Si IB falla con uno, WARNING, y sigue con los demás. `interrupt()` (IB caído) cancela también la puesta al día en curso.
 - **Mercado.** `market` es `open` durante el horario regular de SPY: todos los tickers que se perfilan (acciones, ETFs e índices de EE. UU.) tienen el de NYSE. Se comprueba al arrancar y al empezar cada ciclo, y cada cambio se envía en un mensaje `status`.
 
 ### 7.5 Cálculo (`gex`, puro, sin IB)
@@ -276,7 +280,7 @@ CREATE TABLE IF NOT EXISTS candle_cover (
   - Una petición en curso por (ticker, intervalo) la comparten todos los que la piden. Una carga de la sesión en curso con la cobertura de hace menos de 15 s no pide nada: IB no admite dos peticiones idénticas en menos de 15 s.
   - IB responde a un error, o a una petición que no contesta en 60 s, sin velas (ib_async): entonces la cobertura no avanza, y esas sesiones se vuelven a pedir en la siguiente carga.
 - **Sin IB** (`ib.isConnected()` falso), la historia sale solo de la caché, con el ticker en mayúsculas y sin espacios como clave, también la de una sesión pasada. Sin ninguna vela que servir es un `503`, no un `404`: sin IB no se puede saber si el ticker existe.
-- Si IB falla a mitad de una carga (`ConnectionError`: ib_async falla así las peticiones pendientes cuando se cae la conexión), se sirve lo que tenga la caché, con un WARNING; si no tiene nada, el `503`.
+- Si IB falla a mitad de una carga (`ConnectionError`: ib_async falla así las peticiones pendientes cuando se cae la conexión), se sirve lo que tenga la caché, con un WARNING; si no tiene nada, el `503`. Igual con una carga que espera a IB cuando se cae, aunque IB no la haga fallar: `interrupt()` (§7.4) cancela las peticiones en curso (`CandleCache.abort()`).
 
 ### 7.8 API
 

@@ -4,7 +4,7 @@ option contracts of its strike window."""
 import asyncio
 from collections import defaultdict
 from collections.abc import Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import NamedTuple
 
 from ib_async import IB, Contract, Index, Option, Stock
@@ -38,6 +38,14 @@ class UnknownTicker(LookupError):
 
 class NoHours(LookupError):
     """IB answered the request for an underlying's trading hours with an error."""
+
+
+def _weekday_before(day: date) -> date:
+    """The last weekday before day: a holiday on it isn't known."""
+    previous = day - timedelta(days=1)
+    while previous.weekday() >= 5:
+        previous -= timedelta(days=1)
+    return previous
 
 
 def ib_date(text: str) -> date:
@@ -189,10 +197,19 @@ class Contracts:
         today = now.astimezone(ET).date()
         if not sessions:
             return today
-        previous = today - timedelta(days=1)
-        while previous.weekday() >= 5:
-            previous -= timedelta(days=1)
-        return previous
+        return _weekday_before(today)
+
+    async def last_close(self, underlying: Contract, now: datetime) -> datetime:
+        """The close of the underlying's latest session to have closed by
+        now, as IB lists its regular hours (liquidHours), so early on a half
+        day; with none listed, 16:00 ET on the last weekday before today.
+        Raises NoHours if IB answers with an error."""
+        sessions = await self._sessions(underlying, now)
+        closed = [session.end for session in sessions if session.end <= now]
+        if closed:
+            return max(closed)
+        previous = _weekday_before(now.astimezone(ET).date())
+        return datetime.combine(previous, time(16), ET)
 
     async def options(
         self,

@@ -130,19 +130,43 @@ class CandleCache:
             contract.symbol, interval, self.history_sessions, session
         )
 
+    async def update(self, symbol: str, interval: Interval):
+        """Bring the cache of the history up to now, as a load would, serving
+        nothing. Raises UnknownTicker if IB doesn't recognise symbol, and
+        ConnectionError if IB is down or fails to answer."""
+        contract = await self.contracts.underlying(symbol)
+        await self._refreshed(contract, interval, None)
+
     async def _refreshed(self, contract: Contract, interval: Interval, session: date | None):
         key = (contract.symbol, interval)
         # One request to IB at a time per (ticker, interval), shared: a
         # caller arriving meanwhile waits for it, then asks only for what its
         # own history still misses (nothing, if it's the same)
         while (refreshing := self._refreshing.get(key)) is not None:
-            await asyncio.shield(refreshing)
+            await self._shared(refreshing)
         refreshing = self._refreshing[key] = asyncio.create_task(
             self._refresh(contract, interval, session)
         )
         refreshing.add_done_callback(lambda _: self._refreshing.pop(key))
-        # A caller that gives up mustn't cancel it for the others
-        await asyncio.shield(refreshing)
+        await self._shared(refreshing)
+
+    @staticmethod
+    async def _shared(refreshing: asyncio.Task[None]):
+        try:
+            # A caller that gives up mustn't cancel it for the others
+            await asyncio.shield(refreshing)
+        except asyncio.CancelledError:
+            # Cancelled by abort, not the caller being cancelled too
+            if refreshing.cancelled() and not asyncio.current_task().cancelling():
+                raise ConnectionError("IB disconnected while asked for candles") from None
+            raise
+
+    def abort(self):
+        """Give up the requests to IB in progress, as it went away: they'd
+        wait for answers that never come, and hold up the next ones. Their
+        callers get a ConnectionError."""
+        for refreshing in list(self._refreshing.values()):
+            refreshing.cancel()
 
     async def _cached(
         self, symbol: str, interval: Interval, session: date | None, reason: str
