@@ -10,7 +10,7 @@ from typing import Literal, NamedTuple
 
 from ib_async import IB, BarData, BarDataList, Contract
 
-from .contracts import Contracts
+from .contracts import Contracts, NoHours
 from .models import ET
 from .store import Store
 from .streams import Stream
@@ -19,11 +19,18 @@ Interval = Literal["1m", "5m", "15m"]
 
 log = logging.getLogger(__name__)
 
-BAR_SIZES: dict[Interval, str] = {"1m": "1 min", "5m": "5 mins", "15m": "15 mins"}
-LENGTHS: dict[Interval, timedelta] = {
-    "1m": timedelta(minutes=1),
-    "5m": timedelta(minutes=5),
-    "15m": timedelta(minutes=15),
+
+class _Bars(NamedTuple):
+    """How IB names an interval's bars, and how long each lasts."""
+
+    size: str
+    length: timedelta
+
+
+INTERVALS: dict[Interval, _Bars] = {
+    "1m": _Bars("1 min", timedelta(minutes=1)),
+    "5m": _Bars("5 mins", timedelta(minutes=5)),
+    "15m": _Bars("15 mins", timedelta(minutes=15)),
 }
 
 
@@ -56,7 +63,7 @@ async def _session_bars(
         contract,
         endDateTime=end,
         durationStr=f"{days} D",
-        barSizeSetting=BAR_SIZES[interval],
+        barSizeSetting=INTERVALS[interval].size,
         whatToShow="TRADES",
         useRTH=True,
         formatDate=2,
@@ -105,8 +112,8 @@ class CandleCache:
         self.contracts = contracts
         self.history_sessions = history_sessions
         self._now = now
-        # The cache being brought up to date, by (ticker, interval)
-        self._refreshing: dict[tuple[str, Interval], asyncio.Task[None]] = {}
+        # The requests to IB in progress, by (ticker, interval)
+        self._fetching: dict[tuple[str, Interval], asyncio.Task[None]] = {}
 
     async def candles(
         self, symbol: str, interval: Interval, session: date | None = None
@@ -116,15 +123,16 @@ class CandleCache:
         doesn't recognise symbol. While IB is down, or if it fails to answer,
         those in the cache; ConnectionError if it has none, as whether symbol
         exists can't be told."""
-        cached = symbol.strip().upper()
+        key = symbol.strip().upper()
         if not self.ib.isConnected():
-            return await self._cached(cached, interval, session, "IB is disconnected")
+            return await self._cached(key, interval, session, "IB is disconnected")
         try:
             contract = await self.contracts.underlying(symbol)
-            await self._refreshed(contract, interval, session)
+            session = await self._past(contract, session)
+            await self._update(contract, interval, session)
         except ConnectionError as error:
-            candles = await self._cached(cached, interval, session, str(error))
-            log.warning("Candles of %s at %s from the cache: %s", cached, interval, error)
+            candles = await self._cached(key, interval, session, str(error))
+            log.warning("Candles of %s at %s from the cache: %s", key, interval, error)
             return candles
         return await self.store.candles(
             contract.symbol, interval, self.history_sessions, session
@@ -132,32 +140,44 @@ class CandleCache:
 
     async def update(self, symbol: str, interval: Interval):
         """Bring the cache of the history up to now, as a load would, serving
-        nothing. Raises UnknownTicker if IB doesn't recognise symbol, and
-        ConnectionError if IB is down or fails to answer."""
+        nothing: asking IB nothing if it's up to date. Raises UnknownTicker if
+        IB doesn't recognise symbol, and ConnectionError if IB is down or
+        fails to answer."""
         contract = await self.contracts.underlying(symbol)
-        await self._refreshed(contract, interval, None)
+        await self._update(contract, interval, None)
 
-    async def _refreshed(self, contract: Contract, interval: Interval, session: date | None):
+    async def _past(self, contract: Contract, session: date | None) -> date | None:
+        """session, or None if it's the latest to have opened: its history is
+        the live view's."""
+        if session is None:
+            return None
+        try:
+            latest = await self.contracts.session(contract, self._now())
+        except NoHours:
+            return session
+        return None if session == latest else session
+
+    async def _update(self, contract: Contract, interval: Interval, session: date | None):
         key = (contract.symbol, interval)
         # One request to IB at a time per (ticker, interval), shared: a
         # caller arriving meanwhile waits for it, then asks only for what its
         # own history still misses (nothing, if it's the same)
-        while (refreshing := self._refreshing.get(key)) is not None:
-            await self._shared(refreshing)
-        refreshing = self._refreshing[key] = asyncio.create_task(
-            self._refresh(contract, interval, session)
+        while (fetching := self._fetching.get(key)) is not None:
+            await self._shared(fetching)
+        fetching = self._fetching[key] = asyncio.create_task(
+            self._fetch(contract, interval, session)
         )
-        refreshing.add_done_callback(lambda _: self._refreshing.pop(key))
-        await self._shared(refreshing)
+        fetching.add_done_callback(lambda _: self._fetching.pop(key))
+        await self._shared(fetching)
 
     @staticmethod
-    async def _shared(refreshing: asyncio.Task[None]):
+    async def _shared(fetching: asyncio.Task[None]):
         try:
             # A caller that gives up mustn't cancel it for the others
-            await asyncio.shield(refreshing)
+            await asyncio.shield(fetching)
         except asyncio.CancelledError:
             # Cancelled by abort, not the caller being cancelled too
-            if refreshing.cancelled() and not asyncio.current_task().cancelling():
+            if fetching.cancelled() and not asyncio.current_task().cancelling():
                 raise ConnectionError("IB disconnected while asked for candles") from None
             raise
 
@@ -165,8 +185,8 @@ class CandleCache:
         """Give up the requests to IB in progress, as it went away: they'd
         wait for answers that never come, and hold up the next ones. Their
         callers get a ConnectionError."""
-        for refreshing in list(self._refreshing.values()):
-            refreshing.cancel()
+        for fetching in list(self._fetching.values()):
+            fetching.cancel()
 
     async def _cached(
         self, symbol: str, interval: Interval, session: date | None, reason: str
@@ -184,13 +204,13 @@ class CandleCache:
         over a gap, which the next load asks IB for."""
         start = datetime.fromtimestamp(closed["time"], UTC)
         await self.store.save_candles(
-            symbol, interval, [closed], start + LENGTHS[interval], since=start
+            symbol, interval, [closed], start + INTERVALS[interval].length, since=start
         )
 
-    async def _refresh(self, contract: Contract, interval: Interval, session: date | None):
+    async def _fetch(self, contract: Contract, interval: Interval, session: date | None):
         """Ask IB for what the cache is missing of the history up to session."""
         now = self._now()
-        missing = await self._missing(contract.symbol, interval, session, now)
+        missing = await self._missing(contract, interval, session, now)
         if missing is None:
             return
         bars = await _session_bars(
@@ -201,28 +221,26 @@ class CandleCache:
             session=missing.last,
             days=missing.count,
         )
-        # IB answers an error, or a request it gave up on, with no bars: the
-        # cache can't be said to hold those sessions
+        # ib_async answers an error, or a request IB didn't answer in time,
+        # with no bars: the cache can't be said to hold those sessions
         if not bars:
-            return
+            raise ConnectionError(f"IB sent no {interval} candles of {contract.symbol}")
         through = now if missing.last is None else min(_close(missing.last), now)
         await self.store.save_candles(
             contract.symbol, interval, [candle(bar) for bar in bars], through
         )
 
     async def _missing(
-        self, symbol: str, interval: Interval, session: date | None, now: datetime
+        self, contract: Contract, interval: Interval, session: date | None, now: datetime
     ) -> _Sessions | None:
         """The sessions to ask IB for so that the cache holds the history up
         to session (or now), and still has no gaps; None if it already does."""
-        history = self.history_sessions
+        symbol, history = contract.symbol, self.history_sessions
         cover = await self.store.cover(symbol, interval)
         if cover is None:
             return _Sessions(history, session)
-        whole = await self._has_history(symbol, interval, session)
-        if whole and cover.through >= (
-            now - RECENT if session is None else min(_close(session), now)
-        ):
+        whole = await self.store.cached_sessions(symbol, interval, session) >= history
+        if whole and await self._covered(contract, cover.through, session, now):
             return None
         # A history that ends before the cache starts goes on up to it (a
         # session more, at most, as its last is counted twice)
@@ -235,12 +253,23 @@ class CandleCache:
         count = since if whole else max(since, history)
         return _Sessions(count, session) if count else None
 
-    async def _has_history(self, symbol: str, interval: Interval, session: date | None) -> bool:
-        """Whether the cache holds every session of the history up to session."""
-        cached = await self.store.candles(symbol, interval, self.history_sessions, session)
-        days = {datetime.fromtimestamp(c["time"], ET).date() for c in cached}
-        return len(days) == self.history_sessions
-
+    async def _covered(
+        self, contract: Contract, through: datetime, session: date | None, now: datetime
+    ) -> bool:
+        """Whether a cover up to through holds every candle IB has of the
+        history up to session: past its close. Up to now: within RECENT of
+        it, or past the last close while no session is open."""
+        if session is not None:
+            return through >= min(_close(session), now)
+        if through >= now - RECENT:
+            return True
+        try:
+            if await self.contracts.in_regular_hours(contract, now):
+                return False
+            return through >= await self.contracts.last_close(contract, now)
+        except NoHours:
+            # Its hours unknown, IB is asked
+            return False
 
 
 class CandleStream(Stream):

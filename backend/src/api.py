@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from . import gex
-from .candles import BAR_SIZES, CandleCache, Interval
+from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -40,7 +40,7 @@ async def receive_subscriptions(
             if message.get("type") != "subscribe":
                 continue
             symbol, interval = message.get("symbol"), message.get("interval")
-            if not isinstance(symbol, str) or interval not in BAR_SIZES:
+            if not isinstance(symbol, str) or interval not in INTERVALS:
                 log.warning("Ignoring an invalid subscribe message: %s", message)
                 continue
             try:

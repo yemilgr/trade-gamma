@@ -555,19 +555,14 @@ async def test_the_cycles_snapshots_are_taken_before_the_candles_cache_is_brough
     ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
     # Neither has a recording yet, so each gets a frozen snapshot
     clock.at = AFTER_THE_CLOSE
-    asked = []
-    for name in ("reqTickersAsync", "reqHistoricalDataAsync"):
-        answer = getattr(ib, name)
-
-        async def logged(*args, answer=answer, name=name, **kwargs):
-            asked.append(name)
-            return await answer(*args, **kwargs)
-
-        setattr(ib, name, logged)
 
     await scheduler.cycle()
 
-    assert asked == ["reqTickersAsync"] * 2 + ["reqHistoricalDataAsync"] * 6
+    assert ib.request_log == [
+        "snapshot SPY",
+        "snapshot QQQ",
+        *(f"history {s} {size}" for s in ("SPY", "QQQ") for size in ("1 min", "5 mins", "15 mins")),
+    ]
 
 
 async def test_a_watchlist_ticker_ib_fails_for_leaves_the_others_candles_cached_with_a_warning(
@@ -593,6 +588,21 @@ async def test_a_watchlist_ticker_ib_fails_for_leaves_the_others_candles_cached_
         assert await store.cover("SPY", interval) is None
         assert await store.cover("QQQ", interval) is not None
     assert any("SPY" in w and "IB went quiet" in w for w in warnings(caplog))
+
+
+async def test_a_watchlist_ticker_ib_has_no_hours_for_is_one_warning_for_its_candles(
+    ib, scheduler, watchlist, clock, caplog
+):
+    trading(ib, "QQQ")
+    watchlist.append("QQQ")
+    clock.at = AFTER_THE_CLOSE
+    # IB answers each request for its hours with an error
+    ib.contract_details_errors = 10
+
+    await scheduler.cycle()
+
+    assert len([w for w in warnings(caplog) if "candles of QQQ" in w]) == 1
+    assert ib.historical_requests == []
 
 
 async def test_bringing_the_candles_cache_up_to_date_when_ib_drops_is_interrupted(

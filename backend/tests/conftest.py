@@ -67,6 +67,9 @@ class FakeIB:
         # market data (reqTickersAsync) requested
         self.qualify_requests: list[str] = []
         self.snapshot_requests: list[str] = []
+        # Every snapshot of market data ("snapshot SPY") and historical
+        # request ("history SPY 5 mins") made, in order
+        self.request_log: list[str] = []
         self._con_ids = itertools.count(1000)
         self._stock_con_ids: dict[str, int] = {}
         # The bars IB has, and every historical request made: one gets those
@@ -193,6 +196,7 @@ class FakeIB:
             keepUpToDate=keepUpToDate,
         )
         self.historical_requests.append(request)
+        self.request_log.append(f"history {contract.symbol} {barSizeSetting}")
         bars = BarDataList(self._bars_within(endDateTime, durationStr))
         bars.contract, bars.barSizeSetting = contract, barSizeSetting
         # Like ib_async, a subscription starts with the request, not the answer
@@ -319,6 +323,7 @@ class FakeIB:
         tickers = []
         for contract in contracts:
             self.snapshot_requests.append(contract.symbol)
+            self.request_log.append(f"snapshot {contract.symbol}")
             # Ticker resets its prices in __post_init__, so they're set afterwards
             ticker = Ticker(contract=contract)
             if contract.symbol in self.not_subscribed:

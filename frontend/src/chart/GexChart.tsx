@@ -19,7 +19,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { Tooltip, type Placement } from '../components/Tooltip.tsx'
-import { dayET, lastSessionLength, timeET } from '../time.ts'
+import { dayET, lastSessionLength, opensSession, timeET } from '../time.ts'
 import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
@@ -144,9 +144,11 @@ function updateCandle(current: Chart, candle: Candle) {
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
-  // A new candle: the session (a new one, if it opens one) still has to fit
-  // left of the bars
-  if (last === undefined || candle.time > last) keepCandlesLeft(current)
+  // A candle that opens a session fits it. Any other leaves the view as it
+  // is: at the last candle, Lightweight Charts shifts it by one
+  // (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of the
+  // bars); dragged away from it, it stays put
+  if (opensSession(last, candle.time)) keepCandlesLeft(current)
 }
 
 /** The prices fitted again, and the last session left of the bars, scrolled to its last candle. */

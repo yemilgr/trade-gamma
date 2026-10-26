@@ -17,7 +17,7 @@ Que cada carga traiga las últimas 20 sesiones de velas, guardadas en SQLite, y 
   - con `session`, la historia acaba en esa sesión. Una sesión pasada cuya cobertura ya pasó de su cierre, con su historia completa, no pide nada a IB;
   - una petición en curso por (ticker, intervalo) se comparte;
   - reutiliza `_session_bars` (con el `durationStr` que toque) y `candle()`. `session_candles` desaparece.
-- **API:** `/api/candles` usa `CandleCache`. Por ahora sigue con `require_ib()`: el servicio sin IB es el ticket 02. Un ticker desconocido sigue siendo 404 y una `date` mal escrita, 400.
+- **API:** `/api/candles` usa `CandleCache`. Por ahora sigue con `require_ib()`: el servicio sin IB es el ticket 02. Un ticker desconocido sigue siendo 404 y una `date` mal escrita, 422.
 - **Config:** `CANDLE_HISTORY_SESSIONS` (20) en `Config` y en `.env.example`.
 - **`GexChart`:** `keepCandlesLeft` y `resetView` (⌥R) ajustan solo las velas de la última sesión de los datos (la fecha ET de la última vela). La historia queda a la izquierda. Una vela nueva que abre otra sesión mueve el ajuste a esa sesión. El cálculo va en una función pura (en `time.ts` o junto al gráfico), con su test en vitest.
 

@@ -132,6 +132,11 @@ class Store:
         until, or the last one cached, in time order."""
         return await asyncio.to_thread(self._candles, symbol, interval, sessions, until)
 
+    async def cached_sessions(self, symbol: str, interval: str, until: date | None = None) -> int:
+        """How many sessions (dates with any candle) are cached up to until,
+        or in all."""
+        return await asyncio.to_thread(self._cached_sessions, symbol, interval, until)
+
     async def cover(self, symbol: str, interval: str) -> Cover | None:
         """What symbol's candles at interval are cached for, or None if none
         are."""
@@ -194,6 +199,15 @@ class Store:
             {"time": t, "open": o, "high": h, "low": low, "close": c, "volume": v}
             for t, o, h, low, c, v in found
         ]
+
+    def _cached_sessions(self, symbol: str, interval: str, until: date | None) -> int:
+        with closing(self._connect()) as db:
+            [count] = db.execute(
+                "SELECT count(DISTINCT session_date) FROM candle"
+                " WHERE symbol = ? AND interval = ? AND session_date <= ?",
+                (symbol, interval, (until or date.max).isoformat()),
+            ).fetchone()
+        return count
 
     def _cover(self, symbol: str, interval: str) -> Cover | None:
         with closing(self._connect()) as db:

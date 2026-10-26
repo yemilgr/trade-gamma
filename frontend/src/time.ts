@@ -51,6 +51,14 @@ export function lastSessionLength(times: readonly number[]): number {
   return times.length - start
 }
 
+/**
+ * Whether a new candle, by its time in Unix seconds, opens another session
+ * than the last one's (none: the first): a date in ET of its own.
+ */
+export function opensSession(last: number | undefined, time: number): boolean {
+  return last === undefined || dateET(new Date(last * 1000)) !== dateET(new Date(time * 1000))
+}
+
 function secondsSinceMidnightET(now: Date): number {
   const parts = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]))
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)

@@ -151,12 +151,12 @@ CREATE TABLE IF NOT EXISTS candle_cover (
   - Errores:
     - `404` si IB dice que el ticker no existe (solo se puede saber con IB);
     - `503` sin IB y sin velas en la caché;
-    - `400` con una `date` mal escrita, como ahora.
+    - `422` con una `date` mal escrita, como ahora.
 
 ### Configuración (`backend/.env`)
 
 ```
-# Sessions of candles loaded before the view, for every interval
+# Sessions of candles each load brings (the history), the last one included, at every interval
 CANDLE_HISTORY_SESSIONS=20
 ```
 

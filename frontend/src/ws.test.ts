@@ -1,30 +1,45 @@
 import { describe, expect, test } from 'vitest'
-import { comesBack } from './ws.ts'
+import { hear } from './ws.ts'
 
-describe('comesBack', () => {
+describe('hear', () => {
   test('is IB coming back', () => {
-    expect(comesBack('ib-disconnected', 'active', false)).toBe(true)
+    expect(hear('ib-disconnected', 'active', false)).toEqual({ heard: 'active', comesBack: true })
   })
 
   test('is the backend coming back', () => {
-    expect(comesBack('no-backend', 'active', false)).toBe(true)
+    expect(hear('no-backend', 'active', false)).toEqual({ heard: 'active', comesBack: true })
   })
 
   test('is not the backend first answering, while the first load is under way', () => {
-    expect(comesBack(null, 'active', false)).toBe(false)
+    expect(hear(null, 'active', false)).toEqual({ heard: 'active', comesBack: false })
   })
 
   test('is the backend first answering after the first load failed', () => {
-    expect(comesBack(null, 'active', true)).toBe(true)
+    expect(hear(null, 'active', true)).toEqual({ heard: 'active', comesBack: true })
+  })
+
+  test('hears nothing of the socket before the backend first answers', () => {
+    // The socket starts as no-backend: the backend answering then isn't it coming back
+    expect(hear(null, 'no-backend', false)).toEqual({ heard: null, comesBack: false })
+    expect(hear(null, 'no-backend', true)).toEqual({ heard: null, comesBack: false })
   })
 
   test('is not IB or the backend going away', () => {
-    expect(comesBack('active', 'ib-disconnected', false)).toBe(false)
-    expect(comesBack('ib-disconnected', 'no-backend', true)).toBe(false)
-    expect(comesBack(null, 'ib-disconnected', true)).toBe(false)
+    expect(hear('active', 'ib-disconnected', false)).toEqual({
+      heard: 'ib-disconnected',
+      comesBack: false,
+    })
+    expect(hear('ib-disconnected', 'no-backend', true)).toEqual({
+      heard: 'no-backend',
+      comesBack: false,
+    })
+    expect(hear(null, 'ib-disconnected', true)).toEqual({
+      heard: 'ib-disconnected',
+      comesBack: false,
+    })
   })
 
   test('is not a status heard again', () => {
-    expect(comesBack('active', 'active', true)).toBe(false)
+    expect(hear('active', 'active', true)).toEqual({ heard: 'active', comesBack: false })
   })
 })

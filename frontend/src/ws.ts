@@ -20,19 +20,24 @@ function wsUrl(): string {
   return `${scheme}://${location.host}/ws`
 }
 
+// What's been heard of the backend: its status (null before it first
+// answers), and whether it just came back able to serve what it couldn't
+export type Heard = { heard: ConnectionStatus | null; comesBack: boolean }
+
 /**
- * Whether the backend can now serve what it couldn't, as the status goes
- * from heard (null before the backend first answers) to status: IB is back,
- * or the backend. Not the backend's first answer, while the page's first
- * load is under way, unless that load failed.
+ * What's heard of the backend as the socket's status goes from heard to
+ * status. The socket's no-backend before the backend first answers isn't
+ * heard. It comes back when IB is back, or the backend; not on its first
+ * answer, while the page's first load is under way, unless that load failed.
  */
-export function comesBack(
+export function hear(
   heard: ConnectionStatus | null,
   status: ConnectionStatus,
   failed: boolean,
-): boolean {
-  if (status !== 'active' || heard === 'active') return false
-  return heard !== null || failed
+): Heard {
+  if (heard === null && status === 'no-backend') return { heard, comesBack: false }
+  const comesBack = status === 'active' && heard !== 'active' && (heard !== null || failed)
+  return { heard: status, comesBack }
 }
 
 function subscribe(socket: WebSocket, subscription: Subscription | null) {

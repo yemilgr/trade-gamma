@@ -238,3 +238,12 @@ async def test_the_cover_runs_from_the_first_cached_session_and_never_goes_back(
     assert await store.cover("SPY", "5m") == Cover(
         first=date(2026, 10, 20), through=datetime(2026, 10, 22, 19, tzinfo=UTC)
     )
+
+
+async def test_the_cached_sessions_are_counted_up_to_a_date(store):
+    days = ["2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22"]
+    await cache(store, [candle_at(f"{d}T{t}Z") for d in days for t in ("13:30:00", "19:55:00")])
+
+    assert await store.cached_sessions("SPY", "5m") == 4
+    assert await store.cached_sessions("SPY", "5m", until=date(2026, 10, 20)) == 2
+    assert await store.cached_sessions("SPY", "1m") == 0

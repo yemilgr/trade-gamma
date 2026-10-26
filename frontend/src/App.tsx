@@ -27,7 +27,7 @@ import type {
   ProfileStrike,
   SpotMessage,
 } from './types.ts'
-import { comesBack, useBackendSocket, type ConnectionStatus, type Subscription } from './ws.ts'
+import { hear, useBackendSocket, type ConnectionStatus, type Subscription } from './ws.ts'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
@@ -270,9 +270,10 @@ function App() {
   // IB, or the backend, back: the view is asked for again, to fill the gap
   // between the cache and the live candles, or to load what failed without
   // them. What's on screen stays while it loads
-  if (status !== heard && !(heard === null && status === 'no-backend')) {
-    setHeard(status)
-    if (comesBack(heard, status, error !== null)) {
+  const next = hear(heard, status, error !== null)
+  if (next.heard !== heard) {
+    setHeard(next.heard)
+    if (next.comesBack) {
       setComebacks((count) => count + 1)
       if (!frozen) setProfileRequest({ symbol: profileRequest.symbol })
     }

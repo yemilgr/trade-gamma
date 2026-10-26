@@ -126,6 +126,10 @@ def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, port
     )
 
 
+# SPY's regular hours as IB lists them on Thursday the 22nd
+REGULAR_HOURS = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
+
+
 def weekday_bars(last: date, count: int) -> list:
     """IB's bars of the count weekdays up to last, two each: at 09:30 and at
     15:45 ET."""
@@ -240,8 +244,39 @@ def test_two_loads_at_once_of_a_ticker_at_an_interval_ask_ib_once(serve, ports, 
     assert len(sessions_of(responses[0].json())) == 20
 
 
+def test_a_load_after_the_close_with_the_cache_past_it_asks_ib_nothing(serve, ports, ib, clock):
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    clock.at = datetime(2026, 10, 22, 16, 30, tzinfo=ET)
+    with serve(ports.listen()) as client:
+        loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        # A minute later, and before the next morning's open
+        clock.advance(60)
+        later = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        clock.at = datetime(2026, 10, 23, 9, 0, tzinfo=ET)
+        morning = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+
+    assert [r.durationStr for r in ib.historical_requests] == ["20 D"]
+    assert later == morning == loaded
+
+
+def test_a_load_of_todays_session_by_date_is_the_live_views(serve, ports, ib, clock):
+    # The clock is at 14:00 on Thursday the 22nd, in its regular hours
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
+    with serve(ports.listen()) as client:
+        live = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        clock.advance(10)
+        today = client.get("/api/candles/SPY", params={"interval": "5m", "date": "2026-10-22"})
+
+    # Within 15 s of the last request: the cache is up to date
+    assert len(ib.historical_requests) == 1
+    assert today.json() == live
+
+
 def test_a_load_within_15_s_of_the_last_asks_ib_nothing(serve, ports, ib, clock):
     # IB refuses a request identical to one less than 15 s before
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
     ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
     with serve(ports.listen()) as client:
         client.get("/api/candles/SPY", params={"interval": "5m"})
@@ -253,16 +288,40 @@ def test_a_load_within_15_s_of_the_last_asks_ib_nothing(serve, ports, ib, clock)
     assert [r.durationStr for r in ib.historical_requests[1:]] == ["1 D"]
 
 
-def test_days_ib_sent_nothing_for_are_asked_for_again(serve, ports, ib):
+def test_ib_sending_no_candles_with_nothing_in_the_cache_is_a_503_and_asked_for_again(
+    serve, ports, ib
+):
     # As ib_async answers an error, or a request IB didn't answer in time
     with serve(ports.listen()) as client:
-        first = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        first = client.get("/api/candles/SPY", params={"interval": "5m"})
         ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
         second = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
 
-    assert first == []
+    assert first.status_code == 503
     assert [r.durationStr for r in ib.historical_requests] == ["20 D", "20 D"]
     assert len(sessions_of(second)) == 20
+
+
+def test_ib_sending_no_candles_for_the_gap_serves_the_cache_and_asks_for_it_again(
+    serve, ports, ib, clock, caplog
+):
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
+    bars = weekday_bars(date(2026, 10, 22), 30)
+    ib.session_bars = bars
+    with serve(ports.listen()) as client:
+        loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
+        clock.advance(60)
+        ib.session_bars = []
+        response = client.get("/api/candles/SPY", params={"interval": "5m"})
+        # The next morning: the cover didn't move on
+        clock.at = datetime(2026, 10, 23, 9, 40, tzinfo=ET)
+        ib.session_bars = bars
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+
+    assert (response.status_code, response.json()) == (200, loaded)
+    assert any("no 5m candles of SPY" in w for w in warnings(caplog))
+    # Thursday's session (the cover's) and Friday's
+    assert [r.durationStr for r in ib.historical_requests] == ["20 D", "1 D", "2 D"]
 
 
 def test_while_ib_is_down_the_candles_in_the_cache_are_served(serve, ports, ib):
@@ -298,6 +357,7 @@ def test_while_ib_is_down_candles_of_a_ticker_not_in_the_cache_are_a_503_not_a_4
 
 
 def test_ib_failing_during_a_load_serves_the_cache(serve, ports, ib, clock, caplog):
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
     ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
     with serve(ports.listen()) as client:
         loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
@@ -312,6 +372,7 @@ def test_ib_failing_during_a_load_serves_the_cache(serve, ports, ib, clock, capl
 
 
 def test_a_load_waiting_on_ib_when_it_drops_serves_the_cache(serve, ports, ib, clock):
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
     ib.session_bars = weekday_bars(date(2026, 10, 22), 30)
     with serve(ports.listen()) as client, ThreadPoolExecutor() as pool:
         loaded = client.get("/api/candles/SPY", params={"interval": "5m"}).json()
@@ -486,6 +547,7 @@ def test_a_candle_that_closes_on_the_stream_is_cached_up_to_its_end(
 def test_a_candle_that_closes_on_the_stream_after_a_gap_is_cached_but_the_cover_stays(
     serve, ports, ib, clock, db_path
 ):
+    ib.liquid_hours["SPY"] = REGULAR_HOURS
     ib.session_bars = [
         *weekday_bars(date(2026, 10, 21), 19),
         bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { candlesEndET, lastSessionLength } from './time.ts'
+import { candlesEndET, lastSessionLength, opensSession } from './time.ts'
 
 // Unix seconds of an ISO-8601 time
 function at(iso: string): number {
@@ -36,6 +36,25 @@ describe('lastSessionLength', () => {
     // 19:55 and 20:05 ET on the 22nd: the second is the 23rd in UTC
     const times = [at('2026-10-21T19:55:00Z'), at('2026-10-22T23:55:00Z'), at('2026-10-23T00:05:00Z')]
     expect(lastSessionLength(times)).toBe(2)
+  })
+})
+
+describe('opensSession', () => {
+  test('is a candle the day after the last one, in 1m at the open', () => {
+    expect(opensSession(at('2026-10-22T19:59:00Z'), at('2026-10-23T13:30:00Z'))).toBe(true)
+  })
+
+  test('is not a candle of the same session', () => {
+    expect(opensSession(at('2026-10-22T13:30:00Z'), at('2026-10-22T13:31:00Z'))).toBe(false)
+  })
+
+  test('is the first candle on the chart', () => {
+    expect(opensSession(undefined, at('2026-10-22T13:30:00Z'))).toBe(true)
+  })
+
+  test('goes by the date in New York, not in UTC', () => {
+    // 19:55 and 20:05 ET on the 22nd: the second is the 23rd in UTC
+    expect(opensSession(at('2026-10-22T23:55:00Z'), at('2026-10-23T00:05:00Z'))).toBe(false)
   })
 })
 

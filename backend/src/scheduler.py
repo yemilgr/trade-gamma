@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from . import gex
-from .candles import BAR_SIZES, CandleCache
+from .candles import INTERVALS, CandleCache
 from .chain import Chain, NoSpot
 from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
@@ -140,22 +140,26 @@ class Scheduler:
 
     async def _update_candles(self):
         """Bring each watchlist ticker's candles cache, at each interval, up
-        to the close of its last session, outside its regular hours: in them,
-        a ticker with clients caches its live candles, and one without is
-        brought up to date at the close. One after another, asking IB for
-        nothing once the last session is cached."""
+        to date outside its regular hours: in them, a ticker with clients
+        caches its live candles, and one without is brought up to date at
+        the close. One after another; the cache asks IB for nothing once its
+        last session is cached."""
         now = self._now()
         for symbol in self.watchlist:
-            for interval in BAR_SIZES:
+            try:
+                underlying = await self.contracts.underlying(symbol)
+                if await self.contracts.in_regular_hours(underlying, now):
+                    continue
+            except (UnknownTicker, NoHours, ConnectionError) as error:
+                log.warning("No candles of %s cached this cycle: %s", symbol, error)
+                continue
+            except Exception:
+                log.exception("No candles of %s cached this cycle", symbol)
+                continue
+            for interval in INTERVALS:
                 try:
-                    underlying = await self.contracts.underlying(symbol)
-                    if await self.contracts.in_regular_hours(underlying, now):
-                        break
-                    close = await self.contracts.last_close(underlying, now)
-                    cover = await self.store.cover(underlying.symbol, interval)
-                    if cover is None or cover.through < close:
-                        await self.candle_cache.update(symbol, interval)
-                except (UnknownTicker, NoHours, ConnectionError) as error:
+                    await self.candle_cache.update(symbol, interval)
+                except (UnknownTicker, ConnectionError) as error:
                     log.warning(
                         "No %s candles of %s cached this cycle: %s", interval, symbol, error
                     )
