@@ -47,6 +47,7 @@ type ProfileOutcome = { request: ProfileRequest; error: string | null }
 type Recordings = { symbol: string; session: string; sessions: string[]; profiles: ProfileChoice[] }
 
 // The same empty arrays each render, so the chart's effects don't rerun
+const NO_CANDLES: Candle[] = []
 const NO_BARS: ProfileBar[] = []
 const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
@@ -173,6 +174,9 @@ function App() {
 
   // A past session or profile freezes the view: nothing live changes it
   const frozen = session !== null || profileLabel !== null
+  // Another ticker asked for whose candles haven't come yet: the chart is
+  // cleared rather than showing the last one's
+  const loading = error === null && loaded?.symbol !== requested.symbol
   const symbol = loaded?.symbol
   // Each cycle's profile message means a new recording to list
   const [cycles, setCycles] = useState(0)
@@ -252,6 +256,7 @@ function App() {
         if (!frozen) setProfile(message.profile)
       }
     } else if (
+      !loading &&
       message.symbol === loaded?.symbol &&
       message.interval === loaded.interval &&
       loaded.session === null
@@ -278,8 +283,10 @@ function App() {
       if (!frozen) setProfileRequest({ symbol: profileRequest.symbol })
     }
   }
-  // Not over the candles of another session, while theirs load or fail to
+  // Not over the candles of another session, while theirs load or fail to,
+  // nor the last ticker's while the next loads
   const shownProfile =
+    !loading &&
     profile &&
     profile.symbol === symbol &&
     loaded?.session === session &&
@@ -334,6 +341,7 @@ function App() {
   const candlesThrough = Math.max(lastCandle ?? -Infinity, lastLive ?? -Infinity)
   // Without IB, the live view's candles are the cache's: up to when
   const candlesNotice =
+    !loading &&
     loaded &&
     loaded.session === null &&
     !frozen &&
@@ -346,6 +354,8 @@ function App() {
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
     shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
   ].filter(Boolean)
+  // What the chart shows: nothing of the last ticker while the next loads
+  const shown = loading ? null : loaded
   const notice =
     [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
       .filter(Boolean)
@@ -388,7 +398,11 @@ function App() {
           }
         }}
         onInterval={(interval: Interval) =>
-          setRequested({ symbol: loaded?.symbol ?? requested.symbol, interval })
+          // The ticker loading, or the one shown if the last asked for failed
+          setRequested({
+            symbol: error === null ? requested.symbol : (loaded?.symbol ?? requested.symbol),
+            interval,
+          })
         }
         onMetric={setMetric}
         onLevelsShown={setLevelsShown}
@@ -403,6 +417,8 @@ function App() {
             const symbol = ticker.symbol
             chosen.current = ticker
             setLauncherOpen(false)
+            // Not the last one's failure, so the chart says it's loading
+            setError(null)
             setRequested({ symbol, interval: requested.interval })
             setProfileRequest({ symbol })
             setSession(null)
@@ -413,21 +429,20 @@ function App() {
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       <main className="chart-area">
-        {loaded && (
-          <GexChart
-            ref={chartRef}
-            symbol={loaded.symbol}
-            interval={loaded.interval}
-            candles={loaded.candles}
-            countdown={market === 'open' && loaded.session === null}
-            spot={spot}
-            snapshotAt={snapshotAt}
-            bars={bars}
-            metric={metric}
-            strikes={strikes}
-            levels={levels}
-          />
-        )}
+        <GexChart
+          ref={chartRef}
+          symbol={shown?.symbol ?? requested.symbol}
+          interval={shown?.interval ?? requested.interval}
+          candles={shown?.candles ?? NO_CANDLES}
+          countdown={market === 'open' && shown?.session === null}
+          spot={shown ? spot : null}
+          snapshotAt={snapshotAt}
+          bars={bars}
+          metric={metric}
+          strikes={strikes}
+          levels={levels}
+          loading={loading}
+        />
       </main>
     </div>
   )

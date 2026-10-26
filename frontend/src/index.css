@@ -652,6 +652,32 @@ kbd {
   pointer-events: none;
 }
 
+/* The empty chart's notice while the next ticker's candles load */
+.chart-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+  animation: chart-loading-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes chart-loading-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-loading {
+    animation: none;
+  }
+}
+
 .gex-tooltip {
   position: absolute;
   z-index: 4;

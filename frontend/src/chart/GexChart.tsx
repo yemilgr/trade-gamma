@@ -56,6 +56,8 @@ type Props = {
   strikes: ProfileStrike[]
   // Its major levels, zero gamma and expected move, unless they're hidden
   levels: Level[]
+  // The ticker's candles are on their way: the chart, empty, says so
+  loading: boolean
   ref?: Ref<GexChartHandle>
 }
 
@@ -169,6 +171,7 @@ export function GexChart({
   metric,
   strikes,
   levels,
+  loading,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -316,9 +319,11 @@ export function GexChart({
     chartRef.current!.snapshotLine.setTime(candle ? (candle.time as UTCTimestamp) : null)
   }, [snapshotAt, candles])
 
+  // None while loading, so only the notice is in the middle
   useEffect(() => {
-    chartRef.current!.watermark.applyOptions({ lines: [watermarkLine(`${symbol} ${interval}`)] })
-  }, [symbol, interval])
+    const lines = loading ? [] : [watermarkLine(`${symbol} ${interval}`)]
+    chartRef.current!.watermark.applyOptions({ lines })
+  }, [symbol, interval, loading])
 
   useEffect(() => {
     const colors = BAR_COLORS[metric]
@@ -364,6 +369,11 @@ export function GexChart({
       <div className="gex-chart-canvas" ref={containerRef} />
       <Legend levels={levels.filter((level) => level.kind === 'major')} />
       {countdown && <CandleCountdown interval={interval} />}
+      {loading && (
+        <div className="chart-loading" role="status">
+          cargando {symbol}…
+        </div>
+      )}
       {hovered && (
         <Tooltip
           {...hovered}
