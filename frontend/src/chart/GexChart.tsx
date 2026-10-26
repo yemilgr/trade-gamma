@@ -2,6 +2,7 @@ import {
   CandlestickSeries,
   createChart,
   createTextWatermark,
+  CrosshairMode,
   HistogramSeries,
   LineStyle,
   TickMarkType,
@@ -198,6 +199,8 @@ export function GexChart({
         attributionLogo: true,
       },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      // The default, Magnet, pins the horizontal line to the candle's close
+      crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: cssColor('--border') },
       timeScale: {
         borderColor: cssColor('--border'),
