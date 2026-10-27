@@ -51,8 +51,11 @@ export type TimeAxis = {
 /**
  * The x of an instant, in Unix seconds: its candle's, plus the share of the
  * candle gone by it of the space between candles. An instant after the last
- * candle ends, which hasn't come yet, falls in the candle in progress. None
- * before the first candle or in a gap between candles.
+ * candle ends, which hasn't come yet, falls in the candle in progress. One
+ * in a gap between candles (a candle missing, or a session's close) is put at
+ * the end of the candle before the gap, where the chart's next bar is: the
+ * chart spaces bars by index, with no room for the gap. None before the first
+ * candle.
  */
 export function timeX(time: number, axis: TimeAxis): number | null {
   const { times, interval } = axis
@@ -68,7 +71,6 @@ export function timeX(time: number, axis: TimeAxis): number | null {
   if (index < 0) return null
   const start = times[index]
   const elapsed = time - start
-  if (elapsed >= interval && index < times.length - 1) return null
   const x = axis.xOf(start)
   if (x === null) return null
   return x + Math.min(elapsed / interval, 1) * axis.barSpacing

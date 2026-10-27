@@ -35,18 +35,18 @@ Detrás de las velas, el mapa de calor del libro de órdenes del ticker cargado 
 
 ## Criterios de aceptación
 
-- [ ] `FakeIB` gana `reqMktDepth` / `cancelMktDepth`, con niveles que las pruebas ponen y cambian, y un reset (317).
-- [ ] Pruebas por la API (`/ws`, con el reloj inyectado):
+- [x] `FakeIB` gana `reqMktDepth` / `cancelMktDepth`, con niveles que las pruebas ponen y cambian, y un reset (317).
+- [x] Pruebas por la API (`/ws`, con el reloj inyectado):
   - una muestra cada `LIQ_SAMPLE_SECONDS`, con los bids y asks del libro en ese momento;
   - un reset vacía el libro;
   - el libro se cancela con el flujo;
   - un índice no pide libro, y con el mercado cerrado no se pide nada;
   - al volver IB se pide otra vez;
   - dos clientes comparten un libro.
-- [ ] Pruebas del modelo con vitest:
+- [x] Pruebas del modelo con vitest:
   - `heatmap`: la suma de una fila, la media de una columna, la escala por el percentil 98, sin celdas por debajo de 0,1, y nada fuera de la zona de las velas;
   - `heatColor`: los extremos de la rampa.
-- [ ] `shortcut.test.ts`: ⌥L por `event.code`, también cuando la tecla escribe `¬`.
+- [x] `shortcut.test.ts`: ⌥L por `event.code`, también cuando la tecla escribe `¬`.
 - [ ] Hechos 1 (cuántas filas da IB: probar 50, 100 y 200, y dejar `LIQ_DEPTH_ROWS` en el máximo sin cortes) y 2 (si ib_async vacía el libro con el 317) de la spec, comprobados con TWS y Level II si se puede, con el resultado en Comments.
 - [ ] Comprobado en el navegador con Level II y el mercado abierto, SPY:
   - el mapa contra BookTrader del mismo ticker;
@@ -55,11 +55,11 @@ Detrás de las velas, el mapa de calor del libro de órdenes del ticker cargado 
   - ⌥L y el botón.
 
   Si falta el Level II o el mercado está cerrado, se anota en Comments como pendiente.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md`: §5 (las variables), §7 (el libro y las muestras), §7.8 (el mensaje `book`), §8.2 (el mapa) y §8.6 (⌥L);
   - `GLOSSARY.md`: libro, muestra, mapa de liquidez y muro;
   - `CLAUDE.md`.
-- [ ] Pasan `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test`.
+- [x] Pasan `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test`.
 
 ## Comments
 

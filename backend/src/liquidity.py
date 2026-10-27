@@ -10,21 +10,17 @@ from typing import Literal, NamedTuple
 from ib_async import Contract, Ticker
 
 from .level1 import Level1Lines
+from .liquidity_status import RETRY_SECONDS, Status, liquidity_message
 from .streams import Stream
 
 Side = Literal["buy", "sell", "mid"]
 Venue = Literal["exchange", "off"]
-# What a ticker's trades (or book) are doing: taken, not taken, refused for
-# lack of a subscription, or for IB's limit
-Status = Literal["ok", "off", "no-subscription", "limit"]
 
 # The errors IB answers a tick-by-tick request it rejects with. Not verified
 # against TWS yet (spec 09, fact 2)
 NO_SUBSCRIPTION_ERRORS = frozenset({10089})
 LIMIT_ERRORS = frozenset({10190})
 
-# A request IB rejected for its limit is made again every minute
-RETRY_SECONDS = 60
 # IB admits no two tick-by-tick requests for an instrument less than this
 # many seconds apart
 REQUEST_GAP_SECONDS = 15
@@ -43,10 +39,6 @@ AUCTION_WORDS = ("open", "clos", "auction")
 # (less than the 1 s the spec allows), checked each CLOSE_CHECK_SECONDS
 CLOSE_GRACE_SECONDS = 0.5
 CLOSE_CHECK_SECONDS = 0.25
-
-
-def liquidity_message(symbol: str, trades: Status, book: Status = "off") -> dict:
-    return {"type": "liquidity", "symbol": symbol, "book": book, "trades": trades}
 
 
 def _known(price: float) -> bool:
@@ -177,9 +169,11 @@ class TradesStream(Stream):
         self._stop_waiting()
         if self.status == "no-subscription":
             return
-        self._request()
         if self.status == "limit":
-            self._retrying = asyncio.create_task(self._retry())
+            # One request, when IB's gap allows it, and then every minute
+            self._retrying = asyncio.create_task(self._retry(at_once=True))
+        else:
+            self._request()
 
     def _set_status(self, status: Status):
         if status != self.status:
@@ -233,11 +227,14 @@ class TradesStream(Stream):
             if self._retrying is None:
                 self._retrying = asyncio.create_task(self._retry())
 
-    async def _retry(self):
-        """Ask again every minute until the trades come."""
+    async def _retry(self, at_once: bool = False):
+        """Ask again, at once or after a minute, and every minute until the
+        trades come."""
         with suppress(asyncio.CancelledError):
             while self.status == "limit":
-                await self._sleep(RETRY_SECONDS)
+                if not at_once:
+                    await self._sleep(RETRY_SECONDS)
+                at_once = False
                 await self._wait_for_gap()
                 self._send_request()
             self._retrying = None
@@ -292,6 +289,6 @@ class TradesStream(Stream):
         """Close the groups whose second is over, though no trade comes."""
         with suppress(asyncio.CancelledError):
             while True:
-                await asyncio.sleep(CLOSE_CHECK_SECONDS)
+                await self._sleep(CLOSE_CHECK_SECONDS)
                 now = self._now().timestamp()
                 self._close(lambda key: key.time + 1 + CLOSE_GRACE_SECONDS <= now)

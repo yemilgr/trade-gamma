@@ -41,6 +41,7 @@ from ib_async import (
     Ticker,
 )
 
+from src import book, liquidity
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -532,6 +533,10 @@ def bar(
     )
 
 
+# How often the streams look at the clock for a due sample or a second to close
+POLL_SECONDS = frozenset({book.CHECK_SECONDS, liquidity.CLOSE_CHECK_SECONDS})
+
+
 class Clock:
     """The scheduler's time: it stands still but for sleeps, which it
     records, and the moves of a test."""
@@ -547,6 +552,11 @@ class Clock:
         self.at += timedelta(seconds=seconds)
 
     async def sleep(self, seconds: float):
+        if seconds in POLL_SECONDS:
+            # A stream looking at this clock again, not waiting for a moment:
+            # it neither moves the time nor counts as a sleep
+            await asyncio.sleep(0.01)
+            return
         self.sleeps.append(seconds)
         self.advance(seconds)
         await asyncio.sleep(0)

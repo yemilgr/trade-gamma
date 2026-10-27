@@ -13,7 +13,8 @@ from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import INDICES, Contracts, UnknownTicker
 from .level1 import Level1Lines
-from .liquidity import Status, TradesStream, liquidity_message
+from .liquidity import TradesStream
+from .liquidity_status import Status, liquidity_message
 from .models import ET
 from .spot import SpotStream
 from .store import Store
@@ -144,9 +145,9 @@ class Subscriptions:
             _leave(self._candles, old, client)
 
     def interrupt(self):
-        """IB dropped: the trades' groups are closed, and what they waited
-        for is given up."""
-        for stream in self._trades.values():
+        """IB dropped: the trades' groups are closed, and what they and the
+        books waited for is given up."""
+        for stream in [*self._trades.values(), *self._books.values()]:
             stream.interrupt()
 
     async def resubscribe(self):

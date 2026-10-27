@@ -441,12 +441,12 @@ function App() {
     status === 'ib-disconnected' &&
     Number.isFinite(candlesThrough) &&
     `velas guardadas · hasta ${candlesEndET(candlesThrough, loaded.interval)}`
-  // A chart with no bars says why, rather than looking broken
   // Why the live view has no bubbles, if the backend says so
   const liquidityNoticeList =
     !loading && loaded && loaded.session === null && liquidity?.symbol === loaded.symbol
       ? liquidityNotices(liquidity)
       : []
+  // A chart with no bars says why, rather than looking broken
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,

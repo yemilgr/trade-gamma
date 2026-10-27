@@ -95,6 +95,17 @@ describe('timeX', () => {
     expect(x).toBeLessThanOrEqual(130)
   })
 
+  test('puts an instant in a gap between candles at the end of the one before', () => {
+    // Candles at 1000 and 1300, then a gap: the next starts at 2000 (x = 130)
+    const gapped: TimeAxis = {
+      ...axis,
+      times: [1000, 1300, 2000],
+      xOf: (time) => ({ 1000: 100, 1300: 110, 2000: 120 })[time] ?? null,
+    }
+    expect(timeX(1700, gapped)).toBe(120)
+    expect(timeX(1600, gapped)).toBe(120)
+  })
+
   test('is none before the first candle', () => {
     expect(timeX(900, axis)).toBeNull()
   })

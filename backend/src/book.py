@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from ib_async import Contract, Ticker
 
-from .liquidity import RETRY_SECONDS, Status, liquidity_message
+from .liquidity_status import RETRY_SECONDS, Status, liquidity_message
 from .streams import Stream
 
 # How long a retried request waits for IB's rejection before it counts as taken
@@ -99,10 +99,22 @@ class BookStream(Stream):
         self._live = False
         self._set_status("off")
 
-    def reopen(self):
-        """IB's new connection knows nothing of the book: ask again."""
+    def interrupt(self):
+        """IB dropped: stop sampling and give up the retry waiting. Nothing
+        is cancelled: the connection that held the book is gone."""
         if not self.running:
             return
+        self._sampling.cancel()
+        self._stop_retrying()
+        self._live = False
+
+    def reopen(self):
+        """IB's new connection knows nothing of the book: ask again, and
+        sample again if the drop stopped it."""
+        if not self.running:
+            return
+        if self._sampling.done():
+            self._sampling = asyncio.create_task(self._sample_when_due())
         self._stop_retrying()
         if self.status == "no-subscription":
             return
@@ -179,4 +191,4 @@ class BookStream(Stream):
                             self._record(self.contract.symbol, sample)
                         self._send({"type": "book", "symbol": self.contract.symbol, "sample": sample})
                         due = now + self.sample_seconds
-                await asyncio.sleep(min(CHECK_SECONDS, self.sample_seconds))
+                await self._sleep(min(CHECK_SECONDS, self.sample_seconds))

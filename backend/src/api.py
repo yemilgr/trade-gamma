@@ -5,10 +5,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
-from datetime import date as date_type
 from typing import Literal
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
@@ -186,13 +185,13 @@ def create_app(
         return await store.profiles(symbol.strip().upper(), date or now().astimezone(ET).date())
 
     @app.get("/api/liquidity/{symbol}")
-    async def liquidity(symbol: str, date: str | None = None):
+    async def liquidity(symbol: str, day: str | None = Query(None, alias="date")):
         """What was recorded of a session's liquidity (today's by default),
         asking IB nothing: the samples of the book and the groups of trades."""
         try:
-            session = date_type.fromisoformat(date) if date else now().astimezone(ET).date()
+            session = date.fromisoformat(day) if day else now().astimezone(ET).date()
         except ValueError:
-            return JSONResponse({"error": f"Invalid date: {date}"}, status_code=400)
+            return JSONResponse({"error": f"Invalid date: {day}"}, status_code=400)
         symbol = symbol.strip().upper()
         return {
             "symbol": symbol,
