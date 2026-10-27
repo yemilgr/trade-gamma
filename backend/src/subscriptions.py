@@ -1,7 +1,8 @@
 """What each WebSocket client is subscribed to, and the IB streams behind it."""
 
 import logging
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import NamedTuple
 
@@ -10,7 +11,7 @@ from ib_async import IB, Contract, Ticker
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .level1 import Level1Lines
-from .liquidity import TradesStream
+from .liquidity import TradesStream, liquidity_message
 from .spot import SpotStream
 from .streams import Listener, Stream
 
@@ -55,9 +56,13 @@ class Subscriptions:
         contracts: Contracts,
         candle_cache: CandleCache,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable] = asyncio.sleep,
     ):
         self.ib = ib
         self._now = now
+        self._sleep = sleep
+        # When each ticker's trades were last requested, for IB's 15 s gap
+        self._trade_requests: dict[str, datetime] = {}
         self.contracts = contracts
         self.candle_cache = candle_cache
         self._level_1 = Level1Lines(ib)
@@ -98,6 +103,9 @@ class Subscriptions:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
             if contract.secType == "STK":
                 _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
+            else:
+                # An index has no trades taken
+                client(liquidity_message(new.symbol, "off"))
             if old is not None:
                 self._leave_ticker(old.symbol, client)
         _join(
@@ -108,6 +116,12 @@ class Subscriptions:
         )
         if old is not None:
             _leave(self._candles, old, client)
+
+    def interrupt(self):
+        """IB dropped: the trades' groups are closed, and what they waited
+        for is given up."""
+        for stream in self._trades.values():
+            stream.interrupt()
 
     async def resubscribe(self):
         """IB is back: request again every line and subscription its
@@ -134,7 +148,14 @@ class Subscriptions:
                 stream.stop()
 
     def _open_trades(self, contract: Contract) -> TradesStream:
-        stream = TradesStream(self.ib, self._level_1, contract, self._now)
+        stream = TradesStream(
+            self.ib,
+            self._level_1,
+            contract,
+            self._now,
+            self._sleep,
+            self._trade_requests,
+        )
         if self.market_open:
             stream.start()
         return stream

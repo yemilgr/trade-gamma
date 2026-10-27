@@ -82,7 +82,7 @@ async def test_clients_watching_the_same_ticker_and_interval_share_ibs_streams(
     assert ib.market_data_requests == ["SPY"]
     assert len(ib.historical_requests) == 1
     assert first == second
-    assert [message["type"] for message in first] == ["spot", "candle"]
+    assert [message["type"] for message in first] == ["liquidity", "spot", "candle"]
 
 
 async def test_ibs_streams_are_cancelled_once_their_last_client_leaves(
@@ -151,7 +151,10 @@ async def test_a_client_joining_a_ticker_already_watched_gets_its_spot_at_once(
 
     await subscriptions.subscribe(second.append, "SPY", "15m")
 
-    assert [(m["type"], m["price"]) for m in second] == [("spot", 763.53)]
+    assert [(m["type"], m.get("price")) for m in second] == [
+        ("spot", 763.53),
+        ("liquidity", None),
+    ]
 
 
 async def test_a_client_gets_the_last_two_candles_once_its_stream_opens(subscriptions, ib):
@@ -220,7 +223,7 @@ async def test_after_ib_comes_back_the_spot_and_candles_are_requested_again(subs
     assert ib.market_data_requests == ["SPY", "SPY"]
     ib.tick("SPY", last=763.53)
     ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763, 763.5))
-    assert [message["type"] for message in client] == ["spot", "candle"]
+    assert [message["type"] for message in client] == ["liquidity", "spot", "candle"]
 
 
 async def test_a_client_leaving_while_ib_is_down_cancels_nothing_it_forgot(subscriptions, ib):
@@ -249,7 +252,7 @@ async def test_a_client_subscribing_while_ib_is_down_is_subscribed_once_it_comes
 
     assert subscriptions.active() == ["SPY"]
     ib.tick("SPY", last=763.53)
-    assert [message["type"] for message in client] == ["spot"]
+    assert [message["type"] for message in client] == ["liquidity", "spot"]
 
 
 async def test_a_client_gone_while_ib_was_down_is_not_subscribed_when_it_comes_back(

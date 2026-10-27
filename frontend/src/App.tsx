@@ -14,6 +14,7 @@ import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
+import { liquidityNotices } from './liquidityStatus.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
@@ -21,6 +22,7 @@ import type {
   Candle,
   Group,
   Interval,
+  LiquidityMessage,
   Metric,
   Profile,
   ProfileBar,
@@ -98,6 +100,8 @@ function App() {
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   // The groups of trades heard of a ticker since it was loaded
   const [trades, setTrades] = useState<{ symbol: string; groups: Group[] } | null>(null)
+  // What the backend last said of the liquidity of a ticker
+  const [liquidity, setLiquidity] = useState<LiquidityMessage | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
   // The latest session to have opened: today's from its open, else the
@@ -268,6 +272,8 @@ function App() {
   const { status, market } = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
+    } else if (message.type === 'liquidity') {
+      setLiquidity(message)
     } else if (message.type === 'trades') {
       // Only of the ticker loaded in the live view
       if (message.symbol === loaded?.symbol && loaded.session === null) {
@@ -376,6 +382,11 @@ function App() {
     Number.isFinite(candlesThrough) &&
     `velas guardadas · hasta ${candlesEndET(candlesThrough, loaded.interval)}`
   // A chart with no bars says why, rather than looking broken
+  // Why the live view has no bubbles, if the backend says so
+  const liquidityNoticeList =
+    !loading && loaded && loaded.session === null && liquidity?.symbol === loaded.symbol
+      ? liquidityNotices(liquidity)
+      : []
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
@@ -387,7 +398,11 @@ function App() {
   const groups =
     shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
   const notice =
-    [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
+    [
+      candlesNotice,
+      ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices),
+      ...liquidityNoticeList,
+    ]
       .filter(Boolean)
       .join(' · ') || null
 
