@@ -6,6 +6,7 @@ import {
   heatColor,
   heatmap,
   sampleSeconds,
+  mergeGroups,
   timeX,
   type Group,
   type HeatView,
@@ -272,5 +273,29 @@ describe('heatColor', () => {
     expect(heatColor(1 / 6)).toBe('rgba(4, 123, 160, 0.275)')
     expect(heatColor(-1)).toBe(heatColor(0))
     expect(heatColor(5)).toBe(heatColor(1))
+  })
+})
+
+describe('mergeGroups', () => {
+  test('keeps what was recorded and adds the live groups it lacks', () => {
+    const recorded = [group(1, { time: 10 }), group(2, { time: 11 })]
+    const live = [group(3, { time: 12 })]
+    expect(mergeGroups(recorded, live)).toEqual([...recorded, ...live])
+  })
+
+  test('a live group with the same time, side and venue as a recorded one is the same', () => {
+    const recorded = [group(1, { time: 10 }), group(2, { time: 10, side: 'sell' })]
+    const live = [group(1, { time: 10 }), group(2, { time: 10, venue: 'off', side: null })]
+    expect(mergeGroups(recorded, live)).toEqual([...recorded, live[1]])
+  })
+
+  test('live groups repeated among themselves count once', () => {
+    const live = [group(1, { time: 10 }), group(1, { time: 10 })]
+    expect(mergeGroups([], live)).toEqual([live[0]])
+  })
+
+  test('returns what was recorded itself when there is nothing live', () => {
+    const recorded = [group(1)]
+    expect(mergeGroups(recorded, [])).toBe(recorded)
   })
 })

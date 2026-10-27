@@ -176,7 +176,11 @@ def test_the_book_is_asked_for_again_when_ib_comes_back(serve, ports, ib, open_m
         client.portal.call(until, lambda: "SPY" in ib.depth)
 
         client.portal.call(ib.drop)
-        statuses = [ws.receive_json()["ib"], ws.receive_json()["ib"]]
+        statuses = []
+        while len(statuses) < 2:
+            message = ws.receive_json()
+            if message["type"] == "status":
+                statuses.append(message["ib"])
         client.portal.call(until, lambda: "SPY" in ib.depth)
 
         assert statuses == ["disconnected", "connected"]
@@ -184,3 +188,20 @@ def test_the_book_is_asked_for_again_when_ib_comes_back(serve, ports, ib, open_m
         assert ib.depth_log == ["+SPY 50", "+SPY 50"]
         put(client, ib, [(763.52, 1200)], [])
         assert next_book(ws)["sample"]["bids"] == [[763.52, 1200]]
+
+
+def test_a_watchlist_ticker_has_its_book_with_no_client_and_a_client_shares_it(
+    serve, ports, ib, open_market
+):
+    with serve(ports.listen(), liq_watchlist=("SPY",)) as client:
+        client.portal.call(until, lambda: "SPY" in ib.depth)
+        with client.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            subscribe(client, ws, ib)
+            client.portal.call(asyncio.sleep, 0.2)
+            put(client, ib, [(763.52, 1200)], [])
+            assert next_book(ws)["sample"]["bids"] == [[763.52, 1200]]
+
+        client.portal.call(asyncio.sleep, 0.2)
+        # Leaving cancels nothing: the watchlist holds it
+        assert ib.depth_log == ["+SPY 50"]

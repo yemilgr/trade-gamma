@@ -115,11 +115,23 @@ export type BookSample = {
 
 export type BookMessage = { type: 'book'; symbol: string; sample: BookSample }
 
+// What a subscribed ticker's trades (and book) are doing: taken ("ok"), not
+// taken ("off": the market is closed, or an index), refused for lack of a
+// subscription, or for IB's limit
+export type LiquidityState = 'ok' | 'off' | 'no-subscription' | 'limit'
+export type LiquidityMessage = {
+  type: 'liquidity'
+  symbol: string
+  book: LiquidityState
+  trades: LiquidityState
+}
+
 export type LiveMessage =
   | SpotMessage
   | CandleMessage
   | ProfileMessage
   | TradesMessage
   | BookMessage
+  | LiquidityMessage
 
 export type ServerMessage = StatusMessage | LiveMessage

@@ -1,6 +1,6 @@
 # 05 — Grabar las burbujas
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [09 — Mapa de liquidez y burbujas](../spec.md): "Grabación", "API" (`GET /api/liquidity`) y "Frontend" (datos). Relacionado: `docs/SPEC.md` §7.6 (persistencia) y §8.3 (modos de vista).
@@ -27,8 +27,8 @@ Que las burbujas sobrevivan a una recarga y se vean en las sesiones pasadas.
 
 ## Criterios de aceptación
 
-- [ ] Pruebas del `Store`: grabar y leer los grupos de una sesión, y que no se mezclan los de otro ticker ni los de otra sesión.
-- [ ] Pruebas por la API:
+- [x] Pruebas del `Store`: grabar y leer los grupos de una sesión, y que no se mezclan los de otro ticker ni los de otra sesión.
+- [x] Pruebas por la API:
   - los grupos que se envían por `/ws` con el mercado abierto se pueden leer después por `GET /api/liquidity`, también con IB desconectado;
   - `date` elige la sesión, y sin `date` es la de hoy;
   - sin grabaciones, listas vacías;
@@ -39,7 +39,13 @@ Que las burbujas sobrevivan a una recarga y se vean en las sesiones pasadas.
   - cambiar de intervalo no pide `/api/liquidity`.
 
   Si el mercado está cerrado, se anota en Comments como pendiente.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md`: la tabla en §7.6 y el endpoint en §7.8;
   - `CLAUDE.md`: las entradas de la API y de `store.py`.
-- [ ] Pasan `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test`.
+- [x] Pasan `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test`.
+
+Hecho. Backend: `Store.save_trade_groups` / `trade_groups` (tabla `trade_group`, §7.6), `Subscriptions(store=…)` graba cada grupo que cierra `TradesStream` (callback `record`, tarea en segundo plano encadenada para mantener el orden), `GET /api/liquidity/{symbol}?date=` y `GZipMiddleware` (mínimo 500 bytes) en `api.py`. Frontend: `fetchGroups`, `mergeGroups` (con vitest) y en `App` los grupos de REST (al cambiar ticker o sesión, y al volver IB/backend, no al cambiar de intervalo) juntos con los de `/ws`. Docs: SPEC §7.6, §7.8, §7.10 y CLAUDE.md. `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
+
+Nota: una `date` mal escrita da 400 como pide el ticket (`/api/candles` da 422, por la validación de FastAPI); aquí se valida a mano para el 400.
+
+Pendiente (necesita TWS y el mercado abierto, no se ha hecho): comprobado en el navegador: recargar a media sesión mantiene las burbujas, una sesión pasada con grabación las enseña, y cambiar de intervalo no pide `/api/liquidity`.

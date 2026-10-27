@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
   fetchCandles,
+  fetchGroups,
   fetchProfile,
   fetchProfiles,
   fetchSession,
@@ -14,6 +15,8 @@ import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
+import { liquidityNotices } from './liquidityStatus.ts'
+import { mergeGroups } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
 import {
@@ -30,6 +33,7 @@ import type {
   Candle,
   Group,
   Interval,
+  LiquidityMessage,
   Metric,
   Profile,
   ProfileBar,
@@ -110,6 +114,15 @@ function App() {
   const [trades, setTrades] = useState<{ symbol: string; groups: Group[] } | null>(null)
   // The samples of the book heard of a ticker since it was loaded
   const [book, setBook] = useState<{ symbol: string; samples: BookSample[] } | null>(null)
+  // What the backend last said of the liquidity of a ticker
+  const [liquidity, setLiquidity] = useState<LiquidityMessage | null>(null)
+  // The groups recorded of the ticker and session loaded, asked for when
+  // either changes, not on an interval change
+  const [recorded, setRecorded] = useState<{
+    symbol: string
+    session: string | null
+    groups: Group[]
+  } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
   // The liquidity layers on, kept in the browser
@@ -194,6 +207,25 @@ function App() {
       current = false
     }
   }, [requested, session, comebacks])
+
+  const liquiditySymbol = loaded?.symbol
+  const liquiditySession = loaded?.session ?? null
+  useEffect(() => {
+    if (liquiditySymbol === undefined) return
+    let current = true
+    fetchGroups(liquiditySymbol, liquiditySession ?? undefined).then(
+      (groups) => {
+        if (current) {
+          setRecorded({ symbol: liquiditySymbol, session: liquiditySession, groups })
+        }
+      },
+      // Without the recordings the bubbles are the live ones
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [liquiditySymbol, liquiditySession, comebacks])
 
   useEffect(() => {
     let current = true
@@ -291,6 +323,8 @@ function App() {
   const { status, market } = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
+    } else if (message.type === 'liquidity') {
+      setLiquidity(message)
     } else if (message.type === 'trades') {
       // Only of the ticker loaded in the live view
       if (message.symbol === loaded?.symbol && loaded.session === null) {
@@ -407,6 +441,11 @@ function App() {
     Number.isFinite(candlesThrough) &&
     `velas guardadas · hasta ${candlesEndET(candlesThrough, loaded.interval)}`
   // A chart with no bars says why, rather than looking broken
+  // Why the live view has no bubbles, if the backend says so
+  const liquidityNoticeList =
+    !loading && loaded && loaded.session === null && liquidity?.symbol === loaded.symbol
+      ? liquidityNotices(liquidity)
+      : []
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'cierre',
     shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
@@ -414,19 +453,31 @@ function App() {
   ].filter(Boolean)
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
-  // The bubbles are of the ticker loaded in the live view: a past session has none
-  // Switched off they aren't drawn, but the groups go on being kept
-  const groups =
-    layers.bubbles && shown && shown.session === null && trades?.symbol === shown.symbol
-      ? trades.groups
+  // The bubbles: what was recorded of the session, plus in the live view
+  // (a past profile of today's included) what has come since
+  const recordedGroups =
+    shown && recorded?.symbol === shown.symbol && recorded.session === shown.session
+      ? recorded.groups
       : NO_GROUPS
   // Likewise the liquidity map, behind the candles
   const samples =
     layers.map && shown && shown.session === null && book?.symbol === shown.symbol
       ? book.samples
       : NO_SAMPLES
+  const liveGroups =
+    shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
+  // Switched off they aren't drawn, but the groups go on being kept
+  const merged = useMemo(
+    () => mergeGroups(recordedGroups, liveGroups),
+    [recordedGroups, liveGroups],
+  )
+  const groups = layers.bubbles ? merged : NO_GROUPS
   const notice =
-    [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
+    [
+      candlesNotice,
+      ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices),
+      ...liquidityNoticeList,
+    ]
       .filter(Boolean)
       .join(' · ') || null
 

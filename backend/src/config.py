@@ -38,6 +38,9 @@ class Config:
     ib_client_id: int = 11
     # Tickers recorded in their regular hours with no client connected
     gex_watchlist: tuple[str, ...] = ("SPY", "QQQ")
+    # Stocks and ETFs whose trades are recorded while the market is open,
+    # with no client connected
+    liq_watchlist: tuple[str, ...] = ("SPY", "QQQ")
     # Seconds from the start of one cycle of snapshots to the next
     gex_cycle_seconds: float = 60.0
     # Option contracts requested from IB at once, and how long a batch waits
@@ -68,6 +71,7 @@ class Config:
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
             gex_watchlist=_env_tickers("GEX_WATCHLIST", cls.gex_watchlist),
+            liq_watchlist=_env_tickers("LIQ_WATCHLIST", cls.liq_watchlist),
             gex_cycle_seconds=_env_number("GEX_CYCLE_SECONDS", cls.gex_cycle_seconds),
             gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),

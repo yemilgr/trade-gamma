@@ -102,6 +102,12 @@ class FakeIB:
         # requested (+symbol rows) and cancelled (-symbol), in order
         self.depth: dict[str, Ticker] = {}
         self.depth_log: list[str] = []
+        # The (symbol, time) of every tick-by-tick request, for the 15 s IB
+        # asks between two of the same instrument
+        self.tick_by_tick_requests: list[tuple[str, datetime]] = []
+        # The error code IB rejects each symbol's tick-by-tick requests with
+        # (a test removes it when IB admits them again)
+        self.tick_by_tick_rejections: dict[str, int] = {}
         # Like ib_async, one Ticker per contract, reused by each new line
         self._tickers: dict[str, Ticker] = {}
         # What each option's line streams once requested, a field per tick
@@ -341,7 +347,12 @@ class FakeIB:
         assert tickType == "Last"
         key = contract.localSymbol or contract.symbol
         self.tick_by_tick_log.append(f"+{key}")
+        self.tick_by_tick_requests.append((key, self.now()))
         ticker = self._tickers.setdefault(key, Ticker(contract=contract))
+        if code := self.tick_by_tick_rejections.get(key):
+            # IB answers with an error, and the line never opens
+            self.errorEvent.emit(next(self._req_ids), code, f"tick-by-tick {code}", contract)
+            return ticker
         self.tick_by_tick[key] = ticker
         return ticker
 
@@ -577,11 +588,13 @@ def db_path(tmp_path):
 def serve(connection_to, clock, db_path):
     """A TestClient for the app, connecting over FakeIB to the given ports,
     with settings the defaults but for those given, and but for recording in
-    db_path and an empty watchlist. Its time is clock's."""
+    db_path and empty watchlists. Its time is clock's."""
 
     def serve(*ports: int, **config) -> TestClient:
-        config = {"gex_db_path": db_path, "gex_watchlist": (), **config}
-        return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
+        config = {"gex_db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
+        return TestClient(
+            create_app(connection_to(*ports, **config), now=clock.now, sleep=clock.sleep)
+        )
 
     return serve
 

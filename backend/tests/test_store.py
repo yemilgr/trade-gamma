@@ -247,3 +247,31 @@ async def test_the_cached_sessions_are_counted_up_to_a_date(store):
     assert await store.cached_sessions("SPY", "5m") == 4
     assert await store.cached_sessions("SPY", "5m", until=date(2026, 10, 20)) == 2
     assert await store.cached_sessions("SPY", "1m") == 0
+
+
+def group(time: int, side="buy", venue="exchange", price=763.53, volume=100.0, prints=2) -> dict:
+    return {
+        "time": time,
+        "side": side,
+        "venue": venue,
+        "price": price,
+        "volume": volume,
+        "prints": prints,
+    }
+
+
+async def test_the_trade_groups_of_a_session_are_read_as_they_were_saved(store):
+    groups = [group(100), group(100, side=None, venue="off"), group(101, side="mid")]
+    await store.save_trade_groups("SPY", SESSION, groups)
+    await store.save_trade_groups("SPY", SESSION, [group(102, side="sell")])
+
+    assert await store.trade_groups("SPY", SESSION) == [*groups, group(102, side="sell")]
+
+
+async def test_the_trade_groups_of_another_ticker_or_session_are_not_mixed(store):
+    await store.save_trade_groups("SPY", SESSION, [group(100)])
+    await store.save_trade_groups("QQQ", SESSION, [group(200)])
+    await store.save_trade_groups("SPY", date(2026, 10, 23), [group(300)])
+
+    assert await store.trade_groups("SPY", SESSION) == [group(100)]
+    assert await store.trade_groups("SPY", date(2026, 10, 21)) == []
