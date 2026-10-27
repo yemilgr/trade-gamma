@@ -248,7 +248,17 @@ CREATE TABLE IF NOT EXISTS trade_group (
   prints       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS trade_group_session ON trade_group (symbol, session_date, time);
+-- Muestras del libro (§7.10), una fila por muestra; solo en horario regular
+CREATE TABLE IF NOT EXISTS book_sample (
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,   -- YYYY-MM-DD (ET)
+  time         INTEGER NOT NULL, -- Unix, segundos
+  levels       BLOB NOT NULL    -- {"bids": [[precio, tamaño], …], "asks": […]} en JSON, comprimido con zlib
+);
+CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
 ```
+
+Tamaño de `book_sample` (estimación **sintética**, no de un día real: 11.700 muestras, 50 niveles por lado, precios que se mueven un céntimo y tamaños al azar): unos 5 MB al día por ticker en la base de datos. La medida con un día real de SPY queda pendiente.
 
 - Se guardan los datos crudos y el perfil se calcula al leer. Así, si cambia la fórmula, el cambio se aplica también a todo lo grabado.
 - Son unos 72.000 registros al día por ticker, pocos MB.
@@ -312,7 +322,7 @@ REST (JSON):
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
 | GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7) |
-| GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB; listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). `samples` queda vacío hasta que se grabe el libro |
+| GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [{"time", "bids": [[precio, tamaño]…], "asks": […]}], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB (las muestras del libro, en orden de tiempo, y los grupos); listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
@@ -395,6 +405,7 @@ Spec 09 (`.scratch/09-mapa-de-liquidez/`), las burbujas y el mapa del ticker car
 - **Muestras:** cada `LIQ_SAMPLE_SECONDS`, el estado del libro en ese momento (precio y tamaño de cada nivel de bids y asks), enviado como un mensaje `book` (§7.8). Sin libro, o vacío, no hay muestra, y la siguiente sale en cuanto lo haya. El reloj es el inyectado, como en el scheduler.
 - Al cancelar el flujo (cierra el mercado, o se va el último cliente), los grupos abiertos se envían. Al volver IB se piden otra vez las operaciones (`reopen`).
 - **Grabación:** cada grupo que cierra el flujo se graba en `trade_group` (§7.6), por sesión (la fecha ET de su segundo), en segundo plano y en orden (`Subscriptions`, con el `Store`); solo hay flujo en horario regular. Un fallo de escritura es un WARNING. `GET /api/liquidity` (§7.8) lo devuelve. El frontend lo pide al cargar un ticker o una sesión (no al cambiar de intervalo) y le junta los grupos en vivo por `time`, `side` y `venue` (`mergeGroups`), así que el umbral del 1 % se calcula sobre toda la sesión y una recarga enseña las mismas burbujas.
+- **Grabación del libro:** cada muestra que envía `BookStream` se graba en `book_sample` (§7.6) por sesión (la fecha ET de su hora), con sus niveles comprimidos, en segundo plano y en orden con los grupos (`Subscriptions`); solo en horario regular, un fallo de escritura es un WARNING. `GET /api/liquidity` las devuelve en `samples`, y el frontend las junta con las del WebSocket por `time` (`mergeSamples`), así que el mapa se ve al recargar, en una sesión pasada y en un perfil pasado.
 - **Errores de IB** (`liquidity_message`, estado `Status`): el flujo escucha `errorEvent` de su contrato. Un rechazo por falta de suscripción (`NO_SUBSCRIPTION_ERRORS`, 10089) deja `trades: "no-subscription"` y no se vuelve a pedir hasta que el flujo se abra otra vez (se vuelve a abrir el mercado, o un cliente se suscribe de nuevo). Un rechazo por el límite de suscripciones tick a tick (`LIMIT_ERRORS`, 10190) deja `trades: "limit"` y se pide otra vez cada `RETRY_SECONDS` (60 s) hasta que entre; pasa a `"ok"` con la primera operación que llega. Los códigos son suposiciones hasta comprobarlos con TWS (§11.12).
   - **Errores del libro** (`BookStream`, mismo mensaje `liquidity`): `book` es `"ok"` con el libro pedido y admitido, `"off"` si no se toma (fuera de horario, o un índice). Un rechazo por falta de Level II (`NO_SUBSCRIPTION_ERRORS` de `book.py`, 10092) deja `book: "no-subscription"`: no se vuelve a pedir hasta que el flujo se abra otra vez. Un rechazo por el límite de símbolos de profundidad (`LIMIT_ERRORS`, 309; por ejemplo con un BookTrader abierto) deja `book: "limit"`: se pide otra vez cada `RETRY_SECONDS` (60 s) y, si IB no responde con un rechazo en `ANSWER_SECONDS` (1 s), pasa a `"ok"`. Al volver IB se pide otra vez el libro salvo con `no-subscription`. Un libro rechazado no da muestras; las operaciones siguen. Los códigos son suposiciones hasta comprobarlos con TWS (§11.12).
 - **Regla de los 15 s:** IB no admite dos peticiones tick a tick del mismo instrumento con menos de 15 s (`REQUEST_GAP_SECONDS`). `Subscriptions` guarda la hora de la última de cada ticker, aunque su flujo se cierre, y una petición nueva (SPY → QQQ → SPY, o IB que vuelve enseguida) espera lo que falte.

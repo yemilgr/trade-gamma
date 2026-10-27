@@ -188,7 +188,7 @@ def create_app(
     @app.get("/api/liquidity/{symbol}")
     async def liquidity(symbol: str, date: str | None = None):
         """What was recorded of a session's liquidity (today's by default),
-        asking IB nothing: the groups of trades; no samples of the book yet."""
+        asking IB nothing: the samples of the book and the groups of trades."""
         try:
             session = date_type.fromisoformat(date) if date else now().astimezone(ET).date()
         except ValueError:
@@ -197,7 +197,7 @@ def create_app(
         return {
             "symbol": symbol,
             "session_date": session.isoformat(),
-            "samples": [],
+            "samples": await store.book_samples(symbol, session),
             "groups": await store.trade_groups(symbol, session),
         }
 

@@ -1,4 +1,12 @@
-import type { Candle, Group, Interval, Profile, ProfileChoice, SearchMatch } from './types.ts'
+import type {
+  BookSample,
+  Candle,
+  Group,
+  Interval,
+  Profile,
+  ProfileChoice,
+  SearchMatch,
+} from './types.ts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -39,15 +47,18 @@ export function fetchCandles(
 }
 
 /**
- * The groups of trades recorded of a session (YYYY-MM-DD), or of today's
- * with none given (the book's samples come later).
+ * The liquidity recorded of a session (YYYY-MM-DD), or of today's with none
+ * given: the groups of trades and the samples of the book.
  */
-export async function fetchGroups(symbol: string, session?: string): Promise<Group[]> {
+export async function fetchLiquidity(
+  symbol: string,
+  session?: string,
+): Promise<{ groups: Group[]; samples: BookSample[] }> {
   const date = session ? `?date=${session}` : ''
-  const answer = await get<{ groups: Group[] }>(
+  const answer = await get<{ groups: Group[]; samples: BookSample[] }>(
     `/api/liquidity/${encodeURIComponent(symbol)}${date}`,
   )
-  return answer.groups
+  return { groups: answer.groups, samples: answer.samples }
 }
 
 /**

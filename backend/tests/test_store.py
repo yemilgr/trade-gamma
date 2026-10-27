@@ -275,3 +275,27 @@ async def test_the_trade_groups_of_another_ticker_or_session_are_not_mixed(store
 
     assert await store.trade_groups("SPY", SESSION) == [group(100)]
     assert await store.trade_groups("SPY", date(2026, 10, 21)) == []
+
+
+def sample(time, bid=763.52):
+    return {
+        "time": time,
+        "bids": [[bid, 1200], [round(bid - 0.01, 2), 3400]],
+        "asks": [[round(bid + 0.01, 2), 800], [round(bid + 0.02, 2), 2100]],
+    }
+
+
+async def test_the_book_samples_of_a_session_are_read_as_they_were_saved_in_time_order(store):
+    await store.save_book_samples("SPY", SESSION, [sample(100), sample(102)])
+    await store.save_book_samples("SPY", SESSION, [sample(104)])
+
+    assert await store.book_samples("SPY", SESSION) == [sample(100), sample(102), sample(104)]
+
+
+async def test_the_book_samples_of_another_ticker_or_session_are_not_mixed(store):
+    await store.save_book_samples("SPY", SESSION, [sample(100)])
+    await store.save_book_samples("QQQ", SESSION, [sample(200)])
+    await store.save_book_samples("SPY", date(2026, 10, 23), [sample(300)])
+
+    assert await store.book_samples("SPY", SESSION) == [sample(100)]
+    assert await store.book_samples("SPY", date(2026, 10, 21)) == []

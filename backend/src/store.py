@@ -3,8 +3,10 @@ is worked out when it's read; and the candles cache, the candles IB sent of
 each ticker at each interval (docs/SPEC.md §7.6)."""
 
 import asyncio
+import json
 import sqlite3
 import threading
+import zlib
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -71,6 +73,14 @@ CREATE TABLE IF NOT EXISTS trade_group (
   prints       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS trade_group_session ON trade_group (symbol, session_date, time);
+
+CREATE TABLE IF NOT EXISTS book_sample (
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  levels       BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
 """
 
 
@@ -130,6 +140,15 @@ class Store:
         """The groups of trades recorded for symbol in a session, in the
         order they were saved."""
         return await asyncio.to_thread(self._trade_groups, symbol, session)
+
+    async def save_book_samples(self, symbol: str, session: date, samples: list[dict]):
+        """Record samples of the book (book.py) of symbol in a session."""
+        await asyncio.to_thread(self._save_book_samples, symbol, session, samples)
+
+    async def book_samples(self, symbol: str, session: date) -> list[dict]:
+        """The samples of the book recorded for symbol in a session, in time
+        order."""
+        return await asyncio.to_thread(self._book_samples, symbol, session)
 
     async def save_candles(
         self,
@@ -273,6 +292,25 @@ class Store:
             for t, side, venue, p, v, n in found
         ]
 
+    def _save_book_samples(self, symbol: str, session: date, samples: list[dict]):
+        with closing(self._connect()) as db, db:
+            db.executemany(
+                "INSERT INTO book_sample VALUES (?, ?, ?, ?)",
+                [
+                    (symbol, session.isoformat(), s["time"], _pack_levels(s))
+                    for s in samples
+                ],
+            )
+
+    def _book_samples(self, symbol: str, session: date) -> list[dict]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT time, levels FROM book_sample"
+                " WHERE symbol = ? AND session_date = ? ORDER BY time, rowid",
+                (symbol, session.isoformat()),
+            ).fetchall()
+        return [{"time": t, **_unpack_levels(levels)} for t, levels in found]
+
     def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
         with closing(self._connect()) as db:
             found = db.execute(
@@ -386,3 +424,13 @@ def _quarter_hour(ts: datetime) -> datetime:
 
 def _profile(label: str, snapshot_id: int, ts: datetime) -> dict:
     return {"id": snapshot_id, "label": label, "ts": iso_utc(ts)}
+
+
+def _pack_levels(sample: dict) -> bytes:
+    """A sample's bids and asks as compressed JSON."""
+    levels = {"bids": sample["bids"], "asks": sample["asks"]}
+    return zlib.compress(json.dumps(levels, separators=(",", ":")).encode())
+
+
+def _unpack_levels(levels: bytes) -> dict:
+    return json.loads(zlib.decompress(levels))

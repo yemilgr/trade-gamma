@@ -92,6 +92,25 @@ export function mergeGroups(recorded: Group[], live: Group[]): Group[] {
   return merged
 }
 
+/**
+ * The samples recorded (from REST) plus the live ones (from the WebSocket)
+ * that aren't among them: those of the same time are the same sample. In
+ * time order. With no live ones, the recorded array itself.
+ */
+export function mergeSamples(recorded: Sample[], live: Sample[]): Sample[] {
+  if (live.length === 0) return recorded
+  const seen = new Set(recorded.map((sample) => sample.time))
+  const merged = [...recorded]
+  let sorted = true
+  for (const sample of live) {
+    if (seen.has(sample.time)) continue
+    seen.add(sample.time)
+    if (merged.length > 0 && merged[merged.length - 1].time > sample.time) sorted = false
+    merged.push(sample)
+  }
+  return sorted ? merged : merged.sort((a, b) => a.time - b.time)
+}
+
 const SIDES = { buy: 'compra', sell: 'venta', mid: 'entre bid y ask' }
 
 const shares = new Intl.NumberFormat('es-ES', { useGrouping: 'always' })
