@@ -58,5 +58,14 @@ export const RESET_VIEW: Shortcut = {
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyR',
 }
 
+// By the key's place: on a Mac, ⌥B types ∫
+export const BUBBLES: Shortcut = {
+  hint: IS_MAC ? '⌥B' : 'Alt B',
+  keys: 'Alt+B',
+  description: 'Mostrar u ocultar las burbujas',
+  matches: (event) =>
+    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB',
+}
+
 // As the help lists them
-export const SHORTCUTS: Shortcut[] = [LAUNCHER, TYPED_TICKER, RESET_VIEW, SHORTCUTS_HELP]
+export const SHORTCUTS: Shortcut[] = [LAUNCHER, TYPED_TICKER, RESET_VIEW, BUBBLES, SHORTCUTS_HELP]

@@ -232,6 +232,18 @@ CREATE TABLE IF NOT EXISTS contract_row (
   volume        REAL NOT NULL,
   oi            REAL NOT NULL
 );
+-- Grupos de operaciones (§7.10), una fila por grupo; solo en horario regular
+CREATE TABLE IF NOT EXISTS trade_group (
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,   -- YYYY-MM-DD (ET)
+  time         INTEGER NOT NULL, -- segundo, Unix
+  side         TEXT,            -- 'buy' | 'sell' | 'mid' | NULL (fuera de bolsa)
+  venue        TEXT NOT NULL,   -- 'exchange' | 'off'
+  price        REAL NOT NULL,   -- medio ponderado por volumen
+  volume       REAL NOT NULL,   -- acciones
+  prints       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trade_group_session ON trade_group (symbol, session_date, time);
 ```
 
 - Se guardan los datos crudos y el perfil se calcula al leer. Así, si cambia la fórmula, el cambio se aplica también a todo lo grabado.
@@ -296,6 +308,7 @@ REST (JSON):
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
 | GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7) |
+| GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB; listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). `samples` queda vacío hasta que se grabe el libro |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
@@ -363,7 +376,7 @@ Errores:
 
 ### 7.10 Liquidez (`liquidity`)
 
-Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticker cargado, en vivo y sin grabar.
+Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticker cargado.
 
 - **Flujo de operaciones** (`TradesStream`): uno por acción o ETF con clientes, compartido entre ellos y cancelado con el último. Pide `reqTickByTickData(contrato, "Last")` solo con el mercado abierto (el `market` del scheduler: `Subscriptions.on_market` lo pide o lo cancela al abrir y cerrar). Un índice de §7.2 no pide nada.
 - **Línea de Level 1:** el bid/ask con el que se clasifica cada operación es el de la línea de Level 1 del ticker, la que también da el spot: una sola por ticker, que el flujo mantiene abierta mientras exista (`Level1Lines`). ib_async guarda un solo `Ticker` por contrato, y las operaciones llegan en ese mismo `Ticker`.
@@ -373,11 +386,12 @@ Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticke
   - Se ignoran las de tamaño 0 y las subastas de apertura y cierre, si sus condiciones especiales las marcan (`AUCTION_WORDS`, §11.12).
   - **Cierre:** un grupo se cierra al llegar una operación de un segundo posterior, o 0,5 s después de que acabe el suyo (se comprueba cada 0,25 s), siempre antes de un segundo. Los cerrados se envían juntos como un mensaje `trades` (§7.8).
 - Al cancelar el flujo (cierra el mercado, o se va el último cliente), los grupos abiertos se envían. Al volver IB se piden otra vez las operaciones (`reopen`).
+- **Grabación:** cada grupo que cierra el flujo se graba en `trade_group` (§7.6), por sesión (la fecha ET de su segundo), en segundo plano y en orden (`Subscriptions`, con el `Store`); solo hay flujo en horario regular. Un fallo de escritura es un WARNING. `GET /api/liquidity` (§7.8) lo devuelve. El frontend lo pide al cargar un ticker o una sesión (no al cambiar de intervalo) y le junta los grupos en vivo por `time`, `side` y `venue` (`mergeGroups`), así que el umbral del 1 % se calcula sobre toda la sesión y una recarga enseña las mismas burbujas.
 - **Errores de IB** (`liquidity_message`, estado `Status`): el flujo escucha `errorEvent` de su contrato. Un rechazo por falta de suscripción (`NO_SUBSCRIPTION_ERRORS`, 10089) deja `trades: "no-subscription"` y no se vuelve a pedir hasta que el flujo se abra otra vez (se vuelve a abrir el mercado, o un cliente se suscribe de nuevo). Un rechazo por el límite de suscripciones tick a tick (`LIMIT_ERRORS`, 10190) deja `trades: "limit"` y se pide otra vez cada `RETRY_SECONDS` (60 s) hasta que entre; pasa a `"ok"` con la primera operación que llega. Los códigos son suposiciones hasta comprobarlos con TWS (§11.12).
 - **Regla de los 15 s:** IB no admite dos peticiones tick a tick del mismo instrumento con menos de 15 s (`REQUEST_GAP_SECONDS`). `Subscriptions` guarda la hora de la última de cada ticker, aunque su flujo se cierre, y una petición nueva (SPY → QQQ → SPY, o IB que vuelve enseguida) espera lo que falte.
 - **IB caído** (`interrupt()`, desde `Subscriptions.interrupt()`): se cierran y envían los grupos abiertos y se deja de esperar operaciones y reintentos, sin cancelar nada (la conexión caída ya no tiene las líneas). Al volver IB, `reopen()` las pide otra vez, respetando los 15 s.
 - **Mensaje `liquidity`:** `{"type": "liquidity", "symbol", "book", "trades"}` (§7.8). Se envía al suscribirse un cliente (puesta al día; un índice recibe `"off"`) y cada vez que cambia `trades`. `book` es siempre `"off"` hasta que haya libro.
-- Todavía no hay grabación ni libro: lo harán los tickets siguientes.
+- Todavía no hay grabación del libro, ni libro: lo harán los tickets siguientes.
 
 ## 8. Frontend
 
@@ -392,6 +406,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - velas: 1m, 5m o 15m;
   - barras: VOL u OI;
   - botón **líneas**;
+  - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (por ahora solo las burbujas); un clic apaga todas si alguna está encendida, y si no, las enciende todas;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
@@ -467,6 +482,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 |---|---|---|---|
 | Cambiar de ticker | ⌘K | Ctrl+K | Abre y cierra el lanzador (§8.5). |
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
+| Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
 - **Restablecer el gráfico:**
@@ -474,6 +490,11 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - las velas vuelven a llenar el ancho a la izquierda de la franja de las barras, con la última a 8 px de ella, aunque se haya hecho zoom o desplazado el gráfico.
   - No hace nada con el lanzador o la ayuda abiertos.
   - Va por la tecla, no por el carácter: en Mac, ⌥R escribe `®`.
+- **Burbujas:**
+  - van por la tecla, como ⌥R: en Mac, ⌥B escribe `∫`;
+  - no hacen nada con el lanzador o la ayuda abiertos;
+  - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes); si no se puede leer, todas encendidas;
+  - apagadas no se dibujan ni dan tooltip, pero los grupos siguen llegando y guardándose.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { LAUNCHER, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
+import { BUBBLES, LAUNCHER, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 
 // A key press: no modifier unless given
 function press(key: string, code: string, modifiers: Partial<KeyboardEvent> = {}): KeyboardEvent {
@@ -96,6 +96,27 @@ describe('TYPED_TICKER', () => {
 
   test('not while an IME composes', () => {
     expect(TYPED_TICKER.matches(press('q', 'KeyQ', { isComposing: true }))).toBe(false)
+  })
+})
+
+describe('BUBBLES', () => {
+  test('is ⌥B on a Mac and Alt+B elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      expect(BUBBLES.matches(press('∫', 'KeyB', { altKey: true }), mac)).toBe(true)
+      expect(BUBBLES.matches(press('b', 'KeyB', { altKey: true }), mac)).toBe(true)
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(BUBBLES.matches(press('b', 'KeyB'))).toBe(false)
+    expect(BUBBLES.matches(press('∫', 'KeyB', { altKey: true, metaKey: true }))).toBe(false)
+    expect(BUBBLES.matches(press('∫', 'KeyB', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(BUBBLES.matches(press('∫', 'KeyB', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(BUBBLES.matches(press('®', 'KeyR', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(BUBBLES)
   })
 })
 

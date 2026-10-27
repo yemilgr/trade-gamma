@@ -5,9 +5,11 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
+from datetime import date as date_type
 from typing import Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from . import gex
@@ -61,7 +63,7 @@ def create_app(
         connection.ib, store, contracts, config.candle_history_sessions, now=now
     )
     subscriptions = Subscriptions(
-        connection.ib, contracts, candle_cache, now=now, sleep=sleep
+        connection.ib, contracts, candle_cache, now=now, store=store, sleep=sleep
     )
     chain = Chain(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
@@ -106,6 +108,8 @@ def create_app(
             task.cancel()
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
+    # A day of liquidity is several MB of JSON
+    app.add_middleware(GZipMiddleware, minimum_size=500)
 
     # What asks IB, while it's down, is a 503 rather than an answer never coming
     def require_ib():
@@ -172,6 +176,22 @@ def create_app(
     async def profiles(symbol: str, date: date | None = None):
         """The recorded profiles of a session (today's by default) to choose from."""
         return await store.profiles(symbol.strip().upper(), date or now().astimezone(ET).date())
+
+    @app.get("/api/liquidity/{symbol}")
+    async def liquidity(symbol: str, date: str | None = None):
+        """What was recorded of a session's liquidity (today's by default),
+        asking IB nothing: the groups of trades; no samples of the book yet."""
+        try:
+            session = date_type.fromisoformat(date) if date else now().astimezone(ET).date()
+        except ValueError:
+            return JSONResponse({"error": f"Invalid date: {date}"}, status_code=400)
+        symbol = symbol.strip().upper()
+        return {
+            "symbol": symbol,
+            "session_date": session.isoformat(),
+            "samples": [],
+            "groups": await store.trade_groups(symbol, session),
+        }
 
     @app.get("/api/sessions/{symbol}")
     async def sessions(symbol: str):
