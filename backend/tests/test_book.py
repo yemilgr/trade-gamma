@@ -1,6 +1,8 @@
 """The book of the ticker loaded, sampled over /ws."""
 
 import asyncio
+import time
+from datetime import timedelta
 
 import pytest
 from conftest import NOW, until
@@ -205,3 +207,27 @@ def test_a_watchlist_ticker_has_its_book_with_no_client_and_a_client_shares_it(
         client.portal.call(asyncio.sleep, 0.2)
         # Leaving cancels nothing: the watchlist holds it
         assert ib.depth_log == ["+SPY 50"]
+
+
+def test_each_sample_is_recorded_and_served_by_the_api_even_with_ib_down(
+    serve, ports, ib, clock, open_market
+):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        subscribe(client, ws, ib)
+        client.portal.call(until, lambda: "SPY" in ib.depth)
+        put(client, ib, [(763.52, 1200)], [(763.53, 800)])
+        first = next_book(ws)["sample"]
+        clock.at = clock.at + timedelta(seconds=2)
+        put(client, ib, [(763.51, 10)], [(763.54, 20)])
+        second = next_book(ws)["sample"]
+        for _ in range(400):
+            if len(client.get("/api/liquidity/SPY").json()["samples"]) == 2:
+                break
+            time.sleep(0.005)
+        client.portal.call(ib.drop)
+
+        body = client.get("/api/liquidity/SPY").json()
+
+        assert body["samples"] == [first, second]
+        assert body["groups"] == []

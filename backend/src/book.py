@@ -30,6 +30,7 @@ class BookStream(Stream):
         rows: int,
         sample_seconds: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        record: Callable[[str, dict], None] | None = None,
     ):
         super().__init__()
         self.ib = ib
@@ -37,6 +38,8 @@ class BookStream(Stream):
         self.rows = rows
         self.sample_seconds = sample_seconds
         self._now = now
+        # Given each sample, as it's sent
+        self._record = record
         self._ticker: Ticker | None = None
         self._sampling: asyncio.Task | None = None
 
@@ -87,6 +90,8 @@ class BookStream(Stream):
                 if now >= due and self.ib.isConnected():
                     sample = self._sample()
                     if sample is not None:
+                        if self._record is not None:
+                            self._record(self.contract.symbol, sample)
                         self._send({"type": "book", "symbol": self.contract.symbol, "sample": sample})
                         due = now + self.sample_seconds
                 await asyncio.sleep(min(CHECK_SECONDS, self.sample_seconds))

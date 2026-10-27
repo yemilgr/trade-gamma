@@ -7,6 +7,7 @@ import {
   heatmap,
   sampleSeconds,
   mergeGroups,
+  mergeSamples,
   timeX,
   type Group,
   type HeatView,
@@ -297,5 +298,30 @@ describe('mergeGroups', () => {
   test('returns what was recorded itself when there is nothing live', () => {
     const recorded = [group(1)]
     expect(mergeGroups(recorded, [])).toBe(recorded)
+  })
+})
+
+describe('mergeSamples', () => {
+  const at = (time: number) => sample(time, [[100, time]])
+
+  test('keeps what was recorded and adds the live samples it lacks, in time order', () => {
+    expect(mergeSamples([at(10), at(12)], [at(14)])).toEqual([at(10), at(12), at(14)])
+  })
+
+  test('a live sample of the same time as a recorded one is the same', () => {
+    expect(mergeSamples([at(10), at(12)], [at(12), at(14)])).toEqual([at(10), at(12), at(14)])
+  })
+
+  test('live samples repeated among themselves count once', () => {
+    expect(mergeSamples([], [at(10), at(10)])).toEqual([at(10)])
+  })
+
+  test('a live sample older than the last recorded one falls in its place', () => {
+    expect(mergeSamples([at(10), at(14)], [at(12)])).toEqual([at(10), at(12), at(14)])
+  })
+
+  test('returns what was recorded itself when there is nothing live', () => {
+    const recorded = [at(10)]
+    expect(mergeSamples(recorded, [])).toBe(recorded)
   })
 })

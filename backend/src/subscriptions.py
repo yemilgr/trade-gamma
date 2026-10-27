@@ -227,7 +227,14 @@ class Subscriptions:
         return stream
 
     def _open_book(self, contract: Contract) -> BookStream:
-        stream = BookStream(self.ib, contract, self._depth_rows, self._sample_seconds, self._now)
+        stream = BookStream(
+            self.ib,
+            contract,
+            self._depth_rows,
+            self._sample_seconds,
+            self._now,
+            self._record_sample,
+        )
         if self.market_open:
             stream.start()
         return stream
@@ -239,6 +246,23 @@ class Subscriptions:
             return
         previous = self._writing
         self._writing = asyncio.create_task(self._write_trades(previous, symbol, groups))
+
+    def _record_sample(self, symbol: str, sample: dict):
+        """Record a sample of the book, in the background and in order."""
+        if self._store is None:
+            return
+        previous = self._writing
+        self._writing = asyncio.create_task(self._write_sample(previous, symbol, sample))
+
+    async def _write_sample(self, previous: asyncio.Task | None, symbol: str, sample: dict):
+        assert self._store is not None
+        if previous is not None:
+            await asyncio.wait({previous})
+        day = datetime.fromtimestamp(sample["time"], ET).date()
+        try:
+            await self._store.save_book_samples(symbol, day, [sample])
+        except (OSError, sqlite3.Error) as error:
+            log.warning("Not recording the book of %s: %s", symbol, error)
 
     async def _write_trades(self, previous: asyncio.Task | None, symbol: str, groups: list[dict]):
         assert self._store is not None

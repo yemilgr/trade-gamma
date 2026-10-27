@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
   fetchCandles,
-  fetchGroups,
+  fetchLiquidity,
   fetchProfile,
   fetchProfiles,
   fetchSession,
@@ -16,7 +16,7 @@ import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
-import { mergeGroups } from './liquidity.ts'
+import { mergeGroups, mergeSamples } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
 import {
@@ -116,12 +116,13 @@ function App() {
   const [book, setBook] = useState<{ symbol: string; samples: BookSample[] } | null>(null)
   // What the backend last said of the liquidity of a ticker
   const [liquidity, setLiquidity] = useState<LiquidityMessage | null>(null)
-  // The groups recorded of the ticker and session loaded, asked for when
+  // The groups and samples recorded of the ticker and session loaded, asked for when
   // either changes, not on an interval change
   const [recorded, setRecorded] = useState<{
     symbol: string
     session: string | null
     groups: Group[]
+    samples: BookSample[]
   } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
@@ -213,10 +214,10 @@ function App() {
   useEffect(() => {
     if (liquiditySymbol === undefined) return
     let current = true
-    fetchGroups(liquiditySymbol, liquiditySession ?? undefined).then(
-      (groups) => {
+    fetchLiquidity(liquiditySymbol, liquiditySession ?? undefined).then(
+      ({ groups, samples }) => {
         if (current) {
-          setRecorded({ symbol: liquiditySymbol, session: liquiditySession, groups })
+          setRecorded({ symbol: liquiditySymbol, session: liquiditySession, groups, samples })
         }
       },
       // Without the recordings the bubbles are the live ones
@@ -459,11 +460,19 @@ function App() {
     shown && recorded?.symbol === shown.symbol && recorded.session === shown.session
       ? recorded.groups
       : NO_GROUPS
-  // Likewise the liquidity map, behind the candles
-  const samples =
-    layers.map && shown && shown.session === null && book?.symbol === shown.symbol
-      ? book.samples
+  // Likewise the liquidity map, behind the candles: the samples recorded,
+  // plus in the live view what has come since
+  const recordedSamples =
+    shown && recorded?.symbol === shown.symbol && recorded.session === shown.session
+      ? recorded.samples
       : NO_SAMPLES
+  const liveSamples =
+    shown && shown.session === null && book?.symbol === shown.symbol ? book.samples : NO_SAMPLES
+  const mergedSamples = useMemo(
+    () => mergeSamples(recordedSamples, liveSamples),
+    [recordedSamples, liveSamples],
+  )
+  const samples = layers.map ? mergedSamples : NO_SAMPLES
   const liveGroups =
     shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
   // Switched off they aren't drawn, but the groups go on being kept
