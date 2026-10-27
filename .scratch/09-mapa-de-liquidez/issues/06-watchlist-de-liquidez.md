@@ -1,6 +1,6 @@
 # 06 — Watchlist de liquidez
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 05
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md), y **watchlist de liquidez** (spec, Notas). Spec: [09 — Mapa de liquidez y burbujas](../spec.md): "Backend: liquidez" (cuándo hay flujo) y "Configuración".
@@ -22,7 +22,7 @@ SPY y QQQ se graban de la apertura al cierre aunque no haya ningún dashboard ab
 
 ## Criterios de aceptación
 
-- [ ] Pruebas por la API, con el reloj inyectado:
+- [x] Pruebas por la API, con el reloj inyectado:
   - con el mercado abierto y ningún cliente, la watchlist pide sus operaciones y graba sus grupos;
   - fuera de horario no se pide nada;
   - al abrir el mercado se abren los flujos, y al cerrarlo se cancelan todos;
@@ -31,9 +31,13 @@ SPY y QQQ se graban de la apertura al cierre aunque no haya ningún dashboard ab
   - un cliente de AAPL (fuera de ella) abre su flujo y lo cancela al irse;
   - con `LIQ_WATCHLIST` vacía no se abre ningún flujo sin clientes;
   - un índice en la lista se ignora.
-- [ ] Las pruebas del scheduler siguen pasando: el flujo de la watchlist no cambia `active()`.
-- [ ] Documentación actualizada:
+- [x] Las pruebas del scheduler siguen pasando: el flujo de la watchlist no cambia `active()`.
+- [x] Documentación actualizada:
   - `docs/SPEC.md` §5 (la variable) y §6 (comportamiento);
   - `.env.example`;
   - `CLAUDE.md`.
-- [ ] Pasa `uv run pytest`.
+- [x] Pasa `uv run pytest`.
+
+## Comments
+
+Resolved. `LIQ_WATCHLIST` (`Config.liq_watchlist`) wired into `Subscriptions(liq_watchlist=...)`; tests in `backend/tests/test_liquidity_watchlist.py` and `test_config.py`; `docs/SPEC.md` §5 and §7.10, `.env.example` and `CLAUDE.md` updated; `uv run pytest` passes. Pending with TWS: seeing SPY and QQQ record from 09:30 with no dashboard open (only done against the fake `ib_async.IB`).

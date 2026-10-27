@@ -3,14 +3,14 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import NamedTuple
 
 from ib_async import IB, Contract, Ticker
 
 from .candles import CandleCache, CandleStream, Interval
-from .contracts import Contracts, UnknownTicker
+from .contracts import INDICES, Contracts, UnknownTicker
 from .level1 import Level1Lines
 from .liquidity import TradesStream
 from .models import ET
@@ -60,8 +60,19 @@ class Subscriptions:
         candle_cache: CandleCache,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         store: Store | None = None,
+        liq_watchlist: Sequence[str] = (),
     ):
         self.ib = ib
+        for symbol in liq_watchlist:
+            if symbol in INDICES:
+                log.warning("Ignoring %s in the liquidity watchlist: it's an index", symbol)
+        # The tickers whose trades are taken while the market is open, with
+        # no client needed
+        self._liq_watchlist = tuple(s for s in liq_watchlist if s not in INDICES)
+        # Those whose stream the watchlist holds open just now, and the tasks
+        # opening them
+        self._watched: set[str] = set()
+        self._opening: set[asyncio.Task] = set()
         self._store = store
         # The last write of trade groups: each waits for it, so they're
         # recorded in order
@@ -131,16 +142,47 @@ class Subscriptions:
                 await self.subscribe(client, symbol, interval)
             except (UnknownTicker, ConnectionError) as error:
                 log.warning("Not subscribing to %s: %s", symbol, error)
+        if self.market_open:
+            self._watch_liquidity()
 
     def on_market(self, market: str):
         """The market opened or closed: ask for the trades of the tickers
-        watched, or cancel them."""
+        watched (the liquidity watchlist's too), or cancel them all."""
         self.market_open = market == "open"
         for stream in self._trades.values():
             if self.market_open:
                 stream.start()
             else:
                 stream.stop()
+        if self.market_open:
+            self._watch_liquidity()
+            return
+        self._watched.clear()
+        for symbol in [s for s, stream in self._trades.items() if not stream.listeners]:
+            del self._trades[symbol]
+
+    def _watch_liquidity(self):
+        """Open, in the background, the stream of each watchlist ticker
+        that has none."""
+        for symbol in self._liq_watchlist:
+            if symbol in self._watched:
+                continue
+            task = asyncio.create_task(self._open_watched(symbol))
+            self._opening.add(task)
+            task.add_done_callback(self._opening.discard)
+
+    async def _open_watched(self, symbol: str):
+        try:
+            contract = await self.contracts.underlying(symbol)
+        except (UnknownTicker, ConnectionError) as error:
+            log.warning("Not taking the trades of %s: %s", symbol, error)
+            return
+        # The market may have closed meanwhile
+        if not self.market_open or contract.secType != "STK" or symbol in self._watched:
+            return
+        self._watched.add(symbol)
+        if symbol not in self._trades:
+            self._trades[symbol] = self._open_trades(contract)
 
     def _open_trades(self, contract: Contract) -> TradesStream:
         stream = TradesStream(
@@ -209,7 +251,10 @@ class Subscriptions:
         """Take client off symbol's spot stream, the ticker's last client
         possibly."""
         if symbol in self._trades:
-            _leave(self._trades, symbol, client)
+            if symbol in self._watched:
+                self._trades[symbol].remove(client)
+            else:
+                _leave(self._trades, symbol, client)
         _leave(self._spots, symbol, client)
         if symbol not in self._spots:
             for listener in list(self.on_inactive):

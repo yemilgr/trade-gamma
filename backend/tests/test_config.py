@@ -48,6 +48,18 @@ def test_an_empty_watchlist_is_no_tickers(monkeypatch):
     assert Config.from_env().gex_watchlist == ()
 
 
+def test_the_liquidity_watchlist_is_spy_and_qqq_unless_set(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
+    monkeypatch.delenv("LIQ_WATCHLIST", raising=False)
+    assert Config.from_env().liq_watchlist == ("SPY", "QQQ")
+
+    monkeypatch.setenv("LIQ_WATCHLIST", "")
+    assert Config.from_env().liq_watchlist == ()
+
+    monkeypatch.setenv("LIQ_WATCHLIST", " spy, iwm")
+    assert Config.from_env().liq_watchlist == ("SPY", "IWM")
+
+
 def test_the_candle_history_is_20_sessions_unless_set(monkeypatch):
     monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
     monkeypatch.delenv("CANDLE_HISTORY_SESSIONS", raising=False)

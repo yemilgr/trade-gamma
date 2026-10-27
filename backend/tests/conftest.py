@@ -539,10 +539,10 @@ def db_path(tmp_path):
 def serve(connection_to, clock, db_path):
     """A TestClient for the app, connecting over FakeIB to the given ports,
     with settings the defaults but for those given, and but for recording in
-    db_path and an empty watchlist. Its time is clock's."""
+    db_path and empty watchlists. Its time is clock's."""
 
     def serve(*ports: int, **config) -> TestClient:
-        config = {"gex_db_path": db_path, "gex_watchlist": (), **config}
+        config = {"gex_db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
         return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
 
     return serve
