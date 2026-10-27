@@ -489,7 +489,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
 
 - **Abrir y cerrar:** ⌘K en Mac y Ctrl+K en el resto, desde cualquier parte de la página y sin que se abra la búsqueda del navegador; también con un clic en el botón del ticker. El mismo atajo, Esc o un clic fuera lo cierran sin cambiar nada. Se abre con el campo vacío y con el foco; al cerrarse, el foco vuelve a donde estaba.
-- **Tickers recientes:** los que cargaron bien en este navegador, el último primero, sin repetirse y hasta 8. Se guardan en el `localStorage` del navegador; si no se pueden guardar ni leer, la lista empieza vacía. Un ticker que da error no entra.
+- **Tickers recientes:** los que cargaron bien en este navegador, el último primero, sin repetirse y hasta 8. Se guardan en el `localStorage` del navegador; si no se pueden guardar ni leer, la lista empieza vacía. Un ticker que da error no entra. La página abre con el primero de ellos (el último que cargó bien), o con SPY si no hay ninguno.
 - **Filas:**
   - Con el campo vacío, la sección RECIENTES con todos.
   - Al escribir, los recientes cuyo símbolo empieza por lo escrito o cuyo nombre lo contiene, sin distinguir mayúsculas; debajo, RESULTADOS (n), lo que encuentra la búsqueda (§7.9) salvo esos recientes; y al final "cargar «XYZ»" (lo escrito en mayúsculas) si no es el símbolo de ninguna fila.

@@ -95,8 +95,14 @@ function inTextField(target: EventTarget | null): boolean {
 }
 
 function App() {
-  // What was asked for, and what the chart shows: the last one that loaded
-  const [requested, setRequested] = useState<Subscription>({ symbol: 'SPY', interval: '5m' })
+  // The tickers last loaded, kept in the browser
+  const [recents, setRecents] = useState(loadRecents)
+  // What was asked for, and what the chart shows: the last one that loaded.
+  // The page opens with the last ticker loaded in this browser, else SPY
+  const [requested, setRequested] = useState<Subscription>(() => ({
+    symbol: recents[0]?.symbol ?? 'SPY',
+    interval: '5m',
+  }))
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [spotMessage, setSpotMessage] = useState<SpotMessage | null>(null)
@@ -107,7 +113,9 @@ function App() {
   const [comebacks, setComebacks] = useState(0)
   // A ticker's profile is worked out once each time it's loaded, not on
   // an interval change; the last one loaded stays while the next loads
-  const [profileRequest, setProfileRequest] = useState<ProfileRequest>({ symbol: 'SPY' })
+  const [profileRequest, setProfileRequest] = useState<ProfileRequest>(() => ({
+    symbol: requested.symbol,
+  }))
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   // The groups of trades heard of a ticker since it was loaded
@@ -138,10 +146,9 @@ function App() {
   const [recordings, setRecordings] = useState<Recordings | null>(null)
   const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
   const chartRef = useRef<GexChartHandle>(null)
-  // The tickers last loaded, kept in the browser; and the ticker last chosen
-  // in the launcher, remembered with its name once its candles load
-  const [recents, setRecents] = useState(loadRecents)
-  const chosen = useRef<Ticker>(typedTicker('SPY'))
+  // The ticker last chosen in the launcher (or the one the page opened
+  // with), remembered with its name once its candles load
+  const chosen = useRef<Ticker>(recents[0] ?? typedTicker('SPY'))
   // What the launcher opened with, null while it's closed
   const [launcher, setLauncher] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
