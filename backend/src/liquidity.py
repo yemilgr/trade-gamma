@@ -96,6 +96,7 @@ class TradesStream(Stream):
         record: Callable[[str, list[dict]], None] | None = None,
         sleep: Callable[[float], Awaitable] = asyncio.sleep,
         requested: dict[str, datetime] | None = None,
+        book_status: Callable[[], Status] = lambda: "off",
     ):
         super().__init__()
         self._record = record
@@ -104,6 +105,8 @@ class TradesStream(Stream):
         self.contract = contract
         self._now = now
         self._sleep = sleep
+        # The book's status, which the liquidity message tells with the trades'
+        self._book_status = book_status
         # When each symbol's trades were last requested, shared by the
         # streams so a ticker left and asked for again waits for IB's gap
         self._requested = {} if requested is None else requested
@@ -122,7 +125,7 @@ class TradesStream(Stream):
         return self._ticker is not None
 
     def catch_up(self) -> list[dict]:
-        return [liquidity_message(self.contract.symbol, self.status)]
+        return [liquidity_message(self.contract.symbol, self.status, self._book_status())]
 
     def start(self):
         """Ask IB for the trades, holding the Level 1 line open."""
@@ -181,7 +184,7 @@ class TradesStream(Stream):
     def _set_status(self, status: Status):
         if status != self.status:
             self.status = status
-            self._send(liquidity_message(self.contract.symbol, status))
+            self._send(liquidity_message(self.contract.symbol, status, self._book_status()))
 
     def _stop_waiting(self):
         for task in (self._waiting, self._retrying):

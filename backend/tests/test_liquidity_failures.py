@@ -39,7 +39,7 @@ def test_a_client_is_told_the_trades_are_taken_when_the_market_is_open(
         assert liquidity(ws) == {
             "type": "liquidity",
             "symbol": "SPY",
-            "book": "off",
+            "book": "ok",
             "trades": "ok",
         }
 
@@ -81,7 +81,8 @@ def test_the_state_is_sent_again_when_the_market_opens_and_closes(serve, ports, 
         assert liquidity(ws)["trades"] == "ok"
 
         clock.at = NOW.replace(hour=16, minute=1)
-        assert liquidity(ws)["trades"] == "off"
+        # The book's own message may come first
+        assert liquidity_until(ws, "off")
 
 
 def test_a_rejection_for_lack_of_subscription_is_told_and_not_asked_again(

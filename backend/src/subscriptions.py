@@ -13,7 +13,7 @@ from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import INDICES, Contracts, UnknownTicker
 from .level1 import Level1Lines
-from .liquidity import TradesStream, liquidity_message
+from .liquidity import Status, TradesStream, liquidity_message
 from .models import ET
 from .spot import SpotStream
 from .store import Store
@@ -127,8 +127,8 @@ class Subscriptions:
         if old is None or old.symbol != new.symbol:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
             if contract.secType == "STK":
-                _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
                 _join(self._books, new.symbol, client, lambda: self._open_book(contract))
+                _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
             else:
                 # An index has no trades taken
                 client(liquidity_message(new.symbol, "off"))
@@ -221,16 +221,33 @@ class Subscriptions:
             self._record_trades,
             self._sleep,
             self._trade_requests,
+            lambda: self._book_status(contract.symbol),
         )
         if self.market_open:
             stream.start()
         return stream
 
     def _open_book(self, contract: Contract) -> BookStream:
-        stream = BookStream(self.ib, contract, self._depth_rows, self._sample_seconds, self._now)
+        stream = BookStream(
+            self.ib,
+            contract,
+            self._depth_rows,
+            self._sample_seconds,
+            self._now,
+            self._sleep,
+            lambda: self._trade_status(contract.symbol),
+        )
         if self.market_open:
             stream.start()
         return stream
+
+    def _book_status(self, symbol: str) -> Status:
+        stream = self._books.get(symbol)
+        return stream.status if stream is not None else "off"
+
+    def _trade_status(self, symbol: str) -> Status:
+        stream = self._trades.get(symbol)
+        return stream.status if stream is not None else "off"
 
     def _record_trades(self, symbol: str, groups: list[dict]):
         """Record the groups of trades that closed, by session, in the

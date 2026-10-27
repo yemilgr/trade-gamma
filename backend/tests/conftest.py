@@ -108,6 +108,9 @@ class FakeIB:
         # The error code IB rejects each symbol's tick-by-tick requests with
         # (a test removes it when IB admits them again)
         self.tick_by_tick_rejections: dict[str, int] = {}
+        # The same for market depth, and the (symbol, time) of each request
+        self.depth_rejections: dict[str, int] = {}
+        self.depth_requests: list[tuple[str, datetime]] = []
         # Like ib_async, one Ticker per contract, reused by each new line
         self._tickers: dict[str, Ticker] = {}
         # What each option's line streams once requested, a field per tick
@@ -386,9 +389,14 @@ class FakeIB:
         assert isSmartDepth
         key = contract.localSymbol or contract.symbol
         self.depth_log.append(f"+{key} {numRows}")
+        self.depth_requests.append((key, self.now()))
         ticker = self._tickers.setdefault(key, Ticker(contract=contract))
         ticker.domBids.clear()
         ticker.domAsks.clear()
+        if code := self.depth_rejections.get(key):
+            # IB answers with an error, and the book never opens
+            self.errorEvent.emit(next(self._req_ids), code, f"market depth {code}", contract)
+            return ticker
         self.depth[key] = ticker
         return ticker
 
