@@ -1,4 +1,4 @@
-import { BUBBLES, LAUNCHER } from '../shortcut.ts'
+import { BUBBLES, LAUNCHER, LIQUIDITY_MAP } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { ProfileTime } from './ProfileTime.tsx'
@@ -141,8 +141,8 @@ export function TopBar({
         type="button"
         className="toggle"
         aria-pressed={liquidityShown}
-        aria-keyshortcuts={BUBBLES.keys}
-        title={`Capas de liquidez: burbujas (${BUBBLES.hint})`}
+        aria-keyshortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
+        title={`Capas de liquidez: mapa (${LIQUIDITY_MAP.hint}) y burbujas (${BUBBLES.hint})`}
         onClick={onLiquidityShown}
       >
         liquidez

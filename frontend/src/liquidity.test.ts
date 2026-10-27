@@ -3,8 +3,13 @@ import {
   bubbleRadius,
   bubbleThreshold,
   bubbleTooltip,
+  heatColor,
+  heatmap,
+  sampleSeconds,
   timeX,
   type Group,
+  type HeatView,
+  type Sample,
   type TimeAxis,
 } from './liquidity.ts'
 
@@ -117,5 +122,155 @@ describe('bubbleTooltip', () => {
 
   test('says one trade in the singular', () => {
     expect(bubbleTooltip(group(1000, { prints: 1 }))[2]).toMatch(/· 1 operación$/)
+  })
+})
+
+// 10 px a second from t = 1000, and 8 px a dollar from 100 up (y grows down),
+// over an area of 400 x 200 px: 4 dollars are 32 px, so a quarter is a cell
+const view: HeatView = {
+  xOf: (time) => (time - 1000) * 10,
+  yOf: (price) => 200 - (price - 100) * 8,
+  area: { left: 0, top: 0, right: 400, bottom: 200 },
+  sampleSeconds: 2,
+}
+
+// The cell row a price (a multiple of a quarter) is in
+function rowOf(price: number): number {
+  return 200 - (price - 100) * 8
+}
+
+function sample(time: number, bids: [number, number][], asks: [number, number][] = []): Sample {
+  return { time, bids, asks }
+}
+
+// Sizes 1 to 51, a quarter apart from 101, each a cell of its own
+function ladder(): [number, number][] {
+  return Array.from({ length: 51 }, (_, i): [number, number] => [101 + i / 4, i + 1])
+}
+
+describe('heatmap', () => {
+  test('a cell is 2 px high and a sample wide', () => {
+    const [cell] = heatmap([sample(1010, [[105, 100]])], view)
+    expect(cell).toMatchObject({ x: 100, y: 160, w: 20, h: 2 })
+  })
+
+  test('a cell is never narrower than 2 px', () => {
+    const narrow = { ...view, xOf: (time: number) => (time - 1000) / 10 }
+    const [cell] = heatmap([sample(1010, [[105, 100]])], narrow)
+    expect(cell.w).toBe(2)
+  })
+
+  test('the value of a cell is the sum of the levels, bids and asks, of its row', () => {
+    // 105 and 104.9 are in the same row; 105.5 and 110 in others
+    const cells = heatmap(
+      [sample(1010, [[105, 100], [104.9, 50]], [[105.5, 200], [110, 1000]])],
+      view,
+    )
+    expect(cells).toHaveLength(3)
+    const summed = cells.find((cell) => cell.y === rowOf(105))!
+    const alone = cells.find((cell) => cell.y === rowOf(105.5))!
+    expect(summed.intensity / alone.intensity).toBeCloseTo(150 / 200)
+  })
+
+  test('the value of a column is the mean of its samples, a row with no level counting as 0', () => {
+    // 1010 and 1011 fall in the same 20 px column; the second has no level at 105
+    const cells = heatmap(
+      [
+        sample(1010, [[105, 300]], [[106, 200], [110, 800]]),
+        sample(1011, [[104, 200]], [[106, 200], [110, 800]]),
+      ],
+      view,
+    )
+    const at = (price: number) => cells.find((cell) => cell.y === rowOf(price))!
+    // The rows of 105, 104 and 106 are worth 150, 100 and 200
+    expect(at(106).intensity / at(105).intensity).toBeCloseTo(200 / 150)
+    expect(at(105).intensity / at(104).intensity).toBeCloseTo(150 / 100)
+  })
+
+  test('samples of different columns are cells of their own', () => {
+    const cells = heatmap([sample(1010, [[105, 100]]), sample(1012, [[105, 100]])], view)
+    expect(cells.map((cell) => cell.x)).toEqual([100, 120])
+  })
+
+  test('the scale is the 98th percentile of the cells on screen, capped at 1', () => {
+    // 51 rows of 1 to 51 shares: the p98 is 50
+    const cells = heatmap([sample(1010, ladder())], view)
+    const sized = (size: number) => cells.find((cell) => cell.y === rowOf(101 + (size - 1) / 4))!
+    expect(sized(51).intensity).toBe(1)
+    expect(sized(50).intensity).toBe(1)
+    expect(sized(25).intensity).toBeCloseTo(0.5)
+  })
+
+  test('a cell under 0.1 of the scale is not painted', () => {
+    const cells = heatmap([sample(1010, ladder())], view)
+    // Sizes 1 to 4 are under 5 / 50: 47 are left
+    expect(cells).toHaveLength(47)
+    expect(Math.min(...cells.map((cell) => cell.intensity))).toBeCloseTo(0.1)
+  })
+
+  test('the scale is of what is on screen: what is outside the area is left out of it', () => {
+    const cells = heatmap([sample(1010, [[105, 100]]), sample(1010, [[130, 5000]])], view)
+    expect(cells).toHaveLength(1)
+    expect(cells[0].intensity).toBe(1)
+  })
+
+  test('there is nothing outside the candles area', () => {
+    const cells = heatmap(
+      [
+        sample(900, [[105, 100]]), // before it
+        sample(1100, [[105, 100]]), // after it
+        sample(1010, [[99, 100], [105, 100], [130, 100]]), // below it, in it, above it
+      ],
+      view,
+    )
+    expect(cells).toHaveLength(1)
+    for (const cell of cells) {
+      expect(cell.x).toBeGreaterThanOrEqual(view.area.left)
+      expect(cell.x + cell.w).toBeLessThanOrEqual(view.area.right)
+      expect(cell.y).toBeGreaterThanOrEqual(view.area.top)
+      expect(cell.y + cell.h).toBeLessThanOrEqual(view.area.bottom)
+    }
+  })
+
+  test('a sample the chart has no x for gives none', () => {
+    expect(heatmap([sample(1010, [[105, 100]])], { ...view, xOf: () => null })).toEqual([])
+  })
+
+  test('no samples, no cells', () => {
+    expect(heatmap([], view)).toEqual([])
+  })
+})
+
+describe('sampleSeconds', () => {
+  test('is the usual gap between samples, not the holes IB left', () => {
+    const at = (...times: number[]) => times.map((time) => sample(time, []))
+    expect(sampleSeconds(at(0, 2, 4, 6, 120, 122, 124))).toBe(2)
+    expect(sampleSeconds(at(0, 5, 10))).toBe(5)
+  })
+
+  test('is 2 with fewer than two samples', () => {
+    expect(sampleSeconds([])).toBe(2)
+    expect(sampleSeconds([sample(0, [])])).toBe(2)
+  })
+})
+
+describe('heatColor', () => {
+  test('starts as a transparent dark blue', () => {
+    expect(heatColor(0)).toBe('rgba(8, 16, 64, 0)')
+  })
+
+  test('goes through cyan and yellow', () => {
+    expect(heatColor(1 / 3)).toBe('rgba(0, 229, 255, 0.55)')
+    expect(heatColor(2 / 3)).toBe('rgba(255, 214, 0, 0.8)')
+  })
+
+  test('ends as opaque white', () => {
+    expect(heatColor(1)).toBe('rgba(255, 255, 255, 1)')
+  })
+
+  test('is between its stops in between, and clamps', () => {
+    expect(heatColor(1 / 6)).toBe('rgba(4, 123, 160, 0.275)')
+    expect(heatColor(-1)).toBe(heatColor(0))
+    expect(heatColor(5)).toBe(heatColor(1))
   })
 })

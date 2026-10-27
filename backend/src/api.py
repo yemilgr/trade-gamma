@@ -58,7 +58,14 @@ def create_app(
     candle_cache = CandleCache(
         connection.ib, store, contracts, config.candle_history_sessions, now=now
     )
-    subscriptions = Subscriptions(connection.ib, contracts, candle_cache, now=now)
+    subscriptions = Subscriptions(
+        connection.ib,
+        contracts,
+        candle_cache,
+        now=now,
+        depth_rows=config.liq_depth_rows,
+        sample_seconds=config.liq_sample_seconds,
+    )
     chain = Chain(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )

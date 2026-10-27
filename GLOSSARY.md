@@ -99,3 +99,15 @@ Una operación comunicada a un TRF (dark pools, internalizadores), no ejecutada 
 
 **Burbuja**:
 Un grupo que está en el 1 % de más volumen de la sesión (percentil 99 de los grupos), dibujado como un círculo sobre las velas.
+
+**Libro**:
+El libro de órdenes SMART de un ticker en IB: la suma por precio de los libros de las bolsas contratadas, `LIQ_DEPTH_ROWS` filas por lado. Solo tiene la liquidez visible de esas bolsas. _Evitar_: order book, DOM.
+
+**Muestra**:
+El estado del libro en un momento (precio y tamaño de cada nivel de bids y asks), tomado cada `LIQ_SAMPLE_SECONDS`.
+
+**Mapa de liquidez**:
+El mapa de calor de las muestras detrás de las velas: una columna por muestra, una fila por precio, más brillante cuanto más tamaño espera. _Evitar_: heatmap (en la UI).
+
+**Muro**:
+Un precio con mucho tamaño en espera que se mantiene; en el mapa de liquidez, una franja horizontal brillante.

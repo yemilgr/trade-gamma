@@ -54,6 +54,10 @@ class Config:
     # Sessions of candles each load brings, the last one included, at every
     # interval
     candle_history_sessions: int = 20
+    # The liquidity map: rows per side asked of IB for the book, and the
+    # seconds between samples of it
+    liq_depth_rows: int = 50
+    liq_sample_seconds: float = 2.0
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -73,6 +77,8 @@ class Config:
             candle_history_sessions=_env_number(
                 "CANDLE_HISTORY_SESSIONS", cls.candle_history_sessions
             ),
+            liq_depth_rows=_env_number("LIQ_DEPTH_ROWS", cls.liq_depth_rows),
+            liq_sample_seconds=_env_number("LIQ_SAMPLE_SECONDS", cls.liq_sample_seconds),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

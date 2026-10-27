@@ -28,10 +28,19 @@ import {
   sessionStarts,
   timeET,
 } from '../time.ts'
-import type { Candle, Group, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
+import type {
+  BookSample,
+  Candle,
+  Group,
+  Interval,
+  Metric,
+  ProfileBar,
+  ProfileStrike,
+} from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
+import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
@@ -68,6 +77,8 @@ type Props = {
   levels: Level[]
   // The groups of trades since the ticker loaded, whose large ones are bubbles
   groups: Group[]
+  // The samples of the book since the ticker loaded, the liquidity map
+  samples: BookSample[]
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
   ref?: Ref<GexChartHandle>
@@ -83,6 +94,7 @@ type Chart = {
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
   bubbles: BubblesPrimitive
+  heatmap: HeatmapPrimitive
   snapshotLine: SnapshotLinePrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
@@ -160,11 +172,10 @@ function markSessions({ series, sessionLines }: Chart) {
 }
 
 /** The candles' times to the bubbles, which place each group among them. */
-function placeBubbles({ series, bubbles }: Chart, interval: Interval) {
-  bubbles.setCandles(
-    series.data().map((candle) => candle.time as number),
-    intervalSeconds(interval),
-  )
+function placeBubbles({ series, bubbles, heatmap }: Chart, interval: Interval) {
+  const times = series.data().map((candle) => candle.time as number)
+  bubbles.setCandles(times, intervalSeconds(interval))
+  heatmap.setCandles(times, intervalSeconds(interval))
 }
 
 /** Draw candle on the chart, unless it's older than the last one there. */
@@ -203,6 +214,7 @@ export function GexChart({
   strikes,
   levels,
   groups,
+  samples,
   loading,
   ref,
 }: Props) {
@@ -258,7 +270,9 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
-    // Over the zones, under the candles
+    // Over the zones, under the volume and the candles
+    const heatmap = new HeatmapPrimitive()
+    series.attachPrimitive(heatmap)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)
     const profile = new GexProfilePrimitive()
@@ -279,6 +293,7 @@ export function GexChart({
       profile,
       levelLabels,
       bubbles,
+      heatmap,
       snapshotLine,
       spotLine: null,
       levelLines: [],
@@ -337,6 +352,10 @@ export function GexChart({
       off: cssColor('--bubble-off'),
     })
   }, [groups])
+
+  useEffect(() => {
+    chartRef.current!.heatmap.setSamples(samples)
+  }, [samples])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)

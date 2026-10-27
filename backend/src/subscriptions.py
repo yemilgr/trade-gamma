@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 from ib_async import IB, Contract, Ticker
 
+from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .level1 import Level1Lines
@@ -55,8 +56,12 @@ class Subscriptions:
         contracts: Contracts,
         candle_cache: CandleCache,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        depth_rows: int = 50,
+        sample_seconds: float = 2.0,
     ):
         self.ib = ib
+        self._depth_rows = depth_rows
+        self._sample_seconds = sample_seconds
         self._now = now
         self.contracts = contracts
         self.candle_cache = candle_cache
@@ -65,6 +70,7 @@ class Subscriptions:
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
         self._trades: dict[str, TradesStream] = {}
+        self._books: dict[str, BookStream] = {}
         # Whether the market is open: the trades are asked for only then
         self.market_open = False
         # What clients asked for while IB was down, to subscribe them to
@@ -98,6 +104,7 @@ class Subscriptions:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
             if contract.secType == "STK":
                 _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
+                _join(self._books, new.symbol, client, lambda: self._open_book(contract))
             if old is not None:
                 self._leave_ticker(old.symbol, client)
         _join(
@@ -114,7 +121,12 @@ class Subscriptions:
         previous connection held, and subscribe the clients that asked for
         a ticker while it was down."""
         self._level_1.reopen()
-        for stream in [*self._spots.values(), *self._candles.values(), *self._trades.values()]:
+        for stream in [
+            *self._spots.values(),
+            *self._candles.values(),
+            *self._trades.values(),
+            *self._books.values(),
+        ]:
             stream.reopen()
         pending, self._pending = self._pending, {}
         for client, (symbol, interval) in pending.items():
@@ -127,7 +139,7 @@ class Subscriptions:
         """The market opened or closed: ask for the trades of the tickers
         watched, or cancel them."""
         self.market_open = market == "open"
-        for stream in self._trades.values():
+        for stream in [*self._trades.values(), *self._books.values()]:
             if self.market_open:
                 stream.start()
             else:
@@ -135,6 +147,12 @@ class Subscriptions:
 
     def _open_trades(self, contract: Contract) -> TradesStream:
         stream = TradesStream(self.ib, self._level_1, contract, self._now)
+        if self.market_open:
+            stream.start()
+        return stream
+
+    def _open_book(self, contract: Contract) -> BookStream:
+        stream = BookStream(self.ib, contract, self._depth_rows, self._sample_seconds, self._now)
         if self.market_open:
             stream.start()
         return stream
@@ -177,6 +195,8 @@ class Subscriptions:
         possibly."""
         if symbol in self._trades:
             _leave(self._trades, symbol, client)
+        if symbol in self._books:
+            _leave(self._books, symbol, client)
         _leave(self._spots, symbol, client)
         if symbol not in self._spots:
             for listener in list(self.on_inactive):

@@ -105,6 +105,21 @@ export type Group = {
 // The groups of a subscribed ticker that just closed
 export type TradesMessage = { type: 'trades'; symbol: string; groups: Group[] }
 
-export type LiveMessage = SpotMessage | CandleMessage | ProfileMessage | TradesMessage
+// A sample of the book of a subscribed ticker: its time in Unix seconds and
+// its levels as [price, size], best first
+export type BookSample = {
+  time: number
+  bids: [number, number][]
+  asks: [number, number][]
+}
+
+export type BookMessage = { type: 'book'; symbol: string; sample: BookSample }
+
+export type LiveMessage =
+  | SpotMessage
+  | CandleMessage
+  | ProfileMessage
+  | TradesMessage
+  | BookMessage
 
 export type ServerMessage = StatusMessage | LiveMessage

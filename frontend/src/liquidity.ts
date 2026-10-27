@@ -94,3 +94,133 @@ export function bubbleTooltip(group: Group): [string, string, string] {
     `${millions.format(dollars)} M$ · ${trades}`,
   ]
 }
+
+import type { BookSample as Sample } from './types.ts'
+
+// A sample of the book: its time in Unix seconds and its levels, as [price,
+// size], best first
+export type { Sample }
+
+// What the heatmap needs of the chart
+export type HeatView = {
+  // The x of an instant in Unix seconds, null where the chart has none
+  xOf: (time: number) => number | null
+  // The y of a price, null where the chart has none
+  yOf: (price: number) => number | null
+  // The candles' rectangle, without the bars' strip, in pixels
+  area: { left: number; top: number; right: number; bottom: number }
+  // The seconds between samples, which give a cell its width
+  sampleSeconds: number
+}
+
+// A cell of the map, in pixels, painted with heatColor(intensity)
+export type HeatCell = { x: number; y: number; w: number; h: number; intensity: number }
+
+// A cell is this high, and never narrower, in pixels
+const CELL_HEIGHT = 2
+const MIN_CELL_WIDTH = 2
+// The intensity is the value over this percentile of the cells on screen, and
+// under this one nothing is painted
+const SCALE_PERCENTILE = 0.98
+const MIN_INTENSITY = 0.1
+
+/**
+ * The cells of the liquidity map for what is on screen. A cell is a column,
+ * as wide as a sample, by a row of 2 px: its value is the size of the levels
+ * (bids and asks) in its row, the mean of the samples of its column. Its
+ * intensity is that over the 98th percentile of the cells on screen, at most
+ * 1; under 0.1 it is not painted. Nothing outside the candles' area.
+ */
+export function heatmap(samples: readonly Sample[], view: HeatView): HeatCell[] {
+  const { xOf, yOf, area } = view
+  // The column width, from the first sample the chart has an x for
+  let width = MIN_CELL_WIDTH
+  for (const { time } of samples) {
+    const from = xOf(time)
+    const to = xOf(time + view.sampleSeconds)
+    if (from !== null && to !== null) {
+      width = Math.max(MIN_CELL_WIDTH, Math.abs(to - from))
+      break
+    }
+  }
+
+  // The size of each row of each column, and how many samples a column has
+  const sums = new Map<number, Map<number, number>>()
+  const counts = new Map<number, number>()
+  for (const sample of samples) {
+    const x = xOf(sample.time)
+    if (x === null) continue
+    const column = Math.floor(x / width)
+    if (column * width + width <= area.left || column * width >= area.right) continue
+    counts.set(column, (counts.get(column) ?? 0) + 1)
+    const rows = sums.get(column) ?? new Map<number, number>()
+    sums.set(column, rows)
+    for (const [price, size] of [...sample.bids, ...sample.asks]) {
+      const y = yOf(price)
+      if (y === null) continue
+      const row = Math.floor(y / CELL_HEIGHT) * CELL_HEIGHT
+      if (row + CELL_HEIGHT <= area.top || row >= area.bottom) continue
+      rows.set(row, (rows.get(row) ?? 0) + size)
+    }
+  }
+
+  const cells: { x: number; y: number; w: number; h: number; value: number }[] = []
+  for (const [column, rows] of sums) {
+    const left = Math.max(column * width, area.left)
+    const right = Math.min(column * width + width, area.right)
+    for (const [row, total] of rows) {
+      const top = Math.max(row, area.top)
+      const bottom = Math.min(row + CELL_HEIGHT, area.bottom)
+      cells.push({ x: left, y: top, w: right - left, h: bottom - top, value: total / counts.get(column)! })
+    }
+  }
+  if (cells.length === 0) return []
+
+  const scale = percentile(
+    cells.map((cell) => cell.value),
+    SCALE_PERCENTILE,
+  )
+  return cells
+    .map(({ value, ...cell }) => ({ ...cell, intensity: Math.min(1, value / scale) }))
+    .filter((cell) => cell.intensity >= MIN_INTENSITY)
+}
+
+// The backend's LIQ_SAMPLE_SECONDS default, until two samples say otherwise
+const DEFAULT_SAMPLE_SECONDS = 2
+
+/**
+ * The seconds between samples: the median gap between each and the next, so
+ * the holes where IB sent none don't count. 2 with fewer than two samples.
+ */
+export function sampleSeconds(samples: readonly Sample[]): number {
+  if (samples.length < 2) return DEFAULT_SAMPLE_SECONDS
+  const gaps = samples.slice(1).map((sample, i) => sample.time - samples[i].time)
+  gaps.sort((a, b) => a - b)
+  return gaps[gaps.length >> 1]
+}
+
+// The p-th (0 to 1) percentile of values, interpolated
+function percentile(values: readonly number[], p: number): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const rank = p * (sorted.length - 1)
+  const below = Math.floor(rank)
+  const above = Math.min(below + 1, sorted.length - 1)
+  return sorted[below] + (sorted[above] - sorted[below]) * (rank - below)
+}
+
+// The ramp, from a transparent dark blue through cyan and yellow to opaque white
+const RAMP: readonly (readonly number[])[] = [
+  [8, 16, 64, 0],
+  [0, 229, 255, 0.55],
+  [255, 214, 0, 0.8],
+  [255, 255, 255, 1],
+]
+
+/** The color of a cell of this intensity (0 to 1), as a CSS rgba(). */
+export function heatColor(intensity: number): string {
+  const at = Math.min(1, Math.max(0, intensity)) * (RAMP.length - 1)
+  const index = Math.min(Math.floor(at), RAMP.length - 2)
+  const share = at - index
+  const [r, g, b, a] = RAMP[index].map((from, i) => from + (RAMP[index + 1][i] - from) * share)
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`
+}

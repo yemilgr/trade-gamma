@@ -32,6 +32,7 @@ from ib_async import (
     Contract,
     ContractDescription,
     ContractDetails,
+    DOMLevel,
     Option,
     OptionChain,
     OptionComputation,
@@ -97,6 +98,10 @@ class FakeIB:
         # and cancelled (-symbol), in order
         self.tick_by_tick: dict[str, Ticker] = {}
         self.tick_by_tick_log: list[str] = []
+        # Market depth (order book) lines open (by symbol), and every one
+        # requested (+symbol rows) and cancelled (-symbol), in order
+        self.depth: dict[str, Ticker] = {}
+        self.depth_log: list[str] = []
         # Like ib_async, one Ticker per contract, reused by each new line
         self._tickers: dict[str, Ticker] = {}
         # What each option's line streams once requested, a field per tick
@@ -163,6 +168,7 @@ class FakeIB:
         self.connected = False
         self.market_data.clear()
         self.tick_by_tick.clear()
+        self.depth.clear()
         self._tickers.clear()
         self.bar_streams.clear()
         self.disconnect()
@@ -361,6 +367,38 @@ class FakeIB:
         ticker.last, ticker.lastSize = price, size
         ticker.time = at
         ticker.updateEvent.emit(ticker)
+
+    def reqMktDepth(self, contract, numRows=5, isSmartDepth=False, mktDepthOptions=None):
+        """Like ib_async, the book arrives in the contract's Ticker, as
+        domBids and domAsks, best price first."""
+        hash(contract)
+        assert isSmartDepth
+        key = contract.localSymbol or contract.symbol
+        self.depth_log.append(f"+{key} {numRows}")
+        ticker = self._tickers.setdefault(key, Ticker(contract=contract))
+        ticker.domBids.clear()
+        ticker.domAsks.clear()
+        self.depth[key] = ticker
+        return ticker
+
+    def cancelMktDepth(self, contract, isSmartDepth=False):
+        key = contract.localSymbol or contract.symbol
+        ticker = self.depth.pop(key)
+        ticker.domBids.clear()
+        ticker.domAsks.clear()
+        self.depth_log.append(f"-{key}")
+
+    def book(self, key: str, bids: list[tuple[float, float]], asks: list[tuple[float, float]]):
+        """IB sends key's book as these (price, size) levels, best first."""
+        ticker = self.depth[key]
+        ticker.domBids = [DOMLevel(price, size, "") for price, size in bids]
+        ticker.domAsks = [DOMLevel(price, size, "") for price, size in asks]
+        ticker.updateEvent.emit(ticker)
+
+    def reset_book(self, key: str):
+        """IB's error 317, market depth data has been RESET: ib_async empties
+        the book."""
+        self.book(key, [], [])
 
     async def reqTickersAsync(self, *contracts):
         tickers = []

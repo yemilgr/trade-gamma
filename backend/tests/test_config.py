@@ -55,3 +55,16 @@ def test_the_candle_history_is_20_sessions_unless_set(monkeypatch):
 
     monkeypatch.setenv("CANDLE_HISTORY_SESSIONS", "30")
     assert Config.from_env().candle_history_sessions == 30
+
+
+def test_the_book_asks_for_50_rows_and_is_sampled_every_2_seconds(monkeypatch):
+    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
+    monkeypatch.delenv("LIQ_DEPTH_ROWS", raising=False)
+    monkeypatch.delenv("LIQ_SAMPLE_SECONDS", raising=False)
+    loaded = Config.from_env()
+    assert (loaded.liq_depth_rows, loaded.liq_sample_seconds) == (50, 2)
+
+    monkeypatch.setenv("LIQ_DEPTH_ROWS", "100")
+    monkeypatch.setenv("LIQ_SAMPLE_SECONDS", "0.5")
+    loaded = Config.from_env()
+    assert (loaded.liq_depth_rows, loaded.liq_sample_seconds) == (100, 0.5)

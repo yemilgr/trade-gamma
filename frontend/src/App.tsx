@@ -16,9 +16,17 @@ import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
-import { BUBBLES, LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
+import {
+  BUBBLES,
+  LAUNCHER,
+  LIQUIDITY_MAP,
+  RESET_VIEW,
+  SHORTCUTS_HELP,
+  TYPED_TICKER,
+} from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
 import type {
+  BookSample,
   Candle,
   Group,
   Interval,
@@ -55,6 +63,7 @@ const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
 const NO_STRINGS: string[] = []
 const NO_GROUPS: Group[] = []
+const NO_SAMPLES: BookSample[] = []
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -99,6 +108,8 @@ function App() {
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   // The groups of trades heard of a ticker since it was loaded
   const [trades, setTrades] = useState<{ symbol: string; groups: Group[] } | null>(null)
+  // The samples of the book heard of a ticker since it was loaded
+  const [book, setBook] = useState<{ symbol: string; samples: BookSample[] } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
   // The liquidity layers on, kept in the browser
@@ -143,6 +154,10 @@ function App() {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
         if (launcher === null && !shortcutsOpen) chartRef.current?.resetView()
+      } else if (LIQUIDITY_MAP.matches(event)) {
+        // Nor does a Mac type ¬ in the field focused
+        event.preventDefault()
+        if (launcher === null && !shortcutsOpen) setLayers((on) => ({ ...on, map: !on.map }))
       } else if (BUBBLES.matches(event)) {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
@@ -284,6 +299,14 @@ function App() {
           groups: [...(before?.symbol === message.symbol ? before.groups : []), ...message.groups],
         }))
       }
+    } else if (message.type === 'book') {
+      // Only of the ticker loaded in the live view
+      if (message.symbol === loaded?.symbol && loaded.session === null) {
+        setBook((before) => ({
+          symbol: message.symbol,
+          samples: [...(before?.symbol === message.symbol ? before.samples : []), message.sample],
+        }))
+      }
     } else if (message.type === 'profile') {
       // Each cycle's, during regular hours, unless a past one is shown
       if (message.profile.symbol === loaded?.symbol) {
@@ -397,6 +420,11 @@ function App() {
     layers.bubbles && shown && shown.session === null && trades?.symbol === shown.symbol
       ? trades.groups
       : NO_GROUPS
+  // Likewise the liquidity map, behind the candles
+  const samples =
+    layers.map && shown && shown.session === null && book?.symbol === shown.symbol
+      ? book.samples
+      : NO_SAMPLES
   const notice =
     [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
       .filter(Boolean)
@@ -462,6 +490,7 @@ function App() {
             chosen.current = ticker
             // Another ticker's bubbles start from nothing
             setTrades(null)
+            setBook(null)
             setLauncher(null)
             // Not the last one's failure, so the chart says it's loading
             setError(null)
@@ -488,6 +517,7 @@ function App() {
           strikes={strikes}
           levels={levels}
           groups={groups}
+          samples={samples}
           loading={loading}
         />
       </main>

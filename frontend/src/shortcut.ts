@@ -67,5 +67,21 @@ export const BUBBLES: Shortcut = {
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB',
 }
 
+// By the key's place: on a Mac, ⌥L types ¬
+export const LIQUIDITY_MAP: Shortcut = {
+  hint: IS_MAC ? '⌥L' : 'Alt L',
+  keys: 'Alt+L',
+  description: 'Mostrar u ocultar el mapa de liquidez',
+  matches: (event) =>
+    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyL',
+}
+
 // As the help lists them
-export const SHORTCUTS: Shortcut[] = [LAUNCHER, TYPED_TICKER, RESET_VIEW, BUBBLES, SHORTCUTS_HELP]
+export const SHORTCUTS: Shortcut[] = [
+  LAUNCHER,
+  TYPED_TICKER,
+  RESET_VIEW,
+  LIQUIDITY_MAP,
+  BUBBLES,
+  SHORTCUTS_HELP,
+]

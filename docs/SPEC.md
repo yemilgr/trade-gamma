@@ -63,6 +63,7 @@ trade-gamma/
 │   │   ├── spot.py           # streaming del spot del subyacente
 │   │   ├── level1.py         # la línea de Level 1 de cada ticker, compartida
 │   │   ├── liquidity.py      # operaciones del ticker → grupos (burbujas)
+│   │   ├── book.py           # libro del ticker → muestras (mapa de liquidez)
 │   │   ├── chain.py          # ciclo por lotes → Snapshot
 │   │   ├── gex.py            # cálculo puro: GEX, mayores, ZG, Black-Scholes
 │   │   ├── store.py          # SQLite
@@ -80,10 +81,10 @@ trade-gamma/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
 │       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
-│       ├── liquidity.ts      # modelo de las burbujas (§8.2), con liquidity.test.ts
+│       ├── liquidity.ts      # modelo de las burbujas y del mapa de liquidez (§8.2), con liquidity.test.ts
 │       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
 │       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
-│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive
+│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive, heatmapPrimitive
 └── docs/
     ├── SPEC.md
     └── reference.png
@@ -107,6 +108,8 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_STRIKE_WINDOW_PCT` | `3` | Tope de la ventana de strikes (±% alrededor del spot), y la ventana cuando no hay EM |
 | `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones y de la caché de velas |
 | `CANDLE_HISTORY_SESSIONS` | `20` | Sesiones de velas de cada carga (la historia), la última incluida, en todos los intervalos |
+| `LIQ_DEPTH_ROWS` | `50` | Filas del libro por lado que se piden a IB (el máximo que dé sin cortar: §11.14) |
+| `LIQ_SAMPLE_SECONDS` | `2` | Cada cuánto se toma una muestra del libro (§7.10) |
 | `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
 | `LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR |
 
@@ -307,6 +310,7 @@ WebSocket `/ws`:
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
   - `{"type": "trades", "symbol": "SPY", "groups": [{"time": 1792698903, "side": "buy" | "sell" | "mid" | null, "venue": "exchange" | "off", "price": 763.531, "volume": 12400, "prints": 37}]}`: los grupos de operaciones que se acaban de cerrar (§7.10), de una acción o ETF con el mercado abierto. `time` en segundos Unix, `price` el medio ponderado por volumen, `volume` en acciones.
+  - `{"type": "book", "symbol": "SPY", "sample": {"time": 1792698902, "bids": [[763.52, 1200], [763.51, 3400]], "asks": [[763.53, 800], [763.54, 2100]]}}`: una muestra del libro (§7.10), cada `LIQ_SAMPLE_SECONDS`, de una acción o ETF con el mercado abierto. Los niveles son `[precio, tamaño]`, el mejor primero; sin libro, o vacío, no hay muestra.
 
 Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos. Cada vencimiento lleva su `expected_move` (§7.5), en dólares, o `null` si no hay:
 
@@ -362,7 +366,7 @@ Errores:
 
 ### 7.10 Liquidez (`liquidity`)
 
-Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticker cargado, en vivo y sin grabar.
+Spec 09 (`.scratch/09-mapa-de-liquidez/`), las burbujas y el mapa del ticker cargado, en vivo y sin grabar.
 
 - **Flujo de operaciones** (`TradesStream`): uno por acción o ETF con clientes, compartido entre ellos y cancelado con el último. Pide `reqTickByTickData(contrato, "Last")` solo con el mercado abierto (el `market` del scheduler: `Subscriptions.on_market` lo pide o lo cancela al abrir y cerrar). Un índice de §7.2 no pide nada.
 - **Línea de Level 1:** el bid/ask con el que se clasifica cada operación es el de la línea de Level 1 del ticker, la que también da el spot: una sola por ticker, que el flujo mantiene abierta mientras exista (`Level1Lines`). ib_async guarda un solo `Ticker` por contrato, y las operaciones llegan en ese mismo `Ticker`.
@@ -371,8 +375,10 @@ Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticke
   - **Fuera de bolsa:** operaciones cuya `exchange` es la de las comunicadas a un TRF (`OFF_EXCHANGES`, §11.12): grupo aparte y sin lado (`null`).
   - Se ignoran las de tamaño 0 y las subastas de apertura y cierre, si sus condiciones especiales las marcan (`AUCTION_WORDS`, §11.12).
   - **Cierre:** un grupo se cierra al llegar una operación de un segundo posterior, o 0,5 s después de que acabe el suyo (se comprueba cada 0,25 s), siempre antes de un segundo. Los cerrados se envían juntos como un mensaje `trades` (§7.8).
+- **Libro** (`BookStream`, `book.py`): uno por acción o ETF con clientes, compartido y cancelado con el último, como el de operaciones, y solo con el mercado abierto. Pide `reqMktDepth(contrato, LIQ_DEPTH_ROWS, isSmartDepth=True)` sobre el subyacente en `SMART`: el libro SMART, la suma de las bolsas contratadas. Un índice no pide nada. Se cancela con `cancelMktDepth(contrato, True)`. ib_async lo guarda en el `Ticker` del contrato (`domBids`, `domAsks`), y con el error 317 (reset) lo vacía él mismo, así que se llena de nuevo con lo que llegue después. Al volver IB se pide otra vez (`reopen`).
+- **Muestras:** cada `LIQ_SAMPLE_SECONDS`, el estado del libro en ese momento (precio y tamaño de cada nivel de bids y asks), enviado como un mensaje `book` (§7.8). Sin libro, o vacío, no hay muestra, y la siguiente sale en cuanto lo haya. El reloj es el inyectado, como en el scheduler.
 - Al cancelar el flujo (cierra el mercado, o se va el último cliente), los grupos abiertos se envían. Al volver IB se piden otra vez las operaciones (`reopen`).
-- Todavía no hay grabación, ni avisos de suscripción o límites de IB, ni reintento de los 15 s entre peticiones: lo harán los tickets siguientes.
+- Todavía no hay grabación del libro, ni avisos de suscripción o límites de IB, ni reintento de los 15 s entre peticiones: lo harán los tickets siguientes.
 
 ## 8. Frontend
 
@@ -387,7 +393,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - velas: 1m, 5m o 15m;
   - barras: VOL u OI;
   - botón **líneas**;
-  - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (por ahora solo las burbujas); un clic apaga todas si alguna está encendida, y si no, las enciende todas;
+  - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (el mapa y las burbujas); un clic apaga las dos si alguna está encendida, y si no, enciende las dos;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
@@ -411,6 +417,12 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Movimiento esperado del 1.er vencimiento (§7.5): dos líneas grises de puntos espaciados en `spot de la foto ± EM`, `EM 0DTE +3.92` y `EM 0DTE −3.92`. Son las mismas con VOL y con OI, y no se dibujan si el vencimiento no tiene EM.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
   - Además, los niveles mayores llevan píldoras con la misma etiqueta en el borde izquierdo, como en la referencia, y una entrada en la leyenda; la zero gamma y el movimiento esperado, no.
+- **Mapa de liquidez** (un plugin propio, `heatmapPrimitive`, detrás de las velas): el mapa de calor de las muestras del libro (§7.10), por encima de las zonas de gamma y por debajo del volumen, las velas, las burbujas y las líneas de precio.
+  - Celdas de 2 px de alto y del ancho de una muestra, nunca de menos de 2 px (`heatmap`). Su valor es la suma del tamaño de los niveles (bids y asks) de su fila, promediada entre las muestras de su columna (una fila sin nivel cuenta como 0). Su intensidad es el valor entre el percentil 98 de las celdas no vacías en pantalla, con tope en 1; por debajo de 0,1 no se pinta, y la escala se ajusta sola a lo que hay en pantalla.
+  - Color (`heatColor`): de azul oscuro transparente a cian, amarillo y blanco opaco.
+  - Dibuja recortado a la zona de las velas, sin entrar en la franja de las barras. Sigue el zoom y el desplazamiento: cada nivel se dibuja a `priceToCoordinate(precio)` y su instante a `timeX`, así que con zoom en la escala de precios cada precio se ve por separado.
+  - No aporta `autoscaleInfo`: la escala de precios la siguen marcando los strikes. Con 50 filas por lado, en SPY el mapa cubre unos ±0,50 $ alrededor del precio, una franja estrecha con la escala ajustada a los strikes: para ver los muros hay que hacer zoom en la escala de precios (⌥R la devuelve).
+  - Las muestras se guardan mientras el ticker está cargado en vivo, como los grupos: cambiar de ticker las vacía, cambiar de intervalo, no. Una sesión pasada no tiene mapa todavía.
 - **Burbujas** (un plugin propio, `bubblesPrimitive`, sobre las velas): un círculo por grupo de operaciones (§7.10) con volumen ≥ el percentil 99 del de todos los grupos de la sesión (de bolsa y fuera, interpolado; ninguna con menos de 200 grupos; `bubbleThreshold`).
   - Está en (`timeX`, precio medio): la x del inicio de su vela más la fracción del intervalo transcurrida por el espacio entre velas, y un instante sin vela todavía, en la vela en curso.
   - Radio de área proporcional al volumen: 24 px el grupo más grande de la sesión, nunca menos de 3 (`bubbleRadius`). Las grandes se dibujan primero.
@@ -462,6 +474,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 |---|---|---|---|
 | Cambiar de ticker | ⌘K | Ctrl+K | Abre y cierra el lanzador (§8.5). |
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
+| Mapa de liquidez | ⌥L | Alt+L | Enciende y apaga el mapa de liquidez (§8.2). |
 | Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
@@ -470,11 +483,11 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - las velas vuelven a llenar el ancho a la izquierda de la franja de las barras, con la última a 8 px de ella, aunque se haya hecho zoom o desplazado el gráfico.
   - No hace nada con el lanzador o la ayuda abiertos.
   - Va por la tecla, no por el carácter: en Mac, ⌥R escribe `®`.
-- **Burbujas:**
-  - van por la tecla, como ⌥R: en Mac, ⌥B escribe `∫`;
+- **Mapa de liquidez y burbujas:**
+  - van por la tecla, como ⌥R: en Mac, ⌥L escribe `¬` y ⌥B, `∫`;
   - no hacen nada con el lanzador o la ayuda abiertos;
   - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes); si no se puede leer, todas encendidas;
-  - apagadas no se dibujan ni dan tooltip, pero los grupos siguen llegando y guardándose.
+  - apagadas no se dibujan ni dan tooltip, pero los grupos y las muestras siguen llegando y guardándose.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;
@@ -534,6 +547,10 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
     - Con qué `exchange` llegan en `Last` las operaciones fuera de bolsa (TRF). Hoy `OFF_EXCHANGES` es `{"D", "FINRA"}`, sin comprobar: si IB las manda con otra, cuentan como de bolsa.
     - Si las subastas de apertura y de cierre vienen marcadas en `specialConditions`. Hoy se descarta una operación cuyas condiciones contienen «open», «clos» o «auction».
     - Cuánto se equivoca el lado con el bid/ask de Level 1, que IB muestrea, frente a `BidAsk` tick a tick.
+
+14. **Libro de IB** (spec 09, mapa de liquidez):
+    - **Filas:** cuántas da el libro SMART de SPY con TotalView y ArcaBook: probar 50, 100 y 200 y dejar `LIQ_DEPTH_ROWS` en el máximo sin cortes. Pendiente de comprobar con TWS y Level II; hoy son 50.
+    - **Reset (317):** por el código de ib_async (`wrapper.py`, `error`), el 317 vacía `domBids` y `domAsks` del `Ticker`, así que el libro no se vacía a mano. Pendiente de comprobar con TWS.
 
 ## 12. Orden de construcción
 

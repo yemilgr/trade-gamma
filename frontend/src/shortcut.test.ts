@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BUBBLES, LAUNCHER, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
+import { BUBBLES, LAUNCHER, LIQUIDITY_MAP, RESET_VIEW, SHORTCUTS, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 
 // A key press: no modifier unless given
 function press(key: string, code: string, modifiers: Partial<KeyboardEvent> = {}): KeyboardEvent {
@@ -117,6 +117,27 @@ describe('BUBBLES', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(BUBBLES)
+  })
+})
+
+describe('LIQUIDITY_MAP', () => {
+  test('is ⌥L on a Mac and Alt+L elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      expect(LIQUIDITY_MAP.matches(press('¬', 'KeyL', { altKey: true }), mac)).toBe(true)
+      expect(LIQUIDITY_MAP.matches(press('l', 'KeyL', { altKey: true }), mac)).toBe(true)
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(LIQUIDITY_MAP.matches(press('l', 'KeyL'))).toBe(false)
+    expect(LIQUIDITY_MAP.matches(press('¬', 'KeyL', { altKey: true, metaKey: true }))).toBe(false)
+    expect(LIQUIDITY_MAP.matches(press('¬', 'KeyL', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(LIQUIDITY_MAP.matches(press('¬', 'KeyL', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(LIQUIDITY_MAP.matches(press('∫', 'KeyB', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(LIQUIDITY_MAP)
   })
 })
 
