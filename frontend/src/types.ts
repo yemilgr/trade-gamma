@@ -105,6 +105,22 @@ export type Group = {
 // The groups of a subscribed ticker that just closed
 export type TradesMessage = { type: 'trades'; symbol: string; groups: Group[] }
 
-export type LiveMessage = SpotMessage | CandleMessage | ProfileMessage | TradesMessage
+// What a subscribed ticker's trades (and book) are doing: taken ("ok"), not
+// taken ("off": the market is closed, or an index), refused for lack of a
+// subscription, or for IB's limit
+export type LiquidityState = 'ok' | 'off' | 'no-subscription' | 'limit'
+export type LiquidityMessage = {
+  type: 'liquidity'
+  symbol: string
+  book: LiquidityState
+  trades: LiquidityState
+}
+
+export type LiveMessage =
+  | SpotMessage
+  | CandleMessage
+  | ProfileMessage
+  | TradesMessage
+  | LiquidityMessage
 
 export type ServerMessage = StatusMessage | LiveMessage

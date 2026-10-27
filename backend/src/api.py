@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
 from datetime import date as date_type
@@ -52,7 +52,9 @@ async def receive_subscriptions(
 
 
 def create_app(
-    connection: IBConnection, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+    connection: IBConnection,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], Awaitable] = asyncio.sleep,
 ) -> FastAPI:
     config = connection.config
     contracts = Contracts(connection.ib, config.gex_strike_window_pct, config.gex_em_multiple)
@@ -66,6 +68,7 @@ def create_app(
         candle_cache,
         now=now,
         store=store,
+        sleep=sleep,
         liq_watchlist=config.liq_watchlist,
     )
     chain = Chain(
@@ -90,6 +93,7 @@ def create_app(
     def on_ib_status(status: IbStatus):
         if status == "disconnected":
             scheduler.interrupt()
+            subscriptions.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)

@@ -320,6 +320,7 @@ WebSocket `/ws`:
   - `{"type": "spot", "symbol": "SPY", "price": 763.53, "ts": "…"}`
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
+  - `{"type": "liquidity", "symbol": "SPY", "book": "off", "trades": "ok"}`: qué hacen el libro y las operaciones del ticker, cada uno `"ok"`, `"off"` (no se toma: fuera de horario, o un índice), `"no-subscription"` o `"limit"` (§7.10). Se envía al suscribirse un cliente y cada vez que cambia. `book` va siempre `"off"` por ahora.
   - `{"type": "trades", "symbol": "SPY", "groups": [{"time": 1792698903, "side": "buy" | "sell" | "mid" | null, "venue": "exchange" | "off", "price": 763.531, "volume": 12400, "prints": 37}]}`: los grupos de operaciones que se acaban de cerrar (§7.10), de una acción o ETF con el mercado abierto. `time` en segundos Unix, `price` el medio ponderado por volumen, `volume` en acciones.
 
 Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos. Cada vencimiento lleva su `expected_move` (§7.5), en dólares, o `null` si no hay:
@@ -388,7 +389,11 @@ Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticke
   - **Cierre:** un grupo se cierra al llegar una operación de un segundo posterior, o 0,5 s después de que acabe el suyo (se comprueba cada 0,25 s), siempre antes de un segundo. Los cerrados se envían juntos como un mensaje `trades` (§7.8).
 - Al cancelar el flujo (cierra el mercado, o se va el último cliente), los grupos abiertos se envían. Al volver IB se piden otra vez las operaciones (`reopen`).
 - **Grabación:** cada grupo que cierra el flujo se graba en `trade_group` (§7.6), por sesión (la fecha ET de su segundo), en segundo plano y en orden (`Subscriptions`, con el `Store`); solo hay flujo en horario regular. Un fallo de escritura es un WARNING. `GET /api/liquidity` (§7.8) lo devuelve. El frontend lo pide al cargar un ticker o una sesión (no al cambiar de intervalo) y le junta los grupos en vivo por `time`, `side` y `venue` (`mergeGroups`), así que el umbral del 1 % se calcula sobre toda la sesión y una recarga enseña las mismas burbujas.
-- Todavía no hay grabación del libro, ni avisos de suscripción o límites de IB, ni reintento de los 15 s entre peticiones: lo harán los tickets siguientes.
+- **Errores de IB** (`liquidity_message`, estado `Status`): el flujo escucha `errorEvent` de su contrato. Un rechazo por falta de suscripción (`NO_SUBSCRIPTION_ERRORS`, 10089) deja `trades: "no-subscription"` y no se vuelve a pedir hasta que el flujo se abra otra vez (se vuelve a abrir el mercado, o un cliente se suscribe de nuevo). Un rechazo por el límite de suscripciones tick a tick (`LIMIT_ERRORS`, 10190) deja `trades: "limit"` y se pide otra vez cada `RETRY_SECONDS` (60 s) hasta que entre; pasa a `"ok"` con la primera operación que llega. Los códigos son suposiciones hasta comprobarlos con TWS (§11.12).
+- **Regla de los 15 s:** IB no admite dos peticiones tick a tick del mismo instrumento con menos de 15 s (`REQUEST_GAP_SECONDS`). `Subscriptions` guarda la hora de la última de cada ticker, aunque su flujo se cierre, y una petición nueva (SPY → QQQ → SPY, o IB que vuelve enseguida) espera lo que falte.
+- **IB caído** (`interrupt()`, desde `Subscriptions.interrupt()`): se cierran y envían los grupos abiertos y se deja de esperar operaciones y reintentos, sin cancelar nada (la conexión caída ya no tiene las líneas). Al volver IB, `reopen()` las pide otra vez, respetando los 15 s.
+- **Mensaje `liquidity`:** `{"type": "liquidity", "symbol", "book", "trades"}` (§7.8). Se envía al suscribirse un cliente (puesta al día; un índice recibe `"off"`) y cada vez que cambia `trades`. `book` es siempre `"off"` hasta que haya libro.
+- Todavía no hay grabación del libro, ni libro: lo harán los tickets siguientes.
 
 ## 8. Frontend
 
@@ -431,6 +436,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Está en (`timeX`, precio medio): la x del inicio de su vela más la fracción del intervalo transcurrida por el espacio entre velas, y un instante sin vela todavía, en la vela en curso.
   - Radio de área proporcional al volumen: 24 px el grupo más grande de la sesión, nunca menos de 3 (`bubbleRadius`). Las grandes se dibujan primero.
   - Semitransparentes: verde `buy`, rojo `sell`, gris `mid`; fuera de bolsa solo contorno gris (`--bubble-*`). Recortadas a la zona de las velas, sin entrar en la franja de las barras.
+  - **Avisos** junto a «cierre» y «descartados», solo en la vista en vivo: `trades: "no-subscription"` → «sin burbujas: falta Level 1»; `trades: "limit"` → «sin burbujas: límite de IB». `"off"` no da aviso (`liquidityNotices`, `liquidityStatus.ts`).
   - Los grupos se guardan mientras el ticker está cargado en vivo. Cambiar de ticker los vacía; cambiar de intervalo, no. Una sesión pasada no tiene burbujas todavía.
   - **Tooltip** al pasar por una burbuja (`bubbleAt`): `10:42:17 ET · compra` (o `venta`, `entre bid y ask`, `fuera de bolsa`), `12.400 acciones a 763,53` y `9,47 M$ · 37 operaciones`.
 - **Botón líneas:** oculta los niveles mayores, la zero gamma (y sus zonas) y el movimiento esperado. El SPOT siempre se ve.

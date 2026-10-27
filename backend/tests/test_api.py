@@ -405,6 +405,7 @@ def test_ws_streams_the_spot_and_candles_of_the_ticker_subscribed_to(serve, port
         ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
         # On the app's event loop, as IB would
         client.portal.call(until, lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
         client.portal.call(lambda: ib.tick("SPY", last=763.53))
         client.portal.call(
             lambda: ib.update_bar(
@@ -561,6 +562,7 @@ def test_a_candle_the_cache_cant_be_written_for_is_a_warning_and_the_stream_goes
         ws.receive_json()
         ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
         wait_for(lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
 
         # The candle of 13:55 closes, and can't be cached
         live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.3, 763.0, 763.1, volume=200))
@@ -583,6 +585,7 @@ def test_subscribing_to_a_ticker_ib_does_not_recognise_keeps_the_socket_open(
         ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
 
         client.portal.call(until, lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
         client.portal.call(lambda: ib.tick("SPY", last=763.53))
         assert ws.receive_json()["price"] == 763.53
 
@@ -810,6 +813,7 @@ def test_ib_coming_back_requests_the_spot_and_candles_of_connected_clients_again
         ws.receive_json()
         ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
         wait_for(lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
 
         # The daily restart: the connection is back at once, with none of its lines
         client.portal.call(ib.drop)
