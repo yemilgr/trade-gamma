@@ -4,10 +4,11 @@ import logging
 from collections.abc import Callable
 from typing import NamedTuple
 
-from ib_async import IB
+from ib_async import IB, Contract, Ticker
 
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
+from .level1 import Level1Lines
 from .spot import SpotStream
 from .streams import Listener, Stream
 
@@ -49,6 +50,7 @@ class Subscriptions:
         self.ib = ib
         self.contracts = contracts
         self.candle_cache = candle_cache
+        self._level_1 = Level1Lines(ib)
         self._subscribed: dict[Listener, Subscription] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
@@ -80,7 +82,7 @@ class Subscriptions:
         # Join the new streams before leaving the old: one the client
         # stays on (the spot, when only the interval changes) stays open
         if old is None or old.symbol != new.symbol:
-            _join(self._spots, new.symbol, client, lambda: SpotStream(self.ib, contract))
+            _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
             if old is not None:
                 self._leave_ticker(old.symbol, client)
         _join(
@@ -96,6 +98,7 @@ class Subscriptions:
         """IB is back: request again every line and subscription its
         previous connection held, and subscribe the clients that asked for
         a ticker while it was down."""
+        self._level_1.reopen()
         for stream in [*self._spots.values(), *self._candles.values()]:
             stream.reopen()
         pending, self._pending = self._pending, {}
@@ -104,6 +107,21 @@ class Subscriptions:
                 await self.subscribe(client, symbol, interval)
             except (UnknownTicker, ConnectionError) as error:
                 log.warning("Not subscribing to %s: %s", symbol, error)
+
+    def hold_level_1(self, contract: Contract) -> Ticker:
+        """Keep contract's Level 1 line open, whatever the clients do (the
+        ticker's bid/ask, among others), until release_level_1. It's the
+        spot's line: ib_async allows one per contract. A ticker held so
+        isn't active."""
+        return self._level_1.hold(contract)
+
+    def release_level_1(self, contract: Contract):
+        """Let go of what hold_level_1 kept open."""
+        self._level_1.release(contract)
+
+    def level_1(self, symbol: str) -> Ticker | None:
+        """The ticker of symbol's open Level 1 line, None if there is none."""
+        return self._level_1.ticker(symbol)
 
     def active(self) -> list[str]:
         """The tickers at least one client is subscribed to."""

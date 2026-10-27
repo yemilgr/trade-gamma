@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from ib_async import IB, Contract, Ticker
 
+from .level1 import Level1Lines
 from .models import iso_utc
 from .streams import Stream
 
@@ -60,16 +61,16 @@ async def current_spot(ib: IB, contract: Contract) -> float | None:
 
 
 class SpotStream(Stream):
-    """One market data line on the underlying: each change of the spot goes
-    to every listener as a spot message."""
+    """The spot of the underlying, from its shared Level 1 line: each change
+    of it goes to every listener as a spot message."""
 
-    def __init__(self, ib: IB, contract: Contract):
+    def __init__(self, lines: Level1Lines, contract: Contract):
         super().__init__()
-        self.ib = ib
+        self.lines = lines
         self.contract = contract
         # The last spot message sent
         self._message: dict | None = None
-        self._ticker = ib.reqMktData(contract)
+        self._ticker = lines.hold(contract)
         self._ticker.updateEvent += self._on_update
 
     def catch_up(self) -> list[dict]:
@@ -77,17 +78,16 @@ class SpotStream(Stream):
         return [self._message] if self._message else []
 
     def reopen(self):
-        """Request the market data line again."""
+        """Listen to the line's new ticker: the lines have been requested
+        again."""
         self._ticker.updateEvent -= self._on_update
-        self._ticker = self.ib.reqMktData(self.contract)
+        self._ticker = self.lines.ticker(self.contract.symbol)
         self._ticker.updateEvent += self._on_update
 
     def close(self):
-        """Cancel the market data line, unless the connection that held it
-        has ended."""
+        """Let go of the line."""
         self._ticker.updateEvent -= self._on_update
-        if self.ib.isConnected():
-            self.ib.cancelMktData(self.contract)
+        self.lines.release(self.contract)
 
     def _on_update(self, ticker: Ticker):
         price = spot_price(ticker)

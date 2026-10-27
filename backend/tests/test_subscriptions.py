@@ -265,3 +265,56 @@ async def test_a_client_gone_while_ib_was_down_is_not_subscribed_when_it_comes_b
     await subscriptions.resubscribe()
 
     assert subscriptions.active() == [] and ib.market_data_requests == []
+
+
+async def test_the_level_1_line_stays_open_for_another_holder_after_the_last_client_leaves(
+    subscriptions, ib
+):
+    client = [].append
+    await subscriptions.subscribe(client, "SPY", "5m")
+    contract = await subscriptions.contracts.underlying("SPY")
+
+    subscriptions.hold_level_1(contract)
+    subscriptions.unsubscribe(client)
+
+    assert ib.market_data_log == ["+SPY"]
+    assert subscriptions.active() == []
+    assert subscriptions.level_1("SPY") is ib.market_data["SPY"]
+    subscriptions.release_level_1(contract)
+    assert ib.market_data_log == ["+SPY", "-SPY"]
+    assert subscriptions.level_1("SPY") is None
+
+
+async def test_a_holder_and_a_client_share_one_level_1_line(subscriptions, ib):
+    contract = await subscriptions.contracts.underlying("SPY")
+
+    held = subscriptions.hold_level_1(contract)
+    await subscriptions.subscribe([].append, "SPY", "5m")
+
+    assert ib.market_data_log == ["+SPY"]
+    assert held is ib.market_data["SPY"]
+    assert subscriptions.active() == ["SPY"]
+
+
+async def test_the_level_1_line_is_requested_once_when_ib_comes_back_however_many_hold_it(
+    subscriptions, ib
+):
+    contract = await subscriptions.contracts.underlying("SPY")
+    await subscriptions.subscribe([].append, "SPY", "5m")
+    subscriptions.hold_level_1(contract)
+    ib.drop()
+    await reconnect(ib)
+
+    await subscriptions.resubscribe()
+
+    assert ib.market_data_log == ["+SPY", "+SPY"]
+
+
+async def test_releasing_a_level_1_line_while_ib_is_down_cancels_nothing(subscriptions, ib):
+    contract = await subscriptions.contracts.underlying("SPY")
+    subscriptions.hold_level_1(contract)
+    ib.drop()
+
+    subscriptions.release_level_1(contract)
+
+    assert ib.market_data_log == ["+SPY"]

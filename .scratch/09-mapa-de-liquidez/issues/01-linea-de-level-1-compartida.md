@@ -1,6 +1,6 @@
 # 01 — Línea de Level 1 compartida por ticker
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [09 — Mapa de liquidez y burbujas](../spec.md), "Datos de IB" (bid/ask). Es una preparación: no cambia nada visible.
@@ -17,8 +17,12 @@ Hoy la línea de Level 1 de un ticker (`reqMktData` sobre el subyacente) es del 
 
 ## Criterios de aceptación
 
-- [ ] Hay un solo punto que pide y cancela la línea de Level 1 de un ticker, y se puede mantener abierta desde fuera del spot.
-- [ ] Pasan sin cambios todas las pruebas actuales del backend: spot, suscripciones, API y scheduler.
-- [ ] `active()` sigue siendo la lista de tickers con al menos un cliente.
-- [ ] `CLAUDE.md` actualizado (la entrada de `subscriptions.py`: quién es dueño de la línea).
-- [ ] Pasa `uv run pytest`.
+- [x] Hay un solo punto que pide y cancela la línea de Level 1 de un ticker, y se puede mantener abierta desde fuera del spot.
+- [x] Pasan sin cambios todas las pruebas actuales del backend: spot, suscripciones, API y scheduler.
+- [x] `active()` sigue siendo la lista de tickers con al menos un cliente.
+- [x] `CLAUDE.md` actualizado (la entrada de `subscriptions.py`: quién es dueño de la línea).
+- [x] Pasa `uv run pytest`.
+
+## Comments
+
+Hecho: `backend/src/level1.py` (`Level1Lines`, con cuenta de quienes la sostienen) y `Subscriptions.hold_level_1` / `release_level_1` / `level_1`; `SpotStream` es un holder más. Pruebas nuevas en `test_subscriptions.py`; `uv run pytest` pasa (251). Pendiente: nada que requiera TWS.
