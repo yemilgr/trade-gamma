@@ -1,4 +1,4 @@
-import { LAUNCHER } from '../shortcut.ts'
+import { BUBBLES, LAUNCHER } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { ProfileTime } from './ProfileTime.tsx'
@@ -26,6 +26,8 @@ type Props = {
   metric: Metric
   // Whether the major levels and the zero gamma are on the chart
   levelsShown: boolean
+  // Whether any liquidity layer is on
+  liquidityShown: boolean
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
@@ -39,6 +41,8 @@ type Props = {
   onInterval: (interval: Interval) => void
   onMetric: (metric: Metric) => void
   onLevelsShown: (shown: boolean) => void
+  // Turns all the liquidity layers off if any is on, else all on
+  onLiquidityShown: () => void
 }
 
 export function TopBar({
@@ -51,6 +55,7 @@ export function TopBar({
   interval,
   metric,
   levelsShown,
+  liquidityShown,
   error,
   notice,
   profileTs,
@@ -61,6 +66,7 @@ export function TopBar({
   onInterval,
   onMetric,
   onLevelsShown,
+  onLiquidityShown,
 }: Props) {
   return (
     <header className="top-bar">
@@ -130,6 +136,16 @@ export function TopBar({
         onClick={() => onLevelsShown(!levelsShown)}
       >
         líneas
+      </button>
+      <button
+        type="button"
+        className="toggle"
+        aria-pressed={liquidityShown}
+        aria-keyshortcuts={BUBBLES.keys}
+        title={`Capas de liquidez: burbujas (${BUBBLES.hint})`}
+        onClick={onLiquidityShown}
+      >
+        liquidez
       </button>
       {error ? (
         <span className="top-bar-error" role="alert" title={error}>
