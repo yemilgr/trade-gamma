@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
   fetchCandles,
+  fetchGroups,
   fetchProfile,
   fetchProfiles,
   fetchSession,
@@ -14,6 +15,7 @@ import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
+import { mergeGroups } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
@@ -98,6 +100,13 @@ function App() {
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
   // The groups of trades heard of a ticker since it was loaded
   const [trades, setTrades] = useState<{ symbol: string; groups: Group[] } | null>(null)
+  // The groups recorded of the ticker and session loaded, asked for when
+  // either changes, not on an interval change
+  const [recorded, setRecorded] = useState<{
+    symbol: string
+    session: string | null
+    groups: Group[]
+  } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
   // The latest session to have opened: today's from its open, else the
@@ -171,6 +180,25 @@ function App() {
       current = false
     }
   }, [requested, session, comebacks])
+
+  const liquiditySymbol = loaded?.symbol
+  const liquiditySession = loaded?.session ?? null
+  useEffect(() => {
+    if (liquiditySymbol === undefined) return
+    let current = true
+    fetchGroups(liquiditySymbol, liquiditySession ?? undefined).then(
+      (groups) => {
+        if (current) {
+          setRecorded({ symbol: liquiditySymbol, session: liquiditySession, groups })
+        }
+      },
+      // Without the recordings the bubbles are the live ones
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [liquiditySymbol, liquiditySession, comebacks])
 
   useEffect(() => {
     let current = true
@@ -383,9 +411,18 @@ function App() {
   ].filter(Boolean)
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
-  // The bubbles are of the ticker loaded in the live view: a past session has none
-  const groups =
+  // The bubbles: what was recorded of the session, plus in the live view
+  // (a past profile of today's included) what has come since
+  const recordedGroups =
+    shown && recorded?.symbol === shown.symbol && recorded.session === shown.session
+      ? recorded.groups
+      : NO_GROUPS
+  const liveGroups =
     shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
+  const groups = useMemo(
+    () => mergeGroups(recordedGroups, liveGroups),
+    [recordedGroups, liveGroups],
+  )
   const notice =
     [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
       .filter(Boolean)

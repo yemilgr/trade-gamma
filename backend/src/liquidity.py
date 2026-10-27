@@ -65,7 +65,7 @@ class _Sum:
 class TradesStream(Stream):
     """The groups of the trades of a stock or ETF: those of the same second,
     side and venue. Each is sent to every listener, as a trades message, once
-    it's closed: when a trade of a later second comes, or a moment after its
+    it's closed (and given to record, if any): when a trade of a later second comes, or a moment after its
     second ends. The stream shares the ticker's Level 1 line, for the bid and
     ask each trade is classified by. It trades nothing until start()."""
 
@@ -75,8 +75,10 @@ class TradesStream(Stream):
         lines: Level1Lines,
         contract: Contract,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        record: Callable[[str, list[dict]], None] | None = None,
     ):
         super().__init__()
+        self._record = record
         self.ib = ib
         self.lines = lines
         self.contract = contract
@@ -160,6 +162,8 @@ class TradesStream(Stream):
                     "prints": total.prints,
                 }
             )
+        if self._record is not None:
+            self._record(self.contract.symbol, groups)
         self._send({"type": "trades", "symbol": self.contract.symbol, "groups": groups})
 
     async def _close_when_over(self):

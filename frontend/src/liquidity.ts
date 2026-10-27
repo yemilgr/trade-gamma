@@ -74,6 +74,24 @@ export function timeX(time: number, axis: TimeAxis): number | null {
   return x + Math.min(elapsed / interval, 1) * axis.barSpacing
 }
 
+/**
+ * The groups recorded (from REST) plus the live ones (from the WebSocket)
+ * that aren't among them: those of the same time, side and venue are the
+ * same group. With no live ones, the recorded array itself.
+ */
+export function mergeGroups(recorded: Group[], live: Group[]): Group[] {
+  if (live.length === 0) return recorded
+  const key = (group: Group) => `${group.time}|${group.side}|${group.venue}`
+  const seen = new Set(recorded.map(key))
+  const merged = [...recorded]
+  for (const group of live) {
+    if (seen.has(key(group))) continue
+    seen.add(key(group))
+    merged.push(group)
+  }
+  return merged
+}
+
 const SIDES = { buy: 'compra', sell: 'venta', mid: 'entre bid y ask' }
 
 const shares = new Intl.NumberFormat('es-ES', { useGrouping: 'always' })

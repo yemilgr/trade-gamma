@@ -3,6 +3,7 @@ import {
   bubbleRadius,
   bubbleThreshold,
   bubbleTooltip,
+  mergeGroups,
   timeX,
   type Group,
   type TimeAxis,
@@ -117,5 +118,29 @@ describe('bubbleTooltip', () => {
 
   test('says one trade in the singular', () => {
     expect(bubbleTooltip(group(1000, { prints: 1 }))[2]).toMatch(/· 1 operación$/)
+  })
+})
+
+describe('mergeGroups', () => {
+  test('keeps what was recorded and adds the live groups it lacks', () => {
+    const recorded = [group(1, { time: 10 }), group(2, { time: 11 })]
+    const live = [group(3, { time: 12 })]
+    expect(mergeGroups(recorded, live)).toEqual([...recorded, ...live])
+  })
+
+  test('a live group with the same time, side and venue as a recorded one is the same', () => {
+    const recorded = [group(1, { time: 10 }), group(2, { time: 10, side: 'sell' })]
+    const live = [group(1, { time: 10 }), group(2, { time: 10, venue: 'off', side: null })]
+    expect(mergeGroups(recorded, live)).toEqual([...recorded, live[1]])
+  })
+
+  test('live groups repeated among themselves count once', () => {
+    const live = [group(1, { time: 10 }), group(1, { time: 10 })]
+    expect(mergeGroups([], live)).toEqual([live[0]])
+  })
+
+  test('returns what was recorded itself when there is nothing live', () => {
+    const recorded = [group(1)]
+    expect(mergeGroups(recorded, [])).toBe(recorded)
   })
 })

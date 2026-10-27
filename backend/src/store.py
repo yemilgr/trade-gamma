@@ -59,6 +59,18 @@ CREATE TABLE IF NOT EXISTS candle_cover (
   through  TEXT NOT NULL,
   PRIMARY KEY (symbol, interval)
 );
+
+CREATE TABLE IF NOT EXISTS trade_group (
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  side         TEXT,
+  venue        TEXT NOT NULL,
+  price        REAL NOT NULL,
+  volume       REAL NOT NULL,
+  prints       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS trade_group_session ON trade_group (symbol, session_date, time);
 """
 
 
@@ -109,6 +121,15 @@ class Store:
                 profiles.append(_profile(mark.astimezone(ET).strftime("%H:%M"), *before[-1]))
             mark += timedelta(minutes=15)
         return profiles
+
+    async def save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
+        """Record the groups of trades (liquidity.py) of symbol in a session."""
+        await asyncio.to_thread(self._save_trade_groups, symbol, session, groups)
+
+    async def trade_groups(self, symbol: str, session: date) -> list[dict]:
+        """The groups of trades recorded for symbol in a session, in the
+        order they were saved."""
+        return await asyncio.to_thread(self._trade_groups, symbol, session)
 
     async def save_candles(
         self,
@@ -220,6 +241,37 @@ class Store:
             return None
         first, through = found
         return Cover(date.fromisoformat(first), datetime.fromisoformat(through))
+
+    def _save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
+        with closing(self._connect()) as db, db:
+            db.executemany(
+                "INSERT INTO trade_group VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        symbol,
+                        session.isoformat(),
+                        g["time"],
+                        g["side"],
+                        g["venue"],
+                        g["price"],
+                        g["volume"],
+                        g["prints"],
+                    )
+                    for g in groups
+                ],
+            )
+
+    def _trade_groups(self, symbol: str, session: date) -> list[dict]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT time, side, venue, price, volume, prints FROM trade_group"
+                " WHERE symbol = ? AND session_date = ? ORDER BY rowid",
+                (symbol, session.isoformat()),
+            ).fetchall()
+        return [
+            {"time": t, "side": side, "venue": venue, "price": p, "volume": v, "prints": n}
+            for t, side, venue, p, v, n in found
+        ]
 
     def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
         with closing(self._connect()) as db:

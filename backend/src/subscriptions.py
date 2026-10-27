@@ -1,6 +1,8 @@
 """What each WebSocket client is subscribed to, and the IB streams behind it."""
 
+import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import NamedTuple
@@ -11,7 +13,9 @@ from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .level1 import Level1Lines
 from .liquidity import TradesStream
+from .models import ET
 from .spot import SpotStream
+from .store import Store
 from .streams import Listener, Stream
 
 
@@ -55,8 +59,13 @@ class Subscriptions:
         contracts: Contracts,
         candle_cache: CandleCache,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        store: Store | None = None,
     ):
         self.ib = ib
+        self._store = store
+        # The last write of trade groups: each waits for it, so they're
+        # recorded in order
+        self._writing: asyncio.Task | None = None
         self._now = now
         self.contracts = contracts
         self.candle_cache = candle_cache
@@ -134,10 +143,34 @@ class Subscriptions:
                 stream.stop()
 
     def _open_trades(self, contract: Contract) -> TradesStream:
-        stream = TradesStream(self.ib, self._level_1, contract, self._now)
+        stream = TradesStream(
+            self.ib, self._level_1, contract, self._now, self._record_trades
+        )
         if self.market_open:
             stream.start()
         return stream
+
+    def _record_trades(self, symbol: str, groups: list[dict]):
+        """Record the groups of trades that closed, by session, in the
+        store (if any), in the background and in order."""
+        if self._store is None:
+            return
+        previous = self._writing
+        self._writing = asyncio.create_task(self._write_trades(previous, symbol, groups))
+
+    async def _write_trades(self, previous: asyncio.Task | None, symbol: str, groups: list[dict]):
+        assert self._store is not None
+        if previous is not None:
+            await asyncio.wait({previous})
+        by_session: dict = {}
+        for group in groups:
+            day = datetime.fromtimestamp(group["time"], ET).date()
+            by_session.setdefault(day, []).append(group)
+        try:
+            for day, found in by_session.items():
+                await self._store.save_trade_groups(symbol, day, found)
+        except (OSError, sqlite3.Error) as error:
+            log.warning("Not recording the trades of %s: %s", symbol, error)
 
     def hold_level_1(self, contract: Contract) -> Ticker:
         """Keep contract's Level 1 line open, whatever the clients do (the
