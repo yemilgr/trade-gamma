@@ -441,7 +441,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Longitud: `|net| / max|net| × (ancho de la franja − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo izquierdo redondeado.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Zonas de gamma:** el fondo, verde tenue por encima de la zero gamma (gamma positiva) y rojo tenue por debajo (gamma negativa), a todo el ancho y por debajo de todo lo demás. Siguen la zero gamma de la métrica elegida; sin zero gamma, no hay zonas.
-- **Líneas de precio**, con etiqueta en el eje:
+- **Líneas de precio**, con etiqueta en el eje salvo los niveles mayores:
   - SPOT: solo la etiqueta cian en el eje, con el ticker, sin línea: `SPY 763.53`.
   - Zero gamma: punteada blanca, `ZG VOL · 763.04`.
   - Niveles mayores del 1.er vencimiento: discontinuas, verde `VOL+ 0DTE 765` y roja `VOL− 0DTE 762`.
@@ -449,7 +449,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Los de OI van en azul (+) y naranja (−), como sus barras.
   - Movimiento esperado del 1.er vencimiento (§7.5): dos líneas grises de puntos espaciados en `spot de la foto ± EM`, `EM 0DTE +3.92` y `EM 0DTE −3.92`. Son las mismas con VOL y con OI, y no se dibujan si el vencimiento no tiene EM.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
-  - Además, los niveles mayores llevan píldoras con la misma etiqueta en el borde izquierdo, como en la referencia, y una entrada en la leyenda; la zero gamma y el movimiento esperado, no.
+  - Los niveles mayores no llevan etiqueta en el eje, para no repetirla: la suya va en una píldora en el borde izquierdo, como en la referencia, y en una entrada en la leyenda. En el eje quedan el SPOT, la zero gamma y el movimiento esperado, que no llevan píldora.
 - **Mapa de liquidez** (un plugin propio, `heatmapPrimitive`, detrás de las velas): el mapa de calor de las muestras del libro (§7.10), por encima de las zonas de gamma y por debajo del volumen, las velas, las burbujas y las líneas de precio.
   - Celdas de 2 px de alto y del ancho de una muestra, nunca de menos de 2 px (`heatmap`). Su valor es la suma del tamaño de los niveles (bids y asks) de su fila, promediada entre las muestras de su columna (una fila sin nivel cuenta como 0). Su intensidad es el valor entre el percentil 98 de las celdas no vacías en pantalla, con tope en 1; por debajo de 0,1 no se pinta, y la escala se ajusta sola a lo que hay en pantalla.
   - Color (`heatColor`): de azul oscuro transparente a cian, amarillo y blanco opaco.

@@ -424,7 +424,8 @@ export function GexChart({
         color: cssColor(level.color),
         lineWidth: 1,
         lineStyle: LEVEL_LINE_STYLES[level.style],
-        axisLabelVisible: true,
+        // The major levels' labels are in their pills, not again on the axis
+        axisLabelVisible: level.kind !== 'major',
         title: level.title,
       }),
     )

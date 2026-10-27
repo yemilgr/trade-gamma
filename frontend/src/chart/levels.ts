@@ -7,7 +7,8 @@ export type Level = {
   price: number
   // VOL+ 0DTE 765, ZG VOL · 763.04, or EM 0DTE +3.92
   label: string
-  // The label without its price, which the axis shows next to it
+  // The label without its price, which the axis shows next to it (the zero
+  // gamma's and the expected move's: a major level's is in its pill)
   title: string
   // The CSS variable with its color, for the line, the pill and the legend
   color: string
