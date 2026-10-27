@@ -26,6 +26,11 @@
   /* The line between one session and the next: --text-muted, faint */
   --session-line: rgba(138, 147, 166, 0.3);
   /* The background above the zero gamma and below it: a faint tint */
+  /* The bubbles: a fill by side, and off exchange only an outline */
+  --bubble-buy: rgba(63, 182, 139, 0.45);
+  --bubble-sell: rgba(224, 85, 97, 0.45);
+  --bubble-mid: rgba(138, 147, 166, 0.45);
+  --bubble-off: rgba(138, 147, 166, 0.9);
   --positive-zone: rgba(63, 182, 139, 0.06);
   --negative-zone: rgba(224, 85, 97, 0.06);
   /* The launcher's row selected, a tint of --spot, and the page behind it */
@@ -691,6 +696,11 @@ kbd {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.gex-tooltip-bubble div:first-child {
+  margin-bottom: 4px;
+  font-weight: 600;
 }
 
 .gex-tooltip-strike {

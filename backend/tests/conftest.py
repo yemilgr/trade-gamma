@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 from eventkit import Event
+from fastapi.testclient import TestClient
 from ib_async import (
     BarData,
     BarDataList,
@@ -34,9 +35,12 @@ from ib_async import (
     Option,
     OptionChain,
     OptionComputation,
+    TickAttribLast,
+    TickByTickAllLast,
     Ticker,
 )
 
+from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
 from src.models import ET
@@ -89,6 +93,10 @@ class FakeIB:
         self.market_data_requests: list[str] = []
         # Every line requested (+key) and cancelled (-key), in order
         self.market_data_log: list[str] = []
+        # Tick-by-tick lines open (by symbol), and every one requested (+symbol)
+        # and cancelled (-symbol), in order
+        self.tick_by_tick: dict[str, Ticker] = {}
+        self.tick_by_tick_log: list[str] = []
         # Like ib_async, one Ticker per contract, reused by each new line
         self._tickers: dict[str, Ticker] = {}
         # What each option's line streams once requested, a field per tick
@@ -154,6 +162,7 @@ class FakeIB:
         bar subscriptions: they must be requested again once it's back."""
         self.connected = False
         self.market_data.clear()
+        self.tick_by_tick.clear()
         self._tickers.clear()
         self.bar_streams.clear()
         self.disconnect()
@@ -318,6 +327,40 @@ class FakeIB:
         key = contract.localSymbol or contract.symbol
         del self.market_data[key]
         self.market_data_log.append(f"-{key}")
+
+    def reqTickByTickData(self, contract, tickType, numberOfTicks=0, ignoreSize=False):
+        """Like ib_async, the line shares the Ticker of the contract's market
+        data line, which is where its ticks arrive."""
+        hash(contract)
+        assert tickType == "Last"
+        key = contract.localSymbol or contract.symbol
+        self.tick_by_tick_log.append(f"+{key}")
+        ticker = self._tickers.setdefault(key, Ticker(contract=contract))
+        self.tick_by_tick[key] = ticker
+        return ticker
+
+    def cancelTickByTickData(self, contract, tickType):
+        key = contract.localSymbol or contract.symbol
+        del self.tick_by_tick[key]
+        self.tick_by_tick_log.append(f"-{key}")
+
+    def trade(
+        self,
+        key: str,
+        at: datetime,
+        price: float,
+        size: float,
+        exchange: str = "ARCA",
+        conditions: str = "",
+    ):
+        """IB streams a trade on key's open tick-by-tick line."""
+        ticker = self.tick_by_tick[key]
+        tick = TickByTickAllLast(1, at, price, size, TickAttribLast(), exchange, conditions)
+        # Like ib_async's, a ticker holds the ticks of the data that just arrived
+        ticker.tickByTicks = [tick]
+        ticker.last, ticker.lastSize = price, size
+        ticker.time = at
+        ticker.updateEvent.emit(ticker)
 
     async def reqTickersAsync(self, *contracts):
         tickers = []
@@ -485,6 +528,24 @@ def ports():
     yield ports
     for port in list(ports.sockets):
         ports.stop(port)
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    return tmp_path / "data" / "gex.sqlite"
+
+
+@pytest.fixture
+def serve(connection_to, clock, db_path):
+    """A TestClient for the app, connecting over FakeIB to the given ports,
+    with settings the defaults but for those given, and but for recording in
+    db_path and an empty watchlist. Its time is clock's."""
+
+    def serve(*ports: int, **config) -> TestClient:
+        config = {"gex_db_path": db_path, "gex_watchlist": (), **config}
+        return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
+
+    return serve
 
 
 @pytest.fixture

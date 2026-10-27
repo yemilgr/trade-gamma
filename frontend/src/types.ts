@@ -86,6 +86,25 @@ export type SearchMatch = {
 // A subscribed ticker's profile, each cycle during regular hours
 export type ProfileMessage = { type: 'profile'; profile: Profile }
 
-export type LiveMessage = SpotMessage | CandleMessage | ProfileMessage
+// Which way a group of trades pushed the price: bought at the ask or above,
+// sold at the bid or below, or between them. Off exchange has none (null)
+export type Side = 'buy' | 'sell' | 'mid'
+
+// The trades of one second, side and venue (exchange, or off it: reported to
+// a TRF), time in Unix seconds, price their volume-weighted mean, volume in
+// shares
+export type Group = {
+  time: number
+  side: Side | null
+  venue: 'exchange' | 'off'
+  price: number
+  volume: number
+  prints: number
+}
+
+// The groups of a subscribed ticker that just closed
+export type TradesMessage = { type: 'trades'; symbol: string; groups: Group[] }
+
+export type LiveMessage = SpotMessage | CandleMessage | ProfileMessage | TradesMessage
 
 export type ServerMessage = StatusMessage | LiveMessage

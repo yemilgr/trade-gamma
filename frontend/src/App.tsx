@@ -19,6 +19,7 @@ import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.t
 import { candlesEndET, guessLatestSession } from './time.ts'
 import type {
   Candle,
+  Group,
   Interval,
   Metric,
   Profile,
@@ -52,6 +53,7 @@ const NO_BARS: ProfileBar[] = []
 const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
 const NO_STRINGS: string[] = []
+const NO_GROUPS: Group[] = []
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -94,6 +96,8 @@ function App() {
   const [profileRequest, setProfileRequest] = useState<ProfileRequest>({ symbol: 'SPY' })
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
+  // The groups of trades heard of a ticker since it was loaded
+  const [trades, setTrades] = useState<{ symbol: string; groups: Group[] } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
   // The latest session to have opened: today's from its open, else the
@@ -264,6 +268,14 @@ function App() {
   const { status, market } = useBackendSocket(loaded, (message) => {
     if (message.type === 'spot') {
       setSpotMessage(message)
+    } else if (message.type === 'trades') {
+      // Only of the ticker loaded in the live view
+      if (message.symbol === loaded?.symbol && loaded.session === null) {
+        setTrades((before) => ({
+          symbol: message.symbol,
+          groups: [...(before?.symbol === message.symbol ? before.groups : []), ...message.groups],
+        }))
+      }
     } else if (message.type === 'profile') {
       // Each cycle's, during regular hours, unless a past one is shown
       if (message.profile.symbol === loaded?.symbol) {
@@ -371,6 +383,9 @@ function App() {
   ].filter(Boolean)
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
+  // The bubbles are of the ticker loaded in the live view: a past session has none
+  const groups =
+    shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
   const notice =
     [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
       .filter(Boolean)
@@ -432,6 +447,8 @@ function App() {
             // it's the ticker shown
             const symbol = ticker.symbol
             chosen.current = ticker
+            // Another ticker's bubbles start from nothing
+            setTrades(null)
             setLauncher(null)
             // Not the last one's failure, so the chart says it's loading
             setError(null)
@@ -457,6 +474,7 @@ function App() {
           metric={metric}
           strikes={strikes}
           levels={levels}
+          groups={groups}
           loading={loading}
         />
       </main>

@@ -17,31 +17,11 @@ from conftest import (
     until,
     warnings,
 )
-from fastapi.testclient import TestClient
 from test_store import snapshot_of
 
-from src.api import create_app
 from src.gex import profile as gex_profile
 from src.models import ET
 from src.store import Store
-
-
-@pytest.fixture
-def db_path(tmp_path):
-    return tmp_path / "data" / "gex.sqlite"
-
-
-@pytest.fixture
-def serve(connection_to, clock, db_path):
-    """A TestClient for the app, connecting over FakeIB to the given ports,
-    with settings the defaults but for those given, and but for recording in
-    db_path and an empty watchlist. Its time is clock's."""
-
-    def serve(*ports: int, **config) -> TestClient:
-        config = {"gex_db_path": db_path, "gex_watchlist": (), **config}
-        return TestClient(create_app(connection_to(*ports, **config), now=clock.now))
-
-    return serve
 
 
 def test_health_reports_ib_disconnected_while_nothing_listens(serve, ports):

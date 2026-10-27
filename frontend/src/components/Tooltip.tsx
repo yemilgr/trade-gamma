@@ -1,4 +1,5 @@
-import type { ProfileBar, ProfileStrike } from '../types.ts'
+import { bubbleTooltip } from '../liquidity.ts'
+import type { Group, ProfileBar, ProfileStrike } from '../types.ts'
 
 // Gap, in pixels, between the pointer and the tooltip
 const OFFSET = 12
@@ -91,6 +92,30 @@ export function Tooltip({ bar, sides, x, y, left, above }: Props) {
           </tbody>
         </table>
       )}
+    </div>
+  )
+}
+
+type BubbleProps = Placement & { group: Group }
+
+/** A bubble's tooltip: when and which side, its shares and price, its dollars and trades. */
+export function BubbleTooltip({ group, x, y, left, above }: BubbleProps) {
+  const shift = `translate(${left ? '-100%' : '0'}, ${above ? '-100%' : '0'})`
+  const [when, size, total] = bubbleTooltip(group)
+
+  return (
+    <div
+      className="gex-tooltip gex-tooltip-bubble"
+      role="tooltip"
+      style={{
+        left: left ? x - OFFSET : x + OFFSET,
+        top: above ? y - OFFSET : y + OFFSET,
+        transform: shift,
+      }}
+    >
+      <div>{when}</div>
+      <div>{size}</div>
+      <div>{total}</div>
     </div>
   )
 }

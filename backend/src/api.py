@@ -58,7 +58,7 @@ def create_app(
     candle_cache = CandleCache(
         connection.ib, store, contracts, config.candle_history_sessions, now=now
     )
-    subscriptions = Subscriptions(connection.ib, contracts, candle_cache)
+    subscriptions = Subscriptions(connection.ib, contracts, candle_cache, now=now)
     chain = Chain(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
@@ -90,9 +90,11 @@ def create_app(
     async def lifespan(app: FastAPI):
         connection.on_status.append(on_ib_status)
         await connection.start()
+        scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
         yield
         await scheduler.stop()
+        scheduler.on_market.remove(subscriptions.on_market)
         await connection.stop()
         connection.on_status.remove(on_ib_status)
         for task in resubscribing:

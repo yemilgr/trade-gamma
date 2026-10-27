@@ -68,6 +68,11 @@ export function opensSession(last: number | undefined, time: number): boolean {
   return last === undefined || dateET(new Date(last * 1000)) !== dateET(new Date(time * 1000))
 }
 
+/** A candle's length in seconds */
+export function intervalSeconds(interval: Interval): number {
+  return INTERVAL_SECONDS[interval]
+}
+
 function secondsSinceMidnightET(now: Date): number {
   const parts = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]))
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)
@@ -88,6 +93,11 @@ export function minutesSeconds(seconds: number): string {
 /** 15:55, in ET, for a time in Unix seconds */
 export function timeET(unixSeconds: number): string {
   return hoursMinutes.format(unixSeconds * 1000)
+}
+
+/** 10:42:17, in ET, for a time in Unix seconds */
+export function clockET(unixSeconds: number): string {
+  return clock.format(unixSeconds * 1000)
 }
 
 /** 22 oct, in ET, for a time in Unix seconds */

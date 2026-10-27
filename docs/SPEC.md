@@ -61,6 +61,8 @@ trade-gamma/
 │   │   ├── ib_conn.py        # conexión, descubrimiento de puerto, reconexión, estado
 │   │   ├── contracts.py      # ticker → subyacente, cadena, vencimientos, strikes, horario
 │   │   ├── spot.py           # streaming del spot del subyacente
+│   │   ├── level1.py         # la línea de Level 1 de cada ticker, compartida
+│   │   ├── liquidity.py      # operaciones del ticker → grupos (burbujas)
 │   │   ├── chain.py          # ciclo por lotes → Snapshot
 │   │   ├── gex.py            # cálculo puro: GEX, mayores, ZG, Black-Scholes
 │   │   ├── store.py          # SQLite
@@ -78,9 +80,10 @@ trade-gamma/
 │       ├── App.tsx
 │       ├── api.ts · ws.ts · types.ts · time.ts (horas en ET)
 │       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
+│       ├── liquidity.ts      # modelo de las burbujas (§8.2), con liquidity.test.ts
 │       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
 │       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
-│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive
+│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive
 └── docs/
     ├── SPEC.md
     └── reference.png
@@ -303,6 +306,7 @@ WebSocket `/ws`:
   - `{"type": "spot", "symbol": "SPY", "price": 763.53, "ts": "…"}`
   - `{"type": "candle", "symbol": "SPY", "interval": "5m", "bar": {…}}`
   - `{"type": "profile", "profile": {…}}`
+  - `{"type": "trades", "symbol": "SPY", "groups": [{"time": 1792698903, "side": "buy" | "sell" | "mid" | null, "venue": "exchange" | "off", "price": 763.531, "volume": 12400, "prints": 37}]}`: los grupos de operaciones que se acaban de cerrar (§7.10), de una acción o ETF con el mercado abierto. `time` en segundos Unix, `price` el medio ponderado por volumen, `volume` en acciones.
 
 Perfil (las barras, los `strikes` y la zero gamma son del 1.er vencimiento). Trae las dos métricas, así que cambiar entre VOL y OI no hace ninguna petición. `majors` lleva una entrada por vencimiento, en orden, y un nivel que no existe (§7.5) va como `null`. `strikes` suma, como las barras, el volumen y el OI de las trading classes de cada strike, y trae también los de los contratos descartados, con su IV a `null`. `discarded` cuenta los descartados de los dos vencimientos. Cada vencimiento lleva su `expected_move` (§7.5), en dólares, o `null` si no hay:
 
@@ -356,6 +360,20 @@ Errores:
 - Delante van los índices de §7.2 cuyo símbolo empieza por lo escrito, con su nombre fijo (S&P 500, Nasdaq 100, Russell 2000).
 - Lo escrito vacío no pregunta a IB. IB no admite una búsqueda nueva hasta que responde la anterior, así que se hacen de una en una. Si IB no responde (ib_async se rinde a los 4 s), es un `503`.
 
+### 7.10 Liquidez (`liquidity`)
+
+Spec 09 (`.scratch/09-mapa-de-liquidez/`), por ahora solo las burbujas del ticker cargado, en vivo y sin grabar.
+
+- **Flujo de operaciones** (`TradesStream`): uno por acción o ETF con clientes, compartido entre ellos y cancelado con el último. Pide `reqTickByTickData(contrato, "Last")` solo con el mercado abierto (el `market` del scheduler: `Subscriptions.on_market` lo pide o lo cancela al abrir y cerrar). Un índice de §7.2 no pide nada.
+- **Línea de Level 1:** el bid/ask con el que se clasifica cada operación es el de la línea de Level 1 del ticker, la que también da el spot: una sola por ticker, que el flujo mantiene abierta mientras exista (`Level1Lines`). ib_async guarda un solo `Ticker` por contrato, y las operaciones llegan en ese mismo `Ticker`.
+- **Grupos:** cada operación va al grupo de su segundo, su lado y su tipo de mercado, que lleva su precio medio ponderado por volumen, su volumen en acciones y su número de operaciones.
+  - **Lado** (solo de bolsa): `buy` si el precio es ≥ el ask, `sell` si es ≤ el bid, `mid` entre medias o sin bid/ask todavía.
+  - **Fuera de bolsa:** operaciones cuya `exchange` es la de las comunicadas a un TRF (`OFF_EXCHANGES`, §11.12): grupo aparte y sin lado (`null`).
+  - Se ignoran las de tamaño 0 y las subastas de apertura y cierre, si sus condiciones especiales las marcan (`AUCTION_WORDS`, §11.12).
+  - **Cierre:** un grupo se cierra al llegar una operación de un segundo posterior, o 0,5 s después de que acabe el suyo (se comprueba cada 0,25 s), siempre antes de un segundo. Los cerrados se envían juntos como un mensaje `trades` (§7.8).
+- Al cancelar el flujo (cierra el mercado, o se va el último cliente), los grupos abiertos se envían. Al volver IB se piden otra vez las operaciones (`reopen`).
+- Todavía no hay grabación, ni avisos de suscripción o límites de IB, ni reintento de los 15 s entre peticiones: lo harán los tickets siguientes.
+
 ## 8. Frontend
 
 React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con React y un hook para el WebSocket, sin librería de estado aparte. Tema oscuro como el de la referencia. Se mantiene `attributionLogo` de Lightweight Charts, porque lo pide su licencia.
@@ -392,6 +410,12 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Movimiento esperado del 1.er vencimiento (§7.5): dos líneas grises de puntos espaciados en `spot de la foto ± EM`, `EM 0DTE +3.92` y `EM 0DTE −3.92`. Son las mismas con VOL y con OI, y no se dibujan si el vencimiento no tiene EM.
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
   - Además, los niveles mayores llevan píldoras con la misma etiqueta en el borde izquierdo, como en la referencia, y una entrada en la leyenda; la zero gamma y el movimiento esperado, no.
+- **Burbujas** (un plugin propio, `bubblesPrimitive`, sobre las velas): un círculo por grupo de operaciones (§7.10) con volumen ≥ el percentil 99 del de todos los grupos de la sesión (de bolsa y fuera, interpolado; ninguna con menos de 200 grupos; `bubbleThreshold`).
+  - Está en (`timeX`, precio medio): la x del inicio de su vela más la fracción del intervalo transcurrida por el espacio entre velas, y un instante sin vela todavía, en la vela en curso.
+  - Radio de área proporcional al volumen: 24 px el grupo más grande de la sesión, nunca menos de 3 (`bubbleRadius`). Las grandes se dibujan primero.
+  - Semitransparentes: verde `buy`, rojo `sell`, gris `mid`; fuera de bolsa solo contorno gris (`--bubble-*`). Recortadas a la zona de las velas, sin entrar en la franja de las barras.
+  - Los grupos se guardan mientras el ticker está cargado en vivo. Cambiar de ticker los vacía; cambiar de intervalo, no. Una sesión pasada no tiene burbujas todavía.
+  - **Tooltip** al pasar por una burbuja (`bubbleAt`): `10:42:17 ET · compra` (o `venta`, `entre bid y ask`, `fuera de bolsa`), `12.400 acciones a 763,53` y `9,47 M$ · 37 operaciones`.
 - **Botón líneas:** oculta los niveles mayores, la zero gamma (y sus zonas) y el movimiento esperado. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
@@ -498,6 +522,11 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
 9. **«N D» de las velas históricas:** si con `useRTH=True` cuenta sesiones o días naturales. Cuenta sesiones (26 oct, SPY en 15 min, TWS paper): `2 D` hasta el lunes 1 dic 2025 trae el viernes 28 nov y el 1 dic, saltándose el fin de semana y Acción de Gracias, y `5 D`, del 24 nov al 1 dic, cinco sesiones. `1 D` un sábado trae la del viernes, y un lunes antes de la apertura, también. Por eso la historia en frío pide `20 D` (§7.7).
 10. **Velas en frío:** cuánto tarda IB en dar 20 sesiones de 1 min de SPY, y si pone límite («Time length exceed max», error 162). No lo pone (26 oct, TWS paper): `20 D` en 1 min trae 7.800 velas de 20 sesiones en 1,9 s, sin error (`1 M`, 22 sesiones, tardó 14 s). Desde el dashboard, la primera carga de SPY tarda unos 7 s en 1 min, 0,6 s en 5 min y 5 s en 15 min, y una carga en caliente, menos de 0,1 s. No hace falta partirla en trozos.
 11. **Velas de varios días:** si las de 5 y 15 min de una petición de varios días son las mismas que las de una petición de un día. Lo son (26 oct, SPY, TWS paper): en tres sesiones de las 20 (28 sep, 12 oct y 23 oct), las 234 velas de 5 min y las 78 de 15 min coinciden en precios y volumen, la de las 09:30 incluida (1.995.799 en la de 15 min del 23 oct, como en el hecho 8).
+
+13. **Operaciones de IB** (spec 09, burbujas), pendiente de comprobar con TWS:
+    - Con qué `exchange` llegan en `Last` las operaciones fuera de bolsa (TRF). Hoy `OFF_EXCHANGES` es `{"D", "FINRA"}`, sin comprobar: si IB las manda con otra, cuentan como de bolsa.
+    - Si las subastas de apertura y de cierre vienen marcadas en `specialConditions`. Hoy se descarta una operación cuyas condiciones contienen «open», «clos» o «auction».
+    - Cuánto se equivoca el lado con el bid/ask de Level 1, que IB muestrea, frente a `BidAsk` tick a tick.
 
 ## 12. Orden de construcción
 

@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import NamedTuple
 
 from ib_async import IB, Contract, Ticker
@@ -9,6 +10,7 @@ from ib_async import IB, Contract, Ticker
 from .candles import CandleCache, CandleStream, Interval
 from .contracts import Contracts, UnknownTicker
 from .level1 import Level1Lines
+from .liquidity import TradesStream
 from .spot import SpotStream
 from .streams import Listener, Stream
 
@@ -44,16 +46,27 @@ class Subscriptions:
     Clients on the same ticker share its spot line, and those also on the
     same interval share its candle stream; each is cancelled once its last
     client leaves. The candles that close on a stream go to the candles
-    cache."""
+    cache. A stock or ETF's trades are also asked for, and shared the same
+    way, while the market is open."""
 
-    def __init__(self, ib: IB, contracts: Contracts, candle_cache: CandleCache):
+    def __init__(
+        self,
+        ib: IB,
+        contracts: Contracts,
+        candle_cache: CandleCache,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
         self.ib = ib
+        self._now = now
         self.contracts = contracts
         self.candle_cache = candle_cache
         self._level_1 = Level1Lines(ib)
         self._subscribed: dict[Listener, Subscription] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
+        self._trades: dict[str, TradesStream] = {}
+        # Whether the market is open: the trades are asked for only then
+        self.market_open = False
         # What clients asked for while IB was down, to subscribe them to
         # once it's back
         self._pending: dict[Listener, Subscription] = {}
@@ -83,6 +96,8 @@ class Subscriptions:
         # stays on (the spot, when only the interval changes) stays open
         if old is None or old.symbol != new.symbol:
             _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
+            if contract.secType == "STK":
+                _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
             if old is not None:
                 self._leave_ticker(old.symbol, client)
         _join(
@@ -99,7 +114,7 @@ class Subscriptions:
         previous connection held, and subscribe the clients that asked for
         a ticker while it was down."""
         self._level_1.reopen()
-        for stream in [*self._spots.values(), *self._candles.values()]:
+        for stream in [*self._spots.values(), *self._candles.values(), *self._trades.values()]:
             stream.reopen()
         pending, self._pending = self._pending, {}
         for client, (symbol, interval) in pending.items():
@@ -107,6 +122,22 @@ class Subscriptions:
                 await self.subscribe(client, symbol, interval)
             except (UnknownTicker, ConnectionError) as error:
                 log.warning("Not subscribing to %s: %s", symbol, error)
+
+    def on_market(self, market: str):
+        """The market opened or closed: ask for the trades of the tickers
+        watched, or cancel them."""
+        self.market_open = market == "open"
+        for stream in self._trades.values():
+            if self.market_open:
+                stream.start()
+            else:
+                stream.stop()
+
+    def _open_trades(self, contract: Contract) -> TradesStream:
+        stream = TradesStream(self.ib, self._level_1, contract, self._now)
+        if self.market_open:
+            stream.start()
+        return stream
 
     def hold_level_1(self, contract: Contract) -> Ticker:
         """Keep contract's Level 1 line open, whatever the clients do (the
@@ -144,6 +175,8 @@ class Subscriptions:
     def _leave_ticker(self, symbol: str, client: Listener):
         """Take client off symbol's spot stream, the ticker's last client
         possibly."""
+        if symbol in self._trades:
+            _leave(self._trades, symbol, client)
         _leave(self._spots, symbol, client)
         if symbol not in self._spots:
             for listener in list(self.on_inactive):

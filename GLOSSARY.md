@@ -81,3 +81,21 @@ _Evitar_: paleta, buscador
 
 **Ticker reciente**:
 Uno que se cargó bien en este navegador; los más recientes primero, hasta 8. Un ticker que no se pudo cargar no lo es.
+
+### Liquidez
+
+**Operación**:
+Una ejecución de la cinta (Time & Sales), tal como llega de IB con `reqTickByTickData(…, "Last")`.
+_Evitar_: print, trade
+
+**Grupo**:
+Las operaciones de un mismo segundo, lado y tipo de mercado, sumadas: su precio medio ponderado por volumen, su volumen en acciones y su número de operaciones. Es lo que se envía y lo que se dibuja.
+
+**Lado**:
+Compra (al ask o por encima), venta (al bid o por debajo) o entre medias, según el bid/ask de Level 1 en el momento de la operación. Las operaciones fuera de bolsa no tienen.
+
+**Fuera de bolsa**:
+Una operación comunicada a un TRF (dark pools, internalizadores), no ejecutada en un libro visible.
+
+**Burbuja**:
+Un grupo que está en el 1 % de más volumen de la sesión (percentil 99 de los grupos), dibujado como un círculo sobre las velas.

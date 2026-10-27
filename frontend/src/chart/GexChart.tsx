@@ -19,9 +19,17 @@ import {
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
-import { Tooltip, type Placement } from '../components/Tooltip.tsx'
-import { dayET, lastSessionLength, opensSession, sessionStarts, timeET } from '../time.ts'
-import type { Candle, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
+import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
+import {
+  dayET,
+  intervalSeconds,
+  lastSessionLength,
+  opensSession,
+  sessionStarts,
+  timeET,
+} from '../time.ts'
+import type { Candle, Group, Interval, Metric, ProfileBar, ProfileStrike } from '../types.ts'
+import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
@@ -58,6 +66,8 @@ type Props = {
   strikes: ProfileStrike[]
   // Its major levels, zero gamma and expected move, unless they're hidden
   levels: Level[]
+  // The groups of trades since the ticker loaded, whose large ones are bubbles
+  groups: Group[]
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
   ref?: Ref<GexChartHandle>
@@ -72,13 +82,14 @@ type Chart = {
   sessionLines: SessionLinesPrimitive
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
+  bubbles: BubblesPrimitive
   snapshotLine: SnapshotLinePrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
 }
 
-// The bar under the pointer, and where its tooltip goes
-type Hover = Placement & { bar: ProfileBar }
+// The bar or bubble under the pointer, and where its tooltip goes
+type Hover = Placement & ({ bar: ProfileBar } | { group: Group })
 
 // Gap, in pixels, between the last candle and the bars' strip
 const STRIP_GAP = 8
@@ -148,12 +159,21 @@ function markSessions({ series, sessionLines }: Chart) {
   sessionLines.setStarts(sessionStarts(series.data().map((candle) => candle.time as number)))
 }
 
+/** The candles' times to the bubbles, which place each group among them. */
+function placeBubbles({ series, bubbles }: Chart, interval: Interval) {
+  bubbles.setCandles(
+    series.data().map((candle) => candle.time as number),
+    intervalSeconds(interval),
+  )
+}
+
 /** Draw candle on the chart, unless it's older than the last one there. */
-function updateCandle(current: Chart, candle: Candle) {
+function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
+  if (last === undefined || candle.time > last) placeBubbles(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
   // one (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of
@@ -182,12 +202,15 @@ export function GexChart({
   metric,
   strikes,
   levels,
+  groups,
   loading,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
   const [hover, setHover] = useState<Hover | null>(null)
+  // Live candles are placed among the bubbles by the interval they're of
+  const intervalRef = useRef(interval)
 
   useEffect(() => {
     const chart = createChart(containerRef.current!, {
@@ -244,6 +267,8 @@ export function GexChart({
     series.attachPrimitive(levelLabels)
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
+    const bubbles = new BubblesPrimitive()
+    series.attachPrimitive(bubbles)
     const current: Chart = {
       chart,
       series,
@@ -253,6 +278,7 @@ export function GexChart({
       sessionLines,
       profile,
       levelLabels,
+      bubbles,
       snapshotLine,
       spotLine: null,
       levelLines: [],
@@ -266,14 +292,18 @@ export function GexChart({
     }
     chart.timeScale().subscribeSizeChange(onResize)
     const onCrosshairMove = ({ point }: MouseEventParams<Time>) => {
+      // The bubbles are drawn over the candles, and where they're cut off
+      // there are the bars
+      const group = point ? bubbles.bubbleAt(point.x, point.y) : null
       const bar = point ? profile.barAt(point.x, point.y) : null
-      if (!point || !bar) {
+      const over = group ? { group } : bar ? { bar } : null
+      if (!point || !over) {
         setHover(null)
         return
       }
       // Towards the middle of the chart, so the tooltip stays on it
       const pane = chart.paneSize()
-      setHover({ bar, ...point, left: point.x > pane.width / 2, above: point.y > pane.height / 2 })
+      setHover({ ...over, ...point, left: point.x > pane.width / 2, above: point.y > pane.height / 2 })
     }
     chart.subscribeCrosshairMove(onCrosshairMove)
     return () => {
@@ -290,8 +320,23 @@ export function GexChart({
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
     markSessions(current)
+    placeBubbles(current, intervalRef.current)
     keepCandlesLeft(current)
   }, [candles])
+
+  useEffect(() => {
+    intervalRef.current = interval
+    placeBubbles(chartRef.current!, interval)
+  }, [interval])
+
+  useEffect(() => {
+    chartRef.current!.bubbles.setGroups(groups, {
+      buy: cssColor('--bubble-buy'),
+      sell: cssColor('--bubble-sell'),
+      mid: cssColor('--bubble-mid'),
+      off: cssColor('--bubble-off'),
+    })
+  }, [groups])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)
@@ -303,7 +348,7 @@ export function GexChart({
     ref,
     () => ({
       updateCandle: (candle) => {
-        if (chartRef.current) updateCandle(chartRef.current, candle)
+        if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
       },
       resetView: () => {
         if (chartRef.current) resetView(chartRef.current)
@@ -379,8 +424,9 @@ export function GexChart({
     )
   }, [levels])
 
-  // A bar of the profile shown, not of one since replaced
-  const hovered = hover && bars.includes(hover.bar) ? hover : null
+  // A bar of the profile shown, not of one since replaced; or a bubble's group
+  const hoveredBar = hover && 'bar' in hover && bars.includes(hover.bar) ? hover : null
+  const hoveredGroup = hover && 'group' in hover && groups.includes(hover.group) ? hover : null
 
   return (
     <div className="gex-chart">
@@ -392,10 +438,11 @@ export function GexChart({
           cargando {symbol}…
         </div>
       )}
-      {hovered && (
+      {hoveredGroup && <BubbleTooltip {...hoveredGroup} />}
+      {hoveredBar && (
         <Tooltip
-          {...hovered}
-          sides={strikes.find((entry) => entry.strike === hovered.bar.strike)}
+          {...hoveredBar}
+          sides={strikes.find((entry) => entry.strike === hoveredBar.bar.strike)}
         />
       )}
     </div>
