@@ -17,7 +17,8 @@ import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { mergeGroups } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
-import { LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
+import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
+import { BUBBLES, LAUNCHER, RESET_VIEW, SHORTCUTS_HELP, TYPED_TICKER } from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
 import type {
   Candle,
@@ -109,6 +110,8 @@ function App() {
   } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
   const [levelsShown, setLevelsShown] = useState(true)
+  // The liquidity layers on, kept in the browser
+  const [layers, setLayers] = useState(loadLayers)
   // The latest session to have opened: today's from its open, else the
   // last one's (Friday's on a weekend). A guess until the backend says
   const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
@@ -128,6 +131,7 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   useEffect(() => saveRecents(recents), [recents])
+  useEffect(() => saveLayers(layers), [layers])
 
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
@@ -148,6 +152,10 @@ function App() {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
         if (launcher === null && !shortcutsOpen) chartRef.current?.resetView()
+      } else if (BUBBLES.matches(event)) {
+        // Nor does a Mac type ∫ in the field focused
+        event.preventDefault()
+        if (launcher === null && !shortcutsOpen) setLayers((on) => ({ ...on, bubbles: !on.bubbles }))
       } else if (TYPED_TICKER.matches(event) && launcher === null && !inTextField(event.target)) {
         event.preventDefault()
         setShortcutsOpen(false)
@@ -419,10 +427,12 @@ function App() {
       : NO_GROUPS
   const liveGroups =
     shown && shown.session === null && trades?.symbol === shown.symbol ? trades.groups : NO_GROUPS
-  const groups = useMemo(
+  // Switched off they aren't drawn, but the groups go on being kept
+  const merged = useMemo(
     () => mergeGroups(recordedGroups, liveGroups),
     [recordedGroups, liveGroups],
   )
+  const groups = layers.bubbles ? merged : NO_GROUPS
   const notice =
     [candlesNotice, ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices)]
       .filter(Boolean)
@@ -440,6 +450,7 @@ function App() {
         interval={requested.interval}
         metric={metric}
         levelsShown={levelsShown}
+        liquidityShown={anyLayerOn(layers)}
         error={error ?? profileFailure}
         notice={notice}
         profileTs={shownProfile?.ts ?? null}
@@ -473,6 +484,7 @@ function App() {
         }
         onMetric={setMetric}
         onLevelsShown={setLevelsShown}
+        onLiquidityShown={() => setLayers(toggleAll)}
       />
       {launcher !== null && (
         <TickerLauncher

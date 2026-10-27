@@ -1,6 +1,6 @@
 # 03 — Botón liquidez y ⌥B
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Spec: [09 — Mapa de liquidez y burbujas](../spec.md), "Frontend" (controles). Relacionado: `docs/SPEC.md` §8.1 (barra superior) y §8.6 (atajos).
@@ -24,14 +24,25 @@ Encender y apagar las burbujas con el ratón y con el teclado. El botón ya nace
 
 ## Criterios de aceptación
 
-- [ ] El botón **liquidez** y ⌥B encienden y apagan las burbujas, y el botón se ve activo cuando lo están.
-- [ ] Al recargar, las burbujas siguen como se dejaron; en una ventana privada que no deja guardar, empiezan encendidas y nada falla.
-- [ ] ⌥B no hace nada con un diálogo abierto, y sale en la ayuda de atajos.
-- [ ] `shortcut.test.ts`: ⌥B por `event.code`, en Mac y en el resto, también cuando la tecla escribe `∫`.
+- [x] El botón **liquidez** y ⌥B encienden y apagan las burbujas, y el botón se ve activo cuando lo están.
+- [x] Al recargar, las burbujas siguen como se dejaron; en una ventana privada que no deja guardar, empiezan encendidas y nada falla.
+- [x] ⌥B no hace nada con un diálogo abierto, y sale en la ayuda de atajos.
+- [x] `shortcut.test.ts`: ⌥B por `event.code`, en Mac y en el resto, también cuando la tecla escribe `∫`.
 - [ ] Comprobado en el navegador:
   - el botón y el atajo;
   - la barra superior a unos 400 px de ancho.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md` §8.1 (el botón) y §8.6 (el atajo);
   - `CLAUDE.md` (la entrada de `shortcut.ts`).
-- [ ] Pasan `npm run typecheck`, `npm run lint` y `npm test`.
+- [x] Pasan `npm run typecheck`, `npm run lint` y `npm test`.
+
+## Comments
+
+Hecho. `layers.ts` (modelo puro: `anyLayerOn`, `toggleAll`, `loadLayers` / `saveLayers` con `try/catch`; con `layers.test.ts`), `BUBBLES` en `shortcut.ts` (con pruebas por `event.code`, también con `∫`), botón **liquidez** en `TopBar` y el cableado en `App` (con las burbujas apagadas se le pasa `NO_GROUPS` al gráfico, y `trades` sigue acumulando). Docs: SPEC §8.1, §8.2 y §8.6, y CLAUDE.md. `npm run typecheck`, `lint` y `test` pasan.
+
+Comprobado en el navegador (Vite solo, sin backend): el botón apaga y enciende, ⌥B (Alt+B) hace lo mismo, y se guarda en `localStorage`.
+
+Pendiente:
+- Recargar y la ventana privada, comprobados solo por las pruebas, no a mano.
+- La barra superior a unos 400 px: la barra aún no se adapta (feature 05 sin hacer), así que no se puede comprobar que quepa; el botón añade unos 85 px a su ancho natural.
+- Ver que con las burbujas apagadas desaparecen el dibujo y el tooltip: necesita TWS y mercado abierto.

@@ -401,6 +401,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - velas: 1m, 5m o 15m;
   - barras: VOL u OI;
   - botón **líneas**;
+  - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (por ahora solo las burbujas); un clic apaga todas si alguna está encendida, y si no, las enciende todas;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
@@ -475,6 +476,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 |---|---|---|---|
 | Cambiar de ticker | ⌘K | Ctrl+K | Abre y cierra el lanzador (§8.5). |
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
+| Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
 - **Restablecer el gráfico:**
@@ -482,6 +484,11 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - las velas vuelven a llenar el ancho a la izquierda de la franja de las barras, con la última a 8 px de ella, aunque se haya hecho zoom o desplazado el gráfico.
   - No hace nada con el lanzador o la ayuda abiertos.
   - Va por la tecla, no por el carácter: en Mac, ⌥R escribe `®`.
+- **Burbujas:**
+  - van por la tecla, como ⌥R: en Mac, ⌥B escribe `∫`;
+  - no hacen nada con el lanzador o la ayuda abiertos;
+  - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes); si no se puede leer, todas encendidas;
+  - apagadas no se dibujan ni dan tooltip, pero los grupos siguen llegando y guardándose.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;
