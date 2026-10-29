@@ -15,10 +15,10 @@ Que la cuenta atrás de la vela (`vela 5m · 03:12`) diga lo que le falta a la v
 
 ## Criterios de aceptación
 
-- [ ] `time.test.ts`:
+- [x] `time.test.ts`:
   - en 5m, la cuenta atrás desde una vela empezada a las 10:05 ET;
   - en 20m y en 1h, desde una vela empezada a las 9:30 ET, por ejemplo, y no desde un múltiplo;
   - el tope de las 16:00 ET, con una vela de 1h empezada a las 15:30 ET;
   - `00:00` con el fin ya pasado.
 - [ ] Comprobado en el navegador con el mercado abierto: en 5m, la cuenta atrás llega a `00:00` cuando abre la vela siguiente y vuelve a empezar. Si el ticket 01 ya está hecho, lo mismo en 20m y en 1h.
-- [ ] Documentación actualizada: `docs/SPEC.md` §8.2 (la cuenta atrás) y la entrada de `time.ts` en `CLAUDE.md`, si la menciona.
+- [x] Documentación actualizada: `docs/SPEC.md` §8.2 (la cuenta atrás) y la entrada de `time.ts` en `CLAUDE.md`, si la menciona.

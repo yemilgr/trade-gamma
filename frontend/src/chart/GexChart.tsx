@@ -61,9 +61,9 @@ type Props = {
   interval: Interval
   // The history's candles as loaded; updates come through ref
   candles: Candle[]
-  // Whether a candle is in progress, its countdown shown: not with the
-  // market closed, nor in a past session
-  countdown: boolean
+  // The start, in Unix seconds, of the candle in progress, its countdown
+  // shown: none with the market closed, nor in a past session
+  countdown: number | null
   spot: number | null
   // When the profile shown was taken, in Unix seconds, if it isn't the live
   // one: a vertical line marks the candle it falls in
@@ -473,7 +473,7 @@ export function GexChart({
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
       <Legend levels={levels.filter((level) => level.kind === 'major')} />
-      {countdown && <CandleCountdown interval={interval} />}
+      {countdown !== null && <CandleCountdown start={countdown} interval={interval} />}
       {loading && (
         <div className="chart-loading" role="status">
           cargando {symbol}…
