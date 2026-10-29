@@ -115,3 +115,17 @@ El mapa de calor de las muestras detrás de las velas: una columna por muestra, 
 
 **Muro**:
 Un precio con mucho tamaño en espera que se mantiene; en el mapa de liquidez, una franja horizontal brillante.
+
+### Indicadores
+
+**Indicador**:
+Una línea calculada de las velas del intervalo mostrado y dibujada sobre ellas; cambia con el intervalo.
+_Evitar_: estudio, overlay
+
+**Media móvil (SMA N)**:
+La media simple del cierre de las últimas N velas, aunque sean de sesiones anteriores: SMA 20, SMA 50, SMA 200.
+_Evitar_: MA, EMA (que es otra, exponencial)
+
+**VWAP**:
+El precio medio ponderado por volumen desde la apertura de la sesión; vuelve a empezar en cada sesión. Un índice no tiene, porque sus velas no traen volumen.
+_Evitar_: precio medio
