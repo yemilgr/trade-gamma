@@ -25,19 +25,28 @@ export const LAUNCHER: Shortcut = {
     modifier(event, mac) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k',
 }
 
-// A letter or digit typed outside a text field opens the launcher with it,
-// as TradingView does; Shift for capitals, but no ⌥, which types others on
-// a Mac. Its keys are a range aria-keyshortcuts can't name: no button has it
+// No ⌘, Ctrl or ⌥ (which types others on a Mac), nor an IME composing
+function typed(event: KeyboardEvent): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing
+}
+
+// A letter typed outside a text field opens the launcher with it, as
+// TradingView does; Shift for capitals. Its keys are a range
+// aria-keyshortcuts can't name: no button has it
 export const TYPED_TICKER: Shortcut = {
-  hint: 'A–Z 0–9',
+  hint: 'A–Z',
   keys: 'A-Z',
   description: 'Buscar el ticker que se escribe',
-  matches: (event) =>
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    !event.isComposing &&
-    /^[a-z0-9]$/i.test(event.key),
+  matches: (event) => typed(event) && /^[a-z]$/i.test(event.key),
+}
+
+// A digit typed outside a text field opens the interval dialog with it, as
+// TradingView does. By the key typed, so the keypad's work as the top row's
+export const INTERVAL: Shortcut = {
+  hint: '0–9',
+  keys: '0-9',
+  description: 'Cambiar el intervalo',
+  matches: (event) => typed(event) && /^[0-9]$/.test(event.key),
 }
 
 // With Shift or not: on a Spanish keyboard / is Shift+7
@@ -80,6 +89,7 @@ export const LIQUIDITY_MAP: Shortcut = {
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
   TYPED_TICKER,
+  INTERVAL,
   RESET_VIEW,
   LIQUIDITY_MAP,
   BUBBLES,

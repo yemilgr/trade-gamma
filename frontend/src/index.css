@@ -326,6 +326,48 @@ kbd {
   justify-content: flex-end;
 }
 
+/* The interval dialog: a field, and what it understands under it */
+.interval-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(240px, 100%);
+  padding: 12px 16px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.interval-dialog-title {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.interval-dialog input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--spot);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+/* Its own height when empty, so the dialog doesn't jump as it's typed in */
+.interval-dialog-understood {
+  min-height: 1.4em;
+  font-size: 13px;
+}
+
+.interval-dialog-understood.unavailable {
+  color: var(--text-muted);
+}
+
 /* A ticker's icon: its letters, or an index's monogram, on its color */
 .ticker-icon {
   position: relative;
@@ -637,6 +679,14 @@ kbd {
 
 .menu-interval-grid button:hover {
   color: var(--text);
+}
+
+/* The intervals' panel's foot: they can be typed too */
+.menu-foot {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .menu-group legend {

@@ -11,6 +11,7 @@ import {
 } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
 import { gexLevels, type Level } from './chart/levels.ts'
+import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -23,6 +24,7 @@ import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
 import { loadLayers, saveLayers } from './layers.ts'
 import {
   BUBBLES,
+  INTERVAL,
   LAUNCHER,
   LIQUIDITY_MAP,
   RESET_VIEW,
@@ -155,6 +157,8 @@ function App() {
   // What the launcher opened with, null while it's closed
   const [launcher, setLauncher] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  // What the interval dialog opened with, null while it's closed
+  const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayers(layers), [layers])
@@ -162,40 +166,50 @@ function App() {
 
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
-  // closing the other; ⌥R (Alt+R) resets the chart, with neither open; and
-  // a letter or digit typed outside a text field opens the launcher with it
-  // (from a select too, which keeps the focus once chosen with the pointer)
+  // closing the other and the interval dialog; ⌥R (Alt+R) resets the chart,
+  // with no dialog open; and outside a text field (or in a select, which
+  // keeps the focus once chosen with the pointer) a letter opens the
+  // launcher with it, a digit the interval dialog, closing the help
   useEffect(() => {
+    const dialogOpen = launcher !== null || shortcutsOpen || intervalDialog !== null
+    const typedOutside = (event: KeyboardEvent) =>
+      launcher === null && intervalDialog === null && !inTextField(event.target)
     const onKey = (event: KeyboardEvent) => {
       if (LAUNCHER.matches(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
+        setIntervalDialog(null)
         setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
         event.preventDefault()
         setLauncher(null)
+        setIntervalDialog(null)
         setShortcutsOpen((open) => !open)
       } else if (RESET_VIEW.matches(event)) {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
-        if (launcher === null && !shortcutsOpen) chartRef.current?.resetView()
+        if (!dialogOpen) chartRef.current?.resetView()
       } else if (LIQUIDITY_MAP.matches(event)) {
         // Nor does a Mac type ¬ in the field focused
         event.preventDefault()
-        if (launcher === null && !shortcutsOpen) setLayers((on) => ({ ...on, map: !on.map }))
+        if (!dialogOpen) setLayers((on) => ({ ...on, map: !on.map }))
       } else if (BUBBLES.matches(event)) {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
-        if (launcher === null && !shortcutsOpen) setLayers((on) => ({ ...on, bubbles: !on.bubbles }))
-      } else if (TYPED_TICKER.matches(event) && launcher === null && !inTextField(event.target)) {
+        if (!dialogOpen) setLayers((on) => ({ ...on, bubbles: !on.bubbles }))
+      } else if (TYPED_TICKER.matches(event) && typedOutside(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
         setLauncher(event.key)
+      } else if (INTERVAL.matches(event) && typedOutside(event)) {
+        event.preventDefault()
+        setShortcutsOpen(false)
+        setIntervalDialog(event.key)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcher, shortcutsOpen])
+  }, [launcher, shortcutsOpen, intervalDialog])
 
   useEffect(() => {
     let current = true
@@ -493,6 +507,16 @@ function App() {
       bubblesOn ? visibleBubbles(merged, { percentile: bubblePercentile, kinds }) : NO_BUBBLES,
     [merged, bubblesOn, bubblePercentile, kinds],
   )
+  // From the dropdown or the dialog: for the ticker loading, or the one
+  // shown if the last asked for failed. The one already asked for asks
+  // nothing again
+  const applyInterval = (interval: Interval) => {
+    if (error === null && interval === requested.interval) return
+    setRequested({
+      symbol: error === null ? requested.symbol : (loaded?.symbol ?? requested.symbol),
+      interval,
+    })
+  }
   const notice =
     [
       candlesNotice,
@@ -540,13 +564,7 @@ function App() {
             setProfileRequest({ symbol: requested.symbol })
           }
         }}
-        onInterval={(interval: Interval) =>
-          // The ticker loading, or the one shown if the last asked for failed
-          setRequested({
-            symbol: error === null ? requested.symbol : (loaded?.symbol ?? requested.symbol),
-            interval,
-          })
-        }
+        onInterval={applyInterval}
         onMetric={setMetric}
         onGexLayers={setGexLayers}
         onLayers={setLayers}
@@ -576,6 +594,16 @@ function App() {
         />
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
+      {intervalDialog !== null && (
+        <IntervalDialog
+          initialText={intervalDialog}
+          onClose={() => setIntervalDialog(null)}
+          onApply={(interval) => {
+            setIntervalDialog(null)
+            applyInterval(interval)
+          }}
+        />
+      )}
       <main className="chart-area">
         <GexChart
           ref={chartRef}

@@ -31,3 +31,28 @@ export const INTERVAL_GROUPS: { label: string; intervals: Interval[] }[] = [
 export function intervalSeconds(interval: Interval): number {
   return SECONDS[interval]
 }
+
+/** As the interval dialog says it understood it: "1 minuto", "2 horas" */
+export function intervalName(interval: Interval): string {
+  const count = parseInt(interval, 10)
+  const unit = interval.endsWith('h') ? 'hora' : 'minuto'
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
+/**
+ * The interval typed, as the interval dialog reads it: a number alone is
+ * minutes, m or h marks minutes or hours (either case, spaces ignored), a
+ * unit alone is 1 of it; minutes that are an interval's hours are those
+ * hours (60 is 1h). Nothing typed is null; anything else, 'unavailable'.
+ */
+export function parseInterval(text: string): Interval | 'unavailable' | null {
+  const typed = text.replace(/\s+/g, '').toLowerCase()
+  if (!typed) return null
+  const match = /^(\d*)([mh]?)$/.exec(typed)
+  if (!match) return 'unavailable'
+  const [, digits, unit] = match
+  // A unit alone is 1 of it; leading zeros don't count
+  const count = digits ? Number(digits) : 1
+  const seconds = count * (unit === 'h' ? 3600 : 60)
+  return INTERVALS.find((interval) => SECONDS[interval] === seconds) ?? 'unavailable'
+}

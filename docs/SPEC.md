@@ -83,7 +83,7 @@ trade-gamma/
 │       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
 │       ├── liquidity.ts      # modelo de las burbujas y del mapa de liquidez (§8.2), con liquidity.test.ts
 │       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
-│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
+│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, IntervalDialog, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive, heatmapPrimitive
 └── docs/
     ├── SPEC.md
@@ -514,6 +514,8 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Atajo | En Mac | En el resto | Qué hace |
 |---|---|---|---|
 | Cambiar de ticker | ⌘K | Ctrl+K | Abre y cierra el lanzador (§8.5). |
+| Buscar el ticker que se escribe | A–Z | A–Z | Abre el lanzador con la letra ya escrita. |
+| Cambiar el intervalo | 0–9 | 0–9 | Abre el cuadro **Intervalo** con el dígito ya escrito. |
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
 | Mapa de liquidez | ⌥L | Alt+L | Enciende y apaga el mapa de liquidez (§8.2). |
 | Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
@@ -534,7 +536,17 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - se cierra con el mismo atajo, con Esc o con un clic fuera;
   - al cerrarse, el foco vuelve a donde estaba.
   - ⌘/ vale también con Shift, porque en un teclado español `/` es Shift+7.
-- Abrir el lanzador cierra la ayuda, y abrir la ayuda cierra el lanzador.
+- **Letras y dígitos:**
+  - abren el lanzador (una letra, con Shift o sin él) o el cuadro de intervalo (un dígito) fuera de un campo de texto (o en un `<select>`) y sin el lanzador ni el cuadro abiertos; dentro de un campo se escriben en él;
+  - sin ⌘, Ctrl ni Alt, ni con un IME componiendo;
+  - el dígito va por el carácter tecleado, no por la tecla: valen el teclado numérico (con Bloq Num) y la fila superior.
+- **Cuadro de intervalo** (`IntervalDialog`):
+  - un diálogo pequeño y centrado, como el lanzador: un campo etiquetado "Intervalo", con el foco y el cursor tras el dígito, y debajo lo que entiende (`parseInterval`, en `interval.ts`): su nombre ("10 minutos", "1 hora"), "no disponible" atenuado, o nada con el campo vacío, anunciado (`aria-live`);
+  - un número solo son minutos; `m` y `h`, sin distinguir mayúsculas y sin espacios, marcan minutos y horas, y una unidad sola vale 1 (`h` = 1h); los ceros a la izquierda no cuentan (`05` = 5m); 60, 120, 180 y 240 son 1h, 2h, 3h y 4h; todo lo demás (`7`, `90`, `0`, `8h`, `2x`) es "no disponible";
+  - Enter aplica el intervalo entendido, como el desplegable **velas**, también en una sesión o un perfil pasados; el que ya se pidió solo cierra el cuadro; con "no disponible" o vacío no hace nada; nada se aplica solo, por una pausa;
+  - Esc o un clic fuera lo cierran sin cambiar nada; al cerrarse, el foco vuelve a donde estaba.
+  - El desplegable **velas** lo recuerda al pie: "escribe un número · 0–9".
+- Nunca hay dos diálogos a la vez: abrir el lanzador o el cuadro cierra la ayuda, y abrir la ayuda o el lanzador (⌘K) cierra los otros.
 
 ## 9. Tests
 
@@ -558,7 +570,7 @@ Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-k
 - **`store`:** grabar y leer una foto, y la lista de perfiles cada 15 minutos.
 - **`api`:** forma de las respuestas REST, con el `TestClient` de FastAPI.
 
-Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el modelo del lanzador (§8.5): los recientes, las filas, la selección inicial y el movimiento con ↑/↓; y para los atajos de teclado (§8.6): qué teclas son cada uno, en Mac y en el resto. La comprobación visual se hace a mano contra TWS y la referencia.
+Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el modelo del lanzador (§8.5): los recientes, las filas, la selección inicial y el movimiento con ↑/↓; y para los atajos de teclado (§8.6): qué teclas son cada uno, en Mac y en el resto; y para el modelo del intervalo (`interval.ts`): lo que entiende el cuadro de intervalo de lo escrito y cómo lo nombra. La comprobación visual se hace a mano contra TWS y la referencia.
 
 ## 10. Fuera de alcance (v1)
 

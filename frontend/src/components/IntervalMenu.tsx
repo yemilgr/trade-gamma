@@ -1,4 +1,5 @@
 import { INTERVAL_GROUPS, type Interval } from '../interval.ts'
+import { INTERVAL } from '../shortcut.ts'
 import { Menu } from './Menu.tsx'
 
 type Props = {
@@ -6,32 +7,40 @@ type Props = {
   onInterval: (interval: Interval) => void
 }
 
-/** The candles' interval: every one, in minutes and in hours, the one shown marked; choosing one closes the panel. */
+/**
+ * The candles' interval: every one, in minutes and in hours, the one shown
+ * marked; choosing one closes the panel. At its foot, that one can be typed.
+ */
 export function IntervalMenu({ interval, onInterval }: Props) {
   return (
     <Menu id="interval" label="velas" summary={interval}>
-      {(close) =>
-        INTERVAL_GROUPS.map((group) => (
-          <fieldset key={group.label} className="menu-group menu-intervals">
-            <legend>{group.label}</legend>
-            <div className="menu-interval-grid">
-              {group.intervals.map((option) => (
-                <button
-                  type="button"
-                  key={option}
-                  aria-pressed={option === interval}
-                  onClick={() => {
-                    onInterval(option)
-                    close()
-                  }}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        ))
-      }
+      {(close) => (
+        <>
+          {INTERVAL_GROUPS.map((group) => (
+            <fieldset key={group.label} className="menu-group menu-intervals">
+              <legend>{group.label}</legend>
+              <div className="menu-interval-grid">
+                {group.intervals.map((option) => (
+                  <button
+                    type="button"
+                    key={option}
+                    aria-pressed={option === interval}
+                    onClick={() => {
+                      onInterval(option)
+                      close()
+                    }}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          <div className="menu-foot">
+            escribe un número · <kbd>{INTERVAL.hint}</kbd>
+          </div>
+        </>
+      )}
     </Menu>
   )
 }
