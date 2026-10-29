@@ -485,7 +485,7 @@ def candles_asked(ib) -> list[tuple[str, str, str]]:
 AFTER_THE_CLOSE = datetime(2026, 10, 22, 16, 30, tzinfo=ET)
 
 
-async def test_after_the_close_a_cycle_brings_the_watchlists_candles_cache_up_to_date_once(
+async def test_after_the_close_a_cycle_brings_the_watchlists_candles_cache_up_to_date_once_at_1m_5m_and_15m(
     ib, scheduler, store, watchlist, clock
 ):
     trading(ib, "SPY")

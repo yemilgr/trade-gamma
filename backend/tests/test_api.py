@@ -106,6 +106,24 @@ def test_candles_are_the_sessions_regular_hours_bars_at_the_interval(serve, port
     )
 
 
+def test_candles_at_an_interval_of_hours_are_ibs_bars_of_that_size(serve, ports, ib):
+    ib.session_bars = [bar("2026-10-22T13:30:00Z", 760.00, 763.10, 759.50, 762.40)]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/SPY", params={"interval": "1h"})
+
+    assert [candle["time"] for candle in response.json()] == [1792675800]
+    [request] = ib.historical_requests
+    assert request.barSizeSetting == "1 hour"
+
+
+def test_candles_at_an_interval_ib_has_no_bars_of_are_a_422(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/SPY", params={"interval": "7m"})
+
+    assert response.status_code == 422
+    assert ib.historical_requests == []
+
+
 # SPY's regular hours as IB lists them on Thursday the 22nd
 REGULAR_HOURS = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
 
@@ -421,6 +439,24 @@ def test_ws_streams_the_spot_and_candles_of_the_ticker_subscribed_to(serve, port
             "5m",
         )
         assert candle["bar"]["close"] == 763.53
+
+
+def test_ws_streams_candles_at_an_interval_of_two_minutes(serve, ports, ib):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "2m"})
+        client.portal.call(until, lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
+        [stream] = ib.bar_streams
+        assert stream.barSizeSetting == "2 mins"
+        client.portal.call(
+            lambda: ib.update_bar(stream, bar("2026-10-22T19:56:00Z", 763.1, 763.6, 763, 763.53))
+        )
+
+        candle = ws.receive_json()
+        assert (candle["type"], candle["interval"]) == ("candle", "2m")
+        assert candle["bar"]["time"] == 1792698960
 
 
 def test_ws_sends_the_profile_of_the_ticker_subscribed_to_each_cycle(serve, ports, ib):

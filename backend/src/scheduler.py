@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from . import gex
-from .candles import INTERVALS, CandleCache
+from .candles import WATCHLIST_INTERVALS, CandleCache
 from .chain import Chain, NoSpot
 from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
@@ -139,10 +139,10 @@ class Scheduler:
         await self._update_candles()
 
     async def _update_candles(self):
-        """Bring each watchlist ticker's candles cache, at each interval, up
-        to date outside its regular hours: in them, a ticker with clients
-        caches its live candles, and one without is brought up to date at
-        the close. One after another; the cache asks IB for nothing once its
+        """Bring each watchlist ticker's candles cache, at each of its
+        intervals, up to date outside its regular hours: in them, a ticker
+        with clients caches its live candles, and one without is brought up
+        to date at the close. One after another; the cache asks IB for nothing once its
         last session is cached."""
         now = self._now()
         for symbol in self.watchlist:
@@ -156,7 +156,7 @@ class Scheduler:
             except Exception:
                 log.exception("No candles of %s cached this cycle", symbol)
                 continue
-            for interval in INTERVALS:
+            for interval in WATCHLIST_INTERVALS:
                 try:
                     await self.candle_cache.update(symbol, interval)
                 except (UnknownTicker, ConnectionError) as error:

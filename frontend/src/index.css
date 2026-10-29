@@ -523,7 +523,8 @@ kbd {
 }
 
 .menu-button,
-.menu-segmented button {
+.menu-segmented button,
+.menu-interval-grid button {
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -552,7 +553,8 @@ kbd {
 }
 
 .menu-button:focus-visible,
-.menu-segmented button:focus-visible {
+.menu-segmented button:focus-visible,
+.menu-interval-grid button:focus-visible {
   outline: 1px solid var(--spot);
   outline-offset: -1px;
 }
@@ -598,7 +600,8 @@ kbd {
   font-weight: 600;
 }
 
-.menu-segmented button[aria-pressed='true'] {
+.menu-segmented button[aria-pressed='true'],
+.menu-interval-grid button[aria-pressed='true'] {
   border-color: var(--spot);
   color: var(--text);
 }
@@ -611,6 +614,29 @@ kbd {
   padding: 6px 0 0;
   border: 0;
   border-top: 1px solid var(--border);
+}
+
+/* The intervals' panel opens on its minutes, with no rule above */
+.menu-intervals:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.menu-interval-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+}
+
+.menu-interval-grid button {
+  padding: 0;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-interval-grid button:hover {
+  color: var(--text);
 }
 
 .menu-group legend {

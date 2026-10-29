@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Interval, LiveMessage, Market, ServerMessage } from './types.ts'
+import type { Interval } from './interval.ts'
+import type { LiveMessage, Market, ServerMessage } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
 export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'

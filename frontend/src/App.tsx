@@ -14,6 +14,7 @@ import { gexLevels, type Level } from './chart/levels.ts'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
+import type { Interval } from './interval.ts'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from './liquidity.ts'
@@ -33,7 +34,6 @@ import type {
   BookSample,
   Candle,
   Group,
-  Interval,
   LiquidityMessage,
   Metric,
   Profile,

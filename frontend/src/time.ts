@@ -1,9 +1,7 @@
 // Times on the chart are in ET, the exchange's time zone, whatever the browser's
-import type { Interval } from './types.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
 
 const ET = 'America/New_York'
-
-const INTERVAL_SECONDS: Record<Interval, number> = { '1m': 60, '5m': 300, '15m': 900 }
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: ET,
@@ -68,11 +66,6 @@ export function opensSession(last: number | undefined, time: number): boolean {
   return last === undefined || dateET(new Date(last * 1000)) !== dateET(new Date(time * 1000))
 }
 
-/** A candle's length in seconds */
-export function intervalSeconds(interval: Interval): number {
-  return INTERVAL_SECONDS[interval]
-}
-
 function secondsSinceMidnightET(now: Date): number {
   const parts = Object.fromEntries(clock.formatToParts(now).map((part) => [part.type, part.value]))
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)
@@ -80,7 +73,7 @@ function secondsSinceMidnightET(now: Date): number {
 
 /** Seconds until the candle in progress closes: 0 at the very second it does. */
 export function secondsLeftInCandle(interval: Interval, now: Date): number {
-  const length = INTERVAL_SECONDS[interval]
+  const length = intervalSeconds(interval)
   return (length - (secondsSinceMidnightET(now) % length)) % length
 }
 
@@ -107,7 +100,7 @@ export function dayET(unixSeconds: number): string {
 
 /** 24 oct, 15:55, in ET: when the candle at a time in Unix seconds ends */
 export function candlesEndET(lastCandle: number, interval: Interval): string {
-  const end = lastCandle + INTERVAL_SECONDS[interval]
+  const end = lastCandle + intervalSeconds(interval)
   return `${dayET(end)}, ${timeET(end)}`
 }
 

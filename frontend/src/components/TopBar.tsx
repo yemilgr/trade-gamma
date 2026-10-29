@@ -1,15 +1,15 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
-import type { Interval, Metric } from '../types.ts'
+import type { Interval } from '../interval.ts'
+import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
+import { IntervalMenu } from './IntervalMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { ProfileTime } from './ProfileTime.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
-
-const INTERVALS: Interval[] = ['1m', '5m', '15m']
 
 type Props = {
   // The ticker asked for: the one shown, or the one loading
@@ -95,18 +95,7 @@ export function TopBar({
         recorded={recordedSessions}
         onSession={onSession}
       />
-      <div className="field">
-        <label htmlFor="interval">velas</label>
-        <select
-          id="interval"
-          value={interval}
-          onChange={(event) => onInterval(event.target.value as Interval)}
-        >
-          {INTERVALS.map((option) => (
-            <option key={option}>{option}</option>
-          ))}
-        </select>
-      </div>
+      <IntervalMenu interval={interval} onInterval={onInterval} />
       <GexMenu
         profileLabels={profileLabels}
         profileLabel={profileLabel}

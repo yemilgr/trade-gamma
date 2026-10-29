@@ -9,15 +9,17 @@ type Props = {
   summary: ReactNode
   // The shortcuts that change them from outside, for aria-keyshortcuts
   keyShortcuts?: string
-  children: ReactNode
+  // The panel's contents, or a function of what closes it, for a choice that does
+  children: ReactNode | ((close: () => void) => ReactNode)
 }
 
-/** A top bar field whose button opens a panel of settings, closed by a click outside or Escape, not by a change inside. */
+/** A top bar field whose button opens a panel of settings, closed by a click outside or Escape, not by a change inside unless it closes it. */
 export function Menu({ id, label, summary, keyShortcuts, children }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
 
-  useDismiss(open, root, useCallback(() => setOpen(false), []))
+  useDismiss(open, root, close)
 
   return (
     <div className="field menu" ref={root}>
@@ -38,7 +40,7 @@ export function Menu({ id, label, summary, keyShortcuts, children }: Props) {
       </button>
       {open && (
         <div className="menu-panel" role="dialog" aria-label={label}>
-          {children}
+          {typeof children === 'function' ? children(close) : children}
         </div>
       )}
     </div>

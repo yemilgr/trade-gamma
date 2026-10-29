@@ -174,7 +174,7 @@ Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` gl
 - Un ticker activo deja de serlo cuando se va su último cliente. Si estaba esperando su foto, el ciclo deja de esperarla y sigue con el siguiente; la foto sigue para quien más la haya pedido. Así, un ticker al que IB tarda en responder, o no responde, no retiene a los demás.
 - Si IB falla con un ticker (sin precio, sin permisos, desconectado), se registra un WARNING y el ciclo sigue con los demás.
 - Cada foto se graba, se convierte en perfil y se envía a los suscriptores de ese ticker.
-- **Caché de velas de la watchlist.** Después de las fotos de todos los tickers, para que no retrase el perfil, el ciclo pone al día la caché de velas (§7.7) de cada ticker de la watchlist en 1m, 5m y 15m, aunque no tenga clientes. Va de un (ticker, intervalo) en otro, con la misma `CandleCache` que la API, así que comparte con ella la petición en curso.
+- **Caché de velas de la watchlist.** Después de las fotos de todos los tickers, para que no retrase el perfil, el ciclo pone al día la caché de velas (§7.7) de cada ticker de la watchlist en 1m, 5m y 15m (`WATCHLIST_INTERVALS`, no todos los intervalos), aunque no tenga clientes. Los demás intervalos se guardan en la caché al mirarlos: todos serían 12 peticiones de 20 sesiones por ticker tras cada cierre, con el límite de peticiones históricas de IB. Va de un (ticker, intervalo) en otro, con la misma `CandleCache` que la API, así que comparte con ella la petición en curso.
   - Solo fuera del horario regular (mirado una vez por ticker), y `CandleCache.update` solo pide algo si la cobertura no llega al cierre de la última sesión: el fin de la última sesión cerrada según el `liquidHours` (antes en un día de media sesión), o las 16:00 ET del último día entre semana si hoy no ha cerrado ninguna. Así se pide una vez tras cada cierre, y nada hasta el siguiente.
   - En horario regular no pide nada: un ticker con clientes guarda sus velas en vivo, y uno sin clientes se pone al día al cierre.
   - Si IB falla con uno, WARNING, y sigue con los demás. `interrupt()` (IB caído) cancela también la puesta al día en curso.
@@ -269,7 +269,7 @@ La **caché de velas** (§7.7) va en dos tablas más de la misma base:
 ```sql
 CREATE TABLE IF NOT EXISTS candle (
   symbol       TEXT NOT NULL,
-  interval     TEXT NOT NULL,     -- '1m' | '5m' | '15m'
+  interval     TEXT NOT NULL,     -- '1m' | '2m' | … | '30m' | '1h' | … | '4h' (§7.7)
   time         INTEGER NOT NULL,  -- inicio de la vela, Unix s
   session_date TEXT NOT NULL,     -- YYYY-MM-DD (ET)
   open         REAL NOT NULL,
@@ -291,11 +291,12 @@ CREATE TABLE IF NOT EXISTS candle_cover (
 
 - Las velas se escriben con upsert por `(symbol, interval, time)`: una vela que se guardó en curso la sobrescribe la siguiente carga.
 - La **cobertura** es el instante (`through`) hasta el que la caché de un ticker e intervalo está completa, sin huecos, desde su primera vela. Después de una petición a IB, es el momento de la petición, o el cierre de la sesión pedida si es pasada. Después de guardar una vela en vivo (§7.7), su fin, siempre que la cobertura ya llegara a su inicio. Nunca retrocede.
-- No se purga: son unas 500 filas por sesión y ticker en los tres intervalos.
+- No se purga: son unas 500 filas por sesión y ticker en 1m, 5m y 15m, los de la watchlist; los demás intervalos, menos.
 
 ### 7.7 Velas (`candles`)
 
-- **Sesión en curso:** `reqHistoricalData(subyacente, endDateTime='', durationStr='1 D', barSizeSetting ∈ {'1 min', '5 mins', '15 mins'}, whatToShow='TRADES', useRTH=True, keepUpToDate=True)`.
+- **Intervalos** (`INTERVALS`): los tamaños de barra de IB de minutos y horas, menos 8 h (más larga que una sesión). En este orden, el intervalo y su `barSizeSetting`: `1m` `1 min`, `2m` `2 mins`, `3m` `3 mins`, `5m` `5 mins`, `10m` `10 mins`, `15m` `15 mins`, `20m` `20 mins`, `30m` `30 mins`, `1h` `1 hour`, `2h` `2 hours`, `3h` `3 hours`, `4h` `4 hours`. El intervalo es lo que viaja por la API y el WebSocket y la clave de la caché. La caché de la watchlist (§7.4) solo se pone al día en 1m, 5m y 15m (`WATCHLIST_INTERVALS`).
+- **Sesión en curso:** `reqHistoricalData(subyacente, endDateTime='', durationStr='1 D', barSizeSetting=<el del intervalo>, whatToShow='TRADES', useRTH=True, keepUpToDate=True)`.
   - Hay una sola suscripción por (ticker, intervalo), compartida entre todos los clientes WebSocket, y se cancela cuando no queda ninguno.
   - Cada actualización se envía como mensaje `candle`.
   - Solo da las actualizaciones y las dos últimas velas para ponerse al día; la historia llega por REST.
@@ -321,13 +322,13 @@ REST (JSON):
 | GET | `/api/profile/{symbol}?snapshot=latest\|<id>` | Perfil (ver abajo) |
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
-| GET | `/api/candles/{symbol}?interval=1m\|5m\|15m&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7) |
+| GET | `/api/candles/{symbol}?interval=1m\|2m\|…\|4h&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7); `interval` es uno de los de §7.7 (`5m` si no se da), y otro es un `422` |
 | GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [{"time", "bids": [[precio, tamaño]…], "asks": […]}], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB (las muestras del libro, en orden de tiempo, y los grupos); listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
 
 WebSocket `/ws`:
 
-- Del cliente al servidor: `{"type": "subscribe", "symbol": "SPY", "interval": "5m"}`. Sustituye a la suscripción anterior.
+- Del cliente al servidor: `{"type": "subscribe", "symbol": "SPY", "interval": "5m"}`, `interval` uno de los de §7.7. Sustituye a la suscripción anterior. Uno con otro intervalo se ignora, con un WARNING.
 - Del servidor al cliente:
   - `{"type": "status", "ib": "connected", "market": "open"}`
   - `{"type": "spot", "symbol": "SPY", "price": 763.53, "ts": "…"}`
@@ -422,7 +423,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Barra superior:**
   - ticker: un botón con el ticker pedido y la pista `⌘K` (`Ctrl K` fuera de Mac), que abre el lanzador (§8.5);
   - sesión: las fechas con grabaciones más hoy;
-  - velas: 1m, 5m o 15m;
+  - desplegable **velas**, como el de **gex**; el botón muestra el intervalo (`5m`), y el panel, los intervalos de §7.7 en dos grupos, minutos (1m a 30m) y horas (1h a 4h), con el actual marcado; elegir uno lo aplica y cierra el panel, que también se cierra con un clic fuera o con Escape. Vale en vivo y en una sesión o un perfil pasados;
   - desplegable **gex**, con todo lo del GEX; el botón resume la métrica y el perfil (`VOL · último`), y el panel se cierra con un clic fuera o con Escape:
     - perfil: "último" y una foto cada 15 minutos;
     - métrica: VOL u OI;

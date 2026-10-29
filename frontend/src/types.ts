@@ -1,11 +1,11 @@
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
+import type { Interval } from './interval.ts'
+
 export type IbStatus = 'connected' | 'disconnected'
 
 // Whether it's SPY's regular trading hours
 export type Market = 'open' | 'closed'
-
-export type Interval = '1m' | '5m' | '15m'
 
 // A candle, timed by its start in Unix seconds; volume null where IB has
 // none (an index)

@@ -22,18 +22,17 @@ import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
 import {
   dayET,
-  intervalSeconds,
   lastSessionLength,
   opensSession,
   sessionStarts,
   timeET,
 } from '../time.ts'
+import { intervalSeconds, type Interval } from '../interval.ts'
 import type { Bubbles } from '../liquidity.ts'
 import type {
   BookSample,
   Candle,
   Group,
-  Interval,
   Metric,
   ProfileBar,
   ProfileStrike,

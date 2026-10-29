@@ -15,15 +15,15 @@ Que las velas puedan ser de cualquiera de los 12 intervalos: 1, 2, 3, 5, 10, 15,
 
 ## Criterios de aceptación
 
-- [ ] Prueba por la API: `/api/candles/SPY?interval=1h` pide a IB barras de `1 hour` y las sirve; `interval=7m` da el error de hoy.
-- [ ] Prueba por `/ws`: un `subscribe` a `2m` abre su suscripción de velas con `2 mins`, y sus velas llegan como mensajes `candle` con `interval` `2m`.
-- [ ] Prueba del `Scheduler` sobre el `Clock`: tras el cierre, la caché de la watchlist pide 1m, 5m y 15m de cada ticker, y ningún otro intervalo.
-- [ ] Test en vitest del modelo: los 12 intervalos en orden, la duración de cada uno y los grupos.
+- [x] Prueba por la API: `/api/candles/SPY?interval=1h` pide a IB barras de `1 hour` y las sirve; `interval=7m` da el error de hoy.
+- [x] Prueba por `/ws`: un `subscribe` a `2m` abre su suscripción de velas con `2 mins`, y sus velas llegan como mensajes `candle` con `interval` `2m`.
+- [x] Prueba del `Scheduler` sobre el `Clock`: tras el cierre, la caché de la watchlist pide 1m, 5m y 15m de cada ticker, y ningún otro intervalo.
+- [x] Test en vitest del modelo: los 12 intervalos en orden, la duración de cada uno y los grupos.
 - [ ] Comprobado en el navegador:
   - elegir 1h en el desplegable trae velas de 1 hora, con las burbujas, el mapa, las líneas de sesión y la marca de agua (`SPY 1h`);
   - igual con 2m y con 20m;
   - igual en una sesión pasada;
   - un intervalo ya mirado vuelve a cargar desde la caché con IB caído.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md`: §7.6 (los valores de `interval`), §7.7 (los intervalos y los de la watchlist), §7.8 (`interval` de `/api/candles` y del `subscribe`) y §8.1 (el desplegable);
   - `CLAUDE.md`: las entradas de `candles.py`, `scheduler.py` y el módulo del intervalo.

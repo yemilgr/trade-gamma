@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { minutesSeconds, secondsLeftInCandle } from '../time.ts'
-import type { Interval } from '../types.ts'
+import type { Interval } from '../interval.ts'
 
 /** The time now, updated at the start of each second. */
 function useNow(): Date {

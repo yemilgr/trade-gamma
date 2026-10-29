@@ -2,11 +2,11 @@ import type {
   BookSample,
   Candle,
   Group,
-  Interval,
   Profile,
   ProfileChoice,
   SearchMatch,
 } from './types.ts'
+import type { Interval } from './interval.ts'
 
 export class ApiError extends Error {
   readonly status: number

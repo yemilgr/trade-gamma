@@ -15,7 +15,8 @@ from .models import ET
 from .store import Store
 from .streams import Stream
 
-Interval = Literal["1m", "5m", "15m"]
+# IB's bar sizes of minutes and hours, but 8 hours: longer than a session
+Interval = Literal["1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "1h", "2h", "3h", "4h"]
 
 log = logging.getLogger(__name__)
 
@@ -29,9 +30,23 @@ class _Bars(NamedTuple):
 
 INTERVALS: dict[Interval, _Bars] = {
     "1m": _Bars("1 min", timedelta(minutes=1)),
+    "2m": _Bars("2 mins", timedelta(minutes=2)),
+    "3m": _Bars("3 mins", timedelta(minutes=3)),
     "5m": _Bars("5 mins", timedelta(minutes=5)),
+    "10m": _Bars("10 mins", timedelta(minutes=10)),
     "15m": _Bars("15 mins", timedelta(minutes=15)),
+    "20m": _Bars("20 mins", timedelta(minutes=20)),
+    "30m": _Bars("30 mins", timedelta(minutes=30)),
+    "1h": _Bars("1 hour", timedelta(hours=1)),
+    "2h": _Bars("2 hours", timedelta(hours=2)),
+    "3h": _Bars("3 hours", timedelta(hours=3)),
+    "4h": _Bars("4 hours", timedelta(hours=4)),
 }
+
+# The intervals the watchlist's candles cache is brought up to date at after
+# each close: every one would be 12 requests of 20 sessions per ticker, and
+# IB limits historical requests. The others are cached once looked at
+WATCHLIST_INTERVALS: tuple[Interval, ...] = ("1m", "5m", "15m")
 
 
 def candle(bar: BarData) -> dict:
