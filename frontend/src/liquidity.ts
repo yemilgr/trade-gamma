@@ -350,6 +350,18 @@ export function walls(samples: readonly Sample[], { floor, minSeconds }: WallOpt
   return held.sort((a, b) => a.intensity - b.intensity)
 }
 
+/**
+ * A wall's size, short, for its label: the shares under a thousand (850),
+ * then thousands and millions, with a decimal under ten (1.2k, 12k, 1.2M).
+ */
+export function wallSize(size: number): string {
+  // Rounded as it is said, so what rounds up to a thousand goes to the next unit
+  const short = (value: number) => (value < 10 ? Number(value.toFixed(1)) : Math.round(value))
+  if (Math.round(size) < 1e3) return String(Math.round(size))
+  if (short(size / 1e3) < 1e3) return `${short(size / 1e3)}k`
+  return `${short(size / 1e6)}M`
+}
+
 // The backend's LIQ_SAMPLE_SECONDS default, until two samples say otherwise
 const DEFAULT_SAMPLE_SECONDS = 2
 

@@ -17,6 +17,7 @@ import {
   timeX,
   WALL_OPTIONS,
   walls,
+  wallSize,
   type HeatView,
   type Sample,
   type Wall,
@@ -31,11 +32,22 @@ const COLOR_STEPS = 100
 // A wall is a bar this high, and never narrower, in pixels
 const WALL_HEIGHT = 4
 const MIN_WALL_WIDTH = 2
+// An alive wall's size: its font, its line's height, the space either side of
+// it, and its gap from the bar or the strip, in pixels
+const SIZE_FONT = "10px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+const SIZE_HEIGHT = 12
+const SIZE_PADDING = 2
+const SIZE_GAP = 4
+
+// Where an alive wall's size goes: from x, right of the end of its bar, at its
+// price's y, its text reaching limit at most, left of the strip
+type SizeLabel = { size: number; x: number; y: number; limit: number }
 
 /**
  * The liquidity map: behind the candles, over the gamma zones, cut off at the
  * bars' strip, the book's samples as their walls (a bar at each wall's price
- * for as long as it was held) or as points (the heatmap of every level). It
+ * for as long as it was held) or as points (the heatmap of every level). An
+ * alive wall's size goes over the candles, at the right of its bar. It
  * follows the chart's zoom and scroll, and gives the price scale nothing (no
  * autoscaleInfo): the strikes still set it.
  */
@@ -47,6 +59,10 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private wallOptions = WALL_OPTIONS
   // The walls of the samples with these options, worked out when first drawn
   private walls: Wall[] | null = null
+  // The alive walls' sizes as the walls were last drawn: the map's view (at
+  // the bottom) fills them, and the sizes' view (normal, so drawn after it in
+  // the same frame) draws them over the candles, under what's attached later
+  private sizes: SizeLabel[] = []
   private candleTimes: readonly number[] = []
   private interval = 0
   private colors: string[] = []
@@ -56,10 +72,18 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private readonly views: readonly IPrimitivePaneView[]
   // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
   private readonly stripWidth: (paneWidth: number) => number
+  // The colors of an alive wall's size and of what's behind it
+  private readonly sizeColor: string
+  private readonly background: string
 
-  constructor(stripWidth: (paneWidth: number) => number) {
+  constructor(stripWidth: (paneWidth: number) => number, sizeColor: string, background: string) {
     this.stripWidth = stripWidth
-    this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+    this.sizeColor = sizeColor
+    this.background = background
+    this.views = [
+      { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) },
+      { zOrder: () => 'normal', renderer: () => ({ draw: (t) => this.drawSizes(t) }) },
+    ]
   }
 
   /** Draw these samples, in time order. */
@@ -119,6 +143,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
 
   private draw(target: Target) {
     const { chart, series } = this
+    this.sizes = []
     if (!chart || !series || !this.interval || this.samples.length === 0) return
     const timeScale = chart.timeScale()
     const axis = {
@@ -161,6 +186,30 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
       if (right <= left || bottom <= top) continue
       context.fillStyle = this.color(wall.intensity)
       context.fillRect(left, top, right - left, bottom - top)
+      if (wall.alive) this.sizes.push({ size: wall.size, x: right + SIZE_GAP, y, limit: area.right - SIZE_GAP })
     }
+  }
+
+  // The alive walls' sizes, over the candles, each over the color behind the
+  // map: right of its bar, or against the strip if it won't fit. Of two that
+  // would overlap, the larger wall's
+  private drawSizes(target: Target) {
+    if (this.sizes.length === 0) return
+    target.useMediaCoordinateSpace(({ context }) => {
+      context.font = SIZE_FONT
+      context.textBaseline = 'middle'
+      const drawn: number[] = []
+      for (const { size, x, y, limit } of [...this.sizes].sort((a, b) => b.size - a.size)) {
+        if (drawn.some((other) => Math.abs(other - y) < SIZE_HEIGHT)) continue
+        drawn.push(y)
+        const text = wallSize(size)
+        const width = context.measureText(text).width
+        const left = Math.min(x, limit - width)
+        context.fillStyle = this.background
+        context.fillRect(left - SIZE_PADDING, y - SIZE_HEIGHT / 2, width + 2 * SIZE_PADDING, SIZE_HEIGHT)
+        context.fillStyle = this.sizeColor
+        context.fillText(text, left, y)
+      }
+    })
   }
 }

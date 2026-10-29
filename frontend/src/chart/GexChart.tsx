@@ -307,7 +307,7 @@ export function GexChart({
     const profile = new GexProfilePrimitive()
     const stripWidth = (paneWidth: number) => profile.stripWidth(paneWidth)
     // Over the zones, under the volume and the candles
-    const heatmap = new HeatmapPrimitive(stripWidth)
+    const heatmap = new HeatmapPrimitive(stripWidth, cssColor('--text-muted'), cssColor('--bg'))
     series.attachPrimitive(heatmap)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)

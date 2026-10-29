@@ -77,9 +77,9 @@ Un modo nuevo del mapa, **muros**, que pasa a ser el de por defecto. En lugar de
   - `setMode(mode)`, y `setWallOptions({ floor, minSeconds })`. Los muros se calculan con `walls` al cambiar las muestras o las opciones, no en cada dibujo;
   - en modo puntos dibuja `heatmap`, como hoy;
   - en modo muros, cada muro es un rectángulo de `WALL_HEIGHT` (4 px) de alto centrado en `priceToCoordinate(price)`, de `timeX(start)` a `timeX(end)`, al menos de 2 px de ancho, con `heatColor(intensity)`. Recortado a la zona de las velas, como el mapa de puntos. Un muro sin x o y en el gráfico no se dibuja;
-  - cada muro vivo lleva a la derecha de su barra su tamaño (`wallSize`), en texto pequeño `--text-muted`. Si no cabe antes de la franja de las barras, va pegado a su borde, dentro de la zona de las velas.
+  - cada muro vivo lleva a la derecha de su barra su tamaño (`wallSize`), en texto pequeño `--text-muted` sobre un fondo `--bg`, en una vista propia (`normal`) por encima de las velas: un muro vivo acaba en la vela en curso, y debajo de ella no se leía. Si no cabe antes de la franja de las barras, va pegado a su borde, dentro de la zona de las velas. De dos etiquetas que se solaparían (muros vivos a un centavo), solo la del muro más grande.
 - **`GexChart`** le pasa el modo y las opciones de las capas, como hoy `mapFloor`. **`App`** no cambia: las capas ya se guardan y se pasan enteras.
-- El orden de los primitives no cambia: los muros se dibujan donde el mapa, bajo el volumen, las velas y las burbujas.
+- El orden de los primitives no cambia: los muros se dibujan donde el mapa, bajo el volumen, las velas y las burbujas. El tamaño de los muros vivos va en una segunda vista del mismo primitive, `normal`: sobre las velas, bajo los indicadores, las burbujas y el crosshair.
 
 ## Decisiones de pruebas
 

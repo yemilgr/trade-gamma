@@ -12,6 +12,7 @@ import {
   timeX,
   visibleBubbles,
   walls,
+  wallSize,
   type Group,
   type HeatView,
   type Sample,
@@ -480,5 +481,27 @@ describe('walls', () => {
 
   test('no samples, no walls', () => {
     expect(walls([], MINUTE)).toEqual([])
+  })
+})
+
+describe('wallSize', () => {
+  test('shares as they are under a thousand', () => {
+    expect(wallSize(850)).toBe('850')
+  })
+
+  test('thousands with a decimal under ten thousand, none from there', () => {
+    expect(wallSize(1200)).toBe('1.2k')
+    expect(wallSize(1000)).toBe('1k')
+    expect(wallSize(12_340)).toBe('12k')
+  })
+
+  test('millions likewise', () => {
+    expect(wallSize(1_200_000)).toBe('1.2M')
+    expect(wallSize(15_000_000)).toBe('15M')
+  })
+
+  test('what rounds up to the next unit is said in it', () => {
+    expect(wallSize(999.6)).toBe('1k')
+    expect(wallSize(999_999)).toBe('1M')
   })
 })
