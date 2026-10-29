@@ -1,6 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import type { IndicatorId, Notice } from '../indicators.ts'
+import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
 import type { Interval } from '../interval.ts'
@@ -35,9 +35,10 @@ type Props = {
   dtes: number[]
   // The liquidity layers and how they're drawn
   layers: Layers
-  // Which indicators are on, and why each isn't drawn over the candles on screen
+  // Which indicators are on, and whether each draws a line over the candles
+  // on the chart, and if not, why
   indicatorLayers: IndicatorLayers
-  indicatorNotices: Record<IndicatorId, Notice | null>
+  indicatorStatuses: IndicatorStatuses
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
@@ -68,7 +69,7 @@ export function TopBar({
   dtes,
   layers,
   indicatorLayers,
-  indicatorNotices,
+  indicatorStatuses,
   error,
   notice,
   profileTs,
@@ -119,7 +120,7 @@ export function TopBar({
       <LiquidityMenu layers={layers} onLayers={onLayers} />
       <IndicatorsMenu
         layers={indicatorLayers}
-        notices={indicatorNotices}
+        statuses={indicatorStatuses}
         onLayers={onIndicatorLayers}
       />
       {error ? (

@@ -1,8 +1,8 @@
 // Which indicators are drawn over the candles, each on or off
 
-import { INDICATORS, type IndicatorId } from './indicators.ts'
+import { perIndicator, type PerIndicator } from './indicators.ts'
 
-export type IndicatorLayers = Record<IndicatorId, boolean>
+export type IndicatorLayers = PerIndicator<boolean>
 
 // Where this browser keeps them
 const KEY = 'trade-gamma.indicators'
@@ -19,9 +19,7 @@ export function loadIndicatorLayers(): IndicatorLayers {
   } catch {
     // Unreadable: start with all off
   }
-  return Object.fromEntries(
-    INDICATORS.map(({ id }) => [id, kept?.[id] === true]),
-  ) as IndicatorLayers
+  return perIndicator(({ id }) => kept?.[id] === true)
 }
 
 /** Keeps them in this browser, if it lets them be kept. */

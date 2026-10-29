@@ -748,23 +748,16 @@ kbd {
   white-space: nowrap;
 }
 
-.menu .menu-switch:has(input:disabled) {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.menu .menu-switch:has(input:disabled):hover {
-  background: none;
-}
-
-/* What the bubbles are off: their kinds, and the percentile they're from */
-.menu .menu-group:disabled .menu-switch,
+/* What's off: the bubbles' kinds and the percentile they're from, with
+   the bubbles off (a disabled fieldset disables its inputs), and an
+   indicator with nothing to draw */
+.menu .menu-switch:has(input:disabled),
 .menu-row:has(select:disabled) {
   opacity: 0.5;
   cursor: default;
 }
 
-.menu .menu-group:disabled .menu-switch:hover {
+.menu .menu-switch:has(input:disabled):hover {
   background: none;
 }
 

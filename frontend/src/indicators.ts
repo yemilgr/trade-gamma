@@ -1,6 +1,7 @@
 // The indicators drawn over the candles, worked out from the candles of the
 // interval shown (the one in progress too), as TradingView does
 
+import type { IndicatorLayers } from './indicatorLayers.ts'
 import type { Interval } from './interval.ts'
 import { sessionStarts } from './time.ts'
 import type { Candle } from './types.ts'
@@ -13,8 +14,8 @@ export type Segment = Point[]
 
 export type IndicatorId = 'vwap' | 'sma20' | 'sma50' | 'sma200'
 
-// Why an indicator isn't drawn on these candles, said beside its switch,
-// and whether that switch is then disabled
+// Why an indicator draws nothing over candles that are there, said beside
+// its switch, and whether that switch is then disabled
 export type Notice = { text: string; disables: boolean }
 
 export type Indicator = {
@@ -27,8 +28,8 @@ export type Indicator = {
   color: string
   // Its stretches over these candles, in time order
   segments: (candles: readonly Candle[]) => Segment[]
-  // Why it isn't drawn over these candles, if it isn't; none with no candles
-  notice: (candles: readonly Candle[], interval: Interval) => Notice | null
+  // Why it has none over candles that are there, at this interval
+  notice: (interval: Interval) => Notice
 }
 
 function movingAverage(period: 20 | 50 | 200): Indicator {
@@ -38,10 +39,8 @@ function movingAverage(period: 20 | 50 | 200): Indicator {
     title: String(period),
     color: `--indicator-sma${period}`,
     segments: (candles) => sma(candles, period),
-    notice: (candles, interval) =>
-      candles.length > 0 && candles.length < period
-        ? { text: `pocas velas a ${interval}`, disables: false }
-        : null,
+    // Fewer candles than its period
+    notice: (interval) => ({ text: `pocas velas a ${interval}`, disables: false }),
   }
 }
 
@@ -52,10 +51,7 @@ const SESSION_VWAP: Indicator = {
   title: 'VWAP',
   color: '--indicator-vwap',
   segments: vwap,
-  notice: (candles) =>
-    candles.length > 0 && candles.every((candle) => candle.volume === null)
-      ? { text: 'sin volumen', disables: true }
-      : null,
+  notice: () => ({ text: 'sin volumen', disables: true }),
 }
 
 // In the dropdown's order, and its summary's
@@ -66,26 +62,61 @@ export const INDICATORS: readonly Indicator[] = [
   movingAverage(200),
 ]
 
-/** What each indicator says of these candles at this interval. */
-export function indicatorNotices(
+// Something of each indicator
+export type PerIndicator<T> = Record<IndicatorId, T>
+
+/** That something of each indicator, in INDICATORS' order. */
+export function perIndicator<T>(value: (indicator: Indicator) => T): PerIndicator<T> {
+  return Object.fromEntries(
+    INDICATORS.map((indicator) => [indicator.id, value(indicator)]),
+  ) as PerIndicator<T>
+}
+
+// What an indicator draws over the candles, and why nothing if it draws
+// nothing over candles that are there
+export type IndicatorLine = { segments: Segment[]; notice: Notice | null }
+
+/**
+ * What each indicator draws over these candles (those on the chart, the
+ * live ones too) at this interval: with no candles, while a ticker loads,
+ * nothing and no notice.
+ */
+export function indicatorLines(
   candles: readonly Candle[],
   interval: Interval,
-): Record<IndicatorId, Notice | null> {
-  return Object.fromEntries(
-    INDICATORS.map((indicator) => [indicator.id, indicator.notice(candles, interval)]),
-  ) as Record<IndicatorId, Notice | null>
+): PerIndicator<IndicatorLine> {
+  return perIndicator((indicator) => {
+    const segments = indicator.segments(candles)
+    const drawsNothing = candles.length > 0 && segments.length === 0
+    return { segments, notice: drawsNothing ? indicator.notice(interval) : null }
+  })
+}
+
+// What the dropdown knows of an indicator over the candles on the chart
+export type IndicatorStatus = { drawable: boolean; notice: Notice | null }
+export type IndicatorStatuses = PerIndicator<IndicatorStatus>
+
+// With no candles on the chart: nothing to draw, nothing to say
+export const NOTHING_DRAWN: IndicatorStatuses = perIndicator(() => ({
+  drawable: false,
+  notice: null,
+}))
+
+/** Of each indicator, whether it has a line to draw and, if not, why. */
+export function indicatorStatuses(lines: PerIndicator<IndicatorLine>): IndicatorStatuses {
+  return perIndicator(({ id }) => ({
+    drawable: lines[id].segments.length > 0,
+    notice: lines[id].notice,
+  }))
 }
 
 /**
  * What the dropdown's button says: the titles of those on that are drawn,
- * in order (VWAP · 20 · 200), or "ninguno". One with a notice draws nothing.
+ * in order (VWAP · 20 · 200), or "ninguno".
  */
-export function indicatorSummary(
-  on: Record<IndicatorId, boolean>,
-  notices: Record<IndicatorId, Notice | null>,
-): string {
-  const shown = INDICATORS.filter(({ id }) => on[id] && !notices[id])
-  return shown.map((indicator) => indicator.title).join(' · ') || 'ninguno'
+export function indicatorSummary(on: IndicatorLayers, statuses: IndicatorStatuses): string {
+  const drawn = INDICATORS.filter(({ id }) => on[id] && statuses[id].drawable)
+  return drawn.map((indicator) => indicator.title).join(' · ') || 'ninguno'
 }
 
 /**

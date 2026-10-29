@@ -22,7 +22,7 @@ import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from './liqui
 import { loadRecents, saveRecents } from './recents.ts'
 import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
 import { loadIndicatorLayers, saveIndicatorLayers } from './indicatorLayers.ts'
-import { indicatorNotices } from './indicators.ts'
+import { NOTHING_DRAWN } from './indicators.ts'
 import { loadLayers, saveLayers } from './layers.ts'
 import {
   BUBBLES,
@@ -146,6 +146,9 @@ function App() {
   const [layers, setLayers] = useState(loadLayers)
   // The indicators drawn over the candles, kept in the browser
   const [indicatorLayers, setIndicatorLayers] = useState(loadIndicatorLayers)
+  // Whether each draws a line over the candles on the chart, and if not,
+  // why: the chart says, as it has the live candles too
+  const [indicatorStatuses, setIndicatorStatuses] = useState(NOTHING_DRAWN)
   // The latest session to have opened: today's from its open, else the
   // last one's (Friday's on a weekend). A guess until the backend says
   const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
@@ -526,11 +529,6 @@ function App() {
       interval,
     })
   }
-  // Why each indicator isn't drawn over the candles on screen, if it isn't
-  const notices = useMemo(
-    () => indicatorNotices(shown?.candles ?? NO_CANDLES, shown?.interval ?? requested.interval),
-    [shown?.candles, shown?.interval, requested.interval],
-  )
   const notice =
     [
       candlesNotice,
@@ -555,7 +553,7 @@ function App() {
         dtes={dtes}
         layers={layers}
         indicatorLayers={indicatorLayers}
-        indicatorNotices={notices}
+        indicatorStatuses={indicatorStatuses}
         error={error ?? profileFailure}
         notice={notice}
         profileTs={shownProfile?.ts ?? null}
@@ -642,7 +640,8 @@ function App() {
           bubbles={bubbles}
           samples={samples}
           mapFloor={layers.mapFloor}
-          indicators={indicatorLayers}
+          indicatorLayers={indicatorLayers}
+          onIndicatorStatuses={setIndicatorStatuses}
           loading={loading}
         />
       </main>

@@ -21,7 +21,7 @@ import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import { INDICATORS, type IndicatorId } from '../indicators.ts'
+import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { Bubbles } from '../liquidity.ts'
 import {
@@ -87,7 +87,10 @@ type Props = {
   // The intensity under which the map paints no cell
   mapFloor: number
   // Which indicators are drawn over the candles
-  indicators: IndicatorLayers
+  indicatorLayers: IndicatorLayers
+  // Hears, on each change, whether each indicator draws a line over the
+  // candles on the chart (the live ones too), and if not, why
+  onIndicatorStatuses: (statuses: IndicatorStatuses) => void
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
   ref?: Ref<GexChartHandle>
@@ -228,7 +231,8 @@ export function GexChart({
   bubbles,
   samples,
   mapFloor,
-  indicators,
+  indicatorLayers,
+  onIndicatorStatuses,
   loading,
   ref,
 }: Props) {
@@ -237,6 +241,11 @@ export function GexChart({
   const [hover, setHover] = useState<Hover | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
+  // The chart, made once, tells the latest listener
+  const onIndicatorStatusesRef = useRef(onIndicatorStatuses)
+  useEffect(() => {
+    onIndicatorStatusesRef.current = onIndicatorStatuses
+  }, [onIndicatorStatuses])
 
   useEffect(() => {
     const chart = createChart(containerRef.current!, {
@@ -298,8 +307,10 @@ export function GexChart({
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
     // Over the candles and the levels, under the bubbles
-    const indicatorLines = new IndicatorsPrimitive(stripWidth, cssColor('--bg'))
-    series.attachPrimitive(indicatorLines)
+    const indicators = new IndicatorsPrimitive(stripWidth, cssColor('--bg'), (statuses) =>
+      onIndicatorStatusesRef.current(statuses),
+    )
+    series.attachPrimitive(indicators)
     const bubbles = new BubblesPrimitive(stripWidth)
     series.attachPrimitive(bubbles)
     const current: Chart = {
@@ -313,7 +324,7 @@ export function GexChart({
       levelLabels,
       bubbles,
       heatmap,
-      indicators: indicatorLines,
+      indicators,
       snapshotLine,
       spotLine: null,
       levelLines: [],
@@ -354,11 +365,16 @@ export function GexChart({
     const current = chartRef.current!
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
-    current.indicators.setCandles(candles)
     markSessions(current)
     placeBubbles(current, intervalRef.current)
     keepCandlesLeft(current)
   }, [candles])
+
+  // The indicators' notices name the interval, which changes with the
+  // candles but while a ticker loads, with none
+  useEffect(() => {
+    chartRef.current!.indicators.setCandles(candles, interval)
+  }, [candles, interval])
 
   useEffect(() => {
     intervalRef.current = interval
@@ -383,9 +399,9 @@ export function GexChart({
   }, [mapFloor])
 
   useEffect(() => {
-    const colors = Object.fromEntries(INDICATORS.map(({ id, color }) => [id, cssColor(color)]))
-    chartRef.current!.indicators.setIndicators(indicators, colors as Record<IndicatorId, string>)
-  }, [indicators])
+    const colors = perIndicator(({ color }) => cssColor(color))
+    chartRef.current!.indicators.setIndicators(indicatorLayers, colors)
+  }, [indicatorLayers])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)

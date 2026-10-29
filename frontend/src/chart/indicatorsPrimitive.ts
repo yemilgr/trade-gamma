@@ -12,11 +12,15 @@ import type {
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import {
   INDICATORS,
+  indicatorLines,
+  indicatorStatuses,
   withLiveCandle,
   type Indicator,
-  type IndicatorId,
+  type IndicatorStatuses,
+  type PerIndicator,
   type Segment,
 } from '../indicators.ts'
+import type { Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -25,16 +29,36 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 type Line = { indicator: Indicator; color: string; segments: Segment[] }
 
 /**
+ * The points, in media pixels, to stroke for a stretch drawn at these: a
+ * lone point, which a line through it wouldn't show, as a level tick across
+ * its candle, halfWidth to each side.
+ */
+export function strokePoints(
+  points: readonly [number, number][],
+  halfWidth: number,
+): [number, number][] {
+  if (points.length !== 1) return [...points]
+  const [[x, y]] = points
+  return [
+    [x - halfWidth, y],
+    [x + halfWidth, y],
+  ]
+}
+
+/**
  * The indicators on, as thin lines over the candles and under the bubbles,
  * cut off at the bars' strip, each stretch apart; and each one's last value
  * on the price axis, with its title, in its color. They follow the chart's
  * zoom and scroll, and give the price scale nothing (no autoscaleInfo): a
- * moving average far from the price doesn't squash the candles.
+ * moving average far from the price doesn't squash the candles. Whoever
+ * made it hears, on each change, what each indicator draws over the candles
+ * it has (the live ones too), so the dropdown says just that.
  */
 export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private candles: readonly Candle[] = []
+  private interval: Interval | null = null
   private on: IndicatorLayers | null = null
-  private colors: Partial<Record<IndicatorId, string>> = {}
+  private colors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private chart: IChartApi | null = null
@@ -45,16 +69,26 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private readonly stripWidth: (paneWidth: number) => number
   // The labels' text color, over each indicator's own
   private readonly labelText: string
+  // Hears what each indicator draws over the candles, when that changes
+  private readonly onStatuses: (statuses: IndicatorStatuses) => void
+  // The last it heard, to tell it only changes
+  private statusesHeard: string | null = null
 
-  constructor(stripWidth: (paneWidth: number) => number, labelText: string) {
+  constructor(
+    stripWidth: (paneWidth: number) => number,
+    labelText: string,
+    onStatuses: (statuses: IndicatorStatuses) => void,
+  ) {
     this.stripWidth = stripWidth
     this.labelText = labelText
+    this.onStatuses = onStatuses
     this.views = [{ renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
-  /** The candles on the chart, in time order, as loaded. */
-  setCandles(candles: readonly Candle[]) {
+  /** The candles on the chart, in time order, as loaded, and their interval. */
+  setCandles(candles: readonly Candle[], interval: Interval) {
     this.candles = candles
+    this.interval = interval
     this.recompute()
   }
 
@@ -65,7 +99,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Which indicators to draw, and in which colors. */
-  setIndicators(on: IndicatorLayers, colors: Record<IndicatorId, string>) {
+  setIndicators(on: IndicatorLayers, colors: PerIndicator<string>) {
     this.on = on
     this.colors = colors
     this.recompute()
@@ -93,16 +127,24 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
 
   // All of it again on each change: at most ~7,800 candles (20 sessions at 1m)
   private recompute() {
-    const { on, candles } = this
+    const { on, candles, interval } = this
+    if (interval === null) return
+    const lines = indicatorLines(candles, interval)
     this.lines = INDICATORS.filter(({ id }) => on?.[id])
       .map((indicator) => ({
         indicator,
         color: this.colors[indicator.id] ?? '',
-        segments: indicator.segments(candles),
+        segments: lines[indicator.id].segments,
       }))
       .filter((line) => line.segments.length > 0)
     this.axisViews = this.lines.map((line) => this.axisView(line))
     this.requestUpdate?.()
+    const statuses = indicatorStatuses(lines)
+    const heard = JSON.stringify(statuses)
+    if (heard !== this.statusesHeard) {
+      this.statusesHeard = heard
+      this.onStatuses(statuses)
+    }
   }
 
   // The last value of the last stretch, titled: `20 763.53`
@@ -121,6 +163,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     const { chart, series } = this
     if (!chart || !series || this.lines.length === 0) return
     const timeScale = chart.timeScale()
+    // A lone point's tick is as wide as a candle's room, and shows at any zoom
+    const halfWidth = Math.max(timeScale.options().barSpacing / 2, 2)
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       // Only over the candles, not the bars' strip
       const reach = mediaSize.width - this.stripWidth(mediaSize.width)
@@ -133,16 +177,17 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
       for (const { color, segments } of this.lines) {
         context.strokeStyle = color
         for (const segment of segments) {
-          context.beginPath()
-          let started = false
+          const placed: [number, number][] = []
           for (const point of segment) {
             const x = timeScale.timeToCoordinate(point.time as Time)
             const y = series.priceToCoordinate(point.value)
-            if (x === null || y === null) continue
-            if (started) context.lineTo(x, y)
-            else context.moveTo(x, y)
-            started = true
+            if (x !== null && y !== null) placed.push([x, y])
           }
+          const stroke = strokePoints(placed, halfWidth)
+          if (stroke.length === 0) continue
+          context.beginPath()
+          context.moveTo(...stroke[0])
+          for (const point of stroke.slice(1)) context.lineTo(...point)
           context.stroke()
         }
       }
