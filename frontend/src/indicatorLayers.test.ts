@@ -21,14 +21,19 @@ function stubStorage(store: Record<string, string> | 'throws') {
   })
 }
 
-const ALL_OFF: IndicatorLayers = { sma20: false, sma50: false, sma200: false }
+const ALL_OFF: IndicatorLayers = { vwap: false, sma20: false, sma50: false, sma200: false }
 
 describe('the indicators kept in the browser', () => {
   test('come back as they were left', () => {
     stubStorage({})
-    const layers: IndicatorLayers = { sma20: true, sma50: false, sma200: true }
+    const layers: IndicatorLayers = { vwap: true, sma20: true, sma50: false, sma200: true }
     saveIndicatorLayers(layers)
     expect(loadIndicatorLayers()).toEqual(layers)
+  })
+
+  test('the VWAP off if it was never kept, as before it existed', () => {
+    stubStorage({ 'trade-gamma.indicators': '{"sma20":true,"sma50":false,"sma200":true}' })
+    expect(loadIndicatorLayers()).toEqual({ ...ALL_OFF, sma20: true, sma200: true })
   })
 
   test('all off with nothing kept', () => {

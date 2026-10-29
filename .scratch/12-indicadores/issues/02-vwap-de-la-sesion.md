@@ -1,6 +1,6 @@
 # 02 — VWAP de la sesión
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**VWAP**, **sesión**, **indicador**). Spec: [12 — Indicadores](../spec.md): "Cálculo" (VWAP y avisos) y "Frontend". Relacionado: `docs/SPEC.md` §8.1 y §8.2.
@@ -22,19 +22,29 @@ El VWAP como cuarto indicador del desplegable, el primero en el orden: `VWAP · 
 
 ## Criterios de aceptación
 
-- [ ] Test en vitest del VWAP:
+- [x] Test en vitest del VWAP:
   - valores a mano con el precio típico;
   - vuelve a empezar en la primera vela de cada sesión, un tramo por sesión;
   - una vela con `volume` `null` no suma;
   - una sesión sin volumen no da tramo;
   - velas sin ningún volumen no dan ninguno y dan el aviso "sin volumen";
   - una vela viva que sustituye a la última cambia el último punto.
-- [ ] Test en vitest: `loadIndicatorLayers` con `vwap`, apagado si falta.
-- [ ] `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] Test en vitest: `loadIndicatorLayers` con `vwap`, apagado si falta.
+- [x] `npm run typecheck`, `npm run lint` y `npm test` pasan.
 - [ ] Comprobado en el navegador:
   - en SPY a 5m, el VWAP empieza en la primera vela de cada sesión, cortado de la anterior, y su valor de hoy se parece al de TradingView a 5m;
   - a 1h sigue saliendo, una línea corta por sesión;
   - se mueve con la vela en curso;
   - en SPX el interruptor sale deshabilitado con "sin volumen" y el resumen no lo nombra, y al volver a SPY reaparece encendido;
   - en una sesión pasada y con un perfil pasado sigue a las velas.
-- [ ] Documentación actualizada: `docs/SPEC.md` §8.1 y §8.2 (el VWAP) y las entradas de `indicators.ts` e `indicatorsPrimitive.ts` en `CLAUDE.md`.
+- [x] Documentación actualizada: `docs/SPEC.md` §8.1 y §8.2 (el VWAP) y las entradas de `indicators.ts` e `indicatorsPrimitive.ts` en `CLAUDE.md`.
+
+## Comments
+
+Implementado en la rama `t12-02-vwap` (2026-10-29), con TDD: `vwap(candles)` en `indicators.ts` (las velas agrupadas por su fecha ET con `sessionStarts`, un tramo por sesión), la entrada `vwap` primera en `INDICATORS` con su aviso "sin volumen" (`disables: true`) y el token `--indicator-vwap` (`#e65bd4`). El primitive, el desplegable y `indicatorLayers.ts` no han cambiado: recorren `INDICATORS`. Typecheck, lint y los 226 tests de vitest pasan.
+
+Cambio pedido sobre la marcha, de acuerdo con la spec ("el resumen de los encendidos y dibujables"): `indicatorSummary` deja fuera cualquier indicador con aviso, no solo el que su aviso deshabilita, porque un aviso siempre quiere decir que no se dibuja; así "pocas velas a 1h" tampoco cuenta en el resumen. Lo dicho en el ticket 01 sobre el resumen queda sustituido por esto.
+
+"Sin volumen" sale cuando todas las velas cargadas tienen `volume` `null` (el backend da `null` para el 0 de un índice). Como los demás avisos, se calcula con las velas cargadas, no con las vivas.
+
+No se ha comprobado nada en el navegador: queda todo el bloque "Comprobado en el navegador" por hacer a mano, y ajustar a ojo el tono de `--indicator-vwap` junto a `--negative` y a los niveles de VOL.

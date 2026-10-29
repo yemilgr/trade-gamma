@@ -33,8 +33,9 @@
   --bubble-off: rgba(138, 147, 166, 0.9);
   --positive-zone: rgba(63, 182, 139, 0.06);
   --negative-zone: rgba(224, 85, 97, 0.06);
-  /* The indicators' lines, apart from the GEX's levels: yellow, violet, and
-     a light gray darker than the zero gamma's */
+  /* The indicators' lines, apart from the GEX's levels: magenta, yellow,
+     violet, and a light gray darker than the zero gamma's */
+  --indicator-vwap: #e65bd4;
   --indicator-sma20: #f2d544;
   --indicator-sma50: #a77bf3;
   --indicator-sma200: #b0b6c3;
