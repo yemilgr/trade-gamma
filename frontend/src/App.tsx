@@ -24,11 +24,11 @@ import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
 import { loadLayers, saveLayers } from './layers.ts'
 import {
   BUBBLES,
-  INTERVAL,
   LAUNCHER,
   LIQUIDITY_MAP,
   RESET_VIEW,
   SHORTCUTS_HELP,
+  TYPED_INTERVAL,
   TYPED_TICKER,
 } from './shortcut.ts'
 import { candlesEndET, guessLatestSession } from './time.ts'
@@ -173,7 +173,9 @@ function App() {
   // launcher with it, a digit the interval dialog, closing the help
   useEffect(() => {
     const dialogOpen = launcher !== null || shortcutsOpen || intervalDialog !== null
-    const typedOutside = (event: KeyboardEvent) =>
+    // Neither in a text field nor with a dialog to type in open: the help,
+    // with nothing to type in, closes
+    const typedOutsideFieldsAndDialogs = (event: KeyboardEvent) =>
       launcher === null && intervalDialog === null && !inTextField(event.target)
     const onKey = (event: KeyboardEvent) => {
       if (LAUNCHER.matches(event)) {
@@ -198,11 +200,11 @@ function App() {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
         if (!dialogOpen) setLayers((on) => ({ ...on, bubbles: !on.bubbles }))
-      } else if (TYPED_TICKER.matches(event) && typedOutside(event)) {
+      } else if (TYPED_TICKER.matches(event) && typedOutsideFieldsAndDialogs(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
         setLauncher(event.key)
-      } else if (INTERVAL.matches(event) && typedOutside(event)) {
+      } else if (TYPED_INTERVAL.matches(event) && typedOutsideFieldsAndDialogs(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
         setIntervalDialog(event.key)
@@ -612,7 +614,7 @@ function App() {
           symbol={shown?.symbol ?? requested.symbol}
           interval={shown?.interval ?? requested.interval}
           candles={shown?.candles ?? NO_CANDLES}
-          countdown={
+          candleStart={
             market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
               ? candlesThrough
               : null

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { SHORTCUTS } from '../shortcut.ts'
+import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
   onClose: () => void
@@ -10,28 +11,14 @@ type Props = {
  * outside closes it, as its own shortcut does (in App).
  */
 export function ShortcutsHelp({ onClose }: Props) {
-  // Focus goes back where it was once the help closes
-  const [focused] = useState(() => document.activeElement)
   const panel = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     panel.current?.focus()
-    return () => {
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
-    }
-  }, [focused])
+  }, [])
 
   return (
-    <div
-      className="dialog-backdrop"
-      // On mousedown, with its default stopped, so the focus put back as the
-      // help closes stays there
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        event.preventDefault()
-        onClose()
-      }}
-    >
+    <DialogBackdrop onClose={onClose}>
       <div
         ref={panel}
         className="shortcuts"
@@ -63,6 +50,6 @@ export function ShortcutsHelp({ onClose }: Props) {
           </span>
         </div>
       </div>
-    </div>
+    </DialogBackdrop>
   )
 }

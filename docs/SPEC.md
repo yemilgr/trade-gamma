@@ -605,6 +605,10 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
     - **Filas:** cuántas da el libro SMART de SPY con TotalView y ArcaBook: probar 50, 100 y 200 y dejar `LIQ_DEPTH_ROWS` en el máximo sin cortes. Pendiente de comprobar con TWS y Level II; hoy son 50.
     - **Reset (317):** por el código de ib_async (`wrapper.py`, `error`), el 317 vacía `domBids` y `domAsks` del `Ticker`, así que el libro no se vacía a mano. Pendiente de comprobar con TWS.
 
+15. **Velas de 20m y de horas** (spec 11, intervalo por teclado), pendiente de comprobar con TWS (ticket 05):
+    - **Alineación:** cómo alinea IB, con `useRTH`, las velas cuyo intervalo no divide la sesión (20m, 1h, 2h, 3h y 4h): si la primera de 1h es 9:30–10:30, o 9:30–10:00 y luego 10:00–11:00, y cuánto dura la última de la sesión, también en un medio día. La cuenta atrás no depende de ello, porque cuenta desde el inicio de la vela en curso (§8.2), pero las líneas de sesión y `timeX` de las burbujas y del mapa suponen que cada vela dura su intervalo entero: una vela más corta pondría mal las burbujas de su final.
+    - **`keepUpToDate` con horas:** si mantiene al día las velas de horas: que actualice la vela en curso y abra la siguiente a su hora.
+
 ## 12. Orden de construcción
 
 Cada paso es una entrega vertical que se puede comprobar por sí sola.

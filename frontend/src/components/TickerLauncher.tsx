@@ -10,6 +10,7 @@ import {
   type Ticker,
 } from '../launcher.ts'
 import type { SearchMatch } from '../types.ts'
+import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { TickerIcon } from './TickerIcon.tsx'
 
 // IB is asked once typing stops for this long
@@ -86,8 +87,6 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
       ? moved.index
       : initialSelection(query, shown)
   const select = (index: number) => setMoved({ query, recents, search, index })
-  // Focus goes back where it was once the launcher closes
-  const [focused] = useState(() => document.activeElement)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const id = useId()
@@ -97,10 +96,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
     const field = input.current
     field?.focus()
     field?.setSelectionRange(field.value.length, field.value.length)
-    return () => {
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
-    }
-  }, [focused])
+  }, [])
 
   // IB is asked once typing stops
   useEffect(() => {
@@ -135,26 +131,8 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
   }
 
   return (
-    <div
-      className="dialog-backdrop"
-      // On mousedown, with its default stopped, so the focus put back as the
-      // launcher closes stays there
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      <div
-        className="launcher"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Cambiar de ticker"
-        // The field keeps the focus, whatever in the launcher is clicked
-        onMouseDown={(event) => {
-          if (event.target !== input.current) event.preventDefault()
-        }}
-      >
+    <DialogBackdrop onClose={onClose} field={input}>
+      <div className="launcher" role="dialog" aria-modal="true" aria-label="Cambiar de ticker">
         <div className="launcher-search">
           <input
             ref={input}
@@ -246,6 +224,6 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
           </span>
         </div>
       </div>
-    </div>
+    </DialogBackdrop>
   )
 }

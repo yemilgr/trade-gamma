@@ -20,6 +20,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
+import { intervalSeconds, type Interval } from '../interval.ts'
+import type { Bubbles } from '../liquidity.ts'
 import {
   dayET,
   lastSessionLength,
@@ -27,8 +29,6 @@ import {
   sessionStarts,
   timeET,
 } from '../time.ts'
-import { intervalSeconds, type Interval } from '../interval.ts'
-import type { Bubbles } from '../liquidity.ts'
 import type {
   BookSample,
   Candle,
@@ -62,7 +62,7 @@ type Props = {
   candles: Candle[]
   // The start, in Unix seconds, of the candle in progress, its countdown
   // shown: none with the market closed, nor in a past session
-  countdown: number | null
+  candleStart: number | null
   spot: number | null
   // When the profile shown was taken, in Unix seconds, if it isn't the live
   // one: a vertical line marks the candle it falls in
@@ -210,7 +210,7 @@ export function GexChart({
   symbol,
   interval,
   candles,
-  countdown,
+  candleStart,
   spot,
   snapshotAt,
   bars,
@@ -472,7 +472,7 @@ export function GexChart({
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
       <Legend levels={levels.filter((level) => level.kind === 'major')} />
-      {countdown !== null && <CandleCountdown start={countdown} interval={interval} />}
+      {candleStart !== null && <CandleCountdown start={candleStart} interval={interval} />}
       {loading && (
         <div className="chart-loading" role="status">
           cargando {symbol}…

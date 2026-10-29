@@ -1,5 +1,5 @@
 import { INTERVAL_GROUPS, type Interval } from '../interval.ts'
-import { INTERVAL } from '../shortcut.ts'
+import { TYPED_INTERVAL } from '../shortcut.ts'
 import { Menu } from './Menu.tsx'
 
 type Props = {
@@ -37,7 +37,7 @@ export function IntervalMenu({ interval, onInterval }: Props) {
             </fieldset>
           ))}
           <div className="menu-foot">
-            escribe un número · <kbd>{INTERVAL.hint}</kbd>
+            escribe un número · <kbd>{TYPED_INTERVAL.hint}</kbd>
           </div>
         </>
       )}

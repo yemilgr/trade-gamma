@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest'
 import {
   BUBBLES,
-  INTERVAL,
   LAUNCHER,
   LIQUIDITY_MAP,
   RESET_VIEW,
   SHORTCUTS,
   SHORTCUTS_HELP,
+  TYPED_INTERVAL,
   TYPED_TICKER,
 } from './shortcut.ts'
 
@@ -109,38 +109,38 @@ describe('TYPED_TICKER', () => {
   })
 })
 
-describe('INTERVAL', () => {
+describe('TYPED_INTERVAL', () => {
   test('is a digit, on the top row or the keypad, with Shift or not', () => {
     for (let digit = 0; digit <= 9; digit++) {
       for (const code of [`Digit${digit}`, `Numpad${digit}`]) {
-        expect(INTERVAL.matches(press(`${digit}`, code))).toBe(true)
-        expect(INTERVAL.matches(press(`${digit}`, code, { shiftKey: true }))).toBe(true)
+        expect(TYPED_INTERVAL.matches(press(`${digit}`, code))).toBe(true)
+        expect(TYPED_INTERVAL.matches(press(`${digit}`, code, { shiftKey: true }))).toBe(true)
       }
     }
   })
 
   test('by the key typed, not its place: Shift+7 on a Spanish keyboard is /', () => {
-    expect(INTERVAL.matches(press('/', 'Digit7', { shiftKey: true }))).toBe(false)
-    expect(INTERVAL.matches(press('&', 'Digit1', { shiftKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('/', 'Digit7', { shiftKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('&', 'Digit1', { shiftKey: true }))).toBe(false)
   })
 
   test('not with ⌘, Ctrl or Alt', () => {
-    expect(INTERVAL.matches(press('1', 'Digit1', { metaKey: true }))).toBe(false)
-    expect(INTERVAL.matches(press('1', 'Digit1', { ctrlKey: true }))).toBe(false)
-    expect(INTERVAL.matches(press('¡', 'Digit1', { altKey: true }))).toBe(false)
-    expect(INTERVAL.matches(press('1', 'Digit1', { altKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('1', 'Digit1', { metaKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('1', 'Digit1', { ctrlKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('¡', 'Digit1', { altKey: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('1', 'Digit1', { altKey: true }))).toBe(false)
   })
 
   test('not while an IME composes', () => {
-    expect(INTERVAL.matches(press('1', 'Digit1', { isComposing: true }))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('1', 'Digit1', { isComposing: true }))).toBe(false)
   })
 
   test('not a letter', () => {
-    expect(INTERVAL.matches(press('h', 'KeyH'))).toBe(false)
+    expect(TYPED_INTERVAL.matches(press('h', 'KeyH'))).toBe(false)
   })
 
   test('is in the help', () => {
-    expect(SHORTCUTS).toContain(INTERVAL)
+    expect(SHORTCUTS).toContain(TYPED_INTERVAL)
   })
 })
 
@@ -190,7 +190,7 @@ test('keys on their own are no shortcut but a typed ticker or the interval', () 
   for (const [event, expected] of [
     [press('k', 'KeyK'), [TYPED_TICKER]],
     [press('r', 'KeyR'), [TYPED_TICKER]],
-    [press('5', 'Digit5'), [INTERVAL]],
+    [press('5', 'Digit5'), [TYPED_INTERVAL]],
     [press('/', 'Slash'), []],
   ] as const) {
     for (const mac of [true, false]) {

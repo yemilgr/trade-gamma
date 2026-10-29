@@ -84,20 +84,20 @@ describe('parseInterval', () => {
     ['60m', '1h'],
     [' 1 h ', '1h'],
     ['1 0', '10m'],
-  ])('%j is %s', (text, interval) => {
-    expect(parseInterval(text)).toBe(interval)
+  ] as const)('%j is %s', (text, interval) => {
+    expect(parseInterval(text)).toEqual({ type: 'interval', interval })
   })
 
   test.each(['90', '7', '45', '0', '00', '0h', '8h', '2x', 'x', '1.5', '-5', 'hm', '1hm', '1d'])(
     '%j is unavailable',
     (text) => {
-      expect(parseInterval(text)).toBe('unavailable')
+      expect(parseInterval(text)).toEqual({ type: 'unavailable' })
     },
   )
 
   test('nothing typed is nothing', () => {
-    expect(parseInterval('')).toBeNull()
-    expect(parseInterval('   ')).toBeNull()
+    expect(parseInterval('')).toEqual({ type: 'empty' })
+    expect(parseInterval('   ')).toEqual({ type: 'empty' })
   })
 })
 

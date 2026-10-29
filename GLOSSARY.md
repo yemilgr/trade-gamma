@@ -68,7 +68,7 @@ Las velas del subyacente que llegaron de IB, guardadas en SQLite por ticker e in
 _Evitar_: grabación de velas
 
 **Intervalo**:
-Lo que dura cada vela, en minutos u horas, de los tamaños de barra que da IB. Un número sin unidad son minutos.
+Lo que dura cada vela, en minutos u horas, de los tamaños de barra que da IB.
 _Evitar_: temporalidad, timeframe
 
 **Historia**:

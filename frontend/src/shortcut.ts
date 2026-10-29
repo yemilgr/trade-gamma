@@ -42,7 +42,7 @@ export const TYPED_TICKER: Shortcut = {
 
 // A digit typed outside a text field opens the interval dialog with it, as
 // TradingView does. By the key typed, so the keypad's work as the top row's
-export const INTERVAL: Shortcut = {
+export const TYPED_INTERVAL: Shortcut = {
   hint: '0–9',
   keys: '0-9',
   description: 'Cambiar el intervalo',
@@ -89,7 +89,7 @@ export const LIQUIDITY_MAP: Shortcut = {
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
   TYPED_TICKER,
-  INTERVAL,
+  TYPED_INTERVAL,
   RESET_VIEW,
   LIQUIDITY_MAP,
   BUBBLES,

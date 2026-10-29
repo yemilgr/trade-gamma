@@ -142,8 +142,8 @@ class Scheduler:
         """Bring each watchlist ticker's candles cache, at each of its
         intervals, up to date outside its regular hours: in them, a ticker
         with clients caches its live candles, and one without is brought up
-        to date at the close. One after another; the cache asks IB for nothing once its
-        last session is cached."""
+        to date at the close. One after another; the cache asks IB for
+        nothing once its last session is cached."""
         now = self._now()
         for symbol in self.watchlist:
             try:

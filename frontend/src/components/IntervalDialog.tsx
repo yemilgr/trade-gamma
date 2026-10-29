@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { intervalName, parseInterval, type Interval } from '../interval.ts'
+import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
   // What's typed as it opens: the digit that opened it
@@ -17,8 +18,6 @@ type Props = {
 export function IntervalDialog({ initialText, onApply, onClose }: Props) {
   const [text, setText] = useState(initialText)
   const understood = parseInterval(text)
-  // Focus goes back where it was once the dialog closes
-  const [focused] = useState(() => document.activeElement)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
 
@@ -27,32 +26,11 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
     const field = input.current
     field?.focus()
     field?.setSelectionRange(field.value.length, field.value.length)
-    return () => {
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus()
-    }
-  }, [focused])
+  }, [])
 
   return (
-    <div
-      className="dialog-backdrop"
-      // On mousedown, with its default stopped, so the focus put back as the
-      // dialog closes stays there
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      <div
-        className="interval-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Intervalo"
-        // The field keeps the focus, whatever in the dialog is clicked
-        onMouseDown={(event) => {
-          if (event.target !== input.current) event.preventDefault()
-        }}
-      >
+    <DialogBackdrop onClose={onClose} field={input}>
+      <div className="interval-dialog" role="dialog" aria-modal="true" aria-label="Intervalo">
         <label htmlFor={`${id}-field`} className="interval-dialog-title">
           Intervalo
         </label>
@@ -67,7 +45,7 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault()
-              if (understood !== null && understood !== 'unavailable') onApply(understood)
+              if (understood.type === 'interval') onApply(understood.interval)
             } else if (event.key === 'Escape') {
               event.preventDefault()
               onClose()
@@ -79,12 +57,13 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
         />
         <div
           id={`${id}-understood`}
-          className={`interval-dialog-understood${understood === 'unavailable' ? ' unavailable' : ''}`}
+          className={`interval-dialog-understood${understood.type === 'unavailable' ? ' unavailable' : ''}`}
           aria-live="polite"
         >
-          {understood === 'unavailable' ? 'no disponible' : understood && intervalName(understood)}
+          {understood.type === 'interval' && intervalName(understood.interval)}
+          {understood.type === 'unavailable' && 'no disponible'}
         </div>
       </div>
-    </div>
+    </DialogBackdrop>
   )
 }

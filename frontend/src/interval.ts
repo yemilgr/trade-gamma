@@ -39,22 +39,31 @@ export function intervalName(interval: Interval): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
 
+/** What the interval dialog understands of what's typed */
+export type ParsedInterval =
+  | { type: 'interval'; interval: Interval }
+  // Typed, but no interval
+  | { type: 'unavailable' }
+  // Nothing typed
+  | { type: 'empty' }
+
 /**
  * The interval typed, as the interval dialog reads it: a number alone is
  * minutes, m or h marks minutes or hours (either case, spaces ignored), a
  * unit alone is 1 of it; minutes that are an interval's hours are those
- * hours (60 is 1h). Nothing typed is null; anything else, 'unavailable'.
+ * hours (60 is 1h). Nothing typed is empty; anything else, unavailable.
  */
-export function parseInterval(text: string): Interval | 'unavailable' | null {
+export function parseInterval(text: string): ParsedInterval {
   const typed = text.replace(/\s+/g, '').toLowerCase()
-  if (!typed) return null
+  if (!typed) return { type: 'empty' }
   const match = /^(\d*)([mh]?)$/.exec(typed)
-  if (!match) return 'unavailable'
+  if (!match) return { type: 'unavailable' }
   const [, digits, unit] = match
   // A unit alone is 1 of it; leading zeros don't count
   const count = digits ? Number(digits) : 1
   const seconds = count * (unit === 'h' ? 3600 : 60)
-  return INTERVALS.find((interval) => SECONDS[interval] === seconds) ?? 'unavailable'
+  const interval = INTERVALS.find((candidate) => SECONDS[candidate] === seconds)
+  return interval ? { type: 'interval', interval } : { type: 'unavailable' }
 }
 
 // Where this browser keeps the interval last chosen
