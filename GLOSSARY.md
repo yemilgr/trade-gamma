@@ -114,7 +114,11 @@ El estado del libro en un momento (precio y tamaño de cada nivel de bids y asks
 El mapa de calor de las muestras detrás de las velas: una columna por muestra, una fila por precio, más brillante cuanto más tamaño espera. _Evitar_: heatmap (en la UI).
 
 **Muro**:
-Un precio con mucho tamaño en espera que se mantiene; en el mapa de liquidez, una franja horizontal brillante.
+Un precio con mucho tamaño en espera que se mantiene: en las muestras, al menos el 60 % (o lo elegido) del percentil 98 de los tamaños de la sesión, durante al menos un minuto (o lo elegido), con huecos de hasta 20 s. En el mapa de liquidez en modo muros, una barra horizontal desde que aparece hasta que se va.
+_Evitar_: pared, nivel (que es un precio del libro, o un nivel del GEX)
+
+**Muro vivo**:
+Un muro que sigue en el libro en la última muestra (o se fue hace como mucho 20 s); lleva su tamaño a la derecha.
 
 ### Indicadores
 
