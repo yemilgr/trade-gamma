@@ -21,6 +21,8 @@ import { liquidityNotices } from './liquidityStatus.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
+import { loadIndicatorLayers, saveIndicatorLayers } from './indicatorLayers.ts'
+import { indicatorNotices } from './indicators.ts'
 import { loadLayers, saveLayers } from './layers.ts'
 import {
   BUBBLES,
@@ -142,6 +144,8 @@ function App() {
   const [gexLayers, setGexLayers] = useState(loadGexLayers)
   // The liquidity layers and how they're drawn, kept in the browser
   const [layers, setLayers] = useState(loadLayers)
+  // The indicators drawn over the candles, kept in the browser
+  const [indicatorLayers, setIndicatorLayers] = useState(loadIndicatorLayers)
   // The latest session to have opened: today's from its open, else the
   // last one's (Friday's on a weekend). A guess until the backend says
   const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
@@ -164,6 +168,7 @@ function App() {
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayers(layers), [layers])
   useEffect(() => saveGexLayers(gexLayers), [gexLayers])
+  useEffect(() => saveIndicatorLayers(indicatorLayers), [indicatorLayers])
 
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
@@ -521,6 +526,11 @@ function App() {
       interval,
     })
   }
+  // Why each indicator isn't drawn over the candles on screen, if it isn't
+  const notices = useMemo(
+    () => indicatorNotices(shown?.candles ?? NO_CANDLES, shown?.interval ?? requested.interval),
+    [shown?.candles, shown?.interval, requested.interval],
+  )
   const notice =
     [
       candlesNotice,
@@ -544,6 +554,8 @@ function App() {
         gexLayers={gexLayers}
         dtes={dtes}
         layers={layers}
+        indicatorLayers={indicatorLayers}
+        indicatorNotices={notices}
         error={error ?? profileFailure}
         notice={notice}
         profileTs={shownProfile?.ts ?? null}
@@ -572,6 +584,7 @@ function App() {
         onMetric={setMetric}
         onGexLayers={setGexLayers}
         onLayers={setLayers}
+        onIndicatorLayers={setIndicatorLayers}
       />
       {launcher !== null && (
         <TickerLauncher
@@ -629,6 +642,7 @@ function App() {
           bubbles={bubbles}
           samples={samples}
           mapFloor={layers.mapFloor}
+          indicators={indicatorLayers}
           loading={loading}
         />
       </main>

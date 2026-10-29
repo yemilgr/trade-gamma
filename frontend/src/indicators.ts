@@ -1,0 +1,102 @@
+// The indicators drawn over the candles, worked out from the candles of the
+// interval shown (the one in progress too), as TradingView does
+
+import type { Interval } from './interval.ts'
+import type { Candle } from './types.ts'
+
+// A value of an indicator at a candle's time, in Unix seconds
+export type Point = { time: number; value: number }
+
+// A stretch of an indicator drawn as one line; nothing is drawn between two
+export type Segment = Point[]
+
+export type IndicatorId = 'sma20' | 'sma50' | 'sma200'
+
+// Why an indicator isn't drawn on these candles, said beside its switch,
+// and whether that switch is then disabled
+export type Notice = { text: string; disables: boolean }
+
+export type Indicator = {
+  id: IndicatorId
+  // Beside its switch in the dropdown
+  name: string
+  // On the price axis and in the dropdown's summary
+  title: string
+  // The CSS variable with its line's color
+  color: string
+  // Its stretches over these candles, in time order
+  segments: (candles: readonly Candle[]) => Segment[]
+  // Why it isn't drawn over these candles, if it isn't; none with no candles
+  notice: (candles: readonly Candle[], interval: Interval) => Notice | null
+}
+
+function movingAverage(period: 20 | 50 | 200): Indicator {
+  return {
+    id: `sma${period}`,
+    name: `SMA ${period}`,
+    title: String(period),
+    color: `--indicator-sma${period}`,
+    segments: (candles) => sma(candles, period),
+    notice: (candles, interval) =>
+      candles.length > 0 && candles.length < period
+        ? { text: `pocas velas a ${interval}`, disables: false }
+        : null,
+  }
+}
+
+// In the dropdown's order, and its summary's
+export const INDICATORS: readonly Indicator[] = [
+  movingAverage(20),
+  movingAverage(50),
+  movingAverage(200),
+]
+
+/** What each indicator says of these candles at this interval. */
+export function indicatorNotices(
+  candles: readonly Candle[],
+  interval: Interval,
+): Record<IndicatorId, Notice | null> {
+  return Object.fromEntries(
+    INDICATORS.map((indicator) => [indicator.id, indicator.notice(candles, interval)]),
+  ) as Record<IndicatorId, Notice | null>
+}
+
+/**
+ * What the dropdown's button says: the titles of those on that their
+ * notices don't disable, in order (20 · 200), or "ninguno".
+ */
+export function indicatorSummary(
+  on: Record<IndicatorId, boolean>,
+  notices: Record<IndicatorId, Notice | null>,
+): string {
+  const shown = INDICATORS.filter(({ id }) => on[id] && !notices[id]?.disables)
+  return shown.map((indicator) => indicator.title).join(' · ') || 'ninguno'
+}
+
+/**
+ * The simple moving average of the close over period candles, across
+ * sessions: a point at each candle from the period-th on, none with fewer.
+ */
+export function sma(candles: readonly Candle[], period: number): Segment[] {
+  if (candles.length < period) return []
+  const points: Point[] = []
+  let sum = 0
+  candles.forEach((candle, index) => {
+    sum += candle.close
+    if (index >= period) sum -= candles[index - period].close
+    if (index >= period - 1) points.push({ time: candle.time, value: sum / period })
+  })
+  return [points]
+}
+
+/**
+ * The candles with a live one: it replaces the last if it has its time, or
+ * comes after it if it's new; one older than the last changes nothing, as
+ * on the chart.
+ */
+export function withLiveCandle(candles: readonly Candle[], candle: Candle): Candle[] {
+  const last = candles.at(-1)
+  if (last === undefined || candle.time > last.time) return [...candles, candle]
+  if (candle.time === last.time) return [...candles.slice(0, -1), candle]
+  return [...candles]
+}

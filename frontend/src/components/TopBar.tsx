@@ -1,10 +1,13 @@
 import type { GexLayers } from '../gexLayers.ts'
+import type { IndicatorLayers } from '../indicatorLayers.ts'
+import type { IndicatorId, Notice } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
 import type { Interval } from '../interval.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
+import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { ProfileTime } from './ProfileTime.tsx'
@@ -32,6 +35,9 @@ type Props = {
   dtes: number[]
   // The liquidity layers and how they're drawn
   layers: Layers
+  // Which indicators are on, and why each isn't drawn over the candles on screen
+  indicatorLayers: IndicatorLayers
+  indicatorNotices: Record<IndicatorId, Notice | null>
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
@@ -46,6 +52,7 @@ type Props = {
   onMetric: (metric: Metric) => void
   onGexLayers: (layers: GexLayers) => void
   onLayers: (layers: Layers) => void
+  onIndicatorLayers: (layers: IndicatorLayers) => void
 }
 
 export function TopBar({
@@ -60,6 +67,8 @@ export function TopBar({
   gexLayers,
   dtes,
   layers,
+  indicatorLayers,
+  indicatorNotices,
   error,
   notice,
   profileTs,
@@ -71,6 +80,7 @@ export function TopBar({
   onMetric,
   onGexLayers,
   onLayers,
+  onIndicatorLayers,
 }: Props) {
   return (
     <header className="top-bar">
@@ -107,6 +117,11 @@ export function TopBar({
         onLayers={onGexLayers}
       />
       <LiquidityMenu layers={layers} onLayers={onLayers} />
+      <IndicatorsMenu
+        layers={indicatorLayers}
+        notices={indicatorNotices}
+        onLayers={onIndicatorLayers}
+      />
       {error ? (
         <span className="top-bar-error" role="alert" title={error}>
           {error}

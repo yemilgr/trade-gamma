@@ -83,8 +83,9 @@ trade-gamma/
 │       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
 │       ├── liquidity.ts      # modelo de las burbujas y del mapa de liquidez (§8.2), con liquidity.test.ts
 │       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
-│       ├── components/       # TopBar, SessionPicker, TickerLauncher, TickerIcon, IntervalDialog, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
-│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive, heatmapPrimitive
+│       ├── indicators.ts     # los indicadores (§8.2), con indicators.test.ts; indicatorLayers.ts
+│       ├── components/       # TopBar, IndicatorsMenu, SessionPicker, TickerLauncher, TickerIcon, IntervalDialog, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
+│       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive, heatmapPrimitive, indicatorsPrimitive
 └── docs/
     ├── SPEC.md
     └── reference.png
@@ -434,6 +435,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
     - burbujas desde: el percentil del umbral, p95, p98, p99, p99,5 o p99,9;
     - mapa desde: la intensidad mínima de una celda pintada, 5 %, 10 %, 20 %, 30 % o 50 %;
     - el navegador lo recuerda todo, y si no puede, empieza como al principio: todo encendido, p99 y 10 %;
+  - desplegable **indicadores**, como el de **liquidez**; el botón resume los encendidos por su título, en orden (`20 · 200`), o `ninguno`; el panel tiene un interruptor por indicador (**SMA 20**, **SMA 50** y **SMA 200**), cada uno con una muestra de su línea en su color y, si lo tiene, su aviso atenuado: una media con velas cargadas pero menos de N dice "pocas velas a {intervalo}" (`pocas velas a 1h`). El navegador recuerda cuáles están encendidos (`indicatorLayers.ts`, en `localStorage` bajo `trade-gamma.indicators`), y si no puede, o la primera vez, ninguno;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
@@ -470,6 +472,10 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - **Avisos** junto a «cierre» y «descartados», solo en la vista en vivo: `trades: "no-subscription"` → «sin burbujas: falta Level 1»; `trades: "limit"` → «sin burbujas: límite de IB». `book: "no-subscription"` → «sin libro: falta Level II»; `book: "limit"` → «sin libro: límite de IB». `"off"` no da aviso (`liquidityNotices`, `liquidityStatus.ts`).
   - Los grupos se guardan mientras el ticker está cargado en vivo. Cambiar de ticker los vacía; cambiar de intervalo, no. Una sesión pasada (y un perfil pasado) enseña las burbujas grabadas de su sesión, pedidas a `/api/liquidity?date=`.
   - **Tooltip** al pasar por una burbuja (`bubbleAt`): `10:42:17 ET · compra` (o `venta`, `entre bid y ask`, `fuera de bolsa`), `12.400 acciones a 763,53` y `9,47 M$ · 37 operaciones`.
+- **Indicadores** (un plugin propio, `indicatorsPrimitive`, sobre las velas y los niveles, bajo las burbujas): cada indicador encendido es una línea continua de 1 px de su color, calculada en el navegador con las velas del intervalo que se ve (`indicators.ts`), también la vela en curso, que mueve su último punto. Cambian con el intervalo, siguen a las velas de una sesión o un perfil pasados, y al cambiar de ticker se vacían con las velas.
+  - **SMA 20, SMA 50 y SMA 200:** la media del cierre de cada vela y las N−1 anteriores, cruzando sesiones; desde la N-ésima vela de la historia, y ninguna línea con menos de N velas (con 20 sesiones, la SMA 200 a 1h o más y la SMA 50 a 4h). Amarilla, violeta y gris claro (`--indicator-sma20`, `--indicator-sma50`, `--indicator-sma200`), apartadas de los colores de los niveles del GEX.
+  - En el eje de precios, una etiqueta por indicador dibujado con el valor de su último punto y su título, del color de su línea: `20 763.53`.
+  - Recortadas a la zona de las velas, sin entrar en la franja de las barras. No aportan `autoscaleInfo`: una media lejos del precio no cambia la escala de precios.
 - **Interruptores de gex:** cada uno oculta lo suyo: los mayores de un vencimiento (con sus píldoras y sus etiquetas de la leyenda), la zero gamma (con sus zonas) o el movimiento esperado. Sin barras, las velas, las burbujas y el mapa ocupan también su franja, y la escala de precios deja de estirarse hasta los strikes. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador), solo con el mercado abierto en la vista en vivo: lo que le falta a la vela en curso (la última del gráfico, en vivo o cargada) según su propia hora de inicio, hasta su `time` más la duración del intervalo, sin pasar de las 16:00 ET de su sesión; con el fin ya pasado (la vela siguiente aún no llegó), `00:00` (`secondsLeftInCandle`, `time.ts`). Y marca de agua con el ticker y el intervalo (`SPY 5m`).
@@ -579,7 +585,7 @@ Frontend: `npm run typecheck` (`tsc -b`) y eslint; y `npm test` (vitest) para el
 - Opciones sobre futuros (ES, NQ).
 - Auth, varios usuarios, despliegue y servicio de arranque automático.
 - Pre-market y post-market. Velas que no sean las normales (por ejemplo Heikin Ashi).
-- Los controles Indicadores, Comparar, Contexto, Enfoque y Público de la referencia, el cambio de idioma y la FAQ.
+- Los controles Comparar, Contexto, Enfoque y Público de la referencia, el cambio de idioma y la FAQ.
 - Tests del frontend y alertas.
 
 ## 11. Hechos que hay que comprobar al implementar

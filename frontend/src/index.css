@@ -33,6 +33,11 @@
   --bubble-off: rgba(138, 147, 166, 0.9);
   --positive-zone: rgba(63, 182, 139, 0.06);
   --negative-zone: rgba(224, 85, 97, 0.06);
+  /* The indicators' lines, apart from the GEX's levels: yellow, violet, and
+     a light gray darker than the zero gamma's */
+  --indicator-sma20: #f2d544;
+  --indicator-sma50: #a77bf3;
+  --indicator-sma200: #b0b6c3;
   /* The launcher's row selected, a tint of --spot, and the page behind it */
   --selected: rgba(91, 192, 222, 0.1);
   --backdrop: rgba(8, 10, 15, 0.6);
@@ -733,6 +738,24 @@ kbd {
   margin-left: auto;
 }
 
+/* Why an indicator isn't drawn, faint, at the switch's right */
+.menu-note {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.menu .menu-switch:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.menu .menu-switch:has(input:disabled):hover {
+  background: none;
+}
+
 /* What the bubbles are off: their kinds, and the percentile they're from */
 .menu .menu-group:disabled .menu-switch,
 .menu-row:has(select:disabled) {
@@ -882,6 +905,10 @@ kbd {
 
 .legend-line-dotted {
   border-top-style: dotted;
+}
+
+.legend-line-solid {
+  border-top-style: solid;
 }
 
 .candle-countdown {

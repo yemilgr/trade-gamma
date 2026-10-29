@@ -20,6 +20,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
+import type { IndicatorLayers } from '../indicatorLayers.ts'
+import { INDICATORS, type IndicatorId } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { Bubbles } from '../liquidity.ts'
 import {
@@ -41,6 +43,7 @@ import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
+import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
@@ -83,6 +86,8 @@ type Props = {
   samples: BookSample[]
   // The intensity under which the map paints no cell
   mapFloor: number
+  // Which indicators are drawn over the candles
+  indicators: IndicatorLayers
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
   ref?: Ref<GexChartHandle>
@@ -99,6 +104,7 @@ type Chart = {
   levelLabels: LevelLabelsPrimitive
   bubbles: BubblesPrimitive
   heatmap: HeatmapPrimitive
+  indicators: IndicatorsPrimitive
   snapshotLine: SnapshotLinePrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
@@ -188,6 +194,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   if (last !== undefined && candle.time < last) return
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
+  current.indicators.updateCandle(candle)
   if (last === undefined || candle.time > last) placeBubbles(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
@@ -221,6 +228,7 @@ export function GexChart({
   bubbles,
   samples,
   mapFloor,
+  indicators,
   loading,
   ref,
 }: Props) {
@@ -289,6 +297,9 @@ export function GexChart({
     series.attachPrimitive(levelLabels)
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
+    // Over the candles and the levels, under the bubbles
+    const indicatorLines = new IndicatorsPrimitive(stripWidth, cssColor('--bg'))
+    series.attachPrimitive(indicatorLines)
     const bubbles = new BubblesPrimitive(stripWidth)
     series.attachPrimitive(bubbles)
     const current: Chart = {
@@ -302,6 +313,7 @@ export function GexChart({
       levelLabels,
       bubbles,
       heatmap,
+      indicators: indicatorLines,
       snapshotLine,
       spotLine: null,
       levelLines: [],
@@ -342,6 +354,7 @@ export function GexChart({
     const current = chartRef.current!
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
+    current.indicators.setCandles(candles)
     markSessions(current)
     placeBubbles(current, intervalRef.current)
     keepCandlesLeft(current)
@@ -368,6 +381,11 @@ export function GexChart({
   useEffect(() => {
     chartRef.current!.heatmap.setMinIntensity(mapFloor)
   }, [mapFloor])
+
+  useEffect(() => {
+    const colors = Object.fromEntries(INDICATORS.map(({ id, color }) => [id, cssColor(color)]))
+    chartRef.current!.indicators.setIndicators(indicators, colors as Record<IndicatorId, string>)
+  }, [indicators])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)

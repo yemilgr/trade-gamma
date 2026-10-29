@@ -1,6 +1,6 @@
 # 01 — Desplegable de indicadores y medias móviles
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**indicador**, **media móvil (SMA N)**, **intervalo**, **historia**). Spec: [12 — Indicadores](../spec.md): "Indicadores", "Cálculo", "Estado guardado" y "Frontend". Relacionado: `docs/SPEC.md` §8.1, §8.2 y §10.
@@ -17,18 +17,18 @@ El desplegable **indicadores** de principio a fin, con las tres medias: SMA 20, 
 
 ## Criterios de aceptación
 
-- [ ] Test en vitest de la SMA:
+- [x] Test en vitest de la SMA:
   - valores a mano con N = 3;
   - sin punto antes de la N-ésima vela;
   - ningún tramo con menos de N velas;
   - cruza el cambio de sesión;
   - una vela viva que sustituye a la última cambia el último punto.
-- [ ] Test en vitest de los avisos: "pocas velas a 1h" con menos de N velas; ninguno sin velas.
-- [ ] Test en vitest de `loadIndicatorLayers`:
+- [x] Test en vitest de los avisos: "pocas velas a 1h" con menos de N velas; ninguno sin velas.
+- [x] Test en vitest de `loadIndicatorLayers`:
   - nada guardado, algo ilegible y `localStorage` que lanza dan todo apagado;
   - uno guardado vuelve tal cual;
   - un id sin valor válido sale apagado.
-- [ ] `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] `npm run typecheck`, `npm run lint` y `npm test` pasan.
 - [ ] Comprobado en el navegador:
   - al principio no hay ninguna media y el botón dice `ninguno`;
   - encender la SMA 20 dibuja su línea y pone `20` con su valor en el eje, y el botón dice `20`;
@@ -40,6 +40,16 @@ El desplegable **indicadores** de principio a fin, con las tres medias: SMA 20, 
   - en una sesión pasada se dibujan sobre sus velas;
   - al recargar siguen encendidas las mismas, y en una ventana privada empieza sin ninguna y sin errores;
   - las tres se distinguen de los niveles del GEX.
-- [ ] Documentación actualizada:
+- [x] Documentación actualizada:
   - `docs/SPEC.md`: §8.1 (el desplegable **indicadores**), §8.2 (las medias) y §10 (Indicadores ya no está fuera de alcance);
   - `CLAUDE.md`: `indicators.ts`, `indicatorLayers.ts`, `IndicatorsMenu.tsx`, `indicatorsPrimitive.ts`, la entrada de `GexChart` y la lista de `npm test`.
+
+## Comments
+
+Implementado en la rama `t12-01-medias` (2026-10-29), con TDD: `indicators.test.ts` (SMA, vela viva, avisos y resumen del botón) e `indicatorLayers.test.ts`. Typecheck, lint y los 218 tests de vitest pasan, y `npm run build` también.
+
+No se ha comprobado nada en el navegador: queda todo el bloque "Comprobado en el navegador" por hacer a mano, y ajustar a ojo los tonos de `--indicator-sma20` (`#f2d544`), `--indicator-sma50` (`#a77bf3`) y `--indicator-sma200` (`#b0b6c3`) junto a los niveles del GEX. Conviene mirar también que la etiqueta del eje (`200 763.53`, texto `--bg` sobre el color de la línea) se lea entera: Lightweight Charts ensancha la escala con ella.
+
+Para el ticket 02 queda preparado: `INDICATORS` es una lista de `Indicator` (nombre, título, color, `segments`, `notice`), los tramos son `Segment[]` y el primitive dibuja cada tramo aparte, y un `Notice` lleva `disables`, que deshabilita el interruptor y lo saca del resumen (`indicatorSummary`). El VWAP es una entrada más en `INDICATORS`, el id `vwap` en `IndicatorId` (primero) y su token en `index.css`.
+
+Decidido sobre la marcha: los avisos se calculan con las velas cargadas en pantalla, no con las vivas que llegan después (como mucho unas pocas velas de diferencia); y el resumen cuenta una media encendida aunque diga "pocas velas" (no está deshabilitada), solo excluye las que su aviso deshabilita.
