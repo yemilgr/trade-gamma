@@ -14,7 +14,7 @@ import { gexLevels, type Level } from './chart/levels.ts'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
-import type { Interval } from './interval.ts'
+import { loadInterval, saveInterval, type Interval } from './interval.ts'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from './liquidity.ts'
@@ -100,10 +100,11 @@ function App() {
   // The tickers last loaded, kept in the browser
   const [recents, setRecents] = useState(loadRecents)
   // What was asked for, and what the chart shows: the last one that loaded.
-  // The page opens with the last ticker loaded in this browser, else SPY
+  // The page opens with the last ticker loaded in this browser, else SPY, at
+  // the interval last chosen in it, else 5m
   const [requested, setRequested] = useState<Subscription>(() => ({
     symbol: recents[0]?.symbol ?? 'SPY',
-    interval: '5m',
+    interval: loadInterval(),
   }))
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -540,13 +541,15 @@ function App() {
             setProfileRequest({ symbol: requested.symbol })
           }
         }}
-        onInterval={(interval: Interval) =>
-          // The ticker loading, or the one shown if the last asked for failed
+        onInterval={(interval: Interval) => {
+          // The ticker loading, or the one shown if the last asked for failed,
+          // and the interval kept for the next page load
+          saveInterval(interval)
           setRequested({
             symbol: error === null ? requested.symbol : (loaded?.symbol ?? requested.symbol),
             interval,
           })
-        }
+        }}
         onMetric={setMetric}
         onGexLayers={setGexLayers}
         onLayers={setLayers}

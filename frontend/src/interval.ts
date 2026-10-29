@@ -31,3 +31,29 @@ export const INTERVAL_GROUPS: { label: string; intervals: Interval[] }[] = [
 export function intervalSeconds(interval: Interval): number {
   return SECONDS[interval]
 }
+
+// Where this browser keeps the interval last chosen
+const KEY = 'trade-gamma.interval'
+
+/**
+ * The interval this browser kept: 5m if it keeps nothing (a private window)
+ * or what it kept isn't an interval.
+ */
+export function loadInterval(): Interval {
+  try {
+    const kept = localStorage.getItem(KEY)
+    if (INTERVALS.includes(kept as Interval)) return kept as Interval
+  } catch {
+    // Unreadable: start at 5m
+  }
+  return '5m'
+}
+
+/** Keeps the interval in this browser, if it lets it be kept. */
+export function saveInterval(interval: Interval) {
+  try {
+    localStorage.setItem(KEY, interval)
+  } catch {
+    // Not kept: the next page load starts at 5m
+  }
+}
