@@ -269,6 +269,87 @@ export function heatmap(
     .filter((cell) => cell.intensity >= minIntensity)
 }
 
+// A wall of the liquidity map: a price with size held in the book
+export type Wall = {
+  price: number
+  // From its first sample to the end of its last, in Unix seconds
+  start: number
+  end: number
+  // Its mean size over the scale, at most 1
+  intensity: number
+  // Its size in its last sample, in shares
+  size: number
+  // Still in the book: its last sample at most MAX_GAP_SECONDS before the last of all
+  alive: boolean
+}
+
+// A wall goes on through a gap of up to this many seconds without its size
+export const MAX_GAP_SECONDS = 20
+
+// What a wall is: its size from floor times the scale, held minSeconds at least
+export type WallOptions = { floor: number; minSeconds: number }
+
+// Unless others are chosen: from 0.6 of the scale (yellow on), held a minute
+export const WALL_OPTIONS: WallOptions = { floor: 0.6, minSeconds: 60 }
+
+/**
+ * The walls of these samples: the prices whose size (their
+ * levels, bids and asks, summed) is at least floor times the 98th percentile
+ * of the sizes of every price of every sample, in samples at most
+ * MAX_GAP_SECONDS apart, from the first to the last at least minSeconds. The
+ * scale is the samples', not the screen's, so a wall is the same at any zoom.
+ * Dimmest first, so the brightest are drawn over them.
+ */
+export function walls(samples: readonly Sample[], { floor, minSeconds }: WallOptions): Wall[] {
+  if (samples.length === 0) return []
+  // Each sample's size at each price
+  const sized = samples.map(({ time, bids, asks }) => {
+    const sizes = new Map<number, number>()
+    for (const [price, size] of [...bids, ...asks]) sizes.set(price, (sizes.get(price) ?? 0) + size)
+    return { time, sizes }
+  })
+  const scale = percentile(
+    sized.flatMap(({ sizes }) => [...sizes.values()]),
+    SCALE_PERCENTILE,
+  )
+  if (!(scale > 0)) return []
+  const threshold = floor * scale
+  const sampleLength = sampleSeconds(samples)
+  const lastTime = samples[samples.length - 1].time
+
+  // The wall each price may be holding: its first and last samples, the sum
+  // and count of its sizes, and its last size
+  type Holding = { start: number; last: number; total: number; count: number; size: number }
+  const holding = new Map<number, Holding>()
+  const held: Wall[] = []
+  // A wall that ends is kept if it was held long enough
+  const end = (price: number, wall: Holding) => {
+    if (wall.last - wall.start < minSeconds) return
+    held.push({
+      price,
+      start: wall.start,
+      end: wall.last + sampleLength,
+      intensity: Math.min(1, wall.total / wall.count / scale),
+      size: wall.size,
+      alive: lastTime - wall.last <= MAX_GAP_SECONDS,
+    })
+  }
+  for (const { time, sizes } of sized) {
+    for (const [price, size] of sizes) {
+      if (size < threshold) continue
+      const wall = holding.get(price)
+      if (wall && time - wall.last <= MAX_GAP_SECONDS) {
+        Object.assign(wall, { last: time, total: wall.total + size, count: wall.count + 1, size })
+      } else {
+        if (wall) end(price, wall)
+        holding.set(price, { start: time, last: time, total: size, count: 1, size })
+      }
+    }
+  }
+  for (const [price, wall] of holding) end(price, wall)
+  return held.sort((a, b) => a.intensity - b.intensity)
+}
+
 // The backend's LIQ_SAMPLE_SECONDS default, until two samples say otherwise
 const DEFAULT_SAMPLE_SECONDS = 2
 
@@ -283,9 +364,10 @@ export function sampleSeconds(samples: readonly Sample[]): number {
   return gaps[gaps.length >> 1]
 }
 
-// The p-th (0 to 1) percentile of values, interpolated
+// The p-th (0 to 1) percentile of values, interpolated; sorted as a typed
+// array, a few times quicker over a session's sizes
 function percentile(values: readonly number[], p: number): number {
-  const sorted = [...values].sort((a, b) => a - b)
+  const sorted = Float64Array.from(values).sort()
   const rank = p * (sorted.length - 1)
   const below = Math.floor(rank)
   const above = Math.min(below + 1, sorted.length - 1)

@@ -111,7 +111,7 @@ El libro de órdenes SMART de un ticker en IB: la suma por precio de los libros 
 El estado del libro en un momento (precio y tamaño de cada nivel de bids y asks), tomado cada `LIQ_SAMPLE_SECONDS`.
 
 **Mapa de liquidez**:
-El mapa de calor de las muestras detrás de las velas: una columna por muestra, una fila por precio, más brillante cuanto más tamaño espera. _Evitar_: heatmap (en la UI).
+Las muestras detrás de las velas, más brillantes cuanto más tamaño espera: como muros (por defecto), solo los muros; como puntos, el mapa de calor de todas, una columna por muestra y una fila por precio. _Evitar_: heatmap (en la UI).
 
 **Muro**:
 Un precio con mucho tamaño en espera que se mantiene: en las muestras, al menos el 60 % (o lo elegido) del percentil 98 de los tamaños de la sesión, durante al menos un minuto (o lo elegido), con huecos de hasta 20 s. En el mapa de liquidez en modo muros, una barra horizontal desde que aparece hasta que se va.

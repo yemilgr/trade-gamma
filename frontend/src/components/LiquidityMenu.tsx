@@ -1,4 +1,12 @@
-import { BUBBLE_PERCENTILES, MAP_FLOORS, type Layers } from '../layers.ts'
+import {
+  BUBBLE_PERCENTILES,
+  MAP_FLOORS,
+  MAP_MODES,
+  WALL_FLOORS,
+  WALL_SECONDS,
+  type Layers,
+  type MapMode,
+} from '../layers.ts'
 import { BUBBLE_KINDS, heatColor, type BubbleKind } from '../liquidity.ts'
 import { BUBBLES, LIQUIDITY_MAP } from '../shortcut.ts'
 import { Menu, MenuSwitch } from './Menu.tsx'
@@ -11,14 +19,23 @@ function percentLabel(fraction: number): string {
   return (Math.round(fraction * 1000) / 10).toLocaleString('es-ES')
 }
 
+// 15 s, 1 min
+function durationLabel(seconds: number): string {
+  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`
+}
+
 type Props = {
   layers: Layers
   onLayers: (layers: Layers) => void
 }
 
-/** All about the liquidity in one place: the map and the bubbles, which kinds of bubble, and from where each shows. */
+/**
+ * All about the liquidity in one place: the map, as walls or points, and the
+ * bubbles, which kinds of bubble, and from where each shows.
+ */
 export function LiquidityMenu({ layers, onLayers }: Props) {
-  const shown = [layers.map && 'mapa', layers.bubbles && 'burbujas'].filter(Boolean)
+  const walls = layers.mapMode === 'walls'
+  const shown = [layers.map && (walls ? 'muros' : 'mapa'), layers.bubbles && 'burbujas'].filter(Boolean)
 
   return (
     <Menu
@@ -75,20 +92,70 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
         </select>
       </div>
       <div className="menu-row">
-        <label htmlFor="map-floor">mapa desde</label>
+        <label htmlFor="map-mode">mapa como</label>
         <select
-          id="map-floor"
-          value={layers.mapFloor}
+          id="map-mode"
+          value={layers.mapMode}
           disabled={!layers.map}
-          onChange={(event) => onLayers({ ...layers, mapFloor: Number(event.target.value) })}
+          onChange={(event) => onLayers({ ...layers, mapMode: event.target.value as MapMode })}
         >
-          {MAP_FLOORS.map((floor) => (
-            <option key={floor} value={floor}>
-              {percentLabel(floor)} %
+          {(Object.keys(MAP_MODES) as MapMode[]).map((mode) => (
+            <option key={mode} value={mode}>
+              {MAP_MODES[mode]}
             </option>
           ))}
         </select>
       </div>
+      {walls ? (
+        <>
+          <div className="menu-row">
+            <label htmlFor="wall-floor">muros desde</label>
+            <select
+              id="wall-floor"
+              value={layers.wallFloor}
+              disabled={!layers.map}
+              onChange={(event) => onLayers({ ...layers, wallFloor: Number(event.target.value) })}
+            >
+              {WALL_FLOORS.map((floor) => (
+                <option key={floor} value={floor}>
+                  {percentLabel(floor)} %
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="menu-row">
+            <label htmlFor="wall-seconds">muros de</label>
+            <select
+              id="wall-seconds"
+              value={layers.wallSeconds}
+              disabled={!layers.map}
+              onChange={(event) => onLayers({ ...layers, wallSeconds: Number(event.target.value) })}
+            >
+              {WALL_SECONDS.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {durationLabel(seconds)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      ) : (
+        <div className="menu-row">
+          <label htmlFor="map-floor">mapa desde</label>
+          <select
+            id="map-floor"
+            value={layers.mapFloor}
+            disabled={!layers.map}
+            onChange={(event) => onLayers({ ...layers, mapFloor: Number(event.target.value) })}
+          >
+            {MAP_FLOORS.map((floor) => (
+              <option key={floor} value={floor}>
+                {percentLabel(floor)} %
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </Menu>
   )
 }

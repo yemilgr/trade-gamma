@@ -11,6 +11,7 @@ import {
   mergeSamples,
   timeX,
   visibleBubbles,
+  walls,
   type Group,
   type HeatView,
   type Sample,
@@ -384,5 +385,100 @@ describe('mergeSamples', () => {
   test('returns what was recorded itself when there is nothing live', () => {
     const recorded = [at(10)]
     expect(mergeSamples(recorded, [])).toBe(recorded)
+  })
+})
+
+// Samples every 2 s from 0, each with the levels given for it (bids), and 99
+// more of 100 shares at prices of their own, gone by the next sample: points
+// that are no wall, and make the scale (the 98th percentile) 100
+function book(...levels: [number, number][][]): Sample[] {
+  return levels.map((bids, i) => ({
+    time: i * 2,
+    bids: [...bids, ...Array.from({ length: 99 }, (_, j): [number, number] => [1000 + i * 100 + j, 100])],
+    asks: [],
+  }))
+}
+
+// The same levels in n samples in a row
+function held(n: number, levels: [number, number][]): [number, number][][] {
+  return Array.from({ length: n }, () => levels)
+}
+
+const MINUTE = { floor: 0.6, minSeconds: 60 }
+
+describe('walls', () => {
+  test('a price with size held for the minimum is a wall, to the end of its last sample', () => {
+    // 80 shares at 50 from 0 to 60 s
+    expect(walls(book(...held(31, [[50, 80]])), MINUTE)).toEqual([
+      { price: 50, start: 0, end: 62, intensity: 0.8, size: 80, alive: true },
+    ])
+  })
+
+  test('a price held for less than the minimum is no wall', () => {
+    // 0 to 58 s
+    expect(walls(book(...held(30, [[50, 80]])), MINUTE)).toEqual([])
+    expect(walls(book(...held(30, [[50, 80]])), { floor: 0.6, minSeconds: 30 })).toHaveLength(1)
+  })
+
+  test('a gap of up to 20 s goes on with the wall, a longer one splits it', () => {
+    // Held 0–60 s, gone 62–80 s (20 s from 60 to 80), back 80–140 s
+    const bridged = book(...held(31, [[50, 80]]), ...held(9, []), ...held(31, [[50, 80]]))
+    expect(walls(bridged, MINUTE)).toMatchObject([{ start: 0, end: 142 }])
+    // Gone 62–82 s: 22 s from 60 to 82
+    const split = book(...held(31, [[50, 80]]), ...held(10, []), ...held(31, [[50, 80]]))
+    expect(walls(split, MINUTE)).toMatchObject([
+      { start: 0, end: 62 },
+      { start: 82, end: 144 },
+    ])
+  })
+
+  test('a size under floor times the 98th percentile of every size is not held', () => {
+    // 59 shares are under 0.6 of 100; 60 are not
+    expect(walls(book(...held(31, [[50, 59]])), MINUTE)).toEqual([])
+    expect(walls(book(...held(31, [[50, 60]])), MINUTE)).toHaveLength(1)
+    expect(walls(book(...held(31, [[50, 30]])), { floor: 0.3, minSeconds: 60 })).toHaveLength(1)
+  })
+
+  test('the scale is the 98th percentile of every size, not the largest', () => {
+    // 2 % of the sizes are 1000 at prices of their own: the 98th percentile is
+    // still 100, so 60 shares are held at 0.6, and 0.6 of the largest would not be
+    const samples = book(...held(31, [[50, 60]])).map((sample, i) => ({
+      ...sample,
+      asks: [[2000 + i, 1000]] as [number, number][],
+    }))
+    expect(walls(samples, MINUTE)).toMatchObject([{ price: 50, intensity: 0.6 }])
+  })
+
+  test('the levels of a price, bids and asks, are summed', () => {
+    // 30 + 40 at 50 on one side and 20 on the other, as several exchanges give
+    const samples = book(...held(31, [[50, 30], [50, 40]])).map((sample) => ({
+      ...sample,
+      asks: [[50, 20]] as [number, number][],
+    }))
+    expect(walls(samples, MINUTE)).toMatchObject([{ price: 50, intensity: 0.9 }])
+  })
+
+  test('its intensity is its mean size over the scale, at most 1, and its size the last', () => {
+    const rising = book(...held(16, [[50, 60]]), ...held(15, [[50, 100]]))
+    const [wall] = walls(rising, MINUTE)
+    expect(wall.intensity).toBeCloseTo((16 * 60 + 15 * 100) / 31 / 100)
+    expect(wall.size).toBe(100)
+    expect(walls(book(...held(31, [[50, 500]])), MINUTE)).toMatchObject([{ intensity: 1, size: 500 }])
+  })
+
+  test('a wall is alive while its last sample is at most 20 s before the last of all', () => {
+    const gone = (n: number) => walls(book(...held(31, [[50, 80]]), ...held(n, [])), MINUTE)[0].alive
+    // Its last at 60 s, the last of all at 80 s, then 82 s
+    expect(gone(10)).toBe(true)
+    expect(gone(11)).toBe(false)
+  })
+
+  test('dimmest first', () => {
+    const samples = book(...held(31, [[50, 90], [51, 70], [52, 80]]))
+    expect(walls(samples, MINUTE).map((wall) => wall.price)).toEqual([51, 52, 50])
+  })
+
+  test('no samples, no walls', () => {
+    expect(walls([], MINUTE)).toEqual([])
   })
 })

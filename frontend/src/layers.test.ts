@@ -23,6 +23,9 @@ const AT_FIRST: Layers = {
   kinds: { buy: true, sell: true, mid: true, off: true },
   bubblePercentile: 0.99,
   mapFloor: 0.1,
+  mapMode: 'walls',
+  wallFloor: 0.6,
+  wallSeconds: 60,
 }
 
 describe('the layers kept in the browser', () => {
@@ -34,6 +37,9 @@ describe('the layers kept in the browser', () => {
       kinds: { buy: true, sell: false, mid: true, off: false },
       bubblePercentile: 0.95,
       mapFloor: 0.3,
+      mapMode: 'points',
+      wallFloor: 0.8,
+      wallSeconds: 15,
     }
     saveLayers(layers)
     expect(loadLayers()).toEqual(layers)
@@ -49,11 +55,15 @@ describe('the layers kept in the browser', () => {
     expect(loadLayers()).toEqual({ ...AT_FIRST, bubbles: false })
     stubStorage({ 'trade-gamma.liquidity-layers': '{"map":false,"bubbles":true}' })
     expect(loadLayers()).toEqual({ ...AT_FIRST, map: false })
+    // Kept before the walls: the map shows them
+    stubStorage({ 'trade-gamma.liquidity-layers': '{"mapFloor":0.3}' })
+    expect(loadLayers()).toEqual({ ...AT_FIRST, mapFloor: 0.3 })
   })
 
   test('a value that is not one of its choices is as at first', () => {
     stubStorage({
-      'trade-gamma.liquidity-layers': '{"bubblePercentile":0.5,"mapFloor":"x","kinds":{"buy":1}}',
+      'trade-gamma.liquidity-layers':
+        '{"bubblePercentile":0.5,"mapFloor":"x","kinds":{"buy":1},"mapMode":"dots","wallFloor":0.5,"wallSeconds":45}',
     })
     expect(loadLayers()).toEqual(AT_FIRST)
   })

@@ -639,7 +639,10 @@ function App() {
           levels={levels}
           bubbles={bubbles}
           samples={samples}
+          mapMode={layers.mapMode}
           mapFloor={layers.mapFloor}
+          wallFloor={layers.wallFloor}
+          wallSeconds={layers.wallSeconds}
           indicatorLayers={indicatorLayers}
           onIndicatorStatuses={setIndicatorStatuses}
           loading={loading}

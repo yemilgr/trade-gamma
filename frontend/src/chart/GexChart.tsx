@@ -23,6 +23,7 @@ import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.ts
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
+import type { MapMode } from '../layers.ts'
 import type { Bubbles } from '../liquidity.ts'
 import {
   dayET,
@@ -84,8 +85,14 @@ type Props = {
   bubbles: Bubbles
   // The samples of the book since the ticker loaded, the liquidity map
   samples: BookSample[]
-  // The intensity under which the map paints no cell
+  // The liquidity map as its walls or as points
+  mapMode: MapMode
+  // The intensity under which the map's points are not painted
   mapFloor: number
+  // The share of the scale a wall's size is from
+  wallFloor: number
+  // The seconds a wall is held at least
+  wallSeconds: number
   // Which indicators are drawn over the candles
   indicatorLayers: IndicatorLayers
   // Hears, on each change, whether each indicator draws a line over the
@@ -230,7 +237,10 @@ export function GexChart({
   levels,
   bubbles,
   samples,
+  mapMode,
   mapFloor,
+  wallFloor,
+  wallSeconds,
   indicatorLayers,
   onIndicatorStatuses,
   loading,
@@ -397,6 +407,14 @@ export function GexChart({
   useEffect(() => {
     chartRef.current!.heatmap.setMinIntensity(mapFloor)
   }, [mapFloor])
+
+  useEffect(() => {
+    chartRef.current!.heatmap.setMode(mapMode)
+  }, [mapMode])
+
+  useEffect(() => {
+    chartRef.current!.heatmap.setWallOptions({ floor: wallFloor, minSeconds: wallSeconds })
+  }, [wallFloor, wallSeconds])
 
   useEffect(() => {
     const colors = perIndicator(({ color }) => cssColor(color))
