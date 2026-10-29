@@ -67,6 +67,10 @@ El que tiene al menos una UI suscrita.
 Las velas del subyacente que llegaron de IB, guardadas en SQLite por ticker e intervalo. A diferencia de una foto, se pueden volver a pedir a IB: la caché sirve para verlas sin IB y para no pedirlas dos veces.
 _Evitar_: grabación de velas
 
+**Intervalo**:
+Lo que dura cada vela, en minutos u horas, de los tamaños de barra que da IB. Un número sin unidad son minutos.
+_Evitar_: temporalidad, timeframe
+
 **Historia**:
 Las sesiones de velas que trae cada carga, la última incluida (`CANDLE_HISTORY_SESSIONS`, 20).
 
