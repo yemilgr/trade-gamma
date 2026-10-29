@@ -39,7 +39,7 @@ import type {
 } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
-import { GexProfilePrimitive, stripWidth } from './gexProfilePrimitive.ts'
+import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
@@ -71,6 +71,8 @@ type Props = {
   bars: ProfileBar[]
   // What the bars are of, which sets their colors
   metric: Metric
+  // Whether the bars are drawn: hidden, the candles take their strip
+  barsShown: boolean
   // What IB sent of each strike's call and put, for the tooltip
   strikes: ProfileStrike[]
   // Its major levels, zero gamma and expected move, unless they're hidden
@@ -151,12 +153,12 @@ function volumeBar(candle: Candle): HistogramData | WhitespaceData {
  * Fit the last session's candles into the chart left of the bars' strip,
  * the last one by it; the history before them is left of the chart.
  */
-function keepCandlesLeft({ chart, series }: Chart) {
+function keepCandlesLeft({ chart, series, profile }: Chart) {
   const timeScale = chart.timeScale()
   const width = timeScale.width()
   // Not laid out yet: the first size change fits them
   if (!width) return
-  const strip = stripWidth(width)
+  const strip = profile.stripWidth(width)
   // One bar more than there are, so the first one isn't cut in half
   const slots = lastSessionLength(series.data().map((candle) => candle.time as number)) + 1
   const barSpacing = Math.min(
@@ -211,6 +213,7 @@ export function GexChart({
   snapshotAt,
   bars,
   metric,
+  barsShown,
   strikes,
   levels,
   groups,
@@ -270,18 +273,20 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
+    // The map and the bubbles stop where the bars' strip starts, if they're shown
+    const profile = new GexProfilePrimitive()
+    const stripWidth = (paneWidth: number) => profile.stripWidth(paneWidth)
     // Over the zones, under the volume and the candles
-    const heatmap = new HeatmapPrimitive()
+    const heatmap = new HeatmapPrimitive(stripWidth)
     series.attachPrimitive(heatmap)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)
-    const profile = new GexProfilePrimitive()
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
     series.attachPrimitive(levelLabels)
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
-    const bubbles = new BubblesPrimitive()
+    const bubbles = new BubblesPrimitive(stripWidth)
     series.attachPrimitive(bubbles)
     const current: Chart = {
       chart,
@@ -414,6 +419,14 @@ export function GexChart({
       negative: cssColor(colors.negative),
     })
   }, [bars, metric])
+
+  // Hidden bars give their strip to the candles, and the strikes no longer
+  // stretch the price scale
+  useEffect(() => {
+    const current = chartRef.current!
+    current.profile.setShown(barsShown)
+    keepCandlesLeft(current)
+  }, [barsShown])
 
   useEffect(() => {
     const current = chartRef.current!

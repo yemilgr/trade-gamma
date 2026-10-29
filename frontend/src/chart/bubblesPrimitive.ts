@@ -9,7 +9,6 @@ import type {
   Time,
 } from 'lightweight-charts'
 import { bubbleRadius, bubbleThreshold, timeX, type Group } from '../liquidity.ts'
-import { stripWidth } from './gexProfilePrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -36,8 +35,11 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
+  // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
+  private readonly stripWidth: (paneWidth: number) => number
 
-  constructor() {
+  constructor(stripWidth: (paneWidth: number) => number) {
+    this.stripWidth = stripWidth
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
@@ -105,7 +107,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
       const width = bitmapSize.width / horizontalPixelRatio
       context.save()
       context.beginPath()
-      this.reach = width - stripWidth(width)
+      this.reach = width - this.stripWidth(width)
       context.rect(0, 0, this.reach * horizontalPixelRatio, bitmapSize.height)
       context.clip()
       for (const group of bubbles) {

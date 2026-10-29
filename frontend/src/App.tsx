@@ -10,7 +10,7 @@ import {
   reasonOf,
 } from './api.ts'
 import { GexChart, type GexChartHandle } from './chart/GexChart.tsx'
-import { expectedMoveLevels, profileLevels, type Level } from './chart/levels.ts'
+import { gexLevels, type Level } from './chart/levels.ts'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -18,6 +18,7 @@ import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
 import { mergeGroups, mergeSamples } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
+import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
 import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
 import {
   BUBBLES,
@@ -133,7 +134,8 @@ function App() {
     samples: BookSample[]
   } | null>(null)
   const [metric, setMetric] = useState<Metric>('VOL')
-  const [levelsShown, setLevelsShown] = useState(true)
+  // What the GEX draws, kept in the browser
+  const [gexLayers, setGexLayers] = useState(loadGexLayers)
   // The liquidity layers on, kept in the browser
   const [layers, setLayers] = useState(loadLayers)
   // The latest session to have opened: today's from its open, else the
@@ -155,6 +157,7 @@ function App() {
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayers(layers), [layers])
+  useEffect(() => saveGexLayers(gexLayers), [gexLayers])
 
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
@@ -405,15 +408,11 @@ function App() {
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
   const levels = useMemo(
-    () =>
-      shownProfile && levelsShown
-        ? [
-            ...profileLevels(metric, shownProfile.metrics[metric]),
-            ...expectedMoveLevels(shownProfile),
-          ]
-        : NO_LEVELS,
-    [shownProfile, metric, levelsShown],
+    () => (shownProfile ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
+    [shownProfile, metric, gexLayers],
   )
+  // Named in the GEX menu's switches
+  const dtes = shownProfile?.expirations.map((expiration) => expiration.dte) ?? []
   // Marked on the session picker's calendar
   const recordedSessions = ofSymbol ? ofSymbol.sessions : NO_STRINGS
   // The quarter hours after "último", once each
@@ -508,7 +507,8 @@ function App() {
         profileLabel={profileLabel ?? ''}
         interval={requested.interval}
         metric={metric}
-        levelsShown={levelsShown}
+        gexLayers={gexLayers}
+        dtes={dtes}
         liquidityShown={anyLayerOn(layers)}
         error={error ?? profileFailure}
         notice={notice}
@@ -542,7 +542,7 @@ function App() {
           })
         }
         onMetric={setMetric}
-        onLevelsShown={setLevelsShown}
+        onGexLayers={setGexLayers}
         onLiquidityShown={() => setLayers(toggleAll)}
       />
       {launcher !== null && (
@@ -581,6 +581,7 @@ function App() {
           snapshotAt={snapshotAt}
           bars={bars}
           metric={metric}
+          barsShown={gexLayers.bars}
           strikes={strikes}
           levels={levels}
           groups={groups}

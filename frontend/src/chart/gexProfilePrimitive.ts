@@ -43,7 +43,7 @@ function strikeGap(bars: ProfileBar[]): number | null {
 }
 
 /** The width, in CSS pixels, of the strip the bars take at the right of a pane this wide. */
-export function stripWidth(paneWidth: number): number {
+function fullStripWidth(paneWidth: number): number {
   return Math.min(paneWidth, Math.max(paneWidth * STRIP_SHARE, MIN_STRIP_WIDTH))
 }
 
@@ -51,9 +51,11 @@ export function stripWidth(paneWidth: number): number {
  * The GEX profile beside a series' chart, like a volume profile: a bar per
  * strike out of the pane's right edge, positive and negative ones alike
  * growing to the left, in a strip of their own. Bars sit at their strike on
- * the series' price scale, so they follow its zoom and scroll.
+ * the series' price scale, so they follow its zoom and scroll. Hidden, it
+ * draws nothing, takes no strip and gives the price scale nothing.
  */
 export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
+  private shown = true
   private bars: ProfileBar[] = []
   private colors: BarColors = { positive: '', negative: '' }
   private longest = 0
@@ -75,6 +77,18 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     this.longest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
     this.gap = strikeGap(bars)
     this.requestUpdate?.()
+  }
+
+  /** Show the bars, or hide them and give their strip to the candles. */
+  setShown(shown: boolean) {
+    this.shown = shown
+    if (!shown) this.drawn = []
+    this.requestUpdate?.()
+  }
+
+  /** The width, in CSS pixels, of the strip the bars take at the right of a pane this wide: none while hidden. */
+  stripWidth(paneWidth: number): number {
+    return this.shown ? fullStripWidth(paneWidth) : 0
   }
 
   attached({ series, requestUpdate }: SeriesAttachedParameter<Time>) {
@@ -105,7 +119,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
 
   /** The price scale reaches every strike, not just the candles. */
   autoscaleInfo(): AutoscaleInfo | null {
-    if (!this.bars.length) return null
+    if (!this.shown || !this.bars.length) return null
     const [first, last] = [this.bars[0], this.bars[this.bars.length - 1]]
     return { priceRange: { minValue: first.strike, maxValue: last.strike } }
   }
@@ -116,10 +130,10 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     this.drawn = []
     target.useBitmapCoordinateSpace((scope) => {
       const { context, bitmapSize, horizontalPixelRatio, verticalPixelRatio } = scope
-      if (!this.longest) return
+      if (!this.shown || !this.longest) return
 
       const edge = bitmapSize.width
-      const strip = stripWidth(bitmapSize.width / horizontalPixelRatio)
+      const strip = fullStripWidth(bitmapSize.width / horizontalPixelRatio)
       const reach = Math.max(0, strip - EDGE_MARGIN) * horizontalPixelRatio
       const thickness = this.thickness(series) * verticalPixelRatio
       for (const bar of this.bars) {

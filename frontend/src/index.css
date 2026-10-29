@@ -535,6 +535,142 @@ kbd {
   padding: 0 8px;
 }
 
+/* The GEX: which profile, its metric, and what of it is drawn */
+.gex-menu {
+  position: relative;
+}
+
+.gex-menu-button,
+.gex-menu-metrics button {
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gex-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gex-menu-button[aria-expanded='true'] {
+  border-color: var(--spot);
+}
+
+.gex-menu-caret {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.gex-menu-button:focus-visible,
+.gex-menu-metrics button:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.gex-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 232px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.gex-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.gex-menu-row select {
+  min-width: 96px;
+}
+
+.gex-menu-metrics {
+  display: flex;
+  gap: 2px;
+}
+
+.gex-menu-metrics button {
+  width: 48px;
+  padding: 0;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.gex-menu-metrics button[aria-pressed='true'] {
+  border-color: var(--spot);
+  color: var(--text);
+}
+
+.gex-menu-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.gex-menu-layers legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Over .field label: a switch reads as the panel's text */
+.gex-menu .gex-menu-layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.gex-menu .gex-menu-layer:hover {
+  background: var(--selected);
+}
+
+.gex-menu-layer input {
+  margin: 0;
+  accent-color: var(--spot);
+}
+
+.gex-menu-layer:has(input:not(:checked)) {
+  color: var(--text-muted);
+}
+
+/* A bar's sample, growing left out of the right, like the profile's */
+.gex-menu-bar {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px 0 0 2px;
+}
+
 .top-bar-error,
 .top-bar-notice {
   align-self: flex-end;

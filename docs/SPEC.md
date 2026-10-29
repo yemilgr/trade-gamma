@@ -422,10 +422,11 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Barra superior:**
   - ticker: un botón con el ticker pedido y la pista `⌘K` (`Ctrl K` fuera de Mac), que abre el lanzador (§8.5);
   - sesión: las fechas con grabaciones más hoy;
-  - perfil: "último" y una foto cada 15 minutos;
   - velas: 1m, 5m o 15m;
-  - barras: VOL u OI;
-  - botón **líneas**;
+  - desplegable **gex**, con todo lo del GEX; el botón resume la métrica y el perfil (`VOL · último`), y el panel se cierra con un clic fuera o con Escape:
+    - perfil: "último" y una foto cada 15 minutos;
+    - métrica: VOL u OI;
+    - mostrar: un interruptor por cada cosa que dibuja (las barras, los mayores de cada vencimiento, nombrados por su DTE, la zero gamma con sus zonas y el movimiento esperado), cada uno con una muestra de su línea o barra; el navegador los recuerda, y si no puede, empiezan todos encendidos;
   - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (el mapa y las burbujas); un clic apaga las dos si alguna está encendida, y si no, enciende las dos;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
@@ -463,7 +464,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - **Avisos** junto a «cierre» y «descartados», solo en la vista en vivo: `trades: "no-subscription"` → «sin burbujas: falta Level 1»; `trades: "limit"` → «sin burbujas: límite de IB». `book: "no-subscription"` → «sin libro: falta Level II»; `book: "limit"` → «sin libro: límite de IB». `"off"` no da aviso (`liquidityNotices`, `liquidityStatus.ts`).
   - Los grupos se guardan mientras el ticker está cargado en vivo. Cambiar de ticker los vacía; cambiar de intervalo, no. Una sesión pasada (y un perfil pasado) enseña las burbujas grabadas de su sesión, pedidas a `/api/liquidity?date=`.
   - **Tooltip** al pasar por una burbuja (`bubbleAt`): `10:42:17 ET · compra` (o `venta`, `entre bid y ask`, `fuera de bolsa`), `12.400 acciones a 763,53` y `9,47 M$ · 37 operaciones`.
-- **Botón líneas:** oculta los niveles mayores, la zero gamma (y sus zonas) y el movimiento esperado. El SPOT siempre se ve.
+- **Interruptores de gex:** cada uno oculta lo suyo: los mayores de un vencimiento (con sus píldoras y sus etiquetas de la leyenda), la zero gamma (con sus zonas) o el movimiento esperado. Sin barras, las velas, las burbujas y el mapa ocupan también su franja, y la escala de precios deja de estirarse hasta los strikes. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador en ET) y marca de agua con el ticker y el intervalo (`SPY 5m`).
 - **Avisos:** "velas guardadas · hasta 24 oct, 15:55" en la vista en vivo con IB desconectado (el fin de la última vela del gráfico, en ET: las velas son las de la caché, no en vivo), "cierre" si el modo de datos es `frozen`, "descartados: N" si N > 0, y "sin datos de VOL" (u OI) si la métrica elegida no tiene ninguna barra, en vez de un gráfico sin barras.

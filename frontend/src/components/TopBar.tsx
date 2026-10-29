@@ -1,13 +1,13 @@
+import type { GexLayers } from '../gexLayers.ts'
 import { BUBBLES, LAUNCHER, LIQUIDITY_MAP } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
+import { GexMenu } from './GexMenu.tsx'
 import { ProfileTime } from './ProfileTime.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m']
-
-const METRICS: Metric[] = ['VOL', 'OI']
 
 type Props = {
   // The ticker asked for: the one shown, or the one loading
@@ -24,8 +24,10 @@ type Props = {
   profileLabel: string
   interval: Interval
   metric: Metric
-  // Whether the major levels and the zero gamma are on the chart
-  levelsShown: boolean
+  // What the GEX draws, each on or off
+  gexLayers: GexLayers
+  // The DTE of each expiration of the profile shown; none without one
+  dtes: number[]
   // Whether any liquidity layer is on
   liquidityShown: boolean
   error: string | null
@@ -40,7 +42,7 @@ type Props = {
   onProfile: (label: string) => void
   onInterval: (interval: Interval) => void
   onMetric: (metric: Metric) => void
-  onLevelsShown: (shown: boolean) => void
+  onGexLayers: (layers: GexLayers) => void
   // Turns all the liquidity layers off if any is on, else all on
   onLiquidityShown: () => void
 }
@@ -54,7 +56,8 @@ export function TopBar({
   profileLabel,
   interval,
   metric,
-  levelsShown,
+  gexLayers,
+  dtes,
   liquidityShown,
   error,
   notice,
@@ -65,7 +68,7 @@ export function TopBar({
   onProfile,
   onInterval,
   onMetric,
-  onLevelsShown,
+  onGexLayers,
   onLiquidityShown,
 }: Props) {
   return (
@@ -92,19 +95,6 @@ export function TopBar({
         onSession={onSession}
       />
       <div className="field">
-        <label htmlFor="profile">perfil</label>
-        <select
-          id="profile"
-          value={profileLabel}
-          onChange={(event) => onProfile(event.target.value)}
-        >
-          <option value="">último</option>
-          {profileLabels.map((label) => (
-            <option key={label}>{label}</option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
         <label htmlFor="interval">velas</label>
         <select
           id="interval"
@@ -116,27 +106,16 @@ export function TopBar({
           ))}
         </select>
       </div>
-      <div className="field">
-        <label htmlFor="metric">barras</label>
-        <select
-          id="metric"
-          value={metric}
-          onChange={(event) => onMetric(event.target.value as Metric)}
-        >
-          {METRICS.map((option) => (
-            <option key={option}>{option}</option>
-          ))}
-        </select>
-      </div>
-      <button
-        type="button"
-        className="toggle"
-        aria-pressed={levelsShown}
-        title="Niveles mayores y zero gamma"
-        onClick={() => onLevelsShown(!levelsShown)}
-      >
-        líneas
-      </button>
+      <GexMenu
+        profileLabels={profileLabels}
+        profileLabel={profileLabel}
+        metric={metric}
+        layers={gexLayers}
+        dtes={dtes}
+        onProfile={onProfile}
+        onMetric={onMetric}
+        onLayers={onGexLayers}
+      />
       <button
         type="button"
         className="toggle"

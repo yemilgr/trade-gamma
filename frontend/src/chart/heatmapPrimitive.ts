@@ -9,7 +9,6 @@ import type {
   Time,
 } from 'lightweight-charts'
 import { heatColor, heatmap, sampleSeconds, timeX, type Sample } from '../liquidity.ts'
-import { stripWidth } from './gexProfilePrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -32,8 +31,11 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
+  // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
+  private readonly stripWidth: (paneWidth: number) => number
 
-  constructor() {
+  constructor(stripWidth: (paneWidth: number) => number) {
+    this.stripWidth = stripWidth
     this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
@@ -87,7 +89,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
       const cells = heatmap(this.samples, {
         xOf: (time) => timeX(time, axis),
         yOf: (price) => series.priceToCoordinate(price),
-        area: { left: 0, top: 0, right: mediaSize.width - stripWidth(mediaSize.width), bottom: mediaSize.height },
+        area: { left: 0, top: 0, right: mediaSize.width - this.stripWidth(mediaSize.width), bottom: mediaSize.height },
         sampleSeconds: this.sampleSeconds,
       })
       for (const cell of cells) {

@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'vitest'
+import type { GexLayers } from '../gexLayers.ts'
+import type { MetricProfile, Profile } from '../types.ts'
+import { gexLevels } from './levels.ts'
+
+const ALL_ON: GexLayers = { bars: true, majors: [true, true], zeroGamma: true, expectedMove: true }
+
+const VOL: MetricProfile = {
+  bars: [],
+  majors: [
+    { dte: 0, positive: 765, negative: 755 },
+    { dte: 1, positive: 770, negative: null },
+  ],
+  zero_gamma: 763.04,
+}
+
+const PROFILE: Profile = {
+  symbol: 'SPY',
+  snapshot_id: 1,
+  ts: '2026-10-29T15:44:12-04:00',
+  session_date: '2026-10-29',
+  data_mode: 'live',
+  spot: 763.5,
+  discarded: 0,
+  expirations: [
+    { date: '2026-10-29', dte: 0, expected_move: 3.92 },
+    { date: '2026-10-30', dte: 1, expected_move: 6.1 },
+  ],
+  strikes: [],
+  metrics: { VOL, OI: { bars: [], majors: [], zero_gamma: null } },
+}
+
+/** Each line's label, in the order drawn. */
+function labels(layers: GexLayers): string[] {
+  return gexLevels(PROFILE, 'VOL', layers).map((level) => level.label)
+}
+
+describe('the lines of the GEX layers on', () => {
+  test('all of them with every layer on', () => {
+    expect(labels(ALL_ON)).toEqual([
+      'VOL+ 0DTE 765',
+      'VOL− 0DTE 755',
+      'VOL+ 1DTE 770',
+      'ZG VOL · 763.04',
+      'EM 0DTE +3.92',
+      'EM 0DTE −3.92',
+    ])
+  })
+
+  test('the 2nd expiration keeps its dotted lines with the 1st off', () => {
+    const levels = gexLevels(PROFILE, 'VOL', { ...ALL_ON, majors: [false, true] })
+    const majors = levels.filter((level) => level.kind === 'major')
+    expect(majors.map((level) => [level.label, level.style])).toEqual([['VOL+ 1DTE 770', 'dotted']])
+  })
+
+  test('none of an expiration that is off', () => {
+    expect(labels({ ...ALL_ON, majors: [true, false] })).not.toContain('VOL+ 1DTE 770')
+  })
+
+  test('no zero gamma, nor expected move, with theirs off', () => {
+    expect(labels({ ...ALL_ON, zeroGamma: false, expectedMove: false })).toEqual([
+      'VOL+ 0DTE 765',
+      'VOL− 0DTE 755',
+      'VOL+ 1DTE 770',
+    ])
+  })
+
+  test('the bars being off leaves the lines alone', () => {
+    expect(labels({ ...ALL_ON, bars: false })).toEqual(labels(ALL_ON))
+  })
+})

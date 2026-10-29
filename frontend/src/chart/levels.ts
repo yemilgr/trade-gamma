@@ -1,3 +1,4 @@
+import type { GexLayers } from '../gexLayers.ts'
 import type { Metric, MetricProfile, Profile } from '../types.ts'
 
 // A price line over the chart: an expiration's major level, the zero gamma,
@@ -33,11 +34,16 @@ function bySide<T>(positive: T, negative: T) {
 /**
  * The lines a metric's profile draws (docs/SPEC.md §8.2): each expiration's
  * major levels, dashed for the 1st and dotted for the 2nd, then the zero
- * gamma, dotted.
+ * gamma, dotted; those of the layers on.
  */
-export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProfile): Level[] {
+export function profileLevels(
+  metric: Metric,
+  { majors, zero_gamma }: MetricProfile,
+  layers: GexLayers,
+): Level[] {
   const levels: Level[] = []
   majors.forEach(({ dte, positive, negative }, index) => {
+    if (!(layers.majors[index] ?? true)) return
     const style = index === 0 ? 'dashed' : 'dotted'
     for (const [strike, sign, side] of bySide(positive, negative)) {
       if (strike === null) continue
@@ -46,7 +52,7 @@ export function profileLevels(metric: Metric, { majors, zero_gamma }: MetricProf
       levels.push({ kind: 'major', price: strike, label: `${title} ${strike}`, title, color, style })
     }
   })
-  if (zero_gamma !== null) {
+  if (zero_gamma !== null && layers.zeroGamma) {
     const title = `ZG ${metric} ·`
     levels.push({
       kind: 'zero-gamma',
@@ -81,4 +87,15 @@ export function expectedMoveLevels({ spot, expirations }: Profile): Level[] {
       style: 'sparse-dotted',
     }
   })
+}
+
+/**
+ * The lines a profile draws with a metric: its levels and the expected
+ * move's edges, those of the layers on.
+ */
+export function gexLevels(profile: Profile, metric: Metric, layers: GexLayers): Level[] {
+  return [
+    ...profileLevels(metric, profile.metrics[metric], layers),
+    ...(layers.expectedMove ? expectedMoveLevels(profile) : []),
+  ]
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { isWeekend, monthLabelOf, sessionLabelOf, stepSession } from '../time.ts'
+import { useDismiss } from './useDismiss.ts'
 
 const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
 
@@ -39,21 +40,7 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
   const open = month !== null
 
   // Closed by a click elsewhere or Escape
-  useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setMonth(null)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMonth(null)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  useDismiss(open, root, useCallback(() => setMonth(null), []))
 
   const choose = (chosen: string) => {
     setMonth(null)
