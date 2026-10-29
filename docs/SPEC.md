@@ -423,7 +423,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Barra superior:**
   - ticker: un botón con el ticker pedido y la pista `⌘K` (`Ctrl K` fuera de Mac), que abre el lanzador (§8.5);
   - sesión: las fechas con grabaciones más hoy;
-  - desplegable **velas**, como el de **gex**; el botón muestra el intervalo (`5m`), y el panel, los intervalos de §7.7 en dos grupos, minutos (1m a 30m) y horas (1h a 4h), con el actual marcado; elegir uno lo aplica y cierra el panel, que también se cierra con un clic fuera o con Escape. Vale en vivo y en una sesión o un perfil pasados;
+  - desplegable **velas**, como el de **gex**; el botón muestra el intervalo (`5m`), y el panel, los intervalos de §7.7 en dos grupos, minutos (1m a 30m) y horas (1h a 4h), con el actual marcado; elegir uno lo aplica y cierra el panel, que también se cierra con un clic fuera o con Escape. Vale en vivo y en una sesión o un perfil pasados. El navegador recuerda el último intervalo elegido (uno por navegador, no por ticker: `loadInterval` / `saveInterval`, `interval.ts`, en `localStorage` bajo `trade-gamma.interval`), y la página abre con él; si no puede leerlo, o lo que guardó no es un intervalo, abre en 5m;
   - desplegable **gex**, con todo lo del GEX; el botón resume la métrica y el perfil (`VOL · último`), y el panel se cierra con un clic fuera o con Escape:
     - perfil: "último" y una foto cada 15 minutos;
     - métrica: VOL u OI;

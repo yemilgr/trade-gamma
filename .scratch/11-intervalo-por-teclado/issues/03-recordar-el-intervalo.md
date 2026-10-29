@@ -14,8 +14,8 @@ Que al recargar, la página abra con el último intervalo elegido en este navega
 
 ## Criterios de aceptación
 
-- [ ] Test en vitest de `loadInterval`: nada guardado, algo ilegible, un intervalo desconocido y `localStorage` que lanza dan 5m; uno guardado vuelve tal cual.
-- [ ] Comprobado en el navegador:
+- [x] Test en vitest de `loadInterval`: nada guardado, algo ilegible, un intervalo desconocido y `localStorage` que lanza dan 5m; uno guardado vuelve tal cual.
+- [x] Comprobado en el navegador:
   - elegir 30m y recargar abre en 30m;
   - en una ventana privada, o con el almacenamiento bloqueado, abre en 5m sin errores.
-- [ ] Documentación actualizada: `docs/SPEC.md` §8.1 (el intervalo se recuerda) y la entrada de `App.tsx` en `CLAUDE.md`.
+- [x] Documentación actualizada: `docs/SPEC.md` §8.1 (el intervalo se recuerda) y la entrada de `App.tsx` en `CLAUDE.md`.

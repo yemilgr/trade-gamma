@@ -1,11 +1,29 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   INTERVAL_GROUPS,
   INTERVALS,
   intervalName,
   intervalSeconds,
+  loadInterval,
   parseInterval,
+  saveInterval,
 } from './interval.ts'
+
+afterEach(() => vi.unstubAllGlobals())
+
+// A localStorage that keeps what it's given, or throws as a private window's may
+function stubStorage(store: Record<string, string> | 'throws') {
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => {
+      if (store === 'throws') throw new Error('denied')
+      return store[key] ?? null
+    },
+    setItem: (key: string, value: string) => {
+      if (store === 'throws') throw new Error('denied')
+      store[key] = value
+    },
+  })
+}
 
 describe('the intervals', () => {
   test("are IB's bar sizes of minutes and hours but 8 hours, shortest first", () => {
@@ -91,5 +109,35 @@ describe('intervalName', () => {
     ['2h', '2 horas'],
   ] as const)('%s is "%s"', (interval, name) => {
     expect(intervalName(interval)).toBe(name)
+  })
+})
+
+describe('the interval kept in the browser', () => {
+  test('comes back as it was left', () => {
+    stubStorage({})
+    saveInterval('30m')
+    expect(loadInterval()).toBe('30m')
+    saveInterval('1h')
+    expect(loadInterval()).toBe('1h')
+  })
+
+  test('is 5m with nothing kept', () => {
+    stubStorage({})
+    expect(loadInterval()).toBe('5m')
+  })
+
+  test('is 5m if what was kept is not an interval', () => {
+    stubStorage({ 'trade-gamma.interval': '7m' })
+    expect(loadInterval()).toBe('5m')
+    stubStorage({ 'trade-gamma.interval': '{"interval":' })
+    expect(loadInterval()).toBe('5m')
+    stubStorage({ 'trade-gamma.interval': 'toString' })
+    expect(loadInterval()).toBe('5m')
+  })
+
+  test('is 5m, and nothing fails, if the browser keeps nothing', () => {
+    stubStorage('throws')
+    expect(loadInterval()).toBe('5m')
+    expect(() => saveInterval('30m')).not.toThrow()
   })
 })
