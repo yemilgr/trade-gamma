@@ -94,8 +94,7 @@ body {
 }
 
 .field select,
-.ticker-button,
-.toggle {
+.ticker-button {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);
@@ -109,23 +108,6 @@ body {
 .field select:focus {
   outline: 1px solid var(--spot);
   outline-offset: -1px;
-}
-
-.toggle {
-  align-self: flex-end;
-  padding: 0 12px;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.toggle[aria-pressed='true'] {
-  border-color: var(--spot);
-  color: var(--text);
-}
-
-.toggle:focus-visible {
-  outline: 1px solid var(--spot);
-  outline-offset: 1px;
 }
 
 /* The ticker shown, and the launcher's shortcut: a click opens it too */
@@ -535,13 +517,13 @@ kbd {
   padding: 0 8px;
 }
 
-/* The GEX: which profile, its metric, and what of it is drawn */
-.gex-menu {
+/* The top bar's menus: a button with a summary, opening a panel of settings */
+.menu {
   position: relative;
 }
 
-.gex-menu-button,
-.gex-menu-metrics button {
+.menu-button,
+.menu-segmented button {
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -551,7 +533,7 @@ kbd {
   cursor: pointer;
 }
 
-.gex-menu-button {
+.menu-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -560,22 +542,22 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-.gex-menu-button[aria-expanded='true'] {
+.menu-button[aria-expanded='true'] {
   border-color: var(--spot);
 }
 
-.gex-menu-caret {
+.menu-caret {
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.gex-menu-button:focus-visible,
-.gex-menu-metrics button:focus-visible {
+.menu-button:focus-visible,
+.menu-segmented button:focus-visible {
   outline: 1px solid var(--spot);
   outline-offset: -1px;
 }
 
-.gex-menu-panel {
+.menu-panel {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -591,7 +573,7 @@ kbd {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
-.gex-menu-row {
+.menu-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -600,28 +582,28 @@ kbd {
   color: var(--text-muted);
 }
 
-.gex-menu-row select {
+.menu-row select {
   min-width: 96px;
 }
 
-.gex-menu-metrics {
+.menu-segmented {
   display: flex;
   gap: 2px;
 }
 
-.gex-menu-metrics button {
+.menu-segmented button {
   width: 48px;
   padding: 0;
   color: var(--text-muted);
   font-weight: 600;
 }
 
-.gex-menu-metrics button[aria-pressed='true'] {
+.menu-segmented button[aria-pressed='true'] {
   border-color: var(--spot);
   color: var(--text);
 }
 
-.gex-menu-layers {
+.menu-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -631,7 +613,7 @@ kbd {
   border-top: 1px solid var(--border);
 }
 
-.gex-menu-layers legend {
+.menu-group legend {
   padding: 0;
   margin-bottom: 4px;
   font-size: 11px;
@@ -639,7 +621,7 @@ kbd {
 }
 
 /* Over .field label: a switch reads as the panel's text */
-.gex-menu .gex-menu-layer {
+.menu .menu-switch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -651,24 +633,70 @@ kbd {
   cursor: pointer;
 }
 
-.gex-menu .gex-menu-layer:hover {
+.menu .menu-switch:hover {
   background: var(--selected);
 }
 
-.gex-menu-layer input {
+.menu-switch input {
   margin: 0;
   accent-color: var(--spot);
 }
 
-.gex-menu-layer:has(input:not(:checked)) {
+.menu-switch:has(input:not(:checked)) {
   color: var(--text-muted);
 }
 
 /* A bar's sample, growing left out of the right, like the profile's */
-.gex-menu-bar {
+.menu-bar {
   width: 14px;
   height: 4px;
   border-radius: 2px 0 0 2px;
+}
+
+.menu-switch kbd {
+  margin-left: auto;
+}
+
+/* What the bubbles are off: their kinds, and the percentile they're from */
+.menu .menu-group:disabled .menu-switch,
+.menu-row:has(select:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.menu .menu-group:disabled .menu-switch:hover {
+  background: none;
+}
+
+/* The map's sample: its ramp */
+.menu-ramp {
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* A bubble's sample: filled by side, off exchange only an outline */
+.menu-bubble {
+  width: 10px;
+  height: 10px;
+  margin: 0 2px;
+  border-radius: 50%;
+}
+
+.menu-bubble-buy {
+  background: var(--bubble-buy);
+}
+
+.menu-bubble-sell {
+  background: var(--bubble-sell);
+}
+
+.menu-bubble-mid {
+  background: var(--bubble-mid);
+}
+
+.menu-bubble-off {
+  border: 1px solid var(--bubble-off);
 }
 
 .top-bar-error,

@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { bubbleRadius, bubbleThreshold, timeX, type Group } from '../liquidity.ts'
+import { bubbleKind, bubbleRadius, timeX, type Bubbles, type Group } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -24,7 +24,7 @@ type DrawnBubble = { group: Group; x: number; y: number; radius: number }
  * cut off at the bars' strip. They follow the chart's zoom and scroll.
  */
 export class BubblesPrimitive implements ISeriesPrimitive<Time> {
-  private groups: readonly Group[] = []
+  private bubbles: Bubbles = { groups: [], maxVolume: 0 }
   private colors: BubbleColors = { buy: '', sell: '', mid: '', off: '' }
   private candleTimes: readonly number[] = []
   private interval = 0
@@ -43,9 +43,9 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
-  /** Draw the groups above the session's threshold, in these colors. */
-  setGroups(groups: readonly Group[], colors: BubbleColors) {
-    this.groups = groups
+  /** Draw these bubbles (visibleBubbles: the large ones first), in these colors. */
+  setBubbles(bubbles: Bubbles, colors: BubbleColors) {
+    this.bubbles = bubbles
     this.colors = colors
     this.requestUpdate?.()
   }
@@ -86,9 +86,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     const { chart, series } = this
     this.drawn = []
-    if (!chart || !series || !this.interval) return
-    const threshold = bubbleThreshold(this.groups)
-    if (threshold === null) return
+    if (!chart || !series || !this.interval || this.bubbles.groups.length === 0) return
     const timeScale = chart.timeScale()
     const axis = {
       times: this.candleTimes,
@@ -96,11 +94,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
       barSpacing: timeScale.options().barSpacing,
       xOf: (time: number) => timeScale.timeToCoordinate(time as Time),
     }
-    const maxVolume = this.groups.reduce((most, group) => Math.max(most, group.volume), 0)
-    // The large ones first, so a small one isn't covered
-    const bubbles = this.groups
-      .filter((group) => group.volume >= threshold)
-      .sort((a, b) => b.volume - a.volume)
+    const { groups, maxVolume } = this.bubbles
 
     target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
       // Only over the candles, not the bars' strip
@@ -110,7 +104,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
       this.reach = width - this.stripWidth(width)
       context.rect(0, 0, this.reach * horizontalPixelRatio, bitmapSize.height)
       context.clip()
-      for (const group of bubbles) {
+      for (const group of groups) {
         const x = timeX(group.time, axis)
         const y = series.priceToCoordinate(group.price)
         if (x === null || y === null) continue
@@ -125,12 +119,13 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
           0,
           2 * Math.PI,
         )
-        if (group.venue === 'off' || group.side === null) {
+        const kind = bubbleKind(group)
+        if (kind === 'off') {
           context.lineWidth = horizontalPixelRatio
           context.strokeStyle = this.colors.off
           context.stroke()
         } else {
-          context.fillStyle = this.colors[group.side]
+          context.fillStyle = this.colors[kind]
           context.fill()
         }
         this.drawn.push({ group, x, y, radius })

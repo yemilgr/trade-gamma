@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { heatColor, heatmap, sampleSeconds, timeX, type Sample } from '../liquidity.ts'
+import { heatColor, heatmap, MIN_INTENSITY, sampleSeconds, timeX, type Sample } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -24,6 +24,7 @@ const COLOR_STEPS = 100
 export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private samples: readonly Sample[] = []
   private sampleSeconds = 2
+  private minIntensity = MIN_INTENSITY
   private candleTimes: readonly number[] = []
   private interval = 0
   private colors: string[] = []
@@ -43,6 +44,12 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   setSamples(samples: readonly Sample[]) {
     this.samples = samples
     this.sampleSeconds = sampleSeconds(samples)
+    this.requestUpdate?.()
+  }
+
+  /** Paint no cell under this intensity. */
+  setMinIntensity(minIntensity: number) {
+    this.minIntensity = minIntensity
     this.requestUpdate?.()
   }
 
@@ -86,12 +93,13 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
     }
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       // Only behind the candles, not the bars' strip
-      const cells = heatmap(this.samples, {
-        xOf: (time) => timeX(time, axis),
-        yOf: (price) => series.priceToCoordinate(price),
+      const view = {
+        xOf: (time: number) => timeX(time, axis),
+        yOf: (price: number) => series.priceToCoordinate(price),
         area: { left: 0, top: 0, right: mediaSize.width - this.stripWidth(mediaSize.width), bottom: mediaSize.height },
         sampleSeconds: this.sampleSeconds,
-      })
+      }
+      const cells = heatmap(this.samples, view, this.minIntensity)
       for (const cell of cells) {
         context.fillStyle = this.color(cell.intensity)
         context.fillRect(cell.x, cell.y, cell.w, cell.h)

@@ -427,7 +427,12 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
     - perfil: "último" y una foto cada 15 minutos;
     - métrica: VOL u OI;
     - mostrar: un interruptor por cada cosa que dibuja (las barras, los mayores de cada vencimiento, nombrados por su DTE, la zero gamma con sus zonas y el movimiento esperado), cada uno con una muestra de su línea o barra; el navegador los recuerda, y si no puede, empiezan todos encendidos;
-  - botón **liquidez**, con el mismo estilo: activo si alguna capa de liquidez está encendida (el mapa y las burbujas); un clic apaga las dos si alguna está encendida, y si no, enciende las dos;
+  - desplegable **liquidez**, como el de **gex**; el botón resume las capas encendidas (`mapa · burbujas`, `mapa`, `burbujas` o `apagada`):
+    - mostrar: el mapa (⌥L) y las burbujas (⌥B), cada uno con su muestra y su atajo;
+    - burbujas de: compra, venta, entre bid y ask y fuera de bolsa, cada tipo con un círculo de su color; atenuados con las burbujas apagadas;
+    - burbujas desde: el percentil del umbral, p95, p98, p99, p99,5 o p99,9;
+    - mapa desde: la intensidad mínima de una celda pintada, 5 %, 10 %, 20 %, 30 % o 50 %;
+    - el navegador lo recuerda todo, y si no puede, empieza como al principio: todo encendido, p99 y 10 %;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
@@ -452,12 +457,12 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - La etiqueta lleva el DTE real; en una acción un martes, por ejemplo, `VOL+ 3DTE 260`.
   - Los niveles mayores no llevan etiqueta en el eje, para no repetirla: la suya va en una píldora en el borde izquierdo, como en la referencia, y en una entrada en la leyenda. En el eje quedan el SPOT, la zero gamma y el movimiento esperado, que no llevan píldora.
 - **Mapa de liquidez** (un plugin propio, `heatmapPrimitive`, detrás de las velas): el mapa de calor de las muestras del libro (§7.10), por encima de las zonas de gamma y por debajo del volumen, las velas, las burbujas y las líneas de precio.
-  - Celdas de 2 px de alto y del ancho de una muestra, nunca de menos de 2 px (`heatmap`). Su valor es la suma del tamaño de los niveles (bids y asks) de su fila, promediada entre las muestras de su columna (una fila sin nivel cuenta como 0). Su intensidad es el valor entre el percentil 98 de las celdas no vacías en pantalla, con tope en 1; por debajo de 0,1 no se pinta, y la escala se ajusta sola a lo que hay en pantalla.
+  - Celdas de 2 px de alto y del ancho de una muestra, nunca de menos de 2 px (`heatmap`). Su valor es la suma del tamaño de los niveles (bids y asks) de su fila, promediada entre las muestras de su columna (una fila sin nivel cuenta como 0). Su intensidad es el valor entre el percentil 98 de las celdas no vacías en pantalla, con tope en 1; por debajo de 0,1 (o de lo elegido en **mapa desde**) no se pinta, y la escala se ajusta sola a lo que hay en pantalla.
   - Color (`heatColor`): de azul oscuro transparente a cian, amarillo y blanco opaco.
   - Dibuja recortado a la zona de las velas, sin entrar en la franja de las barras. Sigue el zoom y el desplazamiento: cada nivel se dibuja a `priceToCoordinate(precio)` y su instante a `timeX`, así que con zoom en la escala de precios cada precio se ve por separado.
   - No aporta `autoscaleInfo`: la escala de precios la siguen marcando los strikes. Con 50 filas por lado, en SPY el mapa cubre unos ±0,50 $ alrededor del precio, una franja estrecha con la escala ajustada a los strikes: para ver los muros hay que hacer zoom en la escala de precios (⌥R la devuelve).
   - Las muestras se guardan mientras el ticker está cargado en vivo, como los grupos: cambiar de ticker las vacía, cambiar de intervalo, no. Una sesión pasada (y un perfil pasado) enseña el mapa grabado de su sesión, pedido a `/api/liquidity?date=`.
-- **Burbujas** (un plugin propio, `bubblesPrimitive`, sobre las velas): un círculo por grupo de operaciones (§7.10) con volumen ≥ el percentil 99 del de todos los grupos de la sesión (de bolsa y fuera, interpolado; ninguna con menos de 200 grupos; `bubbleThreshold`).
+- **Burbujas** (un plugin propio, `bubblesPrimitive`, sobre las velas): un círculo por grupo de operaciones (§7.10) con volumen ≥ el percentil 99 (o el elegido en **burbujas desde**) del de todos los grupos de la sesión (de bolsa y fuera, interpolado; ninguna con menos de 200 grupos; `bubbleThreshold`), de los tipos encendidos (`visibleBubbles`). El umbral y los tamaños son siempre los de todos los grupos: apagar un tipo no cambia las demás burbujas.
   - Está en (`timeX`, precio medio): la x del inicio de su vela más la fracción del intervalo transcurrida por el espacio entre velas, un instante sin vela todavía, en la vela en curso, y uno en un hueco entre velas, al final de la anterior; antes de la primera, ninguna.
   - Radio de área proporcional al volumen: 24 px el grupo más grande de la sesión, nunca menos de 3 (`bubbleRadius`). Las grandes se dibujan primero.
   - Semitransparentes: verde `buy`, rojo `sell`, gris `mid`; fuera de bolsa solo contorno gris (`--bubble-*`). Recortadas a la zona de las velas, sin entrar en la franja de las barras.
@@ -521,7 +526,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 - **Mapa de liquidez y burbujas:**
   - van por la tecla, como ⌥R: en Mac, ⌥L escribe `¬` y ⌥B, `∫`;
   - no hacen nada con el lanzador o la ayuda abiertos;
-  - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes); si no se puede leer, todas encendidas;
+  - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes), con lo demás del desplegable **liquidez**; si no se puede leer, todas encendidas;
   - apagadas no se dibujan ni dan tooltip, pero los grupos y las muestras siguen llegando y guardándose.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;

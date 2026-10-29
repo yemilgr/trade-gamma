@@ -16,10 +16,10 @@ import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
-import { mergeGroups, mergeSamples } from './liquidity.ts'
+import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from './liquidity.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { loadGexLayers, saveGexLayers } from './gexLayers.ts'
-import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
+import { loadLayers, saveLayers } from './layers.ts'
 import {
   BUBBLES,
   LAUNCHER,
@@ -68,6 +68,7 @@ const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
 const NO_STRINGS: string[] = []
 const NO_GROUPS: Group[] = []
+const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
 const NO_SAMPLES: BookSample[] = []
 
 function loadError(symbol: string, error: unknown): string {
@@ -136,7 +137,7 @@ function App() {
   const [metric, setMetric] = useState<Metric>('VOL')
   // What the GEX draws, kept in the browser
   const [gexLayers, setGexLayers] = useState(loadGexLayers)
-  // The liquidity layers on, kept in the browser
+  // The liquidity layers and how they're drawn, kept in the browser
   const [layers, setLayers] = useState(loadLayers)
   // The latest session to have opened: today's from its open, else the
   // last one's (Friday's on a weekend). A guess until the backend says
@@ -486,7 +487,12 @@ function App() {
     () => mergeGroups(recordedGroups, liveGroups),
     [recordedGroups, liveGroups],
   )
-  const groups = layers.bubbles ? merged : NO_GROUPS
+  const { bubbles: bubblesOn, bubblePercentile, kinds } = layers
+  const bubbles = useMemo(
+    () =>
+      bubblesOn ? visibleBubbles(merged, { percentile: bubblePercentile, kinds }) : NO_BUBBLES,
+    [merged, bubblesOn, bubblePercentile, kinds],
+  )
   const notice =
     [
       candlesNotice,
@@ -509,7 +515,7 @@ function App() {
         metric={metric}
         gexLayers={gexLayers}
         dtes={dtes}
-        liquidityShown={anyLayerOn(layers)}
+        layers={layers}
         error={error ?? profileFailure}
         notice={notice}
         profileTs={shownProfile?.ts ?? null}
@@ -543,7 +549,7 @@ function App() {
         }
         onMetric={setMetric}
         onGexLayers={setGexLayers}
-        onLiquidityShown={() => setLayers(toggleAll)}
+        onLayers={setLayers}
       />
       {launcher !== null && (
         <TickerLauncher
@@ -584,8 +590,9 @@ function App() {
           barsShown={gexLayers.bars}
           strikes={strikes}
           levels={levels}
-          groups={groups}
+          bubbles={bubbles}
           samples={samples}
+          mapFloor={layers.mapFloor}
           loading={loading}
         />
       </main>

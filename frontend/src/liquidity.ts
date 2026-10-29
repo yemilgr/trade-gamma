@@ -5,27 +5,68 @@ import type { Group } from './types.ts'
 
 export type { Group, Side } from './types.ts'
 
-// A group is a bubble from this percentile of the session's volumes up, and
-// only with at least this many groups to take it from
-const THRESHOLD_PERCENTILE = 0.99
+// What a bubble is of: a side, or off exchange (also a trade with no side)
+export type BubbleKind = 'buy' | 'sell' | 'mid' | 'off'
+
+// Each kind by name, as the tooltip and the liquidity menu say it
+export const BUBBLE_KINDS: Record<BubbleKind, string> = {
+  buy: 'compra',
+  sell: 'venta',
+  mid: 'entre bid y ask',
+  off: 'fuera de bolsa',
+}
+
+// A group is a bubble from this percentile of the session's volumes up, unless
+// another is chosen, and only with at least this many groups to take it from
+export const THRESHOLD_PERCENTILE = 0.99
 const MIN_GROUPS = 200
 
 // The radius, in pixels, of the session's largest group, and the least of any
 const MAX_RADIUS = 24
 const MIN_RADIUS = 3
 
+/** What a group's bubble is of: off exchange, or its side. */
+export function bubbleKind(group: Group): BubbleKind {
+  return group.venue === 'off' || group.side === null ? 'off' : group.side
+}
+
 /**
- * The volume from which a group is a bubble: the 99th percentile of the
- * volumes of the session's groups, on and off exchange, interpolated; null
- * with fewer than 200 groups (no bubbles yet).
+ * The volume from which a group is a bubble: the 99th percentile (or the one
+ * given) of the volumes of the session's groups, on and off exchange,
+ * interpolated; null with fewer than 200 groups (no bubbles yet).
  */
-export function bubbleThreshold(groups: readonly Group[]): number | null {
+export function bubbleThreshold(
+  groups: readonly Group[],
+  percentile = THRESHOLD_PERCENTILE,
+): number | null {
   if (groups.length < MIN_GROUPS) return null
   const volumes = groups.map((group) => group.volume).sort((a, b) => a - b)
-  const rank = THRESHOLD_PERCENTILE * (volumes.length - 1)
+  const rank = percentile * (volumes.length - 1)
   const below = Math.floor(rank)
   const above = Math.min(below + 1, volumes.length - 1)
   return volumes[below] + (volumes[above] - volumes[below]) * (rank - below)
+}
+
+// The bubbles to draw, and the session's largest volume they're sized by
+export type Bubbles = { groups: readonly Group[]; maxVolume: number }
+
+/**
+ * The bubbles of the session's groups, the large ones first so a small one
+ * isn't covered: those of the kinds on at or over the threshold of all the
+ * groups (percentile), so turning a kind off changes no other bubble, nor
+ * the sizes, which are by the largest of all.
+ */
+export function visibleBubbles(
+  groups: readonly Group[],
+  { percentile, kinds }: { percentile: number; kinds: Record<BubbleKind, boolean> },
+): Bubbles {
+  const threshold = bubbleThreshold(groups, percentile)
+  const maxVolume = groups.reduce((most, group) => Math.max(most, group.volume), 0)
+  if (threshold === null) return { groups: [], maxVolume }
+  const shown = groups
+    .filter((group) => group.volume >= threshold && kinds[bubbleKind(group)])
+    .sort((a, b) => b.volume - a.volume)
+  return { groups: shown, maxVolume }
 }
 
 /**
@@ -113,7 +154,6 @@ export function mergeSamples(recorded: Sample[], live: Sample[]): Sample[] {
   return sorted ? merged : merged.sort((a, b) => a.time - b.time)
 }
 
-const SIDES = { buy: 'compra', sell: 'venta', mid: 'entre bid y ask' }
 
 const shares = new Intl.NumberFormat('es-ES', { useGrouping: 'always' })
 const price = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -124,7 +164,7 @@ const millions = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maxi
  * and price, and its dollars and trades.
  */
 export function bubbleTooltip(group: Group): [string, string, string] {
-  const side = group.venue === 'off' || group.side === null ? 'fuera de bolsa' : SIDES[group.side]
+  const side = BUBBLE_KINDS[bubbleKind(group)]
   const dollars = (group.volume * group.price) / 1e6
   const trades = group.prints === 1 ? '1 operación' : `${shares.format(group.prints)} operaciones`
   return [
@@ -159,18 +199,23 @@ export type HeatCell = { x: number; y: number; w: number; h: number; intensity: 
 const CELL_HEIGHT = 2
 const MIN_CELL_WIDTH = 2
 // The intensity is the value over this percentile of the cells on screen, and
-// under this one nothing is painted
+// under this one, unless another is chosen, nothing is painted
 const SCALE_PERCENTILE = 0.98
-const MIN_INTENSITY = 0.1
+export const MIN_INTENSITY = 0.1
 
 /**
  * The cells of the liquidity map for what is on screen. A cell is a column,
  * as wide as a sample, by a row of 2 px: its value is the size of the levels
  * (bids and asks) in its row, the mean of the samples of its column. Its
  * intensity is that over the 98th percentile of the cells on screen, at most
- * 1; under 0.1 it is not painted. Nothing outside the candles' area.
+ * 1; under 0.1 (or minIntensity) it is not painted. Nothing outside the
+ * candles' area.
  */
-export function heatmap(samples: readonly Sample[], view: HeatView): HeatCell[] {
+export function heatmap(
+  samples: readonly Sample[],
+  view: HeatView,
+  minIntensity = MIN_INTENSITY,
+): HeatCell[] {
   const { xOf, yOf, area } = view
   // The column width, from the first sample the chart has an x for
   let width = MIN_CELL_WIDTH
@@ -221,7 +266,7 @@ export function heatmap(samples: readonly Sample[], view: HeatView): HeatCell[] 
   )
   return cells
     .map(({ value, ...cell }) => ({ ...cell, intensity: Math.min(1, value / scale) }))
-    .filter((cell) => cell.intensity >= MIN_INTENSITY)
+    .filter((cell) => cell.intensity >= minIntensity)
 }
 
 // The backend's LIQ_SAMPLE_SECONDS default, until two samples say otherwise

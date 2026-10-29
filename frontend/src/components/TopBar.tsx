@@ -1,8 +1,10 @@
 import type { GexLayers } from '../gexLayers.ts'
-import { BUBBLES, LAUNCHER, LIQUIDITY_MAP } from '../shortcut.ts'
+import type { Layers } from '../layers.ts'
+import { LAUNCHER } from '../shortcut.ts'
 import type { Interval, Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
+import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { ProfileTime } from './ProfileTime.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
@@ -28,8 +30,8 @@ type Props = {
   gexLayers: GexLayers
   // The DTE of each expiration of the profile shown; none without one
   dtes: number[]
-  // Whether any liquidity layer is on
-  liquidityShown: boolean
+  // The liquidity layers and how they're drawn
+  layers: Layers
   error: string | null
   // What's being loaded while it is, else what to know about the profile shown
   notice: string | null
@@ -43,8 +45,7 @@ type Props = {
   onInterval: (interval: Interval) => void
   onMetric: (metric: Metric) => void
   onGexLayers: (layers: GexLayers) => void
-  // Turns all the liquidity layers off if any is on, else all on
-  onLiquidityShown: () => void
+  onLayers: (layers: Layers) => void
 }
 
 export function TopBar({
@@ -58,7 +59,7 @@ export function TopBar({
   metric,
   gexLayers,
   dtes,
-  liquidityShown,
+  layers,
   error,
   notice,
   profileTs,
@@ -69,7 +70,7 @@ export function TopBar({
   onInterval,
   onMetric,
   onGexLayers,
-  onLiquidityShown,
+  onLayers,
 }: Props) {
   return (
     <header className="top-bar">
@@ -116,16 +117,7 @@ export function TopBar({
         onMetric={onMetric}
         onLayers={onGexLayers}
       />
-      <button
-        type="button"
-        className="toggle"
-        aria-pressed={liquidityShown}
-        aria-keyshortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
-        title={`Capas de liquidez: mapa (${LIQUIDITY_MAP.hint}) y burbujas (${BUBBLES.hint})`}
-        onClick={onLiquidityShown}
-      >
-        liquidez
-      </button>
+      <LiquidityMenu layers={layers} onLayers={onLayers} />
       {error ? (
         <span className="top-bar-error" role="alert" title={error}>
           {error}

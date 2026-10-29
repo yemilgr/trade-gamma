@@ -28,6 +28,7 @@ import {
   sessionStarts,
   timeET,
 } from '../time.ts'
+import type { Bubbles } from '../liquidity.ts'
 import type {
   BookSample,
   Candle,
@@ -77,10 +78,12 @@ type Props = {
   strikes: ProfileStrike[]
   // Its major levels, zero gamma and expected move, unless they're hidden
   levels: Level[]
-  // The groups of trades since the ticker loaded, whose large ones are bubbles
-  groups: Group[]
+  // The bubbles of the groups of trades since the ticker loaded
+  bubbles: Bubbles
   // The samples of the book since the ticker loaded, the liquidity map
   samples: BookSample[]
+  // The intensity under which the map paints no cell
+  mapFloor: number
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
   ref?: Ref<GexChartHandle>
@@ -216,8 +219,9 @@ export function GexChart({
   barsShown,
   strikes,
   levels,
-  groups,
+  bubbles,
   samples,
+  mapFloor,
   loading,
   ref,
 }: Props) {
@@ -350,17 +354,21 @@ export function GexChart({
   }, [interval])
 
   useEffect(() => {
-    chartRef.current!.bubbles.setGroups(groups, {
+    chartRef.current!.bubbles.setBubbles(bubbles, {
       buy: cssColor('--bubble-buy'),
       sell: cssColor('--bubble-sell'),
       mid: cssColor('--bubble-mid'),
       off: cssColor('--bubble-off'),
     })
-  }, [groups])
+  }, [bubbles])
 
   useEffect(() => {
     chartRef.current!.heatmap.setSamples(samples)
   }, [samples])
+
+  useEffect(() => {
+    chartRef.current!.heatmap.setMinIntensity(mapFloor)
+  }, [mapFloor])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)
@@ -459,7 +467,7 @@ export function GexChart({
 
   // A bar of the profile shown, not of one since replaced; or a bubble's group
   const hoveredBar = hover && 'bar' in hover && bars.includes(hover.bar) ? hover : null
-  const hoveredGroup = hover && 'group' in hover && groups.includes(hover.group) ? hover : null
+  const hoveredGroup = hover && 'group' in hover && bubbles.groups.includes(hover.group) ? hover : null
 
   return (
     <div className="gex-chart">

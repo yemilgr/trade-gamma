@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  bubbleKind,
   bubbleRadius,
   bubbleThreshold,
   bubbleTooltip,
@@ -9,6 +10,7 @@ import {
   mergeGroups,
   mergeSamples,
   timeX,
+  visibleBubbles,
   type Group,
   type HeatView,
   type Sample,
@@ -54,6 +56,48 @@ describe('bubbleThreshold', () => {
     const before = bubbleThreshold(groups(upTo(200)))!
     const after = bubbleThreshold(groups([...upTo(200), ...Array(20).fill(5000)]))!
     expect(after).toBeGreaterThan(before)
+  })
+
+  test('is the percentile given', () => {
+    // Of 1 … 200, the 95th percentile is at 0.95 × 199 = 189.05 from the first: 190.05
+    expect(bubbleThreshold(groups(upTo(200)), 0.95)).toBeCloseTo(190.05)
+  })
+})
+
+describe('bubbleKind', () => {
+  test('is the side on exchange, off off it or with no side', () => {
+    expect(bubbleKind(group(1, { side: 'sell' }))).toBe('sell')
+    expect(bubbleKind(group(1, { side: 'mid' }))).toBe('mid')
+    expect(bubbleKind(group(1, { side: 'buy', venue: 'off' }))).toBe('off')
+    expect(bubbleKind(group(1, { side: null }))).toBe('off')
+  })
+})
+
+describe('visibleBubbles', () => {
+  const ALL = { buy: true, sell: true, mid: true, off: true }
+  // 1 … 200, the even ones sells: over p99 (198.01) are 199 (a buy) and 200 (a sell)
+  const session = upTo(200).map((volume) => group(volume, { side: volume % 2 ? 'buy' : 'sell' }))
+
+  test('are the groups at or over the threshold, the large ones first', () => {
+    const { groups: shown, maxVolume } = visibleBubbles(session, { percentile: 0.99, kinds: ALL })
+    expect(shown.map((group) => group.volume)).toEqual([200, 199])
+    expect(maxVolume).toBe(200)
+  })
+
+  test('a lower percentile shows more', () => {
+    const { groups: shown } = visibleBubbles(session, { percentile: 0.95, kinds: ALL })
+    expect(shown.map((group) => group.volume)).toEqual([200, 199, 198, 197, 196, 195, 194, 193, 192, 191])
+  })
+
+  test('a kind turned off moves neither the threshold nor the sizes', () => {
+    const kinds = { ...ALL, sell: false }
+    const { groups: shown, maxVolume } = visibleBubbles(session, { percentile: 0.99, kinds })
+    expect(shown.map((group) => group.volume)).toEqual([199])
+    expect(maxVolume).toBe(200)
+  })
+
+  test('none with fewer than 200 groups', () => {
+    expect(visibleBubbles(groups(upTo(199)), { percentile: 0.99, kinds: ALL }).groups).toEqual([])
   })
 })
 
@@ -219,6 +263,12 @@ describe('heatmap', () => {
     // Sizes 1 to 4 are under 5 / 50: 47 are left
     expect(cells).toHaveLength(47)
     expect(Math.min(...cells.map((cell) => cell.intensity))).toBeCloseTo(0.1)
+  })
+
+  test('a cell under the intensity given is not painted', () => {
+    const cells = heatmap([sample(1010, ladder())], view, 0.5)
+    // Sizes 25 to 51 are at or over 25 / 50
+    expect(cells).toHaveLength(27)
   })
 
   test('the scale is of what is on screen: what is outside the area is left out of it', () => {

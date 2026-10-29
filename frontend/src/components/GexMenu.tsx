@@ -1,7 +1,6 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type { GexLayers } from '../gexLayers.ts'
 import type { Metric } from '../types.ts'
-import { useDismiss } from './useDismiss.ts'
+import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 const METRICS: Metric[] = ['VOL', 'OI']
 
@@ -33,32 +32,6 @@ type Props = {
   onLayers: (layers: GexLayers) => void
 }
 
-/** A switch for one of the GEX layers, with a sample of what it draws. */
-function LayerSwitch({
-  checked,
-  onChange,
-  sample,
-  children,
-}: {
-  checked: boolean
-  onChange: (checked: boolean) => void
-  sample: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <label className="gex-menu-layer">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      {sample}
-      {children}
-    </label>
-  )
-}
-
-/** A line's sample, as in the legend. */
-function LineSample({ color, style }: { color: string; style: 'dashed' | 'dotted' }) {
-  return <span className={`legend-line legend-line-${style}`} style={{ color: `var(${color})` }} />
-}
-
 /** All about the GEX profile in one place: which one, its metric, and what of it is drawn. */
 export function GexMenu({
   profileLabels,
@@ -70,101 +43,77 @@ export function GexMenu({
   onMetric,
   onLayers,
 }: Props) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
-
-  // Closed by a click elsewhere or Escape, not by a change inside
-  useDismiss(open, root, useCallback(() => setOpen(false), []))
-
   const colors = SAMPLE_COLORS[metric]
 
   return (
-    <div className="field gex-menu" ref={root}>
-      <label htmlFor="gex">gex</label>
-      <button
-        type="button"
-        id="gex"
-        className="gex-menu-button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {metric} · {profileLabel || 'último'}
-        <span className="gex-menu-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      {open && (
-        <div className="gex-menu-panel" role="dialog" aria-label="GEX">
-          <div className="gex-menu-row">
-            <label htmlFor="profile">perfil</label>
-            <select
-              id="profile"
-              value={profileLabel}
-              onChange={(event) => onProfile(event.target.value)}
+    <Menu id="gex" label="gex" summary={`${metric} · ${profileLabel || 'último'}`}>
+      <div className="menu-row">
+        <label htmlFor="profile">perfil</label>
+        <select
+          id="profile"
+          value={profileLabel}
+          onChange={(event) => onProfile(event.target.value)}
+        >
+          <option value="">último</option>
+          {profileLabels.map((label) => (
+            <option key={label}>{label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="menu-row">
+        <span id="gex-metric">métrica</span>
+        <div className="menu-segmented" role="group" aria-labelledby="gex-metric">
+          {METRICS.map((option) => (
+            <button
+              type="button"
+              key={option}
+              aria-pressed={option === metric}
+              onClick={() => onMetric(option)}
             >
-              <option value="">último</option>
-              {profileLabels.map((label) => (
-                <option key={label}>{label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="gex-menu-row">
-            <span id="gex-metric">métrica</span>
-            <div className="gex-menu-metrics" role="group" aria-labelledby="gex-metric">
-              {METRICS.map((option) => (
-                <button
-                  type="button"
-                  key={option}
-                  aria-pressed={option === metric}
-                  onClick={() => onMetric(option)}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          </div>
-          <fieldset className="gex-menu-layers">
-            <legend>mostrar</legend>
-            <LayerSwitch
-              checked={layers.bars}
-              onChange={(bars) => onLayers({ ...layers, bars })}
-              sample={<span className="gex-menu-bar" style={{ background: `var(${colors.bar})` }} />}
-            >
-              barras
-            </LayerSwitch>
-            {MAJOR_STYLES.map((style, index) => (
-              <LayerSwitch
-                key={style}
-                checked={layers.majors[index]}
-                onChange={(on) => {
-                  const majors: GexLayers['majors'] = [...layers.majors]
-                  majors[index] = on
-                  onLayers({ ...layers, majors })
-                }}
-                sample={<LineSample color={colors.major} style={style} />}
-              >
-                mayores{' '}
-                {dtes[index] !== undefined ? `${dtes[index]}DTE` : `${ORDINALS[index]} exp.`}
-              </LayerSwitch>
-            ))}
-            <LayerSwitch
-              checked={layers.zeroGamma}
-              onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
-              sample={<LineSample color="--zero-gamma" style="dotted" />}
-            >
-              zero gamma y zonas
-            </LayerSwitch>
-            <LayerSwitch
-              checked={layers.expectedMove}
-              onChange={(expectedMove) => onLayers({ ...layers, expectedMove })}
-              sample={<LineSample color="--expected-move" style="dotted" />}
-            >
-              movimiento esperado
-            </LayerSwitch>
-          </fieldset>
+              {option}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
+      </div>
+      <fieldset className="menu-group">
+        <legend>mostrar</legend>
+        <MenuSwitch
+          checked={layers.bars}
+          onChange={(bars) => onLayers({ ...layers, bars })}
+          sample={<span className="menu-bar" style={{ background: `var(${colors.bar})` }} />}
+        >
+          barras
+        </MenuSwitch>
+        {MAJOR_STYLES.map((style, index) => (
+          <MenuSwitch
+            key={style}
+            checked={layers.majors[index]}
+            onChange={(on) => {
+              const majors: GexLayers['majors'] = [...layers.majors]
+              majors[index] = on
+              onLayers({ ...layers, majors })
+            }}
+            sample={<LineSample color={colors.major} style={style} />}
+          >
+            mayores{' '}
+            {dtes[index] !== undefined ? `${dtes[index]}DTE` : `${ORDINALS[index]} exp.`}
+          </MenuSwitch>
+        ))}
+        <MenuSwitch
+          checked={layers.zeroGamma}
+          onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
+          sample={<LineSample color="--zero-gamma" style="dotted" />}
+        >
+          zero gamma y zonas
+        </MenuSwitch>
+        <MenuSwitch
+          checked={layers.expectedMove}
+          onChange={(expectedMove) => onLayers({ ...layers, expectedMove })}
+          sample={<LineSample color="--expected-move" style="dotted" />}
+        >
+          movimiento esperado
+        </MenuSwitch>
+      </fieldset>
+    </Menu>
   )
 }

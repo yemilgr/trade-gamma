@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { anyLayerOn, loadLayers, saveLayers, toggleAll } from './layers.ts'
+import { loadLayers, saveLayers, type Layers } from './layers.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -17,51 +17,57 @@ function stubStorage(store: Record<string, string> | 'throws') {
   })
 }
 
-describe('the liquidity button', () => {
-  test('is on if any layer is', () => {
-    expect(anyLayerOn({ map: true, bubbles: true })).toBe(true)
-    expect(anyLayerOn({ map: true, bubbles: false })).toBe(true)
-    expect(anyLayerOn({ map: false, bubbles: true })).toBe(true)
-    expect(anyLayerOn({ map: false, bubbles: false })).toBe(false)
-  })
-
-  test('a click turns both off if either is on, else both on', () => {
-    expect(toggleAll({ map: true, bubbles: true })).toEqual({ map: false, bubbles: false })
-    expect(toggleAll({ map: false, bubbles: true })).toEqual({ map: false, bubbles: false })
-    expect(toggleAll({ map: true, bubbles: false })).toEqual({ map: false, bubbles: false })
-    expect(toggleAll({ map: false, bubbles: false })).toEqual({ map: true, bubbles: true })
-  })
-})
+const AT_FIRST: Layers = {
+  map: true,
+  bubbles: true,
+  kinds: { buy: true, sell: true, mid: true, off: true },
+  bubblePercentile: 0.99,
+  mapFloor: 0.1,
+}
 
 describe('the layers kept in the browser', () => {
   test('come back as they were left', () => {
     stubStorage({})
-    saveLayers({ map: false, bubbles: true })
-    expect(loadLayers()).toEqual({ map: false, bubbles: true })
-    saveLayers({ map: true, bubbles: false })
-    expect(loadLayers()).toEqual({ map: true, bubbles: false })
+    const layers: Layers = {
+      map: false,
+      bubbles: true,
+      kinds: { buy: true, sell: false, mid: true, off: false },
+      bubblePercentile: 0.95,
+      mapFloor: 0.3,
+    }
+    saveLayers(layers)
+    expect(loadLayers()).toEqual(layers)
   })
 
-  test('all on with nothing kept', () => {
+  test('as at first with nothing kept', () => {
     stubStorage({})
-    expect(loadLayers()).toEqual({ map: true, bubbles: true })
+    expect(loadLayers()).toEqual(AT_FIRST)
   })
 
-  test('the map is on if the browser kept only the bubbles, from before it existed', () => {
+  test('what was kept from before a setting existed keeps its value, the rest as at first', () => {
     stubStorage({ 'trade-gamma.liquidity-layers': '{"bubbles":false}' })
-    expect(loadLayers()).toEqual({ map: true, bubbles: false })
+    expect(loadLayers()).toEqual({ ...AT_FIRST, bubbles: false })
+    stubStorage({ 'trade-gamma.liquidity-layers': '{"map":false,"bubbles":true}' })
+    expect(loadLayers()).toEqual({ ...AT_FIRST, map: false })
   })
 
-  test('all on if what was kept is not layers', () => {
+  test('a value that is not one of its choices is as at first', () => {
+    stubStorage({
+      'trade-gamma.liquidity-layers': '{"bubblePercentile":0.5,"mapFloor":"x","kinds":{"buy":1}}',
+    })
+    expect(loadLayers()).toEqual(AT_FIRST)
+  })
+
+  test('as at first if what was kept is not layers', () => {
     stubStorage({ 'trade-gamma.liquidity-layers': '[1' })
-    expect(loadLayers()).toEqual({ map: true, bubbles: true })
+    expect(loadLayers()).toEqual(AT_FIRST)
     stubStorage({ 'trade-gamma.liquidity-layers': '{"bubbles":"no"}' })
-    expect(loadLayers()).toEqual({ map: true, bubbles: true })
+    expect(loadLayers()).toEqual(AT_FIRST)
   })
 
-  test('all on, and nothing fails, if the browser keeps nothing', () => {
+  test('as at first, and nothing fails, if the browser keeps nothing', () => {
     stubStorage('throws')
-    expect(loadLayers()).toEqual({ map: true, bubbles: true })
-    expect(() => saveLayers({ map: false, bubbles: false })).not.toThrow()
+    expect(loadLayers()).toEqual(AT_FIRST)
+    expect(() => saveLayers(AT_FIRST)).not.toThrow()
   })
 })
