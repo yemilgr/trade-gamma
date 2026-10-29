@@ -1,6 +1,6 @@
 # 02 — Cuadro de intervalo por teclado
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**intervalo**, **lanzador**). Spec: [11 — Intervalo por teclado](../spec.md): "Solución" y "Frontend" (modelo del intervalo, atajo, `App`, cuadro de intervalo, barra superior). Relacionado: `docs/SPEC.md` §8.6.
@@ -43,3 +43,7 @@ Que al teclear un dígito en cualquier parte de la página se abra el cuadro **I
 - [x] Documentación actualizada:
   - `docs/SPEC.md` §8.6 (los atajos `0–9` y `A–Z`, el cuadro);
   - `CLAUDE.md`: las entradas de `shortcut.ts`, el módulo del intervalo, el cuadro y la lista de `npm test`.
+
+## Comments
+
+Implementado en la rama `spec-11-intervalo-por-teclado` (2026-10-29). Queda por comprobar a mano: 10m y 1h por teclado con velas de verdad (solo se vio la petición, el backend en marcha era anterior al ticket 01) y un teclado numérico real. El atajo se llama ahora `TYPED_INTERVAL` y `parseInterval` devuelve un resultado etiquetado (arreglos de la revisión, 7af60a4).

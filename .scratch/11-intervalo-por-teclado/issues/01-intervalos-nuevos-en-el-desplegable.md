@@ -1,6 +1,6 @@
 # 01 — Intervalos nuevos, elegidos en el desplegable
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**intervalo**, **caché de velas**, **historia**). Spec: [11 — Intervalo por teclado](../spec.md): "Intervalos", "Backend" y "Frontend" (modelo del intervalo, barra superior). Relacionado: `docs/SPEC.md` §7.6, §7.7, §7.8 y §8.1.
@@ -27,3 +27,7 @@ Que las velas puedan ser de cualquiera de los 12 intervalos: 1, 2, 3, 5, 10, 15,
 - [x] Documentación actualizada:
   - `docs/SPEC.md`: §7.6 (los valores de `interval`), §7.7 (los intervalos y los de la watchlist), §7.8 (`interval` de `/api/candles` y del `subscribe`) y §8.1 (el desplegable);
   - `CLAUDE.md`: las entradas de `candles.py`, `scheduler.py` y el módulo del intervalo.
+
+## Comments
+
+Implementado en la rama `spec-11-intervalo-por-teclado` (2026-10-29). Queda por comprobar a mano, con un backend con este código y con IB: 1h, 2m y 20m en el gráfico, también en una sesión pasada, y un intervalo ya mirado servido desde la caché con IB caído.

@@ -1,6 +1,6 @@
 # 03 — Recordar el intervalo
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**intervalo**). Spec: [11 — Intervalo por teclado](../spec.md): "Frontend" (el intervalo guardado, `App`).
@@ -19,3 +19,7 @@ Que al recargar, la página abra con el último intervalo elegido en este navega
   - elegir 30m y recargar abre en 30m;
   - en una ventana privada, o con el almacenamiento bloqueado, abre en 5m sin errores.
 - [x] Documentación actualizada: `docs/SPEC.md` §8.1 (el intervalo se recuerda) y la entrada de `App.tsx` en `CLAUDE.md`.
+
+## Comments
+
+Implementado en la rama `spec-11-intervalo-por-teclado` (2026-10-29).

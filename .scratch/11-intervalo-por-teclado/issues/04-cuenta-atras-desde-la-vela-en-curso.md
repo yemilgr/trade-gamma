@@ -1,6 +1,6 @@
 # 04 — Cuenta atrás desde la vela en curso
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**intervalo**, **sesión**). Spec: [11 — Intervalo por teclado](../spec.md): "Decisiones clave" (la cuenta atrás) y "Frontend" (cuenta atrás). Relacionado: `docs/SPEC.md` §8.2.
@@ -22,3 +22,7 @@ Que la cuenta atrás de la vela (`vela 5m · 03:12`) diga lo que le falta a la v
   - `00:00` con el fin ya pasado.
 - [ ] Comprobado en el navegador con el mercado abierto: en 5m, la cuenta atrás llega a `00:00` cuando abre la vela siguiente y vuelve a empezar. Si el ticket 01 ya está hecho, lo mismo en 20m y en 1h.
 - [x] Documentación actualizada: `docs/SPEC.md` §8.2 (la cuenta atrás) y la entrada de `time.ts` en `CLAUDE.md`, si la menciona.
+
+## Comments
+
+Implementado en la rama `spec-11-intervalo-por-teclado` (2026-10-29). Queda por comprobar a mano, con el mercado abierto: la cuenta atrás llega a 00:00 cuando abre la vela siguiente, en 5m, 20m y 1h.
