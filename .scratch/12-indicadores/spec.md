@@ -22,7 +22,7 @@ Un desplegable nuevo en la barra superior, **indicadores**, después de **liquid
 6. Como trader, quiero que una media no se dibuje hasta la primera vela con N velas detrás, para no leer una media hecha con menos velas de las que dice.
 7. Como trader, quiero que, si una media no tiene ni una vela con N detrás en la historia cargada (la SMA 200 a 1h o más, la SMA 50 a 4h), su interruptor diga "pocas velas a 1h", para entender por qué no aparece.
 8. Como trader, quiero ver el VWAP de la sesión sobre las velas, para saber si el precio está por encima o por debajo del precio medio del día.
-9. Como trader, quiero que el VWAP empiece de cero en la primera vela de cada sesión y se dibuje en cada sesión de la historia, cortado entre sesiones, para ver al arrastrar hacia atrás cómo se respetó en días anteriores.
+9. Como trader, quiero que el VWAP empiece de cero en la primera vela de la sesión y se dibuje solo en la última sesión de las velas que veo, para que las sesiones anteriores no llenen el gráfico de líneas.
 10. Como trader, quiero que el VWAP pese cada vela por su precio típico, `(máx + mín + cierre) / 3`, para que en velas largas se acerque al de velas cortas.
 11. Como trader que mira un índice (SPX, NDX, RUT), quiero que el interruptor del VWAP salga deshabilitado con la nota "sin volumen", sin perder si lo tengo encendido para los demás tickers, para entender por qué no hay VWAP y que vuelva al cambiar a una acción.
 12. Como trader, quiero que la vela en curso cuente y que el último punto de cada indicador se mueva con ella, para que el valor del eje sea el de ahora.
@@ -46,7 +46,7 @@ Un desplegable nuevo en la barra superior, **indicadores**, después de **liquid
 | Una SMA sin velas suficientes no se dibuja y su interruptor lo dice | Pedir más historia al backend; ocultar el interruptor | Pedir más sesiones toca la caché de velas, la cobertura y los límites de IB: es otra issue (ver Notas) |
 | Las medias cruzan sesiones | Reiniciarlas en cada sesión | Es la SMA estándar sobre un gráfico RTH; reiniciada, la SMA 200 casi nunca existiría |
 | VWAP con el precio típico `(H+L+C)/3` | El cierre × volumen | Lo usa TradingView; en velas largas se acerca más al VWAP de 1m |
-| El VWAP en todas las sesiones de la historia, cortado entre ellas | Solo la última sesión | Ver cómo se respetó en días anteriores, y cuesta lo mismo |
+| El VWAP solo en la última sesión de las velas que se ven | En todas las sesiones de la historia, cortado entre ellas | Pedido tras verlo (2026-10-29): las de días anteriores llenaban el gráfico; la última es la que se opera |
 | Un series primitive propio que dibuja las líneas | Una `LineSeries` por indicador | Sin `autoscaleInfo` no estira la escala. Cortar el VWAP con `LineSeries` pide puntos en blanco, que añaden huecos a la escala de tiempo o se comen la primera vela de cada sesión |
 | Valor y título en el eje; nada en la leyenda | Un chip en la leyenda | El valor se lee de un vistazo; la leyenda sigue siendo de los niveles del GEX |
 | Todos apagados al principio | El VWAP encendido | El gráfico ya lleva el GEX, las burbujas y el mapa; encender un indicador es una decisión |
@@ -55,14 +55,14 @@ Un desplegable nuevo en la barra superior, **indicadores**, después de **liquid
 ### Indicadores
 
 - En este orden (el del panel y el del resumen): `vwap`, `sma20`, `sma50`, `sma200`.
-- Cada uno tiene su nombre en el panel (`VWAP`, `SMA 20`, `SMA 50`, `SMA 200`), su título en el eje y en el resumen (`VWAP`, `20`, `50`, `200`) y su color, un token nuevo de `index.css`: `--indicator-vwap` (magenta), `--indicator-sma20` (amarillo), `--indicator-sma50` (violeta), `--indicator-sma200` (un gris claro, más oscuro que `--zero-gamma`). Los tonos se ajustan a ojo en el navegador junto a los niveles del GEX.
+- Cada uno tiene su nombre en el panel (`VWAP`, `SMA 20`, `SMA 50`, `SMA 200`), su título en el eje y en el resumen (`VWAP`, `20`, `50`, `200`) y su color, un token nuevo de `index.css`: `--indicator-vwap` (amarillo), `--indicator-sma20` (azul, más profundo que el de OI y lejos del cian del SPOT), `--indicator-sma50` (rojo carmesí, apartado de `--negative`), `--indicator-sma200` (púrpura). Los tonos se ajustan a ojo en el navegador junto a los niveles del GEX.
 - Todos son una línea continua de 1 px.
 
 ### Cálculo (módulo puro nuevo, `indicators.ts`)
 
 - Las velas son las del gráfico (`Candle`: `time`, `open`, `high`, `low`, `close`, `volume`), en orden de tiempo. Cada indicador da sus **tramos**: listas de puntos `{ time, value }`, cada punto en el `time` de una vela. Las medias dan un tramo como mucho y el VWAP uno por sesión. Entre tramos no se dibuja nada.
 - **SMA N**: en cada vela desde la N-ésima, la media del `close` de esa vela y las N−1 anteriores, cruzando sesiones. Con menos de N velas, ningún tramo.
-- **VWAP**: las velas se agrupan por sesión (su fecha ET, como `sessionStarts` en `time.ts`). En cada vela, Σ(precio típico × volumen) / Σ volumen desde la primera vela de su sesión, con el precio típico `(high + low + close) / 3`. Una vela con `volume` `null` no suma nada, y hasta la primera con volumen de la sesión no hay punto. Una sesión sin ninguna vela con volumen no da tramo.
+- **VWAP**: solo la última sesión de las velas (las de la fecha ET de la última, como `lastSessionLength` en `time.ts`). En cada una de sus velas, Σ(precio típico × volumen) / Σ volumen desde su primera vela, con el precio típico `(high + low + close) / 3`. Una vela con `volume` `null` no suma nada, y hasta la primera con volumen de la sesión no hay punto. Si esa sesión no tiene ninguna vela con volumen, no hay tramo.
 - Los avisos de cada indicador, para el panel: una SMA N con velas cargadas, pero menos de N, dice "pocas velas a {intervalo}" (`pocas velas a 1h`). El VWAP con velas cargadas sin ninguna con volumen (un índice) dice "sin volumen" y su interruptor sale deshabilitado. Sin velas (cargando un ticker), ningún aviso.
 
 ### Estado guardado (módulo nuevo, `indicatorLayers.ts`, como `gexLayers.ts`)
@@ -83,7 +83,7 @@ Un desplegable nuevo en la barra superior, **indicadores**, después de **liquid
 - Una buena prueba mira solo el comportamiento externo, la salida de las funciones puras. Nada de espiar el canvas ni de probar la forma de los componentes.
 - **`indicators.test.ts`** (vitest):
   - SMA: valores conocidos a mano con N = 3; sin punto antes de la N-ésima vela; ningún tramo con menos de N velas; cruza el cambio de sesión.
-  - VWAP: valores a mano con el precio típico; vuelve a empezar en la primera vela de cada sesión (un tramo por sesión); una vela con `volume` `null` no suma; una sesión sin volumen no da tramo; velas sin ningún volumen no dan ninguno.
+  - VWAP: valores a mano con el precio típico; solo la última sesión, desde su primera vela (un tramo); una vela con `volume` `null` no suma; una última sesión sin volumen no da tramo; velas sin ningún volumen no dan ninguno.
   - Avisos: `pocas velas a 1h` con menos de N velas; `sin volumen` sin volumen; ninguno sin velas.
   - Una vela viva que sustituye a la última cambia el último punto de cada indicador.
 - **`indicatorLayers.test.ts`**: nada guardado, ilegible o `localStorage` que lanza dan todo apagado; uno guardado vuelve tal cual; un id sin valor válido, apagado.

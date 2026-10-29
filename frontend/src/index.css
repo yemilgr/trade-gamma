@@ -33,12 +33,12 @@
   --bubble-off: rgba(138, 147, 166, 0.9);
   --positive-zone: rgba(63, 182, 139, 0.06);
   --negative-zone: rgba(224, 85, 97, 0.06);
-  /* The indicators' lines, apart from the GEX's levels: magenta, yellow,
-     violet, and a light gray darker than the zero gamma's */
-  --indicator-vwap: #e65bd4;
-  --indicator-sma20: #f2d544;
-  --indicator-sma50: #a77bf3;
-  --indicator-sma200: #b0b6c3;
+  /* The indicators' lines, apart from the GEX's levels: yellow, a blue
+     deeper than OI's and away from the SPOT's cyan, a crimson red, purple */
+  --indicator-vwap: #f2d544;
+  --indicator-sma20: #2f6bff;
+  --indicator-sma50: #f43f5e;
+  --indicator-sma200: #a855f7;
   /* The launcher's row selected, a tint of --spot, and the page behind it */
   --selected: rgba(91, 192, 222, 0.1);
   --backdrop: rgba(8, 10, 15, 0.6);

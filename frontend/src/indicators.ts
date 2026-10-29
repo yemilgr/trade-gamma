@@ -3,7 +3,7 @@
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import type { Interval } from './interval.ts'
-import { sessionStarts } from './time.ts'
+import { lastSessionLength } from './time.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -137,31 +137,24 @@ export function sma(candles: readonly Candle[], period: number): Segment[] {
 
 /**
  * The volume-weighted mean of the typical price, (high + low + close) / 3,
- * from each session's first candle.
+ * from the last session's first candle: that session's alone.
  */
 export function vwap(candles: readonly Candle[]): Segment[] {
-  const segments = sessions(candles).map((session) => {
-    const points: Point[] = []
-    let weighted = 0
-    let volume = 0
-    for (const candle of session) {
-      const typical = (candle.high + candle.low + candle.close) / 3
-      weighted += typical * (candle.volume ?? 0)
-      volume += candle.volume ?? 0
-      if (volume > 0) points.push({ time: candle.time, value: weighted / volume })
-    }
-    return points
-  })
-  return segments.filter((segment) => segment.length > 0)
+  const points: Point[] = []
+  let weighted = 0
+  let volume = 0
+  for (const candle of lastSession(candles)) {
+    const typical = (candle.high + candle.low + candle.close) / 3
+    weighted += typical * (candle.volume ?? 0)
+    volume += candle.volume ?? 0
+    if (volume > 0) points.push({ time: candle.time, value: weighted / volume })
+  }
+  return points.length > 0 ? [points] : []
 }
 
-// The candles of each session, in order: those of each date in ET
-function sessions(candles: readonly Candle[]): Candle[][] {
-  const starts = sessionStarts(candles.map((candle) => candle.time))
-  return [0, ...starts].flatMap((start, index) => {
-    const session = candles.slice(start, starts[index] ?? candles.length)
-    return session.length > 0 ? [session] : []
-  })
+// The candles of the last one's date in ET
+function lastSession(candles: readonly Candle[]): readonly Candle[] {
+  return candles.slice(candles.length - lastSessionLength(candles.map((candle) => candle.time)))
 }
 
 /**

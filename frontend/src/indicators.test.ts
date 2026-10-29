@@ -81,7 +81,7 @@ describe("the session's VWAP", () => {
     ])
   })
 
-  test("starts again at each session's first candle, a stretch for each", () => {
+  test("is the last session's alone, from its first candle", () => {
     const candles = [
       bar(THU_OPEN, 12, 8, 10, 100),
       bar(THU_OPEN + 300, 24, 15, 21, 300),
@@ -89,10 +89,6 @@ describe("the session's VWAP", () => {
       bar(FRI_OPEN + 300, 42, 39, 39, 500),
     ]
     expect(vwap(candles)).toEqual([
-      [
-        { time: THU_OPEN, value: 10 },
-        { time: THU_OPEN + 300, value: 17.5 },
-      ],
       [
         { time: FRI_OPEN, value: 30 },
         { time: FRI_OPEN + 300, value: 35 },
@@ -116,13 +112,13 @@ describe("the session's VWAP", () => {
     ])
   })
 
-  test('a session with no volume has no stretch', () => {
+  test('a last session with no volume has no stretch, whatever the sessions before had', () => {
     const candles = [
-      bar(THU_OPEN, 12, 8, 10, null),
-      bar(THU_OPEN + 300, 24, 15, 21, null),
-      bar(FRI_OPEN, 33, 27, 30, 500),
+      bar(THU_OPEN, 12, 8, 10, 100),
+      bar(THU_OPEN + 300, 24, 15, 21, 300),
+      bar(FRI_OPEN, 33, 27, 30, null),
     ]
-    expect(vwap(candles)).toEqual([[{ time: FRI_OPEN, value: 30 }]])
+    expect(vwap(candles)).toEqual([])
   })
 
   test("candles with no volume at all, as an index's, have none", () => {
