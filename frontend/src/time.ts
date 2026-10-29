@@ -71,10 +71,15 @@ function secondsSinceMidnightET(now: Date): number {
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)
 }
 
-/** Seconds until the candle in progress closes: 0 at the very second it does. */
-export function secondsLeftInCandle(interval: Interval, now: Date): number {
-  const length = intervalSeconds(interval)
-  return (length - (secondsSinceMidnightET(now) % length)) % length
+/**
+ * Seconds until the candle in progress, by its start in Unix seconds and its
+ * length, closes: never past 16:00 ET of its session, and 0 from the very
+ * second it does (the next one hasn't come yet).
+ */
+export function secondsLeftInCandle(start: number, length: number, now: Date): number {
+  // No clock change between a candle's start and the close
+  const close = start - secondsSinceMidnightET(new Date(start * 1000)) + 16 * 3600
+  return Math.max(0, Math.min(start + length, close) - Math.floor(now.getTime() / 1000))
 }
 
 /** 03:12 */

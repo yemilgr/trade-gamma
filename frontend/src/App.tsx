@@ -582,7 +582,11 @@ function App() {
           symbol={shown?.symbol ?? requested.symbol}
           interval={shown?.interval ?? requested.interval}
           candles={shown?.candles ?? NO_CANDLES}
-          countdown={market === 'open' && shown?.session === null}
+          countdown={
+            market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
+              ? candlesThrough
+              : null
+          }
           spot={shown ? spot : null}
           snapshotAt={snapshotAt}
           bars={bars}

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { candlesEndET, lastSessionLength, opensSession, sessionStarts } from './time.ts'
+import {
+  candlesEndET,
+  lastSessionLength,
+  minutesSeconds,
+  opensSession,
+  secondsLeftInCandle,
+  sessionStarts,
+} from './time.ts'
 
 // Unix seconds of an ISO-8601 time
 function at(iso: string): number {
@@ -95,5 +102,34 @@ describe('candlesEndET', () => {
 
   test('goes by the interval', () => {
     expect(candlesEndET(at('2026-10-22T13:30:00Z'), '15m')).toBe('22 oct, 09:45')
+  })
+})
+
+describe('secondsLeftInCandle', () => {
+  test('counts down to the end of the candle in progress, from its start', () => {
+    // The 5-minute candle of 10:05 ET on the 28th, at 10:07:48 ET
+    const start = at('2026-10-28T14:05:00Z')
+    expect(secondsLeftInCandle(start, 300, new Date('2026-10-28T14:07:48Z'))).toBe(132)
+  })
+
+  test('goes by the candle, not by multiples of the interval since midnight', () => {
+    // Candles of 9:30 ET, at 9:45 ET: midnight's multiples would end them at 9:40 and 10:00
+    const start = at('2026-10-28T13:30:00Z')
+    const now = new Date('2026-10-28T13:45:00Z')
+    expect(secondsLeftInCandle(start, 1200, now)).toBe(5 * 60)
+    expect(secondsLeftInCandle(start, 3600, now)).toBe(45 * 60)
+  })
+
+  test('ends at 16:00 ET, the close, if the candle would go past it', () => {
+    // The 1-hour candle of 15:30 ET, at 15:50 ET
+    const start = at('2026-10-28T19:30:00Z')
+    expect(secondsLeftInCandle(start, 3600, new Date('2026-10-28T19:50:00Z'))).toBe(10 * 60)
+  })
+
+  test('is 0 once the candle has ended and the next one has not come', () => {
+    // The 5-minute candle of 10:05 ET, at 10:10:03 ET
+    const start = at('2026-10-28T14:05:00Z')
+    const left = secondsLeftInCandle(start, 300, new Date('2026-10-28T14:10:03Z'))
+    expect(minutesSeconds(left)).toBe('00:00')
   })
 })

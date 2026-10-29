@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
+import { intervalSeconds, type Interval } from '../interval.ts'
 import { minutesSeconds, secondsLeftInCandle } from '../time.ts'
-import type { Interval } from '../interval.ts'
 
 /** The time now, updated at the start of each second. */
 function useNow(): Date {
@@ -21,13 +21,14 @@ function useNow(): Date {
   return now
 }
 
-/** vela 5m · 03:12: what's left of the candle in progress. */
-export function CandleCountdown({ interval }: { interval: Interval }) {
+/** vela 5m · 03:12: what's left of the candle in progress, by its start in Unix seconds. */
+export function CandleCountdown({ start, interval }: { start: number; interval: Interval }) {
   const now = useNow()
+  const left = secondsLeftInCandle(start, intervalSeconds(interval), now)
 
   return (
     <div className="candle-countdown">
-      vela {interval} · {minutesSeconds(secondsLeftInCandle(interval, now))}
+      vela {interval} · {minutesSeconds(left)}
     </div>
   )
 }
