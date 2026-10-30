@@ -25,7 +25,7 @@ export type MapMode = 'walls' | 'points'
 // The choices of each, in order
 export const BUBBLE_PERCENTILES = [0.95, 0.98, 0.99, 0.995, 0.999]
 export const MAP_FLOORS = [0.05, 0.1, 0.2, 0.3, 0.5]
-export const MAP_MODES: Record<MapMode, string> = { walls: 'muros', points: 'puntos' }
+export const MAP_MODES: Record<MapMode, string> = { walls: 'walls', points: 'points' }
 export const WALL_FLOORS = [0.4, 0.6, 0.8]
 export const WALL_SECONDS = [15, 30, 60, 120, 300]
 

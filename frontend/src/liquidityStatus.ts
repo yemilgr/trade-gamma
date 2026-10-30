@@ -8,9 +8,9 @@ import type { LiquidityMessage } from './types.ts'
 export function liquidityNotices(message: LiquidityMessage | null): string[] {
   if (!message) return []
   const notices: string[] = []
-  if (message.trades === 'no-subscription') notices.push('sin burbujas: falta Level 1')
-  if (message.trades === 'limit') notices.push('sin burbujas: límite de IB')
-  if (message.book === 'no-subscription') notices.push('sin libro: falta Level II')
-  if (message.book === 'limit') notices.push('sin libro: límite de IB')
+  if (message.trades === 'no-subscription') notices.push('no bubbles: Level 1 missing')
+  if (message.trades === 'limit') notices.push('no bubbles: IB limit')
+  if (message.book === 'no-subscription') notices.push('no book: Level II missing')
+  if (message.book === 'limit') notices.push('no book: IB limit')
   return notices
 }

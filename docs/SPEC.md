@@ -2,6 +2,8 @@
 
 Fecha: 2026-10-22 · Estado: aprobado en sesión de diseño
 
+> Desde el 2026-10-30 la interfaz está en inglés (`docs/adr/0001-ui-in-english.md`): los textos de la interfaz que cita este documento son los antiguos en español; los vigentes están en el código y en `CLAUDE.md`.
+
 Dashboard local para ver el mapa de gamma exposure (GEX) de cualquier ticker con opciones en Interactive Brokers (ETFs como SPY y QQQ, acciones como AAPL y TSLA, índices como SPX, NDX y RUT) sobre su gráfico de velas, con los niveles clave y actualización en vivo.
 
 Referencia visual: [`reference.png`](reference.png) (GEXState FLOW, SPY 5m, 22 oct 2026).

@@ -97,11 +97,11 @@ describe('opensSession', () => {
 describe('candlesEndET', () => {
   test('is when the last candle ends, in New York', () => {
     // The 5-minute candle of 15:50 ET on the 24th
-    expect(candlesEndET(at('2026-10-24T19:50:00Z'), '5m')).toBe('24 oct, 15:55')
+    expect(candlesEndET(at('2026-10-24T19:50:00Z'), '5m')).toBe('Oct 24, 15:55')
   })
 
   test('goes by the interval', () => {
-    expect(candlesEndET(at('2026-10-22T13:30:00Z'), '15m')).toBe('22 oct, 09:45')
+    expect(candlesEndET(at('2026-10-22T13:30:00Z'), '15m')).toBe('Oct 22, 09:45')
   })
 })
 

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { isWeekend, monthLabelOf, sessionLabelOf, stepSession } from '../time.ts'
 import { useDismiss } from './useDismiss.ts'
 
-const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
+const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
 type Props = {
   // The latest session to have opened: none after it can be chosen
@@ -50,13 +50,13 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
 
   return (
     <div className="field session-picker" ref={root}>
-      <label htmlFor="session">sesión</label>
+      <label htmlFor="session">session</label>
       <div className="session-picker-row">
         <button
           type="button"
           className="session-picker-step"
-          aria-label="sesión anterior"
-          title="Sesión anterior"
+          aria-label="previous session"
+          title="Previous session"
           onClick={() => choose(stepSession(session, -1))}
         >
           ‹
@@ -70,13 +70,13 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
           onClick={() => setMonth(open ? null : `${session.slice(0, 8)}01`)}
         >
           {sessionLabelOf(session)}
-          {session === latest && <span className="session-picker-latest">última</span>}
+          {session === latest && <span className="session-picker-latest">latest</span>}
         </button>
         <button
           type="button"
           className="session-picker-step"
-          aria-label="sesión siguiente"
-          title="Sesión siguiente"
+          aria-label="next session"
+          title="Next session"
           disabled={session >= latest}
           onClick={() => choose(stepSession(session, 1))}
         >
@@ -84,11 +84,11 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
         </button>
       </div>
       {month !== null && (
-        <div className="session-calendar" role="dialog" aria-label="Elegir sesión">
+        <div className="session-calendar" role="dialog" aria-label="Choose session">
           <div className="session-calendar-head">
             <button
               type="button"
-              aria-label="mes anterior"
+              aria-label="previous month"
               onClick={() => setMonth(stepMonth(month, -1))}
             >
               ‹
@@ -96,7 +96,7 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
             <span>{monthLabelOf(month)}</span>
             <button
               type="button"
-              aria-label="mes siguiente"
+              aria-label="next month"
               disabled={month >= latestMonth}
               onClick={() => setMonth(stepMonth(month, 1))}
             >
@@ -104,8 +104,8 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
             </button>
           </div>
           <div className="session-calendar-grid">
-            {WEEKDAYS.map((weekday) => (
-              <span key={weekday} className="session-calendar-weekday">
+            {WEEKDAYS.map((weekday, index) => (
+              <span key={index} className="session-calendar-weekday">
                 {weekday}
               </span>
             ))}
@@ -119,7 +119,7 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
                   className={recorded.includes(day) ? 'recorded' : undefined}
                   aria-pressed={day === session}
                   disabled={isWeekend(day) || day > latest}
-                  title={recorded.includes(day) ? 'Con GEX grabado' : undefined}
+                  title={recorded.includes(day) ? 'With recorded GEX' : undefined}
                   onClick={() => choose(day)}
                 >
                   {Number(day.slice(8))}
@@ -129,11 +129,11 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
           </div>
           <div className="session-calendar-foot">
             <span>
-              <span className="session-calendar-dot" /> con GEX grabado
+              <span className="session-calendar-dot" /> with recorded GEX
             </span>
             {session !== latest && (
               <button type="button" onClick={() => choose(latest)}>
-                última
+                latest
               </button>
             )}
           </div>

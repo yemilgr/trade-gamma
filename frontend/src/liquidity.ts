@@ -10,10 +10,10 @@ export type BubbleKind = 'buy' | 'sell' | 'mid' | 'off'
 
 // Each kind by name, as the tooltip and the liquidity menu say it
 export const BUBBLE_KINDS: Record<BubbleKind, string> = {
-  buy: 'compra',
-  sell: 'venta',
-  mid: 'entre bid y ask',
-  off: 'fuera de bolsa',
+  buy: 'buy',
+  sell: 'sell',
+  mid: 'between bid and ask',
+  off: 'off exchange',
 }
 
 // A group is a bubble from this percentile of the session's volumes up, unless
@@ -155,9 +155,9 @@ export function mergeSamples(recorded: Sample[], live: Sample[]): Sample[] {
 }
 
 
-const shares = new Intl.NumberFormat('es-ES', { useGrouping: 'always' })
-const price = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const millions = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const shares = new Intl.NumberFormat('en-US', { useGrouping: 'always' })
+const price = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const millions = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /**
  * What a bubble's tooltip says, a line each: when and which side, its shares
@@ -166,11 +166,11 @@ const millions = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maxi
 export function bubbleTooltip(group: Group): [string, string, string] {
   const side = BUBBLE_KINDS[bubbleKind(group)]
   const dollars = (group.volume * group.price) / 1e6
-  const trades = group.prints === 1 ? '1 operación' : `${shares.format(group.prints)} operaciones`
+  const trades = group.prints === 1 ? '1 trade' : `${shares.format(group.prints)} trades`
   return [
     `${clockET(group.time)} ET · ${side}`,
-    `${shares.format(group.volume)} acciones a ${price.format(group.price)}`,
-    `${millions.format(dollars)} M$ · ${trades}`,
+    `${shares.format(group.volume)} shares at ${price.format(group.price)}`,
+    `$${millions.format(dollars)}M · ${trades}`,
   ]
 }
 

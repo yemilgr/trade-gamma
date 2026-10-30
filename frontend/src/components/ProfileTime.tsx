@@ -1,6 +1,6 @@
 import { dayTimeET } from '../time.ts'
 
-/** GEX · 24 oct, 15:44:12 ET: when the profile shown was taken. */
+/** GEX · Oct 24, 15:44:12 ET: when the profile shown was taken. */
 export function ProfileTime({ ts }: { ts: string | null }) {
   if (!ts) return null
 

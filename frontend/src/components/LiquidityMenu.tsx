@@ -16,7 +16,7 @@ const RAMP = `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map(heatColor).join
 
 // 99.5, not 99.49999999999999
 function percentLabel(fraction: number): string {
-  return (Math.round(fraction * 1000) / 10).toLocaleString('es-ES')
+  return (Math.round(fraction * 1000) / 10).toLocaleString('en-US')
 }
 
 // 15 s, 1 min
@@ -35,24 +35,24 @@ type Props = {
  */
 export function LiquidityMenu({ layers, onLayers }: Props) {
   const walls = layers.mapMode === 'walls'
-  const shown = [layers.map && (walls ? 'muros' : 'mapa'), layers.bubbles && 'burbujas'].filter(Boolean)
+  const shown = [layers.map && (walls ? 'walls' : 'map'), layers.bubbles && 'bubbles'].filter(Boolean)
 
   return (
     <Menu
       id="liquidity"
-      label="liquidez"
-      summary={shown.join(' · ') || 'apagada'}
+      label="liquidity"
+      summary={shown.join(' · ') || 'off'}
       keyShortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
     >
       <fieldset className="menu-group">
-        <legend>mostrar</legend>
+        <legend>show</legend>
         <MenuSwitch
           checked={layers.map}
           onChange={(map) => onLayers({ ...layers, map })}
           sample={<span className="menu-ramp" style={{ background: RAMP }} />}
           hint={LIQUIDITY_MAP.hint}
         >
-          mapa
+          map
         </MenuSwitch>
         <MenuSwitch
           checked={layers.bubbles}
@@ -60,11 +60,11 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
           sample={<span className="menu-bubble menu-bubble-buy" />}
           hint={BUBBLES.hint}
         >
-          burbujas
+          bubbles
         </MenuSwitch>
       </fieldset>
       <fieldset className="menu-group" disabled={!layers.bubbles}>
-        <legend>burbujas de</legend>
+        <legend>bubbles of</legend>
         {(Object.keys(BUBBLE_KINDS) as BubbleKind[]).map((kind) => (
           <MenuSwitch
             key={kind}
@@ -77,7 +77,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
         ))}
       </fieldset>
       <div className="menu-row">
-        <label htmlFor="bubble-percentile">burbujas desde</label>
+        <label htmlFor="bubble-percentile">bubbles from</label>
         <select
           id="bubble-percentile"
           value={layers.bubblePercentile}
@@ -92,7 +92,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
         </select>
       </div>
       <div className="menu-row">
-        <label htmlFor="map-mode">mapa como</label>
+        <label htmlFor="map-mode">map as</label>
         <select
           id="map-mode"
           value={layers.mapMode}
@@ -109,7 +109,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
       {walls ? (
         <>
           <div className="menu-row">
-            <label htmlFor="wall-floor">muros desde</label>
+            <label htmlFor="wall-floor">walls from</label>
             <select
               id="wall-floor"
               value={layers.wallFloor}
@@ -124,7 +124,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
             </select>
           </div>
           <div className="menu-row">
-            <label htmlFor="wall-seconds">muros de</label>
+            <label htmlFor="wall-seconds">walls held</label>
             <select
               id="wall-seconds"
               value={layers.wallSeconds}
@@ -141,7 +141,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
         </>
       ) : (
         <div className="menu-row">
-          <label htmlFor="map-floor">mapa desde</label>
+          <label htmlFor="map-floor">map from</label>
           <select
             id="map-floor"
             value={layers.mapFloor}

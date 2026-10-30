@@ -13,7 +13,7 @@ type Props = {
  */
 export function IntervalMenu({ interval, onInterval }: Props) {
   return (
-    <Menu id="interval" label="velas" summary={interval}>
+    <Menu id="interval" label="candles" summary={interval}>
       {(close) => (
         <>
           {INTERVAL_GROUPS.map((group) => (
@@ -37,7 +37,7 @@ export function IntervalMenu({ interval, onInterval }: Props) {
             </fieldset>
           ))}
           <div className="menu-foot">
-            escribe un número · <kbd>{TYPED_INTERVAL.hint}</kbd>
+            type a number · <kbd>{TYPED_INTERVAL.hint}</kbd>
           </div>
         </>
       )}

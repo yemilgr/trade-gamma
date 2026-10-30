@@ -57,7 +57,7 @@ export function Tooltip({ bar, sides, x, y, left, above }: Props) {
     >
       <div className="gex-tooltip-strike">strike {bar.strike}</div>
       <dl className="gex-tooltip-gex">
-        <dt>neto</dt>
+        <dt>net</dt>
         <dd>{gex(bar.net)}</dd>
         <dt>calls</dt>
         <dd>{gex(bar.call)}</dd>

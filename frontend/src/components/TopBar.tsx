@@ -25,7 +25,7 @@ type Props = {
   recordedSessions: string[]
   // The quarter hours to choose from besides "último"
   profileLabels: string[]
-  // The profile shown: a quarter hour, or '' for "último"
+  // The profile shown: a quarter hour, or '' for "latest"
   profileLabel: string
   interval: Interval
   metric: Metric
@@ -93,7 +93,7 @@ export function TopBar({
           className="ticker-button"
           aria-haspopup="dialog"
           aria-keyshortcuts={LAUNCHER.keys}
-          title={`Cambiar de ticker (${LAUNCHER.hint})`}
+          title={`Change ticker (${LAUNCHER.hint})`}
           onClick={onLauncher}
         >
           {symbol}

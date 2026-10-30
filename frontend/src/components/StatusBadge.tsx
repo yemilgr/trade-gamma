@@ -1,9 +1,9 @@
 import type { ConnectionStatus } from '../ws.ts'
 
 const LABELS: Record<ConnectionStatus, string> = {
-  active: 'Activo',
-  'ib-disconnected': 'IB desconectado',
-  'no-backend': 'Sin backend',
+  active: 'Active',
+  'ib-disconnected': 'IB disconnected',
+  'no-backend': 'No backend',
 }
 
 export function StatusBadge({ status }: { status: ConnectionStatus }) {

@@ -62,8 +62,8 @@ describe('the intervals', () => {
 
   test('the dropdown groups them in minutes and hours', () => {
     expect(INTERVAL_GROUPS).toEqual([
-      { label: 'minutos', intervals: ['1m', '2m', '3m', '5m', '10m', '15m', '20m', '30m'] },
-      { label: 'horas', intervals: ['1h', '2h', '3h', '4h'] },
+      { label: 'minutes', intervals: ['1m', '2m', '3m', '5m', '10m', '15m', '20m', '30m'] },
+      { label: 'hours', intervals: ['1h', '2h', '3h', '4h'] },
     ])
   })
 })
@@ -103,10 +103,10 @@ describe('parseInterval', () => {
 
 describe('intervalName', () => {
   test.each([
-    ['1m', '1 minuto'],
-    ['10m', '10 minutos'],
-    ['1h', '1 hora'],
-    ['2h', '2 horas'],
+    ['1m', '1 minute'],
+    ['10m', '10 minutes'],
+    ['1h', '1 hour'],
+    ['2h', '2 hours'],
   ] as const)('%s is "%s"', (interval, name) => {
     expect(intervalName(interval)).toBe(name)
   })

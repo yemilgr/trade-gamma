@@ -167,20 +167,20 @@ describe('bubbleTooltip', () => {
     const time = Date.parse('2026-10-22T14:42:17Z') / 1000
     const lines = bubbleTooltip(group(12400, { time, price: 763.53, prints: 37 }))
     expect(lines).toEqual([
-      '10:42:17 ET · compra',
-      '12.400 acciones a 763,53',
-      '9,47 M$ · 37 operaciones',
+      '10:42:17 ET · buy',
+      '12,400 shares at 763.53',
+      '$9.47M · 37 trades',
     ])
   })
 
   test('names each side, and off exchange', () => {
-    expect(bubbleTooltip(group(1, { side: 'sell' }))[0]).toMatch(/· venta$/)
-    expect(bubbleTooltip(group(1, { side: 'mid' }))[0]).toMatch(/· entre bid y ask$/)
-    expect(bubbleTooltip(group(1, { side: null, venue: 'off' }))[0]).toMatch(/· fuera de bolsa$/)
+    expect(bubbleTooltip(group(1, { side: 'sell' }))[0]).toMatch(/· sell$/)
+    expect(bubbleTooltip(group(1, { side: 'mid' }))[0]).toMatch(/· between bid and ask$/)
+    expect(bubbleTooltip(group(1, { side: null, venue: 'off' }))[0]).toMatch(/· off exchange$/)
   })
 
   test('says one trade in the singular', () => {
-    expect(bubbleTooltip(group(1000, { prints: 1 }))[2]).toMatch(/· 1 operación$/)
+    expect(bubbleTooltip(group(1000, { prints: 1 }))[2]).toMatch(/· 1 trade$/)
   })
 })
 

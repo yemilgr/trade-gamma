@@ -77,19 +77,19 @@ const NO_SAMPLES: BookSample[] = []
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
-    return `${symbol}: ticker desconocido (ni acción ni ETF en IB)`
+    return `${symbol}: unknown ticker (not a stock or ETF in IB)`
   }
-  return `${symbol}: no se pudieron cargar las velas (${reasonOf(error)})`
+  return `${symbol}: couldn't load candles (${reasonOf(error)})`
 }
 
 function profileError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
-    return `${symbol}: sin opciones en IB, no hay perfil de GEX`
+    return `${symbol}: no options in IB, no GEX profile`
   }
   if (error instanceof ApiError && error.status === 403) {
-    return `${symbol}: la cuenta no tiene permisos de datos de IB para este ticker (${reasonOf(error)})`
+    return `${symbol}: the account has no IB market data permissions for this ticker (${reasonOf(error)})`
   }
-  return `${symbol}: no se pudo cargar el perfil de GEX (${reasonOf(error)})`
+  return `${symbol}: couldn't load the GEX profile (${reasonOf(error)})`
 }
 
 // Whether a key pressed there types in it
@@ -319,7 +319,7 @@ function App() {
       },
       (failure: unknown) => {
         if (current) {
-          setRecordedFailure(`${symbol}: no se pudieron cargar las grabaciones (${reasonOf(failure)})`)
+          setRecordedFailure(`${symbol}: couldn't load recordings (${reasonOf(failure)})`)
         }
       },
     )
@@ -450,7 +450,7 @@ function App() {
   const profileAnswered = profileOutcome?.request === profileRequest
   const nothingRecorded = frozen && listed !== null && frozenId === null
   const profileFailure = frozen
-    ? (recordedFailure ?? (nothingRecorded ? `${symbol}: sin perfil grabado` : null))
+    ? (recordedFailure ?? (nothingRecorded ? `${symbol}: no recorded profile` : null))
     : profileShown && profileAnswered
       ? profileOutcome.error
       : null
@@ -472,7 +472,7 @@ function App() {
     !frozen &&
     status === 'ib-disconnected' &&
     Number.isFinite(candlesThrough) &&
-    `velas guardadas · hasta ${candlesEndET(candlesThrough, loaded.interval)}`
+    `saved candles · through ${candlesEndET(candlesThrough, loaded.interval)}`
   // Why the live view has no bubbles, if the backend says so
   const liquidityNoticeList =
     !loading && loaded && loaded.session === null && liquidity?.symbol === loaded.symbol
@@ -480,9 +480,9 @@ function App() {
       : []
   // A chart with no bars says why, rather than looking broken
   const profileNotices = [
-    shownProfile?.data_mode === 'frozen' && 'cierre',
-    shownProfile && shownProfile.discarded > 0 && `descartados: ${shownProfile.discarded}`,
-    shownProfile && !bars.some((bar) => bar.net !== 0) && `sin datos de ${metric}`,
+    shownProfile?.data_mode === 'frozen' && 'close',
+    shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
+    shownProfile && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
   ].filter(Boolean)
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
@@ -532,7 +532,7 @@ function App() {
   const notice =
     [
       candlesNotice,
-      ...(profileLoading ? ['cargando perfil de GEX…'] : profileNotices),
+      ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
       ...liquidityNoticeList,
     ]
       .filter(Boolean)

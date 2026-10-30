@@ -40,7 +40,7 @@ function movingAverage(period: 20 | 50 | 200): Indicator {
     color: `--indicator-sma${period}`,
     segments: (candles) => sma(candles, period),
     // Fewer candles than its period
-    notice: (interval) => ({ text: `pocas velas a ${interval}`, disables: false }),
+    notice: (interval) => ({ text: `too few candles at ${interval}`, disables: false }),
   }
 }
 
@@ -51,7 +51,7 @@ const SESSION_VWAP: Indicator = {
   title: 'VWAP',
   color: '--indicator-vwap',
   segments: vwap,
-  notice: () => ({ text: 'sin volumen', disables: true }),
+  notice: () => ({ text: 'no volume', disables: true }),
 }
 
 // In the dropdown's order, and its summary's
@@ -116,7 +116,7 @@ export function indicatorStatuses(lines: PerIndicator<IndicatorLine>): Indicator
  */
 export function indicatorSummary(on: IndicatorLayers, statuses: IndicatorStatuses): string {
   const drawn = INDICATORS.filter(({ id }) => on[id] && statuses[id].drawable)
-  return drawn.map((indicator) => indicator.title).join(' · ') || 'ninguno'
+  return drawn.map((indicator) => indicator.title).join(' · ') || 'none'
 }
 
 /**

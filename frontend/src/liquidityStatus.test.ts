@@ -14,25 +14,25 @@ const message = (
 
 describe('liquidityNotices', () => {
   test('says Level 1 is missing when IB refuses the trades for lack of a subscription', () => {
-    expect(liquidityNotices(message('no-subscription'))).toEqual(['sin burbujas: falta Level 1'])
+    expect(liquidityNotices(message('no-subscription'))).toEqual(['no bubbles: Level 1 missing'])
   })
 
   test("says IB's limit is why there are no bubbles", () => {
-    expect(liquidityNotices(message('limit'))).toEqual(['sin burbujas: límite de IB'])
+    expect(liquidityNotices(message('limit'))).toEqual(['no bubbles: IB limit'])
   })
 
   test('says Level II is missing when IB refuses the book for lack of a subscription', () => {
-    expect(liquidityNotices(message('ok', 'no-subscription'))).toEqual(['sin libro: falta Level II'])
+    expect(liquidityNotices(message('ok', 'no-subscription'))).toEqual(['no book: Level II missing'])
   })
 
   test("says IB's limit is why there is no book", () => {
-    expect(liquidityNotices(message('ok', 'limit'))).toEqual(['sin libro: límite de IB'])
+    expect(liquidityNotices(message('ok', 'limit'))).toEqual(['no book: IB limit'])
   })
 
   test('says both, trades first, when IB refuses both', () => {
     expect(liquidityNotices(message('limit', 'no-subscription'))).toEqual([
-      'sin burbujas: límite de IB',
-      'sin libro: falta Level II',
+      'no bubbles: IB limit',
+      'no book: Level II missing',
     ])
   })
 

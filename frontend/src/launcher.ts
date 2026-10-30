@@ -84,18 +84,18 @@ export function rows(query: string, recents: Ticker[], search: SearchState): Row
   const shown: Row[] = []
   if (matching.length > 0) {
     shown.push(
-      { type: 'heading', label: 'RECIENTES' },
+      { type: 'heading', label: 'RECENT' },
       ...matching.map((ticker): Row => ({ type: 'ticker', ticker })),
     )
   }
   if (found.length > 0) {
     shown.push(
-      { type: 'heading', label: `RESULTADOS (${found.length})` },
+      { type: 'heading', label: `RESULTS (${found.length})` },
       ...found.map((ticker): Row => ({ type: 'ticker', ticker })),
     )
   } else if (search.state === 'pending' || search.state === 'failed') {
-    const text = search.state === 'pending' ? 'buscando…' : search.reason
-    shown.push({ type: 'heading', label: 'RESULTADOS' }, { type: 'notice', text })
+    const text = search.state === 'pending' ? 'searching…' : search.reason
+    shown.push({ type: 'heading', label: 'RESULTS' }, { type: 'notice', text })
   }
   if (typed && !listed.has(typed) && !found.some((ticker) => ticker.symbol === typed)) {
     shown.push({ type: 'typed', symbol: typed })

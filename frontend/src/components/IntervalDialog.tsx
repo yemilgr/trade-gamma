@@ -30,9 +30,9 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
 
   return (
     <DialogBackdrop onClose={onClose} field={input}>
-      <div className="interval-dialog" role="dialog" aria-modal="true" aria-label="Intervalo">
+      <div className="interval-dialog" role="dialog" aria-modal="true" aria-label="Interval">
         <label htmlFor={`${id}-field`} className="interval-dialog-title">
-          Intervalo
+          Interval
         </label>
         <input
           ref={input}
@@ -61,7 +61,7 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
           aria-live="polite"
         >
           {understood.type === 'interval' && intervalName(understood.interval)}
-          {understood.type === 'unavailable' && 'no disponible'}
+          {understood.type === 'unavailable' && 'unavailable'}
         </div>
       </div>
     </DialogBackdrop>

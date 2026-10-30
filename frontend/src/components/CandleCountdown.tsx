@@ -21,14 +21,14 @@ function useNow(): Date {
   return now
 }
 
-/** vela 5m · 03:12: what's left of the candle in progress, by its start in Unix seconds. */
+/** candle 5m · 03:12: what's left of the candle in progress, by its start in Unix seconds. */
 export function CandleCountdown({ start, interval }: { start: number; interval: Interval }) {
   const now = useNow()
   const left = secondsLeftInCandle(start, intervalSeconds(interval), now)
 
   return (
     <div className="candle-countdown">
-      vela {interval} · {minutesSeconds(left)}
+      candle {interval} · {minutesSeconds(left)}
     </div>
   )
 }

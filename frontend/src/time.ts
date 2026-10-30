@@ -11,16 +11,16 @@ const clock = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 })
 
-const hoursMinutes = new Intl.DateTimeFormat('es-ES', {
+const hoursMinutes = new Intl.DateTimeFormat('en-US', {
   timeZone: ET,
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
 })
 
-const dayMonth = new Intl.DateTimeFormat('es-ES', { timeZone: ET, day: 'numeric', month: 'short' })
+const dayMonth = new Intl.DateTimeFormat('en-US', { timeZone: ET, day: 'numeric', month: 'short' })
 
-const dayTime = new Intl.DateTimeFormat('es-ES', {
+const dayTime = new Intl.DateTimeFormat('en-US', {
   timeZone: ET,
   day: 'numeric',
   month: 'short',
@@ -98,18 +98,18 @@ export function clockET(unixSeconds: number): string {
   return clock.format(unixSeconds * 1000)
 }
 
-/** 22 oct, in ET, for a time in Unix seconds */
+/** Oct 22, in ET, for a time in Unix seconds */
 export function dayET(unixSeconds: number): string {
   return dayMonth.format(unixSeconds * 1000)
 }
 
-/** 24 oct, 15:55, in ET: when the candle at a time in Unix seconds ends */
+/** Oct 24, 15:55, in ET: when the candle at a time in Unix seconds ends */
 export function candlesEndET(lastCandle: number, interval: Interval): string {
   const end = lastCandle + intervalSeconds(interval)
   return `${dayET(end)}, ${timeET(end)}`
 }
 
-/** 24 oct, 15:44:12, in ET, for an ISO-8601 time */
+/** Oct 24, 15:44:12, in ET, for an ISO-8601 time */
 export function dayTimeET(iso: string): string {
   return dayTime.format(Date.parse(iso))
 }
@@ -154,21 +154,21 @@ export function guessLatestSession(now: Date): string {
     : stepSession(today, -1)
 }
 
-const sessionLabel = new Intl.DateTimeFormat('es-ES', {
+const sessionLabel = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
   weekday: 'short',
   day: 'numeric',
   month: 'short',
 })
 
-/** vie, 23 oct */
+/** Fri, Oct 23 */
 export function sessionLabelOf(session: string): string {
   return sessionLabel.format(sessionDay(session))
 }
 
-const monthLabel = new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+const monthLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })
 
-/** octubre de 2026, for a month's first session date or any date in it */
+/** October 2026, for a month's first session date or any date in it */
 export function monthLabelOf(session: string): string {
   return monthLabel.format(sessionDay(session))
 }

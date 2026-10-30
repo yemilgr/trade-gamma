@@ -161,7 +161,7 @@ const TWENTIETH = candlesAt(THU_OPEN + 19 * 300, [200])[0]
 describe('what each indicator draws, and says in the dropdown', () => {
   test('a moving average with fewer candles than its N: no line, and too few at the interval', () => {
     const lines = indicatorLines(candlesAt(THU_OPEN, closes(30)), '1h')
-    const few = { text: 'pocas velas a 1h', disables: false }
+    const few = { text: 'too few candles at 1h', disables: false }
     expect(lines.sma50).toEqual({ segments: [], notice: few })
     expect(lines.sma200).toEqual({ segments: [], notice: few })
     expect(lines.sma20.notice).toBeNull()
@@ -172,7 +172,7 @@ describe('what each indicator draws, and says in the dropdown', () => {
     const candles = candlesAt(THU_OPEN, closes(30)).map((candle) => ({ ...candle, volume: null }))
     expect(indicatorLines(candles, '1h').vwap).toEqual({
       segments: [],
-      notice: { text: 'sin volumen', disables: true },
+      notice: { text: 'no volume', disables: true },
     })
   })
 
@@ -202,7 +202,7 @@ describe("the dropdown's summary", () => {
   test('none on', () => {
     const statuses = over(candlesAt(THU_OPEN, closes(200)))
     expect(indicatorSummary({ vwap: false, sma20: false, sma50: false, sma200: false }, statuses)).toBe(
-      'ninguno',
+      'none',
     )
   })
 
@@ -212,7 +212,7 @@ describe("the dropdown's summary", () => {
   })
 
   test('none while a ticker loads, when nothing is drawn', () => {
-    expect(indicatorSummary(ALL_ON, over([]))).toBe('ninguno')
+    expect(indicatorSummary(ALL_ON, over([]))).toBe('none')
   })
 
   test('one the live candle draws', () => {

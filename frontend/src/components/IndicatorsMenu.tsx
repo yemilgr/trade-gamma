@@ -13,9 +13,9 @@ type Props = {
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
 export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
   return (
-    <Menu id="indicators" label="indicadores" summary={indicatorSummary(layers, statuses)}>
+    <Menu id="indicators" label="indicators" summary={indicatorSummary(layers, statuses)}>
       <fieldset className="menu-group">
-        <legend>mostrar</legend>
+        <legend>show</legend>
         {INDICATORS.map(({ id, name, color }) => {
           const { notice } = statuses[id]
           return (

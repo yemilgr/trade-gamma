@@ -15,12 +15,12 @@ const SAMPLE_COLORS: Record<Metric, { bar: string; major: string }> = {
 const MAJOR_STYLES = ['dashed', 'dotted'] as const
 
 // Where an expiration stands among the profile's, for when it has no DTE yet
-const ORDINALS = ['1.ª', '2.ª']
+const ORDINALS = ['1st', '2nd']
 
 type Props = {
-  // The quarter hours to choose from besides "último"
+  // The quarter hours to choose from besides "latest"
   profileLabels: string[]
-  // The profile shown: a quarter hour, or '' for "último"
+  // The profile shown: a quarter hour, or '' for "latest"
   profileLabel: string
   metric: Metric
   // What the GEX draws, each on or off
@@ -46,22 +46,22 @@ export function GexMenu({
   const colors = SAMPLE_COLORS[metric]
 
   return (
-    <Menu id="gex" label="gex" summary={`${metric} · ${profileLabel || 'último'}`}>
+    <Menu id="gex" label="gex" summary={`${metric} · ${profileLabel || 'latest'}`}>
       <div className="menu-row">
-        <label htmlFor="profile">perfil</label>
+        <label htmlFor="profile">profile</label>
         <select
           id="profile"
           value={profileLabel}
           onChange={(event) => onProfile(event.target.value)}
         >
-          <option value="">último</option>
+          <option value="">latest</option>
           {profileLabels.map((label) => (
             <option key={label}>{label}</option>
           ))}
         </select>
       </div>
       <div className="menu-row">
-        <span id="gex-metric">métrica</span>
+        <span id="gex-metric">metric</span>
         <div className="menu-segmented" role="group" aria-labelledby="gex-metric">
           {METRICS.map((option) => (
             <button
@@ -76,13 +76,13 @@ export function GexMenu({
         </div>
       </div>
       <fieldset className="menu-group">
-        <legend>mostrar</legend>
+        <legend>show</legend>
         <MenuSwitch
           checked={layers.bars}
           onChange={(bars) => onLayers({ ...layers, bars })}
           sample={<span className="menu-bar" style={{ background: `var(${colors.bar})` }} />}
         >
-          barras
+          bars
         </MenuSwitch>
         {MAJOR_STYLES.map((style, index) => (
           <MenuSwitch
@@ -95,7 +95,7 @@ export function GexMenu({
             }}
             sample={<LineSample color={colors.major} style={style} />}
           >
-            mayores{' '}
+            majors{' '}
             {dtes[index] !== undefined ? `${dtes[index]}DTE` : `${ORDINALS[index]} exp.`}
           </MenuSwitch>
         ))}
@@ -104,14 +104,14 @@ export function GexMenu({
           onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
           sample={<LineSample color="--zero-gamma" style="dotted" />}
         >
-          zero gamma y zonas
+          zero gamma and zones
         </MenuSwitch>
         <MenuSwitch
           checked={layers.expectedMove}
           onChange={(expectedMove) => onLayers({ ...layers, expectedMove })}
           sample={<LineSample color="--expected-move" style="dotted" />}
         >
-          movimiento esperado
+          expected move
         </MenuSwitch>
       </fieldset>
     </Menu>

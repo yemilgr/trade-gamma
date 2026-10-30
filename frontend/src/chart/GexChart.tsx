@@ -527,7 +527,7 @@ export function GexChart({
       {candleStart !== null && <CandleCountdown start={candleStart} interval={interval} />}
       {loading && (
         <div className="chart-loading" role="status">
-          cargando {symbol}…
+          loading {symbol}…
         </div>
       )}
       {hoveredGroup && <BubbleTooltip {...hoveredGroup} />}

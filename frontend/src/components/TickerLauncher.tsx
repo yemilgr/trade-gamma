@@ -27,8 +27,8 @@ function failureOf(error: unknown): SearchState {
   // The backend's 503: IB is down, or didn't answer the search
   const reason =
     error instanceof ApiError && error.status === 503
-      ? 'sin búsqueda: IB desconectado o sin respuesta'
-      : `no se pudo buscar en IB (${reasonOf(error)})`
+      ? 'no search: IB disconnected or not answering'
+      : `couldn't search IB (${reasonOf(error)})`
   return { state: 'failed', reason }
 }
 
@@ -55,7 +55,7 @@ function loadedBy(row: Row): Ticker | null {
 
 // Beside the name: an index is one, else its primary exchange if known
 function labelOf(ticker: Ticker): string | null {
-  return ticker.kind === 'index' ? 'índice' : ticker.exchange
+  return ticker.kind === 'index' ? 'index' : ticker.exchange
 }
 
 /**
@@ -132,7 +132,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
 
   return (
     <DialogBackdrop onClose={onClose} field={input}>
-      <div className="launcher" role="dialog" aria-modal="true" aria-label="Cambiar de ticker">
+      <div className="launcher" role="dialog" aria-modal="true" aria-label="Change ticker">
         <div className="launcher-search">
           <input
             ref={input}
@@ -141,8 +141,8 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
             aria-controls={`${id}-list`}
             aria-activedescendant={selected === null ? undefined : `${id}-${selected}`}
             aria-autocomplete="list"
-            aria-label="Buscar ticker"
-            placeholder="Buscar ticker…"
+            aria-label="Search ticker"
+            placeholder="Search ticker…"
             value={query}
             autoComplete="off"
             spellCheck={false}
@@ -167,7 +167,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
           <kbd>Esc</kbd>
         </div>
         <ul className="launcher-list" id={`${id}-list`} role="listbox" aria-label="Tickers" ref={list}>
-          {shown.length === 0 && <li className="launcher-empty">Escribe un ticker</li>}
+          {shown.length === 0 && <li className="launcher-empty">Type a ticker</li>}
           {shown.map((row, index) => {
             if (row.type === 'heading') {
               return (
@@ -198,7 +198,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
                 <TickerIcon ticker={ticker} withLogo={row.type === 'ticker'} />
                 {row.type === 'typed' ? (
                   <span className="launcher-row-typed">
-                    cargar «<strong>{row.symbol}</strong>»
+                    load “<strong>{row.symbol}</strong>”
                   </span>
                 ) : (
                   <span className="launcher-row-text">
@@ -214,13 +214,13 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
         <div className="launcher-foot">
           <span>
             <kbd>↑</kbd>
-            <kbd>↓</kbd> navegar
+            <kbd>↓</kbd> navigate
           </span>
           <span>
-            <kbd>Enter</kbd> cargar
+            <kbd>Enter</kbd> load
           </span>
           <span>
-            <kbd>Esc</kbd> cerrar
+            <kbd>Esc</kbd> close
           </span>
         </div>
       </div>

@@ -23,8 +23,8 @@ export const INTERVALS = Object.keys(SECONDS) as Interval[]
 
 /** The top bar's dropdown's groups of intervals, in order: minutes, then hours */
 export const INTERVAL_GROUPS: { label: string; intervals: Interval[] }[] = [
-  { label: 'minutos', intervals: INTERVALS.filter((interval) => interval.endsWith('m')) },
-  { label: 'horas', intervals: INTERVALS.filter((interval) => interval.endsWith('h')) },
+  { label: 'minutes', intervals: INTERVALS.filter((interval) => interval.endsWith('m')) },
+  { label: 'hours', intervals: INTERVALS.filter((interval) => interval.endsWith('h')) },
 ]
 
 /** A candle's length in seconds */
@@ -32,10 +32,10 @@ export function intervalSeconds(interval: Interval): number {
   return SECONDS[interval]
 }
 
-/** As the interval dialog says it understood it: "1 minuto", "2 horas" */
+/** As the interval dialog says it understood it: "1 minute", "2 hours" */
 export function intervalName(interval: Interval): string {
   const count = parseInt(interval, 10)
-  const unit = interval.endsWith('h') ? 'hora' : 'minuto'
+  const unit = interval.endsWith('h') ? 'hour' : 'minute'
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
 

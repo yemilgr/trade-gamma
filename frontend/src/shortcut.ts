@@ -20,7 +20,7 @@ function modifier(event: KeyboardEvent, mac: boolean): boolean {
 export const LAUNCHER: Shortcut = {
   hint: IS_MAC ? '⌘K' : 'Ctrl K',
   keys: IS_MAC ? 'Meta+K' : 'Control+K',
-  description: 'Cambiar de ticker',
+  description: 'Change ticker',
   matches: (event, mac = IS_MAC) =>
     modifier(event, mac) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k',
 }
@@ -36,7 +36,7 @@ function typed(event: KeyboardEvent): boolean {
 export const TYPED_TICKER: Shortcut = {
   hint: 'A–Z',
   keys: 'A-Z',
-  description: 'Buscar el ticker que se escribe',
+  description: 'Search the ticker typed',
   matches: (event) => typed(event) && /^[a-z]$/i.test(event.key),
 }
 
@@ -45,7 +45,7 @@ export const TYPED_TICKER: Shortcut = {
 export const TYPED_INTERVAL: Shortcut = {
   hint: '0–9',
   keys: '0-9',
-  description: 'Cambiar el intervalo',
+  description: 'Change interval',
   matches: (event) => typed(event) && /^[0-9]$/.test(event.key),
 }
 
@@ -53,7 +53,7 @@ export const TYPED_INTERVAL: Shortcut = {
 export const SHORTCUTS_HELP: Shortcut = {
   hint: IS_MAC ? '⌘/' : 'Ctrl /',
   keys: IS_MAC ? 'Meta+/' : 'Control+/',
-  description: 'Atajos de teclado',
+  description: 'Keyboard shortcuts',
   matches: (event, mac = IS_MAC) =>
     modifier(event, mac) && !event.altKey && (event.key === '/' || event.code === 'Slash'),
 }
@@ -62,7 +62,7 @@ export const SHORTCUTS_HELP: Shortcut = {
 export const RESET_VIEW: Shortcut = {
   hint: IS_MAC ? '⌥R' : 'Alt R',
   keys: 'Alt+R',
-  description: 'Restablecer el gráfico',
+  description: 'Reset chart',
   matches: (event) =>
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyR',
 }
@@ -71,7 +71,7 @@ export const RESET_VIEW: Shortcut = {
 export const BUBBLES: Shortcut = {
   hint: IS_MAC ? '⌥B' : 'Alt B',
   keys: 'Alt+B',
-  description: 'Mostrar u ocultar las burbujas',
+  description: 'Show or hide bubbles',
   matches: (event) =>
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB',
 }
@@ -80,7 +80,7 @@ export const BUBBLES: Shortcut = {
 export const LIQUIDITY_MAP: Shortcut = {
   hint: IS_MAC ? '⌥L' : 'Alt L',
   keys: 'Alt+L',
-  description: 'Mostrar u ocultar el mapa de liquidez',
+  description: 'Show or hide liquidity map',
   matches: (event) =>
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyL',
 }
