@@ -1226,8 +1226,30 @@ def test_a_body_that_isnt_a_drawing_is_a_422_and_saves_nothing(serve, ports, bod
         assert client.get("/api/drawings/SPY").json() == []
 
 
-def test_a_drawing_id_that_isnt_a_uuid_is_a_422(serve, ports):
+def test_a_drawing_id_that_isnt_a_uuid_is_a_422_to_save(serve, ports):
     with serve(ports.free()) as client:
         response = client.put("/api/drawings/SPY/line-1", json={"kind": "hline", "price": 1.0})
 
     assert response.status_code == 422
+
+
+def test_deleting_a_drawing_by_an_id_that_isnt_a_uuid_is_a_204_too(serve, ports):
+    # No drawing has it, so there's none to delete: like any id that isn't there
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 1.0})
+
+        response = client.delete("/api/drawings/SPY/line-1")
+
+        assert response.status_code == 204
+        assert [d["id"] for d in client.get("/api/drawings/SPY").json()] == [LINE]
+
+
+def test_a_drawing_is_deleted_by_its_id_spelled_as_it_was_saved(serve, ports):
+    # Saving takes a UUID in any spelling, as the same id
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE.upper()}", json={"kind": "hline", "price": 1.0})
+
+        response = client.delete(f"/api/drawings/SPY/{LINE.upper()}")
+
+        assert response.status_code == 204
+        assert client.get("/api/drawings/SPY").json() == []

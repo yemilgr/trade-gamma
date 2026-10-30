@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'vitest'
-import { newHorizontalLine } from './drawings.ts'
-import { enqueue, settle, withPending, type Change } from './drawingsSync.ts'
+import { ApiError } from './api.ts'
+import { newHorizontalLine, type Drawing } from './drawings.ts'
+import {
+  DrawingsQueue,
+  enqueue,
+  refusedForGood,
+  settle,
+  withPending,
+  type Change,
+} from './drawingsSync.ts'
 
 const at = (price: number) => newHorizontalLine('a', price)
 const put = (symbol: string, price: number, id = 'a'): Change => ({
@@ -78,5 +86,114 @@ describe('a ticker’s drawings as the backend has them', () => {
 
   test('are as they are with nothing waiting', () => {
     expect(withPending(saved, [], 'SPY')).toEqual(saved)
+  })
+})
+
+// A promise to settle by hand, as the backend answers
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((yes) => {
+    resolve = yes
+  })
+  return { promise, resolve }
+}
+
+// A backend that answers each request as told: each change sent by the
+// next of saves, each GET by the next of loads
+function backend(saves: (() => Promise<void>)[], loads: (() => Promise<Drawing[]>)[] = []) {
+  const sent: Change[] = []
+  const queue = new DrawingsQueue(
+    (change) => {
+      sent.push(change)
+      return saves.shift()!()
+    },
+    () => loads.shift()!(),
+  )
+  return { queue, sent }
+}
+
+const ok = () => Promise.resolve()
+const down = () => Promise.reject(new TypeError('Failed to fetch'))
+const status = (code: number) => () => Promise.reject(new ApiError(code, 'no'))
+
+describe('saving what waits', () => {
+  test('sends each change in order, one at a time, and leaves nothing waiting', async () => {
+    const { queue, sent } = backend([ok, ok])
+    const result = queue.add(put('SPY', 1, 'a'))
+    // The first is still being sent: its flush sends this one too, and says
+    expect(await queue.add(put('SPY', 2, 'b'))).toBeNull()
+    expect(await result).toEqual({ unsaved: false, refused: [] })
+    expect(sent).toEqual([put('SPY', 1, 'a'), put('SPY', 2, 'b')])
+    expect(queue.waiting).toEqual([])
+  })
+
+  test('drops a change the backend refuses for good, and saves those after it', async () => {
+    const { queue, sent } = backend([status(422), ok])
+    const result = queue.add(put('SPY', 1, 'a'))
+    queue.add(put('QQQ', 2, 'b'))
+    expect(await result).toEqual({ unsaved: false, refused: ['SPY'] })
+    expect(sent).toEqual([put('SPY', 1, 'a'), put('QQQ', 2, 'b')])
+    expect(queue.waiting).toEqual([])
+  })
+
+  test.each([
+    ['the backend down', down],
+    ['the backend failing', status(503)],
+    ['the proxy without a backend', status(502)],
+  ])('keeps it all waiting with %s, until asked again', async (_, failure) => {
+    const { queue, sent } = backend([failure, ok, ok])
+    const result = queue.add(put('SPY', 1, 'a'))
+    queue.add(put('SPY', 2, 'b'))
+    expect(await result).toEqual({ unsaved: true, refused: [] })
+    expect(queue.waiting).toEqual([put('SPY', 1, 'a'), put('SPY', 2, 'b')])
+
+    expect(await queue.flush()).toEqual({ unsaved: false, refused: [] })
+    expect(sent).toEqual([put('SPY', 1, 'a'), put('SPY', 1, 'a'), put('SPY', 2, 'b')])
+  })
+})
+
+describe('loading a ticker’s drawings', () => {
+  const saved = [newHorizontalLine('a', 1)]
+
+  test('lays what still waits over what the backend sent', async () => {
+    const save = deferred<void>()
+    const { queue } = backend([() => save.promise], [() => Promise.resolve(saved)])
+    queue.add(put('SPY', 2, 'b'))
+    expect(await queue.load('SPY')).toEqual([newHorizontalLine('a', 1), newHorizontalLine('b', 2)])
+  })
+
+  test('asks again when a save of the ticker landed while it was being answered', async () => {
+    // The GET read the backend before the save, and answered after it
+    const first = deferred<Drawing[]>()
+    const withSave = [newHorizontalLine('a', 1), newHorizontalLine('b', 2)]
+    const { queue } = backend([ok], [() => first.promise, () => Promise.resolve(withSave)])
+    const loading = queue.load('SPY')
+    await queue.add(put('SPY', 2, 'b'))
+    first.resolve(saved)
+    expect(await loading).toEqual(withSave)
+  })
+
+  test('takes the answer when only another ticker’s save landed meanwhile', async () => {
+    const first = deferred<Drawing[]>()
+    const { queue } = backend([ok], [() => first.promise])
+    const loading = queue.load('SPY')
+    await queue.add(put('QQQ', 2, 'b'))
+    first.resolve(saved)
+    expect(await loading).toEqual(saved)
+  })
+})
+
+describe('a failed save', () => {
+  test.each([
+    [new ApiError(400, 'bad'), true],
+    [new ApiError(404, 'gone'), true],
+    [new ApiError(422, 'not a drawing'), true],
+    [new ApiError(408, 'timeout'), false],
+    [new ApiError(429, 'too many'), false],
+    [new ApiError(500, 'failing'), false],
+    [new ApiError(503, 'unavailable'), false],
+    [new TypeError('Failed to fetch'), false],
+  ])('%s is refused for good: %s', (error, refused) => {
+    expect(refusedForGood(error)).toBe(refused)
   })
 })

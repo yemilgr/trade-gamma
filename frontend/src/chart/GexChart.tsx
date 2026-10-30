@@ -262,7 +262,7 @@ function markSessions({ series, sessionLines }: Chart) {
 }
 
 /** The candles' times to the bubbles, the map and the drawings, which place each instant among them. */
-function placeBubbles({ series, bubbles, heatmap, drawings }: Chart, interval: Interval) {
+function placeCandleTimes({ series, bubbles, heatmap, drawings }: Chart, interval: Interval) {
   const times = series.data().map((candle) => candle.time as number)
   bubbles.setCandles(times, intervalSeconds(interval))
   heatmap.setCandles(times, intervalSeconds(interval))
@@ -276,7 +276,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   current.series.update(bar(candle))
   current.volume.update(volumeBar(candle))
   current.indicators.updateCandle(candle)
-  if (last === undefined || candle.time > last) placeBubbles(current, interval)
+  if (last === undefined || candle.time > last) placeCandleTimes(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
   // one (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of
@@ -336,7 +336,7 @@ export function GexChart({
     onIndicatorStatusesRef.current = onIndicatorStatuses
   }, [onIndicatorStatuses])
   // The pointer's handlers, set up once, go by the latest drawings and tool
-  const drawingsRef = useRef({
+  const drawingPropsRef = useRef({
     drawings,
     selectedDrawing,
     tool,
@@ -345,7 +345,7 @@ export function GexChart({
     onDrawingChange,
   })
   useEffect(() => {
-    drawingsRef.current = {
+    drawingPropsRef.current = {
       drawings,
       selectedDrawing,
       tool,
@@ -504,19 +504,19 @@ export function GexChart({
     // click from a pan once let go
     let pressed: { x: number; y: number; tool: Tool } | null = null
     const showDragged = (now: Drawing) => {
-      const { drawings, selectedDrawing } = drawingsRef.current
+      const { drawings, selectedDrawing } = drawingPropsRef.current
       const shown = drawings.map((drawing) => (drawing.id === now.id ? now : drawing))
       drawingsPrimitive.setDrawings(shown, selectedDrawing, drawingColors())
     }
     const showDraft = () => {
-      const { drawings, selectedDrawing } = drawingsRef.current
+      const { drawings, selectedDrawing } = drawingPropsRef.current
       showDrawings(drawingsPrimitive, drawings, selectedDrawing, draftRef.current)
     }
     // The trend line drawn to its end: made, and no longer a draft
     const endDraft = (draft: Draft) => {
       draftRef.current = null
       const [first, second] = draft.line.points
-      drawingsRef.current.onDrawingCreate(newTrendLine(draft.line.id, first, second))
+      drawingPropsRef.current.onDrawingCreate(newTrendLine(draft.line.id, first, second))
     }
     // A trend line's first press: its two points there, the second to
     // follow the pointer
@@ -533,7 +533,7 @@ export function GexChart({
       if (event.button !== 0) return
       const point = onPane(event)
       if (!point) return
-      const { tool, onDrawingSelect } = drawingsRef.current
+      const { tool, onDrawingSelect } = drawingPropsRef.current
       if (tool !== 'cursor') {
         holdChart(true)
         pressed = { ...point, tool }
@@ -574,7 +574,7 @@ export function GexChart({
         showDraft()
       }
       // A cross to draw with; over a drawing, what grabbing it does
-      const { tool } = drawingsRef.current
+      const { tool } = drawingPropsRef.current
       const hit = tool === 'cursor' && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
       container.style.cursor =
         tool !== 'cursor' ? 'crosshair' : hit ? HANDLE_CURSORS[hit.handle] : ''
@@ -585,7 +585,7 @@ export function GexChart({
         const { hit, now } = dragging
         dragging = null
         holdChart(false)
-        if (now !== hit.drawing) drawingsRef.current.onDrawingChange(now)
+        if (now !== hit.drawing) drawingPropsRef.current.onDrawingChange(now)
         return
       }
       if (!pressed) return
@@ -594,7 +594,7 @@ export function GexChart({
         point !== null && Math.hypot(point.x - pressed.x, point.y - pressed.y) <= CLICK_PIXELS
       pressed = null
       holdChart(false)
-      const { onDrawingCreate, onDrawingSelect } = drawingsRef.current
+      const { onDrawingCreate, onDrawingSelect } = drawingPropsRef.current
       if (tool === 'cursor') {
         // A click on nothing selects nothing; a pan leaves it as it was
         if (click) onDrawingSelect(null)
@@ -648,7 +648,7 @@ export function GexChart({
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
     markSessions(current)
-    placeBubbles(current, intervalRef.current)
+    placeCandleTimes(current, intervalRef.current)
     keepCandlesLeft(current)
   }, [candles])
 
@@ -660,7 +660,7 @@ export function GexChart({
 
   useEffect(() => {
     intervalRef.current = interval
-    placeBubbles(chartRef.current!, interval)
+    placeCandleTimes(chartRef.current!, interval)
   }, [interval])
 
   useEffect(() => {
@@ -798,7 +798,7 @@ export function GexChart({
     containerRef.current!.style.cursor = tool === 'cursor' ? '' : 'crosshair'
     if (tool !== 'trend' && draftRef.current) {
       draftRef.current = null
-      const { drawings, selectedDrawing } = drawingsRef.current
+      const { drawings, selectedDrawing } = drawingPropsRef.current
       showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, null)
     }
   }, [tool])

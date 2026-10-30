@@ -16,6 +16,7 @@ import {
   positionHandles,
   positionLabels,
   positionPixels,
+  trendPixels,
   type Anchor,
   type Drawing,
   type DrawingCoords,
@@ -200,13 +201,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             break
           }
           case 'trend': {
-            const ends = drawing.points.map(({ time, price }) => {
-              const x = coords.timeX(time)
-              const y = coords.priceY(price)
-              return x === null || y === null ? null : { x, y }
-            })
+            const ends = trendPixels(drawing, coords)
+            if (!ends) continue
             const [first, second] = ends
-            if (!first || !second) continue
             context.lineWidth = thickness
             context.strokeStyle = this.colors.line
             context.beginPath()
@@ -291,7 +288,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     }
     boxLabel(labels.target, targetY)
     boxLabel(labels.stop, stopY)
-    const width = Math.ceil(context.measureText(labels.ratio).width) + 2 * PILL_PADDING
+    const width = Math.ceil(context.measureText(labels.rr).width) + 2 * PILL_PADDING
     const x = centre(width)
     // Half-pixel offsets keep the 1 px border sharp
     context.beginPath()
@@ -302,6 +299,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     context.strokeStyle = this.colors.line
     context.stroke()
     context.fillStyle = this.colors.line
-    context.fillText(labels.ratio, x, entryY)
+    context.fillText(labels.rr, x, entryY)
   }
 }

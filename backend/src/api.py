@@ -5,7 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -47,8 +47,8 @@ class TrendLine(BaseModel):
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
 
 
-# A trade planned, long or short: its entry, stop and target (prices) from
-# its start to its end (instants)
+# A position, long or short, planned rather than an order: its entry, stop
+# and target (prices) from its start to its end (instants)
 class Position(BaseModel):
     entry: FiniteFloat
     stop: FiniteFloat
@@ -66,9 +66,18 @@ class ShortPosition(Position):
 
 
 Drawing = Annotated[
-    Union[HorizontalLine, TrendLine, LongPosition, ShortPosition],
+    HorizontalLine | TrendLine | LongPosition | ShortPosition,
     Field(discriminator="kind"),
 ]
+
+
+def drawing_key(drawing_id: str) -> str:
+    """A drawing's id as saved: a UUID in its one spelling, as PUT takes it;
+    anything else as it is, which no drawing has."""
+    try:
+        return str(UUID(drawing_id))
+    except ValueError:
+        return drawing_id
 
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:
@@ -263,9 +272,10 @@ def create_app(
         )
 
     @app.delete("/api/drawings/{symbol}/{drawing_id}", status_code=204)
-    async def delete_drawing(symbol: str, drawing_id: UUID):
-        """Delete the drawing with this id, if there is one."""
-        await store.delete_drawing(symbol.strip().upper(), str(drawing_id))
+    async def delete_drawing(symbol: str, drawing_id: str):
+        """Delete the drawing with this id, if there is one: any id that isn't
+        one, a UUID or not, has none to delete."""
+        await store.delete_drawing(symbol.strip().upper(), drawing_key(drawing_id))
 
     @app.delete("/api/drawings/{symbol}", status_code=204)
     async def delete_drawings(symbol: str):

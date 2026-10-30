@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import zlib
 from contextlib import closing
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -83,13 +83,12 @@ CREATE TABLE IF NOT EXISTS book_sample (
 CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
 
 CREATE TABLE IF NOT EXISTS drawing (
-  id         TEXT PRIMARY KEY,
-  symbol     TEXT NOT NULL,
-  kind       TEXT NOT NULL,
-  data       TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  symbol TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  kind   TEXT NOT NULL,
+  data   TEXT NOT NULL,
+  PRIMARY KEY (symbol, id)
 );
-CREATE INDEX IF NOT EXISTS drawing_symbol ON drawing (symbol);
 """
 
 
@@ -349,18 +348,13 @@ class Store:
     def _save_drawing(self, symbol: str, drawing: dict):
         data = {k: v for k, v in drawing.items() if k not in ("id", "kind")}
         with closing(self._connect()) as db, db:
-            # An upsert, not a replace, keeps its rowid: its place among them
+            # An upsert, not a replace, keeps its rowid: its place among them.
+            # A drawing is its ticker's, so the same id under another ticker
+            # is another drawing, as deleting one is by both
             db.execute(
-                "INSERT INTO drawing VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
-                " symbol = excluded.symbol, kind = excluded.kind, data = excluded.data,"
-                " updated_at = excluded.updated_at",
-                (
-                    drawing["id"],
-                    symbol,
-                    drawing["kind"],
-                    json.dumps(data, separators=(",", ":")),
-                    iso_utc(datetime.now(UTC)),
-                ),
+                "INSERT INTO drawing VALUES (?, ?, ?, ?) ON CONFLICT (symbol, id) DO UPDATE SET"
+                " kind = excluded.kind, data = excluded.data",
+                (symbol, drawing["id"], drawing["kind"], json.dumps(data, separators=(",", ":"))),
             )
 
     def _delete_drawings(self, symbol: str, drawing_id: str | None):

@@ -19,8 +19,9 @@ import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
+import { PopupReport } from './components/useDismiss.ts'
 import type { Drawing, Tool } from './drawings.ts'
-import { enqueue, settle, withPending, type Change } from './drawingsSync.ts'
+import { DrawingsQueue, withPending, type Change, type FlushResult } from './drawingsSync.ts'
 import { loadInterval, saveInterval, type Interval } from './interval.ts'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import { liquidityNotices } from './liquidityStatus.ts'
@@ -187,14 +188,25 @@ function App() {
   const [drawingsUnsaved, setDrawingsUnsaved] = useState(false)
   const [tool, setTool] = useState<Tool>('cursor')
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
-  // The changes waiting to be saved, in order, and whether they're being sent
-  const pendingDrawings = useRef<Change[]>([])
-  const savingDrawings = useRef(false)
+  // The changes waiting to be saved, sent in order, and the drawings loaded
+  // with them laid over
+  const [drawingsQueue] = useState(() => new DrawingsQueue(saveDrawingChange, fetchDrawings))
   // How many times the backend came back after being down: what it couldn't
   // take or give of the drawings is asked again, IB up or not
   const [backendBacks, setBackendBacks] = useState(0)
-  // How many times the drawings that couldn't be loaded were asked for again
-  const [drawingsRetries, setDrawingsRetries] = useState(0)
+  // How many times the ticker's drawings were asked for again: chosen again,
+  // back after failing to load, or with a change the backend refused
+  const [drawingsReloads, setDrawingsReloads] = useState(0)
+  // How many popups of the top bar (a dropdown, the session's calendar) are
+  // open: Escape and Delete are theirs meanwhile. Read by the keys as they
+  // come, not as rendered, so a key pressed as one opens finds it open
+  const popupsOpen = useRef(0)
+  const reportPopup = useCallback((open: boolean) => {
+    popupsOpen.current += open ? 1 : -1
+  }, [])
+  // A dialog open: the page's own keys wait for it to close
+  const dialogOpen =
+    launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayers(layers), [layers])
@@ -208,8 +220,6 @@ function App() {
   // keeps the focus once chosen with the pointer) a letter opens the
   // launcher with it, a digit the interval dialog, closing the help
   useEffect(() => {
-    const dialogOpen =
-      launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
     // Neither in a text field nor with a dialog to type in open: the help,
     // with nothing to type in, closes
     const typedOutsideFieldsAndDialogs = (event: KeyboardEvent) =>
@@ -254,7 +264,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcher, shortcutsOpen, intervalDialog, confirmRemoveAll])
+  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen])
 
   useEffect(() => {
     let current = true
@@ -281,14 +291,14 @@ function App() {
 
   // A ticker's drawings, asked for with its candles (not on an interval,
   // session or profile change), and again once the backend is back if they
-  // couldn't be. What still waits to be saved is laid over them
+  // couldn't be. What still waits to be saved is laid over them, and an
+  // answer a save outran is asked again (DrawingsQueue.load)
   const drawingsSymbol = requested.symbol
   useEffect(() => {
     let current = true
-    fetchDrawings(drawingsSymbol).then(
-      (saved) => {
+    drawingsQueue.load(drawingsSymbol).then(
+      (shown) => {
         if (!current) return
-        const shown = withPending(saved, pendingDrawings.current, drawingsSymbol)
         setDrawingsOf((before) => ({ ...before, [drawingsSymbol]: shown }))
         setDrawingsFailed((failed) => (failed === drawingsSymbol ? null : failed))
       },
@@ -299,44 +309,33 @@ function App() {
     return () => {
       current = false
     }
-  }, [drawingsSymbol, drawingsRetries])
+  }, [drawingsQueue, drawingsSymbol, drawingsReloads])
 
-  // Send what waits, in order, one at a time; a change made meanwhile goes
-  // after. A failure leaves it all waiting, until the backend is back
-  const saveDrawings = useCallback(async () => {
-    if (savingDrawings.current) return
-    savingDrawings.current = true
-    try {
-      while (pendingDrawings.current.length > 0) {
-        const change = pendingDrawings.current[0]
-        await saveDrawingChange(change)
-        pendingDrawings.current = settle(pendingDrawings.current, change)
-      }
-      setDrawingsUnsaved(false)
-    } catch {
-      setDrawingsUnsaved(true)
-    } finally {
-      savingDrawings.current = false
-    }
+  // How sending what waits went: the notice while something still does, and
+  // a change the backend refused for good (dropped) asks the drawings again,
+  // so the screen shows what it has. Another sending says for this one
+  const flushed = useCallback((result: FlushResult | null) => {
+    if (result === null) return
+    setDrawingsUnsaved(result.unsaved)
+    if (result.refused.length > 0) setDrawingsReloads((count) => count + 1)
   }, [])
 
   // A change to a ticker's drawings: on screen at once, then saved
   const changeDrawings = useCallback(
     (change: Change) => {
-      pendingDrawings.current = enqueue(pendingDrawings.current, change)
       setDrawingsOf((before) => ({
         ...before,
         [change.symbol]: withPending(before[change.symbol] ?? [], [change], change.symbol),
       }))
-      void saveDrawings()
+      void drawingsQueue.add(change).then(flushed)
     },
-    [saveDrawings],
+    [drawingsQueue, flushed],
   )
 
   // The backend back, or IB: what waits is sent again
   useEffect(() => {
-    if (pendingDrawings.current.length > 0) void saveDrawings()
-  }, [backendBacks, comebacks, saveDrawings])
+    if (drawingsQueue.waiting.length > 0) void drawingsQueue.flush().then(flushed)
+  }, [backendBacks, comebacks, drawingsQueue, flushed])
 
   const liquiditySymbol = loaded?.symbol
   const liquiditySession = loaded?.session ?? null
@@ -503,7 +502,7 @@ function App() {
     // The drawings need no IB: the backend back is enough, or IB back
     if (heard === 'no-backend') setBackendBacks((count) => count + 1)
     if ((heard === 'no-backend' || next.comesBack) && drawingsFailed !== null) {
-      setDrawingsRetries((count) => count + 1)
+      setDrawingsReloads((count) => count + 1)
     }
     if (next.comesBack) {
       setComebacks((count) => count + 1)
@@ -643,19 +642,20 @@ function App() {
   }, [shown, selectedDrawing, changeDrawings])
 
   // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line,
-  // ⌥T (Alt+T) the trend line; Escape back to the cursor (a trend line half
-  // drawn goes with its tool), or else nothing selected; Delete or
-  // Backspace, outside a text field, removes the drawing selected
+  // ⌥T (Alt+T) the trend line; with no popup open either (Escape closes it
+  // and does no more), Escape back to the cursor (a trend line half drawn
+  // goes with its tool), or else nothing selected; Delete or Backspace,
+  // outside a text field, removes the drawing selected
   useEffect(() => {
-    const dialogOpen =
-      launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
     const onKey = (event: KeyboardEvent) => {
       const toolKey = HLINE_TOOL.matches(event) ? 'hline' : TREND_TOOL.matches(event) ? 'trend' : null
       if (toolKey) {
         // Nor does a Mac type ˙ or † in the field focused
         event.preventDefault()
         if (!dialogOpen && drawingsReady) setTool(toolKey)
-      } else if (dialogOpen) {
+      } else if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented) {
+        // A popup's Escape, closing it, is marked handled (useDismiss): it
+        // may close before this hears it
         return
       } else if (event.key === 'Escape') {
         if (tool !== 'cursor') setTool('cursor')
@@ -671,16 +671,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [
-    launcher,
-    shortcutsOpen,
-    intervalDialog,
-    confirmRemoveAll,
-    drawingsReady,
-    tool,
-    selectedDrawing,
-    removeSelectedDrawing,
-  ])
+  }, [dialogOpen, drawingsReady, tool, selectedDrawing, removeSelectedDrawing])
 
   const notice =
     [
@@ -694,50 +685,53 @@ function App() {
 
   return (
     <div className="app">
-      <TopBar
-        symbol={requested.symbol}
-        latestSession={latestSession}
-        session={viewedSession}
-        recordedSessions={recordedSessions}
-        profileLabels={profileLabels}
-        profileLabel={profileLabel ?? ''}
-        interval={requested.interval}
-        metric={metric}
-        gexLayers={gexLayers}
-        dtes={dtes}
-        layers={layers}
-        indicatorLayers={indicatorLayers}
-        indicatorStatuses={indicatorStatuses}
-        error={error ?? profileFailure}
-        notice={notice}
-        profileTs={shownProfile?.ts ?? null}
-        status={status}
-        onLauncher={() => setLauncher('')}
-        onSession={(date) => {
-          const past = date === latestSession ? null : date
-          setSession(past)
-          setProfileLabel(null)
-          setRecordedFailure(null)
-          // Back to the latest session's latest profile: the live view
-          if (past === null) {
-            if (frozen) setProfile(null)
-            setProfileRequest({ symbol: requested.symbol })
-          }
-        }}
-        onProfile={(label) => {
-          setProfileLabel(label || null)
-          setRecordedFailure(null)
-          if (!label && session === null) {
-            if (frozen) setProfile(null)
-            setProfileRequest({ symbol: requested.symbol })
-          }
-        }}
-        onInterval={applyInterval}
-        onMetric={setMetric}
-        onGexLayers={setGexLayers}
-        onLayers={setLayers}
-        onIndicatorLayers={setIndicatorLayers}
-      />
+      {/* Its popups say when they're open */}
+      <PopupReport value={reportPopup}>
+        <TopBar
+          symbol={requested.symbol}
+          latestSession={latestSession}
+          session={viewedSession}
+          recordedSessions={recordedSessions}
+          profileLabels={profileLabels}
+          profileLabel={profileLabel ?? ''}
+          interval={requested.interval}
+          metric={metric}
+          gexLayers={gexLayers}
+          dtes={dtes}
+          layers={layers}
+          indicatorLayers={indicatorLayers}
+          indicatorStatuses={indicatorStatuses}
+          error={error ?? profileFailure}
+          notice={notice}
+          profileTs={shownProfile?.ts ?? null}
+          status={status}
+          onLauncher={() => setLauncher('')}
+          onSession={(date) => {
+            const past = date === latestSession ? null : date
+            setSession(past)
+            setProfileLabel(null)
+            setRecordedFailure(null)
+            // Back to the latest session's latest profile: the live view
+            if (past === null) {
+              if (frozen) setProfile(null)
+              setProfileRequest({ symbol: requested.symbol })
+            }
+          }}
+          onProfile={(label) => {
+            setProfileLabel(label || null)
+            setRecordedFailure(null)
+            if (!label && session === null) {
+              if (frozen) setProfile(null)
+              setProfileRequest({ symbol: requested.symbol })
+            }
+          }}
+          onInterval={applyInterval}
+          onMetric={setMetric}
+          onGexLayers={setGexLayers}
+          onLayers={setLayers}
+          onIndicatorLayers={setIndicatorLayers}
+        />
+      </PopupReport>
       {launcher !== null && (
         <TickerLauncher
           initialQuery={launcher}
@@ -752,9 +746,21 @@ function App() {
             setTrades(null)
             setBook(null)
             setLauncher(null)
-            // Another ticker's drawings: none selected, nothing being drawn
+            // Another ticker's drawings: none selected, nothing being drawn,
+            // and asked for again: none of one seen before (they may have
+            // changed since) until they come, the tools disabled meanwhile.
+            // The one shown keeps its own, to come back if the next fails
             setTool('cursor')
             setSelectedDrawing(null)
+            if (symbol !== loaded?.symbol) {
+              setDrawingsOf((before) => {
+                const others = { ...before }
+                delete others[symbol]
+                return others
+              })
+            }
+            setDrawingsFailed(null)
+            setDrawingsReloads((count) => count + 1)
             // Not the last one's failure, so the chart says it's loading
             setError(null)
             setRequested({ symbol, interval: requested.interval })

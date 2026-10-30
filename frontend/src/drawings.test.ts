@@ -347,7 +347,7 @@ describe('a position’s labels', () => {
     expect(positionLabels(long)).toEqual({
       target: 'Target 765.93 · +2.40 (0.31%)',
       stop: 'Stop 762.33 · −1.20 (0.16%)',
-      ratio: 'R:R 2.00',
+      rr: 'R:R 2.00',
     })
   })
 
@@ -356,7 +356,7 @@ describe('a position’s labels', () => {
     expect(positionLabels(short)).toEqual({
       target: 'Target 95.50 · −4.50 (4.50%)',
       stop: 'Stop 101.50 · +1.50 (1.50%)',
-      ratio: 'R:R 3.00',
+      rr: 'R:R 3.00',
     })
   })
 
@@ -365,7 +365,7 @@ describe('a position’s labels', () => {
     expect(positionLabels(long)).toEqual({
       target: 'Target 5,804.00 · +4.00 (0.07%)',
       stop: 'Stop 5,797.00 · −3.00 (0.05%)',
-      ratio: 'R:R 1.33',
+      rr: 'R:R 1.33',
     })
   })
 })
@@ -431,6 +431,17 @@ describe('dragging a position', () => {
   test('keeps its end a candle after its start at least, and its start a candle before its end', () => {
     expect(drag(long, 'end', at(1600, 760), at(400, 760), axis)).toMatchObject({ start: 1000, end: 1300 })
     expect(drag(long, 'entry', at(1000, 760), at(5300, 760), axis)).toMatchObject({ start: 1300, end: 1600 })
+  })
+
+  test('narrower than a candle (drawn at a finer interval) keeps its width at least, not a candle’s', () => {
+    // A minute wide, at five-minute candles
+    const narrow: Position = { ...long, start: 1000, end: 1060 }
+    // Its entry moved in price alone: its start stays
+    expect(drag(narrow, 'entry', at(1000, 760), at(1000, 760.5), axis)).toEqual({ ...narrow, entry: 760.5 })
+    // Its end moved a little, or back past its start: no jump to a candle on
+    expect(drag(narrow, 'end', at(1060, 760), at(1090, 760), axis)).toEqual({ ...narrow, end: 1090 })
+    expect(drag(narrow, 'end', at(1060, 760), at(400, 760), axis)).toEqual(narrow)
+    expect(drag(narrow, 'entry', at(1000, 760), at(1300, 760), axis)).toEqual(narrow)
   })
 
   test('keeps it to the cent and the second', () => {

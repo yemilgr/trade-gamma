@@ -361,3 +361,14 @@ async def test_all_of_a_tickers_drawings_are_deleted_and_no_others(store):
 
     assert await store.drawings("SPY") == []
     assert await store.drawings("QQQ") == [hline("c", 3.0)]
+
+
+async def test_a_drawing_saved_under_another_ticker_leaves_the_first_ones_alone(store):
+    # A drawing is its ticker's, as deleting it is: the same id under another
+    # ticker is another drawing, not this one moved
+    await store.save_drawing("SPY", hline("a", 1.0))
+
+    await store.save_drawing("QQQ", hline("a", 2.0))
+
+    assert await store.drawings("SPY") == [hline("a", 1.0)]
+    assert await store.drawings("QQQ") == [hline("a", 2.0)]

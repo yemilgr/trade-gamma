@@ -20,7 +20,7 @@ export type HorizontalLine = { id: string; kind: 'hline'; price: number }
 // A segment between two points, as drawn: the first where it was begun
 export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point] }
 
-// A trade planned, not an order: its entry, stop and target (prices) from
+// A plan drawn, not an order: its entry, stop and target (prices) from
 // its start to its end (instants). A long one's target is above its entry,
 // its stop below; a short one's the other way round
 export type Position = {
@@ -144,7 +144,7 @@ export function newPosition(
 const twoDecimals = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // A position's labels: in its target's box, its stop's, and at its entry
-export type PositionLabels = { target: string; stop: string; ratio: string }
+export type PositionLabels = { target: string; stop: string; rr: string }
 
 /** A price's difference from the entry, signed (a true minus) and in % of the entry, unsigned. */
 function fromEntry(price: number, entry: number): string {
@@ -161,11 +161,11 @@ function fromEntry(price: number, entry: number): string {
  * distance over the stop's (`R:R 2.00`).
  */
 export function positionLabels({ entry, stop, target }: Position): PositionLabels {
-  const ratio = Math.abs(target - entry) / Math.abs(entry - stop)
+  const rr = Math.abs(target - entry) / Math.abs(entry - stop)
   return {
     target: `Target ${twoDecimals.format(target)} · ${fromEntry(target, entry)}`,
     stop: `Stop ${twoDecimals.format(stop)} · ${fromEntry(stop, entry)}`,
-    ratio: `R:R ${twoDecimals.format(ratio)}`,
+    rr: `R:R ${twoDecimals.format(rr)}`,
   }
 }
 
@@ -195,12 +195,9 @@ function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): H
       return { drawing, handle: 'body' }
     }
     case 'trend': {
-      const [first, second] = drawing.points.map((point) => {
-        const pointX = coords.timeX(point.time)
-        const pointY = coords.priceY(point.price)
-        return pointX === null || pointY === null ? null : { x: pointX, y: pointY }
-      })
-      if (!first || !second) return null
+      const ends = trendPixels(drawing, coords)
+      if (!ends) return null
+      const [first, second] = ends
       // Its ends before its body, which reaches them
       if (Math.hypot(x - first.x, y - first.y) <= GRAB_PIXELS) return { drawing, handle: 'point1' }
       if (Math.hypot(x - second.x, y - second.y) <= GRAB_PIXELS) return { drawing, handle: 'point2' }
@@ -220,6 +217,16 @@ function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): H
       return inside ? { drawing, handle: 'body' } : null
     }
   }
+}
+
+/** Where a trend line's ends are on screen, in CSS pixels; null with no candles to place them, or a price off the scale. */
+export function trendPixels({ points }: TrendLine, coords: DrawingCoords): [Pixel, Pixel] | null {
+  const [first, second] = points.map(({ time, price }) => {
+    const x = coords.timeX(time)
+    const y = coords.priceY(price)
+    return x === null || y === null ? null : { x, y }
+  })
+  return first && second ? [first, second] : null
 }
 
 // Where a position is on screen, in CSS pixels: its start's x and its
@@ -256,7 +263,8 @@ export function positionHandles({ left, right, entryY, stopY, targetY }: Positio
   ]
 }
 
-type Pixel = { x: number; y: number }
+// A point of the pane, in CSS pixels from its top left
+export type Pixel = { x: number; y: number }
 
 /** How far a point is from the segment between a and b: from its nearest end, past them. */
 function segmentDistance(point: Pixel, a: Pixel, b: Pixel): number {
@@ -350,12 +358,15 @@ function between(price: number, lowest: number, highest: number): number {
  * body all of it. No price crosses the entry (a long one's stop stays a tick
  * below it at least, its target a tick above; a short one's the other way
  * round, and the entry between them), and the end stays a candle after the
- * start at least.
+ * start at least, or as far as it was if that's less (one drawn at a finer
+ * interval), so grabbing it doesn't make it jump wider.
  */
 function dragPosition(position: Position, handle: Handle, from: Anchor, to: Anchor, axis: TimeAxis): Position {
   const { entry, stop, target, start, end } = position
   const move = (point: Point) => movePoint(point, from, to, axis)
   const shift = (price: number) => price + to.price - from.price
+  // The least it can be wide, from its start to its end
+  const least = Math.min(axis.interval, end - start)
   // Up for a long one, down for a short one: where the target is
   const up = position.kind === 'long' ? 1 : -1
   switch (handle) {
@@ -364,7 +375,7 @@ function dragPosition(position: Position, handle: Handle, from: Anchor, to: Anch
       return {
         ...position,
         entry: between(moved.price, Math.min(stop, target) + TICK, Math.max(stop, target) - TICK),
-        start: Math.min(moved.time, end - axis.interval),
+        start: Math.min(moved.time, end - least),
       }
     }
     case 'stop': {
@@ -382,7 +393,7 @@ function dragPosition(position: Position, handle: Handle, from: Anchor, to: Anch
       }
     }
     case 'end':
-      return { ...position, end: Math.max(move({ time: end, price: entry }).time, start + axis.interval) }
+      return { ...position, end: Math.max(move({ time: end, price: entry }).time, start + least) }
     default: {
       // Its body, or a part a position hasn't: all of it, as far as the pointer
       const first = move({ time: start, price: entry })

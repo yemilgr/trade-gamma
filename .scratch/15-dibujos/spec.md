@@ -85,16 +85,15 @@ Una barra lateral estrecha a la izquierda del gráfico con las **herramientas de
 
   ```sql
   CREATE TABLE IF NOT EXISTS drawing (
-    id         TEXT PRIMARY KEY,
-    symbol     TEXT NOT NULL,
-    kind       TEXT NOT NULL,
-    data       TEXT NOT NULL,   -- JSON del dibujo sin id ni kind
-    updated_at TEXT NOT NULL
+    symbol TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    kind   TEXT NOT NULL,
+    data   TEXT NOT NULL,   -- JSON del dibujo sin id ni kind
+    PRIMARY KEY (symbol, id)
   );
-  CREATE INDEX IF NOT EXISTS drawing_symbol ON drawing (symbol);
   ```
 
-  `drawings(symbol)` (los del ticker, en el orden en que se crearon), `save_drawing(symbol, drawing)` (upsert por id), `delete_drawing(symbol, id)` y `delete_drawings(symbol)`.
+  `drawings(symbol)` (los del ticker, en el orden en que se crearon), `save_drawing(symbol, drawing)` (upsert por ticker e id: el mismo id en otro ticker es otro dibujo, como al borrar; sin `updated_at`, que nadie leía), `delete_drawing(symbol, id)` y `delete_drawings(symbol)`.
 - **API**, sin IB (funciona con IB caído), el ticker normalizado con `symbol.strip().upper()`:
   - `GET /api/drawings/{symbol}` → `[Drawing]`;
   - `PUT /api/drawings/{symbol}/{id}` con el dibujo: lo crea o lo reemplaza. Un cuerpo que no es un dibujo válido es un 422 (pydantic, una unión discriminada por `kind`; cada ticket añade su `kind`);
