@@ -401,7 +401,7 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
-    // The map and the bubbles stop where the bars' strip starts, if they're shown
+    // The map stops where the bars' strip starts, if they're shown
     const profile = new GexProfilePrimitive()
     const stripWidth = (paneWidth: number) => profile.stripWidth(paneWidth)
     // Over the zones, under the volume and the candles
@@ -415,14 +415,14 @@ export function GexChart({
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
     // Over the candles and the levels, under the bubbles
-    const indicators = new IndicatorsPrimitive(stripWidth, cssColor('--bg'), (statuses) =>
+    const indicators = new IndicatorsPrimitive(cssColor('--bg'), (statuses) =>
       onIndicatorStatusesRef.current(statuses),
     )
     series.attachPrimitive(indicators)
-    const bubbles = new BubblesPrimitive(stripWidth)
+    const bubbles = new BubblesPrimitive()
     series.attachPrimitive(bubbles)
     // Last: over everything else, under the crosshair
-    const drawingsPrimitive = new DrawingsPrimitive(stripWidth, cssColor('--bg'))
+    const drawingsPrimitive = new DrawingsPrimitive(cssColor('--bg'))
     series.attachPrimitive(drawingsPrimitive)
     const current: Chart = {
       chart,
@@ -462,8 +462,7 @@ export function GexChart({
         setHover(null)
         return
       }
-      // The bubbles are drawn over the candles, and where they're cut off
-      // there are the bars
+      // The bubbles are drawn over the candles and the bars
       const group = point ? bubbles.bubbleAt(point.x, point.y) : null
       const bar = point ? profile.barAt(point.x, point.y) : null
       const over = group ? { group } : bar ? { bar } : null
@@ -489,11 +488,9 @@ export function GexChart({
       const pane = chart.paneSize()
       return x >= 0 && y >= 0 && x <= pane.width && y <= pane.height ? { x, y } : null
     }
-    // The candles' right edge: nothing is drawn over the bars' strip
-    const reach = () => drawingsPrimitive.coords()?.reach ?? 0
-    // The instant and price at a point, pulled back off the bars' strip
+    // The instant and price at a point
     const pointAt = (x: number, y: number): Point | null => {
-      const at = drawingsPrimitive.anchorAt(Math.min(x, reach()), y)
+      const at = drawingsPrimitive.anchorAt(x, y)
       return at && at.time !== null ? { time: at.time, price: at.price } : null
     }
     // Neither panned nor zoomed while drawing or dragging: Lightweight
@@ -521,7 +518,6 @@ export function GexChart({
     // A trend line's first press: its two points there, the second to
     // follow the pointer
     const startDraft = (x: number, y: number) => {
-      if (x > reach()) return
       const first = pointAt(x, y)
       if (!first) return
       const line = newTrendLine(crypto.randomUUID(), first, first)
@@ -616,7 +612,7 @@ export function GexChart({
       if (tool === 'long' || tool === 'short') {
         // In proportion to the prices on screen, as many candles of the
         // interval wide whatever the zoom
-        const at = point && point.x <= reach() ? pointAt(point.x, point.y) : null
+        const at = point && pointAt(point.x, point.y)
         const high = series.coordinateToPrice(0)
         const low = series.coordinateToPrice(chart.paneSize().height)
         const axis = drawingsPrimitive.axis()
@@ -624,7 +620,7 @@ export function GexChart({
         onDrawingCreate(newPosition(crypto.randomUUID(), tool, at, { low, high, interval: axis.interval }))
         return
       }
-      const at = point && point.x <= reach() ? drawingsPrimitive.anchorAt(point.x, point.y) : null
+      const at = point && drawingsPrimitive.anchorAt(point.x, point.y)
       if (at) onDrawingCreate(newHorizontalLine(crypto.randomUUID(), at.price))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })

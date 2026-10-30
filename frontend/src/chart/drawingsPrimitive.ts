@@ -42,8 +42,8 @@ const PILL_PADDING = 7
 
 /**
  * The user's drawings (spec 15), over everything else on the chart but the
- * crosshair, cut off at the bars' strip: a horizontal line at its price
- * across the candles, its price on the axis; a trend line from one point to
+ * crosshair, the bars' strip too: a horizontal line at its price across the
+ * pane, its price on the axis; a trend line from one point to
  * the other, each at drawingX of its instant, past the candles too; a
  * position as its target's box and its stop's, touching at its entry's line,
  * from its start to its end. The one selected is drawn last, with its
@@ -63,13 +63,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
-  private readonly stripWidth: (paneWidth: number) => number
   // The labels' text color, over the line's
   private readonly labelText: string
 
-  constructor(stripWidth: (paneWidth: number) => number, labelText: string) {
-    this.stripWidth = stripWidth
+  constructor(labelText: string) {
     this.labelText = labelText
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
@@ -130,11 +127,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const { chart, series } = this
     const axis = this.axis()
     if (!chart || !series || !axis) return null
-    const width = chart.timeScale().width()
     return {
       priceY: (price) => series.priceToCoordinate(price),
       timeX: (time) => drawingX(time, axis),
-      reach: width - this.stripWidth(width),
     }
   }
 
@@ -169,8 +164,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     // The one selected over the others
     const selected = this.drawings.find((drawing) => drawing.id === this.selectedId)
     const order = [...this.drawings.filter((drawing) => drawing !== selected), ...(selected ? [selected] : [])]
-    target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
-      const reach = Math.round(coords.reach * horizontalPixelRatio)
+    target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
+      // The pane's width, in CSS pixels
+      const width = bitmapSize.width / horizontalPixelRatio
       const thickness = Math.max(1, Math.floor(verticalPixelRatio))
       // A selected drawing's handle, centred on a point in CSS pixels
       const handle = (x: number, y: number) => {
@@ -183,10 +179,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         context.strokeStyle = this.colors.line
         context.strokeRect(left + thickness / 2, top + thickness / 2, side - thickness, side - thickness)
       }
-      context.save()
-      context.beginPath()
-      context.rect(0, 0, reach, context.canvas.height)
-      context.clip()
       for (const drawing of order) {
         switch (drawing.kind) {
           case 'hline': {
@@ -195,9 +187,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             // A 1 px line on whole device pixels, so it stays sharp
             const top = Math.round(y * verticalPixelRatio - thickness / 2)
             context.fillStyle = this.colors.line
-            context.fillRect(0, top, reach, thickness)
-            // Its handle, in the middle of the candles
-            if (drawing === selected) handle(coords.reach / 2, y)
+            context.fillRect(0, top, bitmapSize.width, thickness)
+            // Its handle, in the middle of the pane
+            if (drawing === selected) handle(width / 2, y)
             break
           }
           case 'trend': {
@@ -241,8 +233,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
               context.scale(horizontalPixelRatio, verticalPixelRatio)
               this.drawLabels(context, drawing, pixels.targetY, pixels.stopY, entryY, {
                 left: Math.max(left, 0),
-                right: Math.min(right, coords.reach),
-                reach: coords.reach,
+                right: Math.min(right, width),
+                width,
               })
               context.restore()
               for (const [, at] of positionHandles(pixels)) handle(at.x, at.y)
@@ -251,7 +243,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
           }
         }
       }
-      context.restore()
     })
   }
 
@@ -264,7 +255,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     targetY: number,
     stopY: number,
     entryY: number,
-    shown: { left: number; right: number; reach: number },
+    shown: { left: number; right: number; width: number },
   ) {
     if (shown.right <= shown.left) return
     const labels = positionLabels(position)
@@ -272,11 +263,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     context.textBaseline = 'middle'
     context.textAlign = 'center'
     context.fillStyle = this.colors.line
-    // Centred across the part on screen, but kept whole on the candles: a
-    // position cut by the bars' strip doesn't cut its labels
+    // Centred across the part on screen, but kept whole on the pane: a
+    // position cut by its edge doesn't cut its labels
     const centre = (width: number) => {
       const middle = (shown.left + shown.right) / 2
-      return Math.max(Math.min(middle, shown.reach - width / 2), width / 2)
+      return Math.max(Math.min(middle, shown.width - width / 2), width / 2)
     }
     // In the middle of its box, or past its far edge if the box is too short
     // to hold it clear of the R:R's pill

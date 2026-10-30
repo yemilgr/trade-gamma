@@ -46,8 +46,8 @@ export function strokePoints(
 }
 
 /**
- * The indicators on, as thin lines over the candles and under the bubbles,
- * cut off at the bars' strip, each stretch apart; and each one's last value
+ * The indicators on, as thin lines over the candles and the bars' strip
+ * and under the bubbles, each stretch apart; and each one's last value
  * on the price axis, with its title, in its color. They follow the chart's
  * zoom and scroll, and give the price scale nothing (no autoscaleInfo): a
  * moving average far from the price doesn't squash the candles. Whoever
@@ -65,8 +65,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
-  private readonly stripWidth: (paneWidth: number) => number
   // The labels' text color, over each indicator's own
   private readonly labelText: string
   // Hears what each indicator draws over the candles, when that changes
@@ -75,11 +73,9 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private statusesHeard: string | null = null
 
   constructor(
-    stripWidth: (paneWidth: number) => number,
     labelText: string,
     onStatuses: (statuses: IndicatorStatuses) => void,
   ) {
-    this.stripWidth = stripWidth
     this.labelText = labelText
     this.onStatuses = onStatuses
     this.views = [{ renderer: () => ({ draw: (t) => this.draw(t) }) }]
@@ -165,13 +161,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     const timeScale = chart.timeScale()
     // A lone point's tick is as wide as a candle's room, and shows at any zoom
     const halfWidth = Math.max(timeScale.options().barSpacing / 2, 2)
-    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      // Only over the candles, not the bars' strip
-      const reach = mediaSize.width - this.stripWidth(mediaSize.width)
+    target.useMediaCoordinateSpace(({ context }) => {
       context.save()
-      context.beginPath()
-      context.rect(0, 0, reach, mediaSize.height)
-      context.clip()
       context.lineWidth = 1
       context.lineJoin = 'round'
       for (const { color, segments } of this.lines) {

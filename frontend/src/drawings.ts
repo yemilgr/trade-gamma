@@ -173,13 +173,11 @@ export function positionLabels({ entry, stop, target }: Position): PositionLabel
 export const GRAB_PIXELS = 5
 
 // Where drawings are on screen, in CSS pixels from the pane's top left: a
-// price's y (null off the scale), an instant's x (null with no candles to
-// place it: drawingX), and the right edge of the candles, the bars' strip
-// beyond it
+// price's y (null off the scale) and an instant's x (null with no candles to
+// place it: drawingX)
 export type DrawingCoords = {
   priceY: (price: number) => number | null
   timeX: (time: number) => number | null
-  reach: number
 }
 
 // A drawing under the pointer, and the part of it there
@@ -187,7 +185,6 @@ export type Hit = { drawing: Drawing; handle: Handle }
 
 /** The part of a drawing at a point, if the point is on it. */
 function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): Hit | null {
-  if (x > coords.reach) return null
   switch (drawing.kind) {
     case 'hline': {
       const lineY = coords.priceY(drawing.price)

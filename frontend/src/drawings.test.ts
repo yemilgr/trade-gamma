@@ -177,11 +177,10 @@ describe('dragging a trend line', () => {
 })
 
 describe('the drawing under the pointer', () => {
-  // 10 px a dollar, 800 at the top; a pixel each 10 s; the candles 600 px wide
+  // 10 px a dollar, 800 at the top; a pixel each 10 s
   const coords: DrawingCoords = {
     priceY: (price) => (800 - price) * 10,
     timeX: (time) => time / 10,
-    reach: 600,
   }
   const low = newHorizontalLine('low', 760)
   const high = newHorizontalLine('high', 761)
@@ -197,8 +196,8 @@ describe('the drawing under the pointer', () => {
     expect(drawingAt([low], 300, 394.9, coords, null)).toBeNull()
   })
 
-  test('is none over the bars’ strip, right of the candles', () => {
-    expect(drawingAt([low], 601, 400, coords, null)).toBeNull()
+  test('is a line over the bars’ strip too, right of the candles', () => {
+    expect(drawingAt([low], 900, 400, coords, null)).toEqual({ drawing: low, handle: 'body' })
   })
 
   test('is a line off the price scale none', () => {
@@ -242,10 +241,9 @@ describe('the drawing under the pointer', () => {
       expect(drawingAt([slope], 297, 400, coords, null)).toEqual({ drawing: slope, handle: 'point2' })
     })
 
-    test('is none over the bars’ strip, though it reaches into it', () => {
+    test('is its body over the bars’ strip too, where it reaches into it', () => {
       const long = newTrendLine('long', { time: 1000, price: 780 }, { time: 7000, price: 780 })
-      expect(drawingAt([long], 500, 200, coords, null)?.handle).toBe('body')
-      expect(drawingAt([long], 650, 200, coords, null)).toBeNull()
+      expect(drawingAt([long], 650, 200, coords, null)?.handle).toBe('body')
     })
 
     test('is none with no candles to place it', () => {
@@ -285,10 +283,9 @@ describe('the drawing under the pointer', () => {
       expect(drawingAt([short], 100, 300, coords, null)).toEqual({ drawing: short, handle: 'target' })
     })
 
-    test('is none over the bars’ strip, though it reaches into it', () => {
+    test('is its body over the bars’ strip too, where it reaches into it', () => {
       const far = { ...long, end: 7000 }
-      expect(drawingAt([far], 500, 150, coords, null)?.handle).toBe('body')
-      expect(drawingAt([far], 650, 150, coords, null)).toBeNull()
+      expect(drawingAt([far], 650, 150, coords, null)?.handle).toBe('body')
     })
 
     test('is none with no candles to place it', () => {

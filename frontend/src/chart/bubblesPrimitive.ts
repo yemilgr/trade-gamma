@@ -21,7 +21,7 @@ type DrawnBubble = { group: Group; x: number; y: number; radius: number }
 /**
  * The bubbles of a session's largest groups of trades: a circle at the
  * group's time and mean price, its area its volume, over the candles and
- * cut off at the bars' strip. They follow the chart's zoom and scroll.
+ * the bars' strip. They follow the chart's zoom and scroll.
  */
 export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private bubbles: Bubbles = { groups: [], maxVolume: 0 }
@@ -29,17 +29,12 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private candleTimes: readonly number[] = []
   private interval = 0
   private drawn: DrawnBubble[] = []
-  // The right edge, in CSS pixels, of where they're drawn
-  private reach = 0
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
-  private readonly stripWidth: (paneWidth: number) => number
 
-  constructor(stripWidth: (paneWidth: number) => number) {
-    this.stripWidth = stripWidth
+  constructor() {
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
@@ -75,7 +70,6 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
 
   /** The group of the bubble at a point of the pane, in CSS pixels, as last drawn: the topmost. */
   bubbleAt(x: number, y: number): Group | null {
-    if (x > this.reach) return null
     for (let i = this.drawn.length - 1; i >= 0; i--) {
       const bubble = this.drawn[i]
       if (Math.hypot(x - bubble.x, y - bubble.y) <= bubble.radius) return bubble.group
@@ -96,14 +90,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
     }
     const { groups, maxVolume } = this.bubbles
 
-    target.useBitmapCoordinateSpace(({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
-      // Only over the candles, not the bars' strip
-      const width = bitmapSize.width / horizontalPixelRatio
-      context.save()
-      context.beginPath()
-      this.reach = width - this.stripWidth(width)
-      context.rect(0, 0, this.reach * horizontalPixelRatio, bitmapSize.height)
-      context.clip()
+    target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
       for (const group of groups) {
         const x = timeX(group.time, axis)
         const y = series.priceToCoordinate(group.price)
@@ -130,7 +117,6 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
         }
         this.drawn.push({ group, x, y, radius })
       }
-      context.restore()
     })
   }
 }
