@@ -2,15 +2,23 @@
 option contracts of its strike window."""
 
 import asyncio
+import logging
 from collections import defaultdict
-from collections.abc import Mapping
-from datetime import date, datetime, time, timedelta
+from collections.abc import Callable, Mapping
+from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple
 
-from ib_async import IB, Contract, Index, Option, Stock
+from ib_async import IB, Contract, ContractDetails, Index, Option, Stock
 from ib_async.contract import TradingSession
 
+from .answers import NoAnswer, answered
 from .models import ET
+
+log = logging.getLogger(__name__)
+
+# How long before an expiration IB left unanswered is asked for again: each
+# try costs the whole ANSWER_SECONDS
+RELIST_SECONDS = 600
 
 
 class _Index(NamedTuple):
@@ -115,13 +123,15 @@ class StrikeWindow(NamedTuple):
 
 class _Band(NamedTuple):
     """A session's expirations, and their contracts with strikes from low to
-    high, a band around the spot."""
+    high, a band around the spot; with an expiration IB didn't list, when to
+    ask for it again."""
 
     session: date
     expirations: list[date]
     contracts: list[Contract]
     low: float
     high: float
+    retry_at: datetime | None
 
     def covers(self, spot: float, reach: float) -> bool:
         """Whether the band holds every strike within reach of spot."""
@@ -129,13 +139,20 @@ class _Band(NamedTuple):
 
 
 class Contracts:
-    def __init__(self, ib: IB, strike_window_pct: float, em_multiple: float):
+    def __init__(
+        self,
+        ib: IB,
+        strike_window_pct: float,
+        em_multiple: float,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
         self.ib = ib
         # The widest strike window, and the window of an expiration with no
         # expected move: ±this % of the spot
         self.strike_window_pct = strike_window_pct
         # Otherwise an expiration's window is ±this many of its expected moves
         self.em_multiple = em_multiple
+        self._now = now
         # The contracts IB qualified, by ticker
         self._underlyings: dict[str, Contract] = {}
         # By the underlying's conId: the session's band, and the regular
@@ -146,7 +163,7 @@ class Contracts:
     async def underlying(self, symbol: str) -> Contract:
         """The index (SPX, NDX or RUT), stock or ETF a ticker names, asked of
         IB the first time only. Raises UnknownTicker if IB doesn't recognise
-        it."""
+        it, and NoAnswer if it doesn't answer."""
         symbol = symbol.strip().upper()
         if symbol in self._underlyings:
             return self._underlyings[symbol]
@@ -154,7 +171,9 @@ class Contracts:
         unqualified = (
             Index(symbol, index.exchange, "USD") if index else Stock(symbol, "SMART", "USD")
         )
-        [contract] = await self.ib.qualifyContractsAsync(unqualified)
+        [contract] = await answered(
+            self.ib.qualifyContractsAsync(unqualified), f"which contract {symbol} is"
+        )
         if contract is None:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         self._underlyings[symbol] = contract
@@ -163,12 +182,14 @@ class Contracts:
     async def _sessions(self, underlying: Contract, now: datetime) -> list[TradingSession]:
         """The regular trading sessions IB lists for the underlying, asked
         of IB once per New York date. Raises NoHours if IB answers with an
-        error."""
+        error, and NoAnswer if it doesn't answer."""
         session_date = now.astimezone(ET).date()
         cached = self._hours.get(underlying.conId)
         if cached is not None and cached[0] == session_date:
             return cached[1]
-        details = await self.ib.reqContractDetailsAsync(underlying)
+        details = await answered(
+            self.ib.reqContractDetailsAsync(underlying), f"{underlying.symbol}'s trading hours"
+        )
         # ib_async answers an error with no details: asked for again next time
         if not details:
             raise NoHours(f"IB sent no regular hours for {underlying.symbol}")
@@ -224,17 +245,23 @@ class Contracts:
         of the spot), but never wider than ±strike_window_pct, which is also the window
         of an expiration with none. They're fetched from IB once per session,
         in a band twice as wide as the widest window, and again whenever that
-        reaches past it. Raises UnknownTicker if IB lists no options on
-        underlying."""
+        reaches past it, or IB failed to list an expiration: next time if it
+        answered with an error, after RELIST_SECONDS if it didn't answer.
+        Raises UnknownTicker if IB lists no options on underlying, and
+        NoAnswer if it doesn't answer for its option chain."""
         # Half the widest strike window, in dollars
         reach = spot * self.strike_window_pct / 100
         band = self._bands.get(underlying.conId)
-        # Fetched again if the window reaches past the band, as the spot nears its edge
-        if band is None or band.session != session or not band.covers(spot, reach):
-            band, listed = await self._fetch(underlying, session, spot, band_reach=2 * reach)
-            # Unless IB failed to list an expiration: it's asked for again next time
-            if listed:
-                self._bands[underlying.conId] = band
+        # Fetched again if the window reaches past the band, as the spot nears
+        # its edge, or it's time to ask again for an expiration IB didn't list
+        if (
+            band is None
+            or band.session != session
+            or not band.covers(spot, reach)
+            or (band.retry_at is not None and self._now() >= band.retry_at)
+        ):
+            band = await self._fetch(underlying, session, spot, band_reach=2 * reach)
+            self._bands[underlying.conId] = band
         relative_moves = relative_moves or {}
         contracts = []
         for expiration in band.expirations:
@@ -249,12 +276,15 @@ class Contracts:
 
     async def _fetch(
         self, underlying: Contract, session: date, spot: float, band_reach: float
-    ) -> tuple[_Band, bool]:
+    ) -> _Band:
         """The session's first two expirations, and their contracts whose
-        strikes are within band_reach of spot; and whether IB listed the
-        contracts of each expiration, as it answers an error with none."""
-        chains = await self.ib.reqSecDefOptParamsAsync(
-            underlying.symbol, "", underlying.secType, underlying.conId
+        strikes are within band_reach of spot, those IB listed: with an
+        expiration it failed to list, the band says when to ask again."""
+        chains = await answered(
+            self.ib.reqSecDefOptParamsAsync(
+                underlying.symbol, "", underlying.secType, underlying.conId
+            ),
+            f"{underlying.symbol}'s option chain",
         )
         # The series still trading that expire on each date: their trading
         # class (SPY also has 2SPY, adjusted options on other dates), and the
@@ -277,7 +307,7 @@ class Contracts:
         # qualifying each strike, and IB only lists the strikes it has
         details = await asyncio.gather(
             *(
-                self.ib.reqContractDetailsAsync(
+                self._listed(
                     Option(
                         underlying.symbol,
                         last_trade,
@@ -291,12 +321,31 @@ class Contracts:
                 for trading_class, last_trade in sorted(series[expiration])
             )
         )
-        contracts = [d.contract for ds in details for d in ds]
-        band = _Band(
+        contracts = [d.contract for ds in details if ds for d in ds]
+        # ib_async answers an error with no details, which is asked for
+        # again next time; one IB didn't answer, after RELIST_SECONDS
+        now = self._now()
+        retry_at = None
+        if None in details:
+            retry_at = now + timedelta(seconds=RELIST_SECONDS)
+        if [] in details:
+            retry_at = now
+        return _Band(
             session,
             expirations,
             _near(contracts, spot, band_reach),
             spot - band_reach,
             spot + band_reach,
+            retry_at,
         )
-        return band, all(details)
+
+    async def _listed(self, series: Option) -> list[ContractDetails] | None:
+        """The contracts of an expiration's series as IB lists them: none if
+        it answers with an error, and None if it doesn't answer, as TWS
+        did on 30 Oct 2026 for QQQ's options of 2 Nov (docs/SPEC.md §11.16)."""
+        what = f"the {series.tradingClass} options of {series.lastTradeDateOrContractMonth}"
+        try:
+            return await answered(self.ib.reqContractDetailsAsync(series), what)
+        except NoAnswer as error:
+            log.warning("%s; asked again in %d min", error, RELIST_SECONDS // 60)
+            return None

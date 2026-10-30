@@ -629,3 +629,21 @@ async def test_bringing_the_candles_cache_up_to_date_when_ib_drops_is_interrupte
         while not await cached():
             await asyncio.sleep(0.005)
     assert clock.sleeps[0] == 60
+
+
+async def test_an_expiration_ib_never_finishes_listing_holds_up_no_ticker(
+    ib, scheduler, store, watchlist, quick_answers, caplog
+):
+    # As TWS did with QQQ's options of 2 Nov on 30 Oct 2026
+    trading(ib, "SPY")
+    trading(ib, "QQQ")
+    watchlist.extend(["QQQ", "SPY"])
+    ib.unanswered_expirations.add(("QQQ", "20261023"))
+
+    async with asyncio.timeout(1):
+        await scheduler.cycle()
+
+    qqq = await store.load("QQQ", "latest")
+    assert qqq is not None and {row.expiration for row in qqq.rows} == {date(2026, 10, 22)}
+    assert await store.load("SPY", "latest") is not None
+    assert any("QQQ" in w and "20261023" in w for w in warnings(caplog))

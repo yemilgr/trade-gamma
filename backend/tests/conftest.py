@@ -41,7 +41,7 @@ from ib_async import (
     Ticker,
 )
 
-from src import book, liquidity
+from src import answers, book, liquidity
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -69,6 +69,13 @@ class FakeIB:
         # Symbols IB never answers a request about their contracts for, as
         # TWS did for the indices and their options on 23 Oct 2026
         self.unanswered: set[str] = set()
+        # What else IB never answers, as TWS did on 30 Oct 2026 for QQQ's
+        # options of 2 Nov (rows, but never the end of the list): the
+        # contracts of a (symbol, last trading day), a symbol's option
+        # chain, and a snapshot of a symbol's price
+        self.unanswered_expirations: set[tuple[str, str]] = set()
+        self.unanswered_chains: set[str] = set()
+        self.unanswered_snapshots: set[str] = set()
         # The symbol of every contract qualified, and of every snapshot of
         # market data (reqTickersAsync) requested
         self.qualify_requests: list[str] = []
@@ -262,6 +269,8 @@ class FakeIB:
     async def reqSecDefOptParamsAsync(
         self, underlyingSymbol, futFopExchange, underlyingSecType, underlyingConId
     ):
+        if underlyingSymbol in self.unanswered_chains:
+            await asyncio.Future()
         return self.option_chains.get(underlyingSymbol, [])
 
     async def reqContractDetailsAsync(self, contract):
@@ -269,6 +278,9 @@ class FakeIB:
         matches contract's fields; an unset strike or right matches any."""
         self.contract_details_requests.append(contract)
         if contract.symbol in self.unanswered:
+            await asyncio.Future()
+        expiration = (contract.symbol, contract.lastTradeDateOrContractMonth)
+        if contract.secType == "OPT" and expiration in self.unanswered_expirations:
             await asyncio.Future()
         if self.contract_details_errors:
             self.contract_details_errors -= 1
@@ -425,6 +437,8 @@ class FakeIB:
         for contract in contracts:
             self.snapshot_requests.append(contract.symbol)
             self.request_log.append(f"snapshot {contract.symbol}")
+            if contract.symbol in self.unanswered_snapshots:
+                await asyncio.Future()
             # Ticker resets its prices in __post_init__, so they're set afterwards
             ticker = Ticker(contract=contract)
             if contract.symbol in self.not_subscribed:
@@ -625,6 +639,12 @@ def ib(clock):
 @pytest.fixture
 def clock():
     return Clock(NOW)
+
+
+@pytest.fixture
+def quick_answers(monkeypatch):
+    """IB's requests time out after 0.05 s, not ANSWER_SECONDS."""
+    monkeypatch.setattr(answers, "ANSWER_SECONDS", 0.05)
 
 
 @pytest.fixture

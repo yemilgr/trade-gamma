@@ -56,7 +56,9 @@ def create_app(
     sleep: Callable[[float], Awaitable] = asyncio.sleep,
 ) -> FastAPI:
     config = connection.config
-    contracts = Contracts(connection.ib, config.gex_strike_window_pct, config.gex_em_multiple)
+    contracts = Contracts(
+        connection.ib, config.gex_strike_window_pct, config.gex_em_multiple, now=now
+    )
     store = Store(config.gex_db_path)
     candle_cache = CandleCache(
         connection.ib, store, contracts, config.candle_history_sessions, now=now

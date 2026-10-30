@@ -737,6 +737,18 @@ def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib
     assert "SPY" in response.json()["error"]
 
 
+def test_the_profile_of_a_ticker_ib_never_answers_for_is_a_503(
+    serve, ports, ib, quick_answers
+):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20990102"], [100])]
+    ib.unanswered_snapshots.add("SPY")
+    with serve(ports.listen()) as client:
+        response = client.get("/api/profile/SPY")
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "IB didn't answer the price of SPY in 0.05 s"
+
+
 def wait_for(condition):
     for _ in range(100):
         if condition():

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from ib_async import IB, Contract, Ticker
 
+from .answers import answered
 from .level1 import Level1Lines
 from .models import iso_utc
 from .streams import Stream
@@ -41,7 +42,8 @@ async def current_spot(ib: IB, contract: Contract) -> float | None:
     """The spot now, from a one-off snapshot: ib_async keeps one request id
     per ticker and kind of request, so a second streaming line on contract
     would take over a SpotStream's, which could then never be cancelled.
-    Raises NotSubscribed if IB refuses it, sending no price."""
+    Raises NotSubscribed if IB refuses it, sending no price, and NoAnswer if
+    it doesn't answer."""
     refusal: str | None = None
 
     def on_error(req_id: int, code: int, message: str, about: Contract | None):
@@ -51,7 +53,7 @@ async def current_spot(ib: IB, contract: Contract) -> float | None:
 
     ib.errorEvent += on_error
     try:
-        [ticker] = await ib.reqTickersAsync(contract)
+        [ticker] = await answered(ib.reqTickersAsync(contract), f"the price of {contract.symbol}")
     finally:
         ib.errorEvent -= on_error
     price = spot_price(ticker)

@@ -5,9 +5,10 @@ from collections import defaultdict
 from datetime import date, datetime
 
 import pytest
-from conftest import option_chain
+from conftest import option_chain, warnings
 
-from src.contracts import Contracts, UnknownTicker, expiration_of
+from src.answers import NoAnswer
+from src.contracts import RELIST_SECONDS, Contracts, UnknownTicker, expiration_of
 from src.models import ET
 
 SESSION = date(2026, 10, 22)
@@ -299,3 +300,76 @@ async def test_an_expiration_ib_failed_to_list_is_asked_for_again_next_time(cont
     # The call and put of the expiration listed
     assert len(first.contracts) == 2
     assert len(second.contracts) == 4
+
+
+# IB never answering a request (docs/SPEC.md §11.16): each has ANSWER_SECONDS
+
+
+@pytest.fixture
+def contracts_at(ib, clock):
+    """Contracts on the test's clock."""
+    return Contracts(ib, strike_window_pct=3, em_multiple=2, now=clock.now)
+
+
+async def test_an_expiration_ib_never_finishes_listing_is_in_the_window_without_contracts(
+    contracts_at, ib, quick_answers, caplog
+):
+    ib.option_chains["QQQ"] = [option_chain("QQQ", ["20261030", "20261102"], [100])]
+    ib.unanswered_expirations.add(("QQQ", "20261102"))
+    qqq = await contracts_at.underlying("QQQ")
+
+    window = await contracts_at.options(qqq, spot=100, session=date(2026, 10, 30))
+
+    assert window.expirations == [date(2026, 10, 30), date(2026, 11, 2)]
+    assert listed(window.contracts) == [("20261030", 100, "C"), ("20261030", 100, "P")]
+    assert any("QQQ" in w and "20261102" in w for w in warnings(caplog))
+
+
+async def test_an_expiration_ib_did_not_answer_for_is_asked_for_again_after_relist_seconds(
+    contracts_at, ib, clock, quick_answers
+):
+    ib.option_chains["QQQ"] = [option_chain("QQQ", ["20261030", "20261102"], [100])]
+    ib.unanswered_expirations.add(("QQQ", "20261102"))
+    qqq = await contracts_at.underlying("QQQ")
+    session = date(2026, 10, 30)
+    await contracts_at.options(qqq, spot=100, session=session)
+    asked = len(ib.contract_details_requests)
+    ib.unanswered_expirations.clear()
+
+    clock.advance(RELIST_SECONDS - 1)
+    before = await contracts_at.options(qqq, spot=100, session=session)
+    clock.advance(1)
+    after = await contracts_at.options(qqq, spot=100, session=session)
+
+    assert len(before.contracts) == 2
+    assert len(ib.contract_details_requests) > asked
+    assert len(after.contracts) == 4
+
+
+async def test_a_ticker_ib_never_answers_for_is_no_answer(contracts_at, ib, quick_answers):
+    ib.unanswered.add("SPY")
+
+    with pytest.raises(NoAnswer, match="IB didn't answer"):
+        await contracts_at.underlying("SPY")
+
+
+async def test_hours_ib_never_answers_for_are_no_answer(contracts_at, ib, quick_answers):
+    spy = await contracts_at.underlying("SPY")
+    ib.unanswered.add("SPY")
+
+    with pytest.raises(NoAnswer, match="SPY's trading hours"):
+        await contracts_at.session(spy, datetime(2026, 10, 22, 10, 0, tzinfo=ET))
+
+
+async def test_a_chain_ib_never_answers_for_is_no_answer(contracts_at, ib, quick_answers):
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.unanswered_chains.add("SPY")
+    spy = await contracts_at.underlying("SPY")
+
+    with pytest.raises(NoAnswer, match="SPY's option chain"):
+        await contracts_at.options(spy, spot=100, session=SESSION)
+
+
+def test_no_answer_is_a_connection_error():
+    # Which the API answers with a 503, and the cycle logs as a warning
+    assert issubclass(NoAnswer, ConnectionError)

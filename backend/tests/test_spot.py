@@ -1,9 +1,10 @@
 """Which price of the underlying's ticker is the spot."""
 
 import pytest
-from ib_async import Ticker
+from ib_async import Stock, Ticker
 
-from src.spot import spot_price
+from src.answers import NoAnswer
+from src.spot import current_spot, spot_price
 
 
 def ticker(**prices) -> Ticker:
@@ -42,3 +43,11 @@ def test_a_last_price_of_minus_1_is_no_last_price():
     quote = ticker(last=-1, bid=763.50, bidSize=300, ask=763.60, askSize=200)
 
     assert spot_price(quote) == pytest.approx(763.55)
+
+
+async def test_a_price_ib_never_answers_for_is_no_answer(ib, quick_answers):
+    ib.unanswered_snapshots.add("SPY")
+    spy = Stock("SPY", "SMART", "USD", conId=1)
+
+    with pytest.raises(NoAnswer, match="the price of SPY"):
+        await current_spot(ib, spy)
