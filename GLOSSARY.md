@@ -133,3 +133,28 @@ _Evitar_: MA, EMA (que es otra, exponencial)
 **VWAP**:
 El precio medio ponderado por volumen desde la apertura de la sesión; vuelve a empezar en cada sesión. Un índice no tiene, porque sus velas no traen volumen.
 _Evitar_: precio medio
+
+### Dibujos
+
+**Dibujo**:
+Lo que el usuario pone a mano sobre el gráfico de un ticker, anclado a instantes y precios: se ve en todos sus intervalos y sesiones.
+_Evitar_: marcador, anotación, overlay
+
+**Herramienta de dibujo**:
+Cada botón de la barra lateral que crea un tipo de dibujo; el cursor es la que no dibuja.
+
+**Línea horizontal**:
+Un dibujo de un solo precio, a todo el ancho del gráfico.
+_Evitar_: barra horizontal (barras son las del GEX, y un muro se dibuja como una), nivel
+
+**Línea de tendencia**:
+Un dibujo de un segmento entre dos puntos (instante y precio), sin prolongar.
+_Evitar_: trendline, recta
+
+**Posición (larga o corta)**:
+Un plan de operación dibujado, no una orden: una entrada, un stop y un objetivo (precios) entre un inicio y un fin (instantes). En la larga el objetivo está por encima de la entrada; en la corta, por debajo.
+_Evitar_: operación (que es una ejecución de la cinta), trade
+
+**R:R**:
+Lo que hay de la entrada al objetivo entre lo que hay de la entrada al stop.
+_Evitar_: ratio, riesgo/beneficio
