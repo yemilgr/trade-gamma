@@ -37,6 +37,7 @@ import {
   LIQUIDITY_MAP,
   RESET_VIEW,
   SHORTCUTS_HELP,
+  TREND_TOOL,
   TYPED_INTERVAL,
   TYPED_TICKER,
 } from './shortcut.ts'
@@ -641,17 +642,19 @@ function App() {
     setSelectedDrawing(null)
   }, [shown, selectedDrawing, changeDrawings])
 
-  // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line;
-  // Escape back to the cursor, or else nothing selected; Delete or
+  // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line,
+  // ⌥T (Alt+T) the trend line; Escape back to the cursor (a trend line half
+  // drawn goes with its tool), or else nothing selected; Delete or
   // Backspace, outside a text field, removes the drawing selected
   useEffect(() => {
     const dialogOpen =
       launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
     const onKey = (event: KeyboardEvent) => {
-      if (HLINE_TOOL.matches(event)) {
-        // Nor does a Mac type ˙ in the field focused
+      const toolKey = HLINE_TOOL.matches(event) ? 'hline' : TREND_TOOL.matches(event) ? 'trend' : null
+      if (toolKey) {
+        // Nor does a Mac type ˙ or † in the field focused
         event.preventDefault()
-        if (!dialogOpen && drawingsReady) setTool('hline')
+        if (!dialogOpen && drawingsReady) setTool(toolKey)
       } else if (dialogOpen) {
         return
       } else if (event.key === 'Escape') {

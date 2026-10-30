@@ -8,6 +8,7 @@ import {
   SHORTCUTS,
   SHORTCUTS_HELP,
   TYPED_INTERVAL,
+  TREND_TOOL,
   TYPED_TICKER,
 } from './shortcut.ts'
 
@@ -207,6 +208,29 @@ describe('HLINE_TOOL', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(HLINE_TOOL)
+  })
+})
+
+describe('TREND_TOOL', () => {
+  test('is ⌥T on a Mac and Alt+T elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      // ⌥T types † on a US Mac keyboard, and the same on a Spanish one
+      for (const key of ['†', 't']) {
+        expect(TREND_TOOL.matches(press(key, 'KeyT', { altKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(TREND_TOOL.matches(press('t', 'KeyT'))).toBe(false)
+    expect(TREND_TOOL.matches(press('†', 'KeyT', { altKey: true, metaKey: true }))).toBe(false)
+    expect(TREND_TOOL.matches(press('†', 'KeyT', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(TREND_TOOL.matches(press('ˇ', 'KeyT', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(TREND_TOOL.matches(press('˙', 'KeyH', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help, after the horizontal line', () => {
+    expect(SHORTCUTS.indexOf(TREND_TOOL)).toBe(SHORTCUTS.indexOf(HLINE_TOOL) + 1)
   })
 })
 

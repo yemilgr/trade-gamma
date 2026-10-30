@@ -36,7 +36,18 @@ class HorizontalLine(BaseModel):
     price: FiniteFloat
 
 
-Drawing = Annotated[Union[HorizontalLine], Field(discriminator="kind")]
+# A point of the chart: an instant (Unix seconds) and a price
+class DrawingPoint(BaseModel):
+    time: int
+    price: FiniteFloat
+
+
+class TrendLine(BaseModel):
+    kind: Literal["trend"]
+    points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
+
+
+Drawing = Annotated[Union[HorizontalLine, TrendLine], Field(discriminator="kind")]
 
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:

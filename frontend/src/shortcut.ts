@@ -94,6 +94,15 @@ export const HLINE_TOOL: Shortcut = {
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyH',
 }
 
+// By the key's place: on a Mac, ⌥T types †
+export const TREND_TOOL: Shortcut = {
+  hint: IS_MAC ? '⌥T' : 'Alt T',
+  keys: 'Alt+T',
+  description: 'Trend line',
+  matches: (event) =>
+    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyT',
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -103,5 +112,6 @@ export const SHORTCUTS: Shortcut[] = [
   LIQUIDITY_MAP,
   BUBBLES,
   HLINE_TOOL,
+  TREND_TOOL,
   SHORTCUTS_HELP,
 ]

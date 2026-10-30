@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Tool } from '../drawings.ts'
-import { HLINE_TOOL, type Shortcut } from '../shortcut.ts'
+import { HLINE_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
 
 type Props = {
   tool: Tool
@@ -27,6 +27,18 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
       <>
         <path d="M2.5 11h15" stroke="currentColor" strokeWidth="1.5" />
         <rect x="8" y="8.5" width="5" height="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+  },
+  {
+    tool: 'trend',
+    name: 'Trend line',
+    shortcut: TREND_TOOL,
+    icon: (
+      <>
+        <path d="M5.6 14.4l8.8-8.8" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="4.5" cy="15.5" r="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="15.5" cy="4.5" r="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
       </>
     ),
   },

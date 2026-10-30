@@ -1103,6 +1103,23 @@ def test_drawings_are_saved_and_listed_with_ib_down(serve, ports):
     assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53}]
 
 
+def test_a_trend_line_is_saved_and_comes_back_the_same(serve, ports):
+    # Its second point in the future, past the last candle
+    trend = {
+        "kind": "trend",
+        "points": [
+            {"time": 1_793_455_200, "price": 760.25},
+            {"time": 1_793_545_500, "price": 768.5},
+        ],
+    }
+    with serve(ports.free()) as client:
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json=trend)
+        listed = client.get("/api/drawings/SPY")
+
+    assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, **trend}]
+
+
 def test_a_drawing_saved_again_is_replaced_and_the_ticker_is_normalised(serve, ports):
     with serve(ports.free()) as client:
         client.put(f"/api/drawings/spy/{LINE}", json={"kind": "hline", "price": 1.0})
@@ -1147,6 +1164,13 @@ def test_all_of_a_tickers_drawings_are_deleted_and_no_others(serve, ports):
         {"kind": "hline"},
         {"kind": "hline", "price": "high"},
         {"price": 1.0},
+        {"kind": "trend", "points": [{"time": 1_793_455_200, "price": 760.25}]},
+        {
+            "kind": "trend",
+            "points": [{"time": 1_793_455_200, "price": 760.25}] * 3,
+        },
+        {"kind": "trend", "points": [{"price": 760.25}, {"time": 1_793_455_200, "price": 1.0}]},
+        {"kind": "trend", "price": 760.25},
     ],
 )
 def test_a_body_that_isnt_a_drawing_is_a_422_and_saves_nothing(serve, ports, body):

@@ -23,11 +23,14 @@ import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.ts
 import {
   drag as dragDrawing,
   newHorizontalLine,
+  newTrendLine,
   type Anchor,
   type Drawing,
   type Handle,
   type Hit,
+  type Point,
   type Tool,
+  type TrendLine,
 } from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
@@ -146,10 +149,25 @@ type Chart = {
 type Hover = Placement & ({ bar: ProfileBar } | { group: Group })
 
 // The pointer over a part of a drawing, by what it does to it
-const HANDLE_CURSORS: Record<Handle, string> = { body: 'move' }
+const HANDLE_CURSORS: Record<Handle, string> = {
+  body: 'move',
+  point1: 'pointer',
+  point2: 'pointer',
+}
 
 // How far, in pixels, the pointer may move between press and release for a click
 const CLICK_PIXELS = 4
+
+// A trend line being drawn: where its first press was (CSS pixels), the line
+// with its second point at the pointer, and how far along it is: its first
+// press held (a drag draws it), let go at once (a second click ends it), or
+// that second press held
+type Draft = {
+  x: number
+  y: number
+  line: TrendLine
+  stage: 'first-press' | 'between-clicks' | 'second-press'
+}
 
 // Gap, in pixels, between the last candle and the bars' strip
 const STRIP_GAP = 8
@@ -181,6 +199,17 @@ function cssColor(name: string): string {
 
 function drawingColors() {
   return { line: cssColor('--drawing-line') }
+}
+
+/** The drawings to the chart, with the trend line being drawn, if any, over them and selected. */
+function showDrawings(
+  primitive: DrawingsPrimitive,
+  drawings: readonly Drawing[],
+  selected: string | null,
+  draft: Draft | null,
+) {
+  if (draft) primitive.setDrawings([...drawings, draft.line], draft.line.id, drawingColors())
+  else primitive.setDrawings(drawings, selected, drawingColors())
 }
 
 function watermarkLine(text: string) {
@@ -223,11 +252,12 @@ function markSessions({ series, sessionLines }: Chart) {
   sessionLines.setStarts(sessionStarts(series.data().map((candle) => candle.time as number)))
 }
 
-/** The candles' times to the bubbles, which place each group among them. */
-function placeBubbles({ series, bubbles, heatmap }: Chart, interval: Interval) {
+/** The candles' times to the bubbles, the map and the drawings, which place each instant among them. */
+function placeBubbles({ series, bubbles, heatmap, drawings }: Chart, interval: Interval) {
   const times = series.data().map((candle) => candle.time as number)
   bubbles.setCandles(times, intervalSeconds(interval))
   heatmap.setCandles(times, intervalSeconds(interval))
+  drawings.setCandles(times, intervalSeconds(interval))
 }
 
 /** Draw candle on the chart, unless it's older than the last one there. */
@@ -286,6 +316,8 @@ export function GexChart({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<Chart | null>(null)
+  // The trend line being drawn, shown over the drawings, if any
+  const draftRef = useRef<Draft | null>(null)
   const [hover, setHover] = useState<Hover | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
@@ -413,7 +445,11 @@ export function GexChart({
     const onCrosshairMove = ({ point }: MouseEventParams<Time>) => {
       // A drawing under the pointer is there to be grabbed: no tooltip of
       // what's under it
-      if (dragging || (point && drawingsPrimitive.drawingAt(point.x, point.y))) {
+      if (
+        dragging ||
+        draftRef.current ||
+        (point && drawingsPrimitive.drawingAt(point.x, point.y))
+      ) {
         setHover(null)
         return
       }
@@ -444,9 +480,12 @@ export function GexChart({
       const pane = chart.paneSize()
       return x >= 0 && y >= 0 && x <= pane.width && y <= pane.height ? { x, y } : null
     }
-    const anchorAt = (y: number): Anchor | null => {
-      const price = series.coordinateToPrice(y)
-      return price === null ? null : { time: null, price }
+    // The candles' right edge: nothing is drawn over the bars' strip
+    const reach = () => drawingsPrimitive.coords()?.reach ?? 0
+    // The instant and price at a point, pulled back off the bars' strip
+    const pointAt = (x: number, y: number): Point | null => {
+      const at = drawingsPrimitive.anchorAt(Math.min(x, reach()), y)
+      return at && at.time !== null ? { time: at.time, price: at.price } : null
     }
     // Neither panned nor zoomed while drawing or dragging: Lightweight
     // Charts reads these on each move
@@ -460,6 +499,27 @@ export function GexChart({
       const shown = drawings.map((drawing) => (drawing.id === now.id ? now : drawing))
       drawingsPrimitive.setDrawings(shown, selectedDrawing, drawingColors())
     }
+    const showDraft = () => {
+      const { drawings, selectedDrawing } = drawingsRef.current
+      showDrawings(drawingsPrimitive, drawings, selectedDrawing, draftRef.current)
+    }
+    // The trend line drawn to its end: made, and no longer a draft
+    const endDraft = (draft: Draft) => {
+      draftRef.current = null
+      const [first, second] = draft.line.points
+      drawingsRef.current.onDrawingCreate(newTrendLine(draft.line.id, first, second))
+    }
+    // A trend line's first press: its two points there, the second to
+    // follow the pointer
+    const startDraft = (x: number, y: number) => {
+      if (x > reach()) return
+      const first = pointAt(x, y)
+      if (!first) return
+      const line = newTrendLine(crypto.randomUUID(), first, first)
+      draftRef.current = { x, y, line, stage: 'first-press' }
+      setHover(null)
+      showDraft()
+    }
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return
       const point = onPane(event)
@@ -468,10 +528,15 @@ export function GexChart({
       if (tool !== 'cursor') {
         holdChart(true)
         pressed = { ...point, tool }
+        if (tool === 'trend') {
+          const draft = draftRef.current
+          if (draft) draft.stage = 'second-press'
+          else startDraft(point.x, point.y)
+        }
         return
       }
       const hit = drawingsPrimitive.drawingAt(point.x, point.y)
-      const from = hit && anchorAt(point.y)
+      const from = hit && drawingsPrimitive.anchorAt(point.x, point.y)
       if (hit && from) {
         holdChart(true)
         dragging = { hit, from, now: hit.drawing }
@@ -484,11 +549,20 @@ export function GexChart({
     const onPointerMove = (event: PointerEvent) => {
       const point = onPane(event)
       if (dragging) {
-        const to = point && anchorAt(point.y)
-        if (!to) return
-        dragging.now = dragDrawing(dragging.hit.drawing, dragging.hit.handle, dragging.from, to)
+        const to = point && drawingsPrimitive.anchorAt(point.x, point.y)
+        const axis = drawingsPrimitive.axis()
+        if (!to || !axis) return
+        const { hit, from } = dragging
+        dragging.now = dragDrawing(hit.drawing, hit.handle, from, to, axis)
         showDragged(dragging.now)
         return
+      }
+      // The trend line being drawn: its second point at the pointer
+      const draft = draftRef.current
+      const second = draft && point && pointAt(point.x, point.y)
+      if (draft && second) {
+        draft.line = { ...draft.line, points: [draft.line.points[0], second] }
+        showDraft()
       }
       // A cross to draw with; over a drawing, what grabbing it does
       const { tool } = drawingsRef.current
@@ -517,8 +591,20 @@ export function GexChart({
         if (click) onDrawingSelect(null)
         return
       }
-      const reach = drawingsPrimitive.coords()?.reach ?? 0
-      const at = point && point.x <= reach ? anchorAt(point.y) : null
+      if (tool === 'trend') {
+        const draft = draftRef.current
+        if (!draft) return
+        // A click: the second click ends it. A drag ends it where let go, as
+        // does a second click away from the first (one on it, a double
+        // click, would make it a dot)
+        const awayFromFirst =
+          point === null || Math.hypot(point.x - draft.x, point.y - draft.y) > CLICK_PIXELS
+        if (draft.stage === 'first-press' && click) draft.stage = 'between-clicks'
+        else if (awayFromFirst) endDraft(draft)
+        else draft.stage = 'between-clicks'
+        return
+      }
+      const at = point && point.x <= reach() ? drawingsPrimitive.anchorAt(point.x, point.y) : null
       if (at) onDrawingCreate(newHorizontalLine(crypto.randomUUID(), at.price))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
@@ -683,12 +769,18 @@ export function GexChart({
   }, [levels])
 
   useEffect(() => {
-    chartRef.current!.drawings.setDrawings(drawings, selectedDrawing, drawingColors())
+    showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)
   }, [drawings, selectedDrawing])
 
-  // A cross over the chart while a tool is on
+  // A cross over the chart while a tool is on. A trend line half drawn goes
+  // with its tool: Escape, another tool or another ticker leave nothing
   useEffect(() => {
     containerRef.current!.style.cursor = tool === 'cursor' ? '' : 'crosshair'
+    if (tool !== 'trend' && draftRef.current) {
+      draftRef.current = null
+      const { drawings, selectedDrawing } = drawingsRef.current
+      showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, null)
+    }
   }, [tool])
 
   // A bar of the profile shown, not of one since replaced; or a bubble's group
