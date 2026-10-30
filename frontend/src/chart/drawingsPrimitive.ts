@@ -46,9 +46,9 @@ const PILL_PADDING = 7
  * across the candles, its price on the axis; a trend line from one point to
  * the other, each at drawingX of its instant, past the candles too; a
  * position as its target's box and its stop's, touching at its entry's line,
- * from its start to its end, its labels centred in the part of each on
- * screen and its R:R on the entry. The one
- * selected is drawn last, with its handles. They follow the zoom and scroll,
+ * from its start to its end. The one selected is drawn last, with its
+ * handles and, a position, its labels centred in the part of each box on
+ * screen and its R:R on the entry. They follow the zoom and scroll,
  * and give the price scale nothing (no autoscaleInfo): a line far from the
  * price doesn't squash the candles.
  */
@@ -235,16 +235,16 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             const lineLeft = Math.round(left * horizontalPixelRatio)
             context.fillStyle = this.colors.line
             context.fillRect(lineLeft, lineTop, Math.round(right * horizontalPixelRatio) - lineLeft, thickness)
-            // Its labels, in CSS pixels
-            context.save()
-            context.scale(horizontalPixelRatio, verticalPixelRatio)
-            this.drawLabels(context, drawing, pixels.targetY, pixels.stopY, entryY, {
-              left: Math.max(left, 0),
-              right: Math.min(right, coords.reach),
-              reach: coords.reach,
-            })
-            context.restore()
             if (drawing === selected) {
+              // Its labels, in CSS pixels
+              context.save()
+              context.scale(horizontalPixelRatio, verticalPixelRatio)
+              this.drawLabels(context, drawing, pixels.targetY, pixels.stopY, entryY, {
+                left: Math.max(left, 0),
+                right: Math.min(right, coords.reach),
+                reach: coords.reach,
+              })
+              context.restore()
               for (const [, at] of positionHandles(pixels)) handle(at.x, at.y)
             }
             break
