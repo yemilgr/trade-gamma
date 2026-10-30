@@ -1,0 +1,89 @@
+import type { ReactNode } from 'react'
+import type { Tool } from '../drawings.ts'
+import { HLINE_TOOL, type Shortcut } from '../shortcut.ts'
+
+type Props = {
+  tool: Tool
+  // Whether the ticker has drawings to remove
+  hasDrawings: boolean
+  // While a ticker loads, or its drawings couldn't be loaded: nothing to draw on
+  disabled: boolean
+  onTool: (tool: Tool) => void
+  onRemoveAll: () => void
+}
+
+// Each tool's button, in order, the cursor first
+const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[] = [
+  {
+    tool: 'cursor',
+    name: 'Cursor',
+    icon: <path d="M6 3.5v13l3.6-3.4 2.4 5.4 2.2-1-2.4-5.3 5-.2z" fill="currentColor" />,
+  },
+  {
+    tool: 'hline',
+    name: 'Horizontal line',
+    shortcut: HLINE_TOOL,
+    icon: (
+      <>
+        <path d="M2.5 11h15" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="8" y="8.5" width="5" height="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+  },
+]
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
+/**
+ * The drawing tools, in a narrow column left of the chart: a button per
+ * tool, the one on pressed, and at the foot one that removes all of the
+ * ticker's drawings.
+ */
+export function DrawingToolbar({ tool, hasDrawings, disabled, onTool, onRemoveAll }: Props) {
+  return (
+    <nav className="drawing-toolbar" aria-label="Drawing tools">
+      {TOOLS.map(({ tool: each, name, shortcut, icon }) => {
+        const label = shortcut ? `${name} · ${shortcut.hint}` : name
+        return (
+          <button
+            key={each}
+            type="button"
+            className="drawing-tool"
+            aria-label={name}
+            aria-pressed={tool === each}
+            aria-keyshortcuts={shortcut?.keys}
+            title={label}
+            disabled={disabled}
+            onClick={() => onTool(each)}
+          >
+            <Icon>{icon}</Icon>
+          </button>
+        )
+      })}
+      <button
+        type="button"
+        className="drawing-tool drawing-tool-remove"
+        aria-label="Remove all drawings"
+        title="Remove all drawings"
+        disabled={disabled || !hasDrawings}
+        onClick={onRemoveAll}
+      >
+        <Icon>
+          <path
+            d="M4 6h12M8 6V4h4v2M6 6l.8 10.5h6.4L14 6M8.5 9v5M11.5 9v5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+        </Icon>
+      </button>
+    </nav>
+  )
+}

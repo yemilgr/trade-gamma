@@ -298,6 +298,21 @@ CREATE TABLE IF NOT EXISTS candle_cover (
 - La **cobertura** es el instante (`through`) hasta el que la caché de un ticker e intervalo está completa, sin huecos, desde su primera vela. Después de una petición a IB, es el momento de la petición, o el cierre de la sesión pedida si es pasada. Después de guardar una vela en vivo (§7.7), su fin, siempre que la cobertura ya llegara a su inicio. Nunca retrocede.
 - No se purga: son unas 500 filas por sesión y ticker en 1m, 5m y 15m, los de la watchlist; los demás intervalos, menos.
 
+Los **dibujos** del usuario (spec 15, ADR 0002) van en otra tabla de la misma base, sin IB:
+
+```sql
+CREATE TABLE IF NOT EXISTS drawing (
+  id         TEXT PRIMARY KEY,  -- UUID que da el navegador
+  symbol     TEXT NOT NULL,
+  kind       TEXT NOT NULL,     -- 'hline' (y los que vengan: 'trend', 'long', 'short')
+  data       TEXT NOT NULL,     -- JSON del dibujo sin id ni kind: {"price": 763.53}
+  updated_at TEXT NOT NULL      -- ISO-8601 UTC
+);
+CREATE INDEX IF NOT EXISTS drawing_symbol ON drawing (symbol);
+```
+
+- `drawings(symbol)` da los del ticker en el orden en que se crearon (por `rowid`); `save_drawing(symbol, drawing)` hace upsert por `id` sin cambiar su `rowid`, así que uno reemplazado no cambia de sitio; `delete_drawing(symbol, id)` borra uno del ticker (el de otro ticker con ese id, no) y `delete_drawings(symbol)` todos los del ticker.
+
 ### 7.7 Velas (`candles`)
 
 - **Intervalos** (`INTERVALS`): los tamaños de barra de IB de minutos y horas, menos 8 h (más larga que una sesión). En este orden, el intervalo y su `barSizeSetting`: `1m` `1 min`, `2m` `2 mins`, `3m` `3 mins`, `5m` `5 mins`, `10m` `10 mins`, `15m` `15 mins`, `20m` `20 mins`, `30m` `30 mins`, `1h` `1 hour`, `2h` `2 hours`, `3h` `3 hours`, `4h` `4 hours`. El intervalo es lo que viaja por la API y el WebSocket y la clave de la caché. La caché de la watchlist (§7.4) solo se pone al día en 1m, 5m y 15m (`WATCHLIST_INTERVALS`).
@@ -330,6 +345,12 @@ REST (JSON):
 | GET | `/api/candles/{symbol}?interval=1m\|2m\|…\|4h&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7); `interval` es uno de los de §7.7 (`5m` si no se da), y otro es un `422` |
 | GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [{"time", "bids": [[precio, tamaño]…], "asks": […]}], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB (las muestras del libro, en orden de tiempo, y los grupos); listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
+| GET | `/api/drawings/{symbol}` | `[{"id": "0b7c…", "kind": "hline", "price": 763.53}]`: los dibujos del ticker, en el orden en que se crearon (§7.6) |
+| PUT | `/api/drawings/{symbol}/{id}` | `204`: crea el dibujo o lo reemplaza; el cuerpo es el dibujo (`{"kind": "hline", "price": 763.53}`) |
+| DELETE | `/api/drawings/{symbol}/{id}` | `204`: lo borra; un id que no existe también es un `204` |
+| DELETE | `/api/drawings/{symbol}` | `204`: borra todos los del ticker |
+
+Los dibujos no piden nada a IB, así que funcionan con IB caído, y el ticker se normaliza (`symbol.strip().upper()`) como en `/api/profiles`. El cuerpo del `PUT` es una unión de pydantic discriminada por `kind`, de momento solo `hline` (con un `price` finito); otro `kind`, un `price` que no es un número o un `id` que no es un UUID son un `422`.
 
 WebSocket `/ws`:
 
@@ -444,6 +465,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
     - el navegador lo recuerda todo, y si no puede, empieza como al principio: todo encendido, p99, muros desde el 60 % de 1 min y puntos desde el 10 %;
   - desplegable **indicadores**, como el de **liquidez**; el botón resume los encendidos que se dibujan por su título, en orden (`VWAP · 20 · 200`), o `ninguno` (también mientras carga un ticker, sin velas): uno con aviso no se dibuja, así que no cuenta. El resumen, los avisos y las líneas salen de las mismas velas, las cargadas y las vivas: la vela en curso que completa N velas dibuja la media, la nombra en el resumen y le quita el aviso; el panel tiene un interruptor por indicador (**VWAP**, **SMA 20**, **SMA 50** y **SMA 200**), cada uno con una muestra de su línea en su color y, si lo tiene, su aviso atenuado: una media con velas pero menos de N dice "pocas velas a {intervalo}" (`pocas velas a 1h`), y el VWAP con velas y ninguna con volumen (un índice) dice "sin volumen" y su interruptor sale deshabilitado. El aviso no cambia lo guardado: el VWAP encendido vuelve a verse en un ticker con volumen. El navegador recuerda cuáles están encendidos (`indicatorLayers.ts`, en `localStorage` bajo `trade-gamma.indicators`), y si no puede, o la primera vez, ninguno;
   - a la derecha, el día y la hora (ET) de la foto del perfil que se muestra, `GEX · 24 oct, 15:44:12 ET`, y el indicador de estado.
+- **Barra lateral de dibujo** (spec 15, `DrawingToolbar`): una columna de 40 px a la izquierda del gráfico, bajo la barra superior, que le quita ese ancho. Un botón con icono por herramienta, el cursor primero y la línea horizontal después, con `aria-pressed` en la activa y un tooltip con su nombre y su atajo (`Horizontal line · ⌥H`); abajo, **Remove all drawings**, deshabilitado sin dibujos, que pide confirmación (`ConfirmDialog`: `Remove all drawings of SPY?`, con **Cancel**, que tiene el foco, y **Remove**; Escape o un clic fuera cancelan). Todo deshabilitado mientras carga un ticker o hasta que lleguen sus dibujos (también si no se pudieron cargar: así **Remove all drawings** no borra lo que no se ve).
 - **Leyenda:** una etiqueta por cada nivel mayor visible.
 - **Gráfico:** ocupa el resto de la pantalla.
 
@@ -485,6 +507,13 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - **SMA 20, SMA 50 y SMA 200:** la media del cierre de cada vela y las N−1 anteriores, cruzando sesiones; desde la N-ésima vela de la historia, y ninguna línea con menos de N velas (con 20 sesiones, la SMA 200 a 1h o más y la SMA 50 a 4h). Azul, roja y púrpura (`--indicator-sma20`, `--indicator-sma50`, `--indicator-sma200`), en tonos apartados de los de los niveles del GEX y del SPOT.
   - En el eje de precios, una etiqueta por indicador dibujado con el valor de su último punto y su título, del color de su línea: `20 763.53`, `VWAP 762.10`.
   - Recortadas a la zona de las velas, sin entrar en la franja de las barras. No aportan `autoscaleInfo`: una media lejos del precio no cambia la escala de precios.
+- **Dibujos** (spec 15, un plugin propio, `drawingsPrimitive`, añadido el último: encima de todo, bajo el crosshair): los del ticker, en todos sus intervalos, en vivo, en una sesión pasada y en un perfil pasado.
+  - **Línea horizontal:** una línea continua de 1 px, `--drawing-line` (blanco suave), en su precio, a todo el ancho de la zona de las velas, recortada antes de la franja de las barras; su precio en el eje (`763.53`, texto `--bg` sobre `--drawing-line`, como los indicadores). No aporta `autoscaleInfo`: una línea lejos del precio no aplasta las velas.
+  - El seleccionado se dibuja encima de los demás, con su asa: un cuadradito de 7 px en el centro de la zona de las velas.
+  - **Crear:** con una herramienta activa, el cursor es una cruz y el arrastre no desplaza el gráfico; un clic en la zona de las velas (también a la derecha de la última vela, en el hueco del `rightOffset`) pone la línea en su precio, redondeado a 0,01 (`newHorizontalLine`). La herramienta vuelve al cursor y la línea nueva queda seleccionada.
+  - **Seleccionar y arrastrar:** con el cursor, un clic a menos de 5 px de una línea la selecciona (`drawingAt`: el seleccionado primero, luego del de encima al de abajo), y uno en vacío deselecciona (un arrastre del gráfico no). Pulsar sobre una línea y arrastrar la mueve lo que se ha movido el puntero (`drag`), redondeado a 0,01, y se guarda al soltar; mientras tanto el gráfico no hace pan ni zoom (`handleScroll` / `handleScale` apagados del `pointerdown` al `pointerup`). Los clics y arrastres van por eventos del puntero en el contenedor, en fase de captura, antes de que Lightweight Charts oiga el `mousedown`.
+  - Al pasar por un dibujo el cursor es `move`, y no salen los tooltips de las burbujas ni de las barras que haya debajo: `drawingAt` se pregunta antes que `bubbleAt` y `barAt`.
+  - **Guardado** (ADR 0002): se piden con cada ticker que se carga (`GET /api/drawings`), a la vez que las velas; cambiar de intervalo, de sesión o de perfil no los pide otra vez. Cambiar de ticker vuelve al cursor, deselecciona y no enseña dibujos hasta que lleguen los del nuevo; si el ticker falla y vuelve el anterior, vuelven los suyos. Cada cambio (crear, soltar un arrastre, borrar, borrar todos) se ve al momento y queda pendiente (`drawingsSync.ts`): de cada dibujo, solo lo último (`PUT` o `DELETE`), y borrar todos descarta lo pendiente del ticker; lo pendiente se manda en orden, uno a uno, y se pone encima de lo que llegue del `GET` (`withPending`). Si algo falla, el aviso **"drawings not saved"**, y se reintenta cuando el backend vuelve (aunque IB siga caído) o vuelve IB; al guardarse todo, el aviso se va. Si el `GET` falla, el aviso **"drawings not loaded"** y las herramientas deshabilitadas, y se vuelve a pedir en esos mismos momentos.
 - **Interruptores de gex:** cada uno oculta lo suyo: los mayores de un vencimiento (con sus píldoras y sus etiquetas de la leyenda), la zero gamma (con sus zonas) o el movimiento esperado. Sin barras, las velas, las burbujas y el mapa ocupan también su franja, y la escala de precios deja de estirarse hasta los strikes. El SPOT siempre se ve.
 - **Tooltip** al pasar el ratón por una barra: strike; GEX neto, de calls y de puts en $M; volumen y OI de call y de put; IV de call y de put.
 - **Detalles:** cuenta atrás de la vela arriba a la derecha (`vela 5m · 03:12`, con el reloj del navegador), solo con el mercado abierto en la vista en vivo: lo que le falta a la vela en curso (la última del gráfico, en vivo o cargada) según su propia hora de inicio, hasta su `time` más la duración del intervalo, sin pasar de las 16:00 ET de su sesión; con el fin ya pasado (la vela siguiente aún no llegó), `00:00` (`secondsLeftInCandle`, `time.ts`). Y marca de agua con el ticker y el intervalo (`SPY 5m`).
@@ -534,6 +563,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
 | Mapa de liquidez | ⌥L | Alt+L | Enciende y apaga el mapa de liquidez (§8.2). |
 | Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
+| Línea horizontal | ⌥H | Alt+H | Elige la herramienta de línea horizontal (§8.2). |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
 - **Restablecer el gráfico:**
@@ -546,6 +576,10 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - no hacen nada con el lanzador o la ayuda abiertos;
   - el estado de cada capa se guarda en `localStorage` (`layers.ts`, `try/catch` como los recientes), con lo demás del desplegable **liquidez**; si no se puede leer, todas encendidas;
   - apagadas no se dibujan ni dan tooltip, pero los grupos y las muestras siguen llegando y guardándose.
+- **Dibujos** (spec 15):
+  - ⌥H va por la tecla, como ⌥R: en Mac escribe `˙` (`‘` en un teclado español); no hace nada con un diálogo abierto ni mientras carga un ticker o sus dibujos;
+  - Escape cancela la herramienta activa y vuelve al cursor; si no hay, deselecciona;
+  - Supr o Retroceso borran el dibujo seleccionado, fuera de un campo de texto y sin diálogo abierto.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;
@@ -561,7 +595,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - Enter aplica el intervalo entendido, como el desplegable **velas**, también en una sesión o un perfil pasados; el que ya se pidió solo cierra el cuadro; con "no disponible" o vacío no hace nada; nada se aplica solo, por una pausa;
   - Esc o un clic fuera lo cierran sin cambiar nada; al cerrarse, el foco vuelve a donde estaba.
   - El desplegable **velas** lo recuerda al pie: "escribe un número · 0–9".
-- Nunca hay dos diálogos a la vez: abrir el lanzador o el cuadro cierra la ayuda, y abrir la ayuda o el lanzador (⌘K) cierra los otros.
+- Nunca hay dos diálogos a la vez: abrir el lanzador o el cuadro cierra la ayuda, y abrir la ayuda o el lanzador (⌘K) cierra los otros, también la confirmación de **Remove all drawings**; con ella abierta, las letras y los dígitos no abren nada.
 
 ## 9. Tests
 

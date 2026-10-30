@@ -6,6 +6,8 @@ import type {
   ProfileChoice,
   SearchMatch,
 } from './types.ts'
+import type { Drawing } from './drawings.ts'
+import type { Change } from './drawingsSync.ts'
 import type { Interval } from './interval.ts'
 
 export class ApiError extends Error {
@@ -83,6 +85,37 @@ export function fetchProfiles(symbol: string, session: string): Promise<ProfileC
 /** The latest session (YYYY-MM-DD) to have opened: the one in progress, or the last one. */
 export function fetchSession(symbol: string): Promise<string> {
   return get(`/api/session/${encodeURIComponent(symbol)}`)
+}
+
+/** The ticker's drawings, in the order they were made. */
+export function fetchDrawings(symbol: string): Promise<Drawing[]> {
+  return get(`/api/drawings/${encodeURIComponent(symbol)}`)
+}
+
+// A write that answers nothing (204)
+async function write(method: 'PUT' | 'DELETE', path: string, body?: unknown): Promise<void> {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const answer = await response.json().catch(() => null)
+    throw new ApiError(response.status, answer?.error ?? response.statusText)
+  }
+}
+
+/** Save a change to a ticker's drawings: one made or replaced, one deleted, or all deleted. */
+export function saveDrawingChange(change: Change): Promise<void> {
+  const drawings = `/api/drawings/${encodeURIComponent(change.symbol)}`
+  switch (change.type) {
+    case 'put':
+      return write('PUT', `${drawings}/${change.drawing.id}`, change.drawing)
+    case 'delete':
+      return write('DELETE', `${drawings}/${change.id}`)
+    case 'clear':
+      return write('DELETE', drawings)
+  }
 }
 
 /** The tickers whose symbol or name matches what's typed, as IB finds them, that can be profiled. */

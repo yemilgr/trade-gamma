@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   BUBBLES,
+  HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
   RESET_VIEW,
@@ -183,6 +184,29 @@ describe('LIQUIDITY_MAP', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(LIQUIDITY_MAP)
+  })
+})
+
+describe('HLINE_TOOL', () => {
+  test('is ⌥H on a Mac and Alt+H elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      // ⌥H types ˙ on a US Mac keyboard, and ‘ on a Spanish one
+      for (const key of ['˙', '‘', 'h']) {
+        expect(HLINE_TOOL.matches(press(key, 'KeyH', { altKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(HLINE_TOOL.matches(press('h', 'KeyH'))).toBe(false)
+    expect(HLINE_TOOL.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }))).toBe(false)
+    expect(HLINE_TOOL.matches(press('˙', 'KeyH', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(HLINE_TOOL.matches(press('Ó', 'KeyH', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(HLINE_TOOL.matches(press('∫', 'KeyB', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(HLINE_TOOL)
   })
 })
 

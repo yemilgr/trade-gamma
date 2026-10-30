@@ -85,6 +85,15 @@ export const LIQUIDITY_MAP: Shortcut = {
     event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyL',
 }
 
+// By the key's place: on a Mac, ⌥H types ˙ (‘ on a Spanish keyboard)
+export const HLINE_TOOL: Shortcut = {
+  hint: IS_MAC ? '⌥H' : 'Alt H',
+  keys: 'Alt+H',
+  description: 'Horizontal line',
+  matches: (event) =>
+    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyH',
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -93,5 +102,6 @@ export const SHORTCUTS: Shortcut[] = [
   RESET_VIEW,
   LIQUIDITY_MAP,
   BUBBLES,
+  HLINE_TOOL,
   SHORTCUTS_HELP,
 ]

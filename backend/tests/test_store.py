@@ -299,3 +299,65 @@ async def test_the_book_samples_of_another_ticker_or_session_are_not_mixed(store
 
     assert await store.book_samples("SPY", SESSION) == [sample(100)]
     assert await store.book_samples("SPY", date(2026, 10, 21)) == []
+
+
+# Drawings (spec 15): the user's own, each by the id the browser gave it
+
+
+def hline(drawing_id: str, price: float) -> dict:
+    return {"id": drawing_id, "kind": "hline", "price": price}
+
+
+async def test_a_saved_drawing_reads_back_the_same(store):
+    await store.save_drawing("SPY", hline("a", 763.53))
+
+    assert await store.drawings("SPY") == [hline("a", 763.53)]
+
+
+async def test_a_tickers_drawings_are_listed_in_the_order_they_were_made(store):
+    for drawing_id, price in (("c", 1.0), ("a", 2.0), ("b", 3.0)):
+        await store.save_drawing("SPY", hline(drawing_id, price))
+
+    assert [d["id"] for d in await store.drawings("SPY")] == ["c", "a", "b"]
+
+
+async def test_a_drawing_saved_again_is_replaced_where_it_was(store):
+    await store.save_drawing("SPY", hline("a", 1.0))
+    await store.save_drawing("SPY", hline("b", 2.0))
+
+    await store.save_drawing("SPY", hline("a", 1.5))
+
+    assert await store.drawings("SPY") == [hline("a", 1.5), hline("b", 2.0)]
+
+
+async def test_a_tickers_drawings_are_its_own(store):
+    await store.save_drawing("SPY", hline("a", 763.53))
+    await store.save_drawing("QQQ", hline("b", 640.0))
+
+    assert await store.drawings("SPY") == [hline("a", 763.53)]
+    assert await store.drawings("IWM") == []
+
+
+async def test_a_drawing_is_deleted_alone(store):
+    await store.save_drawing("SPY", hline("a", 1.0))
+    await store.save_drawing("SPY", hline("b", 2.0))
+    await store.save_drawing("QQQ", hline("c", 3.0))
+
+    await store.delete_drawing("SPY", "a")
+    # Not another ticker's, even by its id, and one that isn't is nothing
+    await store.delete_drawing("SPY", "c")
+    await store.delete_drawing("SPY", "never")
+
+    assert await store.drawings("SPY") == [hline("b", 2.0)]
+    assert await store.drawings("QQQ") == [hline("c", 3.0)]
+
+
+async def test_all_of_a_tickers_drawings_are_deleted_and_no_others(store):
+    await store.save_drawing("SPY", hline("a", 1.0))
+    await store.save_drawing("SPY", hline("b", 2.0))
+    await store.save_drawing("QQQ", hline("c", 3.0))
+
+    await store.delete_drawings("SPY")
+
+    assert await store.drawings("SPY") == []
+    assert await store.drawings("QQQ") == [hline("c", 3.0)]

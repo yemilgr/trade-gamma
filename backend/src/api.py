@@ -5,11 +5,13 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal, Union
+from uuid import UUID
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, FiniteFloat
 
 from . import gex
 from .candles import INTERVALS, CandleCache, Interval
@@ -25,6 +27,16 @@ from .streams import Listener
 from .subscriptions import Subscriptions
 
 log = logging.getLogger(__name__)
+
+
+# A drawing (spec 15) as the browser sends it, by its kind; its id is the
+# path's. Each kind of drawing is one more member of Drawing
+class HorizontalLine(BaseModel):
+    kind: Literal["hline"]
+    price: FiniteFloat
+
+
+Drawing = Annotated[Union[HorizontalLine], Field(discriminator="kind")]
 
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:
@@ -205,6 +217,28 @@ def create_app(
     @app.get("/api/sessions/{symbol}")
     async def sessions(symbol: str):
         return await store.sessions(symbol.strip().upper())
+
+    @app.get("/api/drawings/{symbol}")
+    async def drawings(symbol: str):
+        """The ticker's drawings, in the order they were made."""
+        return await store.drawings(symbol.strip().upper())
+
+    @app.put("/api/drawings/{symbol}/{drawing_id}", status_code=204)
+    async def save_drawing(symbol: str, drawing_id: UUID, drawing: Drawing):
+        """Make the drawing with this id, or replace it."""
+        await store.save_drawing(
+            symbol.strip().upper(), {"id": str(drawing_id), **drawing.model_dump()}
+        )
+
+    @app.delete("/api/drawings/{symbol}/{drawing_id}", status_code=204)
+    async def delete_drawing(symbol: str, drawing_id: UUID):
+        """Delete the drawing with this id, if there is one."""
+        await store.delete_drawing(symbol.strip().upper(), str(drawing_id))
+
+    @app.delete("/api/drawings/{symbol}", status_code=204)
+    async def delete_drawings(symbol: str):
+        """Delete all of the ticker's drawings."""
+        await store.delete_drawings(symbol.strip().upper())
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):

@@ -1085,3 +1085,80 @@ def test_search_asks_ib_one_search_at_a_time(serve, ports, ib):
     assert [r.status_code for r in responses] == [200, 200]
     assert sorted(ib.symbol_searches) == ["s", "sp"]
     assert ib.most_searches_in_flight == 1
+
+
+# Drawings (spec 15), kept without IB: each by the browser's id for it
+LINE = "0b7c6f3e-2d0a-4c55-9e3e-5f1a2b3c4d5e"
+OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+
+
+def test_drawings_are_saved_and_listed_with_ib_down(serve, ports):
+    with serve(ports.free()) as client:
+        before = client.get("/api/drawings/SPY")
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 763.53})
+        listed = client.get("/api/drawings/SPY")
+
+    assert (before.status_code, before.json()) == (200, [])
+    assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53}]
+
+
+def test_a_drawing_saved_again_is_replaced_and_the_ticker_is_normalised(serve, ports):
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/spy/{LINE}", json={"kind": "hline", "price": 1.0})
+        client.put(f"/api/drawings/SPY/{OTHER}", json={"kind": "hline", "price": 2.0})
+        client.put(f"/api/drawings/ spy /{LINE}", json={"kind": "hline", "price": 1.5})
+
+        assert client.get("/api/drawings/Spy").json() == [
+            {"id": LINE, "kind": "hline", "price": 1.5},
+            {"id": OTHER, "kind": "hline", "price": 2.0},
+        ]
+        assert client.get("/api/drawings/QQQ").json() == []
+
+
+def test_a_drawing_is_deleted_and_one_that_isnt_there_too(serve, ports):
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 1.0})
+        client.put(f"/api/drawings/SPY/{OTHER}", json={"kind": "hline", "price": 2.0})
+
+        deleted = client.delete(f"/api/drawings/spy/{LINE}")
+        again = client.delete(f"/api/drawings/SPY/{LINE}")
+
+        assert (deleted.status_code, again.status_code) == (204, 204)
+        assert [d["id"] for d in client.get("/api/drawings/SPY").json()] == [OTHER]
+
+
+def test_all_of_a_tickers_drawings_are_deleted_and_no_others(serve, ports):
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 1.0})
+        client.put(f"/api/drawings/QQQ/{OTHER}", json={"kind": "hline", "price": 2.0})
+
+        deleted = client.delete("/api/drawings/spy")
+
+        assert deleted.status_code == 204
+        assert client.get("/api/drawings/SPY").json() == []
+        assert [d["id"] for d in client.get("/api/drawings/QQQ").json()] == [OTHER]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"kind": "circle", "price": 1.0},
+        {"kind": "hline"},
+        {"kind": "hline", "price": "high"},
+        {"price": 1.0},
+    ],
+)
+def test_a_body_that_isnt_a_drawing_is_a_422_and_saves_nothing(serve, ports, body):
+    with serve(ports.free()) as client:
+        response = client.put(f"/api/drawings/SPY/{LINE}", json=body)
+
+        assert response.status_code == 422
+        assert client.get("/api/drawings/SPY").json() == []
+
+
+def test_a_drawing_id_that_isnt_a_uuid_is_a_422(serve, ports):
+    with serve(ports.free()) as client:
+        response = client.put("/api/drawings/SPY/line-1", json={"kind": "hline", "price": 1.0})
+
+    assert response.status_code == 422

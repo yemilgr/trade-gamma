@@ -39,6 +39,12 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
+  /* The user's drawings: a soft white for lines, apart from the SPOT's cyan
+     and the zero gamma's brighter white; a position's target and stop, a
+     green and a red apart from VOL's and the candles' */
+  --drawing-line: #c9cdd6;
+  --drawing-target: rgba(38, 166, 154, 0.22);
+  --drawing-stop: rgba(239, 83, 80, 0.22);
   /* The launcher's row selected, a tint of --spot, and the page behind it */
   --selected: rgba(91, 192, 222, 0.1);
   --backdrop: rgba(8, 10, 15, 0.6);
@@ -330,6 +336,53 @@ kbd {
 
 .shortcuts .launcher-foot {
   justify-content: flex-end;
+}
+
+/* A question to go ahead or not, as Remove all drawings asks */
+.confirm-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(360px, 100%);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.confirm-dialog h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm-actions button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.confirm-actions button:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: 1px;
+}
+
+.confirm-actions .confirm-go {
+  border-color: var(--negative);
+  background: var(--negative);
+  color: var(--bg);
+  font-weight: 600;
 }
 
 /* The interval dialog: a field, and what it understands under it */
@@ -854,10 +907,64 @@ kbd {
 .chart-area {
   flex: 1;
   min-height: 0;
+  display: flex;
+}
+
+/* The drawing tools: a narrow column left of the chart */
+.drawing-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 40px;
+  flex: none;
+  padding: 6px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+
+.drawing-tool {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.drawing-tool:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--selected);
+}
+
+.drawing-tool[aria-pressed='true'] {
+  color: var(--spot);
+  border-color: var(--spot);
+}
+
+.drawing-tool:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: 1px;
+}
+
+.drawing-tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* At the foot of the column */
+.drawing-tool-remove {
+  margin-top: auto;
 }
 
 .gex-chart {
   position: relative;
+  flex: 1;
+  min-width: 0;
   height: 100%;
 }
 

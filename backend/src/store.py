@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import zlib
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS book_sample (
   levels       BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
+
+CREATE TABLE IF NOT EXISTS drawing (
+  id         TEXT PRIMARY KEY,
+  symbol     TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drawing_symbol ON drawing (symbol);
 """
 
 
@@ -149,6 +158,24 @@ class Store:
         """The samples of the book recorded for symbol in a session, in time
         order."""
         return await asyncio.to_thread(self._book_samples, symbol, session)
+
+    async def drawings(self, symbol: str) -> list[dict]:
+        """The drawings of symbol (spec 15), each with its id and kind, in
+        the order they were made."""
+        return await asyncio.to_thread(self._drawings, symbol)
+
+    async def save_drawing(self, symbol: str, drawing: dict):
+        """Save a drawing of symbol, with its id and kind: a new one, or one
+        saved before replaced where it was among them."""
+        await asyncio.to_thread(self._save_drawing, symbol, drawing)
+
+    async def delete_drawing(self, symbol: str, drawing_id: str):
+        """Delete a drawing of symbol, if there is one with this id."""
+        await asyncio.to_thread(self._delete_drawings, symbol, drawing_id)
+
+    async def delete_drawings(self, symbol: str):
+        """Delete all the drawings of symbol."""
+        await asyncio.to_thread(self._delete_drawings, symbol, None)
 
     async def save_candles(
         self,
@@ -310,6 +337,40 @@ class Store:
                 (symbol, session.isoformat()),
             ).fetchall()
         return [{"time": t, **_unpack_levels(levels)} for t, levels in found]
+
+    def _drawings(self, symbol: str) -> list[dict]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT id, kind, data FROM drawing WHERE symbol = ? ORDER BY rowid",
+                (symbol,),
+            ).fetchall()
+        return [{"id": i, "kind": kind, **json.loads(data)} for i, kind, data in found]
+
+    def _save_drawing(self, symbol: str, drawing: dict):
+        data = {k: v for k, v in drawing.items() if k not in ("id", "kind")}
+        with closing(self._connect()) as db, db:
+            # An upsert, not a replace, keeps its rowid: its place among them
+            db.execute(
+                "INSERT INTO drawing VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
+                " symbol = excluded.symbol, kind = excluded.kind, data = excluded.data,"
+                " updated_at = excluded.updated_at",
+                (
+                    drawing["id"],
+                    symbol,
+                    drawing["kind"],
+                    json.dumps(data, separators=(",", ":")),
+                    iso_utc(datetime.now(UTC)),
+                ),
+            )
+
+    def _delete_drawings(self, symbol: str, drawing_id: str | None):
+        with closing(self._connect()) as db, db:
+            if drawing_id is None:
+                db.execute("DELETE FROM drawing WHERE symbol = ?", (symbol,))
+            else:
+                db.execute(
+                    "DELETE FROM drawing WHERE symbol = ? AND id = ?", (symbol, drawing_id)
+                )
 
     def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
         with closing(self._connect()) as db:

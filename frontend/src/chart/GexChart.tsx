@@ -20,6 +20,15 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
+import {
+  drag as dragDrawing,
+  newHorizontalLine,
+  type Anchor,
+  type Drawing,
+  type Handle,
+  type Hit,
+  type Tool,
+} from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
@@ -41,6 +50,7 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
+import { DrawingsPrimitive } from './drawingsPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
@@ -100,6 +110,17 @@ type Props = {
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
+  // The user's drawings of the ticker, in the order they were made, and the
+  // one selected
+  drawings: Drawing[]
+  selectedDrawing: string | null
+  // The drawing tool on: with the cursor, a drawing is selected and dragged
+  tool: Tool
+  // Hear a drawing made with the tool on, one selected (or none, by a click
+  // on nothing) and one dragged, once let go
+  onDrawingCreate: (drawing: Drawing) => void
+  onDrawingSelect: (id: string | null) => void
+  onDrawingChange: (drawing: Drawing) => void
   ref?: Ref<GexChartHandle>
 }
 
@@ -116,12 +137,19 @@ type Chart = {
   heatmap: HeatmapPrimitive
   indicators: IndicatorsPrimitive
   snapshotLine: SnapshotLinePrimitive
+  drawings: DrawingsPrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
 }
 
 // The bar or bubble under the pointer, and where its tooltip goes
 type Hover = Placement & ({ bar: ProfileBar } | { group: Group })
+
+// The pointer over a part of a drawing, by what it does to it
+const HANDLE_CURSORS: Record<Handle, string> = { body: 'move' }
+
+// How far, in pixels, the pointer may move between press and release for a click
+const CLICK_PIXELS = 4
 
 // Gap, in pixels, between the last candle and the bars' strip
 const STRIP_GAP = 8
@@ -149,6 +177,10 @@ const BAR_COLORS: Record<Metric, { positive: string; negative: string }> = {
 
 function cssColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+function drawingColors() {
+  return { line: cssColor('--drawing-line') }
 }
 
 function watermarkLine(text: string) {
@@ -244,6 +276,12 @@ export function GexChart({
   indicatorLayers,
   onIndicatorStatuses,
   loading,
+  drawings,
+  selectedDrawing,
+  tool,
+  onDrawingCreate,
+  onDrawingSelect,
+  onDrawingChange,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -256,6 +294,25 @@ export function GexChart({
   useEffect(() => {
     onIndicatorStatusesRef.current = onIndicatorStatuses
   }, [onIndicatorStatuses])
+  // The pointer's handlers, set up once, go by the latest drawings and tool
+  const drawingsRef = useRef({
+    drawings,
+    selectedDrawing,
+    tool,
+    onDrawingCreate,
+    onDrawingSelect,
+    onDrawingChange,
+  })
+  useEffect(() => {
+    drawingsRef.current = {
+      drawings,
+      selectedDrawing,
+      tool,
+      onDrawingCreate,
+      onDrawingSelect,
+      onDrawingChange,
+    }
+  })
 
   useEffect(() => {
     const chart = createChart(containerRef.current!, {
@@ -323,6 +380,9 @@ export function GexChart({
     series.attachPrimitive(indicators)
     const bubbles = new BubblesPrimitive(stripWidth)
     series.attachPrimitive(bubbles)
+    // Last: over everything else, under the crosshair
+    const drawingsPrimitive = new DrawingsPrimitive(stripWidth, cssColor('--bg'))
+    series.attachPrimitive(drawingsPrimitive)
     const current: Chart = {
       chart,
       series,
@@ -336,6 +396,7 @@ export function GexChart({
       heatmap,
       indicators,
       snapshotLine,
+      drawings: drawingsPrimitive,
       spotLine: null,
       levelLines: [],
     }
@@ -347,7 +408,15 @@ export function GexChart({
       frame = requestAnimationFrame(() => keepCandlesLeft(current))
     }
     chart.timeScale().subscribeSizeChange(onResize)
+    // A drawing being dragged: the part grabbed, where, and as it is now
+    let dragging: { hit: Hit; from: Anchor; now: Drawing } | null = null
     const onCrosshairMove = ({ point }: MouseEventParams<Time>) => {
+      // A drawing under the pointer is there to be grabbed: no tooltip of
+      // what's under it
+      if (dragging || (point && drawingsPrimitive.drawingAt(point.x, point.y))) {
+        setHover(null)
+        return
+      }
       // The bubbles are drawn over the candles, and where they're cut off
       // there are the bars
       const group = point ? bubbles.bubbleAt(point.x, point.y) : null
@@ -362,7 +431,104 @@ export function GexChart({
       setHover({ ...over, ...point, left: point.x > pane.width / 2, above: point.y > pane.height / 2 })
     }
     chart.subscribeCrosshairMove(onCrosshairMove)
+
+    // Drawing, and dragging what's drawn, go by the pointer on the pane
+    // itself, before Lightweight Charts hears it (it listens to mousedown,
+    // after pointerdown): the right offset's room past the last candle too
+    const container = containerRef.current!
+    // Where an event is on the pane, in CSS pixels, if it's on it
+    const onPane = (event: PointerEvent) => {
+      const box = container.getBoundingClientRect()
+      const x = event.clientX - box.left
+      const y = event.clientY - box.top
+      const pane = chart.paneSize()
+      return x >= 0 && y >= 0 && x <= pane.width && y <= pane.height ? { x, y } : null
+    }
+    const anchorAt = (y: number): Anchor | null => {
+      const price = series.coordinateToPrice(y)
+      return price === null ? null : { time: null, price }
+    }
+    // Neither panned nor zoomed while drawing or dragging: Lightweight
+    // Charts reads these on each move
+    const holdChart = (held: boolean) =>
+      chart.applyOptions({ handleScroll: !held, handleScale: !held })
+    // A press with a tool on, or on nothing with the cursor, to tell a
+    // click from a pan once let go
+    let pressed: { x: number; y: number; tool: Tool } | null = null
+    const showDragged = (now: Drawing) => {
+      const { drawings, selectedDrawing } = drawingsRef.current
+      const shown = drawings.map((drawing) => (drawing.id === now.id ? now : drawing))
+      drawingsPrimitive.setDrawings(shown, selectedDrawing, drawingColors())
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      const point = onPane(event)
+      if (!point) return
+      const { tool, onDrawingSelect } = drawingsRef.current
+      if (tool !== 'cursor') {
+        holdChart(true)
+        pressed = { ...point, tool }
+        return
+      }
+      const hit = drawingsPrimitive.drawingAt(point.x, point.y)
+      const from = hit && anchorAt(point.y)
+      if (hit && from) {
+        holdChart(true)
+        dragging = { hit, from, now: hit.drawing }
+        setHover(null)
+        onDrawingSelect(hit.drawing.id)
+        return
+      }
+      pressed = { ...point, tool }
+    }
+    const onPointerMove = (event: PointerEvent) => {
+      const point = onPane(event)
+      if (dragging) {
+        const to = point && anchorAt(point.y)
+        if (!to) return
+        dragging.now = dragDrawing(dragging.hit.drawing, dragging.hit.handle, dragging.from, to)
+        showDragged(dragging.now)
+        return
+      }
+      // A cross to draw with; over a drawing, what grabbing it does
+      const { tool } = drawingsRef.current
+      const hit = tool === 'cursor' && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
+      container.style.cursor =
+        tool !== 'cursor' ? 'crosshair' : hit ? HANDLE_CURSORS[hit.handle] : ''
+    }
+    const onPointerUp = (event: PointerEvent) => {
+      const point = onPane(event)
+      if (dragging) {
+        const { hit, now } = dragging
+        dragging = null
+        holdChart(false)
+        if (now !== hit.drawing) drawingsRef.current.onDrawingChange(now)
+        return
+      }
+      if (!pressed) return
+      const { tool } = pressed
+      const click =
+        point !== null && Math.hypot(point.x - pressed.x, point.y - pressed.y) <= CLICK_PIXELS
+      pressed = null
+      holdChart(false)
+      const { onDrawingCreate, onDrawingSelect } = drawingsRef.current
+      if (tool === 'cursor') {
+        // A click on nothing selects nothing; a pan leaves it as it was
+        if (click) onDrawingSelect(null)
+        return
+      }
+      const reach = drawingsPrimitive.coords()?.reach ?? 0
+      const at = point && point.x <= reach ? anchorAt(point.y) : null
+      if (at) onDrawingCreate(newHorizontalLine(crypto.randomUUID(), at.price))
+    }
+    container.addEventListener('pointerdown', onPointerDown, { capture: true })
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+
     return () => {
+      container.removeEventListener('pointerdown', onPointerDown, { capture: true })
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
       cancelAnimationFrame(frame)
       chart.unsubscribeCrosshairMove(onCrosshairMove)
       chart.timeScale().unsubscribeSizeChange(onResize)
@@ -515,6 +681,15 @@ export function GexChart({
         })),
     )
   }, [levels])
+
+  useEffect(() => {
+    chartRef.current!.drawings.setDrawings(drawings, selectedDrawing, drawingColors())
+  }, [drawings, selectedDrawing])
+
+  // A cross over the chart while a tool is on
+  useEffect(() => {
+    containerRef.current!.style.cursor = tool === 'cursor' ? '' : 'crosshair'
+  }, [tool])
 
   // A bar of the profile shown, not of one since replaced; or a bubble's group
   const hoveredBar = hover && 'bar' in hover && bars.includes(hover.bar) ? hover : null
