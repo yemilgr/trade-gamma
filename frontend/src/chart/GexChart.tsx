@@ -23,6 +23,7 @@ import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.ts
 import {
   drag as dragDrawing,
   newHorizontalLine,
+  newPosition,
   newTrendLine,
   type Anchor,
   type Drawing,
@@ -153,6 +154,10 @@ const HANDLE_CURSORS: Record<Handle, string> = {
   body: 'move',
   point1: 'pointer',
   point2: 'pointer',
+  entry: 'ns-resize',
+  stop: 'ns-resize',
+  target: 'ns-resize',
+  end: 'ew-resize',
 }
 
 // How far, in pixels, the pointer may move between press and release for a click
@@ -198,7 +203,11 @@ function cssColor(name: string): string {
 }
 
 function drawingColors() {
-  return { line: cssColor('--drawing-line') }
+  return {
+    line: cssColor('--drawing-line'),
+    target: cssColor('--drawing-target'),
+    stop: cssColor('--drawing-stop'),
+  }
 }
 
 /** The drawings to the chart, with the trend line being drawn, if any, over them and selected. */
@@ -602,6 +611,17 @@ export function GexChart({
         if (draft.stage === 'first-press' && click) draft.stage = 'between-clicks'
         else if (awayFromFirst) endDraft(draft)
         else draft.stage = 'between-clicks'
+        return
+      }
+      if (tool === 'long' || tool === 'short') {
+        // In proportion to the prices on screen, as many candles of the
+        // interval wide whatever the zoom
+        const at = point && point.x <= reach() ? pointAt(point.x, point.y) : null
+        const high = series.coordinateToPrice(0)
+        const low = series.coordinateToPrice(chart.paneSize().height)
+        const axis = drawingsPrimitive.axis()
+        if (!at || high === null || low === null || !axis) return
+        onDrawingCreate(newPosition(crypto.randomUUID(), tool, at, { low, high, interval: axis.interval }))
         return
       }
       const at = point && point.x <= reach() ? drawingsPrimitive.anchorAt(point.x, point.y) : null

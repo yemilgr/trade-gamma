@@ -42,6 +42,28 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
       </>
     ),
   },
+  // A position's two boxes, the target's larger, above its entry for a
+  // long one and below it for a short one; neither has a shortcut
+  {
+    tool: 'long',
+    name: 'Long position',
+    icon: (
+      <>
+        <rect x="3.5" y="3.5" width="13" height="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="3.5" y="11.5" width="13" height="5" fill="currentColor" fillOpacity="0.35" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+  },
+  {
+    tool: 'short',
+    name: 'Short position',
+    icon: (
+      <>
+        <rect x="3.5" y="3.5" width="13" height="5" fill="currentColor" fillOpacity="0.35" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="3.5" y="8.5" width="13" height="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    ),
+  },
 ]
 
 function Icon({ children }: { children: ReactNode }) {

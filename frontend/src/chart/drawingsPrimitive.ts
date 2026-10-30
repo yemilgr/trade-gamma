@@ -13,27 +13,40 @@ import {
   drawingAt,
   drawingTime,
   drawingX,
+  positionHandles,
+  positionLabels,
+  positionPixels,
   type Anchor,
   type Drawing,
   type DrawingCoords,
   type HorizontalLine,
   type Hit,
+  type Position,
 } from '../drawings.ts'
 import type { TimeAxis } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
-// The colors drawings are drawn in, by what they are
-export type DrawingColors = { line: string }
+// The colors drawings are drawn in, by what they are: lines, and a
+// position's target's box and its stop's
+export type DrawingColors = { line: string; target: string; stop: string }
 
 // The side, in CSS pixels, of a selected drawing's handles
 const HANDLE_SIZE = 7
+// A position's labels: their font, and the R:R's pill's height and the space
+// either side of its text, in CSS pixels
+const LABEL_FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+const PILL_HEIGHT = 18
+const PILL_PADDING = 7
 
 /**
  * The user's drawings (spec 15), over everything else on the chart but the
  * crosshair, cut off at the bars' strip: a horizontal line at its price
  * across the candles, its price on the axis; a trend line from one point to
- * the other, each at drawingX of its instant, past the candles too. The one
+ * the other, each at drawingX of its instant, past the candles too; a
+ * position as its target's box and its stop's, touching at its entry's line,
+ * from its start to its end, its labels centred in the part of each on
+ * screen and its R:R on the entry. The one
  * selected is drawn last, with its handles. They follow the zoom and scroll,
  * and give the price scale nothing (no autoscaleInfo): a line far from the
  * price doesn't squash the candles.
@@ -41,7 +54,7 @@ const HANDLE_SIZE = 7
 export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private drawings: readonly Drawing[] = []
   private selectedId: string | null = null
-  private colors: DrawingColors = { line: '' }
+  private colors: DrawingColors = { line: '', target: '', stop: '' }
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private times: readonly number[] = []
   private interval = 0
@@ -206,9 +219,89 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             }
             break
           }
+          case 'long':
+          case 'short': {
+            const pixels = positionPixels(drawing, coords)
+            if (!pixels) continue
+            const { left, right, entryY } = pixels
+            const box = (y: number, color: string) => {
+              const x = Math.round(left * horizontalPixelRatio)
+              const top = Math.round(Math.min(y, entryY) * verticalPixelRatio)
+              const bottom = Math.round(Math.max(y, entryY) * verticalPixelRatio)
+              context.fillStyle = color
+              context.fillRect(x, top, Math.round(right * horizontalPixelRatio) - x, bottom - top)
+            }
+            box(pixels.targetY, this.colors.target)
+            box(pixels.stopY, this.colors.stop)
+            // The entry's line across both
+            const lineTop = Math.round(entryY * verticalPixelRatio - thickness / 2)
+            const lineLeft = Math.round(left * horizontalPixelRatio)
+            context.fillStyle = this.colors.line
+            context.fillRect(lineLeft, lineTop, Math.round(right * horizontalPixelRatio) - lineLeft, thickness)
+            // Its labels, in CSS pixels
+            context.save()
+            context.scale(horizontalPixelRatio, verticalPixelRatio)
+            this.drawLabels(context, drawing, pixels.targetY, pixels.stopY, entryY, {
+              left: Math.max(left, 0),
+              right: Math.min(right, coords.reach),
+              reach: coords.reach,
+            })
+            context.restore()
+            if (drawing === selected) {
+              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y)
+            }
+            break
+          }
         }
       }
       context.restore()
     })
+  }
+
+  // A position's labels, centred across the part of it on screen: its
+  // target's and its stop's in the middle of their boxes (past a box too
+  // short for it), its R:R in a pill on its entry
+  private drawLabels(
+    context: CanvasRenderingContext2D,
+    position: Position,
+    targetY: number,
+    stopY: number,
+    entryY: number,
+    shown: { left: number; right: number; reach: number },
+  ) {
+    if (shown.right <= shown.left) return
+    const labels = positionLabels(position)
+    context.font = LABEL_FONT
+    context.textBaseline = 'middle'
+    context.textAlign = 'center'
+    context.fillStyle = this.colors.line
+    // Centred across the part on screen, but kept whole on the candles: a
+    // position cut by the bars' strip doesn't cut its labels
+    const centre = (width: number) => {
+      const middle = (shown.left + shown.right) / 2
+      return Math.max(Math.min(middle, shown.reach - width / 2), width / 2)
+    }
+    // In the middle of its box, or past its far edge if the box is too short
+    // to hold it clear of the R:R's pill
+    const boxLabel = (text: string, y: number) => {
+      const height = Math.abs(y - entryY)
+      const away = Math.sign(y - entryY) || 1
+      const labelY = height >= 2 * PILL_HEIGHT ? (y + entryY) / 2 : y + away * PILL_HEIGHT
+      context.fillText(text, centre(context.measureText(text).width), labelY)
+    }
+    boxLabel(labels.target, targetY)
+    boxLabel(labels.stop, stopY)
+    const width = Math.ceil(context.measureText(labels.ratio).width) + 2 * PILL_PADDING
+    const x = centre(width)
+    // Half-pixel offsets keep the 1 px border sharp
+    context.beginPath()
+    context.roundRect(Math.round(x - width / 2) + 0.5, Math.round(entryY - PILL_HEIGHT / 2) + 0.5, width, PILL_HEIGHT, PILL_HEIGHT / 2)
+    context.fillStyle = this.labelText
+    context.fill()
+    context.lineWidth = 1
+    context.strokeStyle = this.colors.line
+    context.stroke()
+    context.fillStyle = this.colors.line
+    context.fillText(labels.ratio, x, entryY)
   }
 }

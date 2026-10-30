@@ -20,15 +20,29 @@ export type HorizontalLine = { id: string; kind: 'hline'; price: number }
 // A segment between two points, as drawn: the first where it was begun
 export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point] }
 
+// A trade planned, not an order: its entry, stop and target (prices) from
+// its start to its end (instants). A long one's target is above its entry,
+// its stop below; a short one's the other way round
+export type Position = {
+  id: string
+  kind: 'long' | 'short'
+  entry: number
+  stop: number
+  target: number
+  start: number
+  end: number
+}
+
 // Every kind of drawing; each is told apart by its kind
-export type Drawing = HorizontalLine | TrendLine
+export type Drawing = HorizontalLine | TrendLine | Position
 
 // The drawing tool on: the cursor, which draws nothing, or a kind to draw
 export type Tool = 'cursor' | Drawing['kind']
 
 // The part of a drawing grabbed: its body moves all of it, a trend line's
-// ends (point1, point2) each its point; positions will add their own
-export type Handle = 'body' | 'point1' | 'point2'
+// ends (point1, point2) each its point, a position's entry, stop, target and
+// end each its own
+export type Handle = 'body' | 'point1' | 'point2' | 'entry' | 'stop' | 'target' | 'end'
 
 // A point of the chart: an instant (Unix seconds; null where no candle
 // places one) and a price
@@ -88,6 +102,73 @@ export function newTrendLine(id: string, first: Point, second: Point): TrendLine
   return { id, kind: 'trend', points: [roundPoint(first), roundPoint(second)] }
 }
 
+// What a new position is made in proportion to: the prices on screen, from
+// the lowest to the highest, and the candles' length in seconds
+export type PositionView = { low: number; high: number; interval: number }
+
+// A new position's stop is this share of the prices on screen from its
+// entry, its target twice as far (R:R 2), and it's this many candles wide
+const POSITION_RISK = 0.1
+const POSITION_REWARD = 2
+const POSITION_CANDLES = 20
+
+/**
+ * A position with its entry and start where clicked, its stop a tenth of the
+ * prices on screen from the entry (below a long one's, above a short one's;
+ * a cent at least) and its target twice as far the other way, 20 candles
+ * wide: in proportion to the ticker and the zoom. To the second and the
+ * tick, its R:R 2 still; with the id given.
+ */
+export function newPosition(
+  id: string,
+  kind: Position['kind'],
+  at: Point,
+  { low, high, interval }: PositionView,
+): Position {
+  const { time, price: entry } = roundPoint(at)
+  const risk = Math.max(roundPrice((high - low) * POSITION_RISK), TICK)
+  // Up for a long one, down for a short one
+  const up = kind === 'long' ? 1 : -1
+  return {
+    id,
+    kind,
+    entry,
+    stop: roundPrice(entry - up * risk),
+    target: roundPrice(entry + up * POSITION_REWARD * risk),
+    start: time,
+    end: time + POSITION_CANDLES * interval,
+  }
+}
+
+// Prices, their differences, percentages and the R:R, to two decimals in en-US
+const twoDecimals = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// A position's labels: in its target's box, its stop's, and at its entry
+export type PositionLabels = { target: string; stop: string; ratio: string }
+
+/** A price's difference from the entry, signed (a true minus) and in % of the entry, unsigned. */
+function fromEntry(price: number, entry: number): string {
+  const difference = roundPrice(price - entry)
+  const sign = difference < 0 ? '−' : '+'
+  const percent = (Math.abs(difference) / entry) * 100
+  return `${sign}${twoDecimals.format(Math.abs(difference))} (${twoDecimals.format(percent)}%)`
+}
+
+/**
+ * What a position's labels say: its target and its stop, each with how far it
+ * is from the entry in dollars and in % of the entry (`Target 765.93 · +2.40
+ * (0.31%)`, `Stop 762.33 · −1.20 (0.16%)`), and its R:R, the target's
+ * distance over the stop's (`R:R 2.00`).
+ */
+export function positionLabels({ entry, stop, target }: Position): PositionLabels {
+  const ratio = Math.abs(target - entry) / Math.abs(entry - stop)
+  return {
+    target: `Target ${twoDecimals.format(target)} · ${fromEntry(target, entry)}`,
+    stop: `Stop ${twoDecimals.format(stop)} · ${fromEntry(stop, entry)}`,
+    ratio: `R:R ${twoDecimals.format(ratio)}`,
+  }
+}
+
 // How far, in pixels, from a line or a handle the pointer grabs it
 export const GRAB_PIXELS = 5
 
@@ -125,7 +206,54 @@ function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): H
       if (Math.hypot(x - second.x, y - second.y) <= GRAB_PIXELS) return { drawing, handle: 'point2' }
       return segmentDistance({ x, y }, first, second) <= GRAB_PIXELS ? { drawing, handle: 'body' } : null
     }
+    case 'long':
+    case 'short': {
+      const pixels = positionPixels(drawing, coords)
+      if (!pixels) return null
+      // Its handles before its body, which reaches them
+      for (const [handle, at] of positionHandles(pixels)) {
+        if (Math.hypot(x - at.x, y - at.y) <= GRAB_PIXELS) return { drawing, handle }
+      }
+      const top = Math.min(pixels.stopY, pixels.targetY)
+      const bottom = Math.max(pixels.stopY, pixels.targetY)
+      const inside = x >= pixels.left && x <= pixels.right && y >= top && y <= bottom
+      return inside ? { drawing, handle: 'body' } : null
+    }
   }
+}
+
+// Where a position is on screen, in CSS pixels: its start's x and its
+// end's, and its entry's, stop's and target's y
+export type PositionPixels = {
+  left: number
+  right: number
+  entryY: number
+  stopY: number
+  targetY: number
+}
+
+/** Where a position is on screen; null with no candles to place it, or a price off the scale. */
+export function positionPixels(position: Position, coords: DrawingCoords): PositionPixels | null {
+  const left = coords.timeX(position.start)
+  const right = coords.timeX(position.end)
+  const entryY = coords.priceY(position.entry)
+  const stopY = coords.priceY(position.stop)
+  const targetY = coords.priceY(position.target)
+  if (left === null || right === null || entryY === null || stopY === null || targetY === null) return null
+  return { left, right, entryY, stopY, targetY }
+}
+
+/**
+ * A position's handles, where they are: its entry, stop and target on its
+ * left edge, each at its price, and its end on its right edge at the entry's.
+ */
+export function positionHandles({ left, right, entryY, stopY, targetY }: PositionPixels): [Handle, Pixel][] {
+  return [
+    ['entry', { x: left, y: entryY }],
+    ['stop', { x: left, y: stopY }],
+    ['target', { x: left, y: targetY }],
+    ['end', { x: right, y: entryY }],
+  ]
 }
 
 type Pixel = { x: number; y: number }
@@ -203,6 +331,68 @@ export function drag(
           moved(first, handle !== 'point2'),
           moved(second, handle !== 'point1'),
         ],
+      }
+    }
+    case 'long':
+    case 'short':
+      return dragPosition(drawing, handle, from, to, axis)
+  }
+}
+
+/** A price kept from lowest to highest, to the tick. */
+function between(price: number, lowest: number, highest: number): number {
+  return roundPrice(Math.min(Math.max(price, lowest), highest))
+}
+
+/**
+ * A position with a handle dragged: its entry moves the entry's price and
+ * the start, its stop and its target each their price, its end the end, its
+ * body all of it. No price crosses the entry (a long one's stop stays a tick
+ * below it at least, its target a tick above; a short one's the other way
+ * round, and the entry between them), and the end stays a candle after the
+ * start at least.
+ */
+function dragPosition(position: Position, handle: Handle, from: Anchor, to: Anchor, axis: TimeAxis): Position {
+  const { entry, stop, target, start, end } = position
+  const move = (point: Point) => movePoint(point, from, to, axis)
+  const shift = (price: number) => price + to.price - from.price
+  // Up for a long one, down for a short one: where the target is
+  const up = position.kind === 'long' ? 1 : -1
+  switch (handle) {
+    case 'entry': {
+      const moved = move({ time: start, price: entry })
+      return {
+        ...position,
+        entry: between(moved.price, Math.min(stop, target) + TICK, Math.max(stop, target) - TICK),
+        start: Math.min(moved.time, end - axis.interval),
+      }
+    }
+    case 'stop': {
+      const price = shift(stop)
+      return {
+        ...position,
+        stop: up > 0 ? between(price, -Infinity, entry - TICK) : between(price, entry + TICK, Infinity),
+      }
+    }
+    case 'target': {
+      const price = shift(target)
+      return {
+        ...position,
+        target: up > 0 ? between(price, entry + TICK, Infinity) : between(price, -Infinity, entry - TICK),
+      }
+    }
+    case 'end':
+      return { ...position, end: Math.max(move({ time: end, price: entry }).time, start + axis.interval) }
+    default: {
+      // Its body, or a part a position hasn't: all of it, as far as the pointer
+      const first = move({ time: start, price: entry })
+      return {
+        ...position,
+        entry: first.price,
+        stop: roundPrice(shift(stop)),
+        target: roundPrice(shift(target)),
+        start: first.time,
+        end: move({ time: end, price: entry }).time,
       }
     }
   }

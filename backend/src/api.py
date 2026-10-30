@@ -47,7 +47,28 @@ class TrendLine(BaseModel):
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
 
 
-Drawing = Annotated[Union[HorizontalLine, TrendLine], Field(discriminator="kind")]
+# A trade planned, long or short: its entry, stop and target (prices) from
+# its start to its end (instants)
+class Position(BaseModel):
+    entry: FiniteFloat
+    stop: FiniteFloat
+    target: FiniteFloat
+    start: int
+    end: int
+
+
+class LongPosition(Position):
+    kind: Literal["long"]
+
+
+class ShortPosition(Position):
+    kind: Literal["short"]
+
+
+Drawing = Annotated[
+    Union[HorizontalLine, TrendLine, LongPosition, ShortPosition],
+    Field(discriminator="kind"),
+]
 
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:

@@ -5,8 +5,11 @@ import {
   drawingTime,
   drawingX,
   newHorizontalLine,
+  newPosition,
   newTrendLine,
+  positionLabels,
   type DrawingCoords,
+  type Position,
 } from './drawings.ts'
 import type { TimeAxis } from './liquidity.ts'
 
@@ -249,5 +252,203 @@ describe('the drawing under the pointer', () => {
       const noTimes = { ...coords, timeX: () => null }
       expect(drawingAt([level], 200, 200, noTimes, null)).toBeNull()
     })
+  })
+
+  describe('of a position', () => {
+    // A long one from x 100 to x 300: its entry at y 200, its target's box
+    // up to y 100, its stop's down to y 250
+    const long: Position = { id: 'p', kind: 'long', entry: 780, stop: 775, target: 790, start: 1000, end: 3000 }
+    // A short one: its target's box below the entry, its stop's above
+    const short: Position = { ...long, kind: 'short', stop: 785, target: 770 }
+
+    test('is its body inside either box', () => {
+      expect(drawingAt([long], 200, 150, coords, null)).toEqual({ drawing: long, handle: 'body' })
+      expect(drawingAt([long], 200, 230, coords, null)).toEqual({ drawing: long, handle: 'body' })
+      expect(drawingAt([short], 200, 290, coords, null)).toEqual({ drawing: short, handle: 'body' })
+      expect(drawingAt([short], 200, 160, coords, null)).toEqual({ drawing: short, handle: 'body' })
+    })
+
+    test('is none outside the boxes', () => {
+      expect(drawingAt([long], 200, 260, coords, null)).toBeNull()
+      expect(drawingAt([long], 200, 90, coords, null)).toBeNull()
+      expect(drawingAt([long], 310, 150, coords, null)).toBeNull()
+      expect(drawingAt([long], 90, 150, coords, null)).toBeNull()
+    })
+
+    test('is a handle within 5 px of it, before the body there', () => {
+      // The entry, the stop and the target on the left edge, the end on the
+      // right one at the entry's height
+      expect(drawingAt([long], 102, 203, coords, null)).toEqual({ drawing: long, handle: 'entry' })
+      expect(drawingAt([long], 100, 247, coords, null)).toEqual({ drawing: long, handle: 'stop' })
+      expect(drawingAt([long], 104, 100, coords, null)).toEqual({ drawing: long, handle: 'target' })
+      expect(drawingAt([long], 297, 200, coords, null)).toEqual({ drawing: long, handle: 'end' })
+      expect(drawingAt([short], 100, 300, coords, null)).toEqual({ drawing: short, handle: 'target' })
+    })
+
+    test('is none over the bars’ strip, though it reaches into it', () => {
+      const far = { ...long, end: 7000 }
+      expect(drawingAt([far], 500, 150, coords, null)?.handle).toBe('body')
+      expect(drawingAt([far], 650, 150, coords, null)).toBeNull()
+    })
+
+    test('is none with no candles to place it', () => {
+      const noTimes = { ...coords, timeX: () => null }
+      expect(drawingAt([long], 200, 150, noTimes, null)).toBeNull()
+    })
+  })
+})
+
+describe('a new position', () => {
+  // Prices from 750 to 770 on screen, five-minute candles: X is 2 dollars
+  const view = { low: 750, high: 770, interval: 300 }
+
+  test('a long one: its entry and start where clicked, the stop X below, the target 2X above, 20 candles wide', () => {
+    expect(newPosition('p', 'long', { time: 1150, price: 763.53 }, view)).toEqual({
+      id: 'p',
+      kind: 'long',
+      entry: 763.53,
+      stop: 761.53,
+      target: 767.53,
+      start: 1150,
+      end: 1150 + 20 * 300,
+    })
+  })
+
+  test('a short one: the stop X above, the target 2X below', () => {
+    expect(newPosition('p', 'short', { time: 1150, price: 763.53 }, view)).toMatchObject({
+      kind: 'short',
+      entry: 763.53,
+      stop: 765.53,
+      target: 759.53,
+    })
+  })
+
+  test('is in proportion to the prices on screen, whatever the zoom', () => {
+    // 4 dollars on screen: 0.40 and 0.80
+    const close = newPosition('p', 'long', { time: 1150, price: 763.53 }, { low: 762, high: 766, interval: 60 })
+    expect(close).toMatchObject({ stop: 763.13, target: 764.33, end: 1150 + 20 * 60 })
+  })
+
+  test('is to the cent and the second, its R:R 2 still', () => {
+    // X = 0.1234, 0.12 to the cent: the target 0.24 away, twice the stop
+    const position = newPosition('p', 'long', { time: 1150.6, price: 100.004 }, { low: 100, high: 101.234, interval: 300 })
+    expect(position).toMatchObject({ entry: 100, stop: 99.88, target: 100.24, start: 1151, end: 1151 + 6000 })
+  })
+
+  test('keeps its stop a cent away at least, with almost no prices on screen', () => {
+    const position = newPosition('p', 'short', { time: 1000, price: 10 }, { low: 10, high: 10.01, interval: 300 })
+    expect(position).toMatchObject({ entry: 10, stop: 10.01, target: 9.98 })
+  })
+})
+
+describe('a position’s labels', () => {
+  test('a long one: the target up, the stop down, each in % of the entry, and its R:R', () => {
+    const long = newPosition('p', 'long', { time: 0, price: 763.53 }, { low: 751.53, high: 763.53, interval: 60 })
+    expect(positionLabels(long)).toEqual({
+      target: 'Target 765.93 · +2.40 (0.31%)',
+      stop: 'Stop 762.33 · −1.20 (0.16%)',
+      ratio: 'R:R 2.00',
+    })
+  })
+
+  test('a short one: the target down, the stop up', () => {
+    const short = { id: 'p', kind: 'short' as const, entry: 100, stop: 101.5, target: 95.5, start: 0, end: 60 }
+    expect(positionLabels(short)).toEqual({
+      target: 'Target 95.50 · −4.50 (4.50%)',
+      stop: 'Stop 101.50 · +1.50 (1.50%)',
+      ratio: 'R:R 3.00',
+    })
+  })
+
+  test('the R:R to two decimals, and prices in en-US', () => {
+    const long = { id: 'p', kind: 'long' as const, entry: 5800, stop: 5797, target: 5804, start: 0, end: 60 }
+    expect(positionLabels(long)).toEqual({
+      target: 'Target 5,804.00 · +4.00 (0.07%)',
+      stop: 'Stop 5,797.00 · −3.00 (0.05%)',
+      ratio: 'R:R 1.33',
+    })
+  })
+})
+
+describe('dragging a position', () => {
+  // A long one from the first candle to the third, at 760, its stop a dollar
+  // below and its target two above; a short one the other way round
+  const long: Position = { id: 'p', kind: 'long', entry: 760, stop: 759, target: 762, start: 1000, end: 1600 }
+  const short: Position = { ...long, kind: 'short', stop: 761, target: 758 }
+  const at = (time: number, price: number) => ({ time, price })
+
+  test('by its entry moves the entry’s price and the start, and nothing else', () => {
+    // Grabbed a little off it: it doesn't jump to the pointer
+    const moved = drag(long, 'entry', at(1010, 760.1), at(1310, 760.6), axis)
+    expect(moved).toEqual({ ...long, entry: 760.5, start: 1300 })
+  })
+
+  test('by its stop or its target moves that price alone', () => {
+    expect(drag(long, 'stop', at(1000, 759), at(1600, 758.25), axis)).toEqual({ ...long, stop: 758.25 })
+    expect(drag(long, 'target', at(1000, 762), at(1300, 763.5), axis)).toEqual({ ...long, target: 763.5 })
+    expect(drag(short, 'stop', at(1000, 761), at(1000, 761.75), axis)).toEqual({ ...short, stop: 761.75 })
+  })
+
+  test('by its end moves the end alone, by candles: out to the future too', () => {
+    // Two candles on: across the gap, to the last candle
+    expect(drag(long, 'end', at(1600, 761), at(5300, 700), axis)).toEqual({ ...long, end: 5300 })
+    // Four candles past the last
+    expect(drag(long, 'end', at(1600, 761), at(6500, 761), axis)).toEqual({ ...long, end: 6500 })
+  })
+
+  test('by its body moves all of it, in price and in time', () => {
+    // One candle on and a dollar up: the end, the gap's last candle, goes to
+    // the first after the gap
+    const moved = drag(long, 'body', at(1150, 761), at(1450, 762), axis)
+    expect(moved).toEqual({ ...long, entry: 761, stop: 760, target: 763, start: 1300, end: 5000 })
+  })
+
+  test('keeps a long one’s stop and target a cent from its entry, dragged past it', () => {
+    expect(drag(long, 'stop', at(1000, 759), at(1000, 765), axis)).toMatchObject({ stop: 759.99 })
+    expect(drag(long, 'target', at(1000, 762), at(1000, 700), axis)).toMatchObject({ target: 760.01 })
+  })
+
+  test('keeps a short one’s stop and target a cent from its entry, dragged past it', () => {
+    expect(drag(short, 'stop', at(1000, 761), at(1000, 700), axis)).toMatchObject({ stop: 760.01 })
+    expect(drag(short, 'target', at(1000, 758), at(1000, 765), axis)).toMatchObject({ target: 759.99 })
+  })
+
+  test('keeps its entry from crossing its stop or its target', () => {
+    expect(drag(long, 'entry', at(1000, 760), at(1000, 770), axis)).toMatchObject({
+      entry: 761.99,
+      stop: 759,
+      target: 762,
+    })
+    expect(drag(long, 'entry', at(1000, 760), at(1000, 750), axis)).toMatchObject({ entry: 759.01 })
+    expect(drag(short, 'entry', at(1000, 760), at(1000, 770), axis)).toMatchObject({
+      entry: 760.99,
+      stop: 761,
+      target: 758,
+    })
+    expect(drag(short, 'entry', at(1000, 760), at(1000, 750), axis)).toMatchObject({ entry: 758.01 })
+  })
+
+  test('keeps its end a candle after its start at least, and its start a candle before its end', () => {
+    expect(drag(long, 'end', at(1600, 760), at(400, 760), axis)).toMatchObject({ start: 1000, end: 1300 })
+    expect(drag(long, 'entry', at(1000, 760), at(5300, 760), axis)).toMatchObject({ start: 1300, end: 1600 })
+  })
+
+  test('keeps it to the cent and the second', () => {
+    const moved = drag(long, 'body', at(1000, 760), at(1100.3, 760.004), axis)
+    expect(moved).toMatchObject({ entry: 760, stop: 759, target: 762, start: 1100, end: 1700 })
+  })
+
+  test('with no candles, moves its prices alone', () => {
+    expect(drag(long, 'body', at(1000, 760), { time: null, price: 761 }, noCandles)).toEqual({
+      ...long,
+      entry: 761,
+      stop: 760,
+      target: 763,
+    })
+  })
+
+  test('leaves the position it was given as it was', () => {
+    drag(long, 'body', at(1000, 760), at(5300, 700), axis)
+    expect(long).toEqual({ id: 'p', kind: 'long', entry: 760, stop: 759, target: 762, start: 1000, end: 1600 })
   })
 })

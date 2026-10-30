@@ -1,6 +1,6 @@
 # 15 — Dibujos
 
-Fecha: 2026-10-30 · Status: ready-for-agent
+Fecha: 2026-10-30 · Status: resolved
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**dibujo**, **herramienta de dibujo**, **línea horizontal**, **línea de tendencia**, **posición**, **R:R**). Decisión: [ADR 0002 — Drawings are kept in the backend](../../docs/adr/0002-drawings-in-the-backend.md). Parte de [`docs/SPEC.md`](../../docs/SPEC.md) (v1), que se actualiza al terminar (§7.6, §7.8, §8.1, §8.2, §8.6). Los textos de la UI van en inglés ([ADR 0001](../../docs/adr/0001-ui-in-english.md)).
 
