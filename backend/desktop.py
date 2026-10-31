@@ -1,4 +1,4 @@
-"""The desktop app (spec 16): the API and the frontend it serves in a window
+"""The desktop app, TradeKit (spec 16): the API and the frontend it serves in a window
 of their own. Opening the app starts the backend; closing its window, or
 quitting it (⌘Q), stops it, disconnecting from IB, before the app exits."""
 
@@ -19,6 +19,12 @@ from src.config import Config
 
 log = logging.getLogger("desktop")
 
+# The app's name, as it shows; its folders and bundle id keep trade-gamma's,
+# so what it saved before the name stays
+NAME = "TradeKit"
+# The bundle's files, PyInstaller's; None unpacked (`uv run desktop.py`)
+BUNDLE = getattr(sys, "_MEIPASS", None)
+
 # What the app reads and writes: its .env and the recordings
 # (data/gex.sqlite, relative to here); its log is apart. The .app itself is
 # read-only
@@ -37,7 +43,7 @@ BACKGROUND = "#131722"  # --bg
 STARTING = f"""<!doctype html>
 <html><body style="margin:0;height:100vh;display:grid;place-items:center;
 background:{BACKGROUND};color:#8a93a6;font:13px system-ui,-apple-system,sans-serif">
-starting trade-gamma…</body></html>"""
+starting {NAME}…</body></html>"""
 
 FAILED = f"""<!doctype html>
 <html><body style="margin:0;height:100vh;display:grid;place-items:center;
@@ -48,11 +54,18 @@ background:{BACKGROUND};color:#d1d4dc;font:13px system-ui,-apple-system,sans-ser
 
 def frontend_dir() -> Path:
     """The built frontend: the bundle's copy, else the repo's frontend/dist
-    (`uv run desktop.py`, after `npm run build`)."""
-    bundle = getattr(sys, "_MEIPASS", None)
-    if bundle is not None:
-        return Path(bundle) / "frontend"
+    (after `npm run build`)."""
+    if BUNDLE is not None:
+        return Path(BUNDLE) / "frontend"
     return Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+
+def version() -> str:
+    """The version build-app.sh gave the bundle (0.1, 0.2… 1.0), or "dev"
+    unpacked."""
+    if BUNDLE is None:
+        return "dev"
+    return (Path(BUNDLE) / "VERSION").read_text().strip()
 
 
 class Backend:
@@ -122,12 +135,12 @@ def main():
 
     lock = single_instance()
     if lock is None:
-        log.warning("trade-gamma is already running")
+        log.warning("%s is already running", NAME)
         sys.exit(1)
 
     backend = Backend(config, frontend_dir())
     window = webview.create_window(
-        "trade-gamma",
+        f"{NAME} {version()}",
         html=STARTING,
         width=1440,
         height=900,
@@ -154,7 +167,7 @@ def main():
             window.load_html(FAILED)
 
     window.events.closing += on_closing
-    log.info("Starting on %s, data in %s", backend.url, DATA)
+    log.info("Starting %s %s on %s, data in %s", NAME, version(), backend.url, DATA)
     # The window's localStorage survives the app, unlike pywebview's default:
     # WebKit keeps it by the bundle id, in ~/Library/WebKit/local.trade-gamma
     webview.start(open_when_serving, private_mode=False)

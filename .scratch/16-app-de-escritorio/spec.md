@@ -10,11 +10,12 @@ Para usar el dashboard hay que tener un clon del repo con `uv` y `npm` y lanzar 
 
 ## Solución
 
-Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend ya compilado. Al abrirla, arranca el backend y muestra el dashboard en una ventana propia. Al cerrar esa ventana, o al salir con ⌘Q, apaga el backend (desconectándose de IB) antes de terminar.
+Una **app de macOS**, **TradeKit** (`TradeKit.app`), que contiene el backend y el frontend ya compilado. Al abrirla, arranca el backend y muestra el dashboard en una ventana propia. Al cerrar esa ventana, o al salir con ⌘Q, apaga el backend (desconectándose de IB) antes de terminar.
 
 - Una sola ventana nativa con **pywebview** (WKWebView, el motor de Safari), y el backend en un hilo del mismo proceso. No hay procesos hijos que puedan quedar huérfanos.
 - El backend sirve también el frontend compilado (`frontend/dist`), desde el mismo origen que `/api` y `/ws`. El frontend no cambia: ya usa rutas relativas.
 - **PyInstaller** lo empaqueta en un `.app` en modo carpeta (`onedir`). `./build-app.sh` hace todo el build.
+- Cada build es una **versión** nueva, `0.1`, `0.2`… (`1.0` con `./build-app.sh major`), que se ve en el título de la ventana y queda como tag de git.
 - TWS o IB Gateway siguen siendo aparte: la app no los incluye ni los arranca, igual que `app.sh`.
 
 ## Historias de usuario
@@ -23,9 +24,10 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
 2. Como trader, quiero que al cerrar la ventana o salir con ⌘Q se apague el backend y se desconecte de IB, para no dejar procesos ni el client ID ocupados.
 3. Como trader, quiero que la app recuerde mis tickers recientes, el intervalo y las capas entre una apertura y otra, como hace el navegador.
 4. Como trader, quiero que la app guarde las grabaciones, la caché de velas y los dibujos en un sitio fijo y fuera de la app, para no perderlos al reconstruirla.
-5. Como trader, quiero ver «starting trade-gamma…» mientras arranca el backend, y si no arranca, un mensaje que me diga dónde está el log.
+5. Como trader, quiero ver «starting TradeKit…» mientras arranca el backend, y si no arranca, un mensaje que me diga dónde está el log.
 6. Como trader, quiero que abrir la app una segunda vez no levante un segundo backend.
-7. Como desarrollador, quiero seguir usando `./app.sh` y `uv run main.py` como hasta ahora, y poder tenerlos en marcha a la vez que la app.
+7. Como trader, quiero saber qué versión de la app tengo abierta, y que cada build tenga una nueva sin tener que acordarme de subirla.
+8. Como desarrollador, quiero seguir usando `./app.sh` y `uv run main.py` como hasta ahora, y poder tenerlos en marcha a la vez que la app.
 
 ## Decisiones de implementación
 
@@ -42,6 +44,9 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
 | El backend se apaga **dentro** del evento `closing`, en el hilo principal, con la ventana ya oculta | Cancelar el cierre, apagar el backend en otro hilo y cerrar la ventana después | ⌘Q termina el proceso con `exit()` sin volver de `webview.start`, así que hay que apagar antes de dejarlo ir. Cancelar el cierre también cancelaría un cierre de sesión o un apagado del Mac (AppleScript recibía «User canceled») |
 | Una sola instancia, con un `flock` en la carpeta de datos | Ninguna protección | Desde Finder, macOS ya activa la instancia abierta, pero lanzando el binario a mano habría dos backends compitiendo por el puerto y el client ID |
 | Mismo client ID (11) que el backend de desarrollo | Uno propio para la app | Los dos contra IB a la vez duplicarían las líneas de mercado de las watchlists (el límite de 100 líneas se comparte con TWS y trade-kit). Si coinciden, el segundo se queda «IB disconnected» y reintenta, y su arranque espera los 10 s del intento fallido (comprobado el 2026-10-31: error 326). Se puede cambiar con `IB_CLIENT_ID` en el `.env` de la app |
+| El nombre visible es TradeKit; la carpeta de datos, el log y el bundle id siguen siendo los de trade-gamma | Renombrarlo todo | WebKit guarda el almacenamiento de la ventana según el bundle id: cambiarlo haría perder los recientes, el intervalo y las capas, y habría que mover los datos |
+| Versiones `mayor.menor`; cada build sube la menor, y `major` pasa a la siguiente mayor `.0` | SemVer con parche, o un número de build | Es para uso propio: solo hace falta saber cuál es la última y en qué orden van |
+| La versión se calcula a partir del último tag `v<mayor>.<menor>`, y un build que termina bien etiqueta HEAD con la suya | Un archivo `VERSION` que el build sube y del que hace commit | Sin commits de versión en un `main` lineal, y `git checkout v0.3` da el código de esa versión. Un build fallido no gasta versión. Si se construye con cambios sin commit, el mensaje del tag lo dice y el script avisa |
 | Icono generado desde `favicon.svg` en el build (Quick Look, `sips` e `iconutil`) | Un `.icns` dibujado y versionado | No hay que mantener otro archivo; el favicon ya es el logo |
 | Firma ad-hoc (la de PyInstaller) | Developer ID y notarización | Es para uso propio en este Mac: Gatekeeper no pone en cuarentena lo que se compila aquí |
 
@@ -65,7 +70,8 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
   - `stop()` pone `should_exit` a cierto, que es lo que hace el manejador de SIGTERM de uvicorn: termina el lifespan (el planificador se detiene y se desconecta de IB) y espera como mucho 15 s.
 - La ventana: 1440×900, tamaño mínimo 900×600, fondo `--bg` para que no parpadee en blanco, texto seleccionable como en el navegador, y `private_mode=False`.
   - El almacenamiento lo guarda WebKit según el bundle id, en `~/Library/WebKit/local.trade-gamma`. El `storage_path` de pywebview no se usa en macOS.
-  - Empieza mostrando «starting trade-gamma…». Cuando el backend sirve, carga `http://127.0.0.1:8765/`; si no arranca, muestra «The backend didn't start» con la ruta del log.
+  - El título de la ventana es `TradeKit 0.3`: el nombre y la versión (`version()`, el archivo `VERSION` del bundle; `dev` sin empaquetar).
+  - Empieza mostrando «starting TradeKit…». Cuando el backend sirve, carga `http://127.0.0.1:8765/`; si no arranca, muestra «The backend didn't start» con la ruta del log.
 - Cerrar la ventana y ⌘Q pasan por el mismo evento `closing`: la ventana se oculta (`orderOut_`, desde el hilo principal) y el backend se apaga; después, la app termina.
 
 ### Build
@@ -73,9 +79,10 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
 - `backend/trade-gamma.spec`, la receta de PyInstaller:
   - `desktop.py` y `../frontend/dist` (como `frontend/`);
   - todos los submódulos de uvicorn, porque elige por nombre sus protocolos, su loop y su lifespan;
-  - `BUNDLE` con el bundle id `local.trade-gamma` y `NSAllowsLocalNetworking`.
+  - el archivo de versión (`TRADEKIT_VERSION_FILE`) y el icono (`TRADEKIT_ICON`), que le pasa `build-app.sh`;
+  - `BUNDLE` con el nombre TradeKit, el bundle id `local.trade-gamma` y `NSAllowsLocalNetworking`.
 - El grupo de dependencias `desktop` (`pywebview`, `pyinstaller`). `uv sync` no lo instala por defecto.
-- `./build-app.sh`: `npm run build`, genera el icono y ejecuta `uv run --group desktop pyinstaller` → `dist/trade-gamma.app` (unos 41 MB). Los archivos intermedios van a `.build/`. Tanto `dist/` como `.build/` están en `.gitignore`.
+- `./build-app.sh [major]`: calcula la versión, ejecuta `npm run build`, escribe `.build/VERSION`, genera el icono, ejecuta `uv run --group desktop pyinstaller` → `dist/TradeKit.app` (unos 41 MB, `CFBundleShortVersionString` y `CFBundleVersion` con la versión) y crea el tag anotado `v<versión>`. Los archivos intermedios van a `.build/`. Tanto `dist/` como `.build/` están en `.gitignore`.
 
 ## Decisiones de pruebas
 
@@ -85,7 +92,7 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
 - `test_config.py`: `from_env` lee el `.env` que se le pasa.
 - La ventana y PyInstaller no tienen pruebas automáticas. Se comprobó a mano, con el `.app` construido:
   - arranca, sirve la página, y la UI abre `/ws` y pide `/api/…`;
-  - salir con un Apple event (`osascript -e 'quit app "trade-gamma"'`, lo mismo que ⌘Q) registra «Application shutdown complete» y «The backend stopped», el proceso termina en ~1 s y el puerto queda libre;
+  - salir con un Apple event (`osascript -e 'quit app "TradeKit"'`, lo mismo que ⌘Q) registra «Application shutdown complete» y «The backend stopped», el proceso termina en ~1 s y el puerto queda libre;
   - una segunda instancia (el binario lanzado a mano) sale con 1, con el WARNING.
 
 ## Pendiente de comprobar a mano
@@ -109,5 +116,7 @@ Una **app de macOS**, `trade-gamma.app`, que contiene el backend y el frontend y
 ## Notas
 
 - Para usar las grabaciones existentes: `cp backend/data/gex.sqlite ~/Library/Application\ Support/trade-gamma/data/`, con la app cerrada. También se puede poner `GEX_DB_PATH=/ruta/al/repo/backend/data/gex.sqlite` en el `.env` de la app, pero así los dos backends graban en el mismo archivo.
+- `git tag --sort=-v:refname` lista las versiones, de la más nueva a la más vieja. Para volver a una: `git checkout v0.3 && ./build-app.sh` (eso crea otra versión nueva, con el código de la 0.3).
+- Si existe un `dist/trade-gamma.app` de antes del nombre, se puede borrar.
 - Ejecutar sin empaquetar: `cd frontend && npm run build`, y después `cd backend && uv run --group desktop desktop.py`.
 - Si el prototipo se queda: actualizar `docs/SPEC.md` (§5 y la puesta en marcha), y quizá registrar la elección de pywebview frente a Tauri y Electron en un ADR.
