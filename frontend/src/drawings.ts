@@ -156,15 +156,15 @@ function fromEntry(price: number, entry: number): string {
 
 /**
  * What a position's labels say: its target and its stop, each with how far it
- * is from the entry in dollars and in % of the entry (`Target 765.93 · +2.40
- * (0.31%)`, `Stop 762.33 · −1.20 (0.16%)`), and its R:R, the target's
- * distance over the stop's (`R:R 2.00`).
+ * is from the entry in dollars and in % of the entry, as TP (take profit) and
+ * SL (stop loss): `TP 765.93 · +2.40 (0.31%)`, `SL 762.33 · −1.20 (0.16%)`;
+ * and its R:R, the target's distance over the stop's (`R:R 2.00`).
  */
 export function positionLabels({ entry, stop, target }: Position): PositionLabels {
   const rr = Math.abs(target - entry) / Math.abs(entry - stop)
   return {
-    target: `Target ${twoDecimals.format(target)} · ${fromEntry(target, entry)}`,
-    stop: `Stop ${twoDecimals.format(stop)} · ${fromEntry(stop, entry)}`,
+    target: `TP ${twoDecimals.format(target)} · ${fromEntry(target, entry)}`,
+    stop: `SL ${twoDecimals.format(stop)} · ${fromEntry(stop, entry)}`,
     rr: `R:R ${twoDecimals.format(rr)}`,
   }
 }

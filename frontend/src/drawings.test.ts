@@ -342,8 +342,8 @@ describe('a position’s labels', () => {
   test('a long one: the target up, the stop down, each in % of the entry, and its R:R', () => {
     const long = newPosition('p', 'long', { time: 0, price: 763.53 }, { low: 751.53, high: 763.53, interval: 60 })
     expect(positionLabels(long)).toEqual({
-      target: 'Target 765.93 · +2.40 (0.31%)',
-      stop: 'Stop 762.33 · −1.20 (0.16%)',
+      target: 'TP 765.93 · +2.40 (0.31%)',
+      stop: 'SL 762.33 · −1.20 (0.16%)',
       rr: 'R:R 2.00',
     })
   })
@@ -351,8 +351,8 @@ describe('a position’s labels', () => {
   test('a short one: the target down, the stop up', () => {
     const short = { id: 'p', kind: 'short' as const, entry: 100, stop: 101.5, target: 95.5, start: 0, end: 60 }
     expect(positionLabels(short)).toEqual({
-      target: 'Target 95.50 · −4.50 (4.50%)',
-      stop: 'Stop 101.50 · +1.50 (1.50%)',
+      target: 'TP 95.50 · −4.50 (4.50%)',
+      stop: 'SL 101.50 · +1.50 (1.50%)',
       rr: 'R:R 3.00',
     })
   })
@@ -360,8 +360,8 @@ describe('a position’s labels', () => {
   test('the R:R to two decimals, and prices in en-US', () => {
     const long = { id: 'p', kind: 'long' as const, entry: 5800, stop: 5797, target: 5804, start: 0, end: 60 }
     expect(positionLabels(long)).toEqual({
-      target: 'Target 5,804.00 · +4.00 (0.07%)',
-      stop: 'Stop 5,797.00 · −3.00 (0.05%)',
+      target: 'TP 5,804.00 · +4.00 (0.07%)',
+      stop: 'SL 5,797.00 · −3.00 (0.05%)',
       rr: 'R:R 1.33',
     })
   })
