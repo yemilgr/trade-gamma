@@ -1,6 +1,6 @@
 # 16 — App de escritorio
 
-Fecha: 2026-10-31 · Status: needs-triage (prototipo en la rama `desktop-app`)
+Fecha: 2026-10-31 · Status: needs-triage (prototipo, en `main`)
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md). Parte de [`docs/SPEC.md`](../../docs/SPEC.md) (v1), que se actualiza si el prototipo se queda: §5 (configuración) y la puesta en marcha.
 
