@@ -3,8 +3,12 @@ import { useDismiss } from './useDismiss.ts'
 
 type Props = {
   id: string
-  // Above the button, like the top bar's other fields; the panel's name too
+  // The field's name: read with the button's summary, and the panel's name
   label: string
+  // Inside the button, left of the summary, where a label above it was
+  icon: ReactNode
+  // The button's tooltip: the field's name, and its shortcuts if any
+  title: string
   // What the button says of the settings inside
   summary: ReactNode
   // The shortcuts that change them from outside, for aria-keyshortcuts
@@ -13,8 +17,8 @@ type Props = {
   children: ReactNode | ((close: () => void) => ReactNode)
 }
 
-/** A top bar field whose button opens a panel of settings, closed by a click outside or Escape, not by a change inside unless it closes it. */
-export function Menu({ id, label, summary, keyShortcuts, children }: Props) {
+/** A top bar field whose button, its icon and a summary, opens a panel of settings, closed by a click outside or Escape, not by a change inside unless it closes it. */
+export function Menu({ id, label, icon, title, summary, keyShortcuts, children }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -23,16 +27,18 @@ export function Menu({ id, label, summary, keyShortcuts, children }: Props) {
 
   return (
     <div className="field menu" ref={root}>
-      <label htmlFor={id}>{label}</label>
       <button
         type="button"
         id={id}
         className="menu-button"
+        title={title}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-keyshortcuts={keyShortcuts}
         onClick={() => setOpen(!open)}
       >
+        <span className="field-icon">{icon}</span>
+        <span className="visually-hidden">{label} </span>
         {summary}
         <span className="menu-caret" aria-hidden="true">
           ▾

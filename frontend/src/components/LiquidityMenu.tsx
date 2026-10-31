@@ -9,6 +9,7 @@ import {
 } from '../layers.ts'
 import { BUBBLE_KINDS, heatColor, type BubbleKind } from '../liquidity.ts'
 import { BUBBLES, LIQUIDITY_MAP } from '../shortcut.ts'
+import { LiquidityGlyph } from './icons.tsx'
 import { Menu, MenuSwitch } from './Menu.tsx'
 
 // The map's sample: its ramp, from faint to full
@@ -41,6 +42,8 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
     <Menu
       id="liquidity"
       label="liquidity"
+      icon={<LiquidityGlyph />}
+      title={`Liquidity · map ${LIQUIDITY_MAP.hint} · bubbles ${BUBBLES.hint}`}
       summary={shown.join(' · ') || 'off'}
       keyShortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
     >

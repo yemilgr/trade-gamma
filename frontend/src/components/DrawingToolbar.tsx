@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Tool } from '../drawings.ts'
 import { HLINE_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
+import { Icon } from './icons.tsx'
 
 type Props = {
   tool: Tool
@@ -65,14 +66,6 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
     ),
   },
 ]
-
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-      {children}
-    </svg>
-  )
-}
 
 /**
  * The drawing tools, in a narrow column left of the chart: a button per

@@ -1,5 +1,6 @@
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { INDICATORS, indicatorSummary, type IndicatorStatuses } from '../indicators.ts'
+import { IndicatorsGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 type Props = {
@@ -13,7 +14,13 @@ type Props = {
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
 export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
   return (
-    <Menu id="indicators" label="indicators" summary={indicatorSummary(layers, statuses)}>
+    <Menu
+      id="indicators"
+      label="indicators"
+      icon={<IndicatorsGlyph />}
+      title="Indicators"
+      summary={indicatorSummary(layers, statuses)}
+    >
       <fieldset className="menu-group">
         <legend>show</legend>
         {INDICATORS.map(({ id, name, color }) => {

@@ -7,6 +7,7 @@ import type { Interval } from '../interval.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
+import { SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
@@ -86,7 +87,6 @@ export function TopBar({
   return (
     <header className="top-bar">
       <div className="field">
-        <label htmlFor="ticker">ticker</label>
         <button
           type="button"
           id="ticker"
@@ -96,8 +96,11 @@ export function TopBar({
           title={`Change ticker (${LAUNCHER.hint})`}
           onClick={onLauncher}
         >
+          <span className="field-icon">
+            <SearchGlyph />
+          </span>
+          <span className="visually-hidden">ticker </span>
           {symbol}
-          <kbd>{LAUNCHER.hint}</kbd>
         </button>
       </div>
       <SessionPicker

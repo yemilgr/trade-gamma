@@ -1,5 +1,6 @@
 import { INTERVAL_GROUPS, type Interval } from '../interval.ts'
 import { TYPED_INTERVAL } from '../shortcut.ts'
+import { CandlesGlyph } from './icons.tsx'
 import { Menu } from './Menu.tsx'
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
  */
 export function IntervalMenu({ interval, onInterval }: Props) {
   return (
-    <Menu id="interval" label="candles" summary={interval}>
+    <Menu id="interval" label="candles" icon={<CandlesGlyph />} title="Candles" summary={interval}>
       {(close) => (
         <>
           {INTERVAL_GROUPS.map((group) => (

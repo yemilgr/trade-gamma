@@ -1,5 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { Metric } from '../types.ts'
+import { GexGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 const METRICS: Metric[] = ['VOL', 'OI']
@@ -46,7 +47,13 @@ export function GexMenu({
   const colors = SAMPLE_COLORS[metric]
 
   return (
-    <Menu id="gex" label="gex" summary={`${metric} · ${profileLabel || 'latest'}`}>
+    <Menu
+      id="gex"
+      label="gex"
+      icon={<GexGlyph />}
+      title="GEX"
+      summary={`${metric} · ${profileLabel || 'latest'}`}
+    >
       <div className="menu-row">
         <label htmlFor="profile">profile</label>
         <select

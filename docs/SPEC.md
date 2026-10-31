@@ -446,8 +446,8 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 
 ### 8.1 Layout (ver `reference.png`)
 
-- **Barra superior:**
-  - ticker: un botón con el ticker pedido y la pista `⌘K` (`Ctrl K` fuera de Mac), que abre el lanzador (§8.5);
+- **Barra superior:** una sola fila de controles de 28 px, sin etiquetas encima: cada uno lleva dentro, a la izquierda de su valor, un icono de 14 px atenuado (`components/icons.tsx`: una lupa el ticker, un calendario la sesión, dos velas **velas**, barras desde el borde derecho **gex**, burbujas **liquidez** y una línea **indicadores**), y su nombre en el tooltip (`Candles`, `GEX`, `Liquidity · map ⌥L · bubbles ⌥B`…) y, oculto, para los lectores de pantalla.
+  - ticker: un botón con la lupa y el ticker pedido, que abre el lanzador (§8.5); la pista `⌘K` (`Ctrl K` fuera de Mac) va en su tooltip, `Change ticker (⌘K)`;
   - sesión: las fechas con grabaciones más hoy;
   - desplegable **velas**, como el de **gex**; el botón muestra el intervalo (`5m`), y el panel, los intervalos de §7.7 en dos grupos, minutos (1m a 30m) y horas (1h a 4h), con el actual marcado; elegir uno lo aplica y cierra el panel, que también se cierra con un clic fuera o con Escape. Vale en vivo y en una sesión o un perfil pasados. El navegador recuerda el último intervalo elegido (uno por navegador, no por ticker: `loadInterval` / `saveInterval`, `interval.ts`, en `localStorage` bajo `trade-gamma.interval`), y la página abre con él; si no puede leerlo, o lo que guardó no es un intervalo, abre en 5m;
   - desplegable **gex**, con todo lo del GEX; el botón resume la métrica y el perfil (`VOL · último`), y el panel se cierra con un clic fuera o con Escape:

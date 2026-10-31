@@ -81,7 +81,7 @@ body {
 .top-bar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   padding: 8px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -94,15 +94,25 @@ body {
   margin-left: auto;
 }
 
+/* A top bar field: its control alone, its name an icon inside it, shown
+   whole in its tooltip and read by screen readers */
 .field {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
-.field label {
-  font-size: 11px;
+.field-icon {
+  display: inline-flex;
   color: var(--text-muted);
+}
+
+/* Read by screen readers, not shown */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .field select,
@@ -126,8 +136,7 @@ body {
 .ticker-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 96px;
+  gap: 6px;
   cursor: pointer;
 }
 
@@ -143,10 +152,6 @@ kbd {
   background: var(--panel);
   color: var(--text-muted);
   font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.ticker-button kbd {
-  margin-left: auto;
 }
 
 /* The dialogs (the ticker launcher, the shortcuts): centered near the top,
@@ -501,7 +506,6 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 112px;
   padding: 0 8px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -755,7 +759,7 @@ kbd {
   color: var(--text-muted);
 }
 
-/* Over .field label: a switch reads as the panel's text */
+/* A switch reads as the panel's text */
 .menu .menu-switch {
   display: flex;
   align-items: center;
@@ -843,12 +847,6 @@ kbd {
 
 .menu-bubble-off {
   border: 1px solid var(--bubble-off);
-}
-
-.top-bar-error,
-.top-bar-notice {
-  align-self: flex-end;
-  padding-bottom: 5px;
 }
 
 /* IB's own words can run long: they're cut short, and shown whole on hover */

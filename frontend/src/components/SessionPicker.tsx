@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { isWeekend, monthLabelOf, sessionLabelOf, stepSession } from '../time.ts'
+import { CalendarGlyph } from './icons.tsx'
 import { useDismiss } from './useDismiss.ts'
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -50,7 +51,6 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
 
   return (
     <div className="field session-picker" ref={root}>
-      <label htmlFor="session">session</label>
       <div className="session-picker-row">
         <button
           type="button"
@@ -65,10 +65,15 @@ export function SessionPicker({ latest, session, recorded, onSession }: Props) {
           type="button"
           id="session"
           className="session-picker-day"
+          title="Session"
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setMonth(open ? null : `${session.slice(0, 8)}01`)}
         >
+          <span className="field-icon">
+            <CalendarGlyph />
+          </span>
+          <span className="visually-hidden">session </span>
           {sessionLabelOf(session)}
           {session === latest && <span className="session-picker-latest">latest</span>}
         </button>

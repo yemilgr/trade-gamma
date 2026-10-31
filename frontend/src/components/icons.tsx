@@ -1,0 +1,78 @@
+import type { ReactNode } from 'react'
+
+/** A line icon on a 20 × 20 grid, drawn in the text's color; decorative, so hidden from screen readers. */
+export function Icon({ size = 20, children }: { size?: number; children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
+// The top bar's icons, one per field, where the labels were: small, inside
+// each button, left of its value
+const TOP_BAR_ICON = 14
+
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 } as const
+
+/** The ticker: a magnifier, since its button opens the launcher. */
+export function SearchGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <circle cx="8.5" cy="8.5" r="5.5" {...stroke} />
+      <path d="M12.5 12.5l5 5" {...stroke} strokeLinecap="round" />
+    </Icon>
+  )
+}
+
+/** The session: a calendar page. */
+export function CalendarGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <rect x="2.5" y="4" width="15" height="13.5" rx="1.5" {...stroke} />
+      <path d="M2.5 8.5h15M6.5 2v4M13.5 2v4" {...stroke} strokeLinecap="round" />
+    </Icon>
+  )
+}
+
+/** The candles' interval: two candlesticks. */
+export function CandlesGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M6 2v16M14 3v14" {...stroke} strokeLinecap="round" />
+      <rect x="3.5" y="6" width="5" height="7" fill="currentColor" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="11.5" y="5.5" width="5" height="6" {...stroke} />
+    </Icon>
+  )
+}
+
+/** The GEX: bars growing out of the right edge, like its profile. */
+export function GexGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M18 2v16" {...stroke} strokeLinecap="round" />
+      <path d="M18 4.5H11M18 8.5H4M18 12.5H8M18 16.5H13" {...stroke} strokeWidth="2.2" />
+    </Icon>
+  )
+}
+
+/** The liquidity: bubbles of three sizes. */
+export function LiquidityGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <circle cx="7" cy="12" r="5" {...stroke} />
+      <circle cx="14.5" cy="5.5" r="3" {...stroke} />
+      <circle cx="15.5" cy="14.5" r="2" fill="currentColor" />
+    </Icon>
+  )
+}
+
+/** The indicators: a line wandering over the candles. */
+export function IndicatorsGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M2 14c3 0 3-7 6-7s3 6 6 6 3-8 4-9" {...stroke} strokeLinecap="round" />
+      <path d="M2 18h16" {...stroke} strokeLinecap="round" opacity="0.5" />
+    </Icon>
+  )
+}
