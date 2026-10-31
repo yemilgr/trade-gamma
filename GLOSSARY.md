@@ -86,6 +86,21 @@ _Evitar_: paleta, buscador
 **Ticker reciente**:
 Uno que se cargó bien en este navegador; los más recientes primero, hasta 8. Un ticker que no se pudo cargar no lo es.
 
+**Gráfico**:
+Uno de los recuadros de la disposición: un ticker a un intervalo, en vivo o en una sesión o perfil pasados, con sus propias capas.
+_Evitar_: ventana (que es la de strikes, el lanzador o la de la app), panel, pane
+
+**Disposición**:
+Cómo se reparte la vista entre uno y cuatro gráficos, con el tamaño de cada uno.
+_Evitar_: layout (en la UI sí se llama así), multiventana, plantilla
+
+**Gráfico activo**:
+El gráfico de la disposición sobre el que actúan la barra superior, la de dibujo y los atajos; siempre hay uno.
+_Evitar_: gráfico seleccionado (seleccionado se dice de un dibujo)
+
+**Capas**:
+Lo que un gráfico dibuja además de las velas, y cómo: la métrica y lo que se ve del GEX, de la liquidez y los indicadores.
+
 ### Liquidez
 
 **Operación**:
