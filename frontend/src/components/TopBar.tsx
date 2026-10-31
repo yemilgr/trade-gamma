@@ -11,10 +11,11 @@ import { SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
-import { ProfileTime } from './ProfileTime.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
+// Of the active chart, but for the status and the drawings not saved, which
+// are the backend's
 type Props = {
   // The ticker asked for: the one shown, or the one loading
   symbol: string
@@ -40,11 +41,8 @@ type Props = {
   // on the chart, and if not, why
   indicatorLayers: IndicatorLayers
   indicatorStatuses: IndicatorStatuses
-  error: string | null
-  // What's being loaded while it is, else what to know about the profile shown
-  notice: string | null
-  // When the profile shown was taken (ISO-8601), live or not; null with none
-  profileTs: string | null
+  // Whether a change to the drawings waits to be saved, the backend down or failing
+  drawingsUnsaved: boolean
   status: ConnectionStatus
   // Opens the ticker launcher
   onLauncher: () => void
@@ -71,9 +69,7 @@ export function TopBar({
   layers,
   indicatorLayers,
   indicatorStatuses,
-  error,
-  notice,
-  profileTs,
+  drawingsUnsaved,
   status,
   onLauncher,
   onSession,
@@ -126,15 +122,8 @@ export function TopBar({
         statuses={indicatorStatuses}
         onLayers={onIndicatorLayers}
       />
-      {error ? (
-        <span className="top-bar-error" role="alert" title={error}>
-          {error}
-        </span>
-      ) : (
-        notice && <span className="top-bar-notice">{notice}</span>
-      )}
+      {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       <div className="top-bar-end">
-        <ProfileTime ts={profileTs} />
         <StatusBadge status={status} />
       </div>
     </header>

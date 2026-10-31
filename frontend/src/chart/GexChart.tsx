@@ -18,7 +18,6 @@ import {
 } from 'lightweight-charts'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
-import { Legend } from '../components/Legend.tsx'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
 import {
   drag as dragDrawing,
@@ -806,7 +805,6 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
-      <Legend levels={levels.filter((level) => level.kind === 'major')} />
       {candleStart !== null && <CandleCountdown start={candleStart} interval={interval} />}
       {loading && (
         <div className="chart-loading" role="status">

@@ -47,27 +47,43 @@ export function subscribeMessage(subscriptions: Subscription[]): string {
   return JSON.stringify({ type: 'subscribe', subscriptions })
 }
 
-function subscribe(socket: WebSocket, subscription: Subscription | null) {
-  if (subscription) {
-    socket.send(subscribeMessage([subscription]))
-  }
+/** What tells a ticker at an interval apart from another. */
+export function subscriptionKey({ symbol, interval }: Subscription): string {
+  return `${symbol} ${interval}`
+}
+
+/** Each of subscriptions once, in their order. */
+export function distinctSubscriptions(subscriptions: Subscription[]): Subscription[] {
+  const seen = new Set<string>()
+  return subscriptions.filter((subscription) => {
+    const key = subscriptionKey(subscription)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** The same for the same subscriptions, whatever their order or repeats. */
+export function subscriptionsKey(subscriptions: Subscription[]): string {
+  return JSON.stringify(distinctSubscriptions(subscriptions).map(subscriptionKey).sort())
 }
 
 /**
- * The /ws connection: subscribes to the ticker and interval given, each time
- * they change, and hands their spot, candle and profile messages to onLive. Returns
- * IB's status and the market's as the backend reports them, or no-backend
- * while /ws is closed, which is reopened with growing waits, subscribing
- * again once it is.
+ * The /ws connection: subscribes to the tickers and intervals given, the
+ * charts', each time they change (not their order), and hands their spot,
+ * candle, profile, trades, book and liquidity messages to onLive, which
+ * deals them out. Returns IB's status and the market's as the backend
+ * reports them, or no-backend while /ws is closed, which is reopened with
+ * growing waits, subscribing again once it is.
  */
 export function useBackendSocket(
-  subscription: Subscription | null,
+  subscriptions: Subscription[],
   onLive: (message: LiveMessage) => void,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
-  const subscriptionRef = useRef<Subscription | null>(null)
+  const subscriptionsRef = useRef<Subscription[]>([])
   const onLiveRef = useRef(onLive)
 
   useEffect(() => {
@@ -83,7 +99,7 @@ export function useBackendSocket(
       const opened = new WebSocket(wsUrl())
       socket = opened
       socketRef.current = opened
-      opened.onopen = () => subscribe(opened, subscriptionRef.current)
+      opened.onopen = () => opened.send(subscribeMessage(subscriptionsRef.current))
       opened.onmessage = (event) => {
         const message = JSON.parse(event.data) as ServerMessage
         if (message.type === 'status') {
@@ -118,16 +134,20 @@ export function useBackendSocket(
     }
   }, [])
 
-  const symbol = subscription?.symbol
-  const interval = subscription?.interval
+  // The same set in another order is the same key: nothing is sent again
+  const key = subscriptionsKey(subscriptions)
+  const latest = useRef(subscriptions)
   useEffect(() => {
-    subscriptionRef.current = symbol && interval ? { symbol, interval } : null
+    latest.current = subscriptions
+  })
+  useEffect(() => {
+    subscriptionsRef.current = distinctSubscriptions(latest.current)
     const socket = socketRef.current
     // Not open yet: onopen subscribes
     if (socket?.readyState === WebSocket.OPEN) {
-      subscribe(socket, subscriptionRef.current)
+      socket.send(subscribeMessage(subscriptionsRef.current))
     }
-  }, [symbol, interval])
+  }, [key])
 
   return { status, market }
 }

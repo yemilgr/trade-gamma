@@ -849,28 +849,8 @@ kbd {
   border: 1px solid var(--bubble-off);
 }
 
-/* IB's own words can run long: they're cut short, and shown whole on hover */
-.top-bar-error {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--negative);
-}
-
 .top-bar-notice {
   color: var(--text-muted);
-}
-
-/* Left of the status badge, the same pill */
-.profile-time {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .status-badge {
@@ -971,18 +951,75 @@ kbd {
   inset: 0;
 }
 
+.chart-view {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+/* The chart's legend, at its top left: its ticker and interval, when its
+   profile was taken and its notices, and under them its major levels. Clear
+   of the candle countdown, at the top right */
 .legend {
   position: absolute;
   top: 8px;
   left: 8px;
+  right: 120px;
   z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.legend-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.legend-title {
+  font-weight: 600;
+}
+
+.legend-time,
+.legend-notice {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Many notices are cut short rather than running into the countdown */
+.legend-notice {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* IB's own words can run long: they're cut short, and shown whole on hover */
+.legend-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--negative);
+  pointer-events: auto;
+}
+
+.legend-levels {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
-  pointer-events: none;
 }
 
 .legend-item {

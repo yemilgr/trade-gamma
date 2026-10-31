@@ -1,0 +1,611 @@
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import {
+  ApiError,
+  fetchCandles,
+  fetchProfile,
+  fetchProfiles,
+  fetchSession,
+  fetchSessions,
+  reasonOf,
+} from '../api.ts'
+import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
+import { gexLevels, type Level } from '../chart/levels.ts'
+import type { Drawing, Tool } from '../drawings.ts'
+import type { Change } from '../drawingsSync.ts'
+import { NOTHING_DRAWN, type IndicatorStatuses } from '../indicators.ts'
+import type { Interval } from '../interval.ts'
+import { typedTicker, type Ticker } from '../launcher.ts'
+import type { ChartConfig } from '../layout.ts'
+import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
+import { liquidityNotices } from '../liquidityStatus.ts'
+import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
+import { candlesEndET, guessLatestSession } from '../time.ts'
+import type {
+  BookSample,
+  Candle,
+  Group,
+  Market,
+  Profile,
+  ProfileBar,
+  ProfileChoice,
+  ProfileStrike,
+} from '../types.ts'
+import type { ConnectionStatus, Subscription } from '../ws.ts'
+import { Legend } from './Legend.tsx'
+
+// A ticker and interval whose candles loaded, of a past session (a date) or
+// of the one in progress (null)
+type Loaded = Subscription & { session: string | null; candles: Candle[] }
+
+// The start of the last live candle of a ticker at an interval
+type LiveCandle = Subscription & { time: number }
+
+// A ticker whose live GEX profile is asked for: a new one each time it's loaded
+type ProfileRequest = { symbol: string }
+
+// The last profile request answered, and why it failed if it did
+type ProfileOutcome = { request: ProfileRequest; error: string | null }
+
+// What a ticker has recorded, as last listed, and the profiles to choose
+// from in the session being viewed (a date)
+type Recordings = { symbol: string; session: string; sessions: string[]; profiles: ProfileChoice[] }
+
+// What a ticker recorded of its liquidity in a session
+export type RecordedLiquidity = { groups: Group[]; samples: BookSample[] }
+
+/**
+ * What the top bar shows of a chart, and the app needs of it: what it
+ * asked for and what it shows, its view and its profile's.
+ */
+export type ChartReport = {
+  // The ticker and interval asked for: those shown, or those loading
+  requested: Subscription
+  // Those whose candles loaded, and their session (null: the latest)
+  loaded: (Subscription & { session: string | null }) | null
+  // The ticker shown: none while another one's candles load
+  shownSymbol: string | null
+  // Whether the candles last asked for failed to load
+  failed: boolean
+  // The latest session to have opened, and the one viewed
+  latestSession: string
+  session: string
+  // The sessions with recordings, and the quarter hours of the one viewed
+  recordedSessions: string[]
+  profileLabels: string[]
+  // The profile shown: a quarter hour, or '' for the latest
+  profileLabel: string
+  // The DTE of each expiration of the profile shown
+  dtes: number[]
+  indicatorStatuses: IndicatorStatuses
+}
+
+// What the top bar and the shortcuts do to the chart
+export type ChartViewHandle = {
+  /** Load a ticker, in the live view, even the one shown. */
+  load: (ticker: Ticker) => void
+  /** Show the ticker loading (or shown, if the last asked for failed) at interval. */
+  applyInterval: (interval: Interval) => void
+  /** Show a session (a date): the latest is the live view. */
+  showSession: (session: string) => void
+  /** Show a profile of the session viewed, by its quarter hour, or the latest (''). */
+  showProfile: (label: string) => void
+  /** Back to the view as loaded. */
+  resetView: () => void
+}
+
+// The same empty arrays each render, so the chart's effects don't rerun
+const NO_CANDLES: Candle[] = []
+const NO_BARS: ProfileBar[] = []
+const NO_STRIKES: ProfileStrike[] = []
+const NO_LEVELS: Level[] = []
+const NO_STRINGS: string[] = []
+const NO_NUMBERS: number[] = []
+const NO_GROUPS: Group[] = []
+const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
+const NO_SAMPLES: BookSample[] = []
+const NO_DRAWINGS: Drawing[] = []
+
+function loadError(symbol: string, error: unknown): string {
+  if (error instanceof ApiError && error.status === 404) {
+    return `${symbol}: unknown ticker (not a stock or ETF in IB)`
+  }
+  return `${symbol}: couldn't load candles (${reasonOf(error)})`
+}
+
+function profileError(symbol: string, error: unknown): string {
+  if (error instanceof ApiError && error.status === 404) {
+    return `${symbol}: no options in IB, no GEX profile`
+  }
+  if (error instanceof ApiError && error.status === 403) {
+    return `${symbol}: the account has no IB market data permissions for this ticker (${reasonOf(error)})`
+  }
+  return `${symbol}: couldn't load the GEX profile (${reasonOf(error)})`
+}
+
+type Props = {
+  // Its place among the layout's charts
+  index: number
+  // Its ticker and interval to open with, and its layers
+  config: ChartConfig
+  // The ticker it opens with, with the name and exchange it's remembered by
+  initialTicker: Ticker
+  // What's of each ticker the charts have, and the live candles' listeners
+  tickers: TickersData
+  candleListeners: CandleListeners
+  // What each ticker recorded of its liquidity, by sessionKey
+  recorded: Record<string, RecordedLiquidity>
+  // The drawings of each ticker loaded, and the tickers whose drawings
+  // couldn't be
+  drawingsOf: Record<string, Drawing[]>
+  drawingsFailed: string[]
+  status: ConnectionStatus
+  market: Market | null
+  // How many times the backend, or IB, came back: what's shown is asked again
+  comebacks: number
+  // The drawing tool on, and the drawing selected
+  tool: Tool
+  selectedDrawing: string | null
+  // Hears what it shows each time that changes, by its index
+  onReport: (index: number, report: ChartReport) => void
+  // Hears a ticker's candles load at interval
+  onLoaded: (index: number, ticker: Ticker, interval: Interval) => void
+  // Hears a ticker's live profile, as /api/profile answers it
+  onLiveProfile: (profile: Profile) => void
+  // Hears a change to a ticker's drawings, a drawing made (then selected)
+  // and one selected
+  onDrawingChange: (change: Change) => void
+  onDrawingCreated: (id: string) => void
+  onDrawingSelect: (id: string | null) => void
+  ref?: Ref<ChartViewHandle>
+}
+
+/**
+ * A chart: its candles, the GEX profile, liquidity, indicators and drawings
+ * of its ticker over them, and its legend. It loads its ticker's candles,
+ * at its interval and of its session, and shows the data of its ticker
+ * the app keeps, which other charts of that ticker share.
+ */
+export function ChartView({
+  index,
+  config,
+  initialTicker,
+  tickers,
+  candleListeners,
+  recorded,
+  drawingsOf,
+  drawingsFailed,
+  status,
+  market,
+  comebacks,
+  tool,
+  selectedDrawing,
+  onReport,
+  onLoaded,
+  onLiveProfile,
+  onDrawingChange,
+  onDrawingCreated,
+  onDrawingSelect,
+  ref,
+}: Props) {
+  // What was asked for, and what the chart shows: the last one that loaded
+  const [requested, setRequested] = useState<Subscription>(() => ({
+    symbol: config.symbol,
+    interval: config.interval,
+  }))
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [liveCandle, setLiveCandle] = useState<LiveCandle | null>(null)
+  // A ticker's live profile is asked for once each time it's loaded, not on
+  // an interval change; the last one stays while the next loads
+  const [profileRequest, setProfileRequest] = useState<ProfileRequest>(() => ({
+    symbol: config.symbol,
+  }))
+  const [profileOutcome, setProfileOutcome] = useState<ProfileOutcome | null>(null)
+  // The recorded profile of a past session or quarter hour, as last loaded
+  const [frozenProfile, setFrozenProfile] = useState<Profile | null>(null)
+  // Whether each indicator draws a line over the candles on the chart, and
+  // if not, why: the chart says, as it has the live candles too
+  const [indicatorStatuses, setIndicatorStatuses] = useState(NOTHING_DRAWN)
+  // The latest session to have opened: today's from its open, else the
+  // last one's (Friday's on a weekend). A guess until the backend says
+  const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
+  // A past session (a date) or the latest (null); and a past profile of it,
+  // by its quarter hour, or the latest (null)
+  const [session, setSession] = useState<string | null>(null)
+  const [profileLabel, setProfileLabel] = useState<string | null>(null)
+  const [recordings, setRecordings] = useState<Recordings | null>(null)
+  const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
+  const chartRef = useRef<GexChartHandle>(null)
+  // The ticker last chosen in the launcher (or the one the chart opened
+  // with), remembered with its name once its candles load
+  const chosen = useRef<Ticker>(initialTicker)
+
+  useEffect(() => {
+    let current = true
+    fetchCandles(requested.symbol, requested.interval, session ?? undefined).then(
+      (candles) => {
+        if (!current) return
+        setLoaded({ ...requested, session, candles })
+        setError(null)
+        // A ticker is recent once its candles load
+        const ticker =
+          chosen.current.symbol === requested.symbol
+            ? chosen.current
+            : typedTicker(requested.symbol)
+        onLoaded(index, ticker, requested.interval)
+      },
+      (failure: unknown) => {
+        if (current) setError(loadError(requested.symbol, failure))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [requested, session, comebacks, index, onLoaded])
+
+  useEffect(() => {
+    let current = true
+    fetchProfile(profileRequest.symbol).then(
+      (answer) => {
+        if (!current) return
+        onLiveProfile(answer)
+        setProfileOutcome({ request: profileRequest, error: null })
+      },
+      (failure: unknown) => {
+        if (!current) return
+        const error = profileError(profileRequest.symbol, failure)
+        setProfileOutcome({ request: profileRequest, error })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [profileRequest, onLiveProfile])
+
+  // A past session or profile freezes the view: nothing live changes it
+  const frozen = session !== null || profileLabel !== null
+  // Another ticker asked for whose candles haven't come yet: the chart is
+  // cleared rather than showing the last one's
+  const loading = error === null && loaded?.symbol !== requested.symbol
+  const symbol = loaded?.symbol
+  const ofTicker = symbol === undefined ? undefined : tickers[symbol]
+  // Each cycle's profile message means a new recording to list
+  const cycles = ofTicker?.cycles ?? 0
+
+  // IB, or the backend, back: the live profile is asked for again, keeping
+  // the last one on screen while it loads
+  const [comebacksSeen, setComebacksSeen] = useState(comebacks)
+  if (comebacks !== comebacksSeen) {
+    setComebacksSeen(comebacks)
+    if (!frozen) setProfileRequest({ symbol: profileRequest.symbol })
+  }
+
+  // The latest session, asked again each cycle (a new one starts at the
+  // open) and when IB is back. While the backend can't say the guess stands
+  useEffect(() => {
+    if (!symbol) return
+    let current = true
+    fetchSession(symbol).then(
+      (latest) => {
+        if (current) setLatestSession(latest)
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, cycles, comebacks])
+
+  // What's recorded: listed again each cycle, since a new snapshot is in it
+  const viewedSession = session ?? latestSession
+  useEffect(() => {
+    if (!symbol) return
+    let current = true
+    Promise.all([fetchSessions(symbol), fetchProfiles(symbol, viewedSession)]).then(
+      ([sessions, profiles]) => {
+        if (current) setRecordings({ symbol, session: viewedSession, sessions, profiles })
+      },
+      (failure: unknown) => {
+        if (current) {
+          setRecordedFailure(`${symbol}: couldn't load recordings (${reasonOf(failure)})`)
+        }
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, viewedSession, cycles])
+
+  const ofSymbol = recordings && recordings.symbol === symbol ? recordings : null
+  const listed = ofSymbol && ofSymbol.session === viewedSession ? ofSymbol.profiles : null
+  let frozenId: number | null = null
+  if (frozen && listed) {
+    const chosen =
+      profileLabel === null ? listed[0] : listed.find((choice) => choice.label === profileLabel)
+    frozenId = chosen?.id ?? null
+  }
+
+  // The recorded profile being viewed
+  useEffect(() => {
+    if (!symbol || frozenId === null) return
+    let current = true
+    fetchProfile(symbol, frozenId).then(
+      (answer) => {
+        if (!current) return
+        setFrozenProfile(answer)
+        setRecordedFailure(null)
+      },
+      (failure: unknown) => {
+        if (current) setRecordedFailure(profileError(symbol, failure))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [symbol, frozenId])
+
+  // The live candles of the ticker and interval shown, in the live view
+  const liveSymbol = !loading && loaded?.session === null ? loaded.symbol : null
+  const liveInterval = loaded?.interval
+  useEffect(() => {
+    if (liveSymbol === null || liveInterval === undefined) return
+    return candleListeners.listen(liveSymbol, liveInterval, (candle) => {
+      chartRef.current?.updateCandle(candle)
+      // Only a new candle changes how far they go
+      const time = candle.time
+      setLiveCandle((last) =>
+        last?.symbol === liveSymbol && last.interval === liveInterval && last.time === time
+          ? last
+          : { symbol: liveSymbol, interval: liveInterval, time },
+      )
+    })
+  }, [candleListeners, liveSymbol, liveInterval])
+
+  // Not over the candles of another session, while theirs load or fail to,
+  // nor the last ticker's while the next loads; a past profile, not
+  // another one of before
+  const candidate = frozen ? frozenProfile : (ofTicker?.profile ?? null)
+  const shownProfile =
+    !loading &&
+    candidate &&
+    candidate.symbol === symbol &&
+    loaded?.session === session &&
+    (!frozen || candidate.snapshot_id === frozenId)
+      ? candidate
+      : null
+  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers } = config
+  // A past profile has its own SPOT
+  const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
+  const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
+  const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
+  const strikes = shownProfile ? shownProfile.strikes : NO_STRIKES
+  // The same array until the levels change, so the chart doesn't redraw its
+  // price lines on each spot
+  const levels = useMemo(
+    () => (shownProfile ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
+    [shownProfile, metric, gexLayers],
+  )
+  const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
+  // Named in the GEX menu's switches
+  const dtes = useMemo(
+    () => shownProfile?.expirations.map((expiration) => expiration.dte) ?? NO_NUMBERS,
+    [shownProfile],
+  )
+  // Marked on the session picker's calendar
+  const recordedSessions = ofSymbol ? ofSymbol.sessions : NO_STRINGS
+  // The quarter hours after "último", once each
+  const profileLabels = useMemo(
+    () => (listed ? [...new Set(listed.slice(1).map((choice) => choice.label))] : NO_STRINGS),
+    [listed],
+  )
+  // Not about a ticker that failed to load and was left behind
+  const profileShown = profileRequest.symbol === requested.symbol
+  const profileAnswered = profileOutcome?.request === profileRequest
+  const nothingRecorded = frozen && listed !== null && frozenId === null
+  const profileFailure = frozen
+    ? (recordedFailure ?? (nothingRecorded ? `${symbol}: no recorded profile` : null))
+    : profileShown && profileAnswered
+      ? profileOutcome.error
+      : null
+  const profileLoading = frozen
+    ? shownProfile === null && profileFailure === null
+    : profileShown && !profileAnswered
+  // The last candle on the chart: loaded, or live since
+  const lastCandle = loaded?.candles.at(-1)?.time
+  const lastLive =
+    liveCandle?.symbol === loaded?.symbol && liveCandle?.interval === loaded?.interval
+      ? liveCandle?.time
+      : undefined
+  const candlesThrough = Math.max(lastCandle ?? -Infinity, lastLive ?? -Infinity)
+  // Without IB, the live view's candles are the cache's: up to when
+  const candlesNotice =
+    !loading &&
+    loaded &&
+    loaded.session === null &&
+    !frozen &&
+    status === 'ib-disconnected' &&
+    Number.isFinite(candlesThrough) &&
+    `saved candles · through ${candlesEndET(candlesThrough, loaded.interval)}`
+  // Why the live view has no bubbles, if the backend says so
+  const liquidityNoticeList =
+    !loading && loaded && loaded.session === null ? liquidityNotices(ofTicker?.liquidity ?? null) : []
+  // A chart with no bars says why, rather than looking broken
+  const profileNotices = [
+    shownProfile?.data_mode === 'frozen' && 'close',
+    shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
+    shownProfile && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
+  ]
+  // What the chart shows: nothing of the last ticker while the next loads
+  const shown = loading ? null : loaded
+  // The bubbles: what was recorded of the session, plus in the live view
+  // (a past profile of today's included) what has come since
+  const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
+  const recordedGroups = recordedOfShown?.groups ?? NO_GROUPS
+  // Likewise the liquidity map, behind the candles: the samples recorded,
+  // plus in the live view what has come since
+  const recordedSamples = recordedOfShown?.samples ?? NO_SAMPLES
+  const liveOfShown = shown && shown.session === null ? tickers[shown.symbol] : undefined
+  const liveSamples = liveOfShown?.samples ?? NO_SAMPLES
+  const mergedSamples = useMemo(
+    () => mergeSamples(recordedSamples, liveSamples),
+    [recordedSamples, liveSamples],
+  )
+  const samples = layers.map ? mergedSamples : NO_SAMPLES
+  const liveGroups = liveOfShown?.groups ?? NO_GROUPS
+  // Switched off they aren't drawn, but the groups go on being kept
+  const merged = useMemo(
+    () => mergeGroups(recordedGroups, liveGroups),
+    [recordedGroups, liveGroups],
+  )
+  const { bubbles: bubblesOn, bubblePercentile, kinds } = layers
+  const bubbles = useMemo(
+    () =>
+      bubblesOn ? visibleBubbles(merged, { percentile: bubblePercentile, kinds }) : NO_BUBBLES,
+    [merged, bubblesOn, bubblePercentile, kinds],
+  )
+  // The drawings of the ticker shown: none while it loads, nor until they
+  // have loaded, when the tools can't be used
+  const shownDrawings = shown ? drawingsOf[shown.symbol] : undefined
+  const drawingsReady = shownDrawings !== undefined
+  const drawingsNotLoaded = shown && !drawingsReady && drawingsFailed.includes(shown.symbol)
+
+  const notices = [
+    candlesNotice,
+    ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
+    ...liquidityNoticeList,
+    drawingsNotLoaded && 'drawings not loaded',
+  ].filter((notice): notice is string => typeof notice === 'string')
+
+  // What the top bar shows of it, and the app needs: told on each change
+  const loadedSymbol = loaded?.symbol
+  const loadedInterval = loaded?.interval
+  const loadedSession = loaded?.session
+  const shownSymbol = shown?.symbol ?? null
+  const failed = error !== null
+  const report = useMemo<ChartReport>(
+    () => ({
+      requested: { symbol: requested.symbol, interval: requested.interval },
+      loaded:
+        loadedSymbol !== undefined && loadedInterval !== undefined && loadedSession !== undefined
+          ? { symbol: loadedSymbol, interval: loadedInterval, session: loadedSession }
+          : null,
+      shownSymbol,
+      failed,
+      latestSession,
+      session: viewedSession,
+      recordedSessions,
+      profileLabels,
+      profileLabel: profileLabel ?? '',
+      dtes,
+      indicatorStatuses,
+    }),
+    [
+      requested.symbol,
+      requested.interval,
+      loadedSymbol,
+      loadedInterval,
+      loadedSession,
+      shownSymbol,
+      failed,
+      latestSession,
+      viewedSession,
+      recordedSessions,
+      profileLabels,
+      profileLabel,
+      dtes,
+      indicatorStatuses,
+    ],
+  )
+  useEffect(() => onReport(index, report), [index, report, onReport])
+
+  useImperativeHandle(ref, () => ({
+    load(ticker) {
+      // Back to the live view, its profile asked for again even if it's the
+      // ticker shown; not the last one's failure, so the chart says it's
+      // loading
+      chosen.current = ticker
+      setError(null)
+      setRequested({ symbol: ticker.symbol, interval: requested.interval })
+      setProfileRequest({ symbol: ticker.symbol })
+      setSession(null)
+      setProfileLabel(null)
+      setRecordedFailure(null)
+    },
+    applyInterval(interval) {
+      // For the ticker loading, or the one shown if the last asked for
+      // failed. The one already asked for asks nothing again
+      if (error === null && interval === requested.interval) return
+      setRequested({
+        symbol: error === null ? requested.symbol : (loaded?.symbol ?? requested.symbol),
+        interval,
+      })
+    },
+    showSession(date) {
+      const past = date === latestSession ? null : date
+      setSession(past)
+      setProfileLabel(null)
+      setRecordedFailure(null)
+      // Back to the latest session's latest profile: the live view
+      if (past === null) setProfileRequest({ symbol: requested.symbol })
+    },
+    showProfile(label) {
+      setProfileLabel(label || null)
+      setRecordedFailure(null)
+      if (!label && session === null) setProfileRequest({ symbol: requested.symbol })
+    },
+    resetView() {
+      chartRef.current?.resetView()
+    },
+  }))
+
+  return (
+    <div className="chart-view">
+      <GexChart
+        ref={chartRef}
+        symbol={shown?.symbol ?? requested.symbol}
+        interval={shown?.interval ?? requested.interval}
+        candles={shown?.candles ?? NO_CANDLES}
+        candleStart={
+          market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
+            ? candlesThrough
+            : null
+        }
+        spot={shown ? spot : null}
+        snapshotAt={snapshotAt}
+        bars={bars}
+        metric={metric}
+        barsShown={gexLayers.bars}
+        strikes={strikes}
+        levels={levels}
+        bubbles={bubbles}
+        samples={samples}
+        mapMode={layers.mapMode}
+        mapFloor={layers.mapFloor}
+        wallFloor={layers.wallFloor}
+        wallSeconds={layers.wallSeconds}
+        indicatorLayers={indicatorLayers}
+        onIndicatorStatuses={setIndicatorStatuses}
+        loading={loading}
+        drawings={shownDrawings ?? NO_DRAWINGS}
+        selectedDrawing={selectedDrawing}
+        tool={drawingsReady ? tool : 'cursor'}
+        onDrawingCreate={(drawing) => {
+          if (!shown) return
+          onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
+          onDrawingCreated(drawing.id)
+        }}
+        onDrawingSelect={onDrawingSelect}
+        onDrawingChange={(drawing) => {
+          if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
+        }}
+      />
+      <Legend
+        title={`${shown?.symbol ?? requested.symbol} · ${shown?.interval ?? requested.interval}`}
+        profileTs={shownProfile?.ts ?? null}
+        error={error ?? profileFailure}
+        notices={notices}
+        levels={majors}
+      />
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { hear, subscribeMessage } from './ws.ts'
+import { distinctSubscriptions, hear, subscribeMessage, subscriptionsKey } from './ws.ts'
 
 describe('hear', () => {
   test('is IB coming back', () => {
@@ -54,5 +54,45 @@ describe('subscribeMessage', () => {
 
   test('declares nothing watched as an empty list', () => {
     expect(JSON.parse(subscribeMessage([]))).toEqual({ type: 'subscribe', subscriptions: [] })
+  })
+})
+
+describe('distinctSubscriptions', () => {
+  test('is each ticker and interval the charts have once, in their order', () => {
+    expect(
+      distinctSubscriptions([
+        { symbol: 'SPY', interval: '5m' },
+        { symbol: 'QQQ', interval: '5m' },
+        { symbol: 'SPY', interval: '5m' },
+        { symbol: 'SPY', interval: '1m' },
+      ]),
+    ).toEqual([
+      { symbol: 'SPY', interval: '5m' },
+      { symbol: 'QQQ', interval: '5m' },
+      { symbol: 'SPY', interval: '1m' },
+    ])
+  })
+})
+
+describe('subscriptionsKey', () => {
+  test('is the same for the same subscriptions in another order or repeated, so none is sent again', () => {
+    const key = subscriptionsKey([
+      { symbol: 'SPY', interval: '5m' },
+      { symbol: 'QQQ', interval: '1m' },
+    ])
+    expect(
+      subscriptionsKey([
+        { symbol: 'QQQ', interval: '1m' },
+        { symbol: 'SPY', interval: '5m' },
+        { symbol: 'QQQ', interval: '1m' },
+      ]),
+    ).toBe(key)
+  })
+
+  test('differs when a ticker or an interval does', () => {
+    const key = subscriptionsKey([{ symbol: 'SPY', interval: '5m' }])
+    expect(subscriptionsKey([{ symbol: 'SPY', interval: '1m' }])).not.toBe(key)
+    expect(subscriptionsKey([{ symbol: 'QQQ', interval: '5m' }])).not.toBe(key)
+    expect(subscriptionsKey([])).not.toBe(key)
   })
 })
