@@ -15,6 +15,7 @@ import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { PopupReport } from './components/useDismiss.ts'
 import type { Drawing, Tool } from './drawings.ts'
+import { CrosshairSync } from './crosshair.ts'
 import { DrawingsQueue, withPending, type Change, type FlushResult } from './drawingsSync.ts'
 import { NOTHING_DRAWN } from './indicators.ts'
 import type { Interval } from './interval.ts'
@@ -32,10 +33,13 @@ import {
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import {
+  ACTIVATE_CHART,
+  activatedChart,
   BUBBLES,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
+  MAXIMIZE_CHART,
   RESET_VIEW,
   SHORTCUTS_HELP,
   TREND_TOOL,
@@ -78,6 +82,8 @@ function App() {
   // What's of each ticker the charts have, and who hears the live candles
   const [tickers, setTickers] = useState<TickersData>({})
   const [candleListeners] = useState(() => new CandleListeners())
+  // Hands the crosshair under the pointer from chart to chart
+  const [crosshairs] = useState(() => new CrosshairSync())
   // What each ticker recorded of its liquidity in the session shown, by sessionKey
   const [recorded, setRecorded] = useState<Record<string, RecordedLiquidity>>({})
   // The backend's status as last heard (null before it first answers), and
@@ -95,6 +101,9 @@ function App() {
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
   // Whether removing all of the ticker's drawings is being asked to confirm
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
+  // Whether the active chart takes the whole layout: not kept, and undone by
+  // another layout
+  const [maximized, setMaximized] = useState(false)
   // The drawings of each ticker as last loaded, with each change since: on
   // screen at once, saved in the backend as it can be
   const [drawingsOf, setDrawingsOf] = useState<Record<string, Drawing[]>>({})
@@ -213,22 +222,27 @@ function App() {
 
   // The drawing tool back to the cursor (a trend line half drawn goes with
   // it) and nothing selected
-  const putDrawingToolAway = () => {
+  const putDrawingToolAway = useCallback(() => {
     setTool('cursor')
     setSelectedDrawing(null)
-  }
+  }, [])
 
   // Another chart active: its drawings start with the cursor. A press on a
   // drawing of the chart it activates selects it after this, so it stays
   // selected
-  const activate = (index: number) => {
-    if (index === layout.active) return
-    setLayout((before) => setActive(before, index))
-    putDrawingToolAway()
-  }
+  const activate = useCallback(
+    (index: number) => {
+      if (index === layout.active) return
+      setLayout((before) => setActive(before, index))
+      putDrawingToolAway()
+    },
+    [layout.active, putDrawingToolAway],
+  )
 
-  // Another layout: the active chart, if it's left out, is the 1st
+  // Another layout, the one maximized back in it: the active chart, if
+  // it's left out, is the 1st
   const chooseKind = (kind: LayoutKind) => {
+    setMaximized(false)
     if (kind === layout.kind) return
     const next = setKind(layout, kind)
     if (next.active !== layout.active) putDrawingToolAway()
@@ -274,6 +288,17 @@ function App() {
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setShortcutsOpen((open) => !open)
+      } else if (MAXIMIZE_CHART.matches(event)) {
+        event.preventDefault()
+        if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
+      } else if (ACTIVATE_CHART.matches(event)) {
+        // With a dialog open it types in it: ⌥2 and ⌥3 are @ and # on a
+        // Spanish Mac. Elsewhere no Mac types ¡. One not shown does nothing;
+        // maximized, the one asked for is
+        if (dialogOpen) return
+        event.preventDefault()
+        const index = activatedChart(event)
+        if (index !== null && index < shownCount) activate(index)
       } else if (RESET_VIEW.matches(event)) {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
@@ -298,7 +323,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen, activeChart])
+  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen, activeChart, shownCount, activate])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
   // interval, session or profile change), and again when asked to. What
@@ -524,6 +549,7 @@ function App() {
         />
         <LayoutGrid
           layout={layout}
+          maximized={maximized}
           labels={shownCharts.map((index) => {
             const asked = reports[index]?.requested ?? layout.charts[index]
             return `Chart ${index + 1}: ${asked.symbol} ${asked.interval}`
@@ -549,6 +575,7 @@ function App() {
                 }
                 tickers={keptTickers}
                 candleListeners={candleListeners}
+                crosshairs={crosshairs}
                 recorded={keptRecorded}
                 drawingsOf={keptDrawings}
                 drawingsFailed={drawingsFailed}
@@ -557,6 +584,15 @@ function App() {
                 comebacks={comebacks}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
+                maximize={
+                  shownCount > 1
+                    ? {
+                        maximized: maximized && isActive,
+                        // A press on it activates it first: it's the one
+                        onToggle: () => setMaximized((before) => !before),
+                      }
+                    : null
+                }
                 onReport={reportChart}
                 onLoaded={chartLoaded}
                 onLiveProfile={liveProfile}

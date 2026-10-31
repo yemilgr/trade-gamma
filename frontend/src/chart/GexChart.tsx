@@ -18,6 +18,7 @@ import {
 } from 'lightweight-charts'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
+import { candleAt, type CrosshairPoint } from '../crosshair.ts'
 import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
 import {
   drag as dragDrawing,
@@ -70,6 +71,12 @@ export type GexChartHandle = {
   updateCandle: (candle: Candle) => void
   /** Back to the view as loaded, however it was scrolled, zoomed or scaled. */
   resetView: () => void
+  /**
+   * The crosshair of another chart: at the candle the instant falls in (none
+   * if none does), and at the price if it's given (the same ticker's), else
+   * only the vertical line; none once the pointer leaves it. No tooltip.
+   */
+  showCrosshair: (at: CrosshairPoint | null) => void
 }
 
 type Props = {
@@ -124,6 +131,9 @@ type Props = {
   onDrawingCreate: (drawing: Drawing) => void
   onDrawingSelect: (id: string | null) => void
   onDrawingChange: (drawing: Drawing) => void
+  // Hears where the user's pointer is on the chart, the instant and the
+  // price, to show on the others; null once it leaves
+  onCrosshair: (at: { time: number; price: number } | null) => void
   ref?: Ref<GexChartHandle>
 }
 
@@ -143,6 +153,37 @@ type Chart = {
   drawings: DrawingsPrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
+  // Whether the crosshair is another chart's, and whether its horizontal
+  // line is hidden, being another ticker's
+  synced: boolean
+  horizontalHidden: boolean
+}
+
+/** The crosshair's horizontal line and its price on the axis shown, or hidden. */
+function showHorizontal(current: Chart, shown: boolean) {
+  if (current.horizontalHidden === !shown) return
+  current.horizontalHidden = !shown
+  current.chart.applyOptions({ crosshair: { horzLine: { visible: shown, labelVisible: shown } } })
+}
+
+/** Another chart's crosshair, as GexChartHandle.showCrosshair says. */
+function showSyncedCrosshair(current: Chart, at: CrosshairPoint | null) {
+  const axis = current.drawings.axis()
+  // Hidden (another chart maximized), none: one set now would be left where
+  // it was once shown. Its element says, as the chart keeps its last size
+  const hidden = current.chart.chartElement().offsetWidth === 0
+  const candle = at && axis && !hidden ? candleAt(at.time, axis.times, axis.interval) : null
+  if (!at || candle === null) {
+    if (current.synced) current.chart.clearCrosshairPosition()
+    current.synced = false
+    showHorizontal(current, true)
+    return
+  }
+  current.synced = true
+  showHorizontal(current, at.price !== null)
+  // Any price the scale has, its line hidden, for another ticker's
+  const price = at.price ?? current.series.coordinateToPrice(0) ?? 0
+  current.chart.setCrosshairPosition(price, candle as UTCTimestamp, current.series)
 }
 
 // The bar or bubble under the pointer, and where its tooltip goes
@@ -320,6 +361,7 @@ export function GexChart({
   onDrawingCreate,
   onDrawingSelect,
   onDrawingChange,
+  onCrosshair,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -334,6 +376,10 @@ export function GexChart({
   useEffect(() => {
     onIndicatorStatusesRef.current = onIndicatorStatuses
   }, [onIndicatorStatuses])
+  const onCrosshairRef = useRef(onCrosshair)
+  useEffect(() => {
+    onCrosshairRef.current = onCrosshair
+  }, [onCrosshair])
   // The pointer's handlers, set up once, go by the latest drawings and tool
   const drawingPropsRef = useRef({
     drawings,
@@ -439,6 +485,8 @@ export function GexChart({
       drawings: drawingsPrimitive,
       spotLine: null,
       levelLines: [],
+      synced: false,
+      horizontalHidden: false,
     }
     chartRef.current = current
     // A right offset applied while the chart resizes is lost: apply it after
@@ -450,7 +498,24 @@ export function GexChart({
     chart.timeScale().subscribeSizeChange(onResize)
     // A drawing being dragged: the part grabbed, where, and as it is now
     let dragging: { hit: Hit; from: Anchor; now: Drawing } | null = null
-    const onCrosshairMove = ({ point }: MouseEventParams<Time>) => {
+    const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
+      // The user's pointer, moved or gone, is told to the other charts, and
+      // takes the crosshair back from them. Lightweight Charts tells again
+      // where the crosshair is, with no event, as the candles change: not
+      // a move. One another chart set tells nothing, nor shows tooltips
+      if (sourceEvent || !point) {
+        current.synced = false
+        showHorizontal(current, true)
+        const at = point && drawingsPrimitive.anchorAt(point.x, point.y)
+        const instant = at?.time ?? (typeof time === 'number' ? time : null)
+        const price = point && series.coordinateToPrice(point.y)
+        onCrosshairRef.current(
+          instant !== null && price !== null && price !== undefined ? { time: instant, price } : null,
+        )
+      } else if (current.synced) {
+        setHover(null)
+        return
+      }
       // A drawing under the pointer is there to be grabbed: no tooltip of
       // what's under it
       if (
@@ -702,6 +767,9 @@ export function GexChart({
       },
       resetView: () => {
         if (chartRef.current) resetView(chartRef.current)
+      },
+      showCrosshair: (at) => {
+        if (chartRef.current) showSyncedCrosshair(chartRef.current, at)
       },
     }),
     [],

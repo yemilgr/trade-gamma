@@ -1,5 +1,10 @@
 import type { Level } from '../chart/levels.ts'
+import { MAXIMIZE_CHART } from '../shortcut.ts'
+import { MaximizeGlyph, RestoreGlyph } from './icons.tsx'
 import { dayTimeET } from '../time.ts'
+
+// Whether a chart takes the whole layout, and what maximizes or restores it
+export type Maximize = { maximized: boolean; onToggle: () => void }
 
 type Props = {
   // The chart's ticker and interval: SPY · 5m
@@ -12,6 +17,9 @@ type Props = {
   notices: string[]
   // The major levels on the chart
   levels: Level[]
+  // Whether the chart takes the whole layout, and what maximizes or
+  // restores it; none with one chart
+  maximize: Maximize | null
 }
 
 /**
@@ -19,11 +27,25 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ title, profileTs, error, notices, levels }: Props) {
+export function Legend({ title, profileTs, error, notices, levels, maximize }: Props) {
+  const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
       <div className="legend-head">
         <span className="legend-title">{title}</span>
+        {maximize && (
+          <button
+            type="button"
+            className="legend-maximize"
+            title={`${toggleName} · ${MAXIMIZE_CHART.hint}`}
+            aria-label={toggleName}
+            aria-pressed={maximize.maximized}
+            aria-keyshortcuts={MAXIMIZE_CHART.keys}
+            onClick={maximize.onToggle}
+          >
+            {maximize.maximized ? <RestoreGlyph /> : <MaximizeGlyph />}
+          </button>
+        )}
         {profileTs && <span className="legend-time">GEX · {dayTimeET(profileTs)} ET</span>}
         {error ? (
           <span className="legend-error" role="alert" title={error}>

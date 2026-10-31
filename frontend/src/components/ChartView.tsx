@@ -10,6 +10,7 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
+import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
 import { NOTHING_DRAWN, type IndicatorStatuses } from '../indicators.ts'
@@ -31,7 +32,7 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
-import { Legend } from './Legend.tsx'
+import { Legend, type Maximize } from './Legend.tsx'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
@@ -132,6 +133,8 @@ type Props = {
   // What's of each ticker the charts have, and the live candles' listeners
   tickers: TickersData
   candleListeners: CandleListeners
+  // Hands the crosshair under the pointer from chart to chart
+  crosshairs: CrosshairSync
   // What each ticker recorded of its liquidity, by sessionKey
   recorded: Record<string, RecordedLiquidity>
   // The drawings of each ticker loaded, and the tickers whose drawings
@@ -145,6 +148,9 @@ type Props = {
   // The drawing tool on, and the drawing selected
   tool: Tool
   selectedDrawing: string | null
+  // Whether it takes the whole layout, and what maximizes or restores it;
+  // none with one chart
+  maximize: Maximize | null
   // Hears what it shows each time that changes, by its index
   onReport: (index: number, report: ChartReport) => void
   // Hears a ticker's candles load at interval
@@ -171,6 +177,7 @@ export function ChartView({
   initialTicker,
   tickers,
   candleListeners,
+  crosshairs,
   recorded,
   drawingsOf,
   drawingsFailed,
@@ -179,6 +186,7 @@ export function ChartView({
   comebacks,
   tool,
   selectedDrawing,
+  maximize,
   onReport,
   onLoaded,
   onLiveProfile,
@@ -518,6 +526,23 @@ export function ChartView({
   )
   useEffect(() => onReport(index, report), [index, report, onReport])
 
+  // The crosshair of the chart under the pointer, here too: at its price
+  // if it's of the ticker shown, else only its instant. None while it loads
+  const crosshairSymbol = useRef<string | null>(null)
+  useEffect(() => {
+    crosshairSymbol.current = shownSymbol
+  }, [shownSymbol])
+  useEffect(
+    () =>
+      crosshairs.listen(index, (at) => {
+        const symbol = crosshairSymbol.current
+        chartRef.current?.showCrosshair(
+          at && symbol !== null ? { time: at.time, price: at.symbol === symbol ? at.price : null } : null,
+        )
+      }),
+    [crosshairs, index],
+  )
+
   useImperativeHandle(ref, () => ({
     load(ticker) {
       // Back to the live view, its profile asked for again even if it's the
@@ -598,6 +623,9 @@ export function ChartView({
         onDrawingChange={(drawing) => {
           if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
         }}
+        onCrosshair={(at) => {
+          crosshairs.publish(index, at && shown ? { ...at, symbol: shown.symbol } : null)
+        }}
       />
       <Legend
         title={`${shown?.symbol ?? requested.symbol} · ${shown?.interval ?? requested.interval}`}
@@ -605,6 +633,7 @@ export function ChartView({
         error={error ?? profileFailure}
         notices={notices}
         levels={majors}
+        maximize={maximize}
       />
     </div>
   )

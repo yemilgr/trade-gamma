@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'vitest'
 import {
+  ACTIVATE_CHART,
+  activatedChart,
   BUBBLES,
+  chartStep,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
+  MAXIMIZE_CHART,
+  NEXT_CHART,
   RESET_VIEW,
   SHORTCUTS,
   SHORTCUTS_HELP,
@@ -231,6 +236,83 @@ describe('TREND_TOOL', () => {
 
   test('is in the help, after the horizontal line', () => {
     expect(SHORTCUTS.indexOf(TREND_TOOL)).toBe(SHORTCUTS.indexOf(HLINE_TOOL) + 1)
+  })
+})
+
+describe('MAXIMIZE_CHART', () => {
+  test('is ⌥Enter on a Mac and Alt+Enter elsewhere, the keypad\'s too', () => {
+    for (const mac of [true, false]) {
+      expect(MAXIMIZE_CHART.matches(press('Enter', 'Enter', { altKey: true }), mac)).toBe(true)
+      expect(MAXIMIZE_CHART.matches(press('Enter', 'NumpadEnter', { altKey: true }), mac)).toBe(true)
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(MAXIMIZE_CHART.matches(press('Enter', 'Enter'))).toBe(false)
+    expect(MAXIMIZE_CHART.matches(press('Enter', 'Enter', { altKey: true, metaKey: true }))).toBe(false)
+    expect(MAXIMIZE_CHART.matches(press('Enter', 'Enter', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(MAXIMIZE_CHART.matches(press('Enter', 'Enter', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(MAXIMIZE_CHART.matches(press('®', 'KeyR', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(MAXIMIZE_CHART)
+  })
+})
+
+describe('ACTIVATE_CHART', () => {
+  test('is ⌥1–⌥4 on a Mac and Alt+1–Alt+4 elsewhere, by the key, whatever it types', () => {
+    // ⌥1 types ¡ on a US Mac keyboard, | on a Spanish one; ⌥4 types ¢ and ~
+    for (const [event, chart] of [
+      [press('¡', 'Digit1', { altKey: true }), 0],
+      [press('|', 'Digit1', { altKey: true }), 0],
+      [press('™', 'Digit2', { altKey: true }), 1],
+      [press('#', 'Digit3', { altKey: true }), 2],
+      [press('¢', 'Digit4', { altKey: true }), 3],
+      [press('~', 'Digit4', { altKey: true }), 3],
+    ] as const) {
+      for (const mac of [true, false]) expect(ACTIVATE_CHART.matches(event, mac)).toBe(true)
+      expect(activatedChart(event)).toBe(chart)
+    }
+  })
+
+  test('not ⌥0 or ⌥5, a digit alone (the interval), nor with ⌘, Ctrl or Shift', () => {
+    for (const event of [
+      press('º', 'Digit0', { altKey: true }),
+      press('∞', 'Digit5', { altKey: true }),
+      press('1', 'Digit1'),
+      press('¡', 'Digit1', { altKey: true, metaKey: true }),
+      press('¡', 'Digit1', { altKey: true, ctrlKey: true }),
+      press('⁄', 'Digit1', { altKey: true, shiftKey: true }),
+    ]) {
+      expect(ACTIVATE_CHART.matches(event)).toBe(false)
+      expect(activatedChart(event)).toBeNull()
+    }
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(ACTIVATE_CHART)
+  })
+})
+
+describe('NEXT_CHART', () => {
+  test('is Tab, the next chart, and Shift+Tab, the one before', () => {
+    for (const mac of [true, false]) {
+      expect(NEXT_CHART.matches(press('Tab', 'Tab'), mac)).toBe(true)
+      expect(NEXT_CHART.matches(press('Tab', 'Tab', { shiftKey: true }), mac)).toBe(true)
+    }
+    expect(chartStep(press('Tab', 'Tab'))).toBe(1)
+    expect(chartStep(press('Tab', 'Tab', { shiftKey: true }))).toBe(-1)
+  })
+
+  test('not with ⌘, Ctrl or Alt, which are the system\'s', () => {
+    expect(NEXT_CHART.matches(press('Tab', 'Tab', { metaKey: true }))).toBe(false)
+    expect(NEXT_CHART.matches(press('Tab', 'Tab', { ctrlKey: true }))).toBe(false)
+    expect(NEXT_CHART.matches(press('Tab', 'Tab', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(NEXT_CHART)
   })
 })
 

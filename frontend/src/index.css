@@ -1126,6 +1126,44 @@ kbd {
   white-space: nowrap;
 }
 
+.legend-maximize {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: -2px -2px -2px 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  /* The legend lets the pointer through to the chart; not here */
+  pointer-events: auto;
+}
+
+.legend-maximize path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.legend-maximize:hover {
+  color: var(--text);
+  background: var(--selected);
+}
+
+.legend-maximize[aria-pressed='true'] {
+  color: var(--spot);
+}
+
+.legend-maximize:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
 .legend-title {
   font-weight: 600;
 }

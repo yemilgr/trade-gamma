@@ -25,6 +25,11 @@ export const LAUNCHER: Shortcut = {
     modifier(event, mac) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k',
 }
 
+// Only ⌥ (Alt)
+function altOnly(event: KeyboardEvent): boolean {
+  return event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
+}
+
 // No ⌘, Ctrl or ⌥ (which types others on a Mac), nor an IME composing
 function typed(event: KeyboardEvent): boolean {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing
@@ -63,8 +68,7 @@ export const RESET_VIEW: Shortcut = {
   hint: IS_MAC ? '⌥R' : 'Alt R',
   keys: 'Alt+R',
   description: 'Reset chart',
-  matches: (event) =>
-    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyR',
+  matches: (event) => altOnly(event) && event.code === 'KeyR',
 }
 
 // By the key's place: on a Mac, ⌥B types ∫
@@ -72,8 +76,7 @@ export const BUBBLES: Shortcut = {
   hint: IS_MAC ? '⌥B' : 'Alt B',
   keys: 'Alt+B',
   description: 'Show or hide bubbles',
-  matches: (event) =>
-    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB',
+  matches: (event) => altOnly(event) && event.code === 'KeyB',
 }
 
 // By the key's place: on a Mac, ⌥L types ¬
@@ -81,8 +84,7 @@ export const LIQUIDITY_MAP: Shortcut = {
   hint: IS_MAC ? '⌥L' : 'Alt L',
   keys: 'Alt+L',
   description: 'Show or hide liquidity map',
-  matches: (event) =>
-    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyL',
+  matches: (event) => altOnly(event) && event.code === 'KeyL',
 }
 
 // By the key's place: on a Mac, ⌥H types ˙ (‘ on a Spanish keyboard)
@@ -90,8 +92,7 @@ export const HLINE_TOOL: Shortcut = {
   hint: IS_MAC ? '⌥H' : 'Alt H',
   keys: 'Alt+H',
   description: 'Horizontal line',
-  matches: (event) =>
-    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyH',
+  matches: (event) => altOnly(event) && event.code === 'KeyH',
 }
 
 // By the key's place: on a Mac, ⌥T types †
@@ -99,8 +100,44 @@ export const TREND_TOOL: Shortcut = {
   hint: IS_MAC ? '⌥T' : 'Alt T',
   keys: 'Alt+T',
   description: 'Trend line',
-  matches: (event) =>
-    event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyT',
+  matches: (event) => altOnly(event) && event.code === 'KeyT',
+}
+
+// The active chart taking the whole layout, or back to it. By the key, the
+// keypad's Enter too
+export const MAXIMIZE_CHART: Shortcut = {
+  hint: IS_MAC ? '⌥Enter' : 'Alt Enter',
+  keys: 'Alt+Enter',
+  description: 'Maximize or restore chart',
+  matches: (event) => altOnly(event) && event.key === 'Enter',
+}
+
+/** The chart, from 0, that ⌥1–⌥4 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
+export function activatedChart(event: KeyboardEvent): number | null {
+  const digit = /^Digit([1-4])$/.exec(event.code)
+  return altOnly(event) && digit ? Number(digit[1]) - 1 : null
+}
+
+// Its keys are a range: no button has it
+export const ACTIVATE_CHART: Shortcut = {
+  hint: IS_MAC ? '⌥1–⌥4' : 'Alt 1–4',
+  keys: 'Alt+1 Alt+2 Alt+3 Alt+4',
+  description: 'Activate chart 1 to 4',
+  matches: (event) => activatedChart(event) !== null,
+}
+
+// With the focus on a chart, the next one (Shift: the one before) active
+// and focused; elsewhere Tab is the browser's
+export const NEXT_CHART: Shortcut = {
+  hint: IS_MAC ? 'Tab · ⇧Tab' : 'Tab · Shift Tab',
+  keys: 'Tab Shift+Tab',
+  description: 'Next or previous chart, from a chart',
+  matches: (event) => event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey,
+}
+
+/** Which way Tab goes among the charts: on, or back with Shift. */
+export function chartStep(event: KeyboardEvent): 1 | -1 {
+  return event.shiftKey ? -1 : 1
 }
 
 // As the help lists them
@@ -113,5 +150,8 @@ export const SHORTCUTS: Shortcut[] = [
   BUBBLES,
   HLINE_TOOL,
   TREND_TOOL,
+  MAXIMIZE_CHART,
+  ACTIVATE_CHART,
+  NEXT_CHART,
   SHORTCUTS_HELP,
 ]

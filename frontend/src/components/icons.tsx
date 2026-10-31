@@ -76,3 +76,23 @@ export function IndicatorsGlyph() {
     </Icon>
   )
 }
+
+// The legend's maximize button, on a 12 × 12 grid
+
+/** Maximize: two corners out, to the whole layout. */
+export function MaximizeGlyph() {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <path d="M1 5V1h4M11 7v4H7" />
+    </svg>
+  )
+}
+
+/** Restore: two corners in, back to the layout. */
+export function RestoreGlyph() {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <path d="M5 1v4H1M7 11V7h4" />
+    </svg>
+  )
+}

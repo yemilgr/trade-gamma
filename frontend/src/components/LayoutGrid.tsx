@@ -1,28 +1,44 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import {
   DIVIDER,
   chartRects,
   dividers,
   equalize,
   moveDivider,
+  nextActive,
   splitSizes,
   type Divider,
   type Layout,
   type Rect,
   type Sizes,
 } from '../layout.ts'
+import { chartStep, NEXT_CHART } from '../shortcut.ts'
 
 type Props = {
   layout: Layout
+  // Whether the active chart takes the whole area, the others hidden but
+  // kept, still hearing their data
+  maximized: boolean
   // Each chart's name, by its index: "Chart 2: QQQ 5m"
   labels: string[]
-  // A press on a chart, before the chart hears it
+  // A press on a chart, before the chart hears it, or Tab from one
   onActivate: (index: number) => void
   // The sizes once a divider is let go of, or double-clicked
   onSizes: (sizes: Sizes) => void
   // The chart at an index
   children: (index: number) => ReactNode
 }
+
+// The whole area, the maximized chart's
+const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 }
 
 // How near a rect's edge must be to the area's to be on it, as a fraction
 const EDGE = 1e-6
@@ -63,17 +79,44 @@ function dividerStyle({ direction, x, y, length }: Divider): CSSProperties {
  * it goes (no chart under its least), kept once let go of; a double click
  * shares them out equally. The charts are siblings keyed by their index,
  * so one that stays in another layout isn't made again. The active one,
- * with more than one, is outlined.
+ * with more than one shown, is outlined; maximized, it alone is shown.
+ * With the focus on a chart, Tab activates the next one (Shift+Tab the one
+ * before), and the focus follows the active chart wherever it goes.
  */
-export function LayoutGrid({ layout, labels, onActivate, onSizes, children }: Props) {
+export function LayoutGrid({ layout, maximized, labels, onActivate, onSizes, children }: Props) {
   const root = useRef<HTMLDivElement>(null)
+  const cells = useRef<(HTMLDivElement | null)[]>([])
   const drag = useRef<Drag | null>(null)
   // The sizes while a divider is dragged, before they're kept, and that divider
   const [preview, setPreview] = useState<{ sizes: Sizes; divider: Divider } | null>(null)
   const sizes = preview?.sizes ?? layout.sizes
   const rects = chartRects(layout.kind, sizes, 1, 1)
-  const several = rects.length > 1
-  const lines = dividers(layout.kind, sizes)
+  const several = rects.length > 1 && !maximized
+  const lines = maximized ? [] : dividers(layout.kind, sizes)
+
+  // The focus on a chart, another one active (Tab, ⌥1–⌥4): to it
+  useEffect(() => {
+    const focused = document.activeElement
+    const active = cells.current[layout.active]
+    if (active && focused !== active && cells.current.some((cell) => cell === focused)) {
+      active.focus({ preventScroll: true })
+    }
+  }, [layout.active, maximized])
+
+  // Maximized, the active chart over the whole area and the others hidden,
+  // still mounted
+  const shownStyle = (index: number, rect: Rect): CSSProperties => {
+    if (!maximized) return cellStyle(rect)
+    return index === layout.active ? cellStyle(WHOLE) : { ...cellStyle(rect), display: 'none' }
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // From the chart itself, not a button in its legend; with one shown,
+    // Tab is the browser's
+    if (!NEXT_CHART.matches(event.nativeEvent) || event.target !== event.currentTarget || !several) return
+    event.preventDefault()
+    onActivate(nextActive(layout, chartStep(event.nativeEvent)).active)
+  }
 
   const along = (divider: Divider, event: PointerEvent) =>
     divider.direction === 'row' ? event.clientX : event.clientY
@@ -122,9 +165,13 @@ export function LayoutGrid({ layout, labels, onActivate, onSizes, children }: Pr
           className={
             several && index === layout.active ? 'layout-cell layout-cell-active' : 'layout-cell'
           }
-          style={cellStyle(rect)}
+          ref={(cell) => {
+            cells.current[index] = cell
+          }}
+          style={shownStyle(index, rect)}
           tabIndex={0}
           aria-label={labels[index]}
+          onKeyDown={onKeyDown}
           onPointerDownCapture={(event) => {
             // Before the chart hears it, which it still does
             onActivate(index)

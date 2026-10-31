@@ -451,6 +451,8 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - **Cuadrícula** (`LayoutGrid.tsx`): cada gráfico donde lo pone el árbol de su disposición, a sus tamaños; los gráficos son hermanos con la `key` de su índice, así que uno que sigue en otra disposición no se vuelve a crear ni recarga. Un gráfico estrecho recorta lo que no le cabe (la leyenda).
   - **Gráfico activo:** con más de uno, un borde de 1 px `--spot` por encima de lo que dibuja (con uno solo, sin borde). Un `pointerdown` en un gráfico lo activa y le da el foco antes de que lo oigan Lightweight Charts y los dibujos, que lo reciben igual: un dibujo se arrastra desde un gráfico que no estaba activo. Cada gráfico es enfocable (`tabIndex={0}`) y se llama `Chart 2: QQQ 5m`. Cambiar de activo vuelve la herramienta al cursor, descarta una línea de tendencia a medias y no deja nada seleccionado.
   - **Divisores:** entre los hijos de cada división, 4 px de grueso (puntero `col-resize` / `row-resize`) con una línea de 1 px `--border` en medio, `--spot` sobre un fondo `--selected` al pasar o arrastrar. Arrastrar cambia los tamaños en vivo, moviendo solo los dos gráficos de cada lado, y ninguno baja de 160 × 120 px (`MIN_CHART_WIDTH`, `MIN_CHART_HEIGHT`, más el hueco del divisor, `DIVIDER`); se guardan al soltar. Doble clic reparte esa división a partes iguales. Cada disposición recuerda los suyos; en `2x2` cada fila mueve su divisor vertical por su cuenta.
+  - **Cruz sincronizada:** la cruz del cursor de un gráfico sale en los demás (`crosshair.ts`, `CrosshairSync`): la línea vertical en la vela de su intervalo que contiene el instante bajo el cursor (`candleAt`; ninguna antes de su primera vela, después de que acabe la última, así que no en un gráfico de una sesión pasada, ni en un hueco entre velas), y la horizontal solo en los del mismo ticker, al mismo precio. Una cruz puesta así no enseña tooltips ni se vuelve a publicar (`setCrosshairPosition` no avisa de sí misma), y un gráfico oculto no la pone. Al salir del gráfico desaparecen todas.
+  - **Maximizar:** ⌥Enter (§8.6) o el botón de la leyenda, con más de un gráfico: el activo ocupa la cuadrícula, sin borde ni divisores, y los demás se ocultan sin desmontarse, así que siguen recibiendo datos y no recargan al restaurar. Cambiar de disposición restaura. No se guarda.
   - Lo de cada ticker (spot, perfil en vivo, liquidez y dibujos) se pide y se guarda una vez y lo comparten sus gráficos: un dibujo hecho en SPY a 1m sale al momento en SPY a 5m, y se edita desde cualquiera de los dos.
   - El navegador recuerda la disposición, sus gráficos (también los recordados), su gráfico activo, sus tamaños y las capas de cada gráfico (`loadLayout` / `saveLayout`, en `localStorage` bajo `trade-gamma.layout`); no la vista de cada gráfico, que abre en vivo. La primera vez la toma de las claves de antes (`trade-gamma.interval`, `trade-gamma.gex-layers`, `trade-gamma.liquidity-layers`, `trade-gamma.indicators` y el primer reciente), que ya no se escriben.
 - **Barra superior:** una sola fila de controles de 28 px, sin etiquetas encima: cada uno lleva dentro, a la izquierda de su valor, un icono de 14 px atenuado (`components/icons.tsx`: una lupa el ticker, un calendario la sesión, dos velas **velas**, barras desde el borde derecho **gex**, burbujas **liquidez** y una línea **indicadores**), y su nombre en el tooltip (`Candles`, `GEX`, `Liquidity · map ⌥L · bubbles ⌥B`…) y, oculto, para los lectores de pantalla.
@@ -473,7 +475,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - "drawings not saved" mientras un cambio de los dibujos espera a guardarse y, a la derecha, el indicador de estado.
   - Todo, menos **layout**, el aviso de los dibujos y el estado, es del gráfico activo: lo enseña y lo cambia.
 - **Barra lateral de dibujo** (spec 15, `DrawingToolbar`), del gráfico activo: una columna de 40 px a la izquierda de los gráficos, bajo la barra superior, que le quita ese ancho. Un botón con icono por herramienta, el cursor primero, luego la línea horizontal, la línea de tendencia y las posiciones larga y corta, con `aria-pressed` en la activa y un tooltip con su nombre y su atajo (`Horizontal line · ⌥H`, `Trend line · ⌥T`; **Long position** y **Short position** no tienen); abajo, **Remove all drawings**, deshabilitado sin dibujos, que pide confirmación (`ConfirmDialog`: `Remove all drawings of SPY?`, con **Cancel**, que tiene el foco, y **Remove**; Escape o un clic fuera cancelan). Todo deshabilitado mientras carga un ticker o hasta que lleguen sus dibujos (también si no se pudieron cargar: así **Remove all drawings** no borra lo que no se ve).
-- **Leyenda** de cada gráfico, arriba a la izquierda: su ticker y su intervalo (`SPY · 5m`), el día y la hora (ET) de la foto del perfil que muestra (`GEX · 24 oct, 15:44:12 ET`), su error o sus avisos, y una etiqueta por cada nivel mayor visible.
+- **Leyenda** de cada gráfico, arriba a la izquierda: su ticker y su intervalo (`SPY · 5m`), con más de un gráfico el botón de maximizar y restaurar (`Maximize chart · ⌥Enter`, `Restore layout · ⌥Enter`), el día y la hora (ET) de la foto del perfil que muestra (`GEX · 24 oct, 15:44:12 ET`), su error o sus avisos, y una etiqueta por cada nivel mayor visible.
 - **Gráficos:** ocupan el resto de la pantalla, en la disposición elegida.
 
 ### 8.2 Gráfico
@@ -575,6 +577,9 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
 | Línea horizontal | ⌥H | Alt+H | Elige la herramienta de línea horizontal (§8.2). |
 | Línea de tendencia | ⌥T | Alt+T | Elige la herramienta de línea de tendencia (§8.2). |
+| Maximizar el gráfico | ⌥Enter | Alt+Enter | Maximiza el gráfico activo, o vuelve a la disposición (§8.1). |
+| Activar un gráfico | ⌥1–⌥4 | Alt+1–Alt+4 | Activa ese gráfico, si la disposición lo enseña; con uno maximizado, maximiza el pedido. |
+| Gráfico siguiente | Tab · ⇧Tab | Tab · Shift+Tab | Con el foco en un gráfico y más de uno a la vista, activa y enfoca el siguiente (o el anterior), dando la vuelta. |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
 - **Restablecer el gráfico:**
@@ -592,6 +597,11 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - Escape cancela la herramienta activa (y la línea de tendencia a medias) y vuelve al cursor; si no hay, deselecciona;
   - Supr o Retroceso borran el dibujo seleccionado, fuera de un campo de texto y sin diálogo abierto;
   - con un desplegable de la barra de arriba (o el calendario de la sesión) abierto, Escape solo lo cierra, y ni Escape ni Supr tocan la herramienta ni la selección.
+- **Gráficos** (spec 17):
+  - ⌥Enter y ⌥1–⌥4 no hacen nada con un diálogo abierto (⌥1–⌥4 escriben en él: en un Mac con teclado español, ⌥2 y ⌥3 son `@` y `#`); ⌥1–⌥4 van por la tecla (`Digit1`…), porque en Mac ⌥1 escribe `¡` (`|` en un teclado español); ⌥Enter vale también con el Enter del teclado numérico;
+  - ⌥Enter no hace nada con un solo gráfico; ⌥4 en una disposición de 3, tampoco;
+  - Tab solo cambia de gráfico con el foco en el propio gráfico (no en un botón de su leyenda) y más de uno a la vista; si no, mueve el foco como siempre, y la barra superior y la de dibujo siguen alcanzables;
+  - con el foco en un gráfico, el foco sigue al gráfico activo, también con ⌥1–⌥4.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;
