@@ -107,8 +107,8 @@ async def test_a_cycle_sends_each_active_tickers_profile_to_its_subscribers(
     trading(ib, "SPY")
     trading(ib, "QQQ")
     spy_client, qqq_client = [], []
-    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
-    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+    await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
 
     await scheduler.cycle()
 
@@ -129,7 +129,7 @@ async def test_outside_regular_hours_a_ticker_with_a_recording_is_asked_of_ib_no
     trading(ib, "SPY")
     await store.save(snapshot_of("SPY"))
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     clock.at = now
     # Which fetches its regular hours, once a session
     await scheduler.cycle()
@@ -152,7 +152,7 @@ async def test_outside_regular_hours_a_ticker_never_recorded_gets_one_frozen_sna
     # At the close, IB's live lines bring no greeks
     ib.market_open = False
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     clock.at = now
 
     await scheduler.cycle()
@@ -184,8 +184,8 @@ async def test_a_ticker_is_in_the_cycle_until_its_last_client_leaves(
 ):
     trading(ib, "SPY")
     first, second = [], []
-    await subscriptions.subscribe(first.append, "SPY", "5m")
-    await subscriptions.subscribe(second.append, "SPY", "5m")
+    await subscriptions.subscribe(first.append, [("SPY", "5m")])
+    await subscriptions.subscribe(second.append, [("SPY", "5m")])
     subscriptions.unsubscribe(first.append)
     await scheduler.cycle()
     asked = len(ib.market_data_requests)
@@ -203,8 +203,8 @@ async def test_the_cycle_stops_waiting_for_a_ticker_once_its_last_client_leaves(
     trading(ib, "SPY")
     trading(ib, "QQQ")
     spy_client, qqq_client = [], []
-    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
-    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+    await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
     # From now on, IB answers nothing about SPY's contracts
     ib.unanswered.add("SPY")
     cycle = asyncio.create_task(scheduler.cycle())
@@ -219,7 +219,7 @@ async def test_the_cycle_stops_waiting_for_a_ticker_once_its_last_client_leaves(
 
 async def test_cycles_start_a_period_apart(ib, subscriptions, scheduler, clock, background):
     trading(ib, "SPY")
-    await subscriptions.subscribe([].append, "SPY", "5m")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
     asked_at = answering_spots_in(ib, clock, 20)
 
     background(scheduler.run())
@@ -233,7 +233,7 @@ async def test_a_cycle_longer_than_its_period_is_followed_at_once_with_a_warning
     ib, subscriptions, scheduler, clock, background, caplog
 ):
     trading(ib, "SPY")
-    await subscriptions.subscribe([].append, "SPY", "5m")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
     asked_at = answering_spots_in(ib, clock, 90)
 
     background(scheduler.run())
@@ -252,8 +252,8 @@ async def test_a_ticker_ib_fails_for_leaves_the_others_in_the_cycle(
     # No price for SPY
     del ib.snapshot_data["SPY"]
     spy_client, qqq_client = [], []
-    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
-    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
+    await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
 
     await scheduler.cycle()
 
@@ -270,8 +270,8 @@ async def test_a_ticker_whose_last_client_leaves_before_its_turn_is_not_waited_f
     for key in ib.option_data:
         ib.option_delays[key] = 0.05
     qqq_client, spy_client = [], []
-    await subscriptions.subscribe(qqq_client.append, "QQQ", "5m")
-    await subscriptions.subscribe(spy_client.append, "SPY", "5m")
+    await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
+    await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
     # From now on, IB answers nothing about SPY's contracts
     ib.unanswered.add("SPY")
     cycle = asyncio.create_task(scheduler.cycle())
@@ -289,7 +289,7 @@ async def test_a_ticker_ib_sends_no_regular_hours_for_is_left_out_with_a_warning
 ):
     trading(ib, "SPY")
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     # IB answers the request for its hours with an error
     ib.contract_details_errors = 1
 
@@ -346,7 +346,7 @@ async def test_a_cycle_records_an_active_ticker_and_sends_the_recorded_id(
 ):
     trading(ib, "QQQ")
     client = []
-    await subscriptions.subscribe(client.append, "QQQ", "5m")
+    await subscriptions.subscribe(client.append, [("QQQ", "5m")])
 
     await scheduler.cycle()
 
@@ -362,7 +362,7 @@ async def test_a_ticker_in_the_watchlist_and_active_is_recorded_once_a_cycle(
     trading(ib, "SPY")
     watchlist.append("SPY")
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
 
     await scheduler.cycle()
 
@@ -405,7 +405,7 @@ async def test_a_snapshot_that_cannot_be_recorded_is_still_sent_with_a_warning(
 ):
     trading(ib, "SPY")
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
 
     async def failing(snapshot):
         raise OSError("disk full")
@@ -424,7 +424,7 @@ async def test_while_ib_is_down_the_cycle_asks_it_nothing_and_logs_no_errors_the
 ):
     trading(ib, "SPY")
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     ib.drop()
     asked = requests(ib)
 
@@ -443,7 +443,7 @@ async def test_a_cycle_waiting_on_ib_when_it_drops_is_interrupted_and_the_next_o
 ):
     trading(ib, "SPY")
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     # IB never answers for SPY's hours
     ib.unanswered.add("SPY")
     background(scheduler.run())

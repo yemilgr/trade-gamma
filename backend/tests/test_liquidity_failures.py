@@ -56,7 +56,7 @@ def test_a_client_is_told_there_are_no_trades_of_an_index(serve, ports, ib):
     ib.liquid_hours["SPY"] = HOURS
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"type": "subscribe", "symbol": "SPX", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPX", "interval": "5m"}]})
 
         assert liquidity(ws) == {
             "type": "liquidity",
@@ -109,7 +109,7 @@ def liquidity_until(ws, trades: str) -> bool:
 
 def subscribe_unaccepted(client, ws):
     """Subscribe to SPY, whose trades IB rejects: no line opens."""
-    ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+    ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
 
 
 def test_a_rejection_for_the_limit_is_asked_again_each_minute_until_it_enters(

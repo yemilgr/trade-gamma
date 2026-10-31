@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import NamedTuple
 
@@ -48,10 +48,10 @@ def _leave[K](streams: dict[K, Stream], key: K, client: Listener):
 
 
 class Subscriptions:
-    """Each client is subscribed to one ticker at one candle interval.
-    Clients on the same ticker share its spot line, and those also on the
-    same interval share its candle stream; each is cancelled once its last
-    client leaves. The candles that close on a stream go to the candles
+    """Each client is subscribed to a few tickers, each at one or more
+    candle intervals. Clients on the same ticker share its spot line, and
+    those also on the same interval share its candle stream; each is
+    cancelled once its last client leaves. The candles that close on a stream go to the candles
     cache. A stock or ETF's trades are also asked for, and shared the same
     way, while the market is open."""
 
@@ -91,7 +91,8 @@ class Subscriptions:
         self.contracts = contracts
         self.candle_cache = candle_cache
         self._level_1 = Level1Lines(ib)
-        self._subscribed: dict[Listener, Subscription] = {}
+        # Each client's subscriptions, in the order asked for
+        self._subscribed: dict[Listener, dict[Subscription, None]] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
         self._trades: dict[str, TradesStream] = {}
@@ -100,49 +101,80 @@ class Subscriptions:
         self.market_open = False
         # What clients asked for while IB was down, to subscribe them to
         # once it's back
-        self._pending: dict[Listener, Subscription] = {}
+        self._pending: dict[Listener, list[Subscription]] = {}
         # Called with a ticker each time its last client leaves
         self.on_inactive: list[Callable[[str], None]] = []
 
-    async def subscribe(self, client: Listener, symbol: str, interval: Interval):
-        """Subscribe client to symbol at interval, instead of whatever it
-        was subscribed to. Raises UnknownTicker, leaving it subscribed to
-        nothing, if IB doesn't recognise symbol, and ConnectionError while
-        IB is down: it's subscribed once IB is back, as by resubscribe."""
+    async def subscribe(
+        self, client: Listener, subscriptions: Iterable[tuple[str, Interval]]
+    ):
+        """Subscribe client to each (ticker, interval) of subscriptions,
+        instead of whatever it was subscribed to: an empty one leaves it
+        subscribed to nothing. A ticker IB doesn't recognise (or doesn't
+        answer for) is left out, with a WARNING, and the rest subscribed.
+        Raises ConnectionError while IB is down: they're subscribed once IB
+        is back, as by resubscribe."""
+        wanted = list(dict.fromkeys(Subscription(*s) for s in subscriptions))
+        contracts: dict[Subscription, Contract] = {}
+        if self.ib.isConnected():
+            self._pending.pop(client, None)
+            for symbol, interval in wanted:
+                try:
+                    contract = await self.contracts.underlying(symbol)
+                except (UnknownTicker, ConnectionError) as error:
+                    log.warning("Not subscribing to %s: %s", symbol, error)
+                    continue
+                contracts[Subscription(contract.symbol, interval)] = contract
+        # IB may have dropped while the tickers were looked up
         if not self.ib.isConnected():
-            self._pending[client] = Subscription(symbol, interval)
+            self._pending[client] = wanted
             raise ConnectionError("IB is disconnected")
-        self._pending.pop(client, None)
-        try:
-            contract = await self.contracts.underlying(symbol)
-        except UnknownTicker:
-            self.unsubscribe(client)
-            raise
-        new = Subscription(contract.symbol, interval)
-        old = self._subscribed.get(client)
-        if new == old:
-            return
-        self._subscribed[client] = new
-        # Join the new streams before leaving the old: one the client
-        # stays on (the spot, when only the interval changes) stays open
-        if old is None or old.symbol != new.symbol:
-            _join(self._spots, new.symbol, client, lambda: SpotStream(self._level_1, contract))
-            if contract.secType == "STK":
-                _join(self._books, new.symbol, client, lambda: self._open_book(contract))
-                _join(self._trades, new.symbol, client, lambda: self._open_trades(contract))
-            else:
-                # An index has no trades taken
-                client(liquidity_message(new.symbol, "off"))
-            if old is not None:
-                self._leave_ticker(old.symbol, client)
-        _join(
-            self._candles,
-            new,
-            client,
-            lambda: CandleStream(self.ib, contract, interval, self.candle_cache),
-        )
-        if old is not None:
-            _leave(self._candles, old, client)
+        self._set_subscriptions(client, contracts)
+
+    def _set_subscriptions(self, client: Listener, contracts: dict[Subscription, Contract]):
+        """Make client's subscriptions those of contracts (each with its
+        ticker's contract): it joins the streams of what's new before
+        leaving those of what's gone, so one it stays on (a ticker's spot,
+        when only an interval changes) stays open. It's on each ticker's
+        spot, trades and book once, whatever its intervals."""
+        old = self._subscribed.pop(client, {})
+        if contracts:
+            self._subscribed[client] = dict.fromkeys(contracts)
+        old_symbols = {s.symbol for s in old}
+        new_symbols = {s.symbol for s in contracts}
+        joined: set[str] = set()
+        for subscription, contract in contracts.items():
+            symbol = subscription.symbol
+            if symbol not in old_symbols and symbol not in joined:
+                joined.add(symbol)
+                self._join_ticker(client, contract)
+            if subscription not in old:
+                _join(
+                    self._candles,
+                    subscription,
+                    client,
+                    lambda: CandleStream(
+                        self.ib, contract, subscription.interval, self.candle_cache
+                    ),
+                )
+        for subscription in old:
+            if subscription not in contracts:
+                _leave(self._candles, subscription, client)
+        for symbol in dict.fromkeys(s.symbol for s in old):
+            if symbol not in new_symbols:
+                self._leave_ticker(symbol, client)
+
+    def _join_ticker(self, client: Listener, contract: Contract):
+        """Add client to the ticker's spot stream and, a stock or ETF's,
+        its trades and book."""
+        symbol = contract.symbol
+        _join(self._spots, symbol, client, lambda: SpotStream(self._level_1, contract))
+        if contract.secType == "STK":
+            _join(self._books, symbol, client, lambda: self._open_book(contract))
+            _join(self._trades, symbol, client, lambda: self._open_trades(contract))
+        else:
+            # An index has no trades taken
+            client(liquidity_message(symbol, "off"))
 
     def interrupt(self):
         """IB dropped: the trades' groups are closed, and what they and the
@@ -163,11 +195,11 @@ class Subscriptions:
         ]:
             stream.reopen()
         pending, self._pending = self._pending, {}
-        for client, (symbol, interval) in pending.items():
+        for client, subscriptions in pending.items():
             try:
-                await self.subscribe(client, symbol, interval)
-            except (UnknownTicker, ConnectionError) as error:
-                log.warning("Not subscribing to %s: %s", symbol, error)
+                await self.subscribe(client, subscriptions)
+            except ConnectionError as error:
+                log.warning("Not subscribing to %s: %s", subscriptions, error)
         if self.market_open:
             self._watch_liquidity()
 
@@ -310,18 +342,16 @@ class Subscriptions:
         return list(self._spots)
 
     def send(self, symbol: str, message: dict):
-        """Send message to each client subscribed to symbol."""
-        for client, subscription in list(self._subscribed.items()):
-            if subscription.symbol == symbol:
+        """Send message to each client subscribed to symbol, once however
+        many intervals it has it at."""
+        for client, subscriptions in list(self._subscribed.items()):
+            if any(s.symbol == symbol for s in subscriptions):
                 client(message)
 
     def unsubscribe(self, client: Listener):
         """Subscribe client to nothing."""
         self._pending.pop(client, None)
-        old = self._subscribed.pop(client, None)
-        if old is not None:
-            self._leave_ticker(old.symbol, client)
-            _leave(self._candles, old, client)
+        self._set_subscriptions(client, {})
 
     def _leave_ticker(self, symbol: str, client: Listener):
         """Take client off symbol's spot stream, the ticker's last client

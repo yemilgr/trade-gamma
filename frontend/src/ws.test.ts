@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { hear } from './ws.ts'
+import { hear, subscribeMessage } from './ws.ts'
 
 describe('hear', () => {
   test('is IB coming back', () => {
@@ -41,5 +41,18 @@ describe('hear', () => {
 
   test('is not a status heard again', () => {
     expect(hear('active', 'active', true)).toEqual({ heard: 'active', comesBack: false })
+  })
+})
+
+describe('subscribeMessage', () => {
+  test('declares the whole list of what the page watches', () => {
+    expect(JSON.parse(subscribeMessage([{ symbol: 'SPY', interval: '5m' }]))).toEqual({
+      type: 'subscribe',
+      subscriptions: [{ symbol: 'SPY', interval: '5m' }],
+    })
+  })
+
+  test('declares nothing watched as an empty list', () => {
+    expect(JSON.parse(subscribeMessage([]))).toEqual({ type: 'subscribe', subscriptions: [] })
   })
 })

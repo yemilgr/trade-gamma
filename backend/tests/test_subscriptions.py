@@ -7,7 +7,7 @@ import pytest
 from conftest import bar, until
 
 from src.candles import CandleCache
-from src.contracts import Contracts, UnknownTicker
+from src.contracts import Contracts
 from src.store import Store
 from src.subscriptions import Subscriptions
 
@@ -26,7 +26,7 @@ def of_type(kind: str, messages: list[dict]) -> list[dict]:
 async def test_a_client_gets_each_update_of_the_candle_in_progress(subscriptions, ib):
     client = []
 
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
     [stream] = ib.bar_streams
     ib.update_bar(
@@ -53,7 +53,7 @@ async def test_a_client_gets_each_update_of_the_candle_in_progress(subscriptions
 async def test_a_client_gets_the_spot_each_time_it_changes(subscriptions, ib):
     client = []
 
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     ib.tick("SPY", at=datetime(2026, 10, 22, 19, 44, tzinfo=UTC), last=763.53)
     ib.tick("SPY", bid=763.50, bidSize=300)  # the last price, so the spot, stays
     ib.tick("SPY", last=763.60)
@@ -73,8 +73,8 @@ async def test_clients_watching_the_same_ticker_and_interval_share_ibs_streams(
 ):
     first, second = [], []
 
-    await subscriptions.subscribe(first.append, "SPY", "5m")
-    await subscriptions.subscribe(second.append, "spy", "5m")
+    await subscriptions.subscribe(first.append, [("SPY", "5m")])
+    await subscriptions.subscribe(second.append, [("spy", "5m")])
     await until(lambda: ib.bar_streams)
     ib.tick("SPY", last=763.53)
     ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763, 763.5))
@@ -89,8 +89,8 @@ async def test_ibs_streams_are_cancelled_once_their_last_client_leaves(
     subscriptions, ib
 ):
     first, second = [].append, [].append
-    await subscriptions.subscribe(first, "SPY", "5m")
-    await subscriptions.subscribe(second, "SPY", "5m")
+    await subscriptions.subscribe(first, [("SPY", "5m")])
+    await subscriptions.subscribe(second, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
 
     subscriptions.unsubscribe(first)
@@ -104,10 +104,10 @@ async def test_changing_interval_replaces_the_candle_stream_and_keeps_the_spot_l
     subscriptions, ib
 ):
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
 
-    await subscriptions.subscribe(client, "SPY", "1m")
+    await subscriptions.subscribe(client, [("SPY", "1m")])
     await until(lambda: len(ib.historical_requests) == 2)
 
     [stream] = ib.bar_streams
@@ -117,10 +117,10 @@ async def test_changing_interval_replaces_the_candle_stream_and_keeps_the_spot_l
 
 async def test_changing_ticker_replaces_both_streams(subscriptions, ib):
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
 
-    await subscriptions.subscribe(client, "AAPL", "5m")
+    await subscriptions.subscribe(client, [("AAPL", "5m")])
     await until(lambda: len(ib.historical_requests) == 2)
 
     [stream] = ib.bar_streams
@@ -133,7 +133,7 @@ async def test_a_candle_stream_left_before_ib_answers_is_cancelled_once_it_does(
 ):
     ib.history_answer = asyncio.Event()
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     await until(lambda: ib.historical_requests)
 
     subscriptions.unsubscribe(client)
@@ -146,10 +146,10 @@ async def test_a_client_joining_a_ticker_already_watched_gets_its_spot_at_once(
     subscriptions, ib
 ):
     first, second = [], []
-    await subscriptions.subscribe(first.append, "SPY", "5m")
+    await subscriptions.subscribe(first.append, [("SPY", "5m")])
     ib.tick("SPY", last=763.53)
 
-    await subscriptions.subscribe(second.append, "SPY", "15m")
+    await subscriptions.subscribe(second.append, [("SPY", "15m")])
 
     assert [(m["type"], m.get("price")) for m in second] == [
         ("spot", 763.53),
@@ -166,7 +166,7 @@ async def test_a_client_gets_the_last_two_candles_once_its_stream_opens(subscrip
     ]
     client = []
 
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     await until(lambda: len(of_type("candle", client)) == 2)
 
     assert [m["bar"]["time"] for m in of_type("candle", client)] == [
@@ -182,28 +182,110 @@ async def test_a_client_joining_a_candle_stream_gets_its_last_two_candles_at_onc
         bar("2026-10-22T19:50:00Z", 762.4, 763.2, 762.3, 763.1),
         bar("2026-10-22T19:55:00Z", 763.1, 763.6, 763.0, 763.5),
     ]
-    await subscriptions.subscribe([].append, "SPY", "5m")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
     ib.update_bar(ib.bar_streams[0], bar("2026-10-22T19:55:00Z", 763.1, 763.9, 763.0, 763.8))
     second = []
 
-    await subscriptions.subscribe(second.append, "SPY", "5m")
+    await subscriptions.subscribe(second.append, [("SPY", "5m")])
 
     assert [m["bar"]["close"] for m in of_type("candle", second)] == [763.1, 763.8]
 
 
-async def test_subscribing_to_an_unknown_ticker_drops_the_previous_subscription(
+async def test_subscribing_to_only_an_unknown_ticker_drops_the_previous_subscriptions(
     subscriptions, ib
 ):
     ib.unknown_symbols.add("ZZZZ")
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
 
-    with pytest.raises(UnknownTicker):
-        await subscriptions.subscribe(client, "ZZZZ", "5m")
+    await subscriptions.subscribe(client, [("ZZZZ", "5m")])
 
     assert ib.market_data == {} and ib.bar_streams == []
+    assert subscriptions.active() == []
+
+
+async def test_an_unknown_ticker_in_the_list_does_not_keep_the_others_out(
+    subscriptions, ib
+):
+    ib.unknown_symbols.add("ZZZZ")
+    client = []
+
+    await subscriptions.subscribe(client.append, [("ZZZZ", "5m"), ("SPY", "1m")])
+    await until(lambda: ib.bar_streams)
+
+    assert subscriptions.active() == ["SPY"]
+    [stream] = ib.bar_streams
+    assert stream.barSizeSetting == "1 min"
+
+
+async def test_two_tickers_open_two_spots_and_dropping_one_closes_only_its_own(
+    subscriptions, ib
+):
+    inactive = []
+    subscriptions.on_inactive.append(inactive.append)
+    client = []
+    await subscriptions.subscribe(client.append, [("SPY", "5m"), ("QQQ", "5m")])
+    await until(lambda: len(ib.bar_streams) == 2)
+    assert subscriptions.active() == ["SPY", "QQQ"]
+
+    await subscriptions.subscribe(client.append, [("QQQ", "5m")])
+
+    assert subscriptions.active() == ["QQQ"] and inactive == ["SPY"]
+    assert list(ib.market_data) == ["QQQ"]
+    [stream] = ib.bar_streams
+    assert stream.contract.symbol == "QQQ"
+    ib.tick("QQQ", last=640.10)
+    assert of_type("spot", client)[-1]["price"] == 640.10
+
+
+async def test_one_ticker_at_two_intervals_shares_its_spot_and_gets_a_profile_once(
+    subscriptions, ib
+):
+    client = []
+
+    await subscriptions.subscribe(client.append, [("SPY", "1m"), ("SPY", "5m")])
+    await until(lambda: len(ib.bar_streams) == 2)
+    subscriptions.send("SPY", {"type": "profile"})
+    ib.tick("SPY", last=763.53)
+
+    assert ib.market_data_requests == ["SPY"]
+    assert sorted(s.barSizeSetting for s in ib.bar_streams) == ["1 min", "5 mins"]
+    assert len(of_type("profile", client)) == 1
+    assert len(of_type("spot", client)) == 1
+    assert len(of_type("liquidity", client)) == 1
+
+
+async def test_changing_one_interval_of_two_keeps_the_ticker_and_the_other_stream(
+    subscriptions, ib
+):
+    client = [].append
+    await subscriptions.subscribe(client, [("SPY", "1m"), ("SPY", "5m")])
+    await until(lambda: len(ib.bar_streams) == 2)
+    [five] = [s for s in ib.bar_streams if s.barSizeSetting == "5 mins"]
+
+    await subscriptions.subscribe(client, [("SPY", "1m"), ("SPY", "15m")])
+    await until(lambda: len(ib.historical_requests) == 3)
+
+    assert ib.market_data_log == ["+SPY"]
+    assert five not in ib.bar_streams
+    assert sorted(s.barSizeSetting for s in ib.bar_streams) == ["1 min", "15 mins"]
+
+
+async def test_an_empty_list_leaves_the_client_subscribed_to_nothing(subscriptions, ib):
+    inactive = []
+    subscriptions.on_inactive.append(inactive.append)
+    client = []
+    await subscriptions.subscribe(client.append, [("SPY", "5m"), ("QQQ", "1m")])
+    await until(lambda: len(ib.bar_streams) == 2)
+
+    await subscriptions.subscribe(client.append, [])
+    subscriptions.send("SPY", {"type": "profile"})
+
+    assert ib.market_data == {} and ib.bar_streams == []
+    assert subscriptions.active() == [] and sorted(inactive) == ["QQQ", "SPY"]
+    assert of_type("profile", client) == []
 
 
 async def reconnect(ib):
@@ -212,7 +294,7 @@ async def reconnect(ib):
 
 async def test_after_ib_comes_back_the_spot_and_candles_are_requested_again(subscriptions, ib):
     client = []
-    await subscriptions.subscribe(client.append, "SPY", "5m")
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
     ib.drop()
     await reconnect(ib)
@@ -228,7 +310,7 @@ async def test_after_ib_comes_back_the_spot_and_candles_are_requested_again(subs
 
 async def test_a_client_leaving_while_ib_is_down_cancels_nothing_it_forgot(subscriptions, ib):
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     await until(lambda: ib.bar_streams)
     ib.drop()
 
@@ -244,7 +326,7 @@ async def test_a_client_subscribing_while_ib_is_down_is_subscribed_once_it_comes
     ib.drop()
 
     with pytest.raises(ConnectionError):
-        await subscriptions.subscribe(client.append, "SPY", "5m")
+        await subscriptions.subscribe(client.append, [("SPY", "5m")])
     assert subscriptions.active() == []
     await reconnect(ib)
     await subscriptions.resubscribe()
@@ -255,13 +337,29 @@ async def test_a_client_subscribing_while_ib_is_down_is_subscribed_once_it_comes
     assert [message["type"] for message in client] == ["liquidity", "spot"]
 
 
+async def test_a_list_asked_for_while_ib_is_down_is_subscribed_whole_once_it_comes_back(
+    subscriptions, ib
+):
+    client = [].append
+    ib.drop()
+
+    with pytest.raises(ConnectionError):
+        await subscriptions.subscribe(client, [("SPY", "1m"), ("QQQ", "5m"), ("SPY", "5m")])
+    await reconnect(ib)
+    await subscriptions.resubscribe()
+    await until(lambda: len(ib.bar_streams) == 3)
+
+    assert subscriptions.active() == ["SPY", "QQQ"]
+    assert ib.market_data_requests == ["SPY", "QQQ"]
+
+
 async def test_a_client_gone_while_ib_was_down_is_not_subscribed_when_it_comes_back(
     subscriptions, ib
 ):
     client = [].append
     ib.drop()
     with pytest.raises(ConnectionError):
-        await subscriptions.subscribe(client, "SPY", "5m")
+        await subscriptions.subscribe(client, [("SPY", "5m")])
 
     subscriptions.unsubscribe(client)
     await reconnect(ib)
@@ -274,7 +372,7 @@ async def test_the_level_1_line_stays_open_for_another_holder_after_the_last_cli
     subscriptions, ib
 ):
     client = [].append
-    await subscriptions.subscribe(client, "SPY", "5m")
+    await subscriptions.subscribe(client, [("SPY", "5m")])
     contract = await subscriptions.contracts.underlying("SPY")
 
     subscriptions.hold_level_1(contract)
@@ -292,7 +390,7 @@ async def test_a_holder_and_a_client_share_one_level_1_line(subscriptions, ib):
     contract = await subscriptions.contracts.underlying("SPY")
 
     held = subscriptions.hold_level_1(contract)
-    await subscriptions.subscribe([].append, "SPY", "5m")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
 
     assert ib.market_data_log == ["+SPY"]
     assert held is ib.market_data["SPY"]
@@ -303,7 +401,7 @@ async def test_the_level_1_line_is_requested_once_when_ib_comes_back_however_man
     subscriptions, ib
 ):
     contract = await subscriptions.contracts.underlying("SPY")
-    await subscriptions.subscribe([].append, "SPY", "5m")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
     subscriptions.hold_level_1(contract)
     ib.drop()
     await reconnect(ib)

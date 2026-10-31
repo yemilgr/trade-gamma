@@ -1,0 +1,366 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import {
+  chartCount,
+  chartRects,
+  equalize,
+  MIN_CHART_HEIGHT,
+  MIN_CHART_WIDTH,
+  resize,
+  saveLayout,
+  splitSizes,
+  LAYOUT_KINDS,
+  loadLayout,
+  nextActive,
+  setActive,
+  setKind,
+  updateChart,
+  type ChartConfig,
+  type Layout,
+  type LayoutKind,
+  type Rect,
+} from './layout.ts'
+
+afterEach(() => vi.unstubAllGlobals())
+
+// A rectangle on a 120 × 120 area: x, y, width, height
+const r = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height })
+
+describe('the catalog', () => {
+  // Each layout's charts at equal sizes on 120 × 120, by number: in reading
+  // order, left to right and top to bottom, the large one first
+  const RECTS: Record<LayoutKind, Rect[]> = {
+    '1': [r(0, 0, 120, 120)],
+    '2-cols': [r(0, 0, 60, 120), r(60, 0, 60, 120)],
+    '2-rows': [r(0, 0, 120, 60), r(0, 60, 120, 60)],
+    '3-cols': [r(0, 0, 40, 120), r(40, 0, 40, 120), r(80, 0, 40, 120)],
+    '3-rows': [r(0, 0, 120, 40), r(0, 40, 120, 40), r(0, 80, 120, 40)],
+    '1-left-2-right': [r(0, 0, 60, 120), r(60, 0, 60, 60), r(60, 60, 60, 60)],
+    '2-left-1-right': [r(60, 0, 60, 120), r(0, 0, 60, 60), r(0, 60, 60, 60)],
+    '1-top-2-bottom': [r(0, 0, 120, 60), r(0, 60, 60, 60), r(60, 60, 60, 60)],
+    '2-top-1-bottom': [r(0, 60, 120, 60), r(0, 0, 60, 60), r(60, 0, 60, 60)],
+    '2x2': [r(0, 0, 60, 60), r(60, 0, 60, 60), r(0, 60, 60, 60), r(60, 60, 60, 60)],
+    '4-cols': [r(0, 0, 30, 120), r(30, 0, 30, 120), r(60, 0, 30, 120), r(90, 0, 30, 120)],
+    '4-rows': [r(0, 0, 120, 30), r(0, 30, 120, 30), r(0, 60, 120, 30), r(0, 90, 120, 30)],
+    '1-left-3-right': [r(0, 0, 60, 120), r(60, 0, 60, 40), r(60, 40, 60, 40), r(60, 80, 60, 40)],
+    '3-left-1-right': [r(60, 0, 60, 120), r(0, 0, 60, 40), r(0, 40, 60, 40), r(0, 80, 60, 40)],
+    '1-top-3-bottom': [r(0, 0, 120, 60), r(0, 60, 40, 60), r(40, 60, 40, 60), r(80, 60, 40, 60)],
+    '3-top-1-bottom': [r(0, 60, 120, 60), r(0, 0, 40, 60), r(40, 0, 40, 60), r(80, 0, 40, 60)],
+  }
+
+  test('has 1, 2, 6 and 7 layouts of 1 to 4 charts', () => {
+    const counts = [1, 2, 3, 4].map((n) => LAYOUT_KINDS.filter((kind) => chartCount(kind) === n).length)
+    expect(counts).toEqual([1, 2, 6, 7])
+  })
+
+  test.each(Object.entries(RECTS))('%s places its charts in reading order, the large one first', (kind, rects) => {
+    expect(chartCount(kind as LayoutKind)).toBe(rects.length)
+    expect(chartRects(kind as LayoutKind, {}, 120, 120)).toEqual(rects)
+  })
+})
+
+// A chart of symbol at interval, its layers as at first
+function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartConfig {
+  return {
+    symbol,
+    interval,
+    metric: 'VOL',
+    gex: { bars: true, majors: [true, true], zeroGamma: true, expectedMove: true },
+    liquidity: {
+      map: true,
+      bubbles: true,
+      kinds: { buy: true, sell: true, mid: true, off: true },
+      bubblePercentile: 0.99,
+      mapFloor: 0.1,
+      mapMode: 'walls',
+      wallFloor: 0.6,
+      wallSeconds: 60,
+    },
+    indicators: { vwap: false, sma20: false, sma50: false, sma200: false },
+  }
+}
+
+const layout = (kind: LayoutKind, charts: ChartConfig[], active = 0): Layout => ({
+  kind,
+  charts,
+  active,
+  sizes: {},
+})
+
+const symbols = (l: Layout) => l.charts.map((c) => `${c.symbol} ${c.interval}`)
+
+describe('setKind', () => {
+  test('from 4 charts to 2 keeps the 3rd and 4th, and back to 4 brings them back', () => {
+    const four = layout('2x2', [chart('SPY', '1m'), chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    const two = setKind(four, '2-cols')
+    expect(two.kind).toBe('2-cols')
+    expect(symbols(two)).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
+
+    expect(symbols(setKind(two, '1-left-3-right'))).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
+  })
+
+  test('from 1 chart to 3 with none kept makes two copies of the active one', () => {
+    const three = setKind(layout('1', [chart('QQQ', '1m')]), '3-cols')
+
+    expect(symbols(three)).toEqual(['QQQ 1m', 'QQQ 1m', 'QQQ 1m'])
+    expect(three.active).toBe(0)
+  })
+
+  test('brings back the charts kept before copying the active one', () => {
+    const two = layout('2-cols', [chart('SPY'), chart('QQQ'), chart('SPX')], 1)
+
+    expect(symbols(setKind(two, '2x2'))).toEqual(['SPY 5m', 'QQQ 5m', 'SPX 5m', 'QQQ 5m'])
+  })
+
+  test('a copy is a chart of its own', () => {
+    const two = setKind(layout('1', [chart('SPY')]), '2-rows')
+
+    expect(updateChart(two, 1, { interval: '1m' }).charts[0].interval).toBe('5m')
+    two.charts[1].gex.majors[0] = false
+    expect(two.charts[0].gex.majors[0]).toBe(true)
+  })
+
+  test('the active chart left out makes the 1st one active', () => {
+    const four = layout('4-cols', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')], 3)
+
+    expect(setKind(four, '2-rows').active).toBe(0)
+    expect(setKind({ ...four, active: 1 }, '2-rows').active).toBe(1)
+  })
+})
+
+describe('the active chart', () => {
+  const three = layout('3-rows', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')], 0)
+
+  test('is any chart shown', () => {
+    expect(setActive(three, 2).active).toBe(2)
+  })
+
+  test('is never one kept out of sight', () => {
+    expect(setActive(three, 3).active).toBe(0)
+    expect(setActive(three, -1).active).toBe(0)
+  })
+
+  test('moves forward and back among those shown, going round', () => {
+    expect(nextActive(three, 1).active).toBe(1)
+    expect(nextActive({ ...three, active: 2 }, 1).active).toBe(0)
+    expect(nextActive(three, -1).active).toBe(2)
+    expect(nextActive(layout('1', [chart('SPY')]), 1).active).toBe(0)
+  })
+})
+
+describe('updateChart', () => {
+  test('changes the ticker, the interval or a layer of one chart', () => {
+    const two = layout('2-cols', [chart('SPY'), chart('QQQ')])
+
+    const changed = updateChart(updateChart(two, 1, { symbol: 'SPX' }), 1, { metric: 'OI' })
+
+    expect(changed.charts[1]).toEqual({ ...chart('SPX'), metric: 'OI' })
+    expect(changed.charts[0]).toEqual(chart('SPY'))
+    expect(two.charts[1].symbol).toBe('QQQ')
+  })
+})
+
+// The fractions of the split at path, rounded so floats compare
+const fractionsAt = (l: Layout, path: number[]) =>
+  splitSizes(l.kind, l.sizes, path).map((f) => Math.round(f * 1e6) / 1e6)
+
+describe('resize', () => {
+  test('sets the fractions of a split, adding up to 1', () => {
+    const two = resize(layout('2-cols', [chart('SPY'), chart('QQQ')]), [], [3, 1], 1000)
+
+    expect(fractionsAt(two, [])).toEqual([0.75, 0.25])
+  })
+
+  test('keeps each chart at its least width', () => {
+    const two = resize(layout('2-cols', [chart('SPY'), chart('QQQ')]), [], [0.95, 0.05], 1000)
+
+    expect(MIN_CHART_WIDTH).toBe(160)
+    expect(fractionsAt(two, [])).toEqual([0.84, 0.16])
+  })
+
+  test('keeps each chart at its least height', () => {
+    // The 2x2's rows, each of two charts side by side
+    const four = layout('2x2', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')])
+
+    expect(MIN_CHART_HEIGHT).toBe(120)
+    expect(fractionsAt(resize(four, [], [0.05, 0.95], 400), [])).toEqual([0.3, 0.7])
+  })
+
+  test('keeps a stack of charts as wide as one of them must be', () => {
+    const three = layout('1-left-2-right', [chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    expect(fractionsAt(resize(three, [], [0.9, 0.1], 400), [])).toEqual([0.6, 0.4])
+  })
+
+  test('takes what a chart is short of from the others, as they were', () => {
+    const three = layout('3-cols', [chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    const resized = resize(three, [], [0.02, 0.49, 0.49], 1000)
+
+    expect(fractionsAt(resized, [])).toEqual([0.16, 0.42, 0.42])
+  })
+
+  test('shares out a split too small for its charts by what each must have', () => {
+    const three = layout('1-left-2-right', [chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    expect(fractionsAt(resize(three, [1], [0.9, 0.1], 200), [1])).toEqual([0.5, 0.5])
+  })
+
+  test('sets the split at its path alone, and no other layout', () => {
+    const three = layout('1-left-3-right', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')])
+    const sizes = { '2-cols': [[0.3, 0.7]] }
+
+    const resized = resize({ ...three, sizes }, [1], [0.5, 0.25, 0.25], 800)
+
+    expect(fractionsAt(resized, [1])).toEqual([0.5, 0.25, 0.25])
+    expect(fractionsAt(resized, [])).toEqual([0.5, 0.5])
+    expect(resized.sizes['2-cols']).toEqual([[0.3, 0.7]])
+    expect(fractionsAt(setKind(resized, '2-cols'), [])).toEqual([0.3, 0.7])
+    expect(fractionsAt(setKind(setKind(resized, '2-cols'), '1-left-3-right'), [1])).toEqual([0.5, 0.25, 0.25])
+  })
+
+  test('equalize shares a split out equally again', () => {
+    const two = resize(layout('2-rows', [chart('SPY'), chart('QQQ')]), [], [3, 1], 1000)
+
+    expect(fractionsAt(equalize(two, []), [])).toEqual([0.5, 0.5])
+  })
+})
+
+describe('chartRects', () => {
+  test('covers the area with no overlap, whatever the sizes', () => {
+    let four = layout('1-top-3-bottom', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')])
+    four = resize(resize(four, [], [0.7, 0.3], 900), [1], [0.17, 0.5, 0.33], 1300)
+
+    const rects = chartRects(four.kind, four.sizes, 1300, 900)
+
+    const area = rects.reduce((sum, { width, height }) => sum + width * height, 0)
+    expect(area).toBeCloseTo(1300 * 900)
+    for (const [i, a] of rects.entries()) {
+      for (const b of rects.slice(i + 1)) {
+        const apart =
+          a.x + a.width <= b.x + 1e-9 ||
+          b.x + b.width <= a.x + 1e-9 ||
+          a.y + a.height <= b.y + 1e-9 ||
+          b.y + b.height <= a.y + 1e-9
+        expect(apart).toBe(true)
+      }
+    }
+  })
+})
+
+// A localStorage that keeps what it's given, or throws as a private window's may
+function stubStorage(store: Record<string, string> | 'throws') {
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => {
+      if (store === 'throws') throw new Error('denied')
+      return store[key] ?? null
+    },
+    setItem: (key: string, value: string) => {
+      if (store === 'throws') throw new Error('denied')
+      store[key] = value
+    },
+  })
+}
+
+const KEY = 'trade-gamma.layout'
+
+const kept = (value: object) => ({ [KEY]: JSON.stringify({ version: 1, ...value }) })
+
+describe('the layout kept in the browser', () => {
+  test('comes back as it was left', () => {
+    const store = {}
+    stubStorage(store)
+    let four = layout('2x2', [chart('SPY', '1m'), { ...chart('QQQ'), metric: 'OI' }, chart('SPX'), chart('AAPL')], 2)
+    four = resize(four, [1], [0.3, 0.7], 900)
+
+    saveLayout(four)
+
+    expect(loadLayout()).toEqual(four)
+  })
+
+  test('is first the chart of before, from what this browser kept of it', () => {
+    const store = {
+      'trade-gamma.recents': JSON.stringify([{ symbol: 'QQQ', name: null, exchange: null, kind: 'stock' }]),
+      'trade-gamma.interval': '1m',
+      'trade-gamma.gex-layers': JSON.stringify({ bars: false }),
+      'trade-gamma.liquidity-layers': JSON.stringify({ map: false }),
+      'trade-gamma.indicators': JSON.stringify({ sma200: true }),
+    }
+    stubStorage(store)
+    const before = { ...store }
+
+    const first = chart('QQQ', '1m')
+    expect(loadLayout()).toEqual(
+      layout('1', [
+        {
+          ...first,
+          gex: { ...first.gex, bars: false },
+          liquidity: { ...first.liquidity, map: false },
+          indicators: { ...first.indicators, sma200: true },
+        },
+      ]),
+    )
+    // Neither removed nor written again
+    expect(store).toEqual(before)
+  })
+
+  test('is first a chart of SPY at 5m, its layers as at first, with nothing kept', () => {
+    stubStorage({})
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY')]))
+  })
+
+  test('is the chart of before if what was kept is not a layout', () => {
+    stubStorage({ [KEY]: '{"version": 2}', 'trade-gamma.interval': '15m' })
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY', '15m')]))
+    stubStorage({ [KEY]: 'not json' })
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY')]))
+  })
+
+  test('takes each field it can read, and the default for each it cannot', () => {
+    stubStorage(
+      kept({
+        kind: '2-cols',
+        charts: [
+          { symbol: 'QQQ', interval: '7m', metric: 'OI', gex: 'all of it', liquidity: { bubbles: false } },
+          'not a chart',
+          { symbol: 42, interval: '1h', metric: 'GEX', indicators: { vwap: true } },
+        ],
+        active: 1,
+        sizes: { '2-cols': [[3, 1]], '2-rows': [[0.5, 0.5, 0.5]], nope: [[1, 1]] },
+      }),
+    )
+
+    const read = loadLayout()
+
+    expect(read.kind).toBe('2-cols')
+    expect(read.charts).toEqual([
+      { ...chart('QQQ'), metric: 'OI', liquidity: { ...chart('QQQ').liquidity, bubbles: false } },
+      { ...chart('SPY', '1h'), indicators: { ...chart('SPY').indicators, vwap: true } },
+    ])
+    expect(read.active).toBe(1)
+    expect(read.sizes).toEqual({ '2-cols': [[0.75, 0.25]] })
+  })
+
+  test('an unknown layout is 1 chart, and an active one out of range the 1st', () => {
+    stubStorage(kept({ kind: '5-cols', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY'), chart('QQQ')]))
+    stubStorage(kept({ kind: 'toString', charts: [chart('SPY')], active: 0, sizes: {} }))
+    expect(loadLayout().kind).toBe('1')
+
+    stubStorage(kept({ kind: '2-rows', charts: [chart('SPY'), chart('QQQ')], active: 7, sizes: {} }))
+    expect(loadLayout().active).toBe(0)
+  })
+
+  test('fills a layout short of charts with copies of the active one', () => {
+    stubStorage(kept({ kind: '3-rows', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
+
+    expect(symbols(loadLayout())).toEqual(['SPY 5m', 'QQQ 5m', 'QQQ 5m'])
+  })
+
+  test('is the chart of SPY at 5m if the browser keeps nothing, and is not kept', () => {
+    stubStorage('throws')
+
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY')]))
+    expect(() => saveLayout(layout('1', [chart('QQQ')]))).not.toThrow()
+  })
+})

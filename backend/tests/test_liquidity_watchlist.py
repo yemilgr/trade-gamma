@@ -76,7 +76,9 @@ def test_a_client_of_a_ticker_outside_the_watchlist_opens_and_cancels_its_flow(
         client.portal.call(until, lambda: "SPY" in ib.tick_by_tick)
         with client.websocket_connect("/ws") as ws:
             ws.receive_json()
-            ws.send_json({"type": "subscribe", "symbol": "AAPL", "interval": "5m"})
+            ws.send_json(
+                {"type": "subscribe", "subscriptions": [{"symbol": "AAPL", "interval": "5m"}]}
+            )
             client.portal.call(until, lambda: "AAPL" in ib.tick_by_tick)
         client.portal.call(until, lambda: "AAPL" not in ib.tick_by_tick)
 

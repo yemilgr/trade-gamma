@@ -9,7 +9,7 @@ export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
 // the backend hasn't said (or /ws is closed)
 export type BackendState = { status: ConnectionStatus; market: Market | null }
 
-// What the client watches: one ticker at one candle interval
+// What the client watches: a ticker at a candle interval
 export type Subscription = { symbol: string; interval: Interval }
 
 // Milliseconds between attempts to reopen /ws: doubling from the first, capped
@@ -41,9 +41,15 @@ export function hear(
   return { heard: status, comesBack }
 }
 
+// The subscribe message: the whole list of what the page watches, which
+// replaces whatever it watched before
+export function subscribeMessage(subscriptions: Subscription[]): string {
+  return JSON.stringify({ type: 'subscribe', subscriptions })
+}
+
 function subscribe(socket: WebSocket, subscription: Subscription | null) {
   if (subscription) {
-    socket.send(JSON.stringify({ type: 'subscribe', ...subscription }))
+    socket.send(subscribeMessage([subscription]))
   }
 }
 

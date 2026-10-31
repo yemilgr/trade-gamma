@@ -18,13 +18,18 @@ const KEY = 'trade-gamma.gex-layers'
  * or what it kept isn't layers. A layer it kept no value for is on.
  */
 export function loadGexLayers(): GexLayers {
-  let kept: Record<string, unknown> | null = null
+  let parsed: unknown = null
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (parsed && typeof parsed === 'object') kept = parsed as Record<string, unknown>
+    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {
     // Unreadable: start with all on
   }
+  return gexLayersOf(parsed)
+}
+
+/** Value read as GEX layers, as loadGexLayers reads what's kept. */
+export function gexLayersOf(value: unknown): GexLayers {
+  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
   const on = (value: unknown) => (typeof value === 'boolean' ? value : true)
   const majors = Array.isArray(kept?.majors) ? kept.majors : []
   return {

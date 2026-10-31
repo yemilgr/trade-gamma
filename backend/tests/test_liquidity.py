@@ -24,7 +24,7 @@ def open_market(ib):
 
 
 def subscribe(client, ws, ib, symbol="SPY"):
-    ws.send_json({"type": "subscribe", "symbol": symbol, "interval": "5m"})
+    ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": symbol, "interval": "5m"}]})
     client.portal.call(until, lambda: ib.bar_streams)
 
 
@@ -206,7 +206,7 @@ def test_an_index_asks_for_no_trades(serve, ports, ib):
     ib.liquid_hours["SPY"] = HOURS
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"type": "subscribe", "symbol": "SPX", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPX", "interval": "5m"}]})
         client.portal.call(until, lambda: ib.bar_streams)
         client.portal.call(until, lambda: "SPX" in ib.market_data)
 

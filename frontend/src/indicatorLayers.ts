@@ -12,13 +12,18 @@ const KEY = 'trade-gamma.indicators'
  * of them in a private window, or at first) is off.
  */
 export function loadIndicatorLayers(): IndicatorLayers {
-  let kept: Record<string, unknown> | null = null
+  let parsed: unknown = null
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (parsed && typeof parsed === 'object') kept = parsed as Record<string, unknown>
+    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {
     // Unreadable: start with all off
   }
+  return indicatorLayersOf(parsed)
+}
+
+/** Value read as the indicators on, as loadIndicatorLayers reads what's kept. */
+export function indicatorLayersOf(value: unknown): IndicatorLayers {
+  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
   return perIndicator(({ id }) => kept?.[id] === true)
 }
 

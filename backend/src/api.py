@@ -82,27 +82,62 @@ def drawing_key(drawing_id: str) -> str:
         return drawing_id
 
 
+# The most (ticker, interval)s a client is subscribed to: a layout's charts
+# (MAX_CHARTS in frontend/src/layout.ts)
+MAX_SUBSCRIPTIONS = 4
+
+
 def status_message(ib_status: IbStatus, market: Market) -> dict:
     return {"type": "status", "ib": ib_status, "market": market}
+
+
+def wanted_subscriptions(message: dict) -> list[tuple[str, Interval]] | None:
+    """The (ticker, interval)s a subscribe message asks for: each once, at
+    most MAX_SUBSCRIPTIONS, an invalid one ignored with a WARNING. None,
+    with a WARNING, if it has no list of them."""
+    entries = message.get("subscriptions")
+    if not isinstance(entries, list):
+        log.warning("Ignoring an invalid subscribe message: %s", message)
+        return None
+    wanted: list[tuple[str, Interval]] = []
+    for entry in entries:
+        symbol = entry.get("symbol") if isinstance(entry, dict) else None
+        interval = entry.get("interval") if isinstance(entry, dict) else None
+        if not isinstance(symbol, str) or interval not in INTERVALS:
+            log.warning("Ignoring an invalid subscription: %s", entry)
+            continue
+        # As Contracts.underlying reads it, so spy and SPY count once
+        symbol = symbol.strip().upper()
+        if (symbol, interval) not in wanted:
+            wanted.append((symbol, interval))
+    if len(wanted) > MAX_SUBSCRIPTIONS:
+        log.warning(
+            "Subscribing to only the first %d of %d: %s",
+            MAX_SUBSCRIPTIONS,
+            len(wanted),
+            wanted,
+        )
+        wanted = wanted[:MAX_SUBSCRIPTIONS]
+    return wanted
 
 
 async def receive_subscriptions(
     websocket: WebSocket, subscriptions: Subscriptions, client: Listener
 ):
-    """Watch what each subscribe message from client asks for, until it closes."""
+    """Subscribe client to the list each of its subscribe messages asks
+    for, until it closes."""
     with suppress(WebSocketDisconnect):
         while True:
             message = await websocket.receive_json()
-            if message.get("type") != "subscribe":
+            if not isinstance(message, dict) or message.get("type") != "subscribe":
                 continue
-            symbol, interval = message.get("symbol"), message.get("interval")
-            if not isinstance(symbol, str) or interval not in INTERVALS:
-                log.warning("Ignoring an invalid subscribe message: %s", message)
+            wanted = wanted_subscriptions(message)
+            if wanted is None:
                 continue
             try:
-                await subscriptions.subscribe(client, symbol, interval)
-            except (UnknownTicker, ConnectionError) as error:
-                log.warning("Not subscribing to %s: %s", symbol, error)
+                await subscriptions.subscribe(client, wanted)
+            except ConnectionError as error:
+                log.warning("Not subscribing to %s: %s", wanted, error)
 
 
 def create_app(

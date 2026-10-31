@@ -39,13 +39,18 @@ const KEY = 'trade-gamma.liquidity-layers'
  * 0.6 held a minute, and as points from 0.1.
  */
 export function loadLayers(): Layers {
-  let kept: Record<string, unknown> | null = null
+  let parsed: unknown = null
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (parsed && typeof parsed === 'object') kept = parsed as Record<string, unknown>
+    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
   } catch {
     // Unreadable: start as at first
   }
+  return layersOf(parsed)
+}
+
+/** Value read as liquidity layers, as loadLayers reads what's kept. */
+export function layersOf(value: unknown): Layers {
+  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
   const on = (value: unknown) => (typeof value === 'boolean' ? value : true)
   const among = (value: unknown, choices: number[], first: number) =>
     typeof value === 'number' && choices.includes(value) ? value : first

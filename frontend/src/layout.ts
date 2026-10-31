@@ -1,0 +1,356 @@
+// The layout: the page split into 1 to 4 charts (spec 17), each with its
+// ticker, interval and layers, one of them active. Pure but for loadLayout
+// and saveLayout, which keep it in the browser.
+
+import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
+import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
+import { INTERVALS, loadInterval, type Interval } from './interval.ts'
+import { layersOf, loadLayers, type Layers } from './layers.ts'
+import { loadRecents } from './recents.ts'
+import type { Metric } from './types.ts'
+
+// A split's children side by side (row) or stacked (column)
+export type Direction = 'row' | 'column'
+
+// A split of the area among its children, or a chart's place in it: the
+// chart's number, from 0, is its index in the layout's charts
+export type Split = { direction: Direction; children: Node[] }
+export type Slot = { chart: number }
+export type Node = Split | Slot
+
+export type Rect = { x: number; y: number; width: number; height: number }
+
+const row = (...children: Node[]): Split => ({ direction: 'row', children })
+const column = (...children: Node[]): Split => ({ direction: 'column', children })
+const slots = (...charts: number[]): Slot[] => charts.map((chart) => ({ chart }))
+
+// Each layout's tree, in the selector's order. Its charts are numbered in
+// reading order, left to right and top to bottom, the large one first
+export const CATALOG = {
+  '1': { chart: 0 },
+  '2-cols': row(...slots(0, 1)),
+  '2-rows': column(...slots(0, 1)),
+  '3-cols': row(...slots(0, 1, 2)),
+  '3-rows': column(...slots(0, 1, 2)),
+  '1-left-2-right': row({ chart: 0 }, column(...slots(1, 2))),
+  '2-left-1-right': row(column(...slots(1, 2)), { chart: 0 }),
+  '1-top-2-bottom': column({ chart: 0 }, row(...slots(1, 2))),
+  '2-top-1-bottom': column(row(...slots(1, 2)), { chart: 0 }),
+  '2x2': column(row(...slots(0, 1)), row(...slots(2, 3))),
+  '4-cols': row(...slots(0, 1, 2, 3)),
+  '4-rows': column(...slots(0, 1, 2, 3)),
+  '1-left-3-right': row({ chart: 0 }, column(...slots(1, 2, 3))),
+  '3-left-1-right': row(column(...slots(1, 2, 3)), { chart: 0 }),
+  '1-top-3-bottom': column({ chart: 0 }, row(...slots(1, 2, 3))),
+  '3-top-1-bottom': column(row(...slots(1, 2, 3)), { chart: 0 }),
+} satisfies Record<string, Node>
+
+export type LayoutKind = keyof typeof CATALOG
+
+export const LAYOUT_KINDS = Object.keys(CATALOG) as LayoutKind[]
+
+export function isSplit(node: Node): node is Split {
+  return 'children' in node
+}
+
+function countSlots(node: Node): number {
+  return isSplit(node) ? node.children.reduce((sum, child) => sum + countSlots(child), 0) : 1
+}
+
+/** How many charts the layout shows. */
+export function chartCount(kind: LayoutKind): number {
+  return countSlots(CATALOG[kind])
+}
+
+// A split's place in its layout's tree: the index of each child on the way
+// to it from the root
+export type Path = number[]
+
+/** The layout's splits, root first and each before its children: the order of its sizes. */
+export function splitPaths(kind: LayoutKind): Path[] {
+  const paths: Path[] = []
+  const walk = (node: Node, path: Path) => {
+    if (!isSplit(node)) return
+    paths.push(path)
+    node.children.forEach((child, i) => walk(child, [...path, i]))
+  }
+  walk(CATALOG[kind], [])
+  return paths
+}
+
+// The fractions of each split of a layout, in splitPaths' order, each
+// adding up to 1; by layout, a layout with none at equal sizes
+export type Sizes = Partial<Record<LayoutKind, number[][]>>
+
+const equal = (n: number) => Array.from({ length: n }, () => 1 / n)
+
+/** The fractions of the split at path of kind's tree: those kept, else equal. */
+export function splitSizes(kind: LayoutKind, sizes: Sizes, path: Path): number[] {
+  const at = splitPaths(kind).findIndex((p) => samePath(p, path))
+  const split = nodeAt(kind, path)
+  const n = split && isSplit(split) ? split.children.length : 0
+  const kept = sizes[kind]?.[at]
+  return kept?.length === n ? kept : equal(n)
+}
+
+function samePath(a: Path, b: Path): boolean {
+  return a.length === b.length && a.every((step, i) => step === b[i])
+}
+
+/** The node at path of kind's tree, or undefined if there's none. */
+export function nodeAt(kind: LayoutKind, path: Path): Node | undefined {
+  let node: Node | undefined = CATALOG[kind]
+  for (const step of path) node = node && isSplit(node) ? node.children[step] : undefined
+  return node
+}
+
+/**
+ * Where each of kind's charts goes on a width × height area, by number, its
+ * splits at the fractions in sizes (equal for a split it has none for).
+ * Each starts where the one before it ends, so they cover it with no gaps.
+ */
+export function chartRects(kind: LayoutKind, sizes: Sizes, width: number, height: number): Rect[] {
+  const rects: Rect[] = []
+  const place = (node: Node, path: Path, area: Rect) => {
+    if (!isSplit(node)) {
+      rects[node.chart] = area
+      return
+    }
+    const fractions = splitSizes(kind, sizes, path)
+    const horizontal = node.direction === 'row'
+    const start = horizontal ? area.x : area.y
+    const extent = horizontal ? area.width : area.height
+    let before = 0
+    node.children.forEach((child, i) => {
+      const from = i === 0 ? start : start + extent * before
+      before += fractions[i]
+      const to = i === node.children.length - 1 ? start + extent : start + extent * before
+      place(
+        child,
+        [...path, i],
+        horizontal
+          ? { x: from, y: area.y, width: to - from, height: area.height }
+          : { x: area.x, y: from, width: area.width, height: to - from },
+      )
+    })
+  }
+  place(CATALOG[kind], [], { x: 0, y: 0, width, height })
+  return rects
+}
+
+// What's kept of a chart: its ticker, its interval and its layers. Its view
+// (live, a past session or profile) isn't: each opens live
+export type ChartConfig = {
+  symbol: string
+  interval: Interval
+  metric: Metric
+  gex: GexLayers
+  liquidity: Layers
+  indicators: IndicatorLayers
+}
+
+// The most charts a layout has
+export const MAX_CHARTS = 4 // MAX_SUBSCRIPTIONS in backend/src/api.py
+
+export type Layout = {
+  kind: LayoutKind
+  // At least as many as kind shows, in its order: those past them are kept
+  // for when a layout of more charts brings them back
+  charts: ChartConfig[]
+  // The index of the active chart, always one shown
+  active: number
+  sizes: Sizes
+}
+
+/**
+ * Layout as kind: its first charts stay, the rest are kept for later. If it
+ * needs more, those kept come back first, then copies of the active one.
+ * The active one left out makes the 1st active.
+ */
+export function setKind(layout: Layout, kind: LayoutKind): Layout {
+  const count = chartCount(kind)
+  const charts = [...layout.charts]
+  while (charts.length < count) charts.push(structuredClone(layout.charts[layout.active]))
+  return { ...layout, kind, charts, active: layout.active < count ? layout.active : 0 }
+}
+
+/** Layout with the chart at index active, if it's one shown. */
+export function setActive(layout: Layout, index: number): Layout {
+  const shown = Number.isInteger(index) && index >= 0 && index < chartCount(layout.kind)
+  return shown ? { ...layout, active: index } : layout
+}
+
+/** Layout with the chart step charts on from the active one active, going round those shown. */
+export function nextActive(layout: Layout, step: number): Layout {
+  const count = chartCount(layout.kind)
+  return { ...layout, active: (((layout.active + step) % count) + count) % count }
+}
+
+/** Layout with the chart at index changed: its ticker, interval or a layer. */
+export function updateChart(layout: Layout, index: number, change: Partial<ChartConfig>): Layout {
+  if (!(index in layout.charts)) return layout
+  const charts = layout.charts.map((chart, i) => (i === index ? { ...chart, ...change } : chart))
+  return { ...layout, charts }
+}
+
+// The least a chart is, in pixels, however a split is dragged
+export const MIN_CHART_WIDTH = 160
+export const MIN_CHART_HEIGHT = 120
+
+/** The least node can be along direction: a split's charts side by side add up, stacked the widest counts. */
+function minExtent(node: Node, direction: Direction): number {
+  if (!isSplit(node)) return direction === 'row' ? MIN_CHART_WIDTH : MIN_CHART_HEIGHT
+  const mins = node.children.map((child) => minExtent(child, direction))
+  return node.direction === direction ? mins.reduce((a, b) => a + b, 0) : Math.max(...mins)
+}
+
+/**
+ * Fractions as near those wanted as lets each child have its least, of a
+ * split extent pixels long: a child short of it gets it, from the others
+ * in the shares they had. A split too short for them all shares it out by
+ * what each must have.
+ */
+function clamp(wanted: number[], mins: number[], extent: number): number[] {
+  const least = mins.reduce((a, b) => a + b, 0)
+  if (least >= extent) return mins.map((min) => min / least)
+  const shares = wanted.map((w) => (Number.isFinite(w) && w > 0 ? w : 0))
+  if (!shares.some((share) => share > 0)) shares.fill(1)
+  const fixed = new Set<number>()
+  for (;;) {
+    const free = extent - [...fixed].reduce((sum, i) => sum + mins[i], 0)
+    const weight = shares.reduce((sum, share, i) => (fixed.has(i) ? sum : sum + share), 0)
+    const pixels = shares.map((share, i) => (fixed.has(i) ? mins[i] : (share / weight) * free))
+    const short = pixels.flatMap((px, i) => (!fixed.has(i) && px < mins[i] ? [i] : []))
+    if (short.length === 0) return pixels.map((px) => px / extent)
+    for (const i of short) fixed.add(i)
+  }
+}
+
+/** Layout with the split at path at fractions, as given. */
+function withSizes(layout: Layout, path: Path, fractions: number[]): Layout {
+  const kind = layout.kind
+  const paths = splitPaths(kind)
+  const all = paths.map((p) => (samePath(p, path) ? fractions : splitSizes(kind, layout.sizes, p)))
+  return { ...layout, sizes: { ...layout.sizes, [kind]: all } }
+}
+
+/**
+ * Layout with the split at path of its layout at fractions near sizes (any
+ * positive numbers, in its children's order), none of its charts under
+ * MIN_CHART_WIDTH × MIN_CHART_HEIGHT, the split extent pixels long (its
+ * width if its children are side by side, else its height). Another
+ * layout's sizes stay as they were.
+ */
+export function resize(layout: Layout, path: Path, sizes: number[], extent: number): Layout {
+  const split = nodeAt(layout.kind, path)
+  if (!split || !isSplit(split) || sizes.length !== split.children.length) return layout
+  const mins = split.children.map((child) => minExtent(child, split.direction))
+  return withSizes(layout, path, clamp(sizes, mins, extent))
+}
+
+/** Layout with the split at path of its layout shared out equally. */
+export function equalize(layout: Layout, path: Path): Layout {
+  const split = nodeAt(layout.kind, path)
+  if (!split || !isSplit(split)) return layout
+  return withSizes(layout, path, equal(split.children.length))
+}
+
+// Where this browser keeps the layout, and the version of what it keeps
+const KEY = 'trade-gamma.layout'
+const VERSION = 1
+
+/**
+ * The chart of before layouts: the last ticker loaded (else SPY), the
+ * interval and layers this browser kept, and VOL. What it kept stays.
+ */
+function chartOfBefore(): ChartConfig {
+  return {
+    symbol: loadRecents()[0]?.symbol ?? 'SPY',
+    interval: loadInterval(),
+    metric: 'VOL',
+    gex: loadGexLayers(),
+    liquidity: loadLayers(),
+    indicators: loadIndicatorLayers(),
+  }
+}
+
+type Kept = Record<string, unknown>
+
+const isKept = (value: unknown): value is Kept => typeof value === 'object' && value !== null
+
+/** The chart value is, each field it has no valid value for as at first; null if it isn't one. */
+function chartOf(value: unknown): ChartConfig | null {
+  if (!isKept(value) || Array.isArray(value)) return null
+  const { symbol, interval, metric } = value
+  return {
+    symbol: typeof symbol === 'string' && symbol.trim() ? symbol.trim().toUpperCase() : 'SPY',
+    interval: INTERVALS.includes(interval as Interval) ? (interval as Interval) : '5m',
+    metric: metric === 'OI' ? 'OI' : 'VOL',
+    gex: gexLayersOf(value.gex),
+    liquidity: layersOf(value.liquidity),
+    indicators: indicatorLayersOf(value.indicators),
+  }
+}
+
+/** The sizes value has of each layout that are its splits' fractions, each adding up to 1. */
+function sizesOf(value: unknown): Sizes {
+  if (!isKept(value)) return {}
+  const sizes: Sizes = {}
+  for (const kind of LAYOUT_KINDS) {
+    const kept = value[kind]
+    const paths = splitPaths(kind)
+    if (!Array.isArray(kept) || kept.length !== paths.length) continue
+    const valid = paths.every((path, i) => {
+      const split = nodeAt(kind, path) as Split
+      const fractions: unknown = kept[i]
+      return (
+        Array.isArray(fractions) &&
+        fractions.length === split.children.length &&
+        fractions.every((f) => typeof f === 'number' && Number.isFinite(f) && f > 0)
+      )
+    })
+    if (!valid) continue
+    sizes[kind] = (kept as number[][]).map((fractions) => {
+      const sum = fractions.reduce((a, b) => a + b, 0)
+      return fractions.map((f) => f / sum)
+    })
+  }
+  return sizes
+}
+
+/**
+ * The layout this browser kept, each field it has no valid value for as at
+ * first: a chart's interval 5m, a layer as its own loader has it, an
+ * unknown layout 1 chart, an active chart not shown the 1st. With none (a
+ * private window, or before layouts), the chart of before, alone.
+ */
+export function loadLayout(): Layout {
+  let kept: unknown = null
+  try {
+    kept = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+  } catch {
+    // Unreadable: the chart of before
+  }
+  const charts =
+    isKept(kept) && kept.version === VERSION && Array.isArray(kept.charts)
+      ? kept.charts.flatMap((chart) => chartOf(chart) ?? []).slice(0, MAX_CHARTS)
+      : []
+  if (!isKept(kept) || charts.length === 0) {
+    return { kind: '1', charts: [chartOfBefore()], active: 0, sizes: {} }
+  }
+  const kind = LAYOUT_KINDS.includes(kept.kind as LayoutKind) ? (kept.kind as LayoutKind) : '1'
+  const active = typeof kept.active === 'number' && Number.isInteger(kept.active) ? kept.active : 0
+  return setKind(
+    { kind, charts, active: active >= 0 && active < charts.length ? active : 0, sizes: sizesOf(kept.sizes) },
+    kind,
+  )
+}
+
+/** Keeps the layout in this browser, if it lets it be kept. */
+export function saveLayout(layout: Layout) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ version: VERSION, ...layout }))
+  } catch {
+    // Not kept: the next page load starts as this one did
+  }
+}

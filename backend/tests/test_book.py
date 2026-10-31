@@ -17,7 +17,7 @@ def open_market(ib):
 
 
 def subscribe(client, ws, ib, symbol="SPY"):
-    ws.send_json({"type": "subscribe", "symbol": symbol, "interval": "5m"})
+    ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": symbol, "interval": "5m"}]})
     client.portal.call(until, lambda: ib.bar_streams)
 
 
@@ -134,7 +134,7 @@ def test_clients_on_the_same_ticker_share_one_book_cancelled_with_the_last(
 def test_an_index_asks_for_no_book(serve, ports, ib, open_market):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"type": "subscribe", "symbol": "SPX", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPX", "interval": "5m"}]})
         client.portal.call(until, lambda: ib.bar_streams)
         client.portal.call(until, lambda: "SPX" in ib.market_data)
 

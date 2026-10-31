@@ -437,7 +437,7 @@ def test_ws_streams_the_spot_and_candles_of_the_ticker_subscribed_to(serve, port
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
 
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
         # On the app's event loop, as IB would
         client.portal.call(until, lambda: ib.bar_streams)
         assert ws.receive_json()["type"] == "liquidity"
@@ -462,7 +462,7 @@ def test_ws_streams_candles_at_an_interval_of_two_minutes(serve, ports, ib):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
 
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "2m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "2m"}]})
         client.portal.call(until, lambda: ib.bar_streams)
         assert ws.receive_json()["type"] == "liquidity"
         [stream] = ib.bar_streams
@@ -489,7 +489,7 @@ def test_ws_sends_the_profile_of_the_ticker_subscribed_to_each_cycle(serve, port
     ):
         ws.receive_json()
 
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
 
         message = ws.receive_json()
         while message["type"] != "profile":
@@ -501,7 +501,9 @@ def test_a_client_closing_its_socket_leaves_the_streams_it_watched(serve, ports,
     with serve(ports.listen()) as client:
         with client.websocket_connect("/ws") as ws:
             ws.receive_json()
-            ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+            ws.send_json(
+                {"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]}
+            )
             client.portal.call(until, lambda: ib.bar_streams)
 
         client.portal.call(until, lambda: ib.bar_streams == [] and ib.market_data == {})
@@ -540,7 +542,7 @@ def test_a_candle_that_closes_on_the_stream_is_cached_up_to_its_end(
     with serve(port) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
         client.get("/api/candles/SPY", params={"interval": "5m"})
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
         wait_for(lambda: ib.bar_streams)
 
         live(client, ib, bar("2026-10-22T18:00:00Z", 763.2, 763.3, 763.0, 763.1, volume=200))
@@ -590,7 +592,7 @@ def test_a_candle_that_closes_on_the_stream_after_a_gap_is_cached_but_the_cover_
         ws.receive_json()
         # The cache is up to 14:00
         client.get("/api/candles/SPY", params={"interval": "5m"})
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
         wait_for(lambda: ib.bar_streams)
 
         # The candle of 14:05 never arrives
@@ -613,7 +615,7 @@ def test_a_candle_the_cache_cant_be_written_for_is_a_warning_and_the_stream_goes
     ib.session_bars = [bar("2026-10-22T17:55:00Z", 762.5, 763.0, 762.4, 762.9, volume=1000)]
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
         wait_for(lambda: ib.bar_streams)
         assert ws.receive_json()["type"] == "liquidity"
 
@@ -634,13 +636,81 @@ def test_subscribing_to_a_ticker_ib_does_not_recognise_keeps_the_socket_open(
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
 
-        ws.send_json({"type": "subscribe", "symbol": "ZZZZ", "interval": "5m"})
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json(
+            {"type": "subscribe", "subscriptions": [{"symbol": "ZZZZ", "interval": "5m"}]}
+        )
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
 
         client.portal.call(until, lambda: ib.bar_streams)
         assert ws.receive_json()["type"] == "liquidity"
         client.portal.call(lambda: ib.tick("SPY", last=763.53))
         assert ws.receive_json()["price"] == 763.53
+
+
+def test_ws_ignores_an_invalid_subscription_and_subscribes_the_others(
+    serve, ports, ib, caplog
+):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        ws.send_json(
+            {
+                "type": "subscribe",
+                "subscriptions": [
+                    {"symbol": 42, "interval": "5m"},
+                    {"symbol": "SPY", "interval": "7m"},
+                    "QQQ",
+                    {"symbol": "SPY", "interval": "1m"},
+                    {"symbol": "SPY", "interval": "1m"},
+                    {"symbol": "QQQ", "interval": "5m"},
+                ],
+            }
+        )
+        client.portal.call(until, lambda: len(ib.bar_streams) == 2)
+        streams = sorted((s.contract.symbol, s.barSizeSetting) for s in ib.bar_streams)
+
+    assert streams == [("QQQ", "5 mins"), ("SPY", "1 min")]
+    assert sum("Ignoring an invalid subscription" in w for w in warnings(caplog)) == 3
+
+
+def test_ws_ignores_a_subscribe_message_with_no_list_and_keeps_what_it_had(
+    serve, ports, ib, caplog
+):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json(
+            {"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]}
+        )
+        client.portal.call(until, lambda: ib.bar_streams)
+
+        ws.send_json({"type": "subscribe", "symbol": "QQQ", "interval": "5m"})
+        ws.send_json(
+            {"type": "subscribe", "subscriptions": [{"symbol": "spy ", "interval": "5m"}]}
+        )
+        client.portal.call(
+            until, lambda: any("Ignoring an invalid" in w for w in warnings(caplog))
+        )
+        streams = [s.contract.symbol for s in ib.bar_streams]
+
+    assert streams == ["SPY"] and ib.market_data_requests == ["SPY"]
+
+
+def test_ws_takes_the_first_four_subscriptions_of_a_longer_list(serve, ports, ib, caplog):
+    # spy is SPY again: it counts once
+    symbols = ["SPY", "spy", "QQQ", "AAPL", "MSFT", "NVDA"]
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        ws.send_json(
+            {
+                "type": "subscribe",
+                "subscriptions": [{"symbol": s, "interval": "5m"} for s in symbols],
+            }
+        )
+        client.portal.call(until, lambda: len(ib.bar_streams) == 4)
+
+    assert ib.market_data_requests == ["SPY", "QQQ", "AAPL", "MSFT"]
+    assert any("only the first 4" in w for w in warnings(caplog))
 
 
 def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
@@ -876,7 +946,7 @@ def test_ib_coming_back_requests_the_spot_and_candles_of_connected_clients_again
 ):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
-        ws.send_json({"type": "subscribe", "symbol": "SPY", "interval": "5m"})
+        ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
         wait_for(lambda: ib.bar_streams)
         assert ws.receive_json()["type"] == "liquidity"
 
