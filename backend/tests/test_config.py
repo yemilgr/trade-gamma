@@ -80,3 +80,13 @@ def test_the_book_asks_for_50_rows_and_is_sampled_every_2_seconds(monkeypatch):
     monkeypatch.setenv("LIQ_SAMPLE_SECONDS", "0.5")
     loaded = Config.from_env()
     assert (loaded.liq_depth_rows, loaded.liq_sample_seconds) == (100, 0.5)
+
+
+def test_the_settings_can_come_from_another_env_file(monkeypatch, tmp_path):
+    # Recorded, so the API_PORT load_dotenv sets is undone afterwards
+    monkeypatch.setenv("API_PORT", "")
+    monkeypatch.delenv("API_PORT")
+    env_file = tmp_path / ".env"
+    env_file.write_text("API_PORT=8765\n")
+
+    assert Config.from_env(env_file).api_port == 8765

@@ -28,3 +28,7 @@ data/
 
 # OS
 .DS_Store
+
+# build-app.sh: the desktop app and PyInstaller's work
+/dist/
+/.build/

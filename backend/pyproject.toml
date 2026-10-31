@@ -27,6 +27,10 @@ timeout = 10
 pythonpath = ["."]
 
 [dependency-groups]
+desktop = [
+    "pyinstaller>=6.22.3",
+    "pywebview>=6.2.1",
+]
 dev = [
     "httpx2>=2.16.0",
     "pytest>=9.1.1",

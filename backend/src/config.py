@@ -65,8 +65,10 @@ class Config:
     log_level: str = "INFO"
 
     @classmethod
-    def from_env(cls) -> "Config":
-        load_dotenv(ENV_FILE)
+    def from_env(cls, env_file: Path = ENV_FILE) -> "Config":
+        """The settings of the environment and env_file (backend/.env, the
+        desktop app's own in its data folder)."""
+        load_dotenv(env_file)
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),

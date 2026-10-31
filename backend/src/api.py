@@ -5,12 +5,14 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat
 
 from . import gex
@@ -107,7 +109,11 @@ def create_app(
     connection: IBConnection,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], Awaitable] = asyncio.sleep,
+    frontend: Path | None = None,
 ) -> FastAPI:
+    """The API; with frontend, the folder of the built frontend
+    (frontend/dist), also the page at /, from the same origin as /api and /ws
+    (the desktop app, spec 16)."""
     config = connection.config
     contracts = Contracts(
         connection.ib, config.gex_strike_window_pct, config.gex_em_multiple, now=now
@@ -315,5 +321,9 @@ def create_app(
             scheduler.on_market.remove(on_status)
             closed.cancel()
             subscriptions.unsubscribe(send)
+
+    # Last, so /api and /ws are matched first
+    if frontend is not None:
+        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
 
     return app

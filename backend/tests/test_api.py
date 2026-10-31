@@ -41,6 +41,23 @@ def test_health_reports_the_market_open_during_spys_regular_hours(serve, ports, 
         assert client.get("/api/health").json() == {"ib": "connected", "market": "open"}
 
 
+def test_with_a_frontend_the_page_is_served_beside_the_api(serve, ports, tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>trade-gamma</title>")
+    (tmp_path / "assets" / "app.js").write_text("console.log(1)")
+    with serve(ports.free(), frontend=tmp_path) as client:
+        assert client.get("/").text == "<title>trade-gamma</title>"
+        assert client.get("/assets/app.js").text == "console.log(1)"
+        assert client.get("/api/health").json()["ib"] == "disconnected"
+        with client.websocket_connect("/ws") as ws:
+            assert ws.receive_json()["type"] == "status"
+
+
+def test_without_a_frontend_nothing_is_served_at_the_root(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.get("/").status_code == 404
+
+
 def test_ws_sends_the_ib_status_as_soon_as_a_client_connects(serve, ports):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         assert ws.receive_json() == {"type": "status", "ib": "connected", "market": "closed"}

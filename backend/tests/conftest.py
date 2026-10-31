@@ -21,6 +21,7 @@ import itertools
 import socket
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -620,12 +621,18 @@ def db_path(tmp_path):
 def serve(connection_to, clock, db_path):
     """A TestClient for the app, connecting over FakeIB to the given ports,
     with settings the defaults but for those given, and but for recording in
-    db_path and empty watchlists. Its time is clock's."""
+    db_path and empty watchlists. Its time is clock's; with frontend, it
+    serves that folder at / too."""
 
-    def serve(*ports: int, **config) -> TestClient:
+    def serve(*ports: int, frontend: Path | None = None, **config) -> TestClient:
         config = {"gex_db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
         return TestClient(
-            create_app(connection_to(*ports, **config), now=clock.now, sleep=clock.sleep)
+            create_app(
+                connection_to(*ports, **config),
+                now=clock.now,
+                sleep=clock.sleep,
+                frontend=frontend,
+            )
         )
 
     return serve
