@@ -752,6 +752,53 @@ kbd {
   color: var(--text-muted);
 }
 
+/* The layouts' panel: a row of icons for each number of charts */
+.menu-panel-layouts {
+  width: auto;
+  gap: 4px;
+}
+
+.menu-layouts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.menu-layouts-count {
+  width: 16px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-layout {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.menu-layout:hover {
+  color: var(--text);
+  background: var(--selected);
+}
+
+.menu-layout[aria-pressed='true'] {
+  color: var(--spot);
+  border-color: var(--spot);
+}
+
+.menu-layout:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
 .menu-group legend {
   padding: 0;
   margin-bottom: 4px;
@@ -949,6 +996,98 @@ kbd {
 .gex-chart-canvas {
   position: absolute;
   inset: 0;
+}
+
+/* The layout's charts, each placed by its tree, and the dividers between them */
+.layout-grid {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* What doesn't fit a narrow chart (its legend) is cut off, not spilled
+   over the page */
+.layout-cell {
+  position: absolute;
+  display: flex;
+  overflow: hidden;
+}
+
+.layout-cell:focus {
+  outline: none;
+}
+
+/* The active chart, with more than one: outlined over all it draws */
+.layout-cell-active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid var(--spot);
+  pointer-events: none;
+}
+
+.layout-divider {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  touch-action: none;
+}
+
+.layout-divider-row {
+  flex-direction: row;
+  cursor: col-resize;
+}
+
+.layout-divider-column {
+  flex-direction: column;
+  cursor: row-resize;
+}
+
+/* Its line, in the middle of the room between two charts */
+.layout-divider::before {
+  content: '';
+  flex: none;
+  background: var(--border);
+}
+
+.layout-divider-row::before {
+  width: 1px;
+  height: 100%;
+}
+
+.layout-divider-column::before {
+  width: 100%;
+  height: 1px;
+}
+
+.layout-divider:hover,
+.layout-divider-dragged {
+  background: var(--selected);
+}
+
+.layout-divider:hover::before,
+.layout-divider-dragged::before {
+  background: var(--spot);
+}
+
+/* While a divider is dragged, its cursor everywhere and no text selected:
+   over the cursor Lightweight Charts sets on its canvas, inline */
+.layout-grid-dragging-row,
+.layout-grid-dragging-column {
+  user-select: none;
+}
+
+.layout-grid-dragging-row,
+.layout-grid-dragging-row * {
+  cursor: col-resize !important;
+}
+
+.layout-grid-dragging-column,
+.layout-grid-dragging-column * {
+  cursor: row-resize !important;
 }
 
 .chart-view {

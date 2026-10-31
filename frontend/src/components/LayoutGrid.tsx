@@ -1,0 +1,158 @@
+import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import {
+  DIVIDER,
+  chartRects,
+  dividers,
+  equalize,
+  moveDivider,
+  splitSizes,
+  type Divider,
+  type Layout,
+  type Rect,
+  type Sizes,
+} from '../layout.ts'
+
+type Props = {
+  layout: Layout
+  // Each chart's name, by its index: "Chart 2: QQQ 5m"
+  labels: string[]
+  // A press on a chart, before the chart hears it
+  onActivate: (index: number) => void
+  // The sizes once a divider is let go of, or double-clicked
+  onSizes: (sizes: Sizes) => void
+  // The chart at an index
+  children: (index: number) => ReactNode
+}
+
+// How near a rect's edge must be to the area's to be on it, as a fraction
+const EDGE = 1e-6
+
+// A divider being dragged: the sizes of its split when it began, where the
+// pointer was then along its direction, the split's length in pixels, and
+// the sizes it's been dragged to, if it has moved
+type Drag = { divider: Divider; start: number[]; from: number; extent: number; sizes: Sizes | null }
+
+// A chart's place: its rect as a percentage of the area, half a divider in
+// from each edge that's another chart's
+function cellStyle({ x, y, width, height }: Rect): CSSProperties {
+  const left = x > EDGE ? DIVIDER / 2 : 0
+  const top = y > EDGE ? DIVIDER / 2 : 0
+  const right = x + width < 1 - EDGE ? DIVIDER / 2 : 0
+  const bottom = y + height < 1 - EDGE ? DIVIDER / 2 : 0
+  return {
+    left: `calc(${x * 100}% + ${left}px)`,
+    top: `calc(${y * 100}% + ${top}px)`,
+    width: `calc(${width * 100}% - ${left + right}px)`,
+    height: `calc(${height * 100}% - ${top + bottom}px)`,
+  }
+}
+
+// Which divider it is: its split's path and the child before it
+const dividerKey = ({ path, index }: Divider) => `${path.join('.')}:${index}`
+
+// A divider's place: its line, a divider thick, along the room between two charts
+function dividerStyle({ direction, x, y, length }: Divider): CSSProperties {
+  return direction === 'row'
+    ? { left: `calc(${x * 100}% - ${DIVIDER / 2}px)`, top: `${y * 100}%`, width: DIVIDER, height: `${length * 100}%` }
+    : { left: `${x * 100}%`, top: `calc(${y * 100}% - ${DIVIDER / 2}px)`, width: `${length * 100}%`, height: DIVIDER }
+}
+
+/**
+ * The layout's charts, each where its tree puts it, at its sizes, with a
+ * divider between the children of each split: dragged, it resizes them as
+ * it goes (no chart under its least), kept once let go of; a double click
+ * shares them out equally. The charts are siblings keyed by their index,
+ * so one that stays in another layout isn't made again. The active one,
+ * with more than one, is outlined.
+ */
+export function LayoutGrid({ layout, labels, onActivate, onSizes, children }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | null>(null)
+  // The sizes while a divider is dragged, before they're kept, and that divider
+  const [preview, setPreview] = useState<{ sizes: Sizes; divider: Divider } | null>(null)
+  const sizes = preview?.sizes ?? layout.sizes
+  const rects = chartRects(layout.kind, sizes, 1, 1)
+  const several = rects.length > 1
+  const lines = dividers(layout.kind, sizes)
+
+  const along = (divider: Divider, event: PointerEvent) =>
+    divider.direction === 'row' ? event.clientX : event.clientY
+
+  const onPointerDown = (divider: Divider, event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !root.current) return
+    event.preventDefault()
+    const box = root.current.getBoundingClientRect()
+    drag.current = {
+      divider,
+      start: splitSizes(layout.kind, layout.sizes, divider.path),
+      from: along(divider, event),
+      extent: divider.span * (divider.direction === 'row' ? box.width : box.height),
+      sizes: null,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    const current = drag.current
+    if (!current) return
+    const { divider, start, from, extent } = current
+    const delta = along(divider, event) - from
+    if (delta === 0 && current.sizes === null) return
+    // Kept as they go, so the last ones are those let go of, rendered or not
+    current.sizes = moveDivider(layout, divider.path, divider.index, start, delta, extent).sizes
+    setPreview({ sizes: current.sizes, divider })
+  }
+  const onPointerUp = () => {
+    const current = drag.current
+    if (!current) return
+    drag.current = null
+    if (current.sizes) onSizes(current.sizes)
+    setPreview(null)
+  }
+
+  return (
+    <div
+      ref={root}
+      className={
+        preview ? `layout-grid layout-grid-dragging-${preview.divider.direction}` : 'layout-grid'
+      }
+    >
+      {rects.map((rect, index) => (
+        <div
+          key={index}
+          className={
+            several && index === layout.active ? 'layout-cell layout-cell-active' : 'layout-cell'
+          }
+          style={cellStyle(rect)}
+          tabIndex={0}
+          aria-label={labels[index]}
+          onPointerDownCapture={(event) => {
+            // Before the chart hears it, which it still does
+            onActivate(index)
+            event.currentTarget.focus({ preventScroll: true })
+          }}
+        >
+          {children(index)}
+        </div>
+      ))}
+      {lines.map((divider) => {
+        const key = dividerKey(divider)
+        const dragged = preview !== null && dividerKey(preview.divider) === key
+        return (
+          <div
+            key={key}
+            className={`layout-divider layout-divider-${divider.direction}${dragged ? ' layout-divider-dragged' : ''}`}
+            style={dividerStyle(divider)}
+            role="separator"
+            aria-orientation={divider.direction === 'row' ? 'vertical' : 'horizontal'}
+            title="Drag to resize · double-click to share out equally"
+            onPointerDown={(event) => onPointerDown(divider, event)}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={() => onSizes(equalize(layout, divider.path).sizes)}
+          />
+        )
+      })}
+    </div>
+  )
+}

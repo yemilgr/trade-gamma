@@ -4,19 +4,24 @@ import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
 import type { Interval } from '../interval.ts'
+import type { LayoutKind } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
 import { SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
+import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
-// Of the active chart, but for the status and the drawings not saved, which
-// are the backend's
+// Of the active chart, but for the layout, the page's, and the status and
+// the drawings not saved, which are the backend's
 type Props = {
+  // The layout the page is split in, and choosing another
+  layoutKind: LayoutKind
+  onLayoutKind: (kind: LayoutKind) => void
   // The ticker asked for: the one shown, or the one loading
   symbol: string
   // The latest session to have opened, the live view's
@@ -56,6 +61,8 @@ type Props = {
 }
 
 export function TopBar({
+  layoutKind,
+  onLayoutKind,
   symbol,
   latestSession,
   session,
@@ -82,6 +89,7 @@ export function TopBar({
 }: Props) {
   return (
     <header className="top-bar">
+      <LayoutMenu kind={layoutKind} onKind={onLayoutKind} />
       <div className="field">
         <button
           type="button"

@@ -49,6 +49,26 @@ export type LayoutKind = keyof typeof CATALOG
 
 export const LAYOUT_KINDS = Object.keys(CATALOG) as LayoutKind[]
 
+// Each layout's name, the selector's tooltip
+export const LAYOUT_NAMES: Record<LayoutKind, string> = {
+  '1': '1 chart',
+  '2-cols': '2 charts side by side',
+  '2-rows': '2 charts stacked',
+  '3-cols': '3 charts side by side',
+  '3-rows': '3 charts stacked',
+  '1-left-2-right': '1 left, 2 right',
+  '2-left-1-right': '2 left, 1 right',
+  '1-top-2-bottom': '1 top, 2 bottom',
+  '2-top-1-bottom': '2 top, 1 bottom',
+  '2x2': '2 × 2 grid',
+  '4-cols': '4 charts side by side',
+  '4-rows': '4 charts stacked',
+  '1-left-3-right': '1 left, 3 right',
+  '3-left-1-right': '3 left, 1 right',
+  '1-top-3-bottom': '1 top, 3 bottom',
+  '3-top-1-bottom': '3 top, 1 bottom',
+}
+
 export function isSplit(node: Node): node is Split {
   return 'children' in node
 }
@@ -104,18 +124,20 @@ export function nodeAt(kind: LayoutKind, path: Path): Node | undefined {
   return node
 }
 
-/**
- * Where each of kind's charts goes on a width × height area, by number, its
- * splits at the fractions in sizes (equal for a split it has none for).
- * Each starts where the one before it ends, so they cover it with no gaps.
- */
-export function chartRects(kind: LayoutKind, sizes: Sizes, width: number, height: number): Rect[] {
-  const rects: Rect[] = []
+// Each node of kind's tree, its path and where it goes on a width × height
+// area, its splits at the fractions in sizes (equal for one it has none
+// for), root first and each split before its children. Each child starts
+// where the one before it ends, so they cover the split with no gaps
+function placeNodes(
+  kind: LayoutKind,
+  sizes: Sizes,
+  width: number,
+  height: number,
+  visit: (node: Node, path: Path, area: Rect) => void,
+) {
   const place = (node: Node, path: Path, area: Rect) => {
-    if (!isSplit(node)) {
-      rects[node.chart] = area
-      return
-    }
+    visit(node, path, area)
+    if (!isSplit(node)) return
     const fractions = splitSizes(kind, sizes, path)
     const horizontal = node.direction === 'row'
     const start = horizontal ? area.x : area.y
@@ -135,7 +157,58 @@ export function chartRects(kind: LayoutKind, sizes: Sizes, width: number, height
     })
   }
   place(CATALOG[kind], [], { x: 0, y: 0, width, height })
+}
+
+/**
+ * Where each of kind's charts goes on a width × height area, by number, its
+ * splits at the fractions in sizes (equal for a split it has none for).
+ * Each starts where the one before it ends, so they cover it with no gaps.
+ */
+export function chartRects(kind: LayoutKind, sizes: Sizes, width: number, height: number): Rect[] {
+  const rects: Rect[] = []
+  placeNodes(kind, sizes, width, height, (node, _path, area) => {
+    if (!isSplit(node)) rects[node.chart] = area
+  })
   return rects
+}
+
+// The line between the children index and index + 1 of the split at path,
+// as fractions of the layout's area: down it at x from y (a split of
+// charts side by side, a row) or across it at y from x (stacked, a
+// column), length long; span is how much of the area's width (a row) or
+// height (a column) the split takes, to tell its pixels by
+export type Divider = {
+  path: Path
+  index: number
+  direction: Direction
+  x: number
+  y: number
+  length: number
+  span: number
+}
+
+/** The lines between the children of each of kind's splits, root first and each split before its children. */
+export function dividers(kind: LayoutKind, sizes: Sizes): Divider[] {
+  const lines: Divider[] = []
+  placeNodes(kind, sizes, 1, 1, (node, path, area) => {
+    if (!isSplit(node)) return
+    const row = node.direction === 'row'
+    const fractions = splitSizes(kind, sizes, path)
+    let before = 0
+    for (let index = 0; index < fractions.length - 1; index++) {
+      before += fractions[index]
+      lines.push({
+        path,
+        index,
+        direction: node.direction,
+        x: row ? area.x + area.width * before : area.x,
+        y: row ? area.y : area.y + area.height * before,
+        length: row ? area.height : area.width,
+        span: row ? area.width : area.height,
+      })
+    }
+  })
+  return lines
 }
 
 // What's kept of a chart: its ticker, its interval and its layers. Its view
@@ -197,9 +270,17 @@ export function updateChart(layout: Layout, index: number, change: Partial<Chart
 export const MIN_CHART_WIDTH = 160
 export const MIN_CHART_HEIGHT = 120
 
-/** The least node can be along direction: a split's charts side by side add up, stacked the widest counts. */
+// The room between two charts, in pixels, a divider's: a chart's place
+// gives up half of it on each side another chart is
+export const DIVIDER = 4
+
+/**
+ * The least node can be along direction: a chart's place its least and
+ * the room of a divider, a split's charts side by side added up, stacked
+ * the widest.
+ */
 function minExtent(node: Node, direction: Direction): number {
-  if (!isSplit(node)) return direction === 'row' ? MIN_CHART_WIDTH : MIN_CHART_HEIGHT
+  if (!isSplit(node)) return (direction === 'row' ? MIN_CHART_WIDTH : MIN_CHART_HEIGHT) + DIVIDER
   const mins = node.children.map((child) => minExtent(child, direction))
   return node.direction === direction ? mins.reduce((a, b) => a + b, 0) : Math.max(...mins)
 }
@@ -246,6 +327,36 @@ export function resize(layout: Layout, path: Path, sizes: number[], extent: numb
   if (!split || !isSplit(split) || sizes.length !== split.children.length) return layout
   const mins = split.children.map((child) => minExtent(child, split.direction))
   return withSizes(layout, path, clamp(sizes, mins, extent))
+}
+
+/**
+ * Layout with the line between the children index and index + 1 of the
+ * split at path dragged delta pixels on (right or down) from where it was
+ * when the drag began, when the split's fractions were start and its
+ * length extent pixels: those two children change, the others stay as
+ * they were, each stopping at its least.
+ */
+export function moveDivider(
+  layout: Layout,
+  path: Path,
+  index: number,
+  start: number[],
+  delta: number,
+  extent: number,
+): Layout {
+  const split = nodeAt(layout.kind, path)
+  if (!split || !isSplit(split) || start.length !== split.children.length) return layout
+  if (!(index >= 0 && index + 1 < start.length) || !(extent > 0)) return layout
+  // As far as either of the two can go without going under its least
+  const before = start[index] * extent
+  const after = start[index + 1] * extent
+  const least = minExtent(split.children[index], split.direction)
+  const most = after - minExtent(split.children[index + 1], split.direction)
+  const moved = Math.min(Math.max(delta, least - before), most)
+  const sizes = [...start]
+  sizes[index] = (before + moved) / extent
+  sizes[index + 1] = (after - moved) / extent
+  return resize(layout, path, sizes, extent)
 }
 
 /** Layout with the split at path of its layout shared out equally. */

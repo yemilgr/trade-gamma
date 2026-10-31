@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   chartCount,
   chartRects,
+  DIVIDER,
+  dividers,
   equalize,
+  moveDivider,
   MIN_CHART_HEIGHT,
   MIN_CHART_WIDTH,
   resize,
@@ -171,11 +174,12 @@ describe('resize', () => {
     expect(fractionsAt(two, [])).toEqual([0.75, 0.25])
   })
 
-  test('keeps each chart at its least width', () => {
+  test('keeps each chart at its least width, and the room of a divider beside it', () => {
     const two = resize(layout('2-cols', [chart('SPY'), chart('QQQ')]), [], [0.95, 0.05], 1000)
 
     expect(MIN_CHART_WIDTH).toBe(160)
-    expect(fractionsAt(two, [])).toEqual([0.84, 0.16])
+    expect(DIVIDER).toBe(4)
+    expect(fractionsAt(two, [])).toEqual([0.836, 0.164])
   })
 
   test('keeps each chart at its least height', () => {
@@ -183,13 +187,13 @@ describe('resize', () => {
     const four = layout('2x2', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')])
 
     expect(MIN_CHART_HEIGHT).toBe(120)
-    expect(fractionsAt(resize(four, [], [0.05, 0.95], 400), [])).toEqual([0.3, 0.7])
+    expect(fractionsAt(resize(four, [], [0.05, 0.95], 400), [])).toEqual([0.31, 0.69])
   })
 
   test('keeps a stack of charts as wide as one of them must be', () => {
     const three = layout('1-left-2-right', [chart('SPY'), chart('QQQ'), chart('SPX')])
 
-    expect(fractionsAt(resize(three, [], [0.9, 0.1], 400), [])).toEqual([0.6, 0.4])
+    expect(fractionsAt(resize(three, [], [0.9, 0.1], 400), [])).toEqual([0.59, 0.41])
   })
 
   test('takes what a chart is short of from the others, as they were', () => {
@@ -197,7 +201,7 @@ describe('resize', () => {
 
     const resized = resize(three, [], [0.02, 0.49, 0.49], 1000)
 
-    expect(fractionsAt(resized, [])).toEqual([0.16, 0.42, 0.42])
+    expect(fractionsAt(resized, [])).toEqual([0.164, 0.418, 0.418])
   })
 
   test('shares out a split too small for its charts by what each must have', () => {
@@ -223,6 +227,58 @@ describe('resize', () => {
     const two = resize(layout('2-rows', [chart('SPY'), chart('QQQ')]), [], [3, 1], 1000)
 
     expect(fractionsAt(equalize(two, []), [])).toEqual([0.5, 0.5])
+  })
+})
+
+describe('dividers', () => {
+  test('are the lines between the children of each split, on its share of the area', () => {
+    let four = layout('1-left-3-right', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')])
+    four = resize(resize(four, [], [0.6, 0.4], 1000), [1], [0.5, 0.25, 0.25], 800)
+
+    expect(dividers(four.kind, four.sizes)).toEqual([
+      // Down the whole area, between the large one and the stack
+      { path: [], index: 0, direction: 'row', x: 0.6, y: 0, length: 1, span: 1 },
+      // Across the stack, between each chart and the next
+      { path: [1], index: 0, direction: 'column', x: 0.6, y: 0.5, length: 0.4, span: 1 },
+      { path: [1], index: 1, direction: 'column', x: 0.6, y: 0.75, length: 0.4, span: 1 },
+    ])
+  })
+
+  test('of the 2x2 are a line across and one down each row, each its own', () => {
+    const four = resize(
+      layout('2x2', [chart('SPY'), chart('QQQ'), chart('SPX'), chart('AAPL')]),
+      [1],
+      [0.25, 0.75],
+      1000,
+    )
+
+    expect(dividers(four.kind, four.sizes)).toEqual([
+      { path: [], index: 0, direction: 'column', x: 0, y: 0.5, length: 1, span: 1 },
+      { path: [0], index: 0, direction: 'row', x: 0.5, y: 0, length: 0.5, span: 1 },
+      { path: [1], index: 0, direction: 'row', x: 0.25, y: 0.5, length: 0.5, span: 1 },
+    ])
+  })
+
+  test('of a single chart are none', () => {
+    expect(dividers('1', {})).toEqual([])
+  })
+})
+
+describe('moveDivider', () => {
+  test('moves the line between two charts by the pixels dragged, the others as they were', () => {
+    const three = layout('3-cols', [chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    const moved = moveDivider(three, [], 0, [0.3, 0.3, 0.4], 100, 1000)
+
+    expect(fractionsAt(moved, [])).toEqual([0.4, 0.2, 0.4])
+  })
+
+  test('stops at the least a chart beside it can be, the others as they were', () => {
+    const three = layout('3-cols', [chart('SPY'), chart('QQQ'), chart('SPX')])
+
+    expect(fractionsAt(moveDivider(three, [], 0, [0.3, 0.3, 0.4], 250, 1000), [])).toEqual([0.436, 0.164, 0.4])
+    expect(fractionsAt(moveDivider(three, [], 1, [0.3, 0.3, 0.4], 300, 1000), [])).toEqual([0.3, 0.536, 0.164])
+    expect(fractionsAt(moveDivider(three, [], 0, [0.3, 0.3, 0.4], -500, 1000), [])).toEqual([0.164, 0.436, 0.4])
   })
 })
 

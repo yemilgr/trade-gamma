@@ -9,6 +9,7 @@ import {
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
+import { LayoutGrid } from './components/LayoutGrid.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -18,7 +19,17 @@ import { DrawingsQueue, withPending, type Change, type FlushResult } from './dra
 import { NOTHING_DRAWN } from './indicators.ts'
 import type { Interval } from './interval.ts'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
-import { loadLayout, saveLayout, updateChart, type ChartConfig } from './layout.ts'
+import {
+  chartCount,
+  loadLayout,
+  saveLayout,
+  setActive,
+  setKind,
+  updateChart,
+  type ChartConfig,
+  type LayoutKind,
+  type Sizes,
+} from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import {
   BUBBLES,
@@ -75,7 +86,8 @@ function App() {
   const [comebacks, setComebacks] = useState(0)
   // The session the top bar shows before the chart says
   const [guessedSession] = useState(() => guessLatestSession(new Date()))
-  const chartRef = useRef<ChartViewHandle>(null)
+  // Each chart's handle, by its index: the top bar and the shortcuts act on the active one's
+  const chartRefs = useRef<(ChartViewHandle | null)[]>([])
   // What the launcher opened with, null while it's closed
   const [launcher, setLauncher] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -108,10 +120,12 @@ function App() {
   const reportPopup = useCallback((open: boolean) => {
     popupsOpen.current += open ? 1 : -1
   }, [])
-  // The active chart, and those shown: for now it alone
+  // The active chart, and those shown: those its layout has room for
   const active = layout.active
   const activeConfig = layout.charts[active]
-  const shownCharts = [active]
+  const shownCount = chartCount(layout.kind)
+  const shownCharts = Array.from({ length: shownCount }, (_, index) => index)
+  const activeChart = useCallback(() => chartRefs.current[active] ?? null, [active])
   // A dialog open: the page's own keys wait for it to close
   const dialogOpen =
     launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
@@ -134,6 +148,8 @@ function App() {
     indicatorStatuses: NOTHING_DRAWN,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
+  // A chart no longer shown says nothing: back, it opens anew
+  if (reports.length > shownCount) setReports(reports.slice(0, shownCount))
 
   // The tickers the charts have: each one's asked for and shown, or before
   // it says, the one it opens with. Another one's data is let go of
@@ -195,6 +211,34 @@ function App() {
     setLayout((before) => updateChart(before, before.active, change))
   }
 
+  // The drawing tool back to the cursor (a trend line half drawn goes with
+  // it) and nothing selected
+  const putDrawingToolAway = () => {
+    setTool('cursor')
+    setSelectedDrawing(null)
+  }
+
+  // Another chart active: its drawings start with the cursor. A press on a
+  // drawing of the chart it activates selects it after this, so it stays
+  // selected
+  const activate = (index: number) => {
+    if (index === layout.active) return
+    setLayout((before) => setActive(before, index))
+    putDrawingToolAway()
+  }
+
+  // Another layout: the active chart, if it's left out, is the 1st
+  const chooseKind = (kind: LayoutKind) => {
+    if (kind === layout.kind) return
+    const next = setKind(layout, kind)
+    if (next.active !== layout.active) putDrawingToolAway()
+    setLayout(next)
+  }
+
+  const keepSizes = useCallback((sizes: Sizes) => {
+    setLayout((before) => ({ ...before, sizes }))
+  }, [])
+
   // The shortcuts work from anywhere on the page, not as the browser's own:
   // ⌘K (Ctrl+K) opens and closes the launcher, ⌘/ (Ctrl+/) the help, each
   // closing the other and the interval dialog; ⌥R (Alt+R) resets the chart,
@@ -233,7 +277,7 @@ function App() {
       } else if (RESET_VIEW.matches(event)) {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
-        if (!dialogOpen) chartRef.current?.resetView()
+        if (!dialogOpen) activeChart()?.resetView()
       } else if (LIQUIDITY_MAP.matches(event)) {
         // Nor does a Mac type ¬ in the field focused
         event.preventDefault()
@@ -254,7 +298,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen])
+  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen, activeChart])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
   // interval, session or profile change), and again when asked to. What
@@ -392,6 +436,8 @@ function App() {
       {/* Its popups say when they're open */}
       <PopupReport value={reportPopup}>
         <TopBar
+          layoutKind={layout.kind}
+          onLayoutKind={chooseKind}
           symbol={view.requested.symbol}
           latestSession={view.latestSession}
           session={view.session}
@@ -408,9 +454,9 @@ function App() {
           drawingsUnsaved={drawingsUnsaved}
           status={status}
           onLauncher={() => setLauncher('')}
-          onSession={(date) => chartRef.current?.showSession(date)}
-          onProfile={(label) => chartRef.current?.showProfile(label)}
-          onInterval={(interval) => chartRef.current?.applyInterval(interval)}
+          onSession={(date) => activeChart()?.showSession(date)}
+          onProfile={(label) => activeChart()?.showProfile(label)}
+          onInterval={(interval) => activeChart()?.applyInterval(interval)}
           onMetric={(metric) => changeActive({ metric })}
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}
@@ -428,10 +474,10 @@ function App() {
             // Another ticker's drawings: none selected, nothing being drawn,
             // and asked for again: none of one seen before (they may have
             // changed since) until they come, the tools disabled meanwhile.
-            // The one shown keeps its own, to come back if the next fails
-            setTool('cursor')
-            setSelectedDrawing(null)
-            if (symbol !== view.loaded?.symbol) {
+            // One a chart shows keeps its own, to come back if the next
+            // fails, and on the charts that show it
+            putDrawingToolAway()
+            if (!shownReports.some((report) => report.loaded?.symbol === symbol)) {
               setDrawingsOf((before) => {
                 const others = { ...before }
                 delete others[symbol]
@@ -440,7 +486,7 @@ function App() {
             }
             setDrawingsFailed((failed) => failed.filter((other) => other !== symbol))
             setDrawingsReloads((count) => count + 1)
-            chartRef.current?.load(ticker)
+            activeChart()?.load(ticker)
           }}
         />
       )}
@@ -451,7 +497,7 @@ function App() {
           onClose={() => setIntervalDialog(null)}
           onApply={(interval) => {
             setIntervalDialog(null)
-            chartRef.current?.applyInterval(interval)
+            activeChart()?.applyInterval(interval)
           }}
         />
       )}
@@ -476,32 +522,51 @@ function App() {
           onTool={setTool}
           onRemoveAll={() => setConfirmRemoveAll(true)}
         />
-        <ChartView
-          key={active}
-          ref={chartRef}
-          index={active}
-          config={activeConfig}
-          initialTicker={
-            recents.find((ticker) => ticker.symbol === activeConfig.symbol) ??
-            typedTicker(activeConfig.symbol)
-          }
-          tickers={keptTickers}
-          candleListeners={candleListeners}
-          recorded={keptRecorded}
-          drawingsOf={keptDrawings}
-          drawingsFailed={drawingsFailed}
-          status={status}
-          market={market}
-          comebacks={comebacks}
-          tool={tool}
-          selectedDrawing={selectedDrawing}
-          onReport={reportChart}
-          onLoaded={chartLoaded}
-          onLiveProfile={liveProfile}
-          onDrawingChange={changeDrawings}
-          onDrawingCreated={drawingCreated}
-          onDrawingSelect={setSelectedDrawing}
-        />
+        <LayoutGrid
+          layout={layout}
+          labels={shownCharts.map((index) => {
+            const asked = reports[index]?.requested ?? layout.charts[index]
+            return `Chart ${index + 1}: ${asked.symbol} ${asked.interval}`
+          })}
+          onActivate={activate}
+          onSizes={keepSizes}
+        >
+          {(index) => {
+            const config = layout.charts[index]
+            // The drawing tools and the selection are the active chart's
+            const isActive = index === active
+            return (
+              <ChartView
+                key={index}
+                ref={(handle) => {
+                  chartRefs.current[index] = handle
+                }}
+                index={index}
+                config={config}
+                initialTicker={
+                  recents.find((ticker) => ticker.symbol === config.symbol) ??
+                  typedTicker(config.symbol)
+                }
+                tickers={keptTickers}
+                candleListeners={candleListeners}
+                recorded={keptRecorded}
+                drawingsOf={keptDrawings}
+                drawingsFailed={drawingsFailed}
+                status={status}
+                market={market}
+                comebacks={comebacks}
+                tool={isActive ? tool : 'cursor'}
+                selectedDrawing={isActive ? selectedDrawing : null}
+                onReport={reportChart}
+                onLoaded={chartLoaded}
+                onLiveProfile={liveProfile}
+                onDrawingChange={changeDrawings}
+                onDrawingCreated={drawingCreated}
+                onDrawingSelect={setSelectedDrawing}
+              />
+            )
+          }}
+        </LayoutGrid>
       </main>
     </div>
   )
