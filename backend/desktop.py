@@ -19,17 +19,25 @@ from src.config import Config
 
 log = logging.getLogger("desktop")
 
-# The app's name, as it shows; its folders and bundle id keep trade-gamma's,
-# so what it saved before the name stays
 NAME = "TradeKit"
 # The bundle's files, PyInstaller's; None unpacked (`uv run desktop.py`)
 BUNDLE = getattr(sys, "_MEIPASS", None)
 
+LIBRARY = Path.home() / "Library"
 # What the app reads and writes: its .env and the recordings
 # (data/gex.sqlite, relative to here); its log is apart. The .app itself is
 # read-only
-DATA = Path.home() / "Library" / "Application Support" / "trade-gamma"
-LOG_FILE = Path.home() / "Library" / "Logs" / "trade-gamma" / "trade-gamma.log"
+DATA = LIBRARY / "Application Support" / NAME
+LOG_FILE = LIBRARY / "Logs" / NAME / f"{NAME}.log"
+# TradeKit.spec's: WebKit keeps the window's storage by it
+BUNDLE_ID = "local.tradekit"
+# Before it was TradeKit, the app kept its things under trade-gamma's names:
+# each folder moves to TradeKit's on the first launch that finds no such one
+RENAMED = (
+    (LIBRARY / "Application Support" / "trade-gamma", DATA),
+    (LIBRARY / "Logs" / "trade-gamma", LOG_FILE.parent),
+    (LIBRARY / "WebKit" / "local.trade-gamma", LIBRARY / "WebKit" / BUNDLE_ID),
+)
 # Not the dev backend's 8000, so both can run at once. Fixed, since the
 # window's localStorage (recent tickers, the interval, the layers) belongs
 # to the origin, port included
@@ -111,10 +119,25 @@ class Backend:
             log.info("The backend stopped")
 
 
+def move_old_folders() -> list[str]:
+    """Each of trade-gamma's folders moved to TradeKit's, if there's no
+    TradeKit one yet, the log and the lock renamed too: what was moved."""
+    moved = []
+    for old, new in RENAMED:
+        if old.exists() and not new.exists():
+            old.rename(new)
+            moved.append(f"{old} to {new}")
+    old_log = LOG_FILE.parent / "trade-gamma.log"
+    if old_log.exists() and not LOG_FILE.exists():
+        old_log.rename(LOG_FILE)
+    (DATA / "trade-gamma.lock").unlink(missing_ok=True)
+    return moved
+
+
 def single_instance():
     """A lock on the data folder, held until the app exits, or None if
     another instance holds it (two would share the port and IB client ID)."""
-    lock = open(DATA / "trade-gamma.lock", "w")
+    lock = open(DATA / f"{NAME}.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -124,6 +147,7 @@ def single_instance():
 
 
 def main():
+    moved = move_old_folders()
     DATA.mkdir(parents=True, exist_ok=True)
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     # GEX_DB_PATH and any other relative path are relative to the data folder
@@ -132,6 +156,8 @@ def main():
     if "API_PORT" not in os.environ:
         config = replace(config, api_port=PORT)
     setup_logging(config, filename=LOG_FILE)
+    for what in moved:
+        log.info("Moved %s", what)
 
     lock = single_instance()
     if lock is None:
@@ -169,7 +195,7 @@ def main():
     window.events.closing += on_closing
     log.info("Starting %s %s on %s, data in %s", NAME, version(), backend.url, DATA)
     # The window's localStorage survives the app, unlike pywebview's default:
-    # WebKit keeps it by the bundle id, in ~/Library/WebKit/local.trade-gamma
+    # WebKit keeps it by the bundle id, in ~/Library/WebKit/local.tradekit
     webview.start(open_when_serving, private_mode=False)
     # Ended some other way, the backend still stops before the app does
     if backend.running:

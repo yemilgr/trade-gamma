@@ -12,9 +12,8 @@
 # version shows in the window's title and in Finder's Get Info.
 #
 # Needs npm and uv, with the frontend's packages installed (npm install). The
-# app keeps its .env, recordings and storage in
-# ~/Library/Application Support/trade-gamma, and its log in
-# ~/Library/Logs/trade-gamma.
+# app keeps its .env and recordings in ~/Library/Application Support/TradeKit,
+# and its log in ~/Library/Logs/TradeKit.
 
 set -euo pipefail
 
@@ -57,7 +56,7 @@ iconutil -c icns "$ICONSET" -o "$WORK/TradeKit.icns"
   cd "$ROOT/backend"
   TRADEKIT_ICON="$WORK/TradeKit.icns" TRADEKIT_VERSION_FILE="$WORK/VERSION" \
     uv run --group desktop pyinstaller \
-    --noconfirm --distpath "$ROOT/dist" --workpath "$WORK" trade-gamma.spec
+    --noconfirm --distpath "$ROOT/dist" --workpath "$WORK" TradeKit.spec
 )
 
 # Built from uncommitted changes, the tag says so: its commit lacks them

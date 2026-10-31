@@ -34,8 +34,8 @@ app = BUNDLE(
     coll,
     name="TradeKit.app",
     icon=icon,
-    # trade-gamma's, as before the name: WebKit keeps the window's storage by it
-    bundle_identifier="local.trade-gamma",
+    # desktop.BUNDLE_ID: WebKit keeps the window's storage by it
+    bundle_identifier="local.tradekit",
     version=version,
     info_plist={
         "CFBundleName": "TradeKit",
