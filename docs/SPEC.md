@@ -485,7 +485,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 - **Perfil de GEX** (un plugin propio de Lightweight Charts):
   - Como un perfil de volumen: las barras ocupan una franja propia a la derecha, pegada a la escala de precios, del 25% del ancho del panel y nunca de menos de 120 px. Hay una por strike del 1.er vencimiento.
   - Todas salen del borde derecho y crecen hacia la izquierda; el signo lo da el color: las positivas son verdes y las negativas rojas. En OI son azules y naranjas, para que no se confundan con las de VOL. Sin línea de eje.
-  - Longitud: `|net| / max|net| × (ancho de la franja − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo izquierdo redondeado.
+  - Longitud: `|net| / max|net| × (ancho de la franja − margen)`. Grosor: fijo, unos 4 px (nunca más del 70% del espacio entre strikes), con el extremo izquierdo redondeado. Las dos barras de los niveles mayores del 1.er vencimiento (`VOL+ 0DTE` y `VOL− 0DTE`, u `OI±`: la de mayor net positivo y la de menor net negativo) son más gruesas, unos 7 px (nunca más del espacio entre strikes ni menos que las demás), y se dibujan encima; lo son con la capa de sus líneas encendida o no.
   - La posición vertical sale de `priceToCoordinate(strike)`, así que las barras siguen el zoom y el desplazamiento.
 - **Zonas de gamma:** el fondo, verde tenue por encima de la zero gamma (gamma positiva) y rojo tenue por debajo (gamma negativa), a todo el ancho y por debajo de todo lo demás. Siguen la zero gamma de la métrica elegida; sin zero gamma, no hay zonas.
 - **Líneas de precio**, con etiqueta en el eje salvo los niveles mayores:

@@ -24,6 +24,11 @@ const EDGE_MARGIN = 8
 const THICKNESS = 4
 // The most of the space between strikes a bar takes, so close ones don't merge
 const MAX_GAP_SHARE = 0.7
+// The thickness, in pixels, of the bars of the 1st expiration's major levels,
+// and the most of the space between strikes they take: all of it, so they
+// still stand out from the others when the strikes are close
+const MAJOR_THICKNESS = 7
+const MAJOR_GAP_SHARE = 1
 // Radius, in pixels, of the corners at a bar's outer end
 const CORNER_RADIUS = 2
 // How far, in pixels, the pointer can be off a bar and still be on it
@@ -42,6 +47,22 @@ function strikeGap(bars: ProfileBar[]): number | null {
   return gap
 }
 
+/** The strikes of the 1st expiration's major levels (VOL+ 0DTE and VOL− 0DTE):
+ * the first bar with the largest positive net and the first with the most
+ * negative one, as the backend picks them; none for a sign no bar has. */
+export function majorStrikes(bars: ProfileBar[]): {
+  positive: number | null
+  negative: number | null
+} {
+  let top: ProfileBar | null = null
+  let bottom: ProfileBar | null = null
+  for (const bar of bars) {
+    if (bar.net > 0 && (top === null || bar.net > top.net)) top = bar
+    if (bar.net < 0 && (bottom === null || bar.net < bottom.net)) bottom = bar
+  }
+  return { positive: top?.strike ?? null, negative: bottom?.strike ?? null }
+}
+
 /** The width, in CSS pixels, of the strip the bars take at the right of a pane this wide. */
 function fullStripWidth(paneWidth: number): number {
   return Math.min(paneWidth, Math.max(paneWidth * STRIP_SHARE, MIN_STRIP_WIDTH))
@@ -51,8 +72,9 @@ function fullStripWidth(paneWidth: number): number {
  * The GEX profile beside a series' chart, like a volume profile: a bar per
  * strike out of the pane's right edge, positive and negative ones alike
  * growing to the left, in a strip of their own. Bars sit at their strike on
- * the series' price scale, so they follow its zoom and scroll. Hidden, it
- * draws nothing, takes no strip and gives the price scale nothing.
+ * the series' price scale, so they follow its zoom and scroll. The two of the
+ * major levels are thicker than the rest, drawn over them. Hidden, it draws
+ * nothing, takes no strip and gives the price scale nothing.
  */
 export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private shown = true
@@ -60,6 +82,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private colors: BarColors = { positive: '', negative: '' }
   private longest = 0
   private gap: number | null = null
+  private majors: number[] = []
   private drawn: DrawnBar[] = []
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
@@ -76,6 +99,8 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     // Lengths are relative to the longest bar
     this.longest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
     this.gap = strikeGap(bars)
+    const { positive, negative } = majorStrikes(bars)
+    this.majors = [positive, negative].filter((strike) => strike !== null)
     this.requestUpdate?.()
   }
 
@@ -107,7 +132,8 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
 
   /** The bar at a point of the pane, in CSS pixels, as last drawn. */
   barAt(x: number, y: number): ProfileBar | null {
-    const hit = this.drawn.find(
+    // From the last drawn, on top: the major levels' bars
+    const hit = this.drawn.findLast(
       (drawn) =>
         x >= drawn.left - HIT_SLOP &&
         x <= drawn.right + HIT_SLOP &&
@@ -135,14 +161,18 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
       const edge = bitmapSize.width
       const strip = fullStripWidth(bitmapSize.width / horizontalPixelRatio)
       const reach = Math.max(0, strip - EDGE_MARGIN) * horizontalPixelRatio
-      const thickness = this.thickness(series) * verticalPixelRatio
-      for (const bar of this.bars) {
+      const thickness = this.thickness(series)
+      // The major levels' bars last, so they're over any they touch
+      const isMajor = (bar: ProfileBar) => this.majors.includes(bar.strike)
+      const ordered = [...this.bars.filter((bar) => !isMajor(bar)), ...this.bars.filter(isMajor)]
+      for (const bar of ordered) {
         const y = series.priceToCoordinate(bar.strike)
         if (y === null || bar.net === 0) continue
+        const barThickness = (isMajor(bar) ? thickness.major : thickness.normal) * verticalPixelRatio
         const length = Math.max(1, Math.round((Math.abs(bar.net) / this.longest) * reach))
-        const top = Math.round(y * verticalPixelRatio - thickness / 2)
+        const top = Math.round(y * verticalPixelRatio - barThickness / 2)
         const left = edge - length
-        const height = Math.round(thickness)
+        const height = Math.round(barThickness)
         // Rounded at the outer, left end only: the end on the edge stays square
         const radius = Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
         const corners = [radius, 0, 0, radius]
@@ -161,12 +191,15 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     })
   }
 
-  /** A bar's thickness in pixels: fixed, unless the strikes are closer than that. */
-  private thickness(series: ISeriesApi<SeriesType, Time>): number {
+  /** The bars' thickness in pixels, the major levels' and the others': fixed,
+   * unless the strikes are closer than that; a major one never thinner. */
+  private thickness(series: ISeriesApi<SeriesType, Time>): { normal: number; major: number } {
     const first = this.bars[0].strike
     const a = series.priceToCoordinate(first)
     const b = this.gap === null ? null : series.priceToCoordinate(first + this.gap)
-    if (a === null || b === null) return THICKNESS
-    return Math.max(1, Math.min(THICKNESS, Math.abs(b - a) * MAX_GAP_SHARE))
+    if (a === null || b === null) return { normal: THICKNESS, major: MAJOR_THICKNESS }
+    const gap = Math.abs(b - a)
+    const normal = Math.max(1, Math.min(THICKNESS, gap * MAX_GAP_SHARE))
+    return { normal, major: Math.max(normal, Math.min(MAJOR_THICKNESS, gap * MAJOR_GAP_SHARE)) }
   }
 }
