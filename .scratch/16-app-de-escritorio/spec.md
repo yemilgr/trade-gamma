@@ -82,7 +82,7 @@ Una **app de macOS**, **TradeKit** (`TradeKit.app`), que contiene el backend y e
   - el archivo de versión (`TRADEKIT_VERSION_FILE`) y el icono (`TRADEKIT_ICON`), que le pasa `build-app.sh`;
   - `BUNDLE` con el nombre TradeKit, el bundle id `local.tradekit` (`desktop.BUNDLE_ID`) y `NSAllowsLocalNetworking`.
 - El grupo de dependencias `desktop` (`pywebview`, `pyinstaller`). `uv sync` no lo instala por defecto.
-- `./build-app.sh [major]`: calcula la versión, ejecuta `npm run build`, escribe `.build/VERSION`, genera el icono, ejecuta `uv run --group desktop pyinstaller` → `dist/TradeKit.app` (unos 41 MB, `CFBundleShortVersionString` y `CFBundleVersion` con la versión) y crea el tag anotado `v<versión>`. Los archivos intermedios van a `.build/`. Tanto `dist/` como `.build/` están en `.gitignore`.
+- `./build-app.sh [major]`: calcula la versión, ejecuta `npm run build`, escribe `.build/VERSION`, genera el icono, ejecuta `uv run --group desktop pyinstaller` → `dist/TradeKit.app` (unos 41 MB, `CFBundleShortVersionString` y `CFBundleVersion` con la versión) y crea el tag anotado `v<versión>`. Después instala la app en `/Applications/TradeKit.app`: borra la anterior y copia la nueva con `ditto`, que conserva la firma, para que el Dock, Spotlight y Launchpad abran siempre la última versión. Si TradeKit está abierta, el script no hace nada y lo avisa, porque el build reemplaza la app. Los archivos intermedios van a `.build/`. Tanto `dist/` como `.build/` están en `.gitignore`.
 
 ## Decisiones de pruebas
 

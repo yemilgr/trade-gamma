@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the desktop app, TradeKit (spec 16): dist/TradeKit.app, the backend
-# and the built frontend in one window. Opening it starts the backend;
-# closing its window or ⌘Q stops it.
+# and the built frontend in one window, installed over the last one in
+# /Applications. Opening it starts the backend; closing its window or ⌘Q
+# stops it. TradeKit mustn't be running: the build replaces it.
 #
 #   ./build-app.sh         the next minor version: 0.1, 0.2… (1.3 after 1.2)
 #   ./build-app.sh major   the next major version: 1.0 after 0.x, 2.0 after 1.x
@@ -19,6 +20,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 WORK="$ROOT/.build"
+INSTALLED=/Applications/TradeKit.app
+
+if pgrep -xq TradeKit; then
+  echo "TradeKit is running: quit it (⌘Q) before building, which replaces it" >&2
+  exit 1
+fi
 
 last=$(git -C "$ROOT" tag --list 'v[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
 major=0
@@ -67,4 +74,9 @@ if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
 fi
 git -C "$ROOT" tag -a "v$version" -m "$message"
 
-echo "Built $ROOT/dist/TradeKit.app, version $version (tag v$version)"
+# Over the last one, so the Dock, Spotlight and Launchpad open this version;
+# ditto keeps the bundle's signature and attributes
+rm -rf "$INSTALLED"
+ditto "$ROOT/dist/TradeKit.app" "$INSTALLED"
+
+echo "Built TradeKit $version (tag v$version), installed in $INSTALLED"
