@@ -73,6 +73,16 @@ describe('THEMES', () => {
     expect(themeOf('slate').id).toBe('slate')
   })
 
+  test('Mono follows Slate, with a hollow up candle in index.css', () => {
+    expect(THEMES.map(({ id }) => id).slice(0, 3)).toEqual(['midnight', 'slate', 'mono'])
+    expect(themeOf('mono').name).toBe('Mono')
+    const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+    const block = /\[data-theme='mono'\] \{([^}]*)\}/.exec(css)![1]
+    expect(block).toMatch(/--candle-up-body:\s*transparent;/)
+    expect(block).toMatch(/--candle-up-border:\s*#e4e4e7;/)
+    expect(block).toMatch(/--candle-down-body:\s*#6b6b73;/)
+  })
+
   test('each has a block of tokens in index.css', () => {
     const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
     for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`)

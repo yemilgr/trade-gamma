@@ -94,6 +94,23 @@
   --grid: #2a2e39;
 }
 
+/* Mono: up candles hollow (a transparent body, the border and wick light) */
+[data-theme='mono'] {
+  --bg: #0b0b0c;
+  --panel: #121214;
+  --border: #26262a;
+  --text: #e4e4e7;
+  --text-muted: #8b8b93;
+  --volume-positive: rgba(228, 228, 231, 0.25);
+  --volume-negative: rgba(107, 107, 115, 0.35);
+  --candle-up-body: transparent;
+  --candle-up-border: #e4e4e7;
+  --candle-up-wick: #e4e4e7;
+  --candle-down-body: #6b6b73;
+  --candle-down-border: #6b6b73;
+  --candle-down-wick: #6b6b73;
+}
+
 *,
 *::before,
 *::after {
