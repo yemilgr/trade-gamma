@@ -38,6 +38,7 @@ import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { MapMode } from '../layers.ts'
 import type { Bubbles } from '../liquidity.ts'
+import { themeOf } from '../theme.ts'
 import {
   dayET,
   lastSessionLength,
@@ -409,7 +410,10 @@ export function GexChart({
         // Lightweight Charts' licence asks for its logo
         attributionLogo: true,
       },
-      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      grid: {
+        vertLines: { color: cssColor('--grid') },
+        horzLines: { color: cssColor('--grid') },
+      },
       // The default, Magnet, pins the horizontal line to the candle's close
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: cssColor('--border') },
@@ -434,11 +438,13 @@ export function GexChart({
       scaleMargins: { top: 1 - VOLUME_HEIGHT, bottom: 0 },
     })
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: cssColor('--positive'),
-      downColor: cssColor('--negative'),
-      borderVisible: false,
-      wickUpColor: cssColor('--positive'),
-      wickDownColor: cssColor('--negative'),
+      upColor: cssColor('--candle-up-body'),
+      downColor: cssColor('--candle-down-body'),
+      borderVisible: true,
+      borderUpColor: cssColor('--candle-up-border'),
+      borderDownColor: cssColor('--candle-down-border'),
+      wickUpColor: cssColor('--candle-up-wick'),
+      wickDownColor: cssColor('--candle-down-wick'),
       // The SPOT label stands for the last price
       lastValueVisible: false,
       priceLineVisible: false,
@@ -452,6 +458,7 @@ export function GexChart({
     // Over the zones, under the volume and the candles
     const heatmap = new HeatmapPrimitive(stripWidth, cssColor('--text-muted'), cssColor('--bg'))
     series.attachPrimitive(heatmap)
+    heatmap.setRamp(themeOf(document.documentElement.dataset.theme).ramp)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)
     series.attachPrimitive(profile)

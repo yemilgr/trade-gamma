@@ -1,5 +1,6 @@
 /* Dark theme modelled on docs/reference.png */
-:root {
+:root,
+[data-theme='midnight'] {
   --bg: #131722;
   --panel: #171b26;
   --border: #2a2f3c;
@@ -22,6 +23,20 @@
   /* The volume under each candle, in its color, behind the candles */
   --volume-positive: rgba(63, 182, 139, 0.4);
   --volume-negative: rgba(224, 85, 97, 0.4);
+  /* The candles: body, border and wick of each direction (a hollow body is
+     transparent), apart from --positive / --negative, which mean something */
+  --candle-up-body: #3fb68b;
+  --candle-up-border: #3fb68b;
+  --candle-up-wick: #3fb68b;
+  --candle-down-body: #e05561;
+  --candle-down-border: #e05561;
+  --candle-down-wick: #e05561;
+  /* The chart's grid: transparent for none */
+  --grid: transparent;
+  /* The shadows of the dialogs and of the popups, and the text on an icon's color */
+  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --icon-text: #fff;
   --watermark: rgba(209, 212, 220, 0.07);
   /* The line between one session and the next: --text-muted, faint */
   --session-line: rgba(138, 147, 166, 0.3);
@@ -175,7 +190,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
 }
 
@@ -304,7 +319,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog);
   overflow: hidden;
 }
 
@@ -353,7 +368,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog);
 }
 
 .confirm-dialog h2 {
@@ -400,7 +415,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog);
 }
 
 .interval-dialog-title {
@@ -442,7 +457,7 @@ kbd {
   width: 32px;
   height: 32px;
   border-radius: 7px;
-  color: #fff;
+  color: var(--icon-text);
   font-weight: 700;
   font-size: 12px;
   letter-spacing: -0.02em;
@@ -539,7 +554,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-popup);
 }
 
 .session-calendar-head,
@@ -677,7 +692,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-popup);
 }
 
 .menu-row {

@@ -386,19 +386,17 @@ function percentile(values: readonly number[], p: number): number {
   return sorted[below] + (sorted[above] - sorted[below]) * (rank - below)
 }
 
-// The ramp, from a transparent dark blue through cyan and yellow to opaque white
-const RAMP: readonly (readonly number[])[] = [
-  [8, 16, 64, 0],
-  [0, 229, 255, 0.55],
-  [255, 214, 0, 0.8],
-  [255, 255, 255, 1],
-]
+/** A ramp: stops of [r, g, b, alpha], from the faintest intensity to the strongest. */
+export type Ramp = readonly (readonly number[])[]
 
-/** The color of a cell of this intensity (0 to 1), as a CSS rgba(). */
-export function heatColor(intensity: number): string {
-  const at = Math.min(1, Math.max(0, intensity)) * (RAMP.length - 1)
-  const index = Math.min(Math.floor(at), RAMP.length - 2)
+/**
+ * The color of a cell of this intensity (0 to 1) on a theme's ramp, as a CSS
+ * rgba().
+ */
+export function heatColor(intensity: number, ramp: Ramp): string {
+  const at = Math.min(1, Math.max(0, intensity)) * (ramp.length - 1)
+  const index = Math.min(Math.floor(at), ramp.length - 2)
   const share = at - index
-  const [r, g, b, a] = RAMP[index].map((from, i) => from + (RAMP[index + 1][i] - from) * share)
+  const [r, g, b, a] = ramp[index].map((from, i) => from + (ramp[index + 1][i] - from) * share)
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`
 }

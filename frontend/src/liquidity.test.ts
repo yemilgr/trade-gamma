@@ -320,23 +320,30 @@ describe('sampleSeconds', () => {
 })
 
 describe('heatColor', () => {
-  test('starts as a transparent dark blue', () => {
-    expect(heatColor(0)).toBe('rgba(8, 16, 64, 0)')
+  const ramp = [
+    [0, 0, 0, 0],
+    [100, 0, 0, 0.5],
+    [100, 100, 0, 0.75],
+    [200, 200, 200, 1],
+  ]
+
+  test('starts at the first stop of the ramp it is given', () => {
+    expect(heatColor(0, ramp)).toBe('rgba(0, 0, 0, 0)')
   })
 
-  test('goes through cyan and yellow', () => {
-    expect(heatColor(1 / 3)).toBe('rgba(0, 229, 255, 0.55)')
-    expect(heatColor(2 / 3)).toBe('rgba(255, 214, 0, 0.8)')
+  test('goes through its stops', () => {
+    expect(heatColor(1 / 3, ramp)).toBe('rgba(100, 0, 0, 0.5)')
+    expect(heatColor(2 / 3, ramp)).toBe('rgba(100, 100, 0, 0.75)')
   })
 
-  test('ends as opaque white', () => {
-    expect(heatColor(1)).toBe('rgba(255, 255, 255, 1)')
+  test('ends at its last stop', () => {
+    expect(heatColor(1, ramp)).toBe('rgba(200, 200, 200, 1)')
   })
 
   test('is between its stops in between, and clamps', () => {
-    expect(heatColor(1 / 6)).toBe('rgba(4, 123, 160, 0.275)')
-    expect(heatColor(-1)).toBe(heatColor(0))
-    expect(heatColor(5)).toBe(heatColor(1))
+    expect(heatColor(1 / 6, ramp)).toBe('rgba(50, 0, 0, 0.25)')
+    expect(heatColor(-1, ramp)).toBe(heatColor(0, ramp))
+    expect(heatColor(5, ramp)).toBe(heatColor(1, ramp))
   })
 })
 

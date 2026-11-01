@@ -1,6 +1,6 @@
 # 01 — `theme.ts` y los tokens
 
-Status: ready-for-agent
+Status: resolved
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**tema**, **mapa de liquidez**). Spec: [18 — Temas](../spec.md): "Tokens", "Modelo", "Antes de pintar".
 
@@ -16,8 +16,14 @@ La base de los temas, con Midnight como único tema y sin cambios visibles.
 
 ## Criterios de aceptación
 
-- [ ] La app se ve exactamente como antes (velas, volumen, mapa, interfaz).
-- [ ] vitest: `theme.test.ts` (`themeOf`, `loadTheme` / `saveTheme` con un `localStorage` que lanza, los ids de `index.html` iguales a los de `THEMES`, cada rampa de cuatro paradas con la última opaca) y `heatColor` con una rampa dada en `liquidity.test.ts`.
-- [ ] Comprobado que la rejilla acepta `transparent` (o, si no, `visible: false`), y que el script en línea está en el build (`npm run build`).
-- [ ] `npm run typecheck`, `npm run lint` y `npm test` pasan.
-- [ ] `CLAUDE.md` (`theme.ts`, `index.html`, `heatColor`, `HeatmapPrimitive`, la lista de `npm test`) al día.
+- [x] La app se ve exactamente como antes (velas, volumen, mapa, interfaz).
+- [x] vitest: `theme.test.ts` (`themeOf`, `loadTheme` / `saveTheme` con un `localStorage` que lanza, los ids de `index.html` iguales a los de `THEMES`, cada rampa de cuatro paradas con la última opaca) y `heatColor` con una rampa dada en `liquidity.test.ts`.
+- [x] Comprobado que la rejilla acepta `transparent` (o, si no, `visible: false`), y que el script en línea está en el build (`npm run build`).
+- [x] `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] `CLAUDE.md` (`theme.ts`, `index.html`, `heatColor`, `HeatmapPrimitive`, la lista de `npm test`) al día.
+
+## Answer
+
+Built `theme.ts` (Midnight only, with `themeOf`, `loadTheme` / `saveTheme`, `applyTheme`), the candle, `--grid`, shadow and `--icon-text` tokens in `index.css` (Midnight under `:root, [data-theme='midnight']`), `heatColor(intensity, ramp)` with `HeatmapPrimitive.setRamp` (`GexChart` gives it the applied theme's), the inline script in `index.html` and `applyTheme(loadTheme())` in `App`. Tests: `theme.test.ts` (the ids of `index.html` read with Vite's `?raw`), `heatColor` with a given ramp.
+
+Verified: Lightweight Charts 5.2.1 treats `'transparent'` as a color (its `applyAlpha` special-cases it, and canvas accepts it), so `--grid: transparent` needs no `visible: false`; `npm run build` leaves the inline script in `dist/index.html`; typecheck, lint and tests pass. `LiquidityMenu`'s sample ramp uses the default theme's for now (ticket 02 makes it follow the theme).

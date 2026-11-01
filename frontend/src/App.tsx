@@ -56,6 +56,7 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
+import { applyTheme, loadTheme } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
@@ -73,6 +74,8 @@ function inTextField(target: EventTarget | null): boolean {
 }
 
 function App() {
+  // The theme kept, applied at the start (index.html set it before the first paint)
+  useEffect(() => applyTheme(loadTheme()), [])
   // The tickers last loaded, kept in the browser
   const [recents, setRecents] = useState(loadRecents)
   // The charts, their tickers, intervals and layers, kept in the browser

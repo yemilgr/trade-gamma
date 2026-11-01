@@ -11,6 +11,7 @@ import type {
 import type { MapMode } from '../layers.ts'
 import {
   heatColor,
+  type Ramp,
   heatmap,
   MIN_INTENSITY,
   sampleSeconds,
@@ -23,6 +24,7 @@ import {
   type Wall,
   type WallOptions,
 } from '../liquidity.ts'
+import { THEMES } from '../theme.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -66,6 +68,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private candleTimes: readonly number[] = []
   private interval = 0
   private colors: string[] = []
+  private ramp: Ramp = THEMES[0].ramp
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
@@ -107,6 +110,13 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
+  /** The theme's ramp; the cached colors are of the last. */
+  setRamp(ramp: Ramp) {
+    this.ramp = ramp
+    this.colors = []
+    this.requestUpdate?.()
+  }
+
   /** Paint no point under this intensity. */
   setMinIntensity(minIntensity: number) {
     this.minIntensity = minIntensity
@@ -138,7 +148,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
 
   private color(intensity: number): string {
     const step = Math.round(intensity * COLOR_STEPS)
-    return (this.colors[step] ??= heatColor(step / COLOR_STEPS))
+    return (this.colors[step] ??= heatColor(step / COLOR_STEPS, this.ramp))
   }
 
   private draw(target: Target) {

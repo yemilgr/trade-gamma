@@ -8,12 +8,13 @@ import {
   type MapMode,
 } from '../layers.ts'
 import { BUBBLE_KINDS, heatColor, type BubbleKind } from '../liquidity.ts'
+import { DEFAULT_THEME, themeOf } from '../theme.ts'
 import { BUBBLES, LIQUIDITY_MAP } from '../shortcut.ts'
 import { LiquidityGlyph } from './icons.tsx'
 import { Menu, MenuSwitch } from './Menu.tsx'
 
 // The map's sample: its ramp, from faint to full
-const RAMP = `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map(heatColor).join(', ')})`
+const RAMP = `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map((intensity) => heatColor(intensity, themeOf(DEFAULT_THEME).ramp)).join(', ')})`
 
 // 99.5, not 99.49999999999999
 function percentLabel(fraction: number): string {
