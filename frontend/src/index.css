@@ -169,6 +169,63 @@
   color-scheme: light;
 }
 
+/* Sora: light gray, its candles translucent (pale up, slate down) with black
+   wicks and borders, no grid, a position's target blue and its stop slate. The
+   rest carries meaning and keeps Daylight's */
+[data-theme='sora'] {
+  --bg: #f1f1f1;
+  --panel: #f7f7f7;
+  --border: #d6d8de;
+  --text: #131722;
+  --text-muted: #5d6678;
+  --positive: #089981;
+  --negative: #f23645;
+  --warning: #b7791f;
+  --spot: #0b8fb3;
+  --zero-gamma: #131722;
+  --expected-move: #6b7280;
+  --bar-positive: rgba(8, 153, 129, 0.75);
+  --bar-negative: rgba(242, 54, 69, 0.75);
+  --oi-positive: #2962ff;
+  --oi-negative: #f57c00;
+  --oi-bar-positive: rgba(41, 98, 255, 0.75);
+  --oi-bar-negative: rgba(245, 124, 0, 0.75);
+  --volume-positive: rgba(97, 110, 141, 0.15);
+  --volume-negative: rgba(97, 110, 141, 0.35);
+  --candle-up-body: rgba(208, 212, 222, 0.71);
+  --candle-up-border: #000000;
+  --candle-up-wick: #000000;
+  --candle-down-body: rgba(97, 110, 141, 0.71);
+  --candle-down-border: #000000;
+  --candle-down-wick: #000000;
+  --grid: transparent;
+  --shadow-dialog: 0 16px 48px rgba(19, 23, 34, 0.2);
+  --shadow-popup: 0 8px 24px rgba(19, 23, 34, 0.16);
+  --icon-text: #fff;
+  --watermark: rgba(19, 23, 34, 0.06);
+  --session-line: rgba(93, 102, 120, 0.35);
+  --bubble-buy: rgba(8, 153, 129, 0.45);
+  --bubble-sell: rgba(242, 54, 69, 0.45);
+  --bubble-mid: rgba(93, 102, 120, 0.4);
+  --bubble-off: rgba(93, 102, 120, 0.9);
+  --positive-zone: rgba(8, 153, 129, 0.06);
+  --negative-zone: rgba(242, 54, 69, 0.06);
+  --indicator-vwap: #c99a00;
+  --indicator-sma20: #2f6bff;
+  --indicator-sma50: #f43f5e;
+  --indicator-sma200: #a855f7;
+  --drawing-line: #1c1f26;
+  --drawing-target: rgba(85, 117, 190, 0.19);
+  --drawing-stop: rgba(89, 102, 133, 0.17);
+  --selected: rgba(85, 117, 190, 0.12);
+  --backdrop: rgba(19, 23, 34, 0.35);
+  /* On light gray a white tile shows */
+  --logo-tile: #fff;
+  --logo-tile-dark: #2a2f3c;
+
+  color-scheme: light;
+}
+
 *,
 *::before,
 *::after {

@@ -10,7 +10,7 @@ La app tiene un solo aspecto: el oscuro de `docs/reference.png`, con velas verde
 
 ## Solución
 
-Un desplegable **theme** en la barra superior elige uno de los **temas** preconfigurados: Midnight (el de hoy, por defecto), Slate, Mono y Daylight. Un tema viste toda la app: el fondo, las velas (color y forma de dibujarlas: rellenas o huecas, borde y mecha), el volumen, la rejilla, lo que se dibuja encima y la interfaz alrededor. Se aplica al momento a todos los gráficos, sin recargar, y se recuerda en el navegador.
+Un desplegable **theme** en la barra superior elige uno de los **temas** preconfigurados: Midnight (el de hoy, por defecto), Slate, Mono, Daylight y Sora (ticket 05, añadido tras el cierre). Un tema viste toda la app: el fondo, las velas (color y forma de dibujarlas: rellenas o huecas, borde y mecha), el volumen, la rejilla, lo que se dibuja encima y la interfaz alrededor. Se aplica al momento a todos los gráficos, sin recargar, y se recuerda en el navegador.
 
 ## Historias de usuario
 

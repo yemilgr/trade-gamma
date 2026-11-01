@@ -140,4 +140,19 @@ describe("THEMES", () => {
     const light = ([r, g, b]: readonly number[]) => r + g + b;
     expect(light(strongest)).toBeLessThan(light(faint));
   });
+
+  test("Sora follows Daylight, light with Daylight's ramp, translucent candles and black wicks", () => {
+    expect(THEMES.map(({ id }) => id).slice(3)).toEqual(["daylight", "sora"]);
+    const sora = themeOf("sora");
+    expect(sora.name).toBe("Sora");
+    expect(sora.ramp).toEqual(themeOf("daylight").ramp);
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    const block = /\[data-theme='sora'\] \{([^}]*)\}/.exec(css)![1];
+    expect(block).toMatch(/--bg:\s*#f1f1f1;/);
+    expect(block).toMatch(/--candle-up-body:\s*rgba\(208, 212, 222, 0\.71\);/);
+    expect(block).toMatch(/--candle-down-body:\s*rgba\(97, 110, 141, 0\.71\);/);
+    for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
+      expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#000000;`));
+    expect(block).toMatch(/color-scheme:\s*light;/);
+  });
 });

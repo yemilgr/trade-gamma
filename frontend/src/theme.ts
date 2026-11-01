@@ -2,7 +2,7 @@
 
 import type { Ramp } from './liquidity.ts'
 
-export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight'
+export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora'
 
 export interface Theme {
   id: ThemeId
@@ -17,6 +17,15 @@ const DARK_RAMP: Ramp = [
   [0, 229, 255, 0.55],
   [255, 214, 0, 0.8],
   [255, 255, 255, 1],
+]
+
+/** The ramp of the light themes: it darkens with the intensity (light blue, blue,
+    orange, an opaque dark red), so the strongest walls stand out on a light page. */
+const LIGHT_RAMP: Ramp = [
+  [66, 135, 245, 0],
+  [66, 135, 245, 0.45],
+  [245, 124, 0, 0.75],
+  [160, 20, 20, 1],
 ]
 
 /** In the dropdown's order. index.html knows the ids too. */
@@ -42,12 +51,14 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'daylight',
     name: 'Daylight',
-    ramp: [
-      [66, 135, 245, 0],
-      [66, 135, 245, 0.45],
-      [245, 124, 0, 0.75],
-      [160, 20, 20, 1],
-    ],
+    ramp: LIGHT_RAMP,
+  },
+  // Light gray, with pale and slate candles, translucent, black wicks and
+  // borders: Daylight's ramp
+  {
+    id: 'sora',
+    name: 'Sora',
+    ramp: LIGHT_RAMP,
   },
 ]
 
