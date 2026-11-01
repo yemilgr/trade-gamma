@@ -94,6 +94,63 @@
   --grid: #2a2e39;
 }
 
+/* Daylight: light. Every token is its own, since Midnight's are made for a dark
+   page; what carries meaning takes the candles' green and red, darker where it
+   is text or a line */
+[data-theme='daylight'] {
+  --bg: #ffffff;
+  --panel: #f8f9fd;
+  --border: #e0e3eb;
+  --text: #131722;
+  --text-muted: #5d6678;
+  --positive: #089981;
+  --negative: #f23645;
+  --warning: #b7791f;
+  --spot: #0b8fb3;
+  --zero-gamma: #131722;
+  --expected-move: #6b7280;
+  --bar-positive: rgba(8, 153, 129, 0.75);
+  --bar-negative: rgba(242, 54, 69, 0.75);
+  --oi-positive: #2962ff;
+  --oi-negative: #f57c00;
+  --oi-bar-positive: rgba(41, 98, 255, 0.75);
+  --oi-bar-negative: rgba(245, 124, 0, 0.75);
+  --volume-positive: rgba(8, 153, 129, 0.35);
+  --volume-negative: rgba(242, 54, 69, 0.35);
+  --candle-up-body: #089981;
+  --candle-up-border: #089981;
+  --candle-up-wick: #089981;
+  --candle-down-body: #f23645;
+  --candle-down-border: #f23645;
+  --candle-down-wick: #f23645;
+  --grid: #f0f3fa;
+  --shadow-dialog: 0 16px 48px rgba(19, 23, 34, 0.2);
+  --shadow-popup: 0 8px 24px rgba(19, 23, 34, 0.16);
+  --icon-text: #fff;
+  --watermark: rgba(19, 23, 34, 0.06);
+  --session-line: rgba(93, 102, 120, 0.35);
+  --bubble-buy: rgba(8, 153, 129, 0.45);
+  --bubble-sell: rgba(242, 54, 69, 0.45);
+  --bubble-mid: rgba(93, 102, 120, 0.4);
+  --bubble-off: rgba(93, 102, 120, 0.9);
+  --positive-zone: rgba(8, 153, 129, 0.05);
+  --negative-zone: rgba(242, 54, 69, 0.05);
+  --indicator-vwap: #c99a00;
+  --indicator-sma20: #2f6bff;
+  --indicator-sma50: #f43f5e;
+  --indicator-sma200: #a855f7;
+  --drawing-line: #3b4252;
+  --drawing-target: rgba(8, 153, 129, 0.18);
+  --drawing-stop: rgba(242, 54, 69, 0.18);
+  --selected: rgba(11, 143, 179, 0.1);
+  --backdrop: rgba(19, 23, 34, 0.35);
+  /* A white tile on a white page would show nothing: a faint gray */
+  --logo-tile: #f0f3fa;
+  --logo-tile-dark: #2a2f3c;
+
+  color-scheme: light;
+}
+
 *,
 *::before,
 *::after {

@@ -2,7 +2,7 @@
 
 import type { Ramp } from './liquidity.ts'
 
-export type ThemeId = 'midnight' | 'slate'
+export type ThemeId = 'midnight' | 'slate' | 'daylight'
 
 export interface Theme {
   id: ThemeId
@@ -32,6 +32,17 @@ export const THEMES: readonly Theme[] = [
       [0, 229, 255, 0.55],
       [255, 214, 0, 0.8],
       [255, 255, 255, 1],
+    ],
+  },
+  // Light: its ramp darkens with the intensity, so the strongest walls stand out on white
+  {
+    id: 'daylight',
+    name: 'Daylight',
+    ramp: [
+      [66, 135, 245, 0],
+      [66, 135, 245, 0.45],
+      [245, 124, 0, 0.75],
+      [160, 20, 20, 1],
     ],
   },
 ]

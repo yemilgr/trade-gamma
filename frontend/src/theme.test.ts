@@ -85,4 +85,14 @@ describe('THEMES', () => {
       expect(theme.ramp[3][3]).toBe(1)
     }
   })
+
+  test('Daylight is a light theme whose ramp darkens as the intensity grows', () => {
+    const daylight = themeOf('daylight')
+    expect(daylight.name).toBe('Daylight')
+    const [faint, , , strongest] = daylight.ramp
+    expect(faint[3]).toBe(0)
+    // The strongest stop is darker than the faintest one, which a dark ramp's isn't
+    const light = ([r, g, b]: readonly number[]) => r + g + b
+    expect(light(strongest)).toBeLessThan(light(faint))
+  })
 })
