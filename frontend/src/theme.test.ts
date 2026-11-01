@@ -1,108 +1,143 @@
 /// <reference types="node" />
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import html from '../index.html?raw'
-import { DEFAULT_THEME, loadTheme, saveTheme, themeOf, THEMES } from './theme.ts'
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import html from "../index.html?raw";
+import {
+  DEFAULT_THEME,
+  loadTheme,
+  saveTheme,
+  themeOf,
+  THEMES,
+} from "./theme.ts";
 
 // A localStorage that keeps what it's given, or throws as a private window's may
 function stubStorage(throws = false) {
-  const kept = new Map<string, string>()
-  vi.stubGlobal('localStorage', {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
     getItem: (key: string) => {
-      if (throws) throw new Error('blocked')
-      return kept.get(key) ?? null
+      if (throws) throw new Error("blocked");
+      return kept.get(key) ?? null;
     },
     setItem: (key: string, value: string) => {
-      if (throws) throw new Error('blocked')
-      kept.set(key, value)
+      if (throws) throw new Error("blocked");
+      kept.set(key, value);
     },
-  })
-  return kept
+  });
+  return kept;
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => vi.unstubAllGlobals());
 
-describe('themeOf', () => {
-  test('a valid id is that theme', () => {
-    expect(themeOf('midnight').id).toBe('midnight')
-  })
+describe("themeOf", () => {
+  test("a valid id is that theme", () => {
+    expect(themeOf("midnight").id).toBe("midnight");
+  });
 
-  test('anything else is Midnight', () => {
-    for (const value of ['gone', null, undefined, 3, {}]) expect(themeOf(value).id).toBe('midnight')
-    expect(DEFAULT_THEME).toBe('midnight')
-  })
-})
+  test("anything else is Midnight", () => {
+    for (const value of ["gone", null, undefined, 3, {}])
+      expect(themeOf(value).id).toBe("midnight");
+    expect(DEFAULT_THEME).toBe("midnight");
+  });
+});
 
-describe('loadTheme / saveTheme', () => {
-  test('what is saved is read', () => {
-    const kept = stubStorage()
-    saveTheme('midnight')
-    expect(kept.get('trade-gamma.theme')).toBe('midnight')
-    expect(loadTheme()).toBe('midnight')
-    saveTheme('slate')
-    expect(kept.get('trade-gamma.theme')).toBe('slate')
-    expect(loadTheme()).toBe('slate')
-  })
+describe("loadTheme / saveTheme", () => {
+  test("what is saved is read", () => {
+    const kept = stubStorage();
+    saveTheme("midnight");
+    expect(kept.get("trade-gamma.theme")).toBe("midnight");
+    expect(loadTheme()).toBe("midnight");
+    saveTheme("slate");
+    expect(kept.get("trade-gamma.theme")).toBe("slate");
+    expect(loadTheme()).toBe("slate");
+  });
 
-  test('nothing kept, or a value that is no theme, is Midnight', () => {
-    const kept = stubStorage()
-    expect(loadTheme()).toBe('midnight')
-    kept.set('trade-gamma.theme', 'gone')
-    expect(loadTheme()).toBe('midnight')
-  })
+  test("nothing kept, or a value that is no theme, is Midnight", () => {
+    const kept = stubStorage();
+    expect(loadTheme()).toBe("midnight");
+    kept.set("trade-gamma.theme", "gone");
+    expect(loadTheme()).toBe("midnight");
+  });
 
-  test('a storage that throws gives Midnight and breaks nothing', () => {
-    stubStorage(true)
-    expect(loadTheme()).toBe('midnight')
-    expect(() => saveTheme('midnight')).not.toThrow()
-  })
-})
+  test("a storage that throws gives Midnight and breaks nothing", () => {
+    stubStorage(true);
+    expect(loadTheme()).toBe("midnight");
+    expect(() => saveTheme("midnight")).not.toThrow();
+  });
+});
 
-describe('THEMES', () => {
-  test('the ids index.html knows are the ones here', () => {
-    const list = /var themes = \[([^\]]*)\]/.exec(html)![1]
-    const ids = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1])
-    expect(ids).toEqual(THEMES.map(({ id }) => id))
-  })
+describe("THEMES", () => {
+  test("the ids index.html knows are the ones here", () => {
+    const list = /var themes = \[([^\]]*)\]/.exec(html)![1];
+    const ids = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    expect(ids).toEqual(THEMES.map(({ id }) => id));
+  });
 
-  test('Midnight is first, Slate follows', () => {
+  test("Midnight is first, Slate follows", () => {
     expect(THEMES.slice(0, 2).map(({ id, name }) => [id, name])).toEqual([
-      ['midnight', 'Midnight'],
-      ['slate', 'Slate'],
-    ])
-    expect(themeOf('slate').id).toBe('slate')
-  })
+      ["midnight", "Midnight"],
+      ["slate", "Slate"],
+    ]);
+    expect(themeOf("slate").id).toBe("slate");
+  });
 
-  test('Mono follows Slate, with a hollow up candle in index.css', () => {
-    expect(THEMES.map(({ id }) => id).slice(0, 3)).toEqual(['midnight', 'slate', 'mono'])
-    expect(themeOf('mono').name).toBe('Mono')
-    const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
-    const block = /\[data-theme='mono'\] \{([^}]*)\}/.exec(css)![1]
-    expect(block).toMatch(/--candle-up-body:\s*transparent;/)
-    expect(block).toMatch(/--candle-up-border:\s*#e4e4e7;/)
-    expect(block).toMatch(/--candle-down-body:\s*#6b6b73;/)
-  })
+  test("Mono follows Slate, with a hollow up candle in index.css", () => {
+    expect(THEMES.map(({ id }) => id).slice(0, 3)).toEqual([
+      "midnight",
+      "slate",
+      "mono",
+    ]);
+    expect(themeOf("mono").name).toBe("Mono");
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    const block = /\[data-theme='mono'\] \{([^}]*)\}/.exec(css)![1];
+    expect(block).toMatch(/--candle-up-body:\s*transparent;/);
+    expect(block).toMatch(/--candle-up-border:\s*#e4e4e7;/);
+    expect(block).toMatch(/--candle-down-body:\s*#6b6b73;/);
+  });
 
-  test('each has a block of tokens in index.css', () => {
-    const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
-    for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`)
-  })
+  test("each has a block of tokens in index.css", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`);
+  });
 
-  test('each has a name and a ramp of four stops, the last opaque', () => {
-    for (const theme of THEMES) {
-      expect(theme.name).not.toBe('')
-      expect(theme.ramp).toHaveLength(4)
-      expect(theme.ramp[3][3]).toBe(1)
+  test("each block sets every token a swatch reads, so none is inherited from the page theme", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    const swatch = [
+      "--bg",
+      "--border",
+      "--grid",
+      "--volume-positive",
+      "--volume-negative",
+      "--candle-up-body",
+      "--candle-up-border",
+      "--candle-up-wick",
+      "--candle-down-body",
+      "--candle-down-border",
+      "--candle-down-wick",
+    ];
+    for (const { id } of THEMES) {
+      const block = new RegExp(`\\[data-theme='${id}'\\] \\{([^}]*)\\}`).exec(
+        css,
+      )![1];
+      for (const token of swatch)
+        expect(block, `${id} ${token}`).toContain(`${token}:`);
     }
-  })
+  });
 
-  test('Daylight is a light theme whose ramp darkens as the intensity grows', () => {
-    const daylight = themeOf('daylight')
-    expect(daylight.name).toBe('Daylight')
-    const [faint, , , strongest] = daylight.ramp
-    expect(faint[3]).toBe(0)
+  test("each has a name and a ramp of four stops, the last opaque", () => {
+    for (const theme of THEMES) {
+      expect(theme.name).not.toBe("");
+      expect(theme.ramp).toHaveLength(4);
+      expect(theme.ramp[3][3]).toBe(1);
+    }
+  });
+
+  test("Daylight is a light theme whose ramp darkens as the intensity grows", () => {
+    const daylight = themeOf("daylight");
+    expect(daylight.name).toBe("Daylight");
+    const [faint, , , strongest] = daylight.ramp;
+    expect(faint[3]).toBe(0);
     // The strongest stop is darker than the faintest one, which a dark ramp's isn't
-    const light = ([r, g, b]: readonly number[]) => r + g + b
-    expect(light(strongest)).toBeLessThan(light(faint))
-  })
-})
+    const light = ([r, g, b]: readonly number[]) => r + g + b;
+    expect(light(strongest)).toBeLessThan(light(faint));
+  });
+});

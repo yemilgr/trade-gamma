@@ -109,6 +109,7 @@
   --candle-down-body: #6b6b73;
   --candle-down-border: #6b6b73;
   --candle-down-wick: #6b6b73;
+  --grid: transparent;
 }
 
 /* Daylight: light. Every token is its own, since Midnight's are made for a dark
@@ -150,8 +151,8 @@
   --bubble-sell: rgba(242, 54, 69, 0.45);
   --bubble-mid: rgba(93, 102, 120, 0.4);
   --bubble-off: rgba(93, 102, 120, 0.9);
-  --positive-zone: rgba(8, 153, 129, 0.05);
-  --negative-zone: rgba(242, 54, 69, 0.05);
+  --positive-zone: rgba(8, 153, 129, 0.06);
+  --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;

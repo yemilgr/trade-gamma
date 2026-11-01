@@ -42,7 +42,7 @@ export class LevelLabelsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** The pills' text color, over each label's own, from the theme. */
-  setBackground(background: string) {
+  setLabelText(background: string) {
     this.background = background
     this.requestUpdate?.()
   }

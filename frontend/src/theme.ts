@@ -11,39 +11,32 @@ export interface Theme {
   ramp: Ramp
 }
 
+/** The ramp of the dark themes: transparent dark blue, cyan, yellow, opaque white. */
+const DARK_RAMP: Ramp = [
+  [8, 16, 64, 0],
+  [0, 229, 255, 0.55],
+  [255, 214, 0, 0.8],
+  [255, 255, 255, 1],
+]
+
 /** In the dropdown's order. index.html knows the ids too. */
 export const THEMES: readonly Theme[] = [
   {
     id: 'midnight',
     name: 'Midnight',
-    ramp: [
-      [8, 16, 64, 0],
-      [0, 229, 255, 0.55],
-      [255, 214, 0, 0.8],
-      [255, 255, 255, 1],
-    ],
+    ramp: DARK_RAMP,
   },
   // Dark, like Midnight: only its look differs, so it has Midnight's ramp
   {
     id: 'slate',
     name: 'Slate',
-    ramp: [
-      [8, 16, 64, 0],
-      [0, 229, 255, 0.55],
-      [255, 214, 0, 0.8],
-      [255, 255, 255, 1],
-    ],
+    ramp: DARK_RAMP,
   },
   // Dark, with hollow up candles: Midnight's ramp too
   {
     id: 'mono',
     name: 'Mono',
-    ramp: [
-      [8, 16, 64, 0],
-      [0, 229, 255, 0.55],
-      [255, 214, 0, 0.8],
-      [255, 255, 255, 1],
-    ],
+    ramp: DARK_RAMP,
   },
   // Light: its ramp darkens with the intensity, so the strongest walls stand out on white
   {

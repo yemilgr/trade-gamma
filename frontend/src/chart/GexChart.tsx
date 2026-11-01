@@ -740,7 +740,7 @@ export function GexChart({
     current.heatmap.setRamp(themeOf(theme).ramp)
     current.heatmap.setLabelColors(muted, background)
     current.sessionLines.setColor(cssColor('--session-line'))
-    current.levelLabels.setBackground(background)
+    current.levelLabels.setLabelText(background)
     current.snapshotLine.setColor(muted)
     current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
