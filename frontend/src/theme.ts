@@ -2,7 +2,7 @@
 
 import type { Ramp } from './liquidity.ts'
 
-export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora'
+export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora' | 'pastel'
 
 export interface Theme {
   id: ThemeId
@@ -58,6 +58,13 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'sora',
     name: 'Sora',
+    ramp: LIGHT_RAMP,
+  },
+  // White, with solid pastel candles, blue up and pink down, dark gray wicks
+  // and borders: Daylight's ramp
+  {
+    id: 'pastel',
+    name: 'Pastel',
     ramp: LIGHT_RAMP,
   },
 ]

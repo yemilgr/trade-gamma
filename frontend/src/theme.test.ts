@@ -142,7 +142,10 @@ describe("THEMES", () => {
   });
 
   test("Sora follows Daylight, light with Daylight's ramp, translucent candles and black wicks", () => {
-    expect(THEMES.map(({ id }) => id).slice(3)).toEqual(["daylight", "sora"]);
+    expect(THEMES.map(({ id }) => id).slice(3, 5)).toEqual([
+      "daylight",
+      "sora",
+    ]);
     const sora = themeOf("sora");
     expect(sora.name).toBe("Sora");
     expect(sora.ramp).toEqual(themeOf("daylight").ramp);
@@ -153,6 +156,25 @@ describe("THEMES", () => {
     expect(block).toMatch(/--candle-down-body:\s*rgba\(97, 110, 141, 0\.71\);/);
     for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
       expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#000000;`));
+    expect(block).toMatch(/color-scheme:\s*light;/);
+  });
+
+  test("Pastel follows Sora, light with Daylight's ramp, solid blue and pink candles and dark gray wicks", () => {
+    expect(THEMES.map(({ id }) => id).slice(3)).toEqual([
+      "daylight",
+      "sora",
+      "pastel",
+    ]);
+    const pastel = themeOf("pastel");
+    expect(pastel.name).toBe("Pastel");
+    expect(pastel.ramp).toEqual(themeOf("daylight").ramp);
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    const block = /\[data-theme='pastel'\] \{([^}]*)\}/.exec(css)![1];
+    expect(block).toMatch(/--bg:\s*#ffffff;/);
+    expect(block).toMatch(/--candle-up-body:\s*#89b8f5;/);
+    expect(block).toMatch(/--candle-down-body:\s*#ec87a8;/);
+    for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
+      expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#414141;`));
     expect(block).toMatch(/color-scheme:\s*light;/);
   });
 });

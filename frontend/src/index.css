@@ -226,6 +226,64 @@
   color-scheme: light;
 }
 
+/* Pastel: white, its candles solid, pastel blue up and pink down, with dark
+   gray wicks and borders, no grid; its volume and a position's target and stop
+   in the candles' colors. The rest carries meaning and keeps Daylight's: a
+   blue VOL bar would read as an OI one */
+[data-theme='pastel'] {
+  --bg: #ffffff;
+  --panel: #f8f9fd;
+  --border: #e0e3eb;
+  --text: #131722;
+  --text-muted: #5d6678;
+  --positive: #089981;
+  --negative: #f23645;
+  --warning: #b7791f;
+  --spot: #0b8fb3;
+  --zero-gamma: #131722;
+  --expected-move: #6b7280;
+  --bar-positive: rgba(8, 153, 129, 0.75);
+  --bar-negative: rgba(242, 54, 69, 0.75);
+  --oi-positive: #2962ff;
+  --oi-negative: #f57c00;
+  --oi-bar-positive: rgba(41, 98, 255, 0.75);
+  --oi-bar-negative: rgba(245, 124, 0, 0.75);
+  --volume-positive: rgba(137, 184, 245, 0.4);
+  --volume-negative: rgba(236, 135, 168, 0.4);
+  --candle-up-body: #89b8f5;
+  --candle-up-border: #414141;
+  --candle-up-wick: #414141;
+  --candle-down-body: #ec87a8;
+  --candle-down-border: #414141;
+  --candle-down-wick: #414141;
+  --grid: transparent;
+  --shadow-dialog: 0 16px 48px rgba(19, 23, 34, 0.2);
+  --shadow-popup: 0 8px 24px rgba(19, 23, 34, 0.16);
+  --icon-text: #fff;
+  --watermark: rgba(0, 0, 0, 0.08);
+  --session-line: rgba(93, 102, 120, 0.35);
+  --bubble-buy: rgba(8, 153, 129, 0.45);
+  --bubble-sell: rgba(242, 54, 69, 0.45);
+  --bubble-mid: rgba(93, 102, 120, 0.4);
+  --bubble-off: rgba(93, 102, 120, 0.9);
+  --positive-zone: rgba(8, 153, 129, 0.06);
+  --negative-zone: rgba(242, 54, 69, 0.06);
+  --indicator-vwap: #c99a00;
+  --indicator-sma20: #2f6bff;
+  --indicator-sma50: #f43f5e;
+  --indicator-sma200: #a855f7;
+  --drawing-line: #3b4252;
+  --drawing-target: rgba(137, 184, 245, 0.25);
+  --drawing-stop: rgba(236, 135, 168, 0.25);
+  --selected: rgba(137, 184, 245, 0.15);
+  --backdrop: rgba(19, 23, 34, 0.35);
+  /* A white tile on a white page would show nothing: a faint gray */
+  --logo-tile: #f0f3fa;
+  --logo-tile-dark: #2a2f3c;
+
+  color-scheme: light;
+}
+
 *,
 *::before,
 *::after {
