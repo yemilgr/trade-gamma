@@ -2,7 +2,7 @@
 
 import type { Ramp } from './liquidity.ts'
 
-export type ThemeId = 'midnight' | 'slate' | 'daylight'
+export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight'
 
 export interface Theme {
   id: ThemeId
@@ -27,6 +27,17 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'slate',
     name: 'Slate',
+    ramp: [
+      [8, 16, 64, 0],
+      [0, 229, 255, 0.55],
+      [255, 214, 0, 0.8],
+      [255, 255, 255, 1],
+    ],
+  },
+  // Dark, with hollow up candles: Midnight's ramp too
+  {
+    id: 'mono',
+    name: 'Mono',
     ramp: [
       [8, 16, 64, 0],
       [0, 229, 255, 0.55],
