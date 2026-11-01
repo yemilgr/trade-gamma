@@ -66,7 +66,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
   // The labels' text color, over each indicator's own
-  private readonly labelText: string
+  private labelText: string
   // Hears what each indicator draws over the candles, when that changes
   private readonly onStatuses: (statuses: IndicatorStatuses) => void
   // The last it heard, to tell it only changes
@@ -92,6 +92,12 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   updateCandle(candle: Candle) {
     this.candles = withLiveCandle(this.candles, candle)
     this.recompute()
+  }
+
+  /** The labels' text color, from the theme. */
+  setLabelText(labelText: string) {
+    this.labelText = labelText
+    this.requestUpdate?.()
   }
 
   /** Which indicators to draw, and in which colors. */

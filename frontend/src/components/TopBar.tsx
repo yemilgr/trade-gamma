@@ -3,6 +3,7 @@ import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
+import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind } from '../layout.ts'
 import type { Metric } from '../types.ts'
@@ -15,6 +16,7 @@ import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
+import { ThemeMenu } from './ThemeMenu.tsx'
 
 // Of the active chart, but for the layout, the page's, and the status and
 // the drawings not saved, which are the backend's
@@ -46,6 +48,8 @@ type Props = {
   // on the chart, and if not, why
   indicatorLayers: IndicatorLayers
   indicatorStatuses: IndicatorStatuses
+  // The page's theme
+  theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
   drawingsUnsaved: boolean
   status: ConnectionStatus
@@ -58,6 +62,7 @@ type Props = {
   onGexLayers: (layers: GexLayers) => void
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void
+  onTheme: (theme: ThemeId) => void
 }
 
 export function TopBar({
@@ -76,6 +81,7 @@ export function TopBar({
   layers,
   indicatorLayers,
   indicatorStatuses,
+  theme,
   drawingsUnsaved,
   status,
   onLauncher,
@@ -86,6 +92,7 @@ export function TopBar({
   onGexLayers,
   onLayers,
   onIndicatorLayers,
+  onTheme,
 }: Props) {
   return (
     <header className="top-bar">
@@ -124,12 +131,13 @@ export function TopBar({
         onMetric={onMetric}
         onLayers={onGexLayers}
       />
-      <LiquidityMenu layers={layers} onLayers={onLayers} />
+      <LiquidityMenu layers={layers} theme={theme} onLayers={onLayers} />
       <IndicatorsMenu
         layers={indicatorLayers}
         statuses={indicatorStatuses}
         onLayers={onIndicatorLayers}
       />
+      <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       <div className="top-bar-end">
         <StatusBadge status={status} />

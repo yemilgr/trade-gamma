@@ -56,7 +56,7 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
-import { applyTheme, loadTheme } from './theme.ts'
+import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
@@ -74,8 +74,16 @@ function inTextField(target: EventTarget | null): boolean {
 }
 
 function App() {
-  // The theme kept, applied at the start (index.html set it before the first paint)
-  useEffect(() => applyTheme(loadTheme()), [])
+  // The theme kept, one for every chart. index.html set it before the first
+  // paint; choosing another applies it, keeps it and tells the charts
+  const [theme, setTheme] = useState(loadTheme)
+  useEffect(() => applyTheme(theme), [theme])
+  const chooseTheme = useCallback((id: ThemeId) => {
+    // Applied now, so the charts read its colors as they get it
+    applyTheme(id)
+    saveTheme(id)
+    setTheme(id)
+  }, [])
   // The tickers last loaded, kept in the browser
   const [recents, setRecents] = useState(loadRecents)
   // The charts, their tickers, intervals and layers, kept in the browser
@@ -479,6 +487,7 @@ function App() {
           layers={activeConfig.liquidity}
           indicatorLayers={activeConfig.indicators}
           indicatorStatuses={view.indicatorStatuses}
+          theme={theme}
           drawingsUnsaved={drawingsUnsaved}
           status={status}
           onLauncher={() => setLauncher('')}
@@ -489,6 +498,7 @@ function App() {
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}
           onIndicatorLayers={(indicators) => changeActive({ indicators })}
+          onTheme={chooseTheme}
         />
       </PopupReport>
       {launcher !== null && (
@@ -572,6 +582,7 @@ function App() {
                 }}
                 index={index}
                 config={config}
+                theme={theme}
                 initialTicker={
                   recents.find((ticker) => ticker.symbol === config.symbol) ??
                   typedTicker(config.symbol)

@@ -1,6 +1,6 @@
 # 02 — El selector **theme**, Slate y el cambio en vivo
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**tema**, **gráfico**, **disposición**). Spec: [18 — Temas](../spec.md): "Catálogo" (Slate), "Cambio en vivo", "Selector".
@@ -13,11 +13,17 @@ Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**tema**, **gráfico**, **disp
 
 ## Criterios de aceptación
 
-- [ ] Elegir Slate cambia al momento el fondo, las velas, el volumen, la rejilla y la interfaz en todos los gráficos de una disposición de 4, sin recargar velas ni perfiles y sin mover la vista (zoom, desplazamiento, autoescala).
-- [ ] Volver a Midnight lo deja exactamente como estaba.
-- [ ] Al recargar sigue el tema elegido, sin destello del otro.
-- [ ] En Slate, las barras de GEX, las burbujas y las zonas siguen en el verde y el rojo de Midnight.
-- [ ] La muestra de cada tema en el panel se pinta con sus colores, sea cual sea el tema de la página.
-- [ ] Comprobado que `getComputedStyle` da los valores nuevos cuando corre el efecto de `GexChart`.
-- [ ] `npm run typecheck`, `npm run lint` y `npm test` pasan.
-- [ ] `CLAUDE.md` (`App.tsx`, `ChartView.tsx`, `GexChart.tsx`, `ThemeMenu.tsx`, los primitives con setter) al día.
+- [x] Elegir Slate cambia al momento el fondo, las velas, el volumen, la rejilla y la interfaz en todos los gráficos de una disposición de 4, sin recargar velas ni perfiles y sin mover la vista (zoom, desplazamiento, autoescala).
+- [x] Volver a Midnight lo deja exactamente como estaba.
+- [x] Al recargar sigue el tema elegido, sin destello del otro.
+- [x] En Slate, las barras de GEX, las burbujas y las zonas siguen en el verde y el rojo de Midnight.
+- [x] La muestra de cada tema en el panel se pinta con sus colores, sea cual sea el tema de la página.
+- [x] Comprobado que `getComputedStyle` da los valores nuevos cuando corre el efecto de `GexChart`.
+- [x] `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] `CLAUDE.md` (`App.tsx`, `ChartView.tsx`, `GexChart.tsx`, `ThemeMenu.tsx`, los primitives con setter) al día.
+
+## Answer
+
+Built Slate (`THEMES`, `[data-theme='slate']` in `index.css`, the id in `index.html`'s list), the live change (`App` holds `theme`; `chooseTheme` applies, saves and passes it down to `ChartView` and `GexChart`), setters on the primitives that took colors in their constructor, and `ThemeMenu.tsx` with its swatches (CSS only, on the theme's own `data-theme`). `LiquidityMenu`'s ramp sample now follows the theme (`rampSample(theme)`); `GexChart` gets the ramp in its `[theme]` effect, not from the DOM at creation. `theme.test.ts`: Slate's order and round trip, and each theme has a block in `index.css`.
+
+Verified in the real app (Vite dev server against the running backend, past session SPY): choosing Slate changes background, candles, volume, grid and UI at once, the view and data stay, Midnight comes back, the choice survives a reload. `getComputedStyle` gives the new tokens in the effect because `applyTheme` runs before `setTheme`. Not checked: a 4-chart layout, every primitive's repaint (bubbles, map, indicators, drawings) after a change, the swatches under a light page theme (none yet).

@@ -77,6 +77,16 @@ export function IndicatorsGlyph() {
   )
 }
 
+/** The theme: a circle split in a light half and a dark one. */
+export function ThemeGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <circle cx="10" cy="10" r="7" {...stroke} />
+      <path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" />
+    </Icon>
+  )
+}
+
 // The legend's maximize button, on a 12 × 12 grid
 
 /** Maximize: two corners out, to the whole layout. */

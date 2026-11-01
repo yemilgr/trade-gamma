@@ -20,11 +20,17 @@ export class SessionLinesPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly color: string
+  private color: string
 
   constructor(color: string) {
     this.color = color
     this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+  }
+
+  /** The line's color, from the theme. */
+  setColor(color: string) {
+    this.color = color
+    this.requestUpdate?.()
   }
 
   /** Draw a line before each of these candles, by their index in the series. */

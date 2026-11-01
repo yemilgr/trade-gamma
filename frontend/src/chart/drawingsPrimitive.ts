@@ -64,11 +64,17 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
   // The labels' text color, over the line's
-  private readonly labelText: string
+  private labelText: string
 
   constructor(labelText: string) {
     this.labelText = labelText
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+  }
+
+  /** The labels' text color, from the theme. */
+  setLabelText(labelText: string) {
+    this.labelText = labelText
+    this.requestUpdate?.()
   }
 
   /** The drawings, in the order they were made, the one selected (if any), and their colors. */

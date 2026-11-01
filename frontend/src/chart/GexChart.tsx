@@ -38,7 +38,7 @@ import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { MapMode } from '../layers.ts'
 import type { Bubbles } from '../liquidity.ts'
-import { themeOf } from '../theme.ts'
+import { themeOf, type ThemeId } from '../theme.ts'
 import {
   dayET,
   lastSessionLength,
@@ -106,6 +106,8 @@ type Props = {
   bubbles: Bubbles
   // The samples of the book since the ticker loaded, the liquidity map
   samples: BookSample[]
+  // The theme: its colors are read again, on the chart as it is, when it changes
+  theme: ThemeId
   // The liquidity map as its walls or as points
   mapMode: MapMode
   // The intensity under which the map's points are not painted
@@ -349,6 +351,7 @@ export function GexChart({
   levels,
   bubbles,
   samples,
+  theme,
   mapMode,
   mapFloor,
   wallFloor,
@@ -458,7 +461,6 @@ export function GexChart({
     // Over the zones, under the volume and the candles
     const heatmap = new HeatmapPrimitive(stripWidth, cssColor('--text-muted'), cssColor('--bg'))
     series.attachPrimitive(heatmap)
-    heatmap.setRamp(themeOf(document.documentElement.dataset.theme).ramp)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)
     series.attachPrimitive(profile)
@@ -710,6 +712,42 @@ export function GexChart({
     }
   }, [])
 
+  // Another theme: the colors read again and given to the chart as it is,
+  // which neither reloads nor moves the view. The ones the data effects
+  // below read each time they run have theme among their dependencies
+  useEffect(() => {
+    const current = chartRef.current!
+    const background = cssColor('--bg')
+    const muted = cssColor('--text-muted')
+    const grid = cssColor('--grid')
+    current.chart.applyOptions({
+      layout: { background: { color: background }, textColor: muted },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      rightPriceScale: { borderColor: cssColor('--border') },
+      timeScale: { borderColor: cssColor('--border') },
+    })
+    current.series.applyOptions({
+      upColor: cssColor('--candle-up-body'),
+      downColor: cssColor('--candle-down-body'),
+      borderUpColor: cssColor('--candle-up-border'),
+      borderDownColor: cssColor('--candle-down-border'),
+      wickUpColor: cssColor('--candle-up-wick'),
+      wickDownColor: cssColor('--candle-down-wick'),
+    })
+    // Each bar holds its own color
+    current.volume.setData(candles.map(volumeBar))
+    current.gammaZones.setColors(cssColor('--positive-zone'), cssColor('--negative-zone'))
+    current.heatmap.setRamp(themeOf(theme).ramp)
+    current.heatmap.setLabelColors(muted, background)
+    current.sessionLines.setColor(cssColor('--session-line'))
+    current.levelLabels.setBackground(background)
+    current.snapshotLine.setColor(muted)
+    current.indicators.setLabelText(background)
+    current.drawings.setLabelText(background)
+    current.spotLine?.applyOptions({ color: cssColor('--spot') })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- candles are the data effect's; only a new theme redoes the volume
+  }, [theme])
+
   useEffect(() => {
     const current = chartRef.current!
     current.series.setData(candles.map(bar))
@@ -737,7 +775,7 @@ export function GexChart({
       mid: cssColor('--bubble-mid'),
       off: cssColor('--bubble-off'),
     })
-  }, [bubbles])
+  }, [bubbles, theme])
 
   useEffect(() => {
     chartRef.current!.heatmap.setSamples(samples)
@@ -758,7 +796,7 @@ export function GexChart({
   useEffect(() => {
     const colors = perIndicator(({ color }) => cssColor(color))
     chartRef.current!.indicators.setIndicators(indicatorLayers, colors)
-  }, [indicatorLayers])
+  }, [indicatorLayers, theme])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)
@@ -811,7 +849,7 @@ export function GexChart({
   useEffect(() => {
     const lines = loading ? [] : [watermarkLine(`${symbol} ${interval}`)]
     chartRef.current!.watermark.applyOptions({ lines })
-  }, [symbol, interval, loading])
+  }, [symbol, interval, loading, theme])
 
   useEffect(() => {
     const colors = BAR_COLORS[metric]
@@ -819,7 +857,7 @@ export function GexChart({
       positive: cssColor(colors.positive),
       negative: cssColor(colors.negative),
     })
-  }, [bars, metric])
+  }, [bars, metric, theme])
 
   // Hidden bars give their strip to the candles, and the strikes no longer
   // stretch the price scale
@@ -856,11 +894,11 @@ export function GexChart({
           color: cssColor(level.color),
         })),
     )
-  }, [levels])
+  }, [levels, theme])
 
   useEffect(() => {
     showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)
-  }, [drawings, selectedDrawing])
+  }, [drawings, selectedDrawing, theme])
 
   // A cross over the chart while a tool is on. A trend line half drawn goes
   // with its tool: Escape, another tool or another ticker leave nothing

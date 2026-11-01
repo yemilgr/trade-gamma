@@ -76,6 +76,24 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Slate: a lighter dark, with a grid. What carries meaning keeps Midnight's */
+[data-theme='slate'] {
+  --bg: #1e222d;
+  --panel: #232733;
+  --border: #363a45;
+  --text: #d1d4dc;
+  --text-muted: #8f96a8;
+  --volume-positive: rgba(38, 166, 154, 0.35);
+  --volume-negative: rgba(239, 83, 80, 0.35);
+  --candle-up-body: #26a69a;
+  --candle-up-border: #26a69a;
+  --candle-up-wick: #26a69a;
+  --candle-down-body: #ef5350;
+  --candle-down-border: #ef5350;
+  --candle-down-wick: #ef5350;
+  --grid: #2a2e39;
+}
+
 *,
 *::before,
 *::after {
@@ -1335,4 +1353,130 @@ kbd {
 .gex-tooltip-sides th:first-child {
   padding-left: 0;
   text-align: left;
+}
+
+/* The theme menu: a row per theme, with a sample drawn in the theme's own tokens */
+.theme-list {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.theme-row:hover {
+  background: var(--selected);
+}
+
+.theme-row[aria-pressed='true'] {
+  border-color: var(--spot);
+}
+
+.theme-row:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+/* 48 x 28: the theme's background and grid, three candles and their volume.
+   data-theme on it gives its tokens, whatever the page's theme is */
+.theme-swatch {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: 12px 7px;
+}
+
+/* The volume under the candles: three bars in their colors */
+.theme-swatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--volume-positive), var(--volume-positive)) 5px 100% / 8px 4px no-repeat,
+    linear-gradient(var(--volume-negative), var(--volume-negative)) 19px 100% / 8px 6px no-repeat,
+    linear-gradient(var(--volume-positive), var(--volume-positive)) 33px 100% / 8px 3px no-repeat;
+}
+
+/* A candle: its wick (in two parts, so a hollow body shows none through it)
+   and its body. --top and --height place the body within the wick */
+.theme-candle {
+  position: absolute;
+  width: 8px;
+}
+
+.theme-candle-up {
+  --body: var(--candle-up-body);
+  --border-color: var(--candle-up-border);
+  --wick: var(--candle-up-wick);
+}
+
+.theme-candle-down {
+  --body: var(--candle-down-body);
+  --border-color: var(--candle-down-border);
+  --wick: var(--candle-down-wick);
+}
+
+.theme-candle::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: linear-gradient(
+    to bottom,
+    var(--wick) var(--top),
+    transparent var(--top) calc(var(--top) + var(--height)),
+    var(--wick) calc(var(--top) + var(--height))
+  );
+}
+
+.theme-candle::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--top);
+  height: var(--height);
+  border: 1px solid var(--border-color);
+  background: var(--body);
+}
+
+.theme-candle:nth-child(1) {
+  left: 5px;
+  top: 3px;
+  height: 14px;
+  --top: 3px;
+  --height: 8px;
+}
+
+.theme-candle:nth-child(2) {
+  left: 19px;
+  top: 5px;
+  height: 15px;
+  --top: 3px;
+  --height: 8px;
+}
+
+.theme-candle:nth-child(3) {
+  left: 33px;
+  top: 2px;
+  height: 14px;
+  --top: 2px;
+  --height: 8px;
 }

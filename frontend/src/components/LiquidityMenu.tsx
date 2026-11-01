@@ -8,13 +8,16 @@ import {
   type MapMode,
 } from '../layers.ts'
 import { BUBBLE_KINDS, heatColor, type BubbleKind } from '../liquidity.ts'
-import { DEFAULT_THEME, themeOf } from '../theme.ts'
+import { themeOf, type ThemeId } from '../theme.ts'
 import { BUBBLES, LIQUIDITY_MAP } from '../shortcut.ts'
 import { LiquidityGlyph } from './icons.tsx'
 import { Menu, MenuSwitch } from './Menu.tsx'
 
-// The map's sample: its ramp, from faint to full
-const RAMP = `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map((intensity) => heatColor(intensity, themeOf(DEFAULT_THEME).ramp)).join(', ')})`
+// The map's sample: the theme's ramp, from faint to full
+function rampSample(theme: ThemeId): string {
+  const { ramp } = themeOf(theme)
+  return `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map((intensity) => heatColor(intensity, ramp)).join(', ')})`
+}
 
 // 99.5, not 99.49999999999999
 function percentLabel(fraction: number): string {
@@ -28,6 +31,8 @@ function durationLabel(seconds: number): string {
 
 type Props = {
   layers: Layers
+  // The page's theme, whose ramp the map's sample shows
+  theme: ThemeId
   onLayers: (layers: Layers) => void
 }
 
@@ -35,7 +40,7 @@ type Props = {
  * All about the liquidity in one place: the map, as walls or points, and the
  * bubbles, which kinds of bubble, and from where each shows.
  */
-export function LiquidityMenu({ layers, onLayers }: Props) {
+export function LiquidityMenu({ layers, theme, onLayers }: Props) {
   const walls = layers.mapMode === 'walls'
   const shown = [layers.map && (walls ? 'walls' : 'map'), layers.bubbles && 'bubbles'].filter(Boolean)
 
@@ -53,7 +58,7 @@ export function LiquidityMenu({ layers, onLayers }: Props) {
         <MenuSwitch
           checked={layers.map}
           onChange={(map) => onLayers({ ...layers, map })}
-          sample={<span className="menu-ramp" style={{ background: RAMP }} />}
+          sample={<span className="menu-ramp" style={{ background: rampSample(theme) }} />}
           hint={LIQUIDITY_MAP.hint}
         >
           map

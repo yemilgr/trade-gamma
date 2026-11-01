@@ -19,6 +19,7 @@ import { typedTicker, type Ticker } from '../launcher.ts'
 import type { ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
 import { liquidityNotices } from '../liquidityStatus.ts'
+import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
 import { candlesEndET, guessLatestSession } from '../time.ts'
 import type {
@@ -128,6 +129,8 @@ type Props = {
   index: number
   // Its ticker and interval to open with, and its layers
   config: ChartConfig
+  // The page's theme, the same for every chart
+  theme: ThemeId
   // The ticker it opens with, with the name and exchange it's remembered by
   initialTicker: Ticker
   // What's of each ticker the charts have, and the live candles' listeners
@@ -174,6 +177,7 @@ type Props = {
 export function ChartView({
   index,
   config,
+  theme,
   initialTicker,
   tickers,
   candleListeners,
@@ -604,6 +608,7 @@ export function ChartView({
         levels={levels}
         bubbles={bubbles}
         samples={samples}
+        theme={theme}
         mapMode={layers.mapMode}
         mapFloor={layers.mapFloor}
         wallFloor={layers.wallFloor}

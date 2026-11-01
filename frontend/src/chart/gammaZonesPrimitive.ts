@@ -20,13 +20,20 @@ export class GammaZonesPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly positive: string
-  private readonly negative: string
+  private positive: string
+  private negative: string
 
   constructor(positive: string, negative: string) {
     this.positive = positive
     this.negative = negative
     this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+  }
+
+  /** The zones' colors, from the theme. */
+  setColors(positive: string, negative: string) {
+    this.positive = positive
+    this.negative = negative
+    this.requestUpdate?.()
   }
 
   /** Split the background at this price, or don't tint it. */

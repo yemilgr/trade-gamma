@@ -76,8 +76,8 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   // The width, in CSS pixels, of the bars' strip at the right of a pane this wide
   private readonly stripWidth: (paneWidth: number) => number
   // The colors of an alive wall's size and of what's behind it
-  private readonly sizeColor: string
-  private readonly background: string
+  private sizeColor: string
+  private background: string
 
   constructor(stripWidth: (paneWidth: number) => number, sizeColor: string, background: string) {
     this.stripWidth = stripWidth
@@ -114,6 +114,13 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   setRamp(ramp: Ramp) {
     this.ramp = ramp
     this.colors = []
+    this.requestUpdate?.()
+  }
+
+  /** The colors of an alive wall's size and of what's behind it, from the theme. */
+  setLabelColors(sizeColor: string, background: string) {
+    this.sizeColor = sizeColor
+    this.background = background
     this.requestUpdate?.()
   }
 

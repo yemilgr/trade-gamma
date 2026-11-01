@@ -1,4 +1,6 @@
+/// <reference types="node" />
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import html from '../index.html?raw'
 import { DEFAULT_THEME, loadTheme, saveTheme, themeOf, THEMES } from './theme.ts'
 
@@ -37,6 +39,9 @@ describe('loadTheme / saveTheme', () => {
     saveTheme('midnight')
     expect(kept.get('trade-gamma.theme')).toBe('midnight')
     expect(loadTheme()).toBe('midnight')
+    saveTheme('slate')
+    expect(kept.get('trade-gamma.theme')).toBe('slate')
+    expect(loadTheme()).toBe('slate')
   })
 
   test('nothing kept, or a value that is no theme, is Midnight', () => {
@@ -58,6 +63,19 @@ describe('THEMES', () => {
     const list = /var themes = \[([^\]]*)\]/.exec(html)![1]
     const ids = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1])
     expect(ids).toEqual(THEMES.map(({ id }) => id))
+  })
+
+  test('Midnight is first, Slate follows', () => {
+    expect(THEMES.slice(0, 2).map(({ id, name }) => [id, name])).toEqual([
+      ['midnight', 'Midnight'],
+      ['slate', 'Slate'],
+    ])
+    expect(themeOf('slate').id).toBe('slate')
+  })
+
+  test('each has a block of tokens in index.css', () => {
+    const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+    for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`)
   })
 
   test('each has a name and a ramp of four stops, the last opaque', () => {

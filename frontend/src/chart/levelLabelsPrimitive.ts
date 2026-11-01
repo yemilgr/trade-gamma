@@ -32,13 +32,19 @@ export class LevelLabelsPrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly background: string
+  private background: string
 
   constructor(background: string) {
     this.background = background
     this.views = [
       { zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) },
     ]
+  }
+
+  /** The pills' text color, over each label's own, from the theme. */
+  setBackground(background: string) {
+    this.background = background
+    this.requestUpdate?.()
   }
 
   /** Draw these labels instead of the last ones. */

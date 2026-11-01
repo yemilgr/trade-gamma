@@ -19,11 +19,17 @@ export class SnapshotLinePrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  private readonly color: string
+  private color: string
 
   constructor(color: string) {
     this.color = color
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+  }
+
+  /** The line's color, from the theme. */
+  setColor(color: string) {
+    this.color = color
+    this.requestUpdate?.()
   }
 
   /** Draw the line at this candle's time, or none. */
