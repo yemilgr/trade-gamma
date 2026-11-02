@@ -51,6 +51,9 @@
   /* The indicators' lines, apart from the GEX's levels: yellow, a blue
      deeper than OI's and away from the SPOT's cyan, a crimson red, purple */
   --indicator-vwap: #f2d544;
+  --indicator-vwap-band: rgba(242, 213, 68, 0.15);
+  --indicator-ema9: #22c55e;
+  --indicator-ema21: #ef4444;
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -154,6 +157,9 @@
   --positive-zone: rgba(8, 153, 129, 0.06);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-vwap-band: rgba(201, 154, 0, 0.15);
+  --indicator-ema9: #16a34a;
+  --indicator-ema21: #dc2626;
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -211,6 +217,9 @@
   --positive-zone: rgba(8, 153, 129, 0.06);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-vwap-band: rgba(201, 154, 0, 0.15);
+  --indicator-ema9: #16a34a;
+  --indicator-ema21: #dc2626;
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -269,6 +278,9 @@
   --positive-zone: rgba(8, 153, 129, 0.06);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-vwap-band: rgba(201, 154, 0, 0.15);
+  --indicator-ema9: #16a34a;
+  --indicator-ema21: #dc2626;
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -1055,6 +1067,20 @@ kbd {
   color: var(--text-muted);
 }
 
+/* A switch beside another's on one line: the VWAP's and its band's */
+.menu-switch-pair {
+  display: flex;
+  align-items: center;
+}
+
+.menu-switch-pair .menu-switch:first-child {
+  flex: 1;
+}
+
+.menu-switch-pair .menu-switch:last-child {
+  padding: 0 8px;
+}
+
 /* A bar's sample, growing left out of the right, like the profile's */
 .menu-bar {
   width: 14px;
@@ -1445,6 +1471,13 @@ kbd {
 
 .legend-line-solid {
   border-top-style: solid;
+}
+
+.legend-line-band {
+  height: 8px;
+  border: 0;
+  border-radius: 2px;
+  background: currentColor;
 }
 
 .candle-countdown {

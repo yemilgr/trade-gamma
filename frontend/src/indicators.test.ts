@@ -5,7 +5,9 @@ import {
   indicatorStatuses,
   indicatorSummary,
   sma,
+  ema,
   vwap,
+  vwapBands,
   withLiveCandle,
 } from './indicators.ts'
 import type { Candle } from './types.ts'
@@ -60,9 +62,30 @@ describe('the moving average of N candles', () => {
 })
 
 // A 5m candle at a time with its high, low, close and volume
-function bar(time: number, high: number, low: number, close: number, volume: number | null): Candle {
+function bar(
+  time: number,
+  high: number,
+  low: number,
+  close: number,
+  volume: number | null,
+): Candle {
   return { time, open: close, high, low, close, volume }
 }
+
+describe('the exponential moving average', () => {
+  test('is seeded with the simple average and then follows the recurrence', () => {
+    // period 3: k = 0.5; seed (10+11+12)/3 = 11; then 16*.5 + 11*.5 = 13.5
+    const [segment] = ema(candlesAt(THU_OPEN, [10, 11, 12, 16]), 3)
+    expect(segment).toEqual([
+      { time: THU_OPEN + 600, value: 11 },
+      { time: THU_OPEN + 900, value: 13.5 },
+    ])
+  })
+
+  test('has no line with fewer candles than its period', () => {
+    expect(ema(candlesAt(THU_OPEN, [10, 11]), 3)).toEqual([])
+  })
+})
 
 describe("the session's VWAP", () => {
   test('weighs each candle by its typical price, (high + low + close) / 3', () => {
@@ -131,19 +154,28 @@ describe('the live candle', () => {
 
   test('in progress, it moves the last point', () => {
     const live = { ...candles[2], close: 15 }
-    expect(sma(withLiveCandle(candles, live), 3)[0].at(-1)).toEqual({ time: THU_OPEN + 600, value: 12 })
+    expect(sma(withLiveCandle(candles, live), 3)[0].at(-1)).toEqual({
+      time: THU_OPEN + 600,
+      value: 12,
+    })
   })
 
   test("in progress, it moves the VWAP's last point", () => {
     const session = [bar(THU_OPEN, 12, 8, 10, 100), bar(THU_OPEN + 300, 24, 15, 21, 100)]
     // Typical price 20 with 300 shares now, not 100
     const live = bar(THU_OPEN + 300, 24, 15, 21, 300)
-    expect(vwap(withLiveCandle(session, live))[0].at(-1)).toEqual({ time: THU_OPEN + 300, value: 17.5 })
+    expect(vwap(withLiveCandle(session, live))[0].at(-1)).toEqual({
+      time: THU_OPEN + 300,
+      value: 17.5,
+    })
   })
 
   test('a new one adds a point', () => {
     const [next] = candlesAt(THU_OPEN + 900, [16])
-    expect(sma(withLiveCandle(candles, next), 3)[0].at(-1)).toEqual({ time: THU_OPEN + 900, value: 13 })
+    expect(sma(withLiveCandle(candles, next), 3)[0].at(-1)).toEqual({
+      time: THU_OPEN + 900,
+      value: 13,
+    })
   })
 
   test('one older than the last changes nothing', () => {
@@ -169,7 +201,10 @@ describe('what each indicator draws, and says in the dropdown', () => {
   })
 
   test("the VWAP with candles of no volume, as an index's: no line, and its switch disabled", () => {
-    const candles = candlesAt(THU_OPEN, closes(30)).map((candle) => ({ ...candle, volume: null }))
+    const candles = candlesAt(THU_OPEN, closes(30)).map((candle) => ({
+      ...candle,
+      volume: null,
+    }))
     expect(indicatorLines(candles, '1h').vwap).toEqual({
       segments: [],
       notice: { text: 'no volume', disables: true },
@@ -183,31 +218,96 @@ describe('what each indicator draws, and says in the dropdown', () => {
 
   test('the live candle counts: the N-th draws the first point, with nothing said', () => {
     const { sma20 } = indicatorLines(withLiveCandle(NINETEEN, TWENTIETH), '5m')
-    expect(sma20).toEqual({ segments: [[{ time: TWENTIETH.time, value: 113.55 }]], notice: null })
+    expect(sma20).toEqual({
+      segments: [[{ time: TWENTIETH.time, value: 113.55 }]],
+      notice: null,
+    })
+  })
+})
+
+describe('the VWAP band', () => {
+  test('one standard deviation either side of the VWAP, volume-weighted', () => {
+    // Typical prices 10 and 20 with equal volume: mean 15, deviation 5
+    const { upper, lower } = vwapBands([
+      bar(THU_OPEN, 10, 10, 10, 100),
+      bar(THU_OPEN + 300, 20, 20, 20, 100),
+    ])
+    expect(upper).toEqual([
+      [
+        { time: THU_OPEN, value: 10 },
+        { time: THU_OPEN + 300, value: 20 },
+      ],
+    ])
+    expect(lower).toEqual([
+      [
+        { time: THU_OPEN, value: 10 },
+        { time: THU_OPEN + 300, value: 10 },
+      ],
+    ])
+  })
+
+  test('none without volume', () => {
+    expect(vwapBands([bar(THU_OPEN, 12, 8, 10, null)])).toEqual({
+      upper: [],
+      lower: [],
+    })
   })
 })
 
 describe("the dropdown's summary", () => {
-  const ALL_ON = { vwap: true, sma20: true, sma50: true, sma200: true }
+  const ALL_ON = {
+    vwap: true,
+    vwapBand: false,
+    ema9: false,
+    ema21: false,
+    sma20: true,
+    sma50: true,
+    sma200: true,
+  }
   // What the chart says of each indicator over these candles
   const over = (candles: Candle[]) => indicatorStatuses(indicatorLines(candles, '1h'))
 
   test('the titles of those on that are drawn, in order', () => {
     const statuses = over(candlesAt(THU_OPEN, closes(200)))
-    expect(indicatorSummary({ vwap: true, sma20: true, sma50: false, sma200: true }, statuses)).toBe(
-      'VWAP · 20 · 200',
-    )
+    expect(
+      indicatorSummary(
+        {
+          vwap: true,
+          vwapBand: false,
+          ema9: false,
+          ema21: false,
+          sma20: true,
+          sma50: false,
+          sma200: true,
+        },
+        statuses,
+      ),
+    ).toBe('VWAP · 20 · 200')
   })
 
   test('none on', () => {
     const statuses = over(candlesAt(THU_OPEN, closes(200)))
-    expect(indicatorSummary({ vwap: false, sma20: false, sma50: false, sma200: false }, statuses)).toBe(
-      'none',
-    )
+    expect(
+      indicatorSummary(
+        {
+          vwap: false,
+          vwapBand: false,
+          ema9: false,
+          ema21: false,
+          sma20: false,
+          sma50: false,
+          sma200: false,
+        },
+        statuses,
+      ),
+    ).toBe('none')
   })
 
   test('not one that draws nothing: the VWAP with no volume, a moving average with too few candles', () => {
-    const candles = candlesAt(THU_OPEN, closes(30)).map((candle) => ({ ...candle, volume: null }))
+    const candles = candlesAt(THU_OPEN, closes(30)).map((candle) => ({
+      ...candle,
+      volume: null,
+    }))
     expect(indicatorSummary(ALL_ON, over(candles))).toBe('20')
   })
 

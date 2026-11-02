@@ -100,6 +100,6 @@ export function MenuSwitch({
 }
 
 /** A line's sample, as in the legend. */
-export function LineSample({ color, style }: { color: string; style: 'solid' | 'dashed' | 'dotted' }) {
+export function LineSample({ color, style }: { color: string; style: 'solid' | 'dashed' | 'dotted' | 'band' }) {
   return <span className={`legend-line legend-line-${style}`} style={{ color: `var(${color})` }} />
 }

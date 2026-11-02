@@ -23,19 +23,34 @@ export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
     >
       <fieldset className="menu-group">
         <legend>show</legend>
-        {INDICATORS.map(({ id, name, color }) => {
+        {INDICATORS.filter(({ id }) => id !== 'vwapBand').map(({ id, name, color, dash }) => {
           const { notice } = statuses[id]
-          return (
+          const row = (
             <MenuSwitch
               key={id}
               checked={layers[id]}
               disabled={notice?.disables}
               onChange={(on) => onLayers({ ...layers, [id]: on })}
-              sample={<LineSample color={color} style="solid" />}
+              sample={<LineSample color={color} style={dash ? 'dashed' : 'solid'} />}
             >
               {name}
               {notice && <span className="menu-note">{notice.text}</span>}
             </MenuSwitch>
+          )
+          if (id !== 'vwap') return row
+          // The first standard deviation's band, on the VWAP's own line
+          return (
+            <div key={id} className="menu-switch-pair">
+              {row}
+              <MenuSwitch
+                checked={layers.vwapBand}
+                disabled={!layers.vwap || statuses.vwapBand.notice?.disables}
+                onChange={(on) => onLayers({ ...layers, vwapBand: on })}
+                sample={<LineSample color="--indicator-vwap" style="band" />}
+              >
+                ±1σ
+              </MenuSwitch>
+            </div>
           )
         })}
       </fieldset>

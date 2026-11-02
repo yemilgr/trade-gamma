@@ -12,7 +12,7 @@ export type Point = { time: number; value: number }
 // A stretch of an indicator drawn as one line; nothing is drawn between two
 export type Segment = Point[]
 
-export type IndicatorId = 'vwap' | 'sma20' | 'sma50' | 'sma200'
+export type IndicatorId = 'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200'
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -26,6 +26,10 @@ export type Indicator = {
   title: string
   // The CSS variable with its line's color
   color: string
+  // Its line's dash pattern in pixels; none for a solid line
+  dash?: readonly number[]
+  // A filled band instead of a line: its upper edge is `segments`, its lower this
+  lower?: (candles: readonly Candle[]) => Segment[]
   // Its stretches over these candles, in time order
   segments: (candles: readonly Candle[]) => Segment[]
   // Why it has none over candles that are there, at this interval
@@ -40,7 +44,25 @@ function movingAverage(period: 20 | 50 | 200): Indicator {
     color: `--indicator-sma${period}`,
     segments: (candles) => sma(candles, period),
     // Fewer candles than its period
-    notice: (interval) => ({ text: `too few candles at ${interval}`, disables: false }),
+    notice: (interval) => ({
+      text: `too few candles at ${interval}`,
+      disables: false,
+    }),
+  }
+}
+
+function exponentialAverage(period: 9 | 21): Indicator {
+  return {
+    id: `ema${period}`,
+    name: `EMA ${period}`,
+    title: `EMA ${period}`,
+    color: `--indicator-ema${period}`,
+    dash: [4, 3],
+    segments: (candles) => ema(candles, period),
+    notice: (interval) => ({
+      text: `too few candles at ${interval}`,
+      disables: false,
+    }),
   }
 }
 
@@ -54,9 +76,23 @@ const SESSION_VWAP: Indicator = {
   notice: () => ({ text: 'no volume', disables: true }),
 }
 
+// One standard deviation either side of the VWAP, filled; the VWAP line has its own switch
+const VWAP_BAND: Indicator = {
+  id: 'vwapBand',
+  name: 'VWAP ±1σ',
+  title: 'VWAP σ',
+  color: '--indicator-vwap-band',
+  segments: (candles) => vwapBands(candles).upper,
+  lower: (candles) => vwapBands(candles).lower,
+  notice: () => ({ text: 'no volume', disables: true }),
+}
+
 // In the dropdown's order, and its summary's
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
+  VWAP_BAND,
+  exponentialAverage(9),
+  exponentialAverage(21),
   movingAverage(20),
   movingAverage(50),
   movingAverage(200),
@@ -88,7 +124,10 @@ export function indicatorLines(
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles)
     const drawsNothing = candles.length > 0 && segments.length === 0
-    return { segments, notice: drawsNothing ? indicator.notice(interval) : null }
+    return {
+      segments,
+      notice: drawsNothing ? indicator.notice(interval) : null,
+    }
   })
 }
 
@@ -115,7 +154,8 @@ export function indicatorStatuses(lines: PerIndicator<IndicatorLine>): Indicator
  * in order (VWAP · 20 · 200), or "ninguno".
  */
 export function indicatorSummary(on: IndicatorLayers, statuses: IndicatorStatuses): string {
-  const drawn = INDICATORS.filter(({ id }) => on[id] && statuses[id].drawable)
+  // The band is the VWAP's, on its line, so it names nothing of its own
+  const drawn = INDICATORS.filter(({ id }) => id !== 'vwapBand' && on[id] && statuses[id].drawable)
   return drawn.map((indicator) => indicator.title).join(' · ') || 'none'
 }
 
@@ -136,20 +176,75 @@ export function sma(candles: readonly Candle[], period: number): Segment[] {
 }
 
 /**
+ * The exponential moving average of the close over period candles, across
+ * sessions, seeded as TradingView does with the simple average of the first
+ * period closes: a point at each candle from the period-th on, none with fewer.
+ */
+export function ema(candles: readonly Candle[], period: number): Segment[] {
+  if (candles.length < period) return []
+  const k = 2 / (period + 1)
+  let value = 0
+  for (let i = 0; i < period; i++) value += candles[i].close
+  value /= period
+  const points: Point[] = [{ time: candles[period - 1].time, value }]
+  for (let i = period; i < candles.length; i++) {
+    value = candles[i].close * k + value * (1 - k)
+    points.push({ time: candles[i].time, value })
+  }
+  return [points]
+}
+
+/**
  * The volume-weighted mean of the typical price, (high + low + close) / 3,
  * from the last session's first candle: that session's alone.
  */
 export function vwap(candles: readonly Candle[]): Segment[] {
-  const points: Point[] = []
+  const points = sessionVwap(candles).map(({ time, mean }) => ({
+    time,
+    value: mean,
+  }))
+  return points.length > 0 ? [points] : []
+}
+
+/**
+ * The VWAP's edges one standard deviation away, the volume-weighted deviation
+ * of the typical price from the VWAP as TradingView works it out:
+ * sqrt(Σ(v·x²) / Σv − vwap²). Same candles and points as vwap.
+ */
+export function vwapBands(candles: readonly Candle[]): {
+  upper: Segment[]
+  lower: Segment[]
+} {
+  const stats = sessionVwap(candles)
+  if (stats.length === 0) return { upper: [], lower: [] }
+  return {
+    upper: [stats.map(({ time, mean, sigma }) => ({ time, value: mean + sigma }))],
+    lower: [stats.map(({ time, mean, sigma }) => ({ time, value: mean - sigma }))],
+  }
+}
+
+// The VWAP and its deviation at each candle of the last session with volume so far
+function sessionVwap(candles: readonly Candle[]): { time: number; mean: number; sigma: number }[] {
+  const stats: { time: number; mean: number; sigma: number }[] = []
   let weighted = 0
+  let squares = 0
   let volume = 0
   for (const candle of lastSession(candles)) {
     const typical = (candle.high + candle.low + candle.close) / 3
-    weighted += typical * (candle.volume ?? 0)
-    volume += candle.volume ?? 0
-    if (volume > 0) points.push({ time: candle.time, value: weighted / volume })
+    const shares = candle.volume ?? 0
+    weighted += typical * shares
+    squares += typical * typical * shares
+    volume += shares
+    if (volume > 0) {
+      const mean = weighted / volume
+      stats.push({
+        time: candle.time,
+        mean,
+        sigma: Math.sqrt(Math.max(0, squares / volume - mean * mean)),
+      })
+    }
   }
-  return points.length > 0 ? [points] : []
+  return stats
 }
 
 // The candles of the last one's date in ET

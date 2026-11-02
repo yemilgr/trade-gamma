@@ -26,7 +26,12 @@ import type { Candle } from '../types.ts'
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
 // An indicator on, with its color and its stretches over the candles
-type Line = { indicator: Indicator; color: string; segments: Segment[] }
+type Line = {
+  indicator: Indicator
+  color: string
+  segments: Segment[]
+  lower: Segment[]
+}
 
 /**
  * The points, in media pixels, to stroke for a stretch drawn at these: a
@@ -72,10 +77,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   // The last it heard, to tell it only changes
   private statusesHeard: string | null = null
 
-  constructor(
-    labelText: string,
-    onStatuses: (statuses: IndicatorStatuses) => void,
-  ) {
+  constructor(labelText: string, onStatuses: (statuses: IndicatorStatuses) => void) {
     this.labelText = labelText
     this.onStatuses = onStatuses
     this.views = [{ renderer: () => ({ draw: (t) => this.draw(t) }) }]
@@ -132,14 +134,18 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     const { on, candles, interval } = this
     if (interval === null) return
     const lines = indicatorLines(candles, interval)
-    this.lines = INDICATORS.filter(({ id }) => on?.[id])
+    // The band follows the VWAP: with its line off, it isn't drawn
+    this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
       .map((indicator) => ({
         indicator,
         color: this.colors[indicator.id] ?? '',
         segments: lines[indicator.id].segments,
+        lower: indicator.lower?.(candles) ?? [],
       }))
       .filter((line) => line.segments.length > 0)
-    this.axisViews = this.lines.map((line) => this.axisView(line))
+    this.axisViews = this.lines
+      .filter((line) => !line.indicator.lower)
+      .map((line) => this.axisView(line))
     this.requestUpdate?.()
     const statuses = indicatorStatuses(lines)
     const heard = JSON.stringify(statuses)
@@ -171,8 +177,30 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
       context.save()
       context.lineWidth = 1
       context.lineJoin = 'round'
-      for (const { color, segments } of this.lines) {
+      for (const { color, segments, lower } of this.lines) {
+        if (lower.length === 0) continue
+        context.fillStyle = color
+        segments.forEach((upper, i) => {
+          const edge = (points: Segment) =>
+            points.flatMap((p): [number, number][] => {
+              const x = timeScale.timeToCoordinate(p.time as Time)
+              const y = series.priceToCoordinate(p.value)
+              return x !== null && y !== null ? [[x, y]] : []
+            })
+          const top = edge(upper)
+          const bottom = edge(lower[i] ?? []).reverse()
+          if (top.length < 2 || bottom.length < 2) return
+          context.beginPath()
+          context.moveTo(...top[0])
+          for (const point of [...top.slice(1), ...bottom]) context.lineTo(...point)
+          context.closePath()
+          context.fill()
+        })
+      }
+      for (const { indicator, color, segments, lower } of this.lines) {
+        if (lower.length > 0) continue
         context.strokeStyle = color
+        context.setLineDash([...(indicator.dash ?? [])])
         for (const segment of segments) {
           const placed: [number, number][] = []
           for (const point of segment) {

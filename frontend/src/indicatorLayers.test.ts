@@ -21,12 +21,12 @@ function stubStorage(store: Record<string, string> | 'throws') {
   })
 }
 
-const ALL_OFF: IndicatorLayers = { vwap: false, sma20: false, sma50: false, sma200: false }
+const ALL_OFF: IndicatorLayers = { vwap: false, vwapBand: false, ema9: false, ema21: false, sma20: false, sma50: false, sma200: false }
 
 describe('the indicators kept in the browser', () => {
   test('come back as they were left', () => {
     stubStorage({})
-    const layers: IndicatorLayers = { vwap: true, sma20: true, sma50: false, sma200: true }
+    const layers: IndicatorLayers = { vwap: true, vwapBand: false, ema9: true, ema21: true, sma20: true, sma50: false, sma200: true }
     saveIndicatorLayers(layers)
     expect(loadIndicatorLayers()).toEqual(layers)
   })
