@@ -15,6 +15,8 @@ type Props = {
   error: string | null
   // What's being loaded while it is, else what to know about what's shown
   notices: string[]
+  // The cycle that just calculated the GEX, for a moment; null otherwise
+  calculated: number | null
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -27,7 +29,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ title, profileTs, error, notices, levels, maximize }: Props) {
+export function Legend({ title, profileTs, error, notices, calculated, levels, maximize }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -47,6 +49,12 @@ export function Legend({ title, profileTs, error, notices, levels, maximize }: P
           </button>
         )}
         {profileTs && <span className="legend-time">GEX · {dayTimeET(profileTs)} ET</span>}
+        {calculated !== null && (
+          // Keyed by the cycle, so one right after another starts over
+          <span key={calculated} className="legend-calculated" role="status">
+            GEX calculated
+          </span>
+        )}
         {error ? (
           <span className="legend-error" role="alert" title={error}>
             {error}

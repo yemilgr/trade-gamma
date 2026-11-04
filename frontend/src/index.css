@@ -1423,6 +1423,27 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.legend-calculated {
+  color: var(--positive);
+  animation: legend-calculated-fade 2s ease-out forwards;
+}
+
+@keyframes legend-calculated-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .legend-calculated {
+    animation: none;
+  }
+}
+
 /* Many notices are cut short rather than running into the countdown */
 .legend-notice {
   min-width: 0;

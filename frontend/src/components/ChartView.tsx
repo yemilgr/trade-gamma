@@ -96,6 +96,9 @@ export type ChartViewHandle = {
 }
 
 // The same empty arrays each render, so the chart's effects don't rerun
+// How long "GEX calculated" stays in the legend
+const CALCULATED_MS = 2000
+
 const NO_CANDLES: Candle[] = []
 const NO_BARS: ProfileBar[] = []
 const NO_STRIKES: ProfileStrike[] = []
@@ -283,6 +286,20 @@ export function ChartView({
   const ofTicker = symbol === undefined ? undefined : tickers[symbol]
   // Each cycle's profile message means a new recording to list
   const cycles = ofTicker?.cycles ?? 0
+
+  // A cycle's profile heard now, in the live view, says so for a moment: not
+  // the cycles a ticker already had when it was shown
+  const [cyclesSeen, setCyclesSeen] = useState({ symbol, cycles })
+  const [calculated, setCalculated] = useState(false)
+  if (cyclesSeen.symbol !== symbol || cyclesSeen.cycles !== cycles) {
+    setCyclesSeen({ symbol, cycles })
+    setCalculated(!frozen && cyclesSeen.symbol === symbol && cycles > cyclesSeen.cycles)
+  }
+  useEffect(() => {
+    if (!calculated) return
+    const timer = setTimeout(() => setCalculated(false), CALCULATED_MS)
+    return () => clearTimeout(timer)
+  }, [calculated, cyclesSeen])
 
   // IB, or the backend, back: the live profile is asked for again, keeping
   // the last one on screen while it loads
@@ -637,6 +654,7 @@ export function ChartView({
         profileTs={shownProfile?.ts ?? null}
         error={error ?? profileFailure}
         notices={notices}
+        calculated={calculated ? cycles : null}
         levels={majors}
         maximize={maximize}
       />
