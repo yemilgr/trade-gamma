@@ -57,6 +57,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
+  --indicator-pdh: #fb923c;
+  --indicator-pdl: #2dd4bf;
   /* The user's drawings: a soft white for lines, apart from the SPOT's cyan
      and the zero gamma's brighter white; a position's target and stop, a
      green and a red apart from VOL's and the candles' */
@@ -163,6 +165,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
+  --indicator-pdh: #c2410c;
+  --indicator-pdl: #0f766e;
   --drawing-line: #3b4252;
   --drawing-target: rgba(8, 153, 129, 0.18);
   --drawing-stop: rgba(242, 54, 69, 0.18);
@@ -223,6 +227,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
+  --indicator-pdh: #c2410c;
+  --indicator-pdl: #0f766e;
   --drawing-line: #1c1f26;
   --drawing-target: rgba(85, 117, 190, 0.19);
   --drawing-stop: rgba(89, 102, 133, 0.17);
@@ -284,6 +290,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
+  --indicator-pdh: #c2410c;
+  --indicator-pdl: #0f766e;
   --drawing-line: #3b4252;
   --drawing-target: rgba(137, 184, 245, 0.25);
   --drawing-stop: rgba(236, 135, 168, 0.25);

@@ -12,7 +12,8 @@ export type Point = { time: number; value: number }
 // A stretch of an indicator drawn as one line; nothing is drawn between two
 export type Segment = Point[]
 
-export type IndicatorId = 'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200'
+export type IndicatorId =
+  'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -87,6 +88,19 @@ const VWAP_BAND: Indicator = {
   notice: () => ({ text: 'no volume', disables: true }),
 }
 
+function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
+  const high = id === 'pdh'
+  return {
+    id,
+    name: high ? 'Previous day high' : 'Previous day low',
+    title: high ? 'PDH' : 'PDL',
+    color: `--indicator-${id}`,
+    dash: [6, 4],
+    segments: (candles) => previousDayLevels(candles)[id],
+    notice: () => ({ text: 'no previous session', disables: true }),
+  }
+}
+
 // In the dropdown's order, and its summary's
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
@@ -96,6 +110,8 @@ export const INDICATORS: readonly Indicator[] = [
   movingAverage(20),
   movingAverage(50),
   movingAverage(200),
+  previousDayLevel('pdh'),
+  previousDayLevel('pdl'),
 ]
 
 // Something of each indicator
@@ -250,6 +266,37 @@ function sessionVwap(candles: readonly Candle[]): { time: number; mean: number; 
 // The candles of the last one's date in ET
 function lastSession(candles: readonly Candle[]): readonly Candle[] {
   return candles.slice(candles.length - lastSessionLength(candles.map((candle) => candle.time)))
+}
+
+/**
+ * The high and the low of the session before the last one's (by ET date),
+ * each as a level from the last session's first candle to its last; none
+ * with no session before. Candles are the regular hours' alone.
+ */
+export function previousDayLevels(candles: readonly Candle[]): {
+  pdh: Segment[]
+  pdl: Segment[]
+} {
+  const none = { pdh: [], pdl: [] }
+  const length = lastSessionLength(candles.map((candle) => candle.time))
+  const before = candles.slice(0, candles.length - length)
+  const previousLength = lastSessionLength(before.map((candle) => candle.time))
+  if (previousLength === 0) return none
+  const previous = before.slice(before.length - previousLength)
+  const high = Math.max(...previous.map((candle) => candle.high))
+  const low = Math.min(...previous.map((candle) => candle.low))
+  const today = candles.slice(candles.length - length)
+  const from = today[0].time
+  const to = today[today.length - 1].time
+  const level = (value: number): Segment[] => [
+    from === to
+      ? [{ time: from, value }]
+      : [
+          { time: from, value },
+          { time: to, value },
+        ],
+  ]
+  return { pdh: level(high), pdl: level(low) }
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   sma,
   ema,
   vwap,
+  previousDayLevels,
   vwapBands,
   withLiveCandle,
 } from './indicators.ts'
@@ -263,6 +264,8 @@ describe("the dropdown's summary", () => {
     sma20: true,
     sma50: true,
     sma200: true,
+    pdh: false,
+    pdl: false,
   }
   // What the chart says of each indicator over these candles
   const over = (candles: Candle[]) => indicatorStatuses(indicatorLines(candles, '1h'))
@@ -279,6 +282,8 @@ describe("the dropdown's summary", () => {
           sma20: true,
           sma50: false,
           sma200: true,
+          pdh: false,
+          pdl: false,
         },
         statuses,
       ),
@@ -297,6 +302,8 @@ describe("the dropdown's summary", () => {
           sma20: false,
           sma50: false,
           sma200: false,
+          pdh: false,
+          pdl: false,
         },
         statuses,
       ),
@@ -318,5 +325,41 @@ describe("the dropdown's summary", () => {
   test('one the live candle draws', () => {
     const statuses = over(withLiveCandle(NINETEEN, TWENTIETH))
     expect(indicatorSummary({ ...ALL_ON, vwap: false }, statuses)).toBe('20')
+  })
+})
+
+describe('the previous day high and low', () => {
+  const FRI = THU_OPEN + 86400
+  const candles = [
+    bar(THU_OPEN, 50, 40, 45, 10),
+    bar(THU_OPEN + 300, 55, 42, 50, 10),
+    bar(FRI, 52, 48, 50, 10),
+    bar(FRI + 300, 53, 49, 51, 10),
+  ]
+
+  test("the last session's levels are the one before's high and low, from its first candle to its last", () => {
+    const { pdh, pdl } = previousDayLevels(candles)
+    expect(pdh).toEqual([
+      [
+        { time: FRI, value: 55 },
+        { time: FRI + 300, value: 55 },
+      ],
+    ])
+    expect(pdl[0].map((p) => p.value)).toEqual([40, 40])
+  })
+
+  test('a single candle in the session is a lone point', () => {
+    expect(previousDayLevels(candles.slice(0, 3)).pdh).toEqual([[{ time: FRI, value: 55 }]])
+  })
+
+  test('none with one session: no previous session, and its switch disabled', () => {
+    expect(previousDayLevels(candles.slice(0, 2))).toEqual({
+      pdh: [],
+      pdl: [],
+    })
+    expect(indicatorLines(candles.slice(0, 2), '5m').pdh.notice).toEqual({
+      text: 'no previous session',
+      disables: true,
+    })
   })
 })

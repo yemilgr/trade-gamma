@@ -21,19 +21,45 @@ function stubStorage(store: Record<string, string> | 'throws') {
   })
 }
 
-const ALL_OFF: IndicatorLayers = { vwap: false, vwapBand: false, ema9: false, ema21: false, sma20: false, sma50: false, sma200: false }
+const ALL_OFF: IndicatorLayers = {
+  vwap: false,
+  vwapBand: false,
+  ema9: false,
+  ema21: false,
+  sma20: false,
+  sma50: false,
+  sma200: false,
+  pdh: false,
+  pdl: false,
+}
 
 describe('the indicators kept in the browser', () => {
   test('come back as they were left', () => {
     stubStorage({})
-    const layers: IndicatorLayers = { vwap: true, vwapBand: false, ema9: true, ema21: true, sma20: true, sma50: false, sma200: true }
+    const layers: IndicatorLayers = {
+      vwap: true,
+      vwapBand: false,
+      ema9: true,
+      ema21: true,
+      sma20: true,
+      sma50: false,
+      sma200: true,
+      pdh: false,
+      pdl: false,
+    }
     saveIndicatorLayers(layers)
     expect(loadIndicatorLayers()).toEqual(layers)
   })
 
   test('the VWAP off if it was never kept, as before it existed', () => {
     stubStorage({ 'trade-gamma.indicators': '{"sma20":true,"sma50":false,"sma200":true}' })
-    expect(loadIndicatorLayers()).toEqual({ ...ALL_OFF, sma20: true, sma200: true })
+    expect(loadIndicatorLayers()).toEqual({
+      ...ALL_OFF,
+      sma20: true,
+      sma200: true,
+      pdh: false,
+      pdl: false,
+    })
   })
 
   test('all off with nothing kept', () => {
