@@ -16,6 +16,7 @@ import {
   type UTCTimestamp,
   type WhitespaceData,
 } from 'lightweight-charts'
+import { containerResized, type Size } from './viewport'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { candleAt, type CrosshairPoint } from '../crosshair.ts'
@@ -500,7 +501,15 @@ export function GexChart({
     chartRef.current = current
     // A right offset applied while the chart resizes is lost: apply it after
     let frame = 0
+    // The time scale also changes width with the price axis (a level's label,
+    // a new profile): only a resized container fits the candles again, so
+    // a recalculation neither moves the view nor undoes the user's scroll
+    let fitted: Size | null = null
     const onResize = () => {
+      const container = containerRef.current!
+      const now = { width: container.clientWidth, height: container.clientHeight }
+      if (!containerResized(fitted, now)) return
+      fitted = now
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => keepCandlesLeft(current))
     }
