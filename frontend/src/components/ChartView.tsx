@@ -97,7 +97,7 @@ export type ChartViewHandle = {
 
 // The same empty arrays each render, so the chart's effects don't rerun
 // How long "GEX calculated" stays in the legend
-const CALCULATED_MS = 2000
+const CALCULATED_MS = 5000
 
 const NO_CANDLES: Candle[] = []
 const NO_BARS: ProfileBar[] = []
@@ -318,7 +318,7 @@ export function ChartView({
       (latest) => {
         if (current) setLatestSession(latest)
       },
-      () => {},
+      () => { },
     )
     return () => {
       current = false
@@ -396,10 +396,10 @@ export function ChartView({
   const candidate = frozen ? frozenProfile : (ofTicker?.profile ?? null)
   const shownProfile =
     !loading &&
-    candidate &&
-    candidate.symbol === symbol &&
-    loaded?.session === session &&
-    (!frozen || candidate.snapshot_id === frozenId)
+      candidate &&
+      candidate.symbol === symbol &&
+      loaded?.session === session &&
+      (!frozen || candidate.snapshot_id === frozenId)
       ? candidate
       : null
   const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers } = config
