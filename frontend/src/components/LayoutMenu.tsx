@@ -4,13 +4,26 @@ import {
   LAYOUT_KINDS,
   LAYOUT_NAMES,
   MAX_CHARTS,
+  SYNC_GROUPS,
   type LayoutKind,
+  type Sync,
+  type SyncGroup,
 } from '../layout.ts'
-import { Menu } from './Menu.tsx'
+import { Menu, MenuSwitch } from './Menu.tsx'
 
 type Props = {
   kind: LayoutKind
   onKind: (kind: LayoutKind) => void
+  // Which settings the charts share, and turning one on or off
+  sync: Sync
+  onSync: (group: SyncGroup, on: boolean) => void
+}
+
+const SYNC_NAMES: Record<SyncGroup, string> = {
+  interval: 'Interval',
+  indicators: 'Indicators',
+  gex: 'GEX',
+  liquidity: 'Liquidity',
 }
 
 // The icons' size, in pixels, and the room between two of their charts
@@ -51,7 +64,7 @@ const ROWS = Array.from({ length: MAX_CHARTS }, (_, i) => i + 1).map((count) => 
  * in four rows, by how many charts, the one shown marked; choosing one
  * applies it and closes the panel.
  */
-export function LayoutMenu({ kind, onKind }: Props) {
+export function LayoutMenu({ kind, onKind, sync, onSync }: Props) {
   return (
     <Menu
       id="layout"
@@ -61,8 +74,9 @@ export function LayoutMenu({ kind, onKind }: Props) {
       summary={<span className="visually-hidden">{LAYOUT_NAMES[kind]}</span>}
       panelClassName="menu-panel-layouts"
     >
-      {(close) =>
-        ROWS.map(({ count, kinds }) => (
+      {(close) => (
+        <>
+          {ROWS.map(({ count, kinds }) => (
           <div key={count} className="menu-layouts" role="group" aria-label={`${count} chart${count > 1 ? 's' : ''}`}>
             <span className="menu-layouts-count" aria-hidden="true">
               {count}
@@ -84,8 +98,19 @@ export function LayoutMenu({ kind, onKind }: Props) {
               </button>
             ))}
           </div>
-        ))
-      }
+          ))}
+          {chartCount(kind) > 1 && (
+            <fieldset className="menu-group">
+              <legend>Sync charts</legend>
+              {SYNC_GROUPS.map((group) => (
+                <MenuSwitch key={group} checked={sync[group]} sample={null} onChange={(on) => onSync(group, on)}>
+                  {SYNC_NAMES[group]}
+                </MenuSwitch>
+              ))}
+            </fieldset>
+          )}
+        </>
+      )}
     </Menu>
   )
 }

@@ -31,6 +31,8 @@ import {
   setKind,
   syncChange,
   syncHiddenInterval,
+  setSync,
+  type SyncGroup,
   updateChart,
   type ChartConfig,
   type LayoutKind,
@@ -257,6 +259,19 @@ function App() {
       if (index !== active) chartRefs.current[index]?.applyInterval(interval)
     })
     setLayout((before) => syncHiddenInterval(before, interval))
+  }
+
+  // A Sync charts switch: on, every chart takes the active one's values of
+  // its group (a shown one loads the interval, a hidden one only its config);
+  // off, each stays as it is
+  const chooseSync = (group: SyncGroup, on: boolean) => {
+    setLayout((before) => setSync(before, group, on))
+    if (group !== 'interval' || !on) return
+    const interval = layout.charts[active]?.interval
+    if (!interval) return
+    shownCharts.forEach((index) => {
+      if (index !== active) chartRefs.current[index]?.applyInterval(interval)
+    })
   }
 
   // The drawing tool back to the cursor (a trend line half drawn goes with
@@ -562,6 +577,8 @@ function App() {
         <TopBar
           layoutKind={layout.kind}
           onLayoutKind={chooseKind}
+          sync={layout.sync}
+          onSync={chooseSync}
           symbol={view.requested.symbol}
           latestSession={view.latestSession}
           session={view.session}

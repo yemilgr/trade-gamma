@@ -1,6 +1,6 @@
 # 04 · Sección Sync charts en el menú layout
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [../spec.md](../spec.md)
 
@@ -20,3 +20,7 @@ Al terminar la serie: actualizar `CLAUDE.md` (secciones de `layout.ts`, `LayoutM
 - [ ] `CLAUDE.md` describe la sincronización.
 
 Blocked by: 02, 03
+
+## Answer
+
+LayoutMenu has a Sync charts fieldset (four MenuSwitches, hidden with one chart), wired through TopBar to App's `chooseSync` (`setSync`, plus `applyInterval` on the other shown charts when Interval turns on). CLAUDE.md and docs/SPEC.md describe it.

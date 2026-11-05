@@ -5,7 +5,7 @@ import type { Layers } from '../layers.ts'
 import { LAUNCHER } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
-import type { LayoutKind } from '../layout.ts'
+import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
@@ -24,6 +24,9 @@ type Props = {
   // The layout the page is split in, and choosing another
   layoutKind: LayoutKind
   onLayoutKind: (kind: LayoutKind) => void
+  // Which settings the charts share, and turning one on or off
+  sync: Sync
+  onSync: (group: SyncGroup, on: boolean) => void
   // The ticker asked for: the one shown, or the one loading
   symbol: string
   // The latest session to have opened, the live view's
@@ -68,6 +71,8 @@ type Props = {
 }
 
 export function TopBar({
+  sync,
+  onSync,
   layoutKind,
   onLayoutKind,
   symbol,
@@ -100,7 +105,7 @@ export function TopBar({
 }: Props) {
   return (
     <header className="top-bar">
-      <LayoutMenu kind={layoutKind} onKind={onLayoutKind} />
+      <LayoutMenu kind={layoutKind} onKind={onLayoutKind} sync={sync} onSync={onSync} />
       <div className="field">
         <button
           type="button"
