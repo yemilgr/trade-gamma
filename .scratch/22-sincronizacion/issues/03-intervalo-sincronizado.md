@@ -1,6 +1,6 @@
 # 03 · Intervalo sincronizado
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [../spec.md](../spec.md)
 
@@ -21,3 +21,7 @@ Con **Interval** encendido, elegir un intervalo en el activo (el desplegable **c
 - [ ] Una prueba cubre el reparto a gráficos mostrados y ocultos, si queda lógica pura que probar.
 
 Blocked by: 01
+
+## Answer
+
+`App.applyInterval` (menu and digit dialog) applies the interval to the active chart and, with Interval on, to every other shown chart through its handle's `applyInterval` (a chart that already has it asks nothing; one that fails to load keeps its own, and nothing writes the others' config). Hidden charts get it in their `ChartConfig` through `syncHiddenInterval` (`layout.ts`, tested in `layout.test.ts`). Loads don't propagate.

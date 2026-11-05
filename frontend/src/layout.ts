@@ -307,6 +307,18 @@ export function syncChange(layout: Layout, index: number, change: Partial<ChartC
 }
 
 /**
+ * Layout with the interval given to the charts hidden by its kind, if
+ * Interval is on. The shown ones take it by loading it, so one that fails
+ * keeps its own.
+ */
+export function syncHiddenInterval(layout: Layout, interval: Interval): Layout {
+  if (!layout.sync.interval) return layout
+  const shown = chartCount(layout.kind)
+  const charts = layout.charts.map((chart, i) => (i < shown ? chart : { ...chart, interval }))
+  return { ...layout, charts }
+}
+
+/**
  * Layout with group on or off. Turning it on gives every chart the active
  * one's fields of the group; turning it off only changes the switch.
  */
