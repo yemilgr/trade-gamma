@@ -372,3 +372,52 @@ async def test_a_drawing_saved_under_another_ticker_leaves_the_first_ones_alone(
 
     assert await store.drawings("SPY") == [hline("a", 1.0)]
     assert await store.drawings("QQQ") == [hline("a", 2.0)]
+
+
+# The watchlist (spec 23, ADR 0004): one ordered list of symbols
+
+
+async def test_the_watchlist_starts_empty_and_keeps_the_order_symbols_were_added_in(store):
+    assert await store.watchlist() == []
+
+    for symbol in ("SPY", "QQQ", "AAPL"):
+        await store.add_watchlist(symbol)
+
+    assert await store.watchlist() == ["SPY", "QQQ", "AAPL"]
+
+
+async def test_a_symbol_is_stripped_and_upper_cased_and_kept_once(store):
+    await store.add_watchlist(" spy ")
+    await store.add_watchlist("QQQ")
+    await store.add_watchlist("SPY")
+
+    assert await store.watchlist() == ["SPY", "QQQ"]
+
+
+async def test_a_symbol_moves_to_a_position(store):
+    for symbol in ("SPY", "QQQ", "AAPL"):
+        await store.add_watchlist(symbol)
+
+    await store.move_watchlist("AAPL", 0)
+    assert await store.watchlist() == ["AAPL", "SPY", "QQQ"]
+
+    await store.move_watchlist("AAPL", 99)
+    assert await store.watchlist() == ["SPY", "QQQ", "AAPL"]
+
+
+async def test_moving_a_symbol_not_in_the_list_does_nothing(store):
+    await store.add_watchlist("SPY")
+
+    await store.move_watchlist("QQQ", 0)
+
+    assert await store.watchlist() == ["SPY"]
+
+
+async def test_a_removed_symbol_leaves_the_rest_in_order(store):
+    for symbol in ("SPY", "QQQ", "AAPL"):
+        await store.add_watchlist(symbol)
+
+    await store.remove_watchlist("qqq")
+    await store.remove_watchlist("NVDA")
+
+    assert await store.watchlist() == ["SPY", "AAPL"]

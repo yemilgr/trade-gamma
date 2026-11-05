@@ -334,6 +334,24 @@ def create_app(
     async def sessions(symbol: str):
         return await store.sessions(symbol.strip().upper())
 
+    @app.get("/api/watchlist")
+    async def watchlist():
+        """The watchlist's symbols, in order (spec 23)."""
+        return await store.watchlist()
+
+    @app.put("/api/watchlist/{symbol}", status_code=204)
+    async def add_to_watchlist(symbol: str, position: Annotated[int | None, Query(ge=0)] = None):
+        """Add the symbol at the end if it isn't in the list; with a position,
+        move it there."""
+        await store.add_watchlist(symbol)
+        if position is not None:
+            await store.move_watchlist(symbol, position)
+
+    @app.delete("/api/watchlist/{symbol}", status_code=204)
+    async def remove_from_watchlist(symbol: str):
+        """Remove the symbol, if it's in the list."""
+        await store.remove_watchlist(symbol)
+
     @app.get("/api/drawings/{symbol}")
     async def drawings(symbol: str):
         """The ticker's drawings, in the order they were made."""

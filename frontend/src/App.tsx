@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadDrawer, saveDrawer } from './account.ts'
-import { fetchDrawings, fetchLiquidity, reconnectIb, saveDrawingChange } from './api.ts'
+import {
+  fetchDrawings,
+  fetchLiquidity,
+  fetchWatchlist,
+  reconnectIb,
+  saveDrawingChange,
+  saveWatchlistChange,
+} from './api.ts'
+import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
+import {
+  loadSidebar,
+  saveSidebar,
+  WatchlistQueue,
+  withPending as withWatchlistPending,
+  type WatchlistChange,
+  type WatchlistFlush,
+} from './watchlist.ts'
 import { AccountDrawer } from './components/AccountDrawer.tsx'
 import {
   ChartView,
@@ -41,6 +57,7 @@ import {
 import { loadRecents, saveRecents } from './recents.ts'
 import {
   ACCOUNT,
+  WATCHLIST,
   RECONNECT,
   ACTIVATE_CHART,
   activatedChart,
@@ -139,6 +156,13 @@ function App() {
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
   const reconnectRef = useRef<() => void>(() => {})
   const toggleDrawer = useCallback(() => setDrawer((before) => ({ ...before, open: !before.open })), [])
+  // The watchlist (spec 23): its sidebar, the symbols as last loaded with each
+  // change since, and the changes waiting to be saved in the backend
+  const [sidebar, setSidebar] = useState(loadSidebar)
+  const [watchlist, setWatchlist] = useState<string[]>([])
+  const [watchlistUnsaved, setWatchlistUnsaved] = useState(false)
+  const [watchlistQueue] = useState(() => new WatchlistQueue(saveWatchlistChange, fetchWatchlist))
+  const toggleSidebar = useCallback(() => setSidebar((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
   // The changes waiting to be saved, sent in order, and the drawings loaded
@@ -170,6 +194,7 @@ function App() {
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
   useEffect(() => saveDrawer(drawer), [drawer])
+  useEffect(() => saveSidebar(sidebar), [sidebar])
 
   // The active chart as it last said, else as it opens
   const view: ChartReport = reports[active] ?? {
@@ -370,6 +395,10 @@ function App() {
         // Nor does a Mac type å in the field focused
         event.preventDefault()
         if (!dialogOpen) toggleDrawer()
+      } else if (WATCHLIST.matches(event)) {
+        // Nor does a Mac type ∑ in the field focused
+        event.preventDefault()
+        if (!dialogOpen) toggleSidebar()
       } else if (RECONNECT.matches(event)) {
         // Nor does a Mac type ç in the field focused
         event.preventDefault()
@@ -395,6 +424,7 @@ function App() {
     shownCount,
     activate,
     toggleDrawer,
+    toggleSidebar,
   ])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
@@ -459,6 +489,38 @@ function App() {
   useEffect(() => {
     if (drawingsQueue.waiting.length > 0) void drawingsQueue.flush().then(flushed)
   }, [backendBacks, comebacks, drawingsQueue, flushed])
+
+  // How sending what waits of the watchlist went: the notice while something
+  // still does, and a change refused for good asks the list again
+  const [watchlistReloads, setWatchlistReloads] = useState(0)
+  const watchlistFlushed = useCallback((result: WatchlistFlush | null) => {
+    if (result === null) return
+    setWatchlistUnsaved(result.unsaved)
+    if (result.refused.length > 0) setWatchlistReloads((count) => count + 1)
+  }, [])
+  const changeWatchlist = useCallback(
+    (change: WatchlistChange) => {
+      setWatchlist((before) => withWatchlistPending(before, [change]))
+      void watchlistQueue.add(change).then(watchlistFlushed)
+    },
+    [watchlistQueue, watchlistFlushed],
+  )
+
+  // The list, asked for at the start and when the backend is back or a
+  // change was refused, with what waits laid over; what waits is sent again
+  useEffect(() => {
+    let current = true
+    watchlistQueue.load().then(
+      (symbols) => {
+        if (current) setWatchlist(symbols)
+      },
+      () => {},
+    )
+    if (watchlistQueue.waiting.length > 0) void watchlistQueue.flush().then(watchlistFlushed)
+    return () => {
+      current = false
+    }
+  }, [backendBacks, comebacks, watchlistReloads, watchlistQueue, watchlistFlushed])
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
@@ -595,6 +657,9 @@ function App() {
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
+          watchlistOpen={sidebar.open}
+          onWatchlist={toggleSidebar}
+          watchlistUnsaved={watchlistUnsaved}
           status={status}
           reconnecting={reconnecting}
           onReconnect={() => reconnectRef.current()}
@@ -644,6 +709,8 @@ function App() {
           }}
         />
       )}
+      <div className="app-body">
+      <div className="app-main">
       <main className="chart-area">
         <DrawingToolbar
           tool={tool}
@@ -718,6 +785,19 @@ function App() {
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
         onLoad={(symbol) => loadTicker(typedTicker(symbol))}
       />
+      </div>
+      {sidebar.open && (
+        <WatchlistSidebar
+          symbols={watchlist}
+          active={shownSymbol}
+          width={sidebar.width}
+          onLoad={(symbol) => loadTicker(typedTicker(symbol))}
+          onAdd={(symbol) => changeWatchlist({ type: 'add', symbol })}
+          onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
+          onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
+        />
+      )}
+      </div>
     </div>
   )
 }

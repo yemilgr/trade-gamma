@@ -12,6 +12,7 @@ import {
   NEXT_CHART,
   RECONNECT,
   RESET_VIEW,
+  WATCHLIST,
   SHORTCUTS,
   SHORTCUTS_HELP,
   TYPED_INTERVAL,
@@ -215,6 +216,29 @@ describe('ACCOUNT', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(ACCOUNT)
+  })
+})
+
+describe('WATCHLIST', () => {
+  test('is ⌥W on a Mac and Alt+W elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      // ⌥W types ∑ on a Mac
+      for (const key of ['∑', 'w']) {
+        expect(WATCHLIST.matches(press(key, 'KeyW', { altKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(WATCHLIST.matches(press('w', 'KeyW'))).toBe(false)
+    expect(WATCHLIST.matches(press('∑', 'KeyW', { altKey: true, metaKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('∑', 'KeyW', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('W', 'KeyW', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('å', 'KeyA', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(WATCHLIST)
   })
 })
 

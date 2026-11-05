@@ -2,14 +2,14 @@ import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
-import { LAUNCHER } from '../shortcut.ts'
+import { LAUNCHER, WATCHLIST } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
-import { SearchGlyph } from './icons.tsx'
+import { SearchGlyph, WatchlistGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
@@ -55,6 +55,10 @@ type Props = {
   theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
   drawingsUnsaved: boolean
+  // Whether the watchlist sidebar is open, toggling it, and whether a change to it waits to be saved
+  watchlistOpen: boolean
+  onWatchlist: () => void
+  watchlistUnsaved: boolean
   status: ConnectionStatus
   reconnecting: ReconnectState
   onReconnect: () => void
@@ -90,6 +94,9 @@ export function TopBar({
   indicatorStatuses,
   theme,
   drawingsUnsaved,
+  watchlistOpen,
+  onWatchlist,
+  watchlistUnsaved,
   status,
   reconnecting,
   onReconnect,
@@ -148,7 +155,21 @@ export function TopBar({
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
+      {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}
       <div className="top-bar-end">
+        <button
+          type="button"
+          className="ticker-button"
+          aria-pressed={watchlistOpen}
+          aria-keyshortcuts={WATCHLIST.keys}
+          title={`Watchlist · ${WATCHLIST.hint}`}
+          onClick={onWatchlist}
+        >
+          <span className="field-icon">
+            <WatchlistGlyph />
+          </span>
+          <span className="visually-hidden">watchlist</span>
+        </button>
         <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
       </div>
     </header>

@@ -95,6 +95,14 @@ export const ACCOUNT: Shortcut = {
   matches: (event) => altOnly(event) && event.code === 'KeyA',
 }
 
+// Shows or hides the watchlist sidebar. By the key's place: on a Mac, ⌥W types ∑
+export const WATCHLIST: Shortcut = {
+  hint: IS_MAC ? '⌥W' : 'Alt W',
+  keys: 'Alt+W',
+  description: 'Show or hide watchlist',
+  matches: (event) => altOnly(event) && event.code === 'KeyW',
+}
+
 // Tries IB now when it's disconnected. By the key's place: on a Mac, ⌥C types ç
 export const RECONNECT: Shortcut = {
   hint: IS_MAC ? '⌥C' : 'Alt C',
@@ -165,6 +173,7 @@ export const SHORTCUTS: Shortcut[] = [
   LIQUIDITY_MAP,
   BUBBLES,
   ACCOUNT,
+  WATCHLIST,
   RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,

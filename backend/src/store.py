@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS drawing (
   data   TEXT NOT NULL,
   PRIMARY KEY (symbol, id)
 );
+
+CREATE TABLE IF NOT EXISTS watchlist (
+  symbol   TEXT PRIMARY KEY,
+  position INTEGER NOT NULL
+);
 """
 
 
@@ -171,6 +176,22 @@ class Store:
     async def delete_drawing(self, symbol: str, drawing_id: str):
         """Delete a drawing of symbol, if there is one with this id."""
         await asyncio.to_thread(self._delete_drawings, symbol, drawing_id)
+
+    async def watchlist(self) -> list[str]:
+        """The user's watchlist (spec 23), its symbols in order."""
+        return await asyncio.to_thread(self._watchlist)
+
+    async def add_watchlist(self, symbol: str):
+        """Add symbol (stripped, upper-cased) at the end; nothing if it's there."""
+        await asyncio.to_thread(self._add_watchlist, symbol.strip().upper())
+
+    async def move_watchlist(self, symbol: str, position: int):
+        """Move symbol to position (past the end is the end); nothing if it isn't there."""
+        await asyncio.to_thread(self._move_watchlist, symbol.strip().upper(), position)
+
+    async def remove_watchlist(self, symbol: str):
+        """Remove symbol, if it's there."""
+        await asyncio.to_thread(self._remove_watchlist, symbol.strip().upper())
 
     async def delete_drawings(self, symbol: str):
         """Delete all the drawings of symbol."""
@@ -365,6 +386,35 @@ class Store:
                 db.execute(
                     "DELETE FROM drawing WHERE symbol = ? AND id = ?", (symbol, drawing_id)
                 )
+
+    def _watchlist(self) -> list[str]:
+        with closing(self._connect()) as db:
+            found = db.execute("SELECT symbol FROM watchlist ORDER BY position").fetchall()
+        return [symbol for (symbol,) in found]
+
+    def _add_watchlist(self, symbol: str):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "INSERT OR IGNORE INTO watchlist"
+                " SELECT ?, COALESCE(MAX(position) + 1, 0) FROM watchlist",
+                (symbol,),
+            )
+
+    def _move_watchlist(self, symbol: str, position: int):
+        with closing(self._connect()) as db, db:
+            symbols = [s for (s,) in db.execute("SELECT symbol FROM watchlist ORDER BY position")]
+            if symbol not in symbols:
+                return
+            symbols.remove(symbol)
+            symbols.insert(position, symbol)
+            db.executemany(
+                "UPDATE watchlist SET position = ? WHERE symbol = ?",
+                [(i, s) for i, s in enumerate(symbols)],
+            )
+
+    def _remove_watchlist(self, symbol: str):
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM watchlist WHERE symbol = ?", (symbol,))
 
     def _snapshots_of(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
         with closing(self._connect()) as db:

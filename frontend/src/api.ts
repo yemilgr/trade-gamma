@@ -8,6 +8,7 @@ import type {
 } from './types.ts'
 import type { Drawing } from './drawings.ts'
 import type { Change } from './drawingsSync.ts'
+import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
 
 export class ApiError extends Error {
@@ -123,6 +124,17 @@ export function saveDrawingChange(change: Change): Promise<void> {
     case 'clear':
       return write('DELETE', drawings)
   }
+}
+
+/** The watchlist's symbols, in order. */
+export function fetchWatchlist(): Promise<string[]> {
+  return get('/api/watchlist')
+}
+
+/** Save a change to the watchlist: a symbol added at the end, or removed. */
+export function saveWatchlistChange(change: WatchlistChange): Promise<void> {
+  const path = `/api/watchlist/${encodeURIComponent(change.symbol)}`
+  return write(change.type === 'add' ? 'PUT' : 'DELETE', path)
 }
 
 /** The tickers whose symbol or name matches what's typed, as IB finds them, that can be profiled. */

@@ -77,6 +77,18 @@ export function IndicatorsGlyph() {
   )
 }
 
+/** The watchlist: three rows, a dot before each. */
+export function WatchlistGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M8 5h9M8 10h9M8 15h9" {...stroke} strokeLinecap="round" />
+      <circle cx="3.8" cy="5" r="1" fill="currentColor" />
+      <circle cx="3.8" cy="10" r="1" fill="currentColor" />
+      <circle cx="3.8" cy="15" r="1" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /** The theme: a circle split in a light half and a dark one. */
 export function ThemeGlyph() {
   return (

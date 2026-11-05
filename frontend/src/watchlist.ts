@@ -1,0 +1,145 @@
+// The watchlist's model (spec 23, ADR 0004): the sidebar's width and state
+// kept in this browser, and what of the list is still to be saved in the
+// backend, which keeps the list itself
+
+import { refusedForGood } from './drawingsSync.ts'
+
+// The least the sidebar is wide, and the most of the window
+export const MIN_SIDEBAR_WIDTH = 180
+const MAX_SIDEBAR_SHARE = 0.4
+
+/** The sidebar's state: whether it's open and how wide it is when it is. */
+export type SidebarState = { open: boolean; width: number }
+
+export const DEFAULT_SIDEBAR: SidebarState = { open: false, width: 260 }
+
+/**
+ * A width as the sidebar can be: whole pixels, at least the least and at
+ * most 40 % of the window (the charts keep the rest).
+ */
+export function clampSidebarWidth(width: number, windowWidth: number): number {
+  const most = Math.floor(windowWidth * MAX_SIDEBAR_SHARE)
+  return Math.max(MIN_SIDEBAR_WIDTH, Math.min(Math.round(width), most))
+}
+
+// Where this browser keeps it
+const KEY = 'trade-gamma.watchlist'
+
+/** Value read as the sidebar's state, a field it hasn't a valid value for as at first. */
+export function sidebarOf(value: unknown): SidebarState {
+  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+  const width = kept?.width
+  return {
+    open: kept?.open === true,
+    width:
+      typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : DEFAULT_SIDEBAR.width,
+  }
+}
+
+/** The state this browser kept: closed at its default width if it keeps nothing. */
+export function loadSidebar(): SidebarState {
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+  } catch {
+    // Unreadable: start as at first
+  }
+  return sidebarOf(parsed)
+}
+
+/** Keeps the state in this browser, if it lets it be kept. */
+export function saveSidebar(state: SidebarState) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state))
+  } catch {
+    // Not kept: the next page load starts as at first
+  }
+}
+
+// A change to the list: a symbol added at the end, or removed
+export type WatchlistChange = { type: 'add'; symbol: string } | { type: 'remove'; symbol: string }
+
+/** The changes waiting with one more: of each symbol only its last. */
+export function enqueue(pending: readonly WatchlistChange[], change: WatchlistChange): WatchlistChange[] {
+  return [...pending.filter((waiting) => waiting.symbol !== change.symbol), change]
+}
+
+/** The changes still waiting once one sent is saved (by identity: a later one of the symbol waits). */
+export function settle(pending: readonly WatchlistChange[], saved: WatchlistChange): WatchlistChange[] {
+  return pending.filter((change) => change !== saved)
+}
+
+/** The list as the backend sent it with what still waits laid over: what's on screen. */
+export function withPending(saved: readonly string[], pending: readonly WatchlistChange[]): string[] {
+  let symbols = [...saved]
+  for (const change of pending) {
+    if (change.type === 'remove') symbols = symbols.filter((symbol) => symbol !== change.symbol)
+    else if (!symbols.includes(change.symbol)) symbols = [...symbols, change.symbol]
+  }
+  return symbols
+}
+
+// How a flush went: whether something still waits (the backend down or
+// failing), and the symbols a change was refused for good of, dropped
+export type WatchlistFlush = { unsaved: boolean; refused: string[] }
+
+/** The changes waiting to be saved, sent one at a time in order, like the drawings'. */
+export class WatchlistQueue {
+  private pending: WatchlistChange[] = []
+  private sending = false
+  private answered = 0
+  private readonly send: (change: WatchlistChange) => Promise<void>
+  private readonly fetch: () => Promise<string[]>
+
+  constructor(send: (change: WatchlistChange) => Promise<void>, fetch: () => Promise<string[]>) {
+    this.send = send
+    this.fetch = fetch
+  }
+
+  /** The changes waiting, in the order they'll be sent. */
+  get waiting(): readonly WatchlistChange[] {
+    return this.pending
+  }
+
+  /** One more change to save, and what waits sent: flush's. */
+  add(change: WatchlistChange): Promise<WatchlistFlush | null> {
+    this.pending = enqueue(this.pending, change)
+    return this.flush()
+  }
+
+  /**
+   * Send what waits, in order; one the backend refuses for good is dropped
+   * and the rest go on, any other failure leaves it all waiting. Null if a
+   * flush is already sending: that one says how it went.
+   */
+  async flush(): Promise<WatchlistFlush | null> {
+    if (this.sending) return null
+    this.sending = true
+    const refused: string[] = []
+    try {
+      while (this.pending.length > 0) {
+        const change = this.pending[0]
+        try {
+          await this.send(change)
+        } catch (error) {
+          if (!refusedForGood(error)) return { unsaved: true, refused }
+          refused.push(change.symbol)
+        }
+        this.pending = settle(this.pending, change)
+        this.answered += 1
+      }
+      return { unsaved: false, refused }
+    } finally {
+      this.sending = false
+    }
+  }
+
+  /** The list as the backend has it with what waits laid over; asked again if a change was answered meanwhile. */
+  async load(): Promise<string[]> {
+    for (;;) {
+      const before = this.answered
+      const saved = await this.fetch()
+      if (this.answered === before) return withPending(saved, this.pending)
+    }
+  }
+}

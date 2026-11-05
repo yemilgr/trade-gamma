@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The `Store` keeps one ordered list of symbols (`strip().upper()`, each once), tested
-- [ ] The REST endpoints answer without IB; a repeated PUT is the same write
-- [ ] ⌥W toggles the sidebar by `event.code`; nothing with a dialog open; focus stays where it was
-- [ ] Width clamped and kept; a kept width that no longer fits is clamped on render, not rewritten
-- [ ] Click/Enter on a row loads the ticker on the active chart; the active ticker's row is highlighted
-- [ ] "watchlist not saved" appears while a change waits, and clears once saved
-- [ ] Pure parts (width clamp, reading the kept state, the queue) covered in vitest; backend in pytest
+- [x] The `Store` keeps one ordered list of symbols (`strip().upper()`, each once), tested
+- [x] The REST endpoints answer without IB; a repeated PUT is the same write
+- [x] ⌥W toggles the sidebar by `event.code`; nothing with a dialog open; focus stays where it was
+- [x] Width clamped and kept; a kept width that no longer fits is clamped on render, not rewritten
+- [x] Click/Enter on a row loads the ticker on the active chart; the active ticker's row is highlighted
+- [x] "watchlist not saved" appears while a change waits, and clears once saved
+- [x] Pure parts (width clamp, reading the kept state, the queue) covered in vitest; backend in pytest

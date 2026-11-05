@@ -1,0 +1,145 @@
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { ApiError } from './api.ts'
+import {
+  clampSidebarWidth,
+  DEFAULT_SIDEBAR,
+  enqueue,
+  loadSidebar,
+  MIN_SIDEBAR_WIDTH,
+  saveSidebar,
+  settle,
+  sidebarOf,
+  WatchlistQueue,
+  withPending,
+  type WatchlistChange,
+} from './watchlist.ts'
+
+const add = (symbol: string): WatchlistChange => ({ type: 'add', symbol })
+const remove = (symbol: string): WatchlistChange => ({ type: 'remove', symbol })
+
+describe('clampSidebarWidth', () => {
+  test('whole pixels, at least 180 and at most 40 % of the window', () => {
+    expect(clampSidebarWidth(250.4, 1000)).toBe(250)
+    expect(clampSidebarWidth(100, 1000)).toBe(MIN_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(900, 1000)).toBe(400)
+    expect(clampSidebarWidth(500, 1001)).toBe(400)
+  })
+
+  test('a window too narrow for the least still gets the least', () => {
+    expect(clampSidebarWidth(300, 300)).toBe(MIN_SIDEBAR_WIDTH)
+  })
+})
+
+describe('sidebarOf', () => {
+  test('is closed at the default width with nothing valid', () => {
+    expect(sidebarOf(null)).toEqual(DEFAULT_SIDEBAR)
+    expect(sidebarOf('x')).toEqual(DEFAULT_SIDEBAR)
+    expect(sidebarOf({ open: 'yes', width: -3 })).toEqual(DEFAULT_SIDEBAR)
+    expect(sidebarOf({ width: Number.NaN })).toEqual(DEFAULT_SIDEBAR)
+  })
+
+  test('reads each field apart', () => {
+    expect(sidebarOf({ open: true, width: 'wide' })).toEqual({ open: true, width: DEFAULT_SIDEBAR.width })
+    expect(sidebarOf({ open: 1, width: 321 })).toEqual({ open: false, width: 321 })
+  })
+})
+
+// A localStorage that keeps what it's given
+function stubStorage(store: Record<string, string>) {
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store[key] ?? null,
+    setItem: (key: string, value: string) => {
+      store[key] = value
+    },
+  })
+}
+
+describe('keeping the sidebar', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('reads back what was kept, even a width that no longer fits', () => {
+    stubStorage({})
+    saveSidebar({ open: true, width: 5000 })
+    expect(loadSidebar()).toEqual({ open: true, width: 5000 })
+  })
+
+  test('unreadable storage is as at first', () => {
+    stubStorage({ 'trade-gamma.watchlist': '{not json' })
+    expect(loadSidebar()).toEqual(DEFAULT_SIDEBAR)
+  })
+})
+
+describe('the changes waiting', () => {
+  test('of each symbol only the last change waits', () => {
+    const pending = [add('SPY'), add('QQQ')]
+    expect(enqueue(pending, remove('SPY'))).toEqual([add('QQQ'), remove('SPY')])
+  })
+
+  test('a change sent is settled by identity, a later one of the symbol still waits', () => {
+    const sent = add('SPY')
+    const later = remove('SPY')
+    expect(settle([sent], sent)).toEqual([])
+    expect(settle([later], sent)).toEqual([later])
+  })
+
+  test('laid over the saved list: added at the end once, removed gone', () => {
+    expect(withPending(['SPY', 'QQQ'], [add('AAPL'), add('SPY'), remove('QQQ')])).toEqual(['SPY', 'AAPL'])
+  })
+})
+
+describe('WatchlistQueue', () => {
+  test('sends a change and says nothing is unsaved', async () => {
+    const sent: WatchlistChange[] = []
+    const queue = new WatchlistQueue(
+      async (change) => void sent.push(change),
+      async () => [],
+    )
+
+    const result = await queue.add(add('SPY'))
+
+    expect(sent).toEqual([add('SPY')])
+    expect(result).toEqual({ unsaved: false, refused: [] })
+    expect(queue.waiting).toEqual([])
+  })
+
+  test('a backend that fails leaves the change waiting until flushed again', async () => {
+    let down = true
+    const queue = new WatchlistQueue(
+      async () => {
+        if (down) throw new ApiError(502, 'Bad Gateway')
+      },
+      async () => [],
+    )
+
+    expect(await queue.add(add('SPY'))).toEqual({ unsaved: true, refused: [] })
+    expect(queue.waiting).toEqual([add('SPY')])
+
+    down = false
+    expect(await queue.flush()).toEqual({ unsaved: false, refused: [] })
+    expect(queue.waiting).toEqual([])
+  })
+
+  test('a change refused for good is dropped', async () => {
+    const queue = new WatchlistQueue(
+      async () => {
+        throw new ApiError(404, 'unknown')
+      },
+      async () => [],
+    )
+
+    expect(await queue.add(add('ZZZ'))).toEqual({ unsaved: false, refused: ['ZZZ'] })
+    expect(queue.waiting).toEqual([])
+  })
+
+  test('load lays what waits over what the backend has', async () => {
+    const queue = new WatchlistQueue(
+      async () => {
+        throw new ApiError(502, 'Bad Gateway')
+      },
+      async () => ['SPY'],
+    )
+    await queue.add(add('QQQ'))
+
+    expect(await queue.load()).toEqual(['SPY', 'QQQ'])
+  })
+})

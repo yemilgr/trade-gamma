@@ -1243,6 +1243,20 @@ kbd {
   background: var(--negative);
 }
 
+/* Under the top bar: the charts and the account drawer, and the watchlist right of them */
+.app-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .chart-area {
   flex: 1;
   min-height: 0;
@@ -2168,4 +2182,101 @@ kbd {
 .account-table td.account-cell-net-short,
 .account-table td.account-cell-pnl-negative {
   background: color-mix(in srgb, var(--negative) 28%, transparent);
+}
+
+/* The watchlist (spec 23): right of the charts, the whole height under the top bar */
+.watchlist {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+}
+
+/* The left edge, dragged to resize */
+.watchlist-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 1;
+  touch-action: none;
+}
+
+.watchlist-resize:hover {
+  background: var(--selected, var(--border));
+}
+
+.watchlist-resize:focus-visible,
+.watchlist-row:focus-visible,
+.watchlist-add:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.watchlist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.watchlist-add {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.watchlist-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.watchlist-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.watchlist-rows {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.watchlist-row {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.watchlist-row:hover,
+.watchlist-row-active {
+  background: var(--selected);
 }

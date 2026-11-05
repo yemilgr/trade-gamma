@@ -1491,3 +1491,32 @@ def test_reconnect_reports_the_status_after_trying_now(serve, ports):
 def test_reconnect_with_ib_still_down_says_so(serve, ports):
     with serve(ports.free()) as client:
         assert client.post("/api/ib/reconnect").json() == {"ib": "disconnected"}
+
+
+# The watchlist (spec 23), kept without IB
+
+
+def test_the_watchlist_is_added_to_moved_and_removed_with_ib_down(serve, ports):
+    with serve(ports.free()) as client:
+        empty = client.get("/api/watchlist")
+        added = [client.put(f"/api/watchlist/{s}").status_code for s in ("spy", "QQQ", "AAPL")]
+        again = client.put("/api/watchlist/SPY")
+        moved = client.put("/api/watchlist/AAPL?position=0")
+        listed = client.get("/api/watchlist")
+        removed = client.delete("/api/watchlist/qqq")
+        gone = client.delete("/api/watchlist/NVDA")
+        after = client.get("/api/watchlist")
+
+    assert (empty.status_code, empty.json()) == (200, [])
+    assert added == [204, 204, 204]
+    assert (again.status_code, moved.status_code) == (204, 204)
+    assert listed.json() == ["AAPL", "SPY", "QQQ"]
+    assert (removed.status_code, gone.status_code) == (204, 204)
+    assert after.json() == ["AAPL", "SPY"]
+
+
+def test_a_bad_watchlist_position_is_a_422(serve, ports):
+    with serve(ports.free()) as client:
+        refused = client.put("/api/watchlist/SPY?position=-1")
+
+    assert refused.status_code == 422
