@@ -1,6 +1,6 @@
 # 01 · Modelo y guardado
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [../spec.md](../spec.md)
 
@@ -23,3 +23,7 @@ La parte pura de la sincronización en `frontend/src/layout.ts`, con vitest en `
 - [ ] `npm test`, `typecheck` y `lint` pasan.
 
 Blocked by: nada
+
+## Answer
+
+Done in 9442672: `SyncGroup`, `Sync`, `NO_SYNC`, `syncChange`, `setSync` and `sync` kept in `loadLayout` / `saveLayout` (`frontend/src/layout.ts`, tests in `layout.test.ts`).
