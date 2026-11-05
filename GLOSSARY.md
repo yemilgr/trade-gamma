@@ -177,3 +177,17 @@ _Evitar_: operación (que es una ejecución de la cinta), trade
 **R:R**:
 Lo que hay de la entrada al objetivo entre lo que hay de la entrada al stop.
 _Evitar_: ratio, riesgo/beneficio
+
+### Cuenta
+
+**Cuenta**:
+El cajón de la parte baja de la app, abierto o cerrado, que muestra la cuenta de brokeraje: su número, su modo (paper o live), su saldo y P&L del día, sus tenencias y sus órdenes activas. Solo lee: no cierra, cancela ni envía nada. Es uno para toda la app, no uno por gráfico.
+_Evitar_: panel (que se evita para el gráfico), portafolio
+
+**Tenencia**:
+Lo que el broker dice que hay abierto en la cuenta: un valor (acción u opción) con su cantidad, su coste y su valor de mercado. No es un dibujo: no se confunde con la posición.
+_Evitar_: posición (que es el plan dibujado)
+
+**Orden activa**:
+Una orden viva en el broker, puesta desde cualquier aplicación (trade-kit, TWS…), que aún no se ha ejecutado del todo ni se ha cancelado.
+_Evitar_: operación (que es una ejecución de la cinta), trade
