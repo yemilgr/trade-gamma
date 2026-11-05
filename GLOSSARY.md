@@ -101,6 +101,10 @@ _Evitar_: gráfico seleccionado (seleccionado se dice de un dibujo)
 **Capas**:
 Lo que un gráfico dibuja además de las velas, y cómo: la métrica y lo que se ve del GEX, de la liquidez y los indicadores.
 
+**Sincronización**:
+El ajuste de la disposición por el que un cambio hecho en el gráfico activo se aplica también a los demás gráficos. Tiene un interruptor por grupo: intervalo, indicadores, GEX (la métrica y sus capas) y liquidez. El ticker, la sesión o el perfil pasados y los dibujos nunca se sincronizan. Con un interruptor apagado, cada gráfico es independiente en ese grupo.
+_Evitar_: enlazar, link, espejo
+
 **Tema**:
 Un juego de colores y de estilo de velas, con nombre, que viste toda la app: el fondo, las velas y su volumen, la rejilla, lo que se dibuja encima y la interfaz alrededor. Hay uno para toda la app, no uno por gráfico.
 _Evitar_: skin, estilo, apariencia, paleta (que es como no se llama el lanzador)
