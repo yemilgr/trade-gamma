@@ -67,6 +67,16 @@ def _contract_fields(contract) -> dict:
     }
 
 
+def _multiplier(contract) -> float:
+    """What IB's average cost of a holding is multiplied by (100 for an option),
+    1 when the contract says none."""
+    try:
+        multiplier = float(contract.multiplier)
+    except (TypeError, ValueError):
+        return 1.0
+    return multiplier if multiplier > 0 else 1.0
+
+
 def _percent(amount: float | None, cost: float) -> float | None:
     """amount as a % of what the holding cost (its size, whichever side)."""
     return None if amount is None or not cost else amount / abs(cost) * 100
@@ -254,6 +264,7 @@ class AccountStream:
             **_contract_fields(item.contract),
             "id": item.contract.conId,
             "qty": item.position,
+            "avg_price": item.averageCost / _multiplier(item.contract),
             "cost": cost,
             "market_value": _number(item.marketValue),
             "unrealized": unrealized,

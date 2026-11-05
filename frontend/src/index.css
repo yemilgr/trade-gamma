@@ -1,6 +1,7 @@
 /* Dark theme modelled on docs/reference.png */
 :root,
 [data-theme='midnight'] {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --bg: #131722;
   --panel: #171b26;
   --border: #2a2f3c;
@@ -406,7 +407,7 @@ kbd {
   border-radius: 4px;
   background: var(--panel);
   color: var(--text-muted);
-  font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 600 11px var(--font-mono);
 }
 
 /* The dialogs (the ticker launcher, the shortcuts): centered near the top,
@@ -2036,4 +2037,44 @@ kbd {
 
 .account-row-button:focus-visible {
   outline: none;
+}
+
+.account-pct {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+/* Side and type of an open order, as pills */
+.account-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.account-tag-buy {
+  color: var(--positive);
+}
+
+.account-tag-sell {
+  color: var(--negative);
+}
+
+.account-tag-market {
+  color: var(--warning);
+}
+
+.account-tag-limit {
+  color: var(--spot);
+}
+
+.account-tag-stop {
+  color: var(--warning);
+  border-style: dashed;
 }

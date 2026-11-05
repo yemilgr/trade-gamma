@@ -8,6 +8,9 @@ import {
   formatAmount,
   formatMoney,
   formatPnl,
+  formatPnlParts,
+  sideTone,
+  typeTone,
   formatQty,
   instrumentName,
   loadDrawer,
@@ -56,6 +59,14 @@ describe('formatMoney', () => {
 
   test('is -- where IB sent none, never $0', () => {
     expect(formatMoney(null)).toBe('--')
+  })
+})
+
+describe('formatPnlParts', () => {
+  test('splits the amount from its parenthesised %', () => {
+    expect(formatPnlParts(-12.5, -0.4851)).toEqual({ amount: '−$12.50', percent: '(−0.49%)' })
+    expect(formatPnlParts(5, null)).toEqual({ amount: '+$5.00', percent: null })
+    expect(formatPnlParts(null, 1)).toEqual({ amount: '--', percent: null })
   })
 })
 
@@ -293,6 +304,7 @@ function position(symbol: string, value: number | null): PositionRow {
     symbol,
     id: 1,
     qty: 1,
+    avg_price: 0,
     cost: 0,
     market_value: value,
     unrealized: null,
@@ -345,5 +357,24 @@ describe('sortOrders', () => {
     const sorted = sortOrders([order(10, 'LMT', 1, null), order(30, 'LMT', 1, null), order(20, 'LMT', 1, null)])
 
     expect(sorted.map((row) => row.id)).toEqual([30, 20, 10])
+  })
+})
+
+describe('sideTone', () => {
+  test('tells a buy from a sell, whatever the case', () => {
+    expect(sideTone('BUY')).toBe('buy')
+    expect(sideTone('sell')).toBe('sell')
+    expect(sideTone('SSHORT')).toBe('other')
+  })
+})
+
+describe('typeTone', () => {
+  test('groups the stop kinds and leaves an unknown type plain', () => {
+    expect(typeTone('MKT')).toBe('market')
+    expect(typeTone('LMT')).toBe('limit')
+    expect(typeTone('STP')).toBe('stop')
+    expect(typeTone('STP LMT')).toBe('stop')
+    expect(typeTone('TRAIL')).toBe('stop')
+    expect(typeTone('REL')).toBe('other')
   })
 })

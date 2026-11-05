@@ -40,6 +40,8 @@ export type PositionRow = Instrument & {
   id: number
   // Negative for a short
   qty: number
+  // The price paid per share (or per option's unit, its multiplier left out)
+  avg_price: number
   cost: number
   market_value: number | null
   unrealized: number | null

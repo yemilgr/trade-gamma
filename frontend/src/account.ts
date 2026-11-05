@@ -26,12 +26,39 @@ export function formatMoney(value: number | null): string {
  * where IB sent no P&L.
  */
 export function formatPnl(amount: number | null, percent: number | null): string {
-  if (amount === null) return '--'
+  const parts = formatPnlParts(amount, percent)
+  return parts.percent === null ? parts.amount : `${parts.amount} ${parts.percent}`
+}
+
+/** `formatPnl` in two: the amount and, once known, its parenthesised %. */
+export function formatPnlParts(
+  amount: number | null,
+  percent: number | null,
+): { amount: string; percent: string | null } {
+  if (amount === null) return { amount: '--', percent: null }
   const sign = (value: number) => (cents(value) < 0 ? MINUS : '+')
   const shown = `${sign(amount)}$${CENTS.format(Math.abs(amount))}`
-  if (percent === null) return shown
+  if (percent === null) return { amount: shown, percent: null }
   const percentSign = cents(percent) < 0 ? MINUS : ''
-  return `${shown} (${percentSign}${CENTS.format(Math.abs(percent))}%)`
+  return { amount: shown, percent: `(${percentSign}${CENTS.format(Math.abs(percent))}%)` }
+}
+
+export type SideTone = 'buy' | 'sell' | 'other'
+export type TypeTone = 'market' | 'limit' | 'stop' | 'other'
+
+/** What colors an order's side (IB's `BUY` / `SELL`). */
+export function sideTone(side: string): SideTone {
+  const upper = side.trim().toUpperCase()
+  return upper === 'BUY' ? 'buy' : upper === 'SELL' ? 'sell' : 'other'
+}
+
+/** What colors an order's type: market, limit, a stop kind (`STP`, `STP LMT`, `TRAIL`…) or none. */
+export function typeTone(type: string): TypeTone {
+  const upper = type.trim().toUpperCase()
+  if (upper === 'MKT') return 'market'
+  if (upper === 'LMT') return 'limit'
+  if (upper.startsWith('STP') || upper.startsWith('TRAIL')) return 'stop'
+  return 'other'
 }
 
 export type PnlTone = 'positive' | 'negative' | 'neutral'

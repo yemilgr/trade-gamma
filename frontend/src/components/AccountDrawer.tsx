@@ -5,14 +5,16 @@ import {
   clampDrawerHeight,
   formatAmount,
   formatMoney,
-  formatPnl,
+  formatPnlParts,
   formatQty,
   instrumentName,
   orderPrice,
   pnlTone,
   rowTicker,
   sortOrders,
+  sideTone,
   sortPositions,
+  typeTone,
   type DrawerState,
   type PnlTone,
 } from '../account.ts'
@@ -162,7 +164,7 @@ function AccountHeader({ account }: { account: AccountMessage | null }) {
         <Field label="Cash">{formatMoney(account.cash)}</Field>
         <Field label="Buying Power">{formatMoney(account.buying_power)}</Field>
         <Field label="Daily P&L" tone={tone}>
-          {formatPnl(account.daily_pnl, account.daily_pnl_pct)}
+          <PnlText amount={account.daily_pnl} percent={account.daily_pnl_pct} />
         </Field>
       </dl>
       <p className="account-note account-bar-notices">{accountNotices(account).join(' · ')}</p>
@@ -187,8 +189,23 @@ function Field({
   )
 }
 
+// The amount, then its % smaller and in monospace
+function PnlText({ amount, percent }: { amount: number | null; percent: number | null }) {
+  const parts = formatPnlParts(amount, percent)
+  return (
+    <>
+      {parts.amount}
+      {parts.percent !== null && <span className="account-pct"> {parts.percent}</span>}
+    </>
+  )
+}
+
 function Pnl({ amount, percent }: { amount: number | null; percent: number | null }) {
-  return <td className={`num account-pnl-${pnlTone(amount)}`}>{formatPnl(amount, percent)}</td>
+  return (
+    <td className={`num account-pnl-${pnlTone(amount)}`}>
+      <PnlText amount={amount} percent={percent} />
+    </td>
+  )
 }
 
 // A row that loads its underlying in the chart when clicked, or with Enter on
@@ -238,6 +255,7 @@ function PositionsTable({
           <tr>
             <th>Symbol</th>
             <th className="num">Qty</th>
+            <th className="num">Avg Price</th>
             <th className="num">Cost</th>
             <th className="num">Mkt Value</th>
             <th className="num">Unrealized (%)</th>
@@ -248,6 +266,7 @@ function PositionsTable({
           {sortPositions(positions).map((row) => (
             <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
               <td className="num">{formatQty(row.qty)}</td>
+              <td className="num">{formatAmount(row.avg_price)}</td>
               <td className="num">{formatAmount(row.cost)}</td>
               <td className="num">{formatAmount(row.market_value)}</td>
               <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
@@ -285,9 +304,13 @@ function OrdersTable({
         <tbody>
           {sortOrders(orders).map((row) => (
             <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
-              <td>{row.side}</td>
+              <td>
+                <span className={`account-tag account-tag-${sideTone(row.side)}`}>{row.side}</span>
+              </td>
               <td className="num">{formatQty(row.qty)}</td>
-              <td>{row.type}</td>
+              <td>
+                <span className={`account-tag account-tag-${typeTone(row.type)}`}>{row.type}</span>
+              </td>
               <td className="num">{orderPrice(row)}</td>
               <td>{row.tif}</td>
               <td>{row.status}</td>

@@ -261,6 +261,7 @@ async def test_stocks_and_options_are_holdings_with_what_they_cost_and_are_worth
         "strike": None,
         "right": None,
         "qty": 10,
+        "avg_price": 690,
         "cost": 6900,
         "market_value": 7000,
         "unrealized": 0.0,
@@ -272,6 +273,8 @@ async def test_stocks_and_options_are_holdings_with_what_they_cost_and_are_worth
     assert option["symbol"] == "SPY"
     assert (option["expiry"], option["strike"], option["right"]) == ("20261106", 650, "C")
     assert (option["qty"], option["cost"], option["market_value"]) == (2, 600, 700)
+    # Its price per share: the cost of a contract over the multiplier
+    assert option["avg_price"] == 3
 
 
 async def test_holdings_are_sorted_from_the_largest_market_value_down(ib, stream, messages):
@@ -298,6 +301,7 @@ async def test_a_short_holding_has_a_negative_quantity_and_its_pnl_over_what_it_
     row = messages[-1]["positions"][0]
     assert row["qty"] == -10
     assert row["cost"] == -6900
+    assert row["avg_price"] == 690
     assert row["unrealized_pct"] == pytest.approx(-100 / 6900 * 100)
     assert row["realized_pct"] == pytest.approx(20 / 6900 * 100)
 
