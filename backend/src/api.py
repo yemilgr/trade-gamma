@@ -49,6 +49,12 @@ class TrendLine(BaseModel):
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
 
 
+# A rectangle between two opposite corners, as drawn
+class Rectangle(BaseModel):
+    kind: Literal["rect"]
+    points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
+
+
 # A position, long or short, planned rather than an order: its entry, stop
 # and target (prices) from its start to its end (instants)
 class Position(BaseModel):
@@ -68,7 +74,7 @@ class ShortPosition(Position):
 
 
 Drawing = Annotated[
-    HorizontalLine | TrendLine | LongPosition | ShortPosition,
+    HorizontalLine | TrendLine | Rectangle | LongPosition | ShortPosition,
     Field(discriminator="kind"),
 ]
 

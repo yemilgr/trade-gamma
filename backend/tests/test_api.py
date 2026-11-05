@@ -1207,6 +1207,39 @@ def test_a_trend_line_is_saved_and_comes_back_the_same(serve, ports):
     assert listed.json() == [{"id": LINE, **trend}]
 
 
+def test_a_rectangle_is_saved_and_comes_back_the_same(serve, ports):
+    rect = {
+        "kind": "rect",
+        "points": [
+            {"time": 1_793_455_200, "price": 760.25},
+            {"time": 1_793_545_500, "price": 768.5},
+        ],
+    }
+    with serve(ports.free()) as client:
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json=rect)
+        listed = client.get("/api/drawings/SPY")
+
+    assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, **rect}]
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [{"time": 1, "price": 1.0}],
+        [{"time": 1, "price": 1.0}] * 3,
+        [{"time": 1, "price": 1.0}, {"time": 2, "price": "inf"}],
+    ],
+)
+def test_a_rectangle_without_two_finite_corners_is_refused(serve, ports, points):
+    with serve(ports.free()) as client:
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "rect", "points": points})
+        listed = client.get("/api/drawings/SPY")
+
+    assert saved.status_code == 422
+    assert listed.json() == []
+
+
 @pytest.mark.parametrize(
     "position",
     [

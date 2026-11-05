@@ -5,8 +5,12 @@ import {
   drawingTime,
   drawingX,
   newHorizontalLine,
+  measureLabels,
   newPosition,
+  newRectangle,
   newTrendLine,
+  rectHandles,
+  rectPixels,
   positionLabels,
   type DrawingCoords,
   type Position,
@@ -458,5 +462,138 @@ describe('dragging a position', () => {
   test('leaves the position it was given as it was', () => {
     drag(long, 'body', at(1000, 760), at(5300, 700), axis)
     expect(long).toEqual({ id: 'p', kind: 'long', entry: 760, stop: 759, target: 762, start: 1000, end: 1600 })
+  })
+})
+
+describe('a rectangle', () => {
+  // Between the first candle at 760 and the third's at 764; 10 px a dollar,
+  // 800 at the top, a pixel each 10 s
+  const coords: DrawingCoords = {
+    priceY: (price) => (800 - price) * 10,
+    timeX: (time) => time / 10,
+  }
+  const rect = newRectangle('r', { time: 1000, price: 760 }, { time: 1600, price: 764 })
+
+  test('is made to the second and the tick', () => {
+    const made = newRectangle('r', { time: 1000.4, price: 760.004 }, { time: 1600.6, price: 764.126 })
+    expect(made).toEqual({
+      id: 'r',
+      kind: 'rect',
+      points: [
+        { time: 1000, price: 760 },
+        { time: 1601, price: 764.13 },
+      ],
+    })
+  })
+
+  test('is on screen between its corners, in any order', () => {
+    const turned = newRectangle('r', { time: 1600, price: 764 }, { time: 1000, price: 760 })
+    expect(rectPixels(rect, coords)).toEqual({ left: 100, right: 160, top: 360, bottom: 400 })
+    expect(rectPixels(turned, coords)).toEqual(rectPixels(rect, coords))
+  })
+
+  test('is not on screen with no candle or no price scale to place it', () => {
+    expect(rectPixels(rect, { ...coords, timeX: () => null })).toBeNull()
+    expect(rectPixels(rect, { ...coords, priceY: () => null })).toBeNull()
+  })
+
+  test('has a handle on each corner and the middle of each side', () => {
+    const handles = Object.fromEntries(rectHandles({ left: 100, right: 160, top: 360, bottom: 400 }))
+    expect(handles).toEqual({
+      nw: { x: 100, y: 360 },
+      n: { x: 130, y: 360 },
+      ne: { x: 160, y: 360 },
+      e: { x: 160, y: 380 },
+      se: { x: 160, y: 400 },
+      s: { x: 130, y: 400 },
+      sw: { x: 100, y: 400 },
+      w: { x: 100, y: 380 },
+    })
+  })
+
+  test('under the pointer: a handle before its body, nothing outside', () => {
+    expect(drawingAt([rect], 101, 361, coords, null)).toEqual({ drawing: rect, handle: 'nw' })
+    expect(drawingAt([rect], 160, 381, coords, null)).toEqual({ drawing: rect, handle: 'e' })
+    expect(drawingAt([rect], 130, 399, coords, null)).toEqual({ drawing: rect, handle: 's' })
+    expect(drawingAt([rect], 120, 375, coords, null)).toEqual({ drawing: rect, handle: 'body' })
+    expect(drawingAt([rect], 90, 375, coords, null)).toBeNull()
+    expect(drawingAt([rect], 120, 420, coords, null)).toBeNull()
+  })
+
+  describe('dragged', () => {
+    const at = (time: number, price: number) => ({ time, price })
+
+    test('by a side moves that edge alone, as many candles as the pointer did', () => {
+      // The right side from the third candle to the fourth, which is a gap away
+      const moved = drag(rect, 'e', at(1600, 762), at(5000, 762), axis)
+      expect(moved).toEqual({
+        ...rect,
+        points: [at(1000, 764), at(5000, 760)],
+      })
+    })
+
+    test('by the top side moves the highest price alone', () => {
+      const moved = drag(rect, 'n', at(1300, 764), at(1300, 765.5), axis)
+      expect(moved).toEqual({ ...rect, points: [at(1000, 765.5), at(1600, 760)] })
+    })
+
+    test('by a corner moves the two edges it is on', () => {
+      const moved = drag(rect, 'sw', at(1000, 760), at(1300, 759), axis)
+      expect(moved).toEqual({ ...rect, points: [at(1300, 764), at(1600, 759)] })
+    })
+
+    test('by its body moves all of it a candle on, which across a gap lands in the next session', () => {
+      const moved = drag(rect, 'body', at(1300, 762), at(1600, 763), axis)
+      expect(moved).toEqual({ ...rect, points: [at(1300, 765), at(5000, 761)] })
+    })
+
+    test('past the opposite edge turns it over, kept first corner top left', () => {
+      // The left side dragged two candles right, past the right one
+      const moved = drag(rect, 'w', at(1000, 762), at(5000, 762), axis)
+      expect(moved).toEqual({ ...rect, points: [at(1600, 764), at(5000, 760)] })
+    })
+
+    test('leaves the rectangle given as it was', () => {
+      const before = structuredClone(rect)
+      drag(rect, 'body', at(1300, 762), at(1600, 763), axis)
+      expect(rect).toEqual(before)
+    })
+  })
+})
+
+describe('a measure’s labels', () => {
+  const at = (time: number, price: number) => ({ time, price })
+
+  test('say the change in dollars and in % of the first point, and the candles and time between', () => {
+    expect(measureLabels({ first: at(1000, 760), second: at(1600, 762.4) }, axis)).toEqual({
+      change: '+2.40 (0.32%)',
+      span: '2 bars · 10m',
+    })
+  })
+
+  test('are signed with a true minus going down, and count the same going back in time', () => {
+    expect(measureLabels({ first: at(1600, 762.4), second: at(1000, 760) }, axis)).toEqual({
+      change: '−2.40 (0.31%)',
+      span: '2 bars · 10m',
+    })
+  })
+
+  test('count candles across a gap between sessions, not its hours', () => {
+    expect(measureLabels({ first: at(1600, 760), second: at(5000, 760) }, axis).span).toBe('1 bar · 5m')
+  })
+
+  test('say hours and minutes, and 0 bars for two points on one x', () => {
+    const wide: TimeAxis = { ...axis, interval: 3600 }
+    expect(measureLabels({ first: at(1000, 760), second: at(5000, 760) }, wide).span).toBe('3 bars · 3h')
+    expect(measureLabels({ first: at(1000, 760), second: at(1000, 761) }, axis)).toEqual({
+      change: '+1.00 (0.13%)',
+      span: '0 bars · 0m',
+    })
+    const half: TimeAxis = { ...axis, interval: 1200 }
+    expect(measureLabels({ first: at(1000, 760), second: at(1600, 760) }, half).span).toBe('2 bars · 40m')
+  })
+
+  test('count no candles with none to place them', () => {
+    expect(measureLabels({ first: at(1000, 760), second: at(1600, 761) }, noCandles).span).toBe('0 bars · 0m')
   })
 })

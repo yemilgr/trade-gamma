@@ -13,24 +13,29 @@ import {
   drawingAt,
   drawingTime,
   drawingX,
+  measureLabels,
   positionHandles,
   positionLabels,
   positionPixels,
+  rectHandles,
+  rectPixels,
   trendPixels,
   type Anchor,
   type Drawing,
   type DrawingCoords,
   type HorizontalLine,
   type Hit,
+  type Measure,
   type Position,
 } from '../drawings.ts'
 import type { TimeAxis } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
-// The colors drawings are drawn in, by what they are: lines, and a
-// position's target's box and its stop's
-export type DrawingColors = { line: string; target: string; stop: string }
+// The colors drawings are drawn in, by what they are: lines, a rectangle's
+// fill, and a position's target's box and its stop's (a measure's too, up
+// and down)
+export type DrawingColors = { line: string; rect: string; target: string; stop: string }
 
 // The side, in CSS pixels, of a selected drawing's handles
 const HANDLE_SIZE = 7
@@ -55,7 +60,8 @@ const PILL_PADDING = 7
 export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private drawings: readonly Drawing[] = []
   private selectedId: string | null = null
-  private colors: DrawingColors = { line: '', target: '', stop: '' }
+  private colors: DrawingColors = { line: '', rect: '', target: '', stop: '' }
+  private measure: Measure | null = null
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private times: readonly number[] = []
   private interval = 0
@@ -85,6 +91,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.axisViews = drawings
       .filter((drawing): drawing is HorizontalLine => drawing.kind === 'hline')
       .map((line) => this.axisView(line))
+    this.requestUpdate?.()
+  }
+
+  /** The measure on the chart, if any: never one of the drawings, so never selected nor kept. */
+  setMeasure(measure: Measure | null) {
+    this.measure = measure
     this.requestUpdate?.()
   }
 
@@ -166,7 +178,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
 
   private draw(target: Target) {
     const coords = this.coords()
-    if (!coords || this.drawings.length === 0) return
+    if (!coords || (this.drawings.length === 0 && !this.measure)) return
     // The one selected over the others
     const selected = this.drawings.find((drawing) => drawing.id === this.selectedId)
     const order = [...this.drawings.filter((drawing) => drawing !== selected), ...(selected ? [selected] : [])]
@@ -214,6 +226,22 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             }
             break
           }
+          case 'rect': {
+            const pixels = rectPixels(drawing, coords)
+            if (!pixels) continue
+            const left = Math.round(pixels.left * horizontalPixelRatio)
+            const right = Math.round(pixels.right * horizontalPixelRatio)
+            const top = Math.round(pixels.top * verticalPixelRatio)
+            const bottom = Math.round(pixels.bottom * verticalPixelRatio)
+            context.fillStyle = this.colors.rect
+            context.fillRect(left, top, right - left, bottom - top)
+            // A 1 px border on whole device pixels, inside the fill's edge
+            context.lineWidth = thickness
+            context.strokeStyle = this.colors.line
+            context.strokeRect(left + thickness / 2, top + thickness / 2, right - left - thickness, bottom - top - thickness)
+            if (drawing === selected) for (const [, at] of rectHandles(pixels)) handle(at.x, at.y)
+            break
+          }
           case 'long':
           case 'short': {
             const pixels = positionPixels(drawing, coords)
@@ -249,7 +277,81 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
           }
         }
       }
+      if (this.measure) {
+        context.save()
+        context.scale(horizontalPixelRatio, verticalPixelRatio)
+        this.drawMeasure(context, this.measure, coords, width, bitmapSize.height / verticalPixelRatio)
+        context.restore()
+      }
     })
+  }
+
+  // The measure: a box between its two points, up (the target's color) or
+  // down (the stop's), a cross of arrows through its middle and its labels
+  // in a pill under it (over it if it won't fit), kept whole on the pane
+  private drawMeasure(
+    context: CanvasRenderingContext2D,
+    measure: Measure,
+    coords: DrawingCoords,
+    width: number,
+    height: number,
+  ) {
+    const axis = this.axis()
+    const x1 = coords.timeX(measure.first.time)
+    const x2 = coords.timeX(measure.second.time)
+    const y1 = coords.priceY(measure.first.price)
+    const y2 = coords.priceY(measure.second.price)
+    if (!axis || x1 === null || x2 === null || y1 === null || y2 === null) return
+    const left = Math.min(x1, x2)
+    const right = Math.max(x1, x2)
+    const top = Math.min(y1, y2)
+    const bottom = Math.max(y1, y2)
+    context.fillStyle = measure.second.price >= measure.first.price ? this.colors.target : this.colors.stop
+    context.fillRect(left, top, right - left, bottom - top)
+    // The arrows, from the first point's side to the second's
+    const middleX = (left + right) / 2
+    const middleY = (top + bottom) / 2
+    context.strokeStyle = this.colors.line
+    context.fillStyle = this.colors.line
+    context.lineWidth = 1
+    const arrow = (fromX: number, fromY: number, toX: number, toY: number) => {
+      const length = Math.hypot(toX - fromX, toY - fromY)
+      if (length < 1) return
+      const angle = Math.atan2(toY - fromY, toX - fromX)
+      context.beginPath()
+      context.moveTo(fromX, fromY)
+      context.lineTo(toX, toY)
+      context.stroke()
+      const head = Math.min(6, length)
+      context.beginPath()
+      context.moveTo(toX, toY)
+      context.lineTo(toX - head * Math.cos(angle - Math.PI / 6), toY - head * Math.sin(angle - Math.PI / 6))
+      context.lineTo(toX - head * Math.cos(angle + Math.PI / 6), toY - head * Math.sin(angle + Math.PI / 6))
+      context.closePath()
+      context.fill()
+    }
+    arrow(middleX, y1, middleX, y2)
+    arrow(x1, middleY, x2, middleY)
+    // The labels
+    const labels = measureLabels(measure, axis)
+    context.font = LABEL_FONT
+    context.textBaseline = 'middle'
+    context.textAlign = 'center'
+    const lines = [labels.change, labels.span]
+    const pillWidth = Math.ceil(Math.max(...lines.map((line) => context.measureText(line).width))) + 2 * PILL_PADDING
+    const pillHeight = lines.length * PILL_HEIGHT - 4
+    const x = Math.max(Math.min(middleX, width - pillWidth / 2), pillWidth / 2)
+    // Under the box, or over it if that's off the pane
+    const below = bottom + 6 + pillHeight <= height
+    const pillTop = below ? bottom + 6 : Math.max(top - 6 - pillHeight, 0)
+    context.beginPath()
+    context.roundRect(Math.round(x - pillWidth / 2) + 0.5, Math.round(pillTop) + 0.5, pillWidth, pillHeight, 6)
+    context.fillStyle = this.labelText
+    context.fill()
+    context.strokeStyle = this.colors.line
+    context.stroke()
+    context.fillStyle = this.colors.line
+    lines.forEach((line, index) => context.fillText(line, x, pillTop + 2 + PILL_HEIGHT * (index + 0.5) - 2))
   }
 
   // A position's labels, centred across the part of it on screen: its

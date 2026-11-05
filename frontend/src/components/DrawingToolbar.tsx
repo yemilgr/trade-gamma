@@ -43,6 +43,24 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
       </>
     ),
   },
+  {
+    tool: 'rect',
+    name: 'Rectangle',
+    icon: (
+      <rect x="3.5" y="5" width="13" height="10" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.5" />
+    ),
+  },
+  // A ruler between two points; what it measures is never kept
+  {
+    tool: 'measure',
+    name: 'Measure',
+    icon: (
+      <>
+        <rect x="3.5" y="6" width="13" height="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10 2.5v15M7.8 4.8 10 2.5l2.2 2.3M7.8 15.2 10 17.5l2.2-2.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      </>
+    ),
+  },
   // A position's two boxes, the target's larger, above its entry for a
   // long one and below it for a short one; neither has a shortcut
   {

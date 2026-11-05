@@ -65,6 +65,7 @@
      and the zero gamma's brighter white; a position's target and stop, a
      green and a red apart from VOL's and the candles' */
   --drawing-line: #c9cdd6;
+  --drawing-rect: rgba(201, 205, 214, 0.12);
   --drawing-target: rgba(38, 166, 154, 0.22);
   --drawing-stop: rgba(239, 83, 80, 0.22);
   /* The launcher's row selected, a tint of --spot, and the page behind it */
@@ -172,6 +173,7 @@
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
   --drawing-line: #3b4252;
+  --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(8, 153, 129, 0.18);
   --drawing-stop: rgba(242, 54, 69, 0.18);
   --selected: rgba(11, 143, 179, 0.1);
@@ -236,6 +238,7 @@
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
   --drawing-line: #1c1f26;
+  --drawing-rect: rgba(28, 31, 38, 0.08);
   --drawing-target: rgba(85, 117, 190, 0.19);
   --drawing-stop: rgba(89, 102, 133, 0.17);
   --selected: rgba(85, 117, 190, 0.12);
@@ -301,6 +304,7 @@
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
   --drawing-line: #3b4252;
+  --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(137, 184, 245, 0.25);
   --drawing-stop: rgba(236, 135, 168, 0.25);
   --selected: rgba(137, 184, 245, 0.15);

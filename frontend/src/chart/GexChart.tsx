@@ -25,6 +25,7 @@ import {
   drag as dragDrawing,
   newHorizontalLine,
   newPosition,
+  newRectangle,
   newTrendLine,
   type Anchor,
   type Drawing,
@@ -32,7 +33,6 @@ import {
   type Hit,
   type Point,
   type Tool,
-  type TrendLine,
 } from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
@@ -202,20 +202,46 @@ const HANDLE_CURSORS: Record<Handle, string> = {
   stop: 'ns-resize',
   target: 'ns-resize',
   end: 'ew-resize',
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
 }
 
 // How far, in pixels, the pointer may move between press and release for a click
 const CLICK_PIXELS = 4
 
-// A trend line being drawn: where its first press was (CSS pixels), the line
-// with its second point at the pointer, and how far along it is: its first
-// press held (a drag draws it), let go at once (a second click ends it), or
-// that second press held
+// What is drawn from one point to another: a trend line, a rectangle, or a
+// measure
+type TwoPointTool = 'trend' | 'rect' | 'measure'
+
+function isTwoPointTool(tool: Tool): tool is TwoPointTool {
+  return tool === 'trend' || tool === 'rect' || tool === 'measure'
+}
+
+// A trend line, rectangle or measure being drawn: where its first press was
+// (CSS pixels), its two points, the second at the pointer, and how far along
+// it is: its first press held (a drag draws it), let go at once (a second
+// click ends it), or that second press held. A measure that's ended stays
+// ('done') until the tool changes, or another is begun: it is never made
 type Draft = {
   x: number
   y: number
-  line: TrendLine
-  stage: 'first-press' | 'between-clicks' | 'second-press'
+  tool: TwoPointTool
+  id: string
+  points: [Point, Point]
+  stage: 'first-press' | 'between-clicks' | 'second-press' | 'done'
+}
+
+/** What a draft is, as the primitive draws it: a drawing, or (a measure) none. */
+function draftDrawing({ tool, id, points: [first, second] }: Draft): Drawing | null {
+  if (tool === 'trend') return newTrendLine(id, first, second)
+  if (tool === 'rect') return newRectangle(id, first, second)
+  return null
 }
 
 // Gap, in pixels, between the last candle and the bars' strip
@@ -249,20 +275,23 @@ function cssColor(name: string): string {
 function drawingColors() {
   return {
     line: cssColor('--drawing-line'),
+    rect: cssColor('--drawing-rect'),
     target: cssColor('--drawing-target'),
     stop: cssColor('--drawing-stop'),
   }
 }
 
-/** The drawings to the chart, with the trend line being drawn, if any, over them and selected. */
+/** The drawings to the chart, with the one being drawn, if any, over them and selected; or the measure. */
 function showDrawings(
   primitive: DrawingsPrimitive,
   drawings: readonly Drawing[],
   selected: string | null,
   draft: Draft | null,
 ) {
-  if (draft) primitive.setDrawings([...drawings, draft.line], draft.line.id, drawingColors())
-  else primitive.setDrawings(drawings, selected, drawingColors())
+  const drawing = draft && draftDrawing(draft)
+  if (drawing) primitive.setDrawings([...drawings, drawing], drawing.id, drawingColors())
+  else primitive.setDrawings(drawings, draft ? null : selected, drawingColors())
+  primitive.setMeasure(draft?.tool === 'measure' ? { first: draft.points[0], second: draft.points[1] } : null)
 }
 
 function watermarkLine(text: string) {
@@ -591,19 +620,23 @@ export function GexChart({
       const { drawings, selectedDrawing } = drawingPropsRef.current
       showDrawings(drawingsPrimitive, drawings, selectedDrawing, draftRef.current)
     }
-    // The trend line drawn to its end: made, and no longer a draft
+    // The line or rectangle drawn to its end: made, and no longer a draft. A
+    // measure is only left as it is
     const endDraft = (draft: Draft) => {
+      const drawing = draftDrawing(draft)
+      if (!drawing) {
+        draft.stage = 'done'
+        return
+      }
       draftRef.current = null
-      const [first, second] = draft.line.points
-      drawingPropsRef.current.onDrawingCreate(newTrendLine(draft.line.id, first, second))
+      drawingPropsRef.current.onDrawingCreate(drawing)
     }
-    // A trend line's first press: its two points there, the second to
-    // follow the pointer
-    const startDraft = (x: number, y: number) => {
+    // The first press of a line, rectangle or measure: its two points there,
+    // the second to follow the pointer
+    const startDraft = (tool: TwoPointTool, x: number, y: number) => {
       const first = pointAt(x, y)
       if (!first) return
-      const line = newTrendLine(crypto.randomUUID(), first, first)
-      draftRef.current = { x, y, line, stage: 'first-press' }
+      draftRef.current = { x, y, tool, id: crypto.randomUUID(), points: [first, first], stage: 'first-press' }
       setHover(null)
       showDraft()
     }
@@ -611,14 +644,25 @@ export function GexChart({
       if (event.button !== 0) return
       const point = onPane(event)
       if (!point) return
-      const { tool, onDrawingSelect } = drawingPropsRef.current
+      const { tool: chosen, onDrawingSelect } = drawingPropsRef.current
+      // With the cursor, Shift and a press measure, as in TradingView, with
+      // the tool unchanged; so does the press that ends a measure begun so.
+      // Any other press clears one that's ended
+      let tool: Tool = chosen
+      if (chosen === 'cursor' && draftRef.current?.tool === 'measure') {
+        if (draftRef.current.stage === 'done') {
+          draftRef.current = null
+          showDraft()
+        } else tool = 'measure'
+      }
+      if (chosen === 'cursor' && event.shiftKey) tool = 'measure'
       if (tool !== 'cursor') {
         holdChart(true)
         pressed = { ...point, tool }
-        if (tool === 'trend') {
+        if (isTwoPointTool(tool)) {
           const draft = draftRef.current
-          if (draft) draft.stage = 'second-press'
-          else startDraft(point.x, point.y)
+          if (draft && draft.stage !== 'done') draft.stage = 'second-press'
+          else startDraft(tool, point.x, point.y)
         }
         return
       }
@@ -644,18 +688,19 @@ export function GexChart({
         showDragged(dragging.now)
         return
       }
-      // The trend line being drawn: its second point at the pointer
+      // The line, rectangle or measure being drawn: its second point at the pointer
       const draft = draftRef.current
       const second = draft && point && pointAt(point.x, point.y)
-      if (draft && second) {
-        draft.line = { ...draft.line, points: [draft.line.points[0], second] }
+      if (draft && second && draft.stage !== 'done') {
+        draft.points = [draft.points[0], second]
         showDraft()
       }
       // A cross to draw with; over a drawing, what grabbing it does
       const { tool } = drawingPropsRef.current
-      const hit = tool === 'cursor' && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
+      const measuring = draftRef.current?.tool === 'measure'
+      const hit = tool === 'cursor' && !measuring && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
       container.style.cursor =
-        tool !== 'cursor' ? 'crosshair' : hit ? HANDLE_CURSORS[hit.handle] : ''
+        tool !== 'cursor' || measuring ? 'crosshair' : hit ? HANDLE_CURSORS[hit.handle] : ''
     }
     const onPointerUp = (event: PointerEvent) => {
       const point = onPane(event)
@@ -678,9 +723,9 @@ export function GexChart({
         if (click) onDrawingSelect(null)
         return
       }
-      if (tool === 'trend') {
+      if (isTwoPointTool(tool)) {
         const draft = draftRef.current
-        if (!draft) return
+        if (!draft || draft.stage === 'done') return
         // A click: the second click ends it. A drag ends it where let go, as
         // does a second click away from the first (one on it, a double
         // click, would make it a dot)
@@ -705,7 +750,14 @@ export function GexChart({
       const at = point && drawingsPrimitive.anchorAt(point.x, point.y)
       if (at) onDrawingCreate(newHorizontalLine(crypto.randomUUID(), at.price))
     }
+    // Escape drops a measure begun with Shift, which the tool doesn't hold
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || draftRef.current?.tool !== 'measure') return
+      draftRef.current = null
+      showDraft()
+    }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
+    window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
 
@@ -713,6 +765,7 @@ export function GexChart({
       container.removeEventListener('pointerdown', onPointerDown, { capture: true })
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('keydown', onKeyDown)
       cancelAnimationFrame(frame)
       chart.unsubscribeCrosshairMove(onCrosshairMove)
       chart.timeScale().unsubscribeSizeChange(onResize)
@@ -910,11 +963,12 @@ export function GexChart({
     showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)
   }, [drawings, selectedDrawing, theme])
 
-  // A cross over the chart while a tool is on. A trend line half drawn goes
-  // with its tool: Escape, another tool or another ticker leave nothing
+  // A cross over the chart while a tool is on. A line, rectangle or measure
+  // half drawn, or a measure ended, goes with its tool: Escape, another tool
+  // or another ticker leave nothing
   useEffect(() => {
     containerRef.current!.style.cursor = tool === 'cursor' ? '' : 'crosshair'
-    if (tool !== 'trend' && draftRef.current) {
+    if (draftRef.current && draftRef.current.tool !== tool) {
       draftRef.current = null
       const { drawings, selectedDrawing } = drawingPropsRef.current
       showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, null)

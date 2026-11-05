@@ -20,6 +20,9 @@ export type HorizontalLine = { id: string; kind: 'hline'; price: number }
 // A segment between two points, as drawn: the first where it was begun
 export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point] }
 
+// A rectangle between two opposite corners, as drawn: the first where it was begun
+export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point] }
+
 // A plan drawn, not an order: its entry, stop and target (prices) from
 // its start to its end (instants). A long one's target is above its entry,
 // its stop below; a short one's the other way round
@@ -34,15 +37,31 @@ export type Position = {
 }
 
 // Every kind of drawing; each is told apart by its kind
-export type Drawing = HorizontalLine | TrendLine | Position
+export type Drawing = HorizontalLine | TrendLine | Rectangle | Position
 
-// The drawing tool on: the cursor, which draws nothing, or a kind to draw
-export type Tool = 'cursor' | Drawing['kind']
+// The drawing tool on: the cursor, which draws nothing, a kind to draw, or
+// the measure, which draws something that is never kept (not a Drawing)
+export type Tool = 'cursor' | Drawing['kind'] | 'measure'
 
 // The part of a drawing grabbed: its body moves all of it, a trend line's
 // ends (point1, point2) each its point, a position's entry, stop, target and
-// end each its own
-export type Handle = 'body' | 'point1' | 'point2' | 'entry' | 'stop' | 'target' | 'end'
+// end each its own, a rectangle's corners (nw, ne, se, sw) and sides (n, e, s, w)
+export type Handle =
+  | 'body'
+  | 'point1'
+  | 'point2'
+  | 'entry'
+  | 'stop'
+  | 'target'
+  | 'end'
+  | 'nw'
+  | 'n'
+  | 'ne'
+  | 'e'
+  | 'se'
+  | 's'
+  | 'sw'
+  | 'w'
 
 // A point of the chart: an instant (Unix seconds; null where no candle
 // places one) and a price
@@ -102,6 +121,11 @@ export function newTrendLine(id: string, first: Point, second: Point): TrendLine
   return { id, kind: 'trend', points: [roundPoint(first), roundPoint(second)] }
 }
 
+/** A rectangle between two corners, to the second and the tick, with the id given. */
+export function newRectangle(id: string, first: Point, second: Point): Rectangle {
+  return { id, kind: 'rect', points: [roundPoint(first), roundPoint(second)] }
+}
+
 // What a new position is made in proportion to: the prices on screen, from
 // the lowest to the highest, and the candles' length in seconds
 export type PositionView = { low: number; high: number; interval: number }
@@ -146,11 +170,11 @@ const twoDecimals = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, m
 // A position's labels: in its target's box, its stop's, and at its entry
 export type PositionLabels = { target: string; stop: string; rr: string }
 
-/** A price's difference from the entry, signed (a true minus) and in % of the entry, unsigned. */
-function fromEntry(price: number, entry: number): string {
-  const difference = roundPrice(price - entry)
+/** A price's difference from a base, signed (a true minus) and in % of the base, unsigned. */
+function fromBase(price: number, base: number): string {
+  const difference = roundPrice(price - base)
   const sign = difference < 0 ? '−' : '+'
-  const percent = (Math.abs(difference) / entry) * 100
+  const percent = (Math.abs(difference) / base) * 100
   return `${sign}${twoDecimals.format(Math.abs(difference))} (${twoDecimals.format(percent)}%)`
 }
 
@@ -163,9 +187,46 @@ function fromEntry(price: number, entry: number): string {
 export function positionLabels({ entry, stop, target }: Position): PositionLabels {
   const rr = Math.abs(target - entry) / Math.abs(entry - stop)
   return {
-    target: `TP ${twoDecimals.format(target)} · ${fromEntry(target, entry)}`,
-    stop: `SL ${twoDecimals.format(stop)} · ${fromEntry(stop, entry)}`,
+    target: `TP ${twoDecimals.format(target)} · ${fromBase(target, entry)}`,
+    stop: `SL ${twoDecimals.format(stop)} · ${fromBase(stop, entry)}`,
     rr: `R:R ${twoDecimals.format(rr)}`,
+  }
+}
+
+// What the measure tool measures: from the first point to the second, as
+// drawn. Never kept, so it has no id
+export type Measure = { first: Point; second: Point }
+
+// A measure's labels: its price change, and its candles and the time they take
+export type MeasureLabels = { change: string; span: string }
+
+/** A candle length's worth of seconds as hours and minutes: `1h 40m`, `2h`, `30m`. */
+function duration(seconds: number): string {
+  const minutes = Math.round(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return [hours > 0 ? `${hours}h` : '', rest > 0 || hours === 0 ? `${rest}m` : ''].filter(Boolean).join(' ')
+}
+
+/** How many candles lie between two instants on the axis, whole; 0 with no candles to place them. */
+export function candlesBetween(first: number, second: number, axis: TimeAxis): number {
+  const firstX = drawingX(first, axis)
+  const secondX = drawingX(second, axis)
+  if (firstX === null || secondX === null) return 0
+  return Math.round(Math.abs(secondX - firstX) / axis.barSpacing)
+}
+
+/**
+ * What a measure says: the second point's price over the first's in dollars
+ * and in % of the first (`+2.40 (0.31%)`), and the candles between them with
+ * the time they make (`20 bars · 1h 40m`). Counted in candles, as drags are,
+ * so a gap between sessions counts none of its hours.
+ */
+export function measureLabels({ first, second }: Measure, axis: TimeAxis): MeasureLabels {
+  const bars = candlesBetween(first.time, second.time, axis)
+  return {
+    change: fromBase(second.price, first.price),
+    span: `${bars} ${bars === 1 ? 'bar' : 'bars'} · ${duration(bars * axis.interval)}`,
   }
 }
 
@@ -200,6 +261,20 @@ function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): H
       if (Math.hypot(x - second.x, y - second.y) <= GRAB_PIXELS) return { drawing, handle: 'point2' }
       return segmentDistance({ x, y }, first, second) <= GRAB_PIXELS ? { drawing, handle: 'body' } : null
     }
+    case 'rect': {
+      const pixels = rectPixels(drawing, coords)
+      if (!pixels) return null
+      // Its handles before its body, which reaches them
+      for (const [handle, at] of rectHandles(pixels)) {
+        if (Math.hypot(x - at.x, y - at.y) <= GRAB_PIXELS) return { drawing, handle }
+      }
+      const inside =
+        x >= pixels.left - GRAB_PIXELS &&
+        x <= pixels.right + GRAB_PIXELS &&
+        y >= pixels.top - GRAB_PIXELS &&
+        y <= pixels.bottom + GRAB_PIXELS
+      return inside ? { drawing, handle: 'body' } : null
+    }
     case 'long':
     case 'short': {
       const pixels = positionPixels(drawing, coords)
@@ -224,6 +299,35 @@ export function trendPixels({ points }: TrendLine, coords: DrawingCoords): [Pixe
     return x === null || y === null ? null : { x, y }
   })
   return first && second ? [first, second] : null
+}
+
+// Where a rectangle is on screen, in CSS pixels
+export type RectPixels = { left: number; right: number; top: number; bottom: number }
+
+/** Where a rectangle is on screen, its corners in any order; null with no candles to place it, or a price off the scale. */
+export function rectPixels({ points }: Rectangle, coords: DrawingCoords): RectPixels | null {
+  const xs = points.map(({ time }) => coords.timeX(time))
+  const ys = points.map(({ price }) => coords.priceY(price))
+  if (xs.includes(null) || ys.includes(null)) return null
+  const [x1, x2] = xs as number[]
+  const [y1, y2] = ys as number[]
+  return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }
+}
+
+/** A rectangle's handles, where they are: its four corners and the middle of its four sides. */
+export function rectHandles({ left, right, top, bottom }: RectPixels): [Handle, Pixel][] {
+  const middleX = (left + right) / 2
+  const middleY = (top + bottom) / 2
+  return [
+    ['nw', { x: left, y: top }],
+    ['n', { x: middleX, y: top }],
+    ['ne', { x: right, y: top }],
+    ['e', { x: right, y: middleY }],
+    ['se', { x: right, y: bottom }],
+    ['s', { x: middleX, y: bottom }],
+    ['sw', { x: left, y: bottom }],
+    ['w', { x: left, y: middleY }],
+  ]
 }
 
 // Where a position is on screen, in CSS pixels: its start's x and its
@@ -338,9 +442,41 @@ export function drag(
         ],
       }
     }
+    case 'rect':
+      return dragRectangle(drawing, handle, from, to, axis)
     case 'long':
     case 'short':
       return dragPosition(drawing, handle, from, to, axis)
+  }
+}
+
+/**
+ * A rectangle with a handle dragged: a corner moves the two edges it's on, a
+ * side its one, the body all four, each as far as the pointer did (instants
+ * by candles, prices by their difference). Worked out from the rectangle as
+ * it was, so an edge dragged past the opposite one turns the rectangle over
+ * without a jump; kept with its first corner top left, to the second and the tick.
+ */
+function dragRectangle(rect: Rectangle, handle: Handle, from: Anchor, to: Anchor, axis: TimeAxis): Rectangle {
+  const [a, b] = rect.points
+  // The sides a handle is on (n, e, s, w): a corner's two, a side's one; the body moves all
+  const moves = (side: string) => handle === 'body' || handle.includes(side)
+  const later = (time: number) => movePoint({ time, price: 0 }, from, to, axis).time
+  const shift = (price: number) => price + to.price - from.price
+  let left = Math.min(a.time, b.time)
+  let right = Math.max(a.time, b.time)
+  let high = Math.max(a.price, b.price)
+  let low = Math.min(a.price, b.price)
+  if (moves('w')) left = later(left)
+  if (moves('e')) right = later(right)
+  if (moves('n')) high = shift(high)
+  if (moves('s')) low = shift(low)
+  return {
+    ...rect,
+    points: [
+      roundPoint({ time: Math.min(left, right), price: Math.max(high, low) }),
+      roundPoint({ time: Math.max(left, right), price: Math.min(high, low) }),
+    ],
   }
 }
 
