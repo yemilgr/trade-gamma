@@ -215,10 +215,10 @@ describe('setSync', () => {
   const mixed = () =>
     layout('2-cols', [chart('SPY'), { ...chart('QQQ', '1h'), metric: 'OI' }, chart('SPX')], 1)
 
-  test('turning a group on copies the active chart\'s fields to all', () => {
+  test('turning a group on copies the active chart\'s fields to all, but the interval of the shown ones', () => {
     const on = setSync(mixed(), 'interval', true)
     expect(on.sync).toEqual({ ...NO_SYNC, interval: true })
-    expect(on.charts.map((c) => c.interval)).toEqual(['1h', '1h', '1h'])
+    expect(on.charts.map((c) => c.interval)).toEqual(['5m', '1h', '1h'])
     expect(on.charts.map((c) => c.metric)).toEqual(['VOL', 'OI', 'VOL'])
     const gex = setSync(mixed(), 'gex', true)
     expect(gex.charts.map((c) => c.metric)).toEqual(['OI', 'OI', 'OI'])

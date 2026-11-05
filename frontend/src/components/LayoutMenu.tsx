@@ -77,27 +77,27 @@ export function LayoutMenu({ kind, onKind, sync, onSync }: Props) {
       {(close) => (
         <>
           {ROWS.map(({ count, kinds }) => (
-          <div key={count} className="menu-layouts" role="group" aria-label={`${count} chart${count > 1 ? 's' : ''}`}>
-            <span className="menu-layouts-count" aria-hidden="true">
-              {count}
-            </span>
-            {kinds.map((option) => (
-              <button
-                type="button"
-                key={option}
-                className="menu-layout"
-                title={LAYOUT_NAMES[option]}
-                aria-label={LAYOUT_NAMES[option]}
-                aria-pressed={option === kind}
-                onClick={() => {
-                  onKind(option)
-                  close()
-                }}
-              >
-                <LayoutIcon kind={option} />
-              </button>
-            ))}
-          </div>
+            <div key={count} className="menu-layouts" role="group" aria-label={`${count} chart${count > 1 ? 's' : ''}`}>
+              <span className="menu-layouts-count" aria-hidden="true">
+                {count}
+              </span>
+              {kinds.map((option) => (
+                <button
+                  type="button"
+                  key={option}
+                  className="menu-layout"
+                  title={LAYOUT_NAMES[option]}
+                  aria-label={LAYOUT_NAMES[option]}
+                  aria-pressed={option === kind}
+                  onClick={() => {
+                    onKind(option)
+                    close()
+                  }}
+                >
+                  <LayoutIcon kind={option} />
+                </button>
+              ))}
+            </div>
           ))}
           {chartCount(kind) > 1 && (
             <fieldset className="menu-group">

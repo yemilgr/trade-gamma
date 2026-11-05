@@ -249,29 +249,30 @@ function App() {
     setLayout((before) => syncChange(before, before.active, change))
   }
 
-  // The active chart takes an interval, and with Interval on every other one
-  // does: those shown by loading it (one that fails keeps its own), those
-  // hidden in their config
-  const applyInterval = (interval: Interval) => {
-    activeChart()?.applyInterval(interval)
-    if (!layout.sync.interval) return
+  // Every shown chart but the active one loads interval: one that fails keeps
+  // its own, and chartLoaded writes its config
+  const applyIntervalToOthers = (interval: Interval) => {
     shownCharts.forEach((index) => {
       if (index !== active) chartRefs.current[index]?.applyInterval(interval)
     })
+  }
+
+  // The active chart takes an interval, and with Interval on every other one
+  // does: those shown by loading it, those hidden in their config
+  const applyInterval = (interval: Interval) => {
+    activeChart()?.applyInterval(interval)
+    if (!layout.sync.interval) return
+    applyIntervalToOthers(interval)
     setLayout((before) => syncHiddenInterval(before, interval))
   }
 
   // A Sync charts switch: on, every chart takes the active one's values of
-  // its group (a shown one loads the interval, a hidden one only its config);
-  // off, each stays as it is
+  // its group (the interval: a shown one by loading it, a hidden one only in
+  // its config); off, each stays as it is
   const chooseSync = (group: SyncGroup, on: boolean) => {
     setLayout((before) => setSync(before, group, on))
-    if (group !== 'interval' || !on) return
     const interval = layout.charts[active]?.interval
-    if (!interval) return
-    shownCharts.forEach((index) => {
-      if (index !== active) chartRefs.current[index]?.applyInterval(interval)
-    })
+    if (group === 'interval' && on && interval) applyIntervalToOthers(interval)
   }
 
   // The drawing tool back to the cursor (a trend line half drawn goes with

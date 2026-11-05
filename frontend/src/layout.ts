@@ -237,13 +237,9 @@ export type Layout = {
   sync: Sync
 }
 
-// The groups of a chart's settings that can be synchronised, and which are
+// The groups of a chart's settings that can be synchronised
 export type SyncGroup = 'interval' | 'indicators' | 'gex' | 'liquidity'
 export type Sync = Record<SyncGroup, boolean>
-
-export const SYNC_GROUPS: SyncGroup[] = ['interval', 'indicators', 'gex', 'liquidity']
-
-export const NO_SYNC: Sync = { interval: false, indicators: false, gex: false, liquidity: false }
 
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
@@ -251,6 +247,19 @@ const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   indicators: ['indicators'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
+}
+
+export const SYNC_GROUPS = Object.keys(SYNC_FIELDS) as SyncGroup[]
+
+export const NO_SYNC = Object.fromEntries(SYNC_GROUPS.map((group) => [group, false])) as Sync
+
+/** The fields of group that source has. */
+function groupFields(source: Partial<ChartConfig>, group: SyncGroup): Partial<ChartConfig> {
+  const fields: Partial<ChartConfig> = {}
+  for (const field of SYNC_FIELDS[group]) {
+    if (field in source) Object.assign(fields, { [field]: source[field] })
+  }
+  return fields
 }
 
 /**
@@ -291,17 +300,14 @@ export function updateChart(layout: Layout, index: number, change: Partial<Chart
  */
 export function syncChange(layout: Layout, index: number, change: Partial<ChartConfig>): Layout {
   if (!(index in layout.charts)) return layout
-  const spread: Partial<ChartConfig> = {}
+  const shared: Partial<ChartConfig> = {}
   for (const group of SYNC_GROUPS) {
-    if (!layout.sync[group]) continue
-    for (const field of SYNC_FIELDS[group]) {
-      if (field in change) Object.assign(spread, { [field]: change[field] })
-    }
+    if (layout.sync[group]) Object.assign(shared, groupFields(change, group))
   }
   const charts = layout.charts.map((chart, i) => ({
     ...chart,
     ...(i === index ? change : {}),
-    ...structuredClone(spread),
+    ...structuredClone(shared),
   }))
   return { ...layout, charts }
 }
@@ -320,15 +326,18 @@ export function syncHiddenInterval(layout: Layout, interval: Interval): Layout {
 
 /**
  * Layout with group on or off. Turning it on gives every chart the active
- * one's fields of the group; turning it off only changes the switch.
+ * one's fields of the group, but for the interval of the charts shown, which
+ * take it by loading it (so one that fails keeps its own); turning it off
+ * only changes the switch.
  */
 export function setSync(layout: Layout, group: SyncGroup, on: boolean): Layout {
   const sync = { ...layout.sync, [group]: on }
   if (!on) return { ...layout, sync }
-  const active = layout.charts[layout.active]
-  const copy: Partial<ChartConfig> = {}
-  for (const field of SYNC_FIELDS[group]) Object.assign(copy, { [field]: active[field] })
-  const charts = layout.charts.map((chart) => ({ ...chart, ...structuredClone(copy) }))
+  const fields = groupFields(layout.charts[layout.active], group)
+  const shown = chartCount(layout.kind)
+  const charts = layout.charts.map((chart, i) =>
+    group === 'interval' && i < shown ? chart : { ...chart, ...structuredClone(fields) },
+  )
   return { ...layout, charts, sync }
 }
 
@@ -498,12 +507,7 @@ function sizesOf(value: unknown): Sizes {
 /** The switches value has, each off unless it's true. */
 function syncOf(value: unknown): Sync {
   const kept = isKept(value) ? value : {}
-  return {
-    interval: kept.interval === true,
-    indicators: kept.indicators === true,
-    gex: kept.gex === true,
-    liquidity: kept.liquidity === true,
-  }
+  return Object.fromEntries(SYNC_GROUPS.map((group) => [group, kept[group] === true])) as Sync
 }
 
 /**
