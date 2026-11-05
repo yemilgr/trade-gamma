@@ -29,6 +29,7 @@ import {
   saveLayout,
   setActive,
   setKind,
+  syncHiddenInterval,
   updateChart,
   type ChartConfig,
   type LayoutKind,
@@ -243,6 +244,18 @@ function App() {
   // or the indicators
   const changeActive = (change: Partial<ChartConfig>) => {
     setLayout((before) => updateChart(before, before.active, change))
+  }
+
+  // The active chart takes an interval, and with Interval on every other one
+  // does: those shown by loading it (one that fails keeps its own), those
+  // hidden in their config
+  const applyInterval = (interval: Interval) => {
+    activeChart()?.applyInterval(interval)
+    if (!layout.sync.interval) return
+    shownCharts.forEach((index) => {
+      if (index !== active) chartRefs.current[index]?.applyInterval(interval)
+    })
+    setLayout((before) => syncHiddenInterval(before, interval))
   }
 
   // The drawing tool back to the cursor (a trend line half drawn goes with
@@ -569,7 +582,7 @@ function App() {
           onLauncher={() => setLauncher('')}
           onSession={(date) => activeChart()?.showSession(date)}
           onProfile={(label) => activeChart()?.showProfile(label)}
-          onInterval={(interval) => activeChart()?.applyInterval(interval)}
+          onInterval={applyInterval}
           onMetric={(metric) => changeActive({ metric })}
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}
@@ -595,7 +608,7 @@ function App() {
           onClose={() => setIntervalDialog(null)}
           onApply={(interval) => {
             setIntervalDialog(null)
-            activeChart()?.applyInterval(interval)
+            applyInterval(interval)
           }}
         />
       )}

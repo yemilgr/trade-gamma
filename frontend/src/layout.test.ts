@@ -9,6 +9,7 @@ import {
   NO_SYNC,
   setSync,
   syncChange,
+  syncHiddenInterval,
   MIN_CHART_HEIGHT,
   MIN_CHART_WIDTH,
   resize,
@@ -506,5 +507,22 @@ describe('the layout kept in the browser', () => {
 
     expect(loadLayout()).toEqual(layout('1', [chart('SPY')]))
     expect(() => saveLayout(layout('1', [chart('QQQ')]))).not.toThrow()
+  })
+})
+
+describe('syncHiddenInterval', () => {
+  const three = (on: boolean) => ({
+    ...layout('2-cols', [chart('SPY'), chart('QQQ'), chart('SPX')]),
+    sync: { ...NO_SYNC, interval: on },
+  })
+
+  test('with Interval on, gives the interval to the hidden charts only', () => {
+    const changed = syncHiddenInterval(three(true), '15m')
+    expect(changed.charts.map((c) => c.interval)).toEqual(['5m', '5m', '15m'])
+  })
+
+  test('with Interval off, changes nothing', () => {
+    const before = three(false)
+    expect(syncHiddenInterval(before, '15m')).toBe(before)
   })
 })
