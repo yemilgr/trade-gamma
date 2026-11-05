@@ -804,7 +804,8 @@ export function GexChart({
 
   useEffect(() => {
     const colors = perIndicator(({ color }) => cssColor(color))
-    chartRef.current!.indicators.setIndicators(indicatorLayers, colors)
+    const downColors = perIndicator(({ downColor, color }) => cssColor(downColor ?? color))
+    chartRef.current!.indicators.setIndicators(indicatorLayers, colors, downColors)
   }, [indicatorLayers, theme])
 
   // Another ticker's prices: fit them again, even if the axis was dragged

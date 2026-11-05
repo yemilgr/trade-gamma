@@ -13,7 +13,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
+  'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -31,11 +31,18 @@ export type Indicator = {
   dash?: readonly number[]
   // A filled band instead of a line: its upper edge is `segments`, its lower this
   lower?: (candles: readonly Candle[]) => Segment[]
+  // A band that changes color: the CSS variable of its color while bearish
+  // (`color` is the bullish one) and the state of each of its stretches
+  downColor?: string
+  tones?: (candles: readonly Candle[]) => Tone[]
   // Its stretches over these candles, in time order
   segments: (candles: readonly Candle[]) => Segment[]
   // Why it has none over candles that are there, at this interval
   notice: (interval: Interval) => Notice
 }
+
+// The state of one stretch of a cloud
+export type Tone = 'up' | 'down'
 
 function movingAverage(period: 20 | 50 | 200): Indicator {
   return {
@@ -88,6 +95,19 @@ const VWAP_BAND: Indicator = {
   notice: () => ({ text: 'no volume', disables: true }),
 }
 
+// Between the EMA 9 and the EMA 21, green while bullish and red while bearish
+const EMA_CLOUD: Indicator = {
+  id: 'emaCloud',
+  name: 'EMA Cloud',
+  title: 'EMA Cloud',
+  color: '--indicator-ema-cloud-up',
+  downColor: '--indicator-ema-cloud-down',
+  segments: (candles) => emaCloud(candles).upper,
+  lower: (candles) => emaCloud(candles).lower,
+  tones: (candles) => emaCloud(candles).tones,
+  notice: (interval) => ({ text: `too few candles at ${interval}`, disables: true }),
+}
+
 function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
   const high = id === 'pdh'
   return {
@@ -107,6 +127,7 @@ export const INDICATORS: readonly Indicator[] = [
   VWAP_BAND,
   exponentialAverage(9),
   exponentialAverage(21),
+  EMA_CLOUD,
   movingAverage(20),
   movingAverage(50),
   movingAverage(200),
@@ -208,6 +229,54 @@ export function ema(candles: readonly Candle[], period: number): Segment[] {
     points.push({ time: candles[i].time, value })
   }
   return [points]
+}
+
+/**
+ * The cloud between the EMA 9 and the EMA 21, from the candle where both
+ * exist. It is bullish once a candle closes over the EMA 9, bearish once one
+ * closes under the EMA 21, and keeps the state it had in between; nothing
+ * is drawn before the first state. Each stretch has one state, and starts
+ * at the candle before its first so that two touch.
+ */
+export function emaCloud(candles: readonly Candle[]): {
+  upper: Segment[]
+  lower: Segment[]
+  tones: Tone[]
+} {
+  const fast = ema(candles, 9)[0]
+  const slow = ema(candles, 21)[0]
+  const out = { upper: [] as Segment[], lower: [] as Segment[], tones: [] as Tone[] }
+  if (!fast || !slow) return out
+  const fastAt = new Map(fast.map((p) => [p.time, p.value]))
+  const closeAt = new Map(candles.map((c) => [c.time, c.close]))
+  let tone: Tone | null = null
+  let previous: { time: number; high: number; low: number } | null = null
+  for (const { time, value: slowValue } of slow) {
+    const fastValue = fastAt.get(time)!
+    const close = closeAt.get(time)!
+    const next: Tone | null = close > fastValue ? 'up' : close < slowValue ? 'down' : tone
+    const point = {
+      time,
+      high: Math.max(fastValue, slowValue),
+      low: Math.min(fastValue, slowValue),
+    }
+    if (next !== null) {
+      if (next !== tone) {
+        out.upper.push([])
+        out.lower.push([])
+        out.tones.push(next)
+        if (tone !== null && previous) {
+          out.upper.at(-1)!.push({ time: previous.time, value: previous.high })
+          out.lower.at(-1)!.push({ time: previous.time, value: previous.low })
+        }
+        tone = next
+      }
+      out.upper.at(-1)!.push({ time, value: point.high })
+      out.lower.at(-1)!.push({ time, value: point.low })
+    }
+    previous = point
+  }
+  return out
 }
 
 /**

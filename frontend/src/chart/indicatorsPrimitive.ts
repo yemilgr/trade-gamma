@@ -31,6 +31,8 @@ type Line = {
   color: string
   segments: Segment[]
   lower: Segment[]
+  // The color of each stretch of a band that changes color, else all `color`
+  tones: string[]
 }
 
 /**
@@ -64,6 +66,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private interval: Interval | null = null
   private on: IndicatorLayers | null = null
   private colors: Partial<PerIndicator<string>> = {}
+  private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private chart: IChartApi | null = null
@@ -103,9 +106,14 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Which indicators to draw, and in which colors. */
-  setIndicators(on: IndicatorLayers, colors: PerIndicator<string>) {
+  setIndicators(
+    on: IndicatorLayers,
+    colors: PerIndicator<string>,
+    downColors: PerIndicator<string> = colors,
+  ) {
     this.on = on
     this.colors = colors
+    this.downColors = downColors
     this.recompute()
   }
 
@@ -141,6 +149,9 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         color: this.colors[indicator.id] ?? '',
         segments: lines[indicator.id].segments,
         lower: indicator.lower?.(candles) ?? [],
+        tones: (indicator.tones?.(candles) ?? []).map((tone) =>
+          tone === 'down' ? (this.downColors[indicator.id] ?? '') : (this.colors[indicator.id] ?? ''),
+        ),
       }))
       .filter((line) => line.segments.length > 0)
     this.axisViews = this.lines
@@ -177,10 +188,10 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
       context.save()
       context.lineWidth = 1
       context.lineJoin = 'round'
-      for (const { color, segments, lower } of this.lines) {
+      for (const { color, segments, lower, tones } of this.lines) {
         if (lower.length === 0) continue
-        context.fillStyle = color
         segments.forEach((upper, i) => {
+          context.fillStyle = tones[i] ?? color
           const edge = (points: Segment) =>
             points.flatMap((p): [number, number][] => {
               const x = timeScale.timeToCoordinate(p.time as Time)

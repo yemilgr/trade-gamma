@@ -54,6 +54,8 @@
   --indicator-vwap-band: rgba(242, 213, 68, 0.15);
   --indicator-ema9: #22c55e;
   --indicator-ema21: #ef4444;
+  --indicator-ema-cloud-up: rgba(63, 182, 139, 0.2);
+  --indicator-ema-cloud-down: rgba(224, 85, 97, 0.2);
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -162,6 +164,8 @@
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
+  --indicator-ema-cloud-up: rgba(8, 153, 129, 0.22);
+  --indicator-ema-cloud-down: rgba(242, 54, 69, 0.22);
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -224,6 +228,8 @@
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
+  --indicator-ema-cloud-up: rgba(8, 153, 129, 0.22);
+  --indicator-ema-cloud-down: rgba(242, 54, 69, 0.22);
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
@@ -287,6 +293,8 @@
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
+  --indicator-ema-cloud-up: rgba(8, 153, 129, 0.22);
+  --indicator-ema-cloud-down: rgba(242, 54, 69, 0.22);
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;

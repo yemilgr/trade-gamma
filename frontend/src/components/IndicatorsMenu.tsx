@@ -31,7 +31,9 @@ export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
               checked={layers[id]}
               disabled={notice?.disables}
               onChange={(on) => onLayers({ ...layers, [id]: on })}
-              sample={<LineSample color={color} style={dash ? 'dashed' : 'solid'} />}
+              sample={
+                <LineSample color={color} style={id === 'emaCloud' ? 'band' : dash ? 'dashed' : 'solid'} />
+              }
             >
               {name}
               {notice && <span className="menu-note">{notice.text}</span>}

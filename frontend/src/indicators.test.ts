@@ -6,6 +6,7 @@ import {
   indicatorSummary,
   sma,
   ema,
+  emaCloud,
   vwap,
   previousDayLevels,
   vwapBands,
@@ -261,6 +262,7 @@ describe("the dropdown's summary", () => {
     vwapBand: false,
     ema9: false,
     ema21: false,
+    emaCloud: false,
     sma20: true,
     sma50: true,
     sma200: true,
@@ -279,6 +281,7 @@ describe("the dropdown's summary", () => {
           vwapBand: false,
           ema9: false,
           ema21: false,
+          emaCloud: false,
           sma20: true,
           sma50: false,
           sma200: true,
@@ -299,6 +302,7 @@ describe("the dropdown's summary", () => {
           vwapBand: false,
           ema9: false,
           ema21: false,
+          emaCloud: false,
           sma20: false,
           sma50: false,
           sma200: false,
@@ -361,5 +365,56 @@ describe('the previous day high and low', () => {
       text: 'no previous session',
       disables: true,
     })
+  })
+})
+
+describe('the EMA Cloud', () => {
+  // 21 flat closes at 100 (both EMAs 100), then these
+  const flat = Array<number>(21).fill(100)
+  const cloud = (after: number[]) => emaCloud(candlesAt(THU_OPEN, [...flat, ...after]))
+
+  test('nothing with fewer than 21 candles', () => {
+    expect(emaCloud(candlesAt(THU_OPEN, flat.slice(1))).upper).toEqual([])
+  })
+
+  test('nothing while the close is between the averages and there is no state yet', () => {
+    expect(cloud([]).upper).toEqual([])
+  })
+
+  test('green after a close over the EMA 9, between the EMA 9 and the EMA 21', () => {
+    const { upper, lower, tones } = cloud([110])
+    expect(tones).toEqual(['up'])
+    const [high] = upper[0].slice(-1)
+    const [low] = lower[0].slice(-1)
+    expect(high.value).toBeCloseTo(100 + 10 * 0.2, 6)
+    expect(low.value).toBeCloseTo(100 + 10 * (2 / 22), 6)
+  })
+
+  test('red after a close under the EMA 21', () => {
+    expect(cloud([90]).tones).toEqual(['down'])
+  })
+
+  test('keeps its color while the close is between the averages', () => {
+    // Up, then falls to between the EMA 21 and the EMA 9
+    const { tones } = cloud([110, 108, 106])
+    expect(tones).toEqual(['up'])
+  })
+
+  test('changes color when a close crosses the other average, the stretches touching', () => {
+    const { upper, tones } = cloud([110, 60])
+    expect(tones).toEqual(['up', 'down'])
+    expect(upper[1][0].time).toBe(upper[0].at(-1)!.time)
+  })
+
+  test('is on the dropdown with the others, and says why when it has nothing', () => {
+    const lines = indicatorLines(candlesAt(THU_OPEN, flat.slice(1)), '5m')
+    expect(lines.emaCloud.notice).toEqual({ text: 'too few candles at 5m', disables: true })
+    expect(INDICATORS.map(({ id }) => id)).toContain('emaCloud')
+  })
+
+  test('follows the live candle', () => {
+    const candles = candlesAt(THU_OPEN, [...flat, 110])
+    const live = { ...candles.at(-1)!, close: 60 }
+    expect(emaCloud(withLiveCandle(candles, live)).tones).toEqual(['down'])
   })
 })

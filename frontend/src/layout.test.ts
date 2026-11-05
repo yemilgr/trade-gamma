@@ -78,7 +78,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
       wallFloor: 0.6,
       wallSeconds: 60,
     },
-    indicators: { vwap: false, vwapBand: false, ema9: false, ema21: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false },
+    indicators: { vwap: false, vwapBand: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false },
   }
 }
 
