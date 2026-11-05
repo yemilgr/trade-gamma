@@ -195,3 +195,13 @@ _Evitar_: posición (que es el plan dibujado)
 **Orden activa**:
 Una orden viva en el broker, puesta desde cualquier aplicación (trade-kit, TWS…), que aún no se ha ejecutado del todo ni se ha cancelado.
 _Evitar_: operación (que es una ejecución de la cinta), trade
+
+### Watchlist
+
+**Watchlist**:
+La lista única del usuario de tickers que sigue, mostrada en la barra lateral derecha, abierta o cerrada, con su último precio y su cambio del día. Es una para toda la app, no una por gráfico, y se guarda en el backend con su orden.
+_Evitar_: lista de seguimiento, favoritos, tickers grabados (que son otra cosa)
+
+**Tickers grabados (recorded tickers)**:
+Los tickers que el backend graba siempre, haya o no un cliente mirándolos (`GEX_WATCHLIST` para el GEX, `LIQ_WATCHLIST` para la liquidez). No tienen relación con la Watchlist del usuario, aunque las variables de entorno lleven "watchlist" en el nombre.
+_Evitar_: watchlist (que es la lista del usuario)
