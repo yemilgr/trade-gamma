@@ -269,7 +269,7 @@ async def test_stocks_and_options_are_holdings_with_what_they_cost_and_are_worth
         "unrealized": 0.0,
         "unrealized_pct": 0.0,
         "realized": 0.0,
-        "realized_pct": 0.0,
+        "realized_pct": None,
     }
     # An option's average cost is per contract, its multiplier included
     assert option["symbol"] == "SPY"
@@ -305,7 +305,26 @@ async def test_a_short_holding_has_a_negative_quantity_and_its_pnl_over_what_it_
     assert row["cost"] == -6900
     assert row["avg_price"] == 690
     assert row["unrealized_pct"] == pytest.approx(-100 / 6900 * 100)
-    assert row["realized_pct"] == pytest.approx(20 / 6900 * 100)
+    # No closing fill today to say what the closed shares cost: no %
+    assert row["realized_pct"] is None
+
+
+async def test_realized_pct_is_over_the_cost_of_the_shares_closed_not_the_one_still_held(
+    ib, stream, messages
+):
+    # 100 shares bought at 18.00 and sold at 18.60 (+60), then 1 held at 18.93
+    ib.kept_fills = [
+        make_fill(SPY, "BOT", 100, 18.00, realized=0),
+        make_fill(SPY, "SLD", 100, 18.60, realized=60),
+    ]
+    ib.set_holding(SPY, 1, market_price=18.17, average_cost=18.93)
+    await stream.start()
+
+    ib.set_pnl_single(SPY.conId, unrealized=-0.74, realized=60)
+    await until(lambda: messages[-1]["positions"][0]["realized"] == 60)
+
+    # 60 over the 1800 the closed shares cost: 3.33 %, not 60 / 18.93
+    assert messages[-1]["positions"][0]["realized_pct"] == pytest.approx(60 / 1800 * 100)
 
 
 async def test_the_pnl_of_a_holding_that_comes_after_it_is_asked_for_and_shown(

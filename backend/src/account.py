@@ -335,8 +335,23 @@ class AccountStream:
             "unrealized": unrealized,
             "unrealized_pct": _percent(unrealized, cost),
             "realized": realized,
-            "realized_pct": _percent(realized, cost),
+            "realized_pct": _percent(realized, self._closed_cost(item)),
         }
+
+    def _closed_cost(self, item: PortfolioItem) -> float:
+        """What the shares closed today cost, which the realized P&L is a % of
+        (not the cost of those still held: a holding of 1 share that follows
+        a profitable close of 100 would read thousands of %). Worked out from
+        today's closing fills, proceeds less P&L; 0 (no %) with none."""
+        row = next((r for r in self._trades if r["id"] == item.contract.conId), None)
+        if row is None or row["realized"] is None:
+            return 0.0
+        multiplier = _multiplier(item.contract)
+        if item.position >= 0:
+            closed = row["sells"] * (row["avg_sell"] or 0.0) * multiplier - row["realized"]
+        else:
+            closed = row["buys"] * (row["avg_buy"] or 0.0) * multiplier + row["realized"]
+        return max(closed, 0.0)
 
     def _give_up(self, reason: str):
         """The account can't be read: say so, to the page too."""
