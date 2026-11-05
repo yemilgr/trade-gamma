@@ -1475,3 +1475,18 @@ def test_the_account_holds_the_holdings_and_orders_with_their_underlying(serve, 
 
     assert [row["underlying"] for row in message["positions"]] == ["SPY"]
     assert [row["underlying"] for row in message["orders"]] == ["SPY"]
+
+
+def test_reconnect_reports_the_status_after_trying_now(serve, ports):
+    port = ports.free()
+    with serve(port) as client:
+        assert client.get("/api/health").json()["ib"] == "disconnected"
+        ports.listen(port)  # TWS starts
+
+        assert client.post("/api/ib/reconnect").json() == {"ib": "connected"}
+        assert client.get("/api/health").json()["ib"] == "connected"
+
+
+def test_reconnect_with_ib_still_down_says_so(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.post("/api/ib/reconnect").json() == {"ib": "disconnected"}

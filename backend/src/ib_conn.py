@@ -25,6 +25,9 @@ CONNECT_TIMEOUT = 10
 FIRST_RETRY_WAIT = 1
 MAX_RETRY_WAIT = 60
 
+# Seconds reconnect_now() waits for an attempt: the probe and the handshake
+RECONNECT_TIMEOUT = PROBE_TIMEOUT + CONNECT_TIMEOUT + 1
+
 log = logging.getLogger(__name__)
 
 
@@ -55,6 +58,10 @@ class IBConnection:
         # Set once the first connection attempt has finished, either way
         self._first_attempt_done = asyncio.Event()
         self._keeper: asyncio.Task | None = None
+        # Set by reconnect_now() to cut short the wait between attempts
+        self._nudge = asyncio.Event()
+        # Callers of reconnect_now() waiting for the next attempt to finish
+        self._attempt_waiters: list[asyncio.Future] = []
         self.ib.disconnectedEvent += self._on_disconnected
 
     async def start(self):
@@ -79,9 +86,50 @@ class IBConnection:
             if self.status == "connected":
                 await self._ended.wait()
             wait = FIRST_RETRY_WAIT
-            while not await self.connect():
-                await self._sleep(wait)
-                wait = min(wait * 2, MAX_RETRY_WAIT)
+            while True:
+                connected = await self.connect()
+                self._attempt_finished()
+                if connected:
+                    break
+                if await self._wait_to_retry(wait):
+                    wait = FIRST_RETRY_WAIT
+                else:
+                    wait = min(wait * 2, MAX_RETRY_WAIT)
+
+    async def reconnect_now(self) -> IbStatus:
+        """Skip the wait before the next attempt and return the status once
+        it has finished. Callers share an attempt; connected, it does nothing."""
+        if self.status == "connected":
+            return self.status
+        waiter = asyncio.get_running_loop().create_future()
+        self._attempt_waiters.append(waiter)
+        self._nudge.set()
+        try:
+            await asyncio.wait_for(waiter, RECONNECT_TIMEOUT)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            if waiter in self._attempt_waiters:
+                self._attempt_waiters.remove(waiter)
+        return self.status
+
+    def _attempt_finished(self):
+        self._nudge.clear()
+        for waiter in self._attempt_waiters:
+            if not waiter.done():
+                waiter.set_result(None)
+        self._attempt_waiters.clear()
+
+    async def _wait_to_retry(self, wait: float) -> bool:
+        """Wait before the next attempt; whether reconnect_now() cut it short."""
+        sleeping = asyncio.ensure_future(self._sleep(wait))
+        nudged = asyncio.ensure_future(self._nudge.wait())
+        try:
+            await asyncio.wait({sleeping, nudged}, return_when=asyncio.FIRST_COMPLETED)
+            return nudged.done()
+        finally:
+            sleeping.cancel()
+            nudged.cancel()
 
     async def connect(self) -> bool:
         """Connect to the first candidate port that is listening."""

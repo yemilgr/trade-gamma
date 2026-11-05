@@ -260,6 +260,12 @@ def create_app(
     def health():
         return {"ib": connection.status, "market": scheduler.market}
 
+    @app.post("/api/ib/reconnect")
+    async def reconnect_ib():
+        """Try IB now instead of at the end of the wait; the status once the
+        attempt has finished (connected already, nothing is done)."""
+        return {"ib": await connection.reconnect_now()}
+
     @app.get("/api/account")
     def get_account():
         """The account as last heard of IB; a 503 while nothing is known."""

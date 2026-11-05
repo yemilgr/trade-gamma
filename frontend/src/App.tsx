@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadDrawer, saveDrawer } from './account.ts'
-import { fetchDrawings, fetchLiquidity, saveDrawingChange } from './api.ts'
+import { fetchDrawings, fetchLiquidity, reconnectIb, saveDrawingChange } from './api.ts'
 import { AccountDrawer } from './components/AccountDrawer.tsx'
 import {
   ChartView,
@@ -12,6 +12,7 @@ import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
+import type { ReconnectState } from './components/StatusBadge.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -36,6 +37,7 @@ import {
 import { loadRecents, saveRecents } from './recents.ts'
 import {
   ACCOUNT,
+  RECONNECT,
   ACTIVATE_CHART,
   activatedChart,
   BUBBLES,
@@ -128,6 +130,10 @@ function App() {
   // The account as last heard, and whether its drawer is open and how tall
   const [account, setAccount] = useState<AccountMessage | null>(null)
   const [drawer, setDrawer] = useState(loadDrawer)
+  // Reconnecting to IB (the top bar's button and its shortcut), whose
+  // function is set once the status is known
+  const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
+  const reconnectRef = useRef<() => void>(() => {})
   const toggleDrawer = useCallback(() => setDrawer((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
@@ -334,6 +340,10 @@ function App() {
         // Nor does a Mac type å in the field focused
         event.preventDefault()
         if (!dialogOpen) toggleDrawer()
+      } else if (RECONNECT.matches(event)) {
+        // Nor does a Mac type ç in the field focused
+        event.preventDefault()
+        if (!dialogOpen) reconnectRef.current()
       } else if (TYPED_TICKER.matches(event) && typedOutsideFieldsAndDialogs(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
@@ -427,6 +437,23 @@ function App() {
     else if (message.type === 'candle') candleListeners.send(message)
     else setTickers((before) => receive(before, message))
   })
+  // Only with the backend up and IB down, once at a time; a failure shows
+  // for a few seconds
+  useEffect(() => {
+    reconnectRef.current = () => {
+      if (status !== 'ib-disconnected' || reconnecting === 'trying') return
+      setReconnecting('trying')
+      reconnectIb().then(
+        (ib) => setReconnecting(ib === 'connected' ? 'idle' : 'failed'),
+        () => setReconnecting('failed'),
+      )
+    }
+  }, [status, reconnecting])
+  useEffect(() => {
+    if (reconnecting !== 'failed') return
+    const timer = setTimeout(() => setReconnecting('idle'), 4000)
+    return () => clearTimeout(timer)
+  }, [reconnecting])
   // Without the backend what's shown is the last it said, stale
   const shownAccount =
     account?.available && status === 'no-backend' ? { ...account, stale: true } : account
@@ -537,6 +564,8 @@ function App() {
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
           status={status}
+          reconnecting={reconnecting}
+          onReconnect={() => reconnectRef.current()}
           onLauncher={() => setLauncher('')}
           onSession={(date) => activeChart()?.showSession(date)}
           onProfile={(label) => activeChart()?.showProfile(label)}

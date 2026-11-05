@@ -10,6 +10,7 @@ import {
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
   NEXT_CHART,
+  RECONNECT,
   RESET_VIEW,
   SHORTCUTS,
   SHORTCUTS_HELP,
@@ -352,4 +353,17 @@ test('keys on their own are no shortcut but a typed ticker or the interval', () 
       expect(matched).toEqual(expected)
     }
   }
+})
+
+describe('RECONNECT', () => {
+  test('by the key where it types something else with ⌥', () => {
+    expect(RECONNECT.matches(press('ç', 'KeyC', { altKey: true }), true)).toBe(true)
+    expect(RECONNECT.matches(press('c', 'KeyC', { altKey: true }), false)).toBe(true)
+  })
+
+  test('not with other modifiers or none', () => {
+    expect(RECONNECT.matches(press('c', 'KeyC'))).toBe(false)
+    expect(RECONNECT.matches(press('c', 'KeyC', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(RECONNECT.matches(press('c', 'KeyC', { altKey: true, metaKey: true }))).toBe(false)
+  })
 })

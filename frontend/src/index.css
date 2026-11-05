@@ -1180,6 +1180,32 @@ kbd {
   white-space: nowrap;
 }
 
+.reconnect-button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reconnect-button:hover:not(:disabled) {
+  border-color: var(--spot);
+}
+
+.reconnect-button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.reconnect-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .status-dot {
   width: 8px;
   height: 8px;

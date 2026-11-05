@@ -67,6 +67,13 @@ export async function fetchLiquidity(
  * The GEX profile of the ticker now (IB takes a few seconds to send its
  * options' data) or, given a snapshot's id, the one recorded.
  */
+/** Asks the backend to try IB now: its status once the attempt has finished. */
+export async function reconnectIb(): Promise<'connected' | 'disconnected'> {
+  const response = await fetch('/api/ib/reconnect', { method: 'POST' })
+  if (!response.ok) throw new ApiError(response.status, response.statusText)
+  return (await response.json()).ib
+}
+
 export function fetchProfile(symbol: string, snapshot?: number): Promise<Profile> {
   const recorded = snapshot === undefined ? '' : `?snapshot=${snapshot}`
   return get(`/api/profile/${encodeURIComponent(symbol)}${recorded}`)

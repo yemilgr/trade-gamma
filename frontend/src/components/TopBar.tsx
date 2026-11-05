@@ -15,7 +15,7 @@ import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
-import { StatusBadge } from './StatusBadge.tsx'
+import { StatusBadge, type ReconnectState } from './StatusBadge.tsx'
 import { ThemeMenu } from './ThemeMenu.tsx'
 
 // Of the active chart, but for the layout, the page's, and the status and
@@ -53,6 +53,8 @@ type Props = {
   // Whether a change to the drawings waits to be saved, the backend down or failing
   drawingsUnsaved: boolean
   status: ConnectionStatus
+  reconnecting: ReconnectState
+  onReconnect: () => void
   // Opens the ticker launcher
   onLauncher: () => void
   onSession: (session: string) => void
@@ -84,6 +86,8 @@ export function TopBar({
   theme,
   drawingsUnsaved,
   status,
+  reconnecting,
+  onReconnect,
   onLauncher,
   onSession,
   onProfile,
@@ -140,7 +144,7 @@ export function TopBar({
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       <div className="top-bar-end">
-        <StatusBadge status={status} />
+        <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
       </div>
     </header>
   )

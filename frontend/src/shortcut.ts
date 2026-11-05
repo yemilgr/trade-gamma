@@ -95,6 +95,14 @@ export const ACCOUNT: Shortcut = {
   matches: (event) => altOnly(event) && event.code === 'KeyA',
 }
 
+// Tries IB now when it's disconnected. By the key's place: on a Mac, ⌥C types ç
+export const RECONNECT: Shortcut = {
+  hint: IS_MAC ? '⌥C' : 'Alt C',
+  keys: 'Alt+C',
+  description: 'Reconnect to IB',
+  matches: (event) => altOnly(event) && event.code === 'KeyC',
+}
+
 // By the key's place: on a Mac, ⌥H types ˙ (‘ on a Spanish keyboard)
 export const HLINE_TOOL: Shortcut = {
   hint: IS_MAC ? '⌥H' : 'Alt H',
@@ -157,6 +165,7 @@ export const SHORTCUTS: Shortcut[] = [
   LIQUIDITY_MAP,
   BUBBLES,
   ACCOUNT,
+  RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,
   MAXIMIZE_CHART,

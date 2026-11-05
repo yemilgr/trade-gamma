@@ -1,6 +1,12 @@
 """Connecting to whichever TWS/Gateway API port is listening, and staying connected."""
 
+import asyncio
+
+import pytest
 from conftest import errors, until
+
+from src.config import Config
+from src.ib_conn import IBConnection
 
 
 async def test_connects_with_its_client_id_to_the_first_port_that_listens(
@@ -99,3 +105,78 @@ async def test_tells_its_listeners_each_time_the_status_changes(
     await until(lambda: len(seen) == 3)
 
     assert seen == ["connected", "disconnected", "connected"]
+
+
+class Gate:
+    """A sleep that waits until released, recording the waits asked for."""
+
+    def __init__(self):
+        self.waits = []
+        self._release = asyncio.Event()
+
+    async def sleep(self, seconds):
+        self.waits.append(seconds)
+        await self._release.wait()
+
+
+@pytest.fixture
+def gated(ib, ports):
+    gate = Gate()
+
+    def make(port):
+        connection = IBConnection(
+            Config(ib_host="127.0.0.1", ib_client_id=11),
+            ib=ib,
+            ports=(port,),
+            sleep=gate.sleep,
+        )
+        return connection, gate
+
+    return make
+
+
+async def test_reconnect_now_skips_the_wait_and_connects(gated, ib, ports, background):
+    port = ports.free()
+    connection, gate = gated(port)
+    background(connection.keep_connected())
+    await until(lambda: gate.waits == [1])
+    ports.listen(port)  # TWS starts, during the wait
+
+    assert await connection.reconnect_now() == "connected"
+    assert len(ib.connections) == 1
+
+
+async def test_reconnect_now_reports_a_failed_attempt_and_restarts_the_backoff(
+    gated, ports, background
+):
+    port = ports.free()
+    connection, gate = gated(port)
+    background(connection.keep_connected())
+    await until(lambda: gate.waits == [1])
+
+    assert await connection.reconnect_now() == "disconnected"
+    await until(lambda: len(gate.waits) == 2)
+    assert gate.waits == [1, 1]
+
+
+async def test_concurrent_reconnects_share_one_attempt(gated, ib, ports, background):
+    port = ports.free()
+    connection, gate = gated(port)
+    background(connection.keep_connected())
+    await until(lambda: gate.waits == [1])
+    ports.listen(port)
+
+    first, second = await asyncio.gather(
+        connection.reconnect_now(), connection.reconnect_now()
+    )
+
+    assert (first, second) == ("connected", "connected")
+    assert len(ib.connections) == 1
+
+
+async def test_reconnect_now_does_nothing_while_connected(connection_to, ib, ports):
+    connection = connection_to(ports.listen())
+    assert await connection.connect()
+
+    assert await connection.reconnect_now() == "connected"
+    assert len(ib.connections) == 1
