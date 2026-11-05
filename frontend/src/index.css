@@ -2277,6 +2277,25 @@ kbd {
   cursor: pointer;
 }
 
+.watchlist-row {
+  touch-action: none;
+  user-select: none;
+}
+
+.watchlist-row-dragging {
+  background: var(--selected);
+  box-shadow: var(--shadow-popup);
+  cursor: grabbing;
+}
+
+.watchlist-drop-before {
+  box-shadow: inset 0 2px 0 var(--spot);
+}
+
+.watchlist-drop-after {
+  box-shadow: inset 0 -2px 0 var(--spot);
+}
+
 .watchlist-row:hover,
 .watchlist-row-active {
   background: var(--selected);

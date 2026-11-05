@@ -85,8 +85,27 @@ export function selectionAfterRemoval(symbols: readonly string[], removed: strin
   return symbols[at + 1] ?? symbols[at - 1] ?? null
 }
 
-// A change to the list: a symbol added at the end, or removed
-export type WatchlistChange = { type: 'add'; symbol: string } | { type: 'remove'; symbol: string }
+// A change to the list: a symbol added at the end, removed, or moved to a position
+export type WatchlistChange =
+  | { type: 'add'; symbol: string }
+  | { type: 'remove'; symbol: string }
+  | { type: 'move'; symbol: string; position: number }
+
+/** The list with the symbol at the position (clamped to the list), the rest in their order; as it is if it's not there. */
+export function moveSymbol(symbols: readonly string[], symbol: string, position: number): string[] {
+  if (!symbols.includes(symbol)) return [...symbols]
+  const rest = symbols.filter((other) => other !== symbol)
+  rest.splice(Math.max(0, Math.min(position, rest.length)), 0, symbol)
+  return rest
+}
+
+/**
+ * The position a row takes when dropped at a gap: gap k is before row k
+ * (0 to the row count), and the dragged row's own place doesn't count.
+ */
+export function dropPosition(from: number, gap: number): number {
+  return gap > from ? gap - 1 : gap
+}
 
 /** The changes waiting with one more: of each symbol only its last. */
 export function enqueue(pending: readonly WatchlistChange[], change: WatchlistChange): WatchlistChange[] {
@@ -103,7 +122,11 @@ export function withPending(saved: readonly string[], pending: readonly Watchlis
   let symbols = [...saved]
   for (const change of pending) {
     if (change.type === 'remove') symbols = symbols.filter((symbol) => symbol !== change.symbol)
-    else if (addOutcome(symbols, change.symbol) === 'add') symbols = [...symbols, change.symbol]
+    else if (change.type === 'move') {
+      symbols = symbols.includes(change.symbol)
+        ? moveSymbol(symbols, change.symbol, change.position)
+        : moveSymbol([...symbols, change.symbol], change.symbol, change.position)
+    } else if (addOutcome(symbols, change.symbol) === 'add') symbols = [...symbols, change.symbol]
   }
   return symbols
 }

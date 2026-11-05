@@ -835,6 +835,7 @@ function App() {
           }}
           notice={watchlistNotice}
           onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
+          onMove={(symbol, position) => changeWatchlist({ type: 'move', symbol, position })}
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
         />
       )}
