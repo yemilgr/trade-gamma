@@ -2105,6 +2105,20 @@ kbd {
   cursor: pointer;
 }
 
+.account-tab-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--selected);
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-tab-count[data-empty] {
+  color: var(--text-muted);
+}
+
 .account-tab:hover {
   color: var(--text);
 }

@@ -394,6 +394,17 @@ function ActivityPanel({
             onClick={() => onTab(name)}
           >
             {TAB_NAMES[name]}
+            {name === "orders" && (
+              <span
+                className="account-tab-count"
+                data-empty={account.orders.length === 0 || undefined}
+                aria-label={`${account.orders.length} open ${
+                  account.orders.length === 1 ? "order" : "orders"
+                }`}
+              >
+                {account.orders.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
