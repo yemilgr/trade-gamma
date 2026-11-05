@@ -23,6 +23,45 @@ export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }
 // The brokerage account (spec 21): its balances and P&L of the day, a null
 // where IB sent none. stale: IB is down and this is what was last heard.
 // available false: IB has no account to read
+// What names an instrument in a holding or an order. underlying is the ticker
+// a click loads, null for what isn't one (a future)
+export type Instrument = {
+  symbol: string
+  sec_type: string
+  underlying: string | null
+  // An option's: its expiry as IB writes it (20261106), strike and right (C | P)
+  expiry: string | null
+  strike: number | null
+  right: string | null
+}
+
+// A holding of the account
+export type PositionRow = Instrument & {
+  id: number
+  // Negative for a short
+  qty: number
+  cost: number
+  market_value: number | null
+  unrealized: number | null
+  unrealized_pct: number | null
+  realized: number | null
+  realized_pct: number | null
+}
+
+// An order alive on the account, from any application. limit and stop: the
+// prices its type has, null otherwise
+export type OrderRow = Instrument & {
+  // IB's permanent id: grows with time
+  id: number
+  side: string
+  qty: number
+  type: string
+  limit: number | null
+  stop: number | null
+  tif: string
+  status: string
+}
+
 export type AccountMessage =
   | {
       type: 'account'
@@ -39,6 +78,8 @@ export type AccountMessage =
       daily_pnl: number | null
       // Of the equity the day started with
       daily_pnl_pct: number | null
+      positions: PositionRow[]
+      orders: OrderRow[]
     }
   | { type: 'account'; available: false; stale: false; account: null }
 

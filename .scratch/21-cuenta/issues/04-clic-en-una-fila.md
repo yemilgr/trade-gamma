@@ -15,8 +15,8 @@ Un clic en una fila de **Positions** o de **Open orders** carga su subyacente en
 
 ## Criterios de aceptación
 
-- [ ] vitest: el subyacente de una acción, de una opción y de un valor sin ticker.
-- [ ] `pytest`: el símbolo del subyacente de cada tenencia y orden en el mensaje `account`.
-- [ ] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] vitest: el subyacente de una acción, de una opción y de un valor sin ticker.
+- [x] `pytest`: el símbolo del subyacente de cada tenencia y orden en el mensaje `account`.
+- [x] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
 - [ ] Comprobado en el navegador: clic en una tenencia de opciones y en una orden cargan el subyacente en el gráfico activo (y no en otro); con dos gráficos, en el activo; con Tab y Enter igual.
-- [ ] Documentación actualizada: `CLAUDE.md`.
+- [x] Documentación actualizada: `CLAUDE.md`.

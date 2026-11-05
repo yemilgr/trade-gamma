@@ -5,14 +5,21 @@ import {
   clampDrawerHeight,
   DEFAULT_DRAWER,
   drawerOf,
+  formatAmount,
   formatMoney,
   formatPnl,
+  formatQty,
+  instrumentName,
   loadDrawer,
   MIN_DRAWER_HEIGHT,
+  orderPrice,
   pnlTone,
+  rowTicker,
   saveDrawer,
+  sortOrders,
+  sortPositions,
 } from './account.ts'
-import type { AccountMessage } from './types.ts'
+import type { AccountMessage, Instrument, OrderRow, PositionRow } from './types.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -104,6 +111,8 @@ const PAPER: Extract<AccountMessage, { available: true }> = {
   buying_power: 17175.1,
   daily_pnl: 0,
   daily_pnl_pct: 0,
+  positions: [],
+  orders: [],
 }
 
 describe('accountSummary', () => {
@@ -210,5 +219,131 @@ describe('the drawer kept in the browser', () => {
     stubStorage('throws')
     expect(loadDrawer()).toEqual(DEFAULT_DRAWER)
     expect(() => saveDrawer({ open: true, height: 310 })).not.toThrow()
+  })
+})
+
+const STOCK: Instrument = {
+  symbol: 'SPY',
+  sec_type: 'STK',
+  underlying: 'SPY',
+  expiry: null,
+  strike: null,
+  right: null,
+}
+const CALL: Instrument = {
+  ...STOCK,
+  sec_type: 'OPT',
+  expiry: '20261106',
+  strike: 650,
+  right: 'C',
+}
+const FUTURE: Instrument = { ...STOCK, symbol: 'ES', sec_type: 'FUT', underlying: null }
+
+describe('instrumentName', () => {
+  test('is a stock or ETF by its symbol', () => {
+    expect(instrumentName(STOCK)).toBe('SPY')
+  })
+
+  test('is an option as its symbol, expiry, strike and right', () => {
+    expect(instrumentName(CALL)).toBe('SPY 06 Nov 26 650 C')
+    expect(instrumentName({ ...CALL, expiry: '20270115', strike: 652.5, right: 'P' })).toBe(
+      'SPY 15 Jan 27 652.5 P',
+    )
+  })
+
+  test('is the symbol alone for an option IB gave no expiry, strike or right', () => {
+    expect(instrumentName({ ...CALL, expiry: null })).toBe('SPY')
+    expect(instrumentName({ ...CALL, strike: null })).toBe('SPY')
+  })
+
+  test('shows an expiry it cannot read as it is', () => {
+    expect(instrumentName({ ...CALL, expiry: '202611' })).toBe('SPY 202611 650 C')
+  })
+})
+
+describe('rowTicker', () => {
+  test('is the underlying of a stock and of an option', () => {
+    expect(rowTicker(STOCK)).toBe('SPY')
+    expect(rowTicker(CALL)).toBe('SPY')
+  })
+
+  test('is none for what has no ticker, a future', () => {
+    expect(rowTicker(FUTURE)).toBeNull()
+  })
+})
+
+describe('formatAmount and formatQty', () => {
+  test('are dollars and cents, and none where IB sent none', () => {
+    expect(formatAmount(6900)).toBe('$6,900.00')
+    expect(formatAmount(-37.5)).toBe('−$37.50')
+    expect(formatAmount(-0.001)).toBe('$0.00')
+    expect(formatAmount(null)).toBe('--')
+  })
+
+  test('is a whole quantity, a short one with a true minus', () => {
+    expect(formatQty(10)).toBe('10')
+    expect(formatQty(1200)).toBe('1,200')
+    expect(formatQty(-2)).toBe('−2')
+  })
+})
+
+function position(symbol: string, value: number | null): PositionRow {
+  return {
+    ...STOCK,
+    symbol,
+    id: 1,
+    qty: 1,
+    cost: 0,
+    market_value: value,
+    unrealized: null,
+    unrealized_pct: null,
+    realized: null,
+    realized_pct: null,
+  }
+}
+
+describe('sortPositions', () => {
+  test('puts the largest market value first, a short one and one with none after', () => {
+    const sorted = sortPositions([
+      position('B', -500),
+      position('A', 7000),
+      position('N', null),
+      position('C', 700),
+    ])
+
+    expect(sorted.map((row) => row.symbol)).toEqual(['A', 'C', 'B', 'N'])
+  })
+
+  test('leaves the list it is given as it was', () => {
+    const rows = [position('A', 1), position('B', 2)]
+    sortPositions(rows)
+    expect(rows.map((row) => row.symbol)).toEqual(['A', 'B'])
+  })
+})
+
+function order(id: number, type: string, limit: number | null, stop: number | null): OrderRow {
+  return { ...STOCK, id, side: 'SELL', qty: 10, type, limit, stop, tif: 'DAY', status: 'Submitted' }
+}
+
+describe('orderPrice', () => {
+  test('is the limit of a limit order and the stop of a stop one', () => {
+    expect(orderPrice(order(1, 'LMT', 690, null))).toBe('690.00')
+    expect(orderPrice(order(1, 'STP', null, 680.5))).toBe('680.50')
+  })
+
+  test('is the stop then the limit of a stop-limit order', () => {
+    expect(orderPrice(order(1, 'STP LMT', 679.5, 680))).toBe('680.00 / 679.50')
+  })
+
+  test('is none for a market order', () => {
+    expect(orderPrice(order(1, 'MKT', null, null))).toBe('--')
+  })
+})
+
+describe('sortOrders', () => {
+  test('puts the newest first, by IB permanent id', () => {
+    const sorted = sortOrders([order(10, 'LMT', 1, null), order(30, 'LMT', 1, null), order(20, 'LMT', 1, null)])
+
+    expect(sorted.map((row) => row.id)).toEqual([30, 20, 10])
   })
 })

@@ -38,13 +38,18 @@ from ib_async import (
     Option,
     OptionChain,
     OptionComputation,
+    Order,
+    OrderStatus,
     PnL,
+    PnLSingle,
+    PortfolioItem,
     TickAttribLast,
     TickByTickAllLast,
     Ticker,
+    Trade,
 )
 
-from src import answers, book, liquidity
+from src import account, answers, book, liquidity
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -151,6 +156,14 @@ class FakeIB:
         self.account_error: Exception | None = None
         self.accountValueEvent = Event("accountValueEvent")
         self.pnlEvent = Event("pnlEvent")
+        # The holdings of the account (by conId), and the open orders IB
+        # answers reqAllOpenOrders with, as every application's
+        self.holdings: dict[int, PortfolioItem] = {}
+        self.open_orders: list[Trade] = []
+        self.open_orders_requests = 0
+        self.open_orders_unanswered = False
+        self.updatePortfolioEvent = Event("updatePortfolioEvent")
+        self.pnlSingleEvent = Event("pnlSingleEvent")
         self._req_ids = itertools.count(1)
         # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
         # SMART entries' expirations and strikes make the option contracts
@@ -224,6 +237,60 @@ class FakeIB:
     def set_daily_pnl(self, daily_pnl: float, account: str | None = None):
         """IB streams the account's P&L of the day."""
         self.pnlEvent.emit(PnL(account=account or self.accounts[0], dailyPnL=daily_pnl))
+
+    def portfolio(self, account: str = "") -> list[PortfolioItem]:
+        return [i for i in self.holdings.values() if account in ("", i.account)]
+
+    def reqPnLSingle(self, account: str, modelCode: str, conId: int):
+        self.account_log.append(f"+pnl {account} {conId}")
+
+    def cancelPnLSingle(self, account: str, modelCode: str, conId: int):
+        self.account_log.append(f"-pnl {account} {conId}")
+
+    async def reqAllOpenOrdersAsync(self) -> list[Trade]:
+        self.open_orders_requests += 1
+        if self.open_orders_unanswered:
+            await asyncio.Future()
+        return list(self.open_orders)
+
+    def set_holding(
+        self,
+        contract: Contract,
+        position: float,
+        market_price: float = 0.0,
+        average_cost: float = 0.0,
+        unrealized: float = 0.0,
+        realized: float = 0.0,
+        account: str | None = None,
+    ):
+        """IB sends a holding of the account; one of 0 closes it."""
+        account = account or self.accounts[0]
+        item = PortfolioItem(
+            contract,
+            position,
+            market_price,
+            market_price * position * (100 if contract.secType == "OPT" else 1),
+            average_cost,
+            unrealized,
+            realized,
+            account,
+        )
+        if position == 0:
+            self.holdings.pop(contract.conId, None)
+        else:
+            self.holdings[contract.conId] = item
+        self.updatePortfolioEvent.emit(item)
+
+    def set_pnl_single(self, con_id: int, unrealized: float, realized: float, account: str | None = None):
+        """IB streams the P&L of a holding."""
+        self.pnlSingleEvent.emit(
+            PnLSingle(
+                account=account or self.accounts[0],
+                conId=con_id,
+                unrealizedPnL=unrealized,
+                realizedPnL=realized,
+            )
+        )
 
     def disconnect(self):
         if self.connected_port is None:
@@ -601,7 +668,35 @@ def bar(
 
 
 # How often the streams look at the clock for a due sample or a second to close
-POLL_SECONDS = frozenset({book.CHECK_SECONDS, liquidity.CLOSE_CHECK_SECONDS})
+POLL_SECONDS = frozenset(
+    {book.CHECK_SECONDS, liquidity.CLOSE_CHECK_SECONDS, account.ORDERS_POLL_SECONDS}
+)
+
+
+def make_trade(
+    contract: Contract,
+    action: str = "BUY",
+    quantity: float = 1,
+    order_type: str = "LMT",
+    limit: float | None = None,
+    stop: float | None = None,
+    status: str = "Submitted",
+    perm_id: int = 1,
+    account: str = "DU815011",
+    tif: str = "DAY",
+) -> Trade:
+    """An order of the account with its status, as reqAllOpenOrders returns it."""
+    order = Order(
+        action=action,
+        totalQuantity=quantity,
+        orderType=order_type,
+        permId=perm_id,
+        account=account,
+        tif=tif,
+        **({} if limit is None else {"lmtPrice": limit}),
+        **({} if stop is None else {"auxPrice": stop}),
+    )
+    return Trade(contract, order, OrderStatus(status=status), [], [])
 
 
 class Clock:

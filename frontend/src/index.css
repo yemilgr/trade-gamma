@@ -1812,7 +1812,9 @@ kbd {
 .account-body {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 8px 16px;
 }
 
@@ -1897,4 +1899,90 @@ kbd {
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* Positions and open orders, side by side, each scrolling on its own */
+.account-tables {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.account-table-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.account-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.account-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 3px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.account-table td {
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.account-table .num {
+  text-align: right;
+}
+
+.account-row-loads {
+  cursor: pointer;
+}
+
+.account-row-loads:hover {
+  background: var(--selected, var(--border));
+}
+
+.account-row-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+
+.account-row-button:disabled {
+  color: var(--text-muted);
+}
+
+.account-row-loads:focus-within {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.account-row-button:focus-visible {
+  outline: none;
 }

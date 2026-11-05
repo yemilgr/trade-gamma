@@ -14,8 +14,8 @@ La tabla **Open orders** en el cajón, con las órdenes vivas de la cuenta, veng
 
 ## Criterios de aceptación
 
-- [ ] `pytest` con el ib_async falso: una orden de otro client id aparece; una límite, una stop y una stop-limit con su Price; un bracket (padre e hijas); una cancelada y una ejecutada que salen; el orden; y IB caído y de vuelta.
-- [ ] vitest: el Price de cada tipo de orden y el orden por recencia.
-- [ ] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] `pytest` con el ib_async falso: una orden de otro client id aparece; una límite, una stop y una stop-limit con su Price; un bracket (padre e hijas); una cancelada y una ejecutada que salen; el orden; y IB caído y de vuelta.
+- [x] vitest: el Price de cada tipo de orden y el orden por recencia.
+- [x] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
 - [ ] Comprobado en el navegador, con IB paper: una orden puesta desde trade-kit aparece sin tocar nada aquí, y desaparece al cancelarla; sin órdenes, la tabla vacía con su cabecera.
-- [ ] Documentación actualizada: `CLAUDE.md` y `docs/SPEC.md`.
+- [x] Documentación actualizada: `CLAUDE.md` y `docs/SPEC.md`.

@@ -492,6 +492,28 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [dialogOpen, drawingsReady, tool, selectedDrawing, removeSelectedDrawing])
 
+  // A ticker chosen, from the launcher or an account row, loaded in the
+  // active chart
+  const loadTicker = (ticker: Ticker) => {
+    const symbol = ticker.symbol
+    // Another ticker's drawings: none selected, nothing being drawn,
+    // and asked for again: none of one seen before (they may have
+    // changed since) until they come, the tools disabled meanwhile.
+    // One a chart shows keeps its own, to come back if the next
+    // fails, and on the charts that show it
+    putDrawingToolAway()
+    if (!shownReports.some((report) => report.loaded?.symbol === symbol)) {
+      setDrawingsOf((before) => {
+        const others = { ...before }
+        delete others[symbol]
+        return others
+      })
+    }
+    setDrawingsFailed((failed) => failed.filter((other) => other !== symbol))
+    setDrawingsReloads((count) => count + 1)
+    activeChart()?.load(ticker)
+  }
+
   return (
     <div className="app">
       {/* Its popups say when they're open */}
@@ -532,24 +554,8 @@ function App() {
           recents={recents}
           onClose={() => setLauncher(null)}
           onLoad={(ticker) => {
-            const symbol = ticker.symbol
             setLauncher(null)
-            // Another ticker's drawings: none selected, nothing being drawn,
-            // and asked for again: none of one seen before (they may have
-            // changed since) until they come, the tools disabled meanwhile.
-            // One a chart shows keeps its own, to come back if the next
-            // fails, and on the charts that show it
-            putDrawingToolAway()
-            if (!shownReports.some((report) => report.loaded?.symbol === symbol)) {
-              setDrawingsOf((before) => {
-                const others = { ...before }
-                delete others[symbol]
-                return others
-              })
-            }
-            setDrawingsFailed((failed) => failed.filter((other) => other !== symbol))
-            setDrawingsReloads((count) => count + 1)
-            activeChart()?.load(ticker)
+            loadTicker(ticker)
           }}
         />
       )}
@@ -648,6 +654,7 @@ function App() {
         state={drawer}
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
+        onLoad={(symbol) => loadTicker(typedTicker(symbol))}
       />
     </div>
   )

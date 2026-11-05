@@ -12,11 +12,13 @@ from conftest import (
     complete_data,
     description,
     greeks,
+    make_trade,
     option_chain,
     option_key,
     until,
     warnings,
 )
+from ib_async import Option
 from test_store import snapshot_of
 
 from src.gex import profile as gex_profile
@@ -1411,6 +1413,8 @@ def test_the_account_is_served_once_ib_has_sent_it(serve, ports, ib):
         "buying_power": 17175.10,
         "daily_pnl": None,
         "daily_pnl_pct": None,
+        "positions": [],
+        "orders": [],
     }
 
 
@@ -1457,3 +1461,17 @@ def test_the_account_is_stale_while_ib_is_down_and_fresh_when_it_returns(serve, 
                 accounts.append(message)
         assert [m["stale"] for m in accounts] == [True, False]
         assert len(ib.account_log) == 4
+
+
+def test_the_account_holds_the_holdings_and_orders_with_their_underlying(serve, ports, ib):
+    spy_call = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
+    with_account(ib)
+    ib.set_holding(spy_call, 2, market_price=3.5, average_cost=300)
+    ib.open_orders = [make_trade(spy_call, "SELL", 2, "LMT", limit=4.2, perm_id=7)]
+    with serve(ports.listen()) as client:
+        client.portal.call(until, lambda: ib.open_orders_requests >= 1)
+
+        message = client.get("/api/account").json()
+
+    assert [row["underlying"] for row in message["positions"]] == ["SPY"]
+    assert [row["underlying"] for row in message["orders"]] == ["SPY"]

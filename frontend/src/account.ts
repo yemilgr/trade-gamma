@@ -1,6 +1,6 @@
 // The account drawer's model (spec 21), pure but for keeping its state
 
-import type { AccountMessage } from './types.ts'
+import type { AccountMessage, Instrument, OrderRow, PositionRow } from './types.ts'
 
 // A true minus, as the drawings' labels have
 const MINUS = '−'
@@ -41,6 +41,65 @@ export function pnlTone(amount: number | null): PnlTone {
   if (amount === null) return 'neutral'
   const shown = cents(amount)
   return shown > 0 ? 'positive' : shown < 0 ? 'negative' : 'neutral'
+}
+
+/** An amount in dollars and cents (`$690.00`); `--` where IB sent none. */
+export function formatAmount(value: number | null): string {
+  if (value === null) return '--'
+  const rounded = cents(value)
+  return `${rounded < 0 ? MINUS : ''}$${CENTS.format(Math.abs(rounded))}`
+}
+
+/** A quantity in whole units, a short one with a minus: `10`, `−2`. */
+export function formatQty(qty: number): string {
+  const rounded = Math.round(qty)
+  return `${rounded < 0 ? MINUS : ''}${WHOLE.format(Math.abs(rounded))}`
+}
+
+/** A price of an order, two decimals. */
+export function formatPrice(price: number): string {
+  return CENTS.format(price)
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** An option's expiry as IB writes it (`20261106`) as `06 Nov 26`; as it is if it isn't one. */
+function expiryName(expiry: string): string {
+  const match = /^(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(expiry)
+  const month = match ? MONTHS[Number(match[3]) - 1] : undefined
+  return match && month ? `${match[4]} ${month} ${match[2]}` : expiry
+}
+
+/** What a holding or an order is of: `SPY`, or an option as `SPY 06 Nov 26 650 C`. */
+export function instrumentName(instrument: Instrument): string {
+  const { symbol, expiry, strike, right } = instrument
+  if (instrument.sec_type !== 'OPT' || !expiry || strike === null || !right) return symbol
+  return `${symbol} ${expiryName(expiry)} ${strike} ${right}`
+}
+
+/** The ticker a row loads in the chart, none for what isn't one (a future). */
+export function rowTicker(instrument: Instrument): string | null {
+  return instrument.underlying
+}
+
+/** Holdings from the largest market value down, one with none last. */
+export function sortPositions(positions: PositionRow[]): PositionRow[] {
+  const value = (row: PositionRow) => row.market_value ?? -Infinity
+  return [...positions].sort((a, b) => value(b) - value(a))
+}
+
+/** Orders from the newest, IB's permanent ids growing with time. */
+export function sortOrders(orders: OrderRow[]): OrderRow[] {
+  return [...orders].sort((a, b) => b.id - a.id)
+}
+
+/**
+ * What an order asks: its limit, its stop, or the stop and then the limit of
+ * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market).
+ */
+export function orderPrice(order: OrderRow): string {
+  const prices = [order.stop, order.limit].filter((price): price is number => price !== null)
+  return prices.length === 0 ? '--' : prices.map(formatPrice).join(' / ')
 }
 
 /** The closed drawer's one line: `Account DU815011 · Net Liq $2,576 · P&L +$0.00`. */

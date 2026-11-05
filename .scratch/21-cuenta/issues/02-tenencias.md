@@ -14,8 +14,8 @@ La tabla **Positions** en el cajón, con las tenencias de la cuenta.
 
 ## Criterios de aceptación
 
-- [ ] `pytest`: acciones y opciones, una corta, el P&L de una tenencia que llega después de la tenencia, un `1.8e308` que no pisa el valor, una tenencia que se cierra y sale, y IB caído y de vuelta.
-- [ ] vitest: el nombre legible de una opción, el orden por valor de mercado, el formato de los P&L con signo y de una cantidad corta.
-- [ ] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
+- [x] `pytest`: acciones y opciones, una corta, el P&L de una tenencia que llega después de la tenencia, un `1.8e308` que no pisa el valor, una tenencia que se cierra y sale, y IB caído y de vuelta.
+- [x] vitest: el nombre legible de una opción, el orden por valor de mercado, el formato de los P&L con signo y de una cantidad corta.
+- [x] `uv run pytest`, `npm run typecheck`, `npm run lint` y `npm test` pasan.
 - [ ] Comprobado en el navegador, con IB paper: una tenencia de acciones y una de opciones se ven con sus P&L en vivo; una cerrada desde TWS desaparece; sin tenencias, la tabla vacía con su cabecera.
-- [ ] Documentación actualizada: `CLAUDE.md` y `docs/SPEC.md`.
+- [x] Documentación actualizada: `CLAUDE.md` y `docs/SPEC.md`.

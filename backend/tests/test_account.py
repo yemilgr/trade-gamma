@@ -1,9 +1,16 @@
 """The account: its header, from IB's account values and P&L of the day."""
 
+import asyncio
+
 import pytest
-from conftest import until, warnings
+from conftest import make_trade, until, warnings
+from ib_async import Future, Option, Stock
 
 from src.account import AccountStream
+
+SPY = Stock("SPY", "SMART", "USD", conId=756733)
+CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
+ES = Future("ES", "20261218", "CME", conId=9001)
 
 
 @pytest.fixture
@@ -47,6 +54,8 @@ async def test_the_header_is_the_accounts_values_and_pnl(ib, stream, messages):
         "daily_pnl": 25.76,
         # 25.76 over what the day started with: 2576.40 - 25.76
         "daily_pnl_pct": pytest.approx(1.00994, abs=1e-5),
+        "positions": [],
+        "orders": [],
     }
 
 
@@ -229,3 +238,287 @@ async def test_an_account_ib_fails_to_give_is_unavailable(ib, stream, messages, 
     assert messages[-1]["available"] is False
     [warning] = warnings(caplog)
     assert "not allowed to read the account" in warning
+
+
+# Holdings
+
+
+async def test_stocks_and_options_are_holdings_with_what_they_cost_and_are_worth(
+    ib, stream, messages
+):
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    ib.set_holding(CALL, 2, market_price=3.5, average_cost=300)
+
+    await stream.start()
+
+    stock, option = messages[-1]["positions"]
+    assert stock == {
+        "id": 756733,
+        "symbol": "SPY",
+        "sec_type": "STK",
+        "underlying": "SPY",
+        "expiry": None,
+        "strike": None,
+        "right": None,
+        "qty": 10,
+        "cost": 6900,
+        "market_value": 7000,
+        "unrealized": 0.0,
+        "unrealized_pct": 0.0,
+        "realized": 0.0,
+        "realized_pct": 0.0,
+    }
+    # An option's average cost is per contract, its multiplier included
+    assert option["symbol"] == "SPY"
+    assert (option["expiry"], option["strike"], option["right"]) == ("20261106", 650, "C")
+    assert (option["qty"], option["cost"], option["market_value"]) == (2, 600, 700)
+
+
+async def test_holdings_are_sorted_from_the_largest_market_value_down(ib, stream, messages):
+    ib.set_holding(CALL, 2, market_price=3.5, average_cost=300)
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    ib.set_holding(ES, -1, market_price=1, average_cost=1)
+    ib.holdings[ES.conId] = ib.holdings[ES.conId]._replace(marketValue=-50000)
+
+    await stream.start()
+
+    assert [row["symbol"] for row in messages[-1]["positions"]] == ["SPY", "SPY", "ES"]
+    assert [row["qty"] for row in messages[-1]["positions"]] == [10, 2, -1]
+
+
+async def test_a_short_holding_has_a_negative_quantity_and_its_pnl_over_what_it_cost(
+    ib, stream, messages
+):
+    ib.set_holding(SPY, -10, market_price=700, average_cost=690)
+    await stream.start()
+
+    ib.set_pnl_single(SPY.conId, unrealized=-100, realized=20)
+    await until(lambda: messages[-1]["positions"][0]["unrealized"] == -100)
+
+    row = messages[-1]["positions"][0]
+    assert row["qty"] == -10
+    assert row["cost"] == -6900
+    assert row["unrealized_pct"] == pytest.approx(-100 / 6900 * 100)
+    assert row["realized_pct"] == pytest.approx(20 / 6900 * 100)
+
+
+async def test_the_pnl_of_a_holding_that_comes_after_it_is_asked_for_and_shown(
+    ib, stream, messages
+):
+    await stream.start()
+
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690, unrealized=50)
+    assert "+pnl DU815011 756733" in ib.account_log
+    # Until IB streams its own, the portfolio's
+    await until(lambda: messages[-1]["positions"] and messages[-1]["positions"][0]["unrealized"] == 50)
+
+    ib.set_pnl_single(SPY.conId, unrealized=101.5, realized=12)
+    await until(lambda: messages[-1]["positions"][0]["unrealized"] == 101.5)
+
+    row = messages[-1]["positions"][0]
+    assert row["realized"] == 12
+    assert row["unrealized_pct"] == pytest.approx(101.5 / 6900 * 100)
+
+
+async def test_a_field_ib_leaves_unset_doesnt_overwrite_what_was_there(ib, stream, messages):
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    await stream.start()
+    ib.set_pnl_single(SPY.conId, unrealized=101.5, realized=12)
+    await until(lambda: messages[-1]["positions"][0]["unrealized"] == 101.5)
+
+    ib.set_pnl_single(SPY.conId, unrealized=1.7976931348623157e308, realized=float("nan"))
+    ib.set_pnl_single(SPY.conId, unrealized=102, realized=1.7976931348623157e308)
+    await until(lambda: messages[-1]["positions"][0]["unrealized"] == 102)
+
+    assert messages[-1]["positions"][0]["realized"] == 12
+
+
+async def test_a_holding_that_is_closed_leaves_and_its_pnl_is_cancelled(ib, stream, messages):
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    await stream.start()
+
+    ib.set_holding(SPY, 0)
+    await until(lambda: messages[-1]["positions"] == [])
+
+    assert ib.account_log[-1] == "-pnl DU815011 756733"
+
+
+async def test_an_account_with_no_holdings_has_an_empty_table(ib, stream, messages):
+    await stream.start()
+
+    assert messages[-1]["positions"] == []
+
+
+async def test_the_pnl_of_a_holding_is_cancelled_when_stopped(ib, stream, messages):
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    await stream.start()
+
+    stream.stop()
+
+    assert "-pnl DU815011 756733" in ib.account_log
+
+
+async def test_when_ib_returns_the_holdings_are_asked_again(ib, stream, messages):
+    ib.set_holding(SPY, 10, market_price=700, average_cost=690)
+    await stream.start()
+    ib.set_pnl_single(SPY.conId, unrealized=101.5, realized=12)
+    await until(lambda: messages[-1]["positions"][0]["unrealized"] == 101.5)
+    stream.interrupt()
+
+    # Down: what was last heard stays, stale
+    assert messages[-1]["stale"] is True
+    assert messages[-1]["positions"][0]["unrealized"] == 101.5
+
+    await stream.start()
+
+    assert ib.account_log.count("+pnl DU815011 756733") == 2
+    assert messages[-1]["stale"] is False
+    # The new connection hasn't heard the P&L yet: the portfolio's
+    assert messages[-1]["positions"][0]["unrealized"] == 0.0
+
+
+# Open orders
+
+
+async def test_every_applications_live_orders_are_shown_newest_first(ib, stream, messages):
+    ib.open_orders = [
+        make_trade(SPY, "BUY", 10, "LMT", limit=690, perm_id=10),
+        make_trade(CALL, "SELL", 2, "LMT", limit=4.2, perm_id=30, status="PreSubmitted", tif="GTC"),
+        make_trade(SPY, "SELL", 10, "MKT", perm_id=20, status="PendingSubmit"),
+    ]
+
+    await stream.start()
+
+    orders = messages[-1]["orders"]
+    assert [row["id"] for row in orders] == [30, 20, 10]
+    assert orders[0] == {
+        "id": 30,
+        "symbol": "SPY",
+        "sec_type": "OPT",
+        "underlying": "SPY",
+        "expiry": "20261106",
+        "strike": 650,
+        "right": "C",
+        "side": "SELL",
+        "qty": 2,
+        "type": "LMT",
+        "limit": 4.2,
+        "stop": None,
+        "tif": "GTC",
+        "status": "PreSubmitted",
+    }
+
+
+async def test_a_stop_and_a_stop_limit_have_their_prices_and_a_market_order_none(
+    ib, stream, messages
+):
+    ib.open_orders = [
+        make_trade(SPY, "SELL", 10, "STP", stop=680, perm_id=3),
+        make_trade(SPY, "SELL", 10, "STP LMT", limit=679.5, stop=680, perm_id=2),
+        make_trade(SPY, "BUY", 10, "MKT", perm_id=1),
+    ]
+
+    await stream.start()
+
+    stop, stop_limit, market = messages[-1]["orders"]
+    assert (stop["limit"], stop["stop"]) == (None, 680)
+    assert (stop_limit["limit"], stop_limit["stop"]) == (679.5, 680)
+    assert (market["limit"], market["stop"]) == (None, None)
+
+
+async def test_the_children_of_a_bracket_are_orders_like_the_rest(ib, stream, messages):
+    ib.open_orders = [
+        make_trade(SPY, "BUY", 10, "LMT", limit=690, perm_id=100),
+        make_trade(SPY, "SELL", 10, "LMT", limit=700, perm_id=101, status="PreSubmitted"),
+        make_trade(SPY, "SELL", 10, "STP", stop=680, perm_id=102, status="PreSubmitted"),
+    ]
+
+    await stream.start()
+
+    assert [(row["id"], row["type"]) for row in messages[-1]["orders"]] == [
+        (102, "STP"),
+        (101, "LMT"),
+        (100, "LMT"),
+    ]
+
+
+async def test_a_cancelled_or_filled_order_is_not_shown(ib, stream, messages):
+    ib.open_orders = [
+        make_trade(SPY, limit=690, perm_id=1),
+        make_trade(SPY, limit=691, perm_id=2, status="Cancelled"),
+        make_trade(SPY, limit=692, perm_id=3, status="Filled"),
+    ]
+
+    await stream.start()
+
+    assert [row["id"] for row in messages[-1]["orders"]] == [1]
+
+
+async def test_an_order_of_another_account_is_not_shown(ib, stream, messages):
+    ib.open_orders = [make_trade(SPY, limit=690, perm_id=1, account="DU999999")]
+
+    await stream.start()
+
+    assert messages[-1]["orders"] == []
+
+
+async def test_orders_are_asked_for_again_so_other_applications_appear_and_go(
+    ib, stream, messages
+):
+    await stream.start()
+    assert messages[-1]["orders"] == []
+
+    ib.open_orders = [make_trade(SPY, limit=690, perm_id=1)]
+    await until(lambda: [row["id"] for row in messages[-1]["orders"]] == [1])
+
+    ib.open_orders = []
+    await until(lambda: messages[-1]["orders"] == [])
+
+
+async def test_while_ib_is_down_orders_are_not_asked_for_and_stay_stale(ib, stream, messages):
+    ib.open_orders = [make_trade(SPY, limit=690, perm_id=1)]
+    await stream.start()
+
+    stream.interrupt()
+    asked = ib.open_orders_requests
+    ib.open_orders = []
+    await asyncio.sleep(0.1)
+
+    assert ib.open_orders_requests == asked
+    assert messages[-1]["stale"] is True
+    assert [row["id"] for row in messages[-1]["orders"]] == [1]
+
+
+async def test_when_ib_returns_the_orders_are_asked_again(ib, stream, messages):
+    ib.open_orders = [make_trade(SPY, limit=690, perm_id=1)]
+    await stream.start()
+    stream.interrupt()
+    ib.open_orders = [make_trade(SPY, limit=691, perm_id=2)]
+
+    await stream.start()
+
+    assert [row["id"] for row in messages[-1]["orders"]] == [2]
+    assert messages[-1]["stale"] is False
+
+
+async def test_orders_ib_never_answers_for_are_empty_and_warned_of(
+    ib, stream, messages, caplog, quick_answers
+):
+    ib.account_unanswered = False
+    ib.open_orders_unanswered = True
+
+    await stream.start()
+
+    assert messages[-1]["available"] is True
+    assert messages[-1]["orders"] == []
+    assert any("open orders" in warning for warning in warnings(caplog))
+
+
+async def test_a_future_has_no_ticker_to_load(ib, stream, messages):
+    ib.set_holding(ES, 1, market_price=6000, average_cost=300000)
+    ib.open_orders = [make_trade(ES, limit=6000, perm_id=1)]
+
+    await stream.start()
+
+    assert messages[-1]["positions"][0]["underlying"] is None
+    assert messages[-1]["orders"][0]["underlying"] is None

@@ -7,7 +7,7 @@ import math
 from collections.abc import Callable
 from datetime import datetime
 
-from ib_async import IB, PnL
+from ib_async import IB, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import answered
 from .streams import Listener
@@ -16,6 +16,23 @@ log = logging.getLogger(__name__)
 
 # The most often a client is sent the account: IB streams a value at a time
 SEND_EVERY_SECONDS = 1.0
+
+# How often the open orders are asked for again: IB keeps the orders of other
+# applications out of the events, so this is how they appear and go
+ORDERS_POLL_SECONDS = 5.0
+
+# The statuses of an order still alive; any other (Cancelled, Filled…) is gone
+LIVE_STATUSES = ("Submitted", "PreSubmitted", "PendingSubmit")
+
+# What IB sends in a field it hasn't filled (ib_async's UNSET_DOUBLE)
+UNSET = 1e307
+
+# The order types that carry a limit price, and those with a stop (trigger) one
+LIMIT_TYPES = ("LMT", "STP LMT", "LIT")
+STOP_TYPES = ("STP", "STP LMT", "LIT", "MIT")
+
+# The security types whose symbol is a ticker the page can load
+TICKER_TYPES = ("STK", "OPT")
 
 # IB's ledger tags for the balances: TWS's, and Gateway's, which prefixes them
 # with $LEDGER-. The ledger's are in the account's base currency (BASE); buying
@@ -33,7 +50,26 @@ def _number(value: str | float | None) -> float | None:
         number = float(value)
     except ValueError:
         return None
-    return number if math.isfinite(number) else None
+    return number if math.isfinite(number) and abs(number) < UNSET else None
+
+
+def _contract_fields(contract) -> dict:
+    """What names a holding or an order's instrument, for the page to show and
+    to load: the underlying's ticker is None for what isn't one (a future)."""
+    option = contract.secType == "OPT"
+    return {
+        "symbol": contract.symbol,
+        "sec_type": contract.secType,
+        "underlying": contract.symbol if contract.secType in TICKER_TYPES else None,
+        "expiry": contract.lastTradeDateOrContractMonth if option else None,
+        "strike": _number(contract.strike) if option else None,
+        "right": contract.right[:1] if option and contract.right else None,
+    }
+
+
+def _percent(amount: float | None, cost: float) -> float | None:
+    """amount as a % of what the holding cost (its size, whichever side)."""
+    return None if amount is None or not cost else amount / abs(cost) * 100
 
 
 class AccountStream:
@@ -48,6 +84,13 @@ class AccountStream:
         self._account: str | None = None
         self._accounts = 0
         self._daily_pnl: float | None = None
+        # The P&L of each holding by conId, as last sent (a field IB leaves
+        # unset keeps what it was), and those asked for
+        self._single_pnl: dict[int, dict[str, float | None]] = {}
+        self._singles: set[int] = set()
+        # The orders alive at the last time IB was asked, as rows
+        self._orders: list[dict] = []
+        self._polling: asyncio.Task | None = None
         self._message: dict | None = None
         self._stale = False
         self._listening = False
@@ -78,7 +121,13 @@ class AccountStream:
             self._listening = True
             self.ib.accountValueEvent += self._on_value
             self.ib.pnlEvent += self._on_pnl
+            self.ib.updatePortfolioEvent += self._on_portfolio
+            self.ib.pnlSingleEvent += self._on_single
         self._stale = False
+        # The new connection knows nothing of the old one's subscriptions
+        self._single_pnl.clear()
+        self._singles.clear()
+        self._orders = []
         await self._request()
 
     def stop(self):
@@ -86,16 +135,23 @@ class AccountStream:
         self._listening = False
         self.ib.accountValueEvent -= self._on_value
         self.ib.pnlEvent -= self._on_pnl
+        self.ib.updatePortfolioEvent -= self._on_portfolio
+        self.ib.pnlSingleEvent -= self._on_single
+        self._stop_polling()
         if self._pending:
             self._pending.cancel()
             self._pending = None
         if self._account and self.ib.isConnected():
             self.ib.cancelPnL(self._account)
+            for con_id in self._singles:
+                self.ib.cancelPnLSingle(self._account, "", con_id)
+        self._singles.clear()
 
     def interrupt(self):
         """IB dropped: what's known stays, marked stale. Nothing is
         cancelled: the connection that held the subscriptions is gone."""
         self._stale = True
+        self._stop_polling()
         if self._message and self._message["available"]:
             self._send_state()
 
@@ -113,8 +169,98 @@ class AccountStream:
             self._give_up(str(error))
             return
         self.ib.reqPnL(self._account)
+        self._sync_singles()
         self._warn_of_missing()
+        await self._poll_orders_once()
         self._send_state()
+        self._stop_polling()
+        self._polling = asyncio.create_task(self._poll_orders())
+
+    def _stop_polling(self):
+        if self._polling:
+            self._polling.cancel()
+            self._polling = None
+
+    async def _poll_orders(self):
+        """Ask for the orders of every application, again and again: IB keeps
+        those of the others out of the events."""
+        while True:
+            await self.sleep(ORDERS_POLL_SECONDS)
+            before = self._orders
+            await self._poll_orders_once()
+            if self._orders != before:
+                self._changed()
+
+    async def _poll_orders_once(self):
+        try:
+            trades = await answered(self.ib.reqAllOpenOrdersAsync(), "the open orders")
+        except ConnectionError as error:
+            log.warning("IB didn't give the open orders: %s", error)
+            return
+        self._orders = [self._order_row(trade) for trade in trades if self._is_live(trade)]
+
+    def _is_live(self, trade: Trade) -> bool:
+        mine = trade.order.account in ("", self._account)
+        return mine and trade.orderStatus.status in LIVE_STATUSES
+
+    @staticmethod
+    def _order_row(trade: Trade) -> dict:
+        order = trade.order
+        return {
+            **_contract_fields(trade.contract),
+            "id": order.permId or order.orderId,
+            "side": order.action,
+            "qty": order.totalQuantity,
+            "type": order.orderType,
+            "limit": _number(order.lmtPrice) if order.orderType in LIMIT_TYPES else None,
+            "stop": _number(order.auxPrice) if order.orderType in STOP_TYPES else None,
+            "tif": order.tif,
+            "status": trade.orderStatus.status,
+        }
+
+    def _sync_singles(self):
+        """Ask for the P&L of each holding that has none asked, and cancel
+        that of one that's gone."""
+        held = {item.contract.conId for item in self.ib.portfolio(self._account)}
+        for con_id in held - self._singles:
+            self.ib.reqPnLSingle(self._account, "", con_id)
+        for con_id in self._singles - held:
+            self.ib.cancelPnLSingle(self._account, "", con_id)
+            self._single_pnl.pop(con_id, None)
+        self._singles = held
+
+    def _on_portfolio(self, item: PortfolioItem):
+        if item.account == self._account:
+            self._sync_singles()
+            self._changed()
+
+    def _on_single(self, single: PnLSingle):
+        if single.account != self._account:
+            return
+        kept = self._single_pnl.setdefault(single.conId, {})
+        for name, value in (("unrealized", single.unrealizedPnL), ("realized", single.realizedPnL)):
+            number = _number(value)
+            if number is not None:
+                kept[name] = number
+        self._changed()
+
+    def _position_row(self, item: PortfolioItem) -> dict:
+        """A holding, its P&L IB's live one if it has sent it, else the portfolio's."""
+        live = self._single_pnl.get(item.contract.conId, {})
+        unrealized = live.get("unrealized", _number(item.unrealizedPNL))
+        realized = live.get("realized", _number(item.realizedPNL))
+        cost = item.averageCost * item.position
+        return {
+            **_contract_fields(item.contract),
+            "id": item.contract.conId,
+            "qty": item.position,
+            "cost": cost,
+            "market_value": _number(item.marketValue),
+            "unrealized": unrealized,
+            "unrealized_pct": _percent(unrealized, cost),
+            "realized": realized,
+            "realized_pct": _percent(realized, cost),
+        }
 
     def _give_up(self, reason: str):
         """The account can't be read: say so, to the page too."""
@@ -177,6 +323,11 @@ class AccountStream:
         self._pending = None
         self._send_state()
 
+    def _positions(self) -> list[dict]:
+        rows = [self._position_row(item) for item in self.ib.portfolio(self._account)]
+        # The largest first; one with no market value last
+        return sorted(rows, key=lambda row: -(row["market_value"] or 0))
+
     def _send_state(self):
         net_liquidation = self._balance(NET_LIQUIDATION_TAGS, "BASE")
         daily_pnl = self._daily_pnl
@@ -194,5 +345,7 @@ class AccountStream:
             "buying_power": self._balance(BUYING_POWER_TAGS, "USD"),
             "daily_pnl": daily_pnl,
             "daily_pnl_pct": daily_pnl / started * 100 if started else None,
+            "positions": self._positions(),
+            "orders": sorted(self._orders, key=lambda row: row["id"], reverse=True),
         }
         self._send()
