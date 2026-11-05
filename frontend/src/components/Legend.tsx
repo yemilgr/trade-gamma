@@ -1,6 +1,8 @@
 import type { Level } from '../chart/levels.ts'
 import { MAXIMIZE_CHART } from '../shortcut.ts'
 import { MaximizeGlyph, RestoreGlyph } from './icons.tsx'
+import { typedTicker } from '../launcher.ts'
+import { TickerIcon } from './TickerIcon.tsx'
 import { dayTimeET } from '../time.ts'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
@@ -8,7 +10,8 @@ export type Maximize = { maximized: boolean; onToggle: () => void }
 
 type Props = {
   // The chart's ticker and interval: SPY · 5m
-  title: string
+  symbol: string
+  interval: string
   // When the profile shown was taken (ISO-8601), live or not; null with none
   profileTs: string | null
   // Why the chart or its profile failed to load, over its notices
@@ -29,12 +32,15 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ title, profileTs, error, notices, calculated, levels, maximize }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, levels, maximize }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
       <div className="legend-head">
-        <span className="legend-title">{title}</span>
+        <TickerIcon ticker={typedTicker(symbol)} size="small" />
+        <span className="legend-title">
+          {symbol} · {interval}
+        </span>
         {maximize && (
           <button
             type="button"

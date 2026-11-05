@@ -650,7 +650,8 @@ export function ChartView({
         }}
       />
       <Legend
-        title={`${shown?.symbol ?? requested.symbol} · ${shown?.interval ?? requested.interval}`}
+        symbol={shown?.symbol ?? requested.symbol}
+        interval={shown?.interval ?? requested.interval}
         profileTs={shownProfile?.ts ?? null}
         error={error ?? profileFailure}
         notices={notices}

@@ -728,6 +728,24 @@ kbd {
   font-size: 9.5px;
 }
 
+.ticker-icon-sm {
+  width: 18px;
+  height: 18px;
+  margin-right: -4px;
+  border-radius: 4px;
+  font-size: 8px;
+}
+
+.ticker-icon-sm.ticker-icon-3,
+.ticker-icon-sm.ticker-icon-4 {
+  font-size: 6.5px;
+  letter-spacing: -0.04em;
+}
+
+.ticker-icon-sm .ticker-logo {
+  padding: 2px;
+}
+
 /* The session: a weekday a step at a time, or any up to the latest on a calendar */
 .session-picker {
   position: relative;

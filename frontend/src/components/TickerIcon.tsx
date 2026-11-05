@@ -71,13 +71,15 @@ type Props = {
   // Whether to ask the CDN for its logo: not for what's typed, a symbol
   // half written at each key
   withLogo?: boolean
+  // A small one, for a chart's legend
+  size?: 'small'
 }
 
 /**
  * A ticker's icon: a stock's or ETF's logo once it loads, over its letters on
  * its own color, which stay if it has none; an index's monogram.
  */
-export function TickerIcon({ ticker, withLogo = true }: Props) {
+export function TickerIcon({ ticker, withLogo = true, size }: Props) {
   // Rendered again once its logo loads or fails: what came of it is in
   // NO_LOGO and TILES
   const [, setSettled] = useState<string | null>(null)
@@ -91,7 +93,13 @@ export function TickerIcon({ ticker, withLogo = true }: Props) {
   return (
     <span
       // Smaller letters for 3 or 4 of them
-      className={icon.text.length > 2 ? `ticker-icon ticker-icon-${icon.text.length}` : 'ticker-icon'}
+      className={[
+        'ticker-icon',
+        icon.text.length > 2 && `ticker-icon-${icon.text.length}`,
+        size === 'small' && 'ticker-icon-sm',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       style={{ background: icon.color }}
       aria-hidden="true"
     >
