@@ -1,6 +1,6 @@
 # 02 · Capas e indicadores sincronizados
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [../spec.md](../spec.md)
 
@@ -19,3 +19,7 @@ Un indicador sincronizado que otro gráfico no puede dibujar (VWAP en un índice
 - [ ] Un gráfico maximizado propaga igual a los otros (montados).
 
 Blocked by: 01
+
+## Answer
+
+`changeActive` (gex, liquidity and indicators dropdowns) and the ⌥L / ⌥B `toggle` in `App.tsx` now go through `syncChange` instead of `updateChart`. The spreading itself (groups on only, hidden charts included, on/off copied for indicators so each chart keeps its own notice) is covered by ticket 01's `syncChange` tests; a maximized chart propagates the same, since all charts stay mounted and share the layout state.

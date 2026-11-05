@@ -29,6 +29,7 @@ import {
   saveLayout,
   setActive,
   setKind,
+  syncChange,
   updateChart,
   type ChartConfig,
   type LayoutKind,
@@ -242,7 +243,7 @@ function App() {
   // A layer of the active chart changed: the metric, the GEX, the liquidity
   // or the indicators
   const changeActive = (change: Partial<ChartConfig>) => {
-    setLayout((before) => updateChart(before, before.active, change))
+    setLayout((before) => syncChange(before, before.active, change))
   }
 
   // The drawing tool back to the cursor (a trend line half drawn goes with
@@ -296,7 +297,7 @@ function App() {
     const toggle = (layer: 'map' | 'bubbles') =>
       setLayout((before) => {
         const liquidity = before.charts[before.active].liquidity
-        return updateChart(before, before.active, {
+        return syncChange(before, before.active, {
           liquidity: { ...liquidity, [layer]: !liquidity[layer] },
         })
       })
