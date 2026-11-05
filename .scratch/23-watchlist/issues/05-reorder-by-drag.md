@@ -4,10 +4,10 @@
 
 **Blocked by:** 01 (Watchlist sidebar with a stored list)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Dropping a row at a new place reorders the list and persists it
-- [ ] Escape during a drag leaves the order unchanged
-- [ ] A drag doesn't count as a click on the row
-- [ ] The move works offline through the queue ("watchlist not saved")
-- [ ] The move function is pure and covered in vitest; the position update in pytest
+- [x] Dropping a row at a new place reorders the list and persists it
+- [x] Escape during a drag leaves the order unchanged
+- [x] A drag doesn't count as a click on the row
+- [x] The move works offline through the queue ("watchlist not saved")
+- [x] The move function is pure and covered in vitest; the position update in pytest

@@ -6,6 +6,8 @@ import {
   enqueue,
   loadSidebar,
   MIN_SIDEBAR_WIDTH,
+  moveSymbol,
+  dropPosition,
   saveSidebar,
   settle,
   sidebarOf,
@@ -16,6 +18,7 @@ import {
 
 const add = (symbol: string): WatchlistChange => ({ type: 'add', symbol })
 const remove = (symbol: string): WatchlistChange => ({ type: 'remove', symbol })
+const move = (symbol: string, position: number): WatchlistChange => ({ type: 'move', symbol, position })
 
 describe('clampSidebarWidth', () => {
   test('whole pixels, at least 180 and at most 40 % of the window', () => {
@@ -84,6 +87,36 @@ describe('the changes waiting', () => {
 
   test('laid over the saved list: added at the end once, removed gone', () => {
     expect(withPending(['SPY', 'QQQ'], [add('AAPL'), add('SPY'), remove('QQQ')])).toEqual(['SPY', 'AAPL'])
+  })
+})
+
+describe('moving a row', () => {
+  test('moveSymbol puts the symbol at the position, the rest keep their order', () => {
+    expect(moveSymbol(['A', 'B', 'C', 'D'], 'D', 1)).toEqual(['A', 'D', 'B', 'C'])
+    expect(moveSymbol(['A', 'B', 'C', 'D'], 'A', 3)).toEqual(['B', 'C', 'D', 'A'])
+    expect(moveSymbol(['A', 'B'], 'A', 9)).toEqual(['B', 'A'])
+    expect(moveSymbol(['A', 'B'], 'B', -3)).toEqual(['B', 'A'])
+  })
+
+  test('a symbol not in the list leaves it as it is', () => {
+    expect(moveSymbol(['A', 'B'], 'Z', 0)).toEqual(['A', 'B'])
+  })
+
+  test('laid over the saved list, a move is applied in its turn', () => {
+    expect(withPending(['A', 'B', 'C'], [move('C', 0), remove('B')])).toEqual(['C', 'A'])
+  })
+
+  test('a move of a symbol not yet saved adds it there', () => {
+    expect(withPending(['A', 'B'], [move('Z', 1)])).toEqual(['A', 'Z', 'B'])
+  })
+
+  test('dropPosition: the index among the others a row dropped at a gap takes', () => {
+    // gap k is before row k (0..n)
+    expect(dropPosition(0, 3)).toBe(2)
+    expect(dropPosition(2, 0)).toBe(0)
+    expect(dropPosition(1, 1)).toBe(1)
+    expect(dropPosition(1, 2)).toBe(1)
+    expect(dropPosition(1, 4)).toBe(3)
   })
 })
 

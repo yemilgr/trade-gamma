@@ -131,9 +131,10 @@ export function fetchWatchlist(): Promise<string[]> {
   return get('/api/watchlist')
 }
 
-/** Save a change to the watchlist: a symbol added at the end, or removed. */
+/** Save a change to the watchlist: a symbol added at the end, removed or moved. */
 export function saveWatchlistChange(change: WatchlistChange): Promise<void> {
   const path = `/api/watchlist/${encodeURIComponent(change.symbol)}`
+  if (change.type === 'move') return write('PUT', `${path}?position=${change.position}`)
   return write(change.type === 'add' ? 'PUT' : 'DELETE', path)
 }
 

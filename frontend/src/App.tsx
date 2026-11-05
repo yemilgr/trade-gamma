@@ -799,6 +799,7 @@ function App() {
           onLoad={(symbol) => loadTicker(typedTicker(symbol))}
           onAdd={(symbol) => changeWatchlist({ type: 'add', symbol })}
           onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
+          onMove={(symbol, position) => changeWatchlist({ type: 'move', symbol, position })}
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
         />
       )}
