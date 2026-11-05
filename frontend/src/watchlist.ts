@@ -107,6 +107,11 @@ export function dropPosition(from: number, gap: number): number {
   return gap > from ? gap - 1 : gap
 }
 
+/** What's on screen once a flush has refused some adds: those symbols are off it, whatever the reload says. */
+export function withoutRefusedAdds(shown: readonly string[], flush: WatchlistFlush): string[] {
+  return shown.filter((symbol) => !flush.refusedAdds.includes(symbol))
+}
+
 /** The changes waiting with one more: of each symbol only its last. */
 export function enqueue(pending: readonly WatchlistChange[], change: WatchlistChange): WatchlistChange[] {
   return [...pending.filter((waiting) => waiting.symbol !== change.symbol), change]
@@ -132,8 +137,9 @@ export function withPending(saved: readonly string[], pending: readonly Watchlis
 }
 
 // How a flush went: whether something still waits (the backend down or
-// failing), and the symbols a change was refused for good of, dropped
-export type WatchlistFlush = { unsaved: boolean; refused: string[] }
+// failing), and the symbols a change was refused for good of, dropped, and those of them
+// that were adds: not on the list, so off the screen at once
+export type WatchlistFlush = { unsaved: boolean; refused: string[]; refusedAdds: string[] }
 
 /** The changes waiting to be saved, sent one at a time in order, like the drawings'. */
 export class WatchlistQueue {
@@ -174,20 +180,22 @@ export class WatchlistQueue {
     if (this.sending) return null
     this.sending = true
     const refused: string[] = []
+    const refusedAdds: string[] = []
     try {
       while (this.pending.length > 0) {
         const change = this.pending[0]
         try {
           await this.send(change)
         } catch (error) {
-          if (!refusedForGood(error)) return { unsaved: true, refused }
+          if (!refusedForGood(error)) return { unsaved: true, refused, refusedAdds }
           refused.push(change.symbol)
+          if (change.type === 'add') refusedAdds.push(change.symbol)
           this.refusal = reasonOf(error)
         }
         this.pending = settle(this.pending, change)
         this.answered += 1
       }
-      return { unsaved: false, refused }
+      return { unsaved: false, refused, refusedAdds }
     } finally {
       this.sending = false
     }

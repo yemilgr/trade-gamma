@@ -8,7 +8,7 @@ Everything the browser remembers lives in `localStorage` (ADR 0002): view prefer
 
 ## Decision
 
-The watchlist is one ordered list of symbols in the backend's SQLite (`Store`), behind a REST API that needs no IB: `GET /api/watchlist`, `PUT /api/watchlist/{symbol}` (adds it, or moves it to a position) and `DELETE /api/watchlist/{symbol}`. Whether the sidebar is open and its width stay in `localStorage`: they are view preferences.
+The watchlist is one ordered list of symbols in the backend's SQLite (`Store`), behind a REST API: `GET /api/watchlist` and `DELETE /api/watchlist/{symbol}` need no IB, and `PUT /api/watchlist/{symbol}` (adds it, or moves it to a position) needs it only for a new symbol, which it validates with IB (404 if IB doesn't know the ticker, 503 if IB is down or silent, 409 "Watchlist full" at 30 symbols). The live quotes are not REST: while the sidebar is open they are streamed over `/ws` as `watchlist` messages. Whether the sidebar is open and its width stay in `localStorage`: they are view preferences.
 
 ## Considered options
 

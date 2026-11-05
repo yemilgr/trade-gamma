@@ -1,6 +1,8 @@
 // The watchlist's live quotes (spec 23): what the backend sends of each
 // symbol and how the sidebar shows it, pure
 
+import type { ConnectionStatus } from './ws.ts'
+
 // A true minus, as the drawings' and the account's labels have
 const MINUS = '−'
 
@@ -20,7 +22,7 @@ export type Quote = {
 export type QuoteTone = 'positive' | 'negative' | 'neutral'
 
 // Rounded to what's shown, so a move too small to show has no sign or colour
-function cents(value: number): number {
+function roundToShown(value: number): number {
   return Math.round(value * 100) / 100
 }
 
@@ -38,7 +40,7 @@ export function changeOf(quote: Quote): { change: number; percent: number } | nu
 }
 
 function signed(value: number, suffix: string): string {
-  const shown = cents(value)
+  const shown = roundToShown(value)
   const sign = shown > 0 ? '+' : shown < 0 ? MINUS : ''
   return `${sign}${CENTS.format(Math.abs(shown))}${suffix}`
 }
@@ -59,7 +61,7 @@ export function formatChangePercent(quote: Quote): string {
 export function quoteTone(quote: Quote): QuoteTone {
   const found = changeOf(quote)
   if (found === null) return 'neutral'
-  const shown = cents(found.change)
+  const shown = roundToShown(found.change)
   return shown > 0 ? 'positive' : shown < 0 ? 'negative' : 'neutral'
 }
 
@@ -71,10 +73,7 @@ export function quoteTitle(quote: Quote): string | undefined {
 }
 
 /** Whether the prices shown are old: IB dropped (the backend says so) or the backend is gone. */
-export function isStale(
-  serverStale: boolean,
-  status: 'active' | 'ib-disconnected' | 'no-backend',
-): boolean {
+export function isStale(serverStale: boolean, status: ConnectionStatus): boolean {
   return serverStale || status === 'no-backend'
 }
 

@@ -154,9 +154,9 @@ async def test_symbols_added_or_removed_while_watched_are_held_or_released(
     await quotes.watch(heard.append)
 
     await store.add_watchlist("QQQ")
-    await quotes.sync()
+    await quotes.list_changed()
     await store.remove_watchlist("SPY")
-    await quotes.sync()
+    await quotes.list_changed()
 
     assert ib.market_data_log == ["+SPY", "+QQQ", "-SPY"]
     await until(lambda: [q["symbol"] for q in heard[-1]["quotes"]] == ["QQQ"])
@@ -165,7 +165,7 @@ async def test_symbols_added_or_removed_while_watched_are_held_or_released(
 async def test_syncing_with_nobody_watching_opens_nothing(quotes, store, ib):
     await listed(store, "SPY")
 
-    await quotes.sync()
+    await quotes.list_changed()
 
     assert ib.market_data_log == []
 
@@ -276,3 +276,64 @@ async def test_a_refusal_is_forgotten_when_the_line_is_opened_again(
     ib.tick("SPX", last=5000.0, close=4990.0)
 
     assert heard[-1]["quotes"][0]["subscribed"] is True
+
+
+async def test_a_watcher_joining_counts_in_the_accounting_and_last(
+    quotes, store, ib, heard, clock
+):
+    await listed(store, "SPY")
+    assert quotes.last() is None
+
+    await quotes.watch(heard.append)
+
+    assert quotes.last() == heard[0]
+    # Another watcher joining at once is sent the same message, not skipped
+    other = []
+    await quotes.watch(other.append)
+    assert other == [heard[0]]
+    # and a change is not dropped as a repeat of an unrecorded message
+    clock.advance(5)
+    ib.tick("SPY", last=1.0, close=1.0)
+    assert quotes.last()["quotes"][0]["last"] == 1.0
+
+
+async def test_a_refusal_is_forgotten_when_a_price_arrives(quotes, store, ib, heard, clock):
+    await listed(store, "SPX")
+    await quotes.watch(heard.append)
+    clock.advance(5)
+    ib.errorEvent.emit(1, 354, "Requested market data is not subscribed", quotes._held["SPX"])
+    assert heard[-1]["quotes"][0]["subscribed"] is False
+    clock.advance(5)
+
+    ib.tick("SPX", last=5000.0, close=4990.0)
+
+    assert heard[-1]["quotes"][0]["subscribed"] is True
+    assert heard[-1]["quotes"][0]["last"] == 5000.0
+
+
+async def test_a_symbol_that_couldnt_be_quoted_is_retried_on_the_next_sync(
+    quotes, store, ib, heard
+):
+    await listed(store, "SPY", "NOPE")
+    ib.unknown_symbols.add("NOPE")
+    await quotes.watch(heard.append)
+    assert ib.market_data_log == ["+SPY"]
+
+    ib.unknown_symbols.clear()
+    await quotes.list_changed()
+
+    assert ib.market_data_log == ["+SPY", "+NOPE"]
+
+
+async def test_a_symbol_that_couldnt_be_quoted_is_retried_when_ib_returns(
+    quotes, subscriptions, store, ib, heard
+):
+    await listed(store, "SPY", "LATE")
+    ib.unknown_symbols.add("LATE")
+    await quotes.watch(heard.append)
+    ib.drop()
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+    ib.unknown_symbols.clear()
+
+    await subscriptions.resubscribe()
+    await until(lambda: "+LATE" in ib.market_data_log)

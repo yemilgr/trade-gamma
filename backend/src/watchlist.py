@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 SEND_EVERY_SECONDS = 1.0
 
 
-def _known(price: float) -> bool:
+def _is_price(price: float) -> bool:
     return price == price and price > 0
 
 
@@ -53,6 +53,7 @@ class WatchlistQuotes:
         self._message: dict | None = None
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
+        self._retry: asyncio.Task | None = None
         subscriptions.on_reopen.append(self.reopen)
         subscriptions.ib.errorEvent += self._on_error
 
@@ -64,9 +65,14 @@ class WatchlistQuotes:
         """Send listener the quotes now and on each change, holding the
         lines of the list while anybody watches."""
         self.listeners.add(listener)
-        await self._sync()
-        if listener in self.listeners:
-            listener(self._build())
+        await self._reconcile()
+        if listener not in self.listeners:
+            return
+        if self._build() != self._message:
+            # News for everybody, counted like any other send
+            self._send()
+        else:
+            listener(self._message)
 
     def unwatch(self, listener: Listener):
         """Stop sending to listener; with nobody left, release the lines."""
@@ -74,9 +80,10 @@ class WatchlistQuotes:
         if not self.listeners:
             self._release_all()
 
-    async def _sync(self):
+    async def _reconcile(self):
         """Hold the lines of the list's symbols and release those no longer
-        on it, if anybody watches."""
+        on it, if anybody watches; one that couldn't be quoted before is
+        tried again. Sends nothing."""
         async with self._lock:
             if not self.listeners:
                 return
@@ -93,9 +100,9 @@ class WatchlistQuotes:
                 except (UnknownTicker, ConnectionError) as error:
                     log.warning("Not quoting %s: %s", symbol, error)
 
-    async def sync(self):
+    async def list_changed(self):
         """The list changed: hold and release lines, and send the quotes."""
-        await self._sync()
+        await self._reconcile()
         if self.listeners:
             self._changed()
 
@@ -110,6 +117,9 @@ class WatchlistQuotes:
         tickers, and forget what IB refused and that it was down."""
         self._stale = False
         self._refused.clear()
+        if self.listeners and len(self._held) < len(self._symbols):
+            # Those IB couldn't place while it was down
+            self._retry = asyncio.create_task(self.list_changed())
         for symbol, contract in self._held.items():
             self._tickers[symbol].updateEvent -= self._on_update
             ticker = self.subscriptions.level_1(contract.symbol)
@@ -137,9 +147,11 @@ class WatchlistQuotes:
     def _release_all(self):
         for symbol in list(self._held):
             self._release(symbol)
-        if self._pending:
-            self._pending.cancel()
-            self._pending = None
+        for name in ("_pending", "_retry"):
+            task = getattr(self, name)
+            if task:
+                task.cancel()
+                setattr(self, name, None)
         self._message = None
         self._last_sent = None
 
@@ -148,7 +160,7 @@ class WatchlistQuotes:
         return {
             "symbol": symbol,
             "last": spot_price(ticker) if ticker else None,
-            "prev_close": ticker.close if ticker and _known(ticker.close) else None,
+            "prev_close": ticker.close if ticker and _is_price(ticker.close) else None,
             "subscribed": symbol not in self._refused,
         }
 
@@ -170,7 +182,12 @@ class WatchlistQuotes:
                 if self.listeners:
                     self._send()
 
-    def _on_update(self, _: Ticker):
+    def _on_update(self, ticker: Ticker):
+        # A price after a refusal: the subscription is there after all
+        if self._refused and spot_price(ticker) is not None:
+            for symbol, held in self._tickers.items():
+                if held is ticker:
+                    self._refused.discard(symbol)
         self._changed()
 
     def _changed(self):

@@ -144,16 +144,17 @@ async def receive_requests(
     with suppress(WebSocketDisconnect):
         while True:
             message = await websocket.receive_json()
-            if isinstance(message, dict) and message.get("type") == "watch_account":
+            kind = message.get("type") if isinstance(message, dict) else None
+            if kind == "watch_account":
                 account.add(client)
                 continue
-            if isinstance(message, dict) and message.get("type") == "watch_watchlist":
+            if kind == "watch_watchlist":
                 await quotes.watch(client)
                 continue
-            if isinstance(message, dict) and message.get("type") == "unwatch_watchlist":
+            if kind == "unwatch_watchlist":
                 quotes.unwatch(client)
                 continue
-            if not isinstance(message, dict) or message.get("type") != "subscribe":
+            if kind != "subscribe":
                 continue
             wanted = wanted_subscriptions(message)
             if wanted is None:
@@ -370,13 +371,13 @@ def create_app(
             await store.add_watchlist(symbol)
         if position is not None:
             await store.move_watchlist(symbol, position)
-        await quotes.sync()
+        await quotes.list_changed()
 
     @app.delete("/api/watchlist/{symbol}", status_code=204)
     async def remove_from_watchlist(symbol: str):
         """Remove the symbol, if it's in the list."""
         await store.remove_watchlist(symbol)
-        await quotes.sync()
+        await quotes.list_changed()
 
     @app.get("/api/drawings/{symbol}")
     async def drawings(symbol: str):

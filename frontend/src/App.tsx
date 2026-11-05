@@ -15,6 +15,7 @@ import {
   saveSidebar,
   WatchlistQueue,
   withPending as withWatchlistPending,
+  withoutRefusedAdds,
   addOutcome,
   type WatchlistChange,
   type WatchlistFlush,
@@ -511,6 +512,7 @@ function App() {
     setWatchlistUnsaved(result.unsaved)
     if (result.refused.length > 0) {
       setWatchlistNotice(watchlistQueue.lastRefusal)
+      setWatchlist((before) => withoutRefusedAdds(before, result))
       setWatchlistReloads((count) => count + 1)
     }
   }, [watchlistQueue])

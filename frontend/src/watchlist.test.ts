@@ -17,6 +17,7 @@ import {
   sidebarOf,
   WatchlistQueue,
   withPending,
+  withoutRefusedAdds,
   type WatchlistChange,
 } from './watchlist.ts'
 
@@ -135,7 +136,7 @@ describe('WatchlistQueue', () => {
     const result = await queue.add(add('SPY'))
 
     expect(sent).toEqual([add('SPY')])
-    expect(result).toEqual({ unsaved: false, refused: [] })
+    expect(result).toEqual({ unsaved: false, refused: [], refusedAdds: [] })
     expect(queue.waiting).toEqual([])
   })
 
@@ -148,11 +149,11 @@ describe('WatchlistQueue', () => {
       async () => [],
     )
 
-    expect(await queue.add(add('SPY'))).toEqual({ unsaved: true, refused: [] })
+    expect(await queue.add(add('SPY'))).toEqual({ unsaved: true, refused: [], refusedAdds: [] })
     expect(queue.waiting).toEqual([add('SPY')])
 
     down = false
-    expect(await queue.flush()).toEqual({ unsaved: false, refused: [] })
+    expect(await queue.flush()).toEqual({ unsaved: false, refused: [], refusedAdds: [] })
     expect(queue.waiting).toEqual([])
   })
 
@@ -164,8 +165,23 @@ describe('WatchlistQueue', () => {
       async () => [],
     )
 
-    expect(await queue.add(add('ZZZ'))).toEqual({ unsaved: false, refused: ['ZZZ'] })
+    expect(await queue.add(add('ZZZ'))).toEqual({ unsaved: false, refused: ['ZZZ'], refusedAdds: ['ZZZ'] })
     expect(queue.waiting).toEqual([])
+  })
+
+  test('a refused add is off the screen at once, with no reload', async () => {
+    const queue = new WatchlistQueue(
+      async () => {
+        throw new ApiError(404, 'unknown')
+      },
+      async () => ['SPY'],
+    )
+    const onScreen = withPending(['SPY'], [add('ZZZ')])
+    expect(onScreen).toEqual(['SPY', 'ZZZ'])
+
+    const result = await queue.add(add('ZZZ'))
+
+    expect(withoutRefusedAdds(onScreen, result!)).toEqual(['SPY'])
   })
 
   test('load lays what waits over what the backend has', async () => {

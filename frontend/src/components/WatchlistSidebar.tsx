@@ -155,6 +155,8 @@ export function WatchlistSidebar({
     return gap
   }
   const startRow = (event: PointerEvent<HTMLButtonElement>, symbol: string, index: number) => {
+    // A new press: the click of an earlier drag, if it never came, is over
+    justDragged.current = false
     if (event.button !== 0) return
     event.currentTarget.setPointerCapture(event.pointerId)
     update({
@@ -175,16 +177,13 @@ export function WatchlistSidebar({
   }
   const endRow = (event: PointerEvent<HTMLButtonElement>) => {
     const current = dragRef.current
-    if (!current) {
-      // Let go after Escape cancelled the drag: its click is still to come
-      if (justDragged.current) setTimeout(() => (justDragged.current = false), 0)
-      return
-    }
+    // After Escape cancelled the drag, its click is still to come, and
+    // justDragged waits for it
+    if (!current) return
     update(null)
     if (!current.moved) return
     // The click that follows the let-go must not load the ticker
     justDragged.current = true
-    setTimeout(() => (justDragged.current = false), 0)
     if (event.type === 'pointercancel') return
     const position = dropPosition(current.index, current.gap)
     if (position !== current.index) onMove(current.symbol, position)
@@ -285,13 +284,18 @@ export function WatchlistSidebar({
                 data-symbol={symbol}
                aria-current={symbol === active ? 'true' : undefined}
                 onClick={() => {
-                  if (!justDragged.current) onLoad(symbol)
+                  // The click ending a drag only drops the row
+                  if (justDragged.current) justDragged.current = false
+                  else onLoad(symbol)
                 }}
                 onPointerDown={(event) => startRow(event, symbol, index)}
                 onPointerMove={moveRow}
                 onPointerUp={endRow}
                 onPointerCancel={endRow}
-                onKeyDown={(event) => rowKey(event, symbol)}
+                onKeyDown={(event) => {
+                  justDragged.current = false
+                  rowKey(event, symbol)
+                }}
               >
                 <span className="watchlist-symbol">{symbol}</span>
                 {(() => {
