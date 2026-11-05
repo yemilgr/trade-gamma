@@ -1,6 +1,6 @@
 # 03 — Órdenes activas
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**orden activa**). Spec: [21 — Cuenta](../spec.md): "Órdenes activas (Open orders)". Decisión: [ADR 0003](../../../docs/adr/0003-account-is-read-only-and-not-recorded.md) (las órdenes de todas las aplicaciones).

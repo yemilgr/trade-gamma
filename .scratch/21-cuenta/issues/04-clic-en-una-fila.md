@@ -1,6 +1,6 @@
 # 04 — Clic en una fila
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02, 03
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**tenencia**, **orden activa**, **lanzador**). Spec: [21 — Cuenta](../spec.md): "Clic en una fila".

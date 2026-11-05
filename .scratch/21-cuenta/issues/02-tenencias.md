@@ -1,6 +1,6 @@
 # 02 — Tenencias
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**tenencia**). Spec: [21 — Cuenta](../spec.md): "Tenencias (Positions)".
