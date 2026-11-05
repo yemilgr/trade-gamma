@@ -6,6 +6,9 @@ import {
   dividers,
   equalize,
   moveDivider,
+  NO_SYNC,
+  setSync,
+  syncChange,
   MIN_CHART_HEIGHT,
   MIN_CHART_WIDTH,
   resize,
@@ -87,6 +90,7 @@ const layout = (kind: LayoutKind, charts: ChartConfig[], active = 0): Layout => 
   charts,
   active,
   sizes: {},
+  sync: NO_SYNC,
 })
 
 const symbols = (l: Layout) => l.charts.map((c) => `${c.symbol} ${c.interval}`)
@@ -160,6 +164,70 @@ describe('updateChart', () => {
     expect(changed.charts[1]).toEqual({ ...chart('SPX'), metric: 'OI' })
     expect(changed.charts[0]).toEqual(chart('SPY'))
     expect(two.charts[1].symbol).toBe('QQQ')
+  })
+})
+
+describe('syncChange', () => {
+  const three = (sync: Partial<typeof NO_SYNC>) => ({
+    ...layout('2-cols', [chart('SPY'), chart('QQQ'), chart('SPX')]),
+    sync: { ...NO_SYNC, ...sync },
+  })
+
+  test('with the group on, changes every chart, the hidden ones too', () => {
+    const changed = syncChange(three({ interval: true }), 0, { interval: '1h' })
+    expect(changed.charts.map((c) => c.interval)).toEqual(['1h', '1h', '1h'])
+  })
+
+  test('with the group off, changes only the chart asked', () => {
+    const changed = syncChange(three({ indicators: true }), 1, { interval: '1h' })
+    expect(changed.charts.map((c) => c.interval)).toEqual(['5m', '1h', '5m'])
+  })
+
+  test('never spreads the ticker', () => {
+    const changed = syncChange(three({ interval: true, gex: true }), 0, { symbol: 'AAPL', interval: '1h' })
+    expect(changed.charts.map((c) => c.symbol)).toEqual(['AAPL', 'QQQ', 'SPX'])
+    expect(changed.charts.map((c) => c.interval)).toEqual(['1h', '1h', '1h'])
+  })
+
+  test('of a change in two groups spreads only the one on', () => {
+    const changed = syncChange(three({ gex: true }), 2, { metric: 'OI', interval: '1h' })
+    expect(changed.charts.map((c) => `${c.metric} ${c.interval}`)).toEqual(['OI 5m', 'OI 5m', 'OI 1h'])
+  })
+
+  test('spreads the layers of the GEX, liquidity and indicators groups', () => {
+    const on = three({ gex: true, liquidity: true, indicators: true })
+    const gex = { ...chart('X').gex, bars: false }
+    const liquidity = { ...chart('X').liquidity, map: false }
+    const indicators = { ...chart('X').indicators, vwap: true }
+    const changed = syncChange(on, 1, { gex, liquidity, indicators })
+    for (const c of changed.charts) expect(c).toMatchObject({ gex, liquidity, indicators })
+  })
+
+  test('leaves the layout as it was', () => {
+    const l = three({ interval: true })
+    syncChange(l, 0, { interval: '1h' })
+    expect(l.charts.map((c) => c.interval)).toEqual(['5m', '5m', '5m'])
+  })
+})
+
+describe('setSync', () => {
+  const mixed = () =>
+    layout('2-cols', [chart('SPY'), { ...chart('QQQ', '1h'), metric: 'OI' }, chart('SPX')], 1)
+
+  test('turning a group on copies the active chart\'s fields to all', () => {
+    const on = setSync(mixed(), 'interval', true)
+    expect(on.sync).toEqual({ ...NO_SYNC, interval: true })
+    expect(on.charts.map((c) => c.interval)).toEqual(['1h', '1h', '1h'])
+    expect(on.charts.map((c) => c.metric)).toEqual(['VOL', 'OI', 'VOL'])
+    const gex = setSync(mixed(), 'gex', true)
+    expect(gex.charts.map((c) => c.metric)).toEqual(['OI', 'OI', 'OI'])
+  })
+
+  test('turning a group off only changes the switch', () => {
+    const l = { ...mixed(), sync: { ...NO_SYNC, interval: true } }
+    const off = setSync(l, 'interval', false)
+    expect(off.sync).toEqual(NO_SYNC)
+    expect(off.charts).toEqual(l.charts)
   })
 })
 
@@ -332,6 +400,26 @@ describe('the layout kept in the browser', () => {
     saveLayout(four)
 
     expect(loadLayout()).toEqual(four)
+  })
+
+  test('keeps the sync switches, each as off if it is missing or not a boolean', () => {
+    const store = {}
+    stubStorage(store)
+    const on = { ...layout('2-cols', [chart('SPY'), chart('QQQ')]), sync: { interval: true, indicators: false, gex: true, liquidity: false } }
+    saveLayout(on)
+    expect(loadLayout().sync).toEqual(on.sync)
+
+    stubStorage(kept({ kind: '1', charts: [chart('SPY')], active: 0, sizes: {}, sync: { interval: true, gex: 'yes', liquidity: 1 } }))
+    expect(loadLayout().sync).toEqual({ ...NO_SYNC, interval: true })
+    stubStorage(kept({ kind: '1', charts: [chart('SPY')], active: 0, sizes: {}, sync: 'all' }))
+    expect(loadLayout().sync).toEqual(NO_SYNC)
+  })
+
+  test('a layout kept before sync, and the one of before layouts, load with all off', () => {
+    stubStorage(kept({ kind: '1', charts: [chart('SPY')], active: 0, sizes: {} }))
+    expect(loadLayout().sync).toEqual(NO_SYNC)
+    stubStorage({})
+    expect(loadLayout().sync).toEqual(NO_SYNC)
   })
 
   test('is first the chart of before, from what this browser kept of it', () => {

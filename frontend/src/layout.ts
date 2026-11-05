@@ -233,6 +233,24 @@ export type Layout = {
   // The index of the active chart, always one shown
   active: number
   sizes: Sizes
+  // Which groups of a chart's settings a change spreads to every chart (spec 22)
+  sync: Sync
+}
+
+// The groups of a chart's settings that can be synchronised, and which are
+export type SyncGroup = 'interval' | 'indicators' | 'gex' | 'liquidity'
+export type Sync = Record<SyncGroup, boolean>
+
+export const SYNC_GROUPS: SyncGroup[] = ['interval', 'indicators', 'gex', 'liquidity']
+
+export const NO_SYNC: Sync = { interval: false, indicators: false, gex: false, liquidity: false }
+
+// The fields of ChartConfig each group has; the ticker is in none
+const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
+  interval: ['interval'],
+  indicators: ['indicators'],
+  gex: ['metric', 'gex'],
+  liquidity: ['liquidity'],
 }
 
 /**
@@ -264,6 +282,42 @@ export function updateChart(layout: Layout, index: number, change: Partial<Chart
   if (!(index in layout.charts)) return layout
   const charts = layout.charts.map((chart, i) => (i === index ? { ...chart, ...change } : chart))
   return { ...layout, charts }
+}
+
+/**
+ * Layout with the chart at index changed as updateChart does, and the fields
+ * of change in a group that's on given to every chart too, hidden ones
+ * included. The ticker and the fields of a group that's off are the one's.
+ */
+export function syncChange(layout: Layout, index: number, change: Partial<ChartConfig>): Layout {
+  if (!(index in layout.charts)) return layout
+  const spread: Partial<ChartConfig> = {}
+  for (const group of SYNC_GROUPS) {
+    if (!layout.sync[group]) continue
+    for (const field of SYNC_FIELDS[group]) {
+      if (field in change) Object.assign(spread, { [field]: change[field] })
+    }
+  }
+  const charts = layout.charts.map((chart, i) => ({
+    ...chart,
+    ...(i === index ? change : {}),
+    ...structuredClone(spread),
+  }))
+  return { ...layout, charts }
+}
+
+/**
+ * Layout with group on or off. Turning it on gives every chart the active
+ * one's fields of the group; turning it off only changes the switch.
+ */
+export function setSync(layout: Layout, group: SyncGroup, on: boolean): Layout {
+  const sync = { ...layout.sync, [group]: on }
+  if (!on) return { ...layout, sync }
+  const active = layout.charts[layout.active]
+  const copy: Partial<ChartConfig> = {}
+  for (const field of SYNC_FIELDS[group]) Object.assign(copy, { [field]: active[field] })
+  const charts = layout.charts.map((chart) => ({ ...chart, ...structuredClone(copy) }))
+  return { ...layout, charts, sync }
 }
 
 // The least a chart is, in pixels, however a split is dragged
@@ -429,6 +483,17 @@ function sizesOf(value: unknown): Sizes {
   return sizes
 }
 
+/** The switches value has, each off unless it's true. */
+function syncOf(value: unknown): Sync {
+  const kept = isKept(value) ? value : {}
+  return {
+    interval: kept.interval === true,
+    indicators: kept.indicators === true,
+    gex: kept.gex === true,
+    liquidity: kept.liquidity === true,
+  }
+}
+
 /**
  * The layout this browser kept, each field it has no valid value for as at
  * first: a chart's interval 5m, a layer as its own loader has it, an
@@ -447,12 +512,12 @@ export function loadLayout(): Layout {
       ? kept.charts.flatMap((chart) => chartOf(chart) ?? []).slice(0, MAX_CHARTS)
       : []
   if (!isKept(kept) || charts.length === 0) {
-    return { kind: '1', charts: [chartOfBefore()], active: 0, sizes: {} }
+    return { kind: '1', charts: [chartOfBefore()], active: 0, sizes: {}, sync: NO_SYNC }
   }
   const kind = LAYOUT_KINDS.includes(kept.kind as LayoutKind) ? (kept.kind as LayoutKind) : '1'
   const active = typeof kept.active === 'number' && Number.isInteger(kept.active) ? kept.active : 0
   return setKind(
-    { kind, charts, active: active >= 0 && active < charts.length ? active : 0, sizes: sizesOf(kept.sizes) },
+    { kind, charts, active: active >= 0 && active < charts.length ? active : 0, sizes: sizesOf(kept.sizes), sync: syncOf(kept.sync) },
     kind,
   )
 }
