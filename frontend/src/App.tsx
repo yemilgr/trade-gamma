@@ -29,11 +29,8 @@ import {
   saveLayout,
   setActive,
   setKind,
-<<<<<<< HEAD
   syncChange,
-=======
   syncHiddenInterval,
->>>>>>> worktree-agent-a076320439eaa3a63
   updateChart,
   type ChartConfig,
   type LayoutKind,
