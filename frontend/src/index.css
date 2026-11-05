@@ -1744,3 +1744,157 @@ kbd {
   --top: 2px;
   --height: 8px;
 }
+
+/* The account drawer (spec 21): under the charts, across the whole app */
+.account-drawer {
+  position: relative;
+  flex: none;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.account-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-strip:hover {
+  color: var(--text);
+}
+
+.account-strip:focus-visible,
+.account-toggle:focus-visible,
+.account-resize:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.account-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The top edge, dragged to resize */
+.account-resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 1;
+  touch-action: none;
+}
+
+.account-resize:hover {
+  background: var(--selected, var(--border));
+}
+
+.account-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 16px;
+}
+
+.account-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.account-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.account-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.account-toggle:hover {
+  color: var(--text);
+}
+
+.account-header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.account-field dt {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.account-field dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-pnl-positive {
+  color: var(--positive);
+}
+
+.account-pnl-negative {
+  color: var(--negative);
+}
+
+.account-mode {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.account-mode-live {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.account-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}

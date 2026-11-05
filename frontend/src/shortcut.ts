@@ -87,6 +87,14 @@ export const LIQUIDITY_MAP: Shortcut = {
   matches: (event) => altOnly(event) && event.code === 'KeyL',
 }
 
+// Opens or closes the account drawer. By the key's place: on a Mac, ⌥A types å
+export const ACCOUNT: Shortcut = {
+  hint: IS_MAC ? '⌥A' : 'Alt A',
+  keys: 'Alt+A',
+  description: 'Show or hide account',
+  matches: (event) => altOnly(event) && event.code === 'KeyA',
+}
+
 // By the key's place: on a Mac, ⌥H types ˙ (‘ on a Spanish keyboard)
 export const HLINE_TOOL: Shortcut = {
   hint: IS_MAC ? '⌥H' : 'Alt H',
@@ -148,6 +156,7 @@ export const SHORTCUTS: Shortcut[] = [
   RESET_VIEW,
   LIQUIDITY_MAP,
   BUBBLES,
+  ACCOUNT,
   HLINE_TOOL,
   TREND_TOOL,
   MAXIMIZE_CHART,

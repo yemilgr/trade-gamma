@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { loadDrawer, saveDrawer } from './account.ts'
 import { fetchDrawings, fetchLiquidity, saveDrawingChange } from './api.ts'
+import { AccountDrawer } from './components/AccountDrawer.tsx'
 import {
   ChartView,
   type ChartReport,
@@ -33,6 +35,7 @@ import {
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import {
+  ACCOUNT,
   ACTIVATE_CHART,
   activatedChart,
   BUBBLES,
@@ -58,7 +61,7 @@ import {
 } from './tickerData.ts'
 import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { Profile } from './types.ts'
+import type { AccountMessage, Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
 import { hear, useBackendSocket, type ConnectionStatus, type Subscription } from './ws.ts'
 
@@ -122,6 +125,10 @@ function App() {
   const [drawingsFailed, setDrawingsFailed] = useState<string[]>([])
   // Whether a change hasn't been saved yet, the backend down or failing
   const [drawingsUnsaved, setDrawingsUnsaved] = useState(false)
+  // The account as last heard, and whether its drawer is open and how tall
+  const [account, setAccount] = useState<AccountMessage | null>(null)
+  const [drawer, setDrawer] = useState(loadDrawer)
+  const toggleDrawer = useCallback(() => setDrawer((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
   // The changes waiting to be saved, sent in order, and the drawings loaded
@@ -152,6 +159,7 @@ function App() {
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
+  useEffect(() => saveDrawer(drawer), [drawer])
 
   // The active chart as it last said, else as it opens
   const view: ChartReport = reports[active] ?? {
@@ -322,6 +330,10 @@ function App() {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
         if (!dialogOpen) toggle('bubbles')
+      } else if (ACCOUNT.matches(event)) {
+        // Nor does a Mac type å in the field focused
+        event.preventDefault()
+        if (!dialogOpen) toggleDrawer()
       } else if (TYPED_TICKER.matches(event) && typedOutsideFieldsAndDialogs(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
@@ -334,7 +346,16 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [launcher, intervalDialog, confirmRemoveAll, dialogOpen, activeChart, shownCount, activate])
+  }, [
+    launcher,
+    intervalDialog,
+    confirmRemoveAll,
+    dialogOpen,
+    activeChart,
+    shownCount,
+    activate,
+    toggleDrawer,
+  ])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
   // interval, session or profile change), and again when asked to. What
@@ -402,9 +423,13 @@ function App() {
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
   const { status, market } = useBackendSocket(subscriptions, (message) => {
-    if (message.type === 'candle') candleListeners.send(message)
+    if (message.type === 'account') setAccount(message)
+    else if (message.type === 'candle') candleListeners.send(message)
     else setTickers((before) => receive(before, message))
   })
+  // Without the backend what's shown is the last it said, stale
+  const shownAccount =
+    account?.available && status === 'no-backend' ? { ...account, stale: true } : account
   // IB, or the backend, back: the charts ask for their view again, to fill
   // the gap between the cache and the live candles, or to load what failed
   // without them. What's on screen stays while it loads
@@ -618,6 +643,12 @@ function App() {
           }}
         </LayoutGrid>
       </main>
+      <AccountDrawer
+        account={shownAccount}
+        state={drawer}
+        onToggle={toggleDrawer}
+        onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
+      />
     </div>
   )
 }

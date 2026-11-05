@@ -106,3 +106,17 @@ export function RestoreGlyph() {
     </svg>
   )
 }
+
+/** The account drawer's toggle: a chevron, up while it's closed (it opens upward) and down while it's open. */
+export function ChevronGlyph({ open }: { open: boolean }) {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path
+        d={open ? 'M4.5 7.5L10 13l5.5-5.5' : 'M4.5 12.5L10 7l5.5 5.5'}
+        {...stroke}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  )
+}

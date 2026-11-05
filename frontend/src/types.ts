@@ -20,6 +20,28 @@ export type Candle = {
 
 export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }
 
+// The brokerage account (spec 21): its balances and P&L of the day, a null
+// where IB sent none. stale: IB is down and this is what was last heard.
+// available false: IB has no account to read
+export type AccountMessage =
+  | {
+      type: 'account'
+      available: true
+      stale: boolean
+      account: string
+      mode: 'paper' | 'live'
+      // How many accounts IB manages: the first is the one shown
+      accounts: number
+      currency: string
+      net_liquidation: number | null
+      cash: number | null
+      buying_power: number | null
+      daily_pnl: number | null
+      // Of the equity the day started with
+      daily_pnl_pct: number | null
+    }
+  | { type: 'account'; available: false; stale: false; account: null }
+
 export type SpotMessage = { type: 'spot'; symbol: string; price: number; ts: string }
 
 // The candle in progress, each time it changes
@@ -134,4 +156,4 @@ export type LiveMessage =
   | BookMessage
   | LiquidityMessage
 
-export type ServerMessage = StatusMessage | LiveMessage
+export type ServerMessage = StatusMessage | AccountMessage | LiveMessage

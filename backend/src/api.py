@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, FiniteFloat
 
 from . import gex
+from .account import AccountStream
 from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
 from .contracts import Contracts, NoHours, UnknownTicker
@@ -127,14 +128,20 @@ def wanted_subscriptions(message: dict) -> list[tuple[str, Interval]] | None:
     return wanted
 
 
-async def receive_subscriptions(
-    websocket: WebSocket, subscriptions: Subscriptions, client: Listener
+async def receive_requests(
+    websocket: WebSocket,
+    subscriptions: Subscriptions,
+    client: Listener,
+    account: AccountStream,
 ):
-    """Subscribe client to the list each of its subscribe messages asks
-    for, until it closes."""
+    """Serve what client asks for until it closes: the list each of its
+    subscribe messages asks for, and the account if it asks to watch it."""
     with suppress(WebSocketDisconnect):
         while True:
             message = await websocket.receive_json()
+            if isinstance(message, dict) and message.get("type") == "watch_account":
+                account.add(client)
+                continue
             if not isinstance(message, dict) or message.get("type") != "subscribe":
                 continue
             wanted = wanted_subscriptions(message)
@@ -178,6 +185,7 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     search = Search(connection.ib)
+    account = AccountStream(connection.ib, now=now, sleep=sleep)
     scheduler = Scheduler(
         chain,
         contracts,
@@ -190,6 +198,7 @@ def create_app(
     )
 
     resubscribing: set[asyncio.Task] = set()
+    starting_account: set[asyncio.Task] = set()
 
     # What IB's old connection held is gone with it: its waits are given up,
     # and what clients watch is requested again from the new one
@@ -197,10 +206,14 @@ def create_app(
         if status == "disconnected":
             scheduler.interrupt()
             subscriptions.interrupt()
+            account.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
             task.add_done_callback(resubscribing.discard)
+            task = asyncio.create_task(account.start())
+            starting_account.add(task)
+            task.add_done_callback(starting_account.discard)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -211,9 +224,10 @@ def create_app(
         yield
         await scheduler.stop()
         scheduler.on_market.remove(subscriptions.on_market)
+        account.stop()
         await connection.stop()
         connection.on_status.remove(on_ib_status)
-        for task in resubscribing:
+        for task in resubscribing | starting_account:
             task.cancel()
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
@@ -245,6 +259,14 @@ def create_app(
     @app.get("/api/health")
     def health():
         return {"ib": connection.status, "market": scheduler.market}
+
+    @app.get("/api/account")
+    def get_account():
+        """The account as last heard of IB; a 503 while nothing is known."""
+        message = account.last()
+        if message is None:
+            return JSONResponse({"error": "no account data yet"}, status_code=503)
+        return message
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
@@ -345,7 +367,7 @@ def create_app(
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
-            receive_subscriptions(websocket, subscriptions, send)
+            receive_requests(websocket, subscriptions, send, account)
         )
         try:
             while True:
@@ -361,6 +383,7 @@ def create_app(
             connection.on_status.remove(on_status)
             scheduler.on_market.remove(on_status)
             closed.cancel()
+            account.remove(send)
             subscriptions.unsubscribe(send)
 
     # Last, so /api and /ws are matched first

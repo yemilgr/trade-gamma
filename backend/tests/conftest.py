@@ -28,6 +28,7 @@ import pytest
 from eventkit import Event
 from fastapi.testclient import TestClient
 from ib_async import (
+    AccountValue,
     BarData,
     BarDataList,
     Contract,
@@ -37,6 +38,7 @@ from ib_async import (
     Option,
     OptionChain,
     OptionComputation,
+    PnL,
     TickAttribLast,
     TickByTickAllLast,
     Ticker,
@@ -138,6 +140,17 @@ class FakeIB:
         # answers a snapshot of one with error 354, and no prices
         self.not_subscribed: set[str] = set()
         self.errorEvent = Event("errorEvent")
+        # The accounts IB manages, the values it has sent of them, and every
+        # subscription to the account requested (+updates, +pnl) and
+        # cancelled (-pnl), in order
+        self.accounts: list[str] = ["DU815011"]
+        self.account_values: list[AccountValue] = []
+        self.account_log: list[str] = []
+        # IB never answers the request for the account, or fails it
+        self.account_unanswered = False
+        self.account_error: Exception | None = None
+        self.accountValueEvent = Event("accountValueEvent")
+        self.pnlEvent = Event("pnlEvent")
         self._req_ids = itertools.count(1)
         # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
         # SMART entries' expirations and strikes make the option contracts
@@ -172,6 +185,45 @@ class FakeIB:
 
     def isConnected(self) -> bool:
         return self.connected
+
+    # The account
+    def managedAccounts(self) -> list[str]:
+        return list(self.accounts)
+
+    def accountValues(self, account: str = "") -> list[AccountValue]:
+        return [v for v in self.account_values if account in ("", v.account)]
+
+    async def reqAccountUpdatesAsync(self, account: str):
+        self.account_log.append(f"+updates {account}")
+        if self.account_unanswered:
+            await asyncio.Future()
+        if self.account_error:
+            raise self.account_error
+
+    def reqPnL(self, account: str, modelCode: str = "") -> PnL:
+        self.account_log.append(f"+pnl {account}")
+        return PnL(account=account)
+
+    def cancelPnL(self, account: str, modelCode: str = ""):
+        self.account_log.append(f"-pnl {account}")
+
+    def set_account_value(
+        self, tag: str, value: str, currency: str = "BASE", account: str | None = None
+    ):
+        """IB sends a value of the account (the first one's, if none is
+        given): it replaces the one of its tag and currency."""
+        account = account or self.accounts[0]
+        value = AccountValue(account, tag, value, currency, "")
+        self.account_values = [
+            v
+            for v in self.account_values
+            if (v.account, v.tag, v.currency) != (account, tag, currency)
+        ] + [value]
+        self.accountValueEvent.emit(value)
+
+    def set_daily_pnl(self, daily_pnl: float, account: str | None = None):
+        """IB streams the account's P&L of the day."""
+        self.pnlEvent.emit(PnL(account=account or self.accounts[0], dailyPnL=daily_pnl))
 
     def disconnect(self):
         if self.connected_port is None:

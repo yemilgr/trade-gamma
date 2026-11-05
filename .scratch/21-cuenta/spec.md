@@ -10,7 +10,7 @@ Para operar con el mapa de gamma hay que mirar la cuenta en otra aplicación (tr
 
 Un cajón de toda la app, bajo la disposición y a todo su ancho. Solo lee: no cierra, cancela ni envía nada.
 
-- **Cerrado**: una franja de una línea, `Account DUN815011 · Net Liq $2,576 · P&L +$0.00`, con un botón para abrirlo. Cerrado por defecto la primera vez.
+- **Cerrado**: una franja de una línea, `Account DUN815011 · Net Liq $2,576 · P&L +$0.00` (`--` mientras IB no mande el P&L), con el distintivo PAPER / LIVE y un botón para abrirlo; con IB o el backend caídos, el sufijo `stale`. Cerrado por defecto la primera vez.
 - **Abierto**: la cabecera de la cuenta y, debajo, **Positions** y **Open orders** lado a lado.
 - **⌥A / Alt+A** (`ACCOUNT`, por `event.code`, ⌥A escribe `å`) lo abre y lo cierra; nada con un diálogo abierto.
 - Su altura se arrastra desde el borde superior, con tope del 50 % de la ventana, y un mínimo que deja ver la cabecera y una fila. Abierto o cerrado y la altura van a `localStorage` (`trade-gamma.account`); una altura guardada que ya no cabe se ajusta al abrir.
@@ -47,11 +47,11 @@ Una tenencia o una orden carga su subyacente en el gráfico activo (`SPY 06 Nov 
 ## Datos
 
 - El backend mantiene las suscripciones de cuenta (valores, P&L, tenencias, órdenes) mientras IB está conectado, solo en memoria: nada a SQLite ni a los logs más allá de avisos (ADR 0003). La conexión sigue en `readonly=True`.
-- `/ws` envía un mensaje `account` (cabecera, tenencias y órdenes) en cada cambio, agrupado a uno por segundo como mucho, y al conectar. `GET /api/account` sirve el último estado al abrir la página; sin estado todavía, un 503 `{"error"}`.
+- `/ws` envía un mensaje `account` (cabecera, tenencias y órdenes) a quien lo pide con `{"type": "watch_account"}` (la página, al abrir el socket, así los demás clientes no lo reciben), al momento y en cada cambio, agrupado a uno por segundo como mucho. `GET /api/account` sirve el último estado al abrir la página; sin estado todavía, un 503 `{"error"}`.
 - **IB caído**: el último estado visto, marcado `stale`. Tras reiniciar el backend, vacío hasta que IB responda.
 - **IB conectado sin cuentas o sin permiso**: el cajón (y la franja) dicen `Account data unavailable`, sin tablas, y el backend lo registra una vez por conexión (WARNING). Los gráficos no se ven afectados.
 - Un campo suelto que IB no manda: `--`, con un WARNING una vez por conexión que nombra lo que falta.
-- Con el mercado cerrado no cambia nada: la cuenta es la que IB da.
+- Con el mercado cerrado no cambia nada: la cuenta es la que IB da. IB no manda ningún P&L del día (`reqPnL`, `dailyPnL` queda `nan`) con el mercado cerrado y sin posiciones, y entonces es `--` (trade-kit lo da por 0): pendiente de decidir si una cuenta sin posiciones lo muestra como `+$0.00`.
 
 ## Fuera de alcance
 
@@ -62,7 +62,7 @@ Una tenencia o una orden carga su subyacente en el gráfico activo (`SPY 06 Nov 
 
 ## Implementación
 
-- **Backend**: `account.py`, el estado en memoria y las suscripciones de ib_async a la cuenta, que `Subscriptions` reabre cuando IB vuelve (`resubscribe()`) y que se marcan `stale` al caer (`IBConnection.on_status`). `api.py`: `GET /api/account` y el mensaje `account` de `/ws`, con su pydantic en `models.py`.
+- **Backend**: `account.py`, el estado en memoria y las suscripciones de ib_async a la cuenta, que `Subscriptions` reabre cuando IB vuelve (`resubscribe()`) y que se marcan `stale` al caer (`IBConnection.on_status`). `api.py`: `GET /api/account` y el mensaje `account` de `/ws` (un `dict`, como los otros mensajes; sin pydantic).
 - **Frontend**: `account.ts` (el modelo y sus formatos, puro, con vitest), `tickerData.ts` / `ws.ts` (`receive` del mensaje `account`; es de la app, no de un ticker), `components/AccountDrawer.tsx`, `shortcut.ts` (`ACCOUNT`) y `components/ShortcutsHelp.tsx`.
 - **Tests**: ib_async falso en `tests/conftest.py` para los valores, el P&L, las tenencias y las órdenes de varias aplicaciones; vitest de los formatos, el orden y el tope de altura.
 - **Documentación**: `CLAUDE.md` (arquitectura y `npm test`), `docs/SPEC.md`, `GLOSSARY.md` (ya).

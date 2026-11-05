@@ -85,8 +85,9 @@ trade-gamma/
 │       ├── launcher.ts       # modelo del lanzador (§8.5), con launcher.test.ts; recents.ts
 │       ├── liquidity.ts      # modelo de las burbujas y del mapa de liquidez (§8.2), con liquidity.test.ts
 │       ├── shortcut.ts       # los atajos de teclado (§8.6), con shortcut.test.ts
+│       ├── account.ts        # el modelo del cajón de la cuenta (§8.7), con account.test.ts
 │       ├── indicators.ts     # los indicadores (§8.2), con indicators.test.ts; indicatorLayers.ts
-│       ├── components/       # TopBar, IndicatorsMenu, SessionPicker, TickerLauncher, TickerIcon, IntervalDialog, ShortcutsHelp, Legend, StatusBadge, Tooltip, ProfileTime
+│       ├── components/       # TopBar, IndicatorsMenu, SessionPicker, TickerLauncher, TickerIcon, IntervalDialog, ShortcutsHelp, AccountDrawer, Legend, StatusBadge, Tooltip, ProfileTime
 │       └── chart/            # GexChart, gexProfilePrimitive, levelLabelsPrimitive, bubblesPrimitive, heatmapPrimitive, indicatorsPrimitive
 └── docs/
     ├── SPEC.md
@@ -440,6 +441,17 @@ Spec 09 (`.scratch/09-mapa-de-liquidez/`), las burbujas y el mapa de liquidez de
 - **Mensaje `liquidity`:** `{"type": "liquidity", "symbol", "book", "trades"}` (§7.8). Se envía al suscribirse un cliente (puesta al día; un índice recibe `"off"`) y cada vez que cambia `trades` o `book`.
 - **IB caído del libro** (`BookStream.interrupt()`, desde `Subscriptions.interrupt()`): deja de muestrear y se da por vencido el reintento por el límite, sin cancelar nada. Al volver IB, `reopen()` lo pide otra vez y muestrea de nuevo; con `limit` hace una sola petición, que es el primer reintento, y sigue cada minuto.
 
+### 7.11 Cuenta (`account`)
+
+Spec 21 (`.scratch/21-cuenta/`), ADR 0003: la cuenta de brokeraje, solo lectura y solo en memoria (nada va a SQLite ni a los logs).
+
+- **Qué se lee:** la primera de las cuentas que IB administra (`managedAccounts()`), con `reqAccountUpdatesAsync` (los valores) y `reqPnL` (el P&L del día). La conexión sigue en `readonly=True`.
+- **Mensaje `account`:** `available`, `stale`, `account`, `mode` (`paper` si el número empieza por `D`, si no `live`), `accounts` (cuántas administra IB), `currency`, `net_liquidation`, `cash`, `buying_power`, `daily_pnl` y `daily_pnl_pct` (sobre el equity con que empezó el día: `net_liquidation − daily_pnl`). Un valor que IB no manda es `null`, nunca 0. Net Liq y Cash salen del ledger en moneda `BASE`, con el tag de TWS o el de Gateway (`$LEDGER-…`); Buying Power en `USD`.
+- **Sin cuentas:** `{available: false}` y un WARNING; no se pide nada. **Un valor ausente:** un WARNING por conexión que dice cuál (IB ya ha mandado todo lo que va a mandar cuando contesta la petición). **P&L del día:** con el mercado cerrado y sin posiciones IB no manda ningún `pnlEvent` (`dailyPnL` queda `nan`), y el P&L es `null`.
+- **Envío:** como mucho un mensaje por segundo: lo primero tras un segundo de silencio sale al momento, los cambios que siguen se juntan en uno.
+- **IB caído:** `interrupt()` manda el último estado con `stale: true`, sin cancelar nada (la conexión que lo tenía se fue). **IB de vuelta:** `start()` pide de nuevo, con `stale: false`.
+- **API:** `GET /api/account` (el último estado, o `503 {"error"}` si aún no hay) y, a un cliente de `/ws` que manda `{"type": "watch_account"}` (la página, al abrir), el estado al momento y cada cambio. Quien no lo pide no recibe `account`.
+
 ## 8. Frontend
 
 React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con React y un hook para el WebSocket, sin librería de estado aparte. Tema oscuro como el de la referencia. Se mantiene `attributionLogo` de Lightweight Charts, porque lo pide su licencia.
@@ -566,7 +578,7 @@ Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
 
 ### 8.6 Atajos de teclado
 
-Funcionan desde cualquier parte de la página, en lugar de lo que haría el navegador con esas teclas, y actúan sobre el gráfico activo (§8.1): el lanzador, el intervalo, ⌥R, ⌥L, ⌥B, ⌥H, ⌥T, Escape y Supr.
+Funcionan desde cualquier parte de la página, en lugar de lo que haría el navegador con esas teclas, y actúan sobre el gráfico activo (§8.1): el lanzador, el intervalo, ⌥R, ⌥L, ⌥B, ⌥A, ⌥H, ⌥T, Escape y Supr.
 
 | Atajo | En Mac | En el resto | Qué hace |
 |---|---|---|---|
@@ -576,6 +588,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Restablecer el gráfico | ⌥R | Alt+R | Vuelve a la vista de la carga, como "Reset chart view" de TradingView. |
 | Mapa de liquidez | ⌥L | Alt+L | Enciende y apaga el mapa de liquidez (§8.2). |
 | Burbujas | ⌥B | Alt+B | Enciende y apaga las burbujas (§8.2). |
+| Cuenta | ⌥A | Alt+A | Abre y cierra el cajón de la cuenta (§8.7). Nada con un diálogo abierto. |
 | Línea horizontal | ⌥H | Alt+H | Elige la herramienta de línea horizontal (§8.2). |
 | Línea de tendencia | ⌥T | Alt+T | Elige la herramienta de línea de tendencia (§8.2). |
 | Maximizar el gráfico | ⌥Enter | Alt+Enter | Maximiza el gráfico activo, o vuelve a la disposición (§8.1). |
@@ -619,6 +632,15 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - Esc o un clic fuera lo cierran sin cambiar nada; al cerrarse, el foco vuelve a donde estaba.
   - El desplegable **velas** lo recuerda al pie: "escribe un número · 0–9".
 - Nunca hay dos diálogos a la vez: abrir el lanzador o el cuadro cierra la ayuda, y abrir la ayuda o el lanzador (⌘K) cierra los otros, también la confirmación de **Remove all drawings**; con ella abierta, las letras y los dígitos no abren nada.
+
+### 8.7 Cuenta
+
+Spec 21, ADR 0003. Un cajón de toda la app (no de un gráfico), bajo la disposición y a todo su ancho, que sigue visible con un gráfico maximizado. Solo lee.
+
+- **Cerrado** (por defecto): una franja de una línea, `Account DU815011 · Net Liq $2,576 · P&L +$0.00`, con el distintivo PAPER / LIVE. **Abierto:** la cabecera (Account con su modo, Net Liq, Cash, Buying Power y Daily P&L) y, en las tareas siguientes de la spec, las tablas de tenencias y de órdenes activas.
+- **⌥A / Alt+A** o su botón lo abren y lo cierran. La altura se arrastra desde el borde superior (también con ↑ / ↓ en el borde enfocado), con tope del 50 % de la ventana y un mínimo de 132 px; una altura guardada que ya no cabe se ajusta al abrir sin reescribirse. Abierto o cerrado y la altura van a `localStorage` (`trade-gamma.account`).
+- **Formatos** (`account.ts`): los saldos en dólares enteros (`$2,576`), el P&L con signo y dos decimales y su % (`+$25.76 (1.01%)`, con un menos de verdad `−`); `--` donde IB no manda el valor, nunca `$0`. Verde y rojo solo en el P&L.
+- **Avisos:** `Account data unavailable` si IB no tiene cuenta que leer; `stale: showing the last values heard` con IB caído o sin backend (la página marca el último estado como obsoleto si pierde el backend); `IB manages N accounts: showing the first` con más de una.
 
 ## 9. Tests
 

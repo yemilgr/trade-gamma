@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  ACCOUNT,
   ACTIVATE_CHART,
   activatedChart,
   BUBBLES,
@@ -190,6 +191,29 @@ describe('LIQUIDITY_MAP', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(LIQUIDITY_MAP)
+  })
+})
+
+describe('ACCOUNT', () => {
+  test('is ⌥A on a Mac and Alt+A elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      // ⌥A types å on a Mac
+      for (const key of ['å', 'a']) {
+        expect(ACCOUNT.matches(press(key, 'KeyA', { altKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
+    expect(ACCOUNT.matches(press('a', 'KeyA'))).toBe(false)
+    expect(ACCOUNT.matches(press('å', 'KeyA', { altKey: true, metaKey: true }))).toBe(false)
+    expect(ACCOUNT.matches(press('å', 'KeyA', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(ACCOUNT.matches(press('Å', 'KeyA', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(ACCOUNT.matches(press('∫', 'KeyB', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(ACCOUNT)
   })
 })
 

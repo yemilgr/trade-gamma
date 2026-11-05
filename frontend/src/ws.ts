@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Interval } from './interval.ts'
-import type { LiveMessage, Market, ServerMessage } from './types.ts'
+import type { AccountMessage, LiveMessage, Market, ServerMessage } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
 export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
@@ -41,6 +41,9 @@ export function hear(
   return { heard: status, comesBack }
 }
 
+// Asks to be sent the account: once per connection, on open
+export const WATCH_ACCOUNT_MESSAGE = JSON.stringify({ type: 'watch_account' })
+
 // The subscribe message: the whole list of what the page watches, which
 // replaces whatever it watched before
 export function subscribeMessage(subscriptions: Subscription[]): string {
@@ -71,14 +74,14 @@ export function subscriptionsKey(subscriptions: Subscription[]): string {
 /**
  * The /ws connection: subscribes to the tickers and intervals given, the
  * charts', each time they change (not their order), and hands their spot,
- * candle, profile, trades, book and liquidity messages to onLive, which
- * deals them out. Returns IB's status and the market's as the backend
+ * candle, profile, trades, book, liquidity and account messages to onLive,
+ * which deals them out. Returns IB's status and the market's as the backend
  * reports them, or no-backend while /ws is closed, which is reopened with
  * growing waits, subscribing again once it is.
  */
 export function useBackendSocket(
   subscriptions: Subscription[],
-  onLive: (message: LiveMessage) => void,
+  onLive: (message: LiveMessage | AccountMessage) => void,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
@@ -99,7 +102,10 @@ export function useBackendSocket(
       const opened = new WebSocket(wsUrl())
       socket = opened
       socketRef.current = opened
-      opened.onopen = () => opened.send(subscribeMessage(subscriptionsRef.current))
+      opened.onopen = () => {
+        opened.send(WATCH_ACCOUNT_MESSAGE)
+        opened.send(subscribeMessage(subscriptionsRef.current))
+      }
       opened.onmessage = (event) => {
         const message = JSON.parse(event.data) as ServerMessage
         if (message.type === 'status') {

@@ -1373,3 +1373,87 @@ def test_a_drawing_is_deleted_by_its_id_spelled_as_it_was_saved(serve, ports):
 
         assert response.status_code == 204
         assert client.get("/api/drawings/SPY").json() == []
+
+
+def with_account(ib):
+    """IB has sent the paper account's balances."""
+    ib.set_account_value("NetLiquidationByCurrency", "2576.40")
+    ib.set_account_value("CashBalance", "2576.40")
+    ib.set_account_value("BuyingPower", "17175.10", currency="USD")
+
+
+def test_the_account_is_a_503_while_nothing_is_known_of_it(serve, ports):
+    with serve(ports.free()) as client:
+        response = client.get("/api/account")
+
+    assert response.status_code == 503
+    assert "error" in response.json()
+
+
+def test_the_account_is_served_once_ib_has_sent_it(serve, ports, ib):
+    with_account(ib)
+    with serve(ports.listen()) as client:
+        client.portal.call(until, lambda: len(ib.account_log) == 2)
+
+        response = client.get("/api/account")
+
+    assert response.status_code == 200
+    assert response.json() | {"daily_pnl_pct": None} == {
+        "type": "account",
+        "available": True,
+        "stale": False,
+        "account": "DU815011",
+        "mode": "paper",
+        "accounts": 1,
+        "currency": "USD",
+        "net_liquidation": 2576.40,
+        "cash": 2576.40,
+        "buying_power": 17175.10,
+        "daily_pnl": None,
+        "daily_pnl_pct": None,
+    }
+
+
+def test_a_client_that_watches_the_account_is_sent_it_and_each_change(serve, ports, ib):
+    with_account(ib)
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "status"
+        client.portal.call(until, lambda: len(ib.account_log) == 2)
+
+        ws.send_json({"type": "watch_account"})
+        assert ws.receive_json()["net_liquidation"] == 2576.40
+
+        client.portal.call(lambda: ib.set_account_value("CashBalance", "10"))
+        assert ws.receive_json()["cash"] == 10
+
+
+def test_a_client_that_doesnt_watch_the_account_is_sent_nothing_of_it(serve, ports, ib):
+    with_account(ib)
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        client.portal.call(until, lambda: len(ib.account_log) == 2)
+        client.portal.call(lambda: ib.set_account_value("CashBalance", "10"))
+
+        client.portal.call(ib.drop)
+
+        # The next message is IB's status, not the account's
+        assert ws.receive_json()["type"] == "status"
+
+
+def test_the_account_is_stale_while_ib_is_down_and_fresh_when_it_returns(serve, ports, ib):
+    with_account(ib)
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        client.portal.call(until, lambda: len(ib.account_log) == 2)
+        ws.send_json({"type": "watch_account"})
+        assert ws.receive_json()["stale"] is False
+
+        client.portal.call(ib.drop)  # on the app's event loop, as IB would
+
+        accounts = []
+        while len(accounts) < 2:
+            message = ws.receive_json()
+            if message["type"] == "account":
+                accounts.append(message)
+        assert [m["stale"] for m in accounts] == [True, False]
+        assert len(ib.account_log) == 4
