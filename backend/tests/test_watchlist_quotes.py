@@ -48,6 +48,7 @@ async def test_watching_opens_a_line_per_symbol_and_sends_the_quotes_at_once(
     assert heard == [
         {
             "type": "watchlist",
+            "stale": False,
             "quotes": [
                 {"symbol": "SPY", "last": None, "prev_close": None, "subscribed": True},
                 {"symbol": "QQQ", "last": None, "prev_close": None, "subscribed": True},
@@ -192,3 +193,86 @@ async def test_when_ib_returns_the_lines_are_listened_to_again(
 
     assert ib.market_data_log == ["+SPY", "+SPY"]
     assert heard[-1]["quotes"][0]["last"] == 770.0
+
+
+async def test_when_ib_drops_the_last_quotes_are_resent_stale_and_live_again_on_return(
+    quotes, subscriptions, store, ib, heard, clock
+):
+    await listed(store, "SPY")
+    await quotes.watch(heard.append)
+    clock.advance(5)
+    ib.tick("SPY", last=763.5, close=760.0)
+
+    ib.drop()
+    quotes.interrupt()
+
+    assert heard[-1]["stale"] is True
+    assert heard[-1]["quotes"][0]["last"] == 763.5
+    assert quotes.last()["stale"] is True
+
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+    await subscriptions.resubscribe()
+    clock.advance(5)
+    ib.tick("SPY", last=770.0, close=760.0)
+
+    assert heard[-1]["stale"] is False
+    assert heard[-1]["quotes"][0]["last"] == 770.0
+
+
+async def test_a_watcher_joining_while_ib_is_down_is_sent_stale(quotes, store, ib, heard):
+    await listed(store, "SPY")
+    await quotes.watch([].append)
+    quotes.interrupt()
+
+    await quotes.watch(heard.append)
+
+    assert heard[0]["stale"] is True
+
+
+async def test_a_refusal_for_one_symbol_marks_only_its_row_not_subscribed(
+    quotes, store, ib, heard, clock
+):
+    await listed(store, "SPX", "SPY")
+    await quotes.watch(heard.append)
+    clock.advance(5)
+
+    spx = quotes._held["SPX"]
+    ib.errorEvent.emit(1, 354, "Requested market data is not subscribed", spx)
+    clock.advance(5)
+    ib.tick("SPY", last=763.5, close=760.0)
+
+    by_symbol = {q["symbol"]: q for q in heard[-1]["quotes"]}
+    assert by_symbol["SPX"]["subscribed"] is False
+    assert by_symbol["SPY"]["subscribed"] is True
+    assert by_symbol["SPY"]["last"] == 763.5
+
+
+async def test_a_refusal_is_sent_at_once_and_other_errors_are_ignored(
+    quotes, store, ib, heard, clock
+):
+    await listed(store, "SPY")
+    await quotes.watch(heard.append)
+    clock.advance(5)
+
+    ib.errorEvent.emit(1, 2104, "Market data farm connection is OK", None)
+    ib.errorEvent.emit(1, 200, "No security definition", quotes._held["SPY"])
+    assert len(heard) == 1
+
+    ib.errorEvent.emit(1, 10089, "Requested market data requires additional subscription", quotes._held["SPY"])
+    assert heard[-1]["quotes"][0]["subscribed"] is False
+
+
+async def test_a_refusal_is_forgotten_when_the_line_is_opened_again(
+    quotes, subscriptions, store, ib, heard, clock
+):
+    await listed(store, "SPX")
+    await quotes.watch(heard.append)
+    ib.errorEvent.emit(1, 354, "not subscribed", quotes._held["SPX"])
+    ib.drop()
+    quotes.interrupt()
+    await ib.connectAsync("127.0.0.1", 7497, 11, 10)
+    await subscriptions.resubscribe()
+    clock.advance(5)
+    ib.tick("SPX", last=5000.0, close=4990.0)
+
+    assert heard[-1]["quotes"][0]["subscribed"] is True

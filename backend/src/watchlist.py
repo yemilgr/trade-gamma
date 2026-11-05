@@ -10,7 +10,7 @@ from datetime import datetime
 from ib_async import Contract, Ticker
 
 from .contracts import UnknownTicker
-from .spot import spot_price
+from .spot import NOT_SUBSCRIBED, spot_price
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
@@ -46,11 +46,15 @@ class WatchlistQuotes:
         self._symbols: list[str] = []
         self._held: dict[str, Contract] = {}
         self._tickers: dict[str, Ticker] = {}
+        # Symbols IB refused market data for, and whether IB is down
+        self._refused: set[str] = set()
+        self._stale = False
         self._lock = asyncio.Lock()
         self._message: dict | None = None
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
         subscriptions.on_reopen.append(self.reopen)
+        subscriptions.ib.errorEvent += self._on_error
 
     def last(self) -> dict | None:
         """The last watchlist message sent; None before the first."""
@@ -95,14 +99,24 @@ class WatchlistQuotes:
         if self.listeners:
             self._changed()
 
+    def interrupt(self):
+        """IB dropped: resend the last quotes as stale, cancelling nothing."""
+        self._stale = True
+        if self.listeners:
+            self._send()
+
     def reopen(self):
         """IB is back and the lines requested again: listen to the new
-        tickers."""
+        tickers, and forget what IB refused and that it was down."""
+        self._stale = False
+        self._refused.clear()
         for symbol, contract in self._held.items():
             self._tickers[symbol].updateEvent -= self._on_update
             ticker = self.subscriptions.level_1(contract.symbol)
             self._tickers[symbol] = ticker
             ticker.updateEvent += self._on_update
+        if self.listeners:
+            self._send()
 
     def stop(self):
         """Let go of everything."""
@@ -117,6 +131,7 @@ class WatchlistQuotes:
 
     def _release(self, symbol: str):
         self._tickers.pop(symbol).updateEvent -= self._on_update
+        self._refused.discard(symbol)
         self.subscriptions.release_level_1(self._held.pop(symbol))
 
     def _release_all(self):
@@ -134,11 +149,26 @@ class WatchlistQuotes:
             "symbol": symbol,
             "last": spot_price(ticker) if ticker else None,
             "prev_close": ticker.close if ticker and _known(ticker.close) else None,
-            "subscribed": True,
+            "subscribed": symbol not in self._refused,
         }
 
     def _build(self) -> dict:
-        return {"type": "watchlist", "quotes": [self._quote(s) for s in self._symbols]}
+        return {
+            "type": "watchlist",
+            "stale": self._stale,
+            "quotes": [self._quote(s) for s in self._symbols],
+        }
+
+    def _on_error(self, req_id: int, code: int, message: str, contract: Contract | None):
+        """IB refused a symbol's market data: only its row loses the price."""
+        if code not in NOT_SUBSCRIBED or contract is None:
+            return
+        for symbol, held in self._held.items():
+            if held is contract or (held.conId and held.conId == contract.conId):
+                self._refused.add(symbol)
+                log.warning("No market data for %s: error %s, %s", symbol, code, message)
+                if self.listeners:
+                    self._send()
 
     def _on_update(self, _: Ticker):
         self._changed()

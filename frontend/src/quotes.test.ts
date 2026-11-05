@@ -4,6 +4,10 @@ import {
   formatChange,
   formatChangePercent,
   formatLast,
+  isStale,
+  NO_SUBSCRIPTION_TITLE,
+  quoteNotice,
+  quoteTitle,
   quoteTone,
   WATCH_WATCHLIST_MESSAGE,
   UNWATCH_WATCHLIST_MESSAGE,
@@ -75,5 +79,34 @@ describe('watchMessage', () => {
     expect(watchMessage(false)).toBe(UNWATCH_WATCHLIST_MESSAGE)
     expect(JSON.parse(WATCH_WATCHLIST_MESSAGE)).toEqual({ type: 'watch_watchlist' })
     expect(JSON.parse(UNWATCH_WATCHLIST_MESSAGE)).toEqual({ type: 'unwatch_watchlist' })
+  })
+})
+
+describe('failure states', () => {
+  const refused: Quote = { symbol: 'SPX', last: 5000, prev_close: 4990, subscribed: false }
+
+  test('a symbol IB refused shows -- and no tone, with its tooltip', () => {
+    expect(formatLast(refused)).toBe('--')
+    expect(formatChange(refused)).toBe('--')
+    expect(formatChangePercent(refused)).toBe('--')
+    expect(quoteTone(refused)).toBe('neutral')
+    expect(quoteTitle(refused)).toBe('No market data subscription')
+    expect(NO_SUBSCRIPTION_TITLE).toBe('No market data subscription')
+  })
+
+  test('a quote IB did not refuse has no tooltip', () => {
+    expect(quoteTitle({ ...refused, subscribed: true })).toBeUndefined()
+  })
+
+  test('the quotes are stale when the backend says so or is gone', () => {
+    expect(isStale(false, 'active')).toBe(false)
+    expect(isStale(true, 'active')).toBe(true)
+    expect(isStale(false, 'no-backend')).toBe(true)
+    expect(isStale(false, 'ib-disconnected')).toBe(false)
+  })
+
+  test('the notice appears only while stale', () => {
+    expect(quoteNotice(true)).toBe('stale: showing the last values heard')
+    expect(quoteNotice(false)).toBeNull()
   })
 })

@@ -8,7 +8,7 @@ import {
   saveDrawingChange,
   saveWatchlistChange,
 } from './api.ts'
-import type { Quote } from './quotes.ts'
+import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
 import {
   loadSidebar,
@@ -169,6 +169,7 @@ function App() {
   const [watchlistUnsaved, setWatchlistUnsaved] = useState(false)
   // The quotes last heard of the list's symbols (ticket 03)
   const [quotes, setQuotes] = useState<Quote[]>([])
+  const [quotesStale, setQuotesStale] = useState(false)
   const [watchlistQueue] = useState(() => new WatchlistQueue(saveWatchlistChange, fetchWatchlist))
   const toggleSidebar = useCallback(() => setSidebar((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
@@ -552,7 +553,10 @@ function App() {
   const { status, market } = useBackendSocket(subscriptions, (message) => {
     if (message.type === 'account') setAccount(message)
     else if (message.type === 'candle') candleListeners.send(message)
-    else if (message.type === 'watchlist') setQuotes(message.quotes)
+    else if (message.type === 'watchlist') {
+      setQuotes(message.quotes)
+      setQuotesStale(message.stale)
+    }
     else setTickers((before) => receive(before, message))
   }, sidebar.open)
   // Only with the backend up and IB down, once at a time; a failure shows
@@ -828,6 +832,7 @@ function App() {
         <WatchlistSidebar
           symbols={watchlist}
           quotes={quotes}
+          stale={isStale(quotesStale, status)}
           active={shownSymbol}
           width={sidebar.width}
           onLoad={(symbol) => loadTicker(typedTicker(symbol))}

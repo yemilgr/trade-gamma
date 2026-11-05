@@ -4,9 +4,9 @@
 
 **Blocked by:** 03 (Live quotes)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] IB drop → grey prices and the stale notice; IB back → live again without reopening the sidebar
-- [ ] A 354 on one symbol leaves the others live and that row `--` with its tooltip
-- [ ] Backend gone and back: the list shows throughout and queued changes are saved in order
-- [ ] Tests with the fake IB for stale and 354; vitest for the notices
+- [x] IB drop → grey prices and the stale notice; IB back → live again without reopening the sidebar
+- [x] A 354 on one symbol leaves the others live and that row `--` with its tooltip
+- [x] Backend gone and back: the list shows throughout and queued changes are saved in order
+- [x] Tests with the fake IB for stale and 354; vitest for the notices

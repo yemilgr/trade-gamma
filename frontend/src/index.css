@@ -2372,3 +2372,8 @@ kbd {
 .watchlist-negative {
   color: var(--negative);
 }
+
+/* Old prices: IB or the backend is down */
+.watchlist-stale .watchlist-num {
+  color: var(--text-muted);
+}

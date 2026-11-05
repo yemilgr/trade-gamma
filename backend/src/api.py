@@ -219,6 +219,7 @@ def create_app(
             scheduler.interrupt()
             subscriptions.interrupt()
             account.interrupt()
+            quotes.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)

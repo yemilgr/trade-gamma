@@ -7,12 +7,22 @@ import {
   moveSelection,
   selectionAfterRemoval,
 } from '../watchlist.ts'
-import { formatChange, formatChangePercent, formatLast, quoteTone, type Quote } from '../quotes.ts'
+import {
+  formatChange,
+  formatChangePercent,
+  formatLast,
+  quoteNotice,
+  quoteTitle,
+  quoteTone,
+  type Quote,
+} from '../quotes.ts'
 
 type Props = {
   symbols: string[]
   // The live quotes heard of the symbols, in any order
   quotes: Quote[]
+  // Whether the quotes are the last ones heard: IB or the backend is down
+  stale: boolean
   // The ticker of the active chart, whose row is highlighted; null while none is loaded
   active: string | null
   width: number
@@ -63,6 +73,7 @@ function useWindowWidth(): number {
 export function WatchlistSidebar({
   symbols,
   quotes,
+  stale,
   active,
   width,
   onLoad,
@@ -220,6 +231,11 @@ export function WatchlistSidebar({
           +
         </button>
       </div>
+      {quoteNotice(stale) && (
+        <p className="watchlist-notice" role="status">
+          {quoteNotice(stale)}
+        </p>
+      )}
       {(full || notice) && (
         <p className="watchlist-notice" role="status">
           {full ? 'Watchlist full' : notice}
@@ -235,7 +251,7 @@ export function WatchlistSidebar({
           <span>Chg</span>
           <span>Chg%</span>
         </div>
-        <ul className="watchlist-rows" ref={list}>
+        <ul className={`watchlist-rows${stale ? ' watchlist-stale' : ''}`} ref={list}>
           {symbols.map((symbol, index) => (
             <li
               key={symbol}
@@ -283,9 +299,15 @@ export function WatchlistSidebar({
                   const tone = `watchlist-${quoteTone(quote)}`
                   return (
                     <>
-                      <span className="watchlist-num">{formatLast(quote)}</span>
-                      <span className={`watchlist-num ${tone}`}>{formatChange(quote)}</span>
-                      <span className={`watchlist-num ${tone}`}>{formatChangePercent(quote)}</span>
+                      <span className="watchlist-num" title={quoteTitle(quote)}>
+                        {formatLast(quote)}
+                      </span>
+                      <span className={`watchlist-num ${tone}`} title={quoteTitle(quote)}>
+                        {formatChange(quote)}
+                      </span>
+                      <span className={`watchlist-num ${tone}`} title={quoteTitle(quote)}>
+                        {formatChangePercent(quote)}
+                      </span>
                     </>
                   )
                 })()}

@@ -1606,6 +1606,7 @@ def test_a_client_that_watches_the_watchlist_is_sent_its_quotes_and_holds_its_li
 
     assert first == {
         "type": "watchlist",
+        "stale": False,
         "quotes": [{"symbol": "SPY", "last": None, "prev_close": None, "subscribed": True}],
     }
     assert quotes[-1]["quotes"][0] == {
@@ -1626,3 +1627,20 @@ def test_a_client_that_closes_leaves_the_watchlists_lines_released(serve, ports,
             ws.receive_json()
 
         client.portal.call(until, lambda: ib.market_data_log == ["+SPY", "-SPY"])
+
+
+def test_the_quotes_are_stale_while_ib_is_down_and_live_when_it_returns(serve, ports, ib):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        client.put("/api/watchlist/SPY")
+        ws.send_json({"type": "watch_watchlist"})
+        assert ws.receive_json()["stale"] is False
+
+        client.portal.call(ib.drop)
+
+        quotes = []
+        while len(quotes) < 2:
+            message = ws.receive_json()
+            if message["type"] == "watchlist":
+                quotes.append(message)
+        assert [m["stale"] for m in quotes] == [True, False]

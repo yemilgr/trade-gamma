@@ -207,7 +207,7 @@ export type LiquidityMessage = {
 }
 
 // The watchlist's live quotes, in the list's order (spec 23)
-export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[] }
+export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[]; stale: boolean }
 
 export type LiveMessage =
   | SpotMessage

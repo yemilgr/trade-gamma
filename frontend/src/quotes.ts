@@ -26,13 +26,13 @@ function cents(value: number): number {
 
 /** The last price with two decimals; `--` where there is none. */
 export function formatLast(quote: Quote): string {
-  return quote.last === null ? '--' : CENTS.format(quote.last)
+  return quote.last === null || !quote.subscribed ? '--' : CENTS.format(quote.last)
 }
 
 /** The change from the previous close and its share of that close (in %); null if either price is unknown. */
 export function changeOf(quote: Quote): { change: number; percent: number } | null {
   const { last, prev_close: close } = quote
-  if (last === null || close === null || close === 0) return null
+  if (!quote.subscribed || last === null || close === null || close === 0) return null
   const change = last - close
   return { change, percent: (change / close) * 100 }
 }
@@ -61,6 +61,26 @@ export function quoteTone(quote: Quote): QuoteTone {
   if (found === null) return 'neutral'
   const shown = cents(found.change)
   return shown > 0 ? 'positive' : shown < 0 ? 'negative' : 'neutral'
+}
+
+export const NO_SUBSCRIPTION_TITLE = 'No market data subscription'
+
+/** The tooltip of a row: why it has no prices, if IB refused them. */
+export function quoteTitle(quote: Quote): string | undefined {
+  return quote.subscribed ? undefined : NO_SUBSCRIPTION_TITLE
+}
+
+/** Whether the prices shown are old: IB dropped (the backend says so) or the backend is gone. */
+export function isStale(
+  serverStale: boolean,
+  status: 'active' | 'ib-disconnected' | 'no-backend',
+): boolean {
+  return serverStale || status === 'no-backend'
+}
+
+/** The sidebar's notice while the prices are stale. */
+export function quoteNotice(stale: boolean): string | null {
+  return stale ? 'stale: showing the last values heard' : null
 }
 
 export const WATCH_WATCHLIST_MESSAGE = JSON.stringify({ type: 'watch_watchlist' })
