@@ -14,6 +14,7 @@ import {
   saveSidebar,
   WatchlistQueue,
   withPending as withWatchlistPending,
+  addOutcome,
   type WatchlistChange,
   type WatchlistFlush,
 } from './watchlist.ts'
@@ -133,6 +134,10 @@ function App() {
   const chartRefs = useRef<(ChartViewHandle | null)[]>([])
   // What the launcher opened with, null while it's closed
   const [launcher, setLauncher] = useState<string | null>(null)
+  // The launcher in add mode, for the watchlist's "+"
+  const [adding, setAdding] = useState(false)
+  // Why the backend last refused to add a ticker, until the next add
+  const [watchlistNotice, setWatchlistNotice] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   // What the interval dialog opened with, null while it's closed
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
@@ -189,7 +194,7 @@ function App() {
   const activeChart = useCallback(() => chartRefs.current[active] ?? null, [active])
   // A dialog open: the page's own keys wait for it to close
   const dialogOpen =
-    launcher !== null || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
+    launcher !== null || adding || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
@@ -344,6 +349,7 @@ function App() {
     // with nothing to type in, closes
     const typedOutsideFieldsAndDialogs = (event: KeyboardEvent) =>
       launcher === null &&
+      !adding &&
       intervalDialog === null &&
       !confirmRemoveAll &&
       !inTextField(event.target)
@@ -361,10 +367,12 @@ function App() {
         setShortcutsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
+        setAdding(false)
         setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
         event.preventDefault()
         setLauncher(null)
+        setAdding(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setShortcutsOpen((open) => !open)
@@ -417,6 +425,7 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [
     launcher,
+    adding,
     intervalDialog,
     confirmRemoveAll,
     dialogOpen,
@@ -496,14 +505,27 @@ function App() {
   const watchlistFlushed = useCallback((result: WatchlistFlush | null) => {
     if (result === null) return
     setWatchlistUnsaved(result.unsaved)
-    if (result.refused.length > 0) setWatchlistReloads((count) => count + 1)
-  }, [])
+    if (result.refused.length > 0) {
+      setWatchlistNotice(watchlistQueue.lastRefusal)
+      setWatchlistReloads((count) => count + 1)
+    }
+  }, [watchlistQueue])
   const changeWatchlist = useCallback(
     (change: WatchlistChange) => {
       setWatchlist((before) => withWatchlistPending(before, [change]))
       void watchlistQueue.add(change).then(watchlistFlushed)
     },
     [watchlistQueue, watchlistFlushed],
+  )
+  // A ticker chosen in the launcher's add mode: put last, the chart as it is;
+  // one already there is ignored, and the 31st refused (the sidebar says so)
+  const addToWatchlist = useCallback(
+    (symbol: string) => {
+      setWatchlistNotice(null)
+      if (addOutcome(watchlist, symbol) !== 'add') return
+      changeWatchlist({ type: 'add', symbol: symbol.trim().toUpperCase() })
+    },
+    [watchlist, changeWatchlist],
   )
 
   // The list, asked for at the start and when the backend is back or a
@@ -685,6 +707,18 @@ function App() {
           }}
         />
       )}
+      {adding && (
+        <TickerLauncher
+          initialQuery=""
+          recents={recents}
+          mode="add"
+          onClose={() => setAdding(false)}
+          onLoad={(ticker) => {
+            setAdding(false)
+            addToWatchlist(ticker.symbol)
+          }}
+        />
+      )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {intervalDialog !== null && (
         <IntervalDialog
@@ -792,7 +826,14 @@ function App() {
           active={shownSymbol}
           width={sidebar.width}
           onLoad={(symbol) => loadTicker(typedTicker(symbol))}
-          onAdd={(symbol) => changeWatchlist({ type: 'add', symbol })}
+          onAdd={() => {
+            setShortcutsOpen(false)
+            setLauncher(null)
+            setIntervalDialog(null)
+            setConfirmRemoveAll(false)
+            setAdding(true)
+          }}
+          notice={watchlistNotice}
           onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
         />

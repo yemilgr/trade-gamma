@@ -4,7 +4,11 @@ import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR,
   enqueue,
+  addOutcome,
   loadSidebar,
+  MAX_WATCHLIST,
+  moveSelection,
+  selectionAfterRemoval,
   MIN_SIDEBAR_WIDTH,
   saveSidebar,
   settle,
@@ -141,5 +145,67 @@ describe('WatchlistQueue', () => {
     await queue.add(add('QQQ'))
 
     expect(await queue.load()).toEqual(['SPY', 'QQQ'])
+  })
+})
+
+describe('addOutcome', () => {
+  test('a new symbol is added, a repeated one (any case) ignored', () => {
+    expect(addOutcome(['SPY'], 'QQQ')).toBe('add')
+    expect(addOutcome(['SPY'], 'spy')).toBe('duplicate')
+  })
+
+  test('the 31st symbol is refused, a repeated one at the limit is just a duplicate', () => {
+    const full = Array.from({ length: MAX_WATCHLIST }, (_, n) => 'T' + n)
+    expect(MAX_WATCHLIST).toBe(30)
+    expect(addOutcome(full, 'NEW')).toBe('full')
+    expect(addOutcome(full, 'T4')).toBe('duplicate')
+  })
+})
+
+describe('withPending at the limit', () => {
+  test('an add past 30 symbols is not shown', () => {
+    const full = Array.from({ length: MAX_WATCHLIST }, (_, n) => 'T' + n)
+    expect(withPending(full, [add('NEW')])).toEqual(full)
+  })
+})
+
+describe('moveSelection', () => {
+  const list = ['SPY', 'QQQ', 'AAPL']
+
+  test('moves one down or up, stopping at the ends', () => {
+    expect(moveSelection(list, 'SPY', 1)).toBe('QQQ')
+    expect(moveSelection(list, 'AAPL', -1)).toBe('QQQ')
+    expect(moveSelection(list, 'AAPL', 1)).toBe('AAPL')
+    expect(moveSelection(list, 'SPY', -1)).toBe('SPY')
+  })
+
+  test('with none selected, down picks the first and up the last', () => {
+    expect(moveSelection(list, null, 1)).toBe('SPY')
+    expect(moveSelection(list, null, -1)).toBe('AAPL')
+    expect(moveSelection([], null, 1)).toBeNull()
+  })
+})
+
+describe('selectionAfterRemoval', () => {
+  const list = ['SPY', 'QQQ', 'AAPL']
+
+  test('the next row, else the one before, else none', () => {
+    expect(selectionAfterRemoval(list, 'QQQ')).toBe('AAPL')
+    expect(selectionAfterRemoval(list, 'AAPL')).toBe('QQQ')
+    expect(selectionAfterRemoval(['SPY'], 'SPY')).toBeNull()
+  })
+})
+
+describe('WatchlistQueue refusals', () => {
+  test('keeps the reason of the last refusal', async () => {
+    const queue = new WatchlistQueue(
+      async () => {
+        throw new ApiError(404, 'ZZZ is not a stock or ETF IB recognises')
+      },
+      async () => [],
+    )
+    expect(queue.lastRefusal).toBeNull()
+    await queue.add(add('ZZZ'))
+    expect(queue.lastRefusal).toBe('ZZZ is not a stock or ETF IB recognises')
   })
 })

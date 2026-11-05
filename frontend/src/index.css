@@ -2213,6 +2213,7 @@ kbd {
 
 .watchlist-resize:focus-visible,
 .watchlist-row:focus-visible,
+.watchlist-remove:focus-visible,
 .watchlist-add:focus-visible {
   outline: 1px solid var(--spot);
   outline-offset: -1px;
@@ -2279,4 +2280,43 @@ kbd {
 .watchlist-row:hover,
 .watchlist-row-active {
   background: var(--selected);
+}
+
+.watchlist-notice {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.watchlist-item {
+  position: relative;
+}
+
+.watchlist-remove {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.watchlist-item:hover .watchlist-remove,
+.watchlist-remove:focus-visible {
+  opacity: 1;
+}
+
+.watchlist-remove:hover {
+  color: var(--text);
 }

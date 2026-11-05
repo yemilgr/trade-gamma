@@ -2,6 +2,7 @@
 // kept in this browser, and what of the list is still to be saved in the
 // backend, which keeps the list itself
 
+import { reasonOf } from './api.ts'
 import { refusedForGood } from './drawingsSync.ts'
 
 // The least the sidebar is wide, and the most of the window
@@ -56,6 +57,34 @@ export function saveSidebar(state: SidebarState) {
   }
 }
 
+/** Symbols the watchlist holds at most (the backend's too). */
+export const MAX_WATCHLIST = 30
+
+/** What adding a symbol does: `add` it, ignore a `duplicate`, or refuse it as the list is `full`. */
+export function addOutcome(symbols: readonly string[], symbol: string): 'add' | 'duplicate' | 'full' {
+  if (symbols.includes(symbol.trim().toUpperCase())) return 'duplicate'
+  return symbols.length >= MAX_WATCHLIST ? 'full' : 'add'
+}
+
+/** The symbol one step from the selected one (down is 1), stopping at the ends; with none selected, the first going down or the last going up. */
+export function moveSelection(
+  symbols: readonly string[],
+  selected: string | null,
+  step: 1 | -1,
+): string | null {
+  if (symbols.length === 0) return null
+  const at = selected === null ? -1 : symbols.indexOf(selected)
+  if (at < 0) return step === 1 ? symbols[0] : symbols[symbols.length - 1]
+  return symbols[Math.max(0, Math.min(symbols.length - 1, at + step))]
+}
+
+/** The row selected once one is removed: the next, else the one before, else none. */
+export function selectionAfterRemoval(symbols: readonly string[], removed: string): string | null {
+  const at = symbols.indexOf(removed)
+  if (at < 0) return null
+  return symbols[at + 1] ?? symbols[at - 1] ?? null
+}
+
 // A change to the list: a symbol added at the end, or removed
 export type WatchlistChange = { type: 'add'; symbol: string } | { type: 'remove'; symbol: string }
 
@@ -74,7 +103,7 @@ export function withPending(saved: readonly string[], pending: readonly Watchlis
   let symbols = [...saved]
   for (const change of pending) {
     if (change.type === 'remove') symbols = symbols.filter((symbol) => symbol !== change.symbol)
-    else if (!symbols.includes(change.symbol)) symbols = [...symbols, change.symbol]
+    else if (addOutcome(symbols, change.symbol) === 'add') symbols = [...symbols, change.symbol]
   }
   return symbols
 }
@@ -88,6 +117,7 @@ export class WatchlistQueue {
   private pending: WatchlistChange[] = []
   private sending = false
   private answered = 0
+  private refusal: string | null = null
   private readonly send: (change: WatchlistChange) => Promise<void>
   private readonly fetch: () => Promise<string[]>
 
@@ -99,6 +129,11 @@ export class WatchlistQueue {
   /** The changes waiting, in the order they'll be sent. */
   get waiting(): readonly WatchlistChange[] {
     return this.pending
+  }
+
+  /** The reason the backend last refused a change, in its words (an unknown ticker's), else null. */
+  get lastRefusal(): string | null {
+    return this.refusal
   }
 
   /** One more change to save, and what waits sent: flush's. */
@@ -124,6 +159,7 @@ export class WatchlistQueue {
         } catch (error) {
           if (!refusedForGood(error)) return { unsaved: true, refused }
           refused.push(change.symbol)
+          this.refusal = reasonOf(error)
         }
         this.pending = settle(this.pending, change)
         this.answered += 1

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Watchlist sidebar with a stored list)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Adding via the launcher puts the symbol last and doesn't change the chart
 - [ ] Unknown ticker: 404, nothing added, error shown; IB down: 503, list unchanged

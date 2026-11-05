@@ -1496,8 +1496,8 @@ def test_reconnect_with_ib_still_down_says_so(serve, ports):
 # The watchlist (spec 23), kept without IB
 
 
-def test_the_watchlist_is_added_to_moved_and_removed_with_ib_down(serve, ports):
-    with serve(ports.free()) as client:
+def test_the_watchlist_is_added_to_moved_and_removed(serve, ports):
+    with serve(ports.listen()) as client:
         empty = client.get("/api/watchlist")
         added = [client.put(f"/api/watchlist/{s}").status_code for s in ("spy", "QQQ", "AAPL")]
         again = client.put("/api/watchlist/SPY")
@@ -1513,6 +1513,70 @@ def test_the_watchlist_is_added_to_moved_and_removed_with_ib_down(serve, ports):
     assert listed.json() == ["AAPL", "SPY", "QQQ"]
     assert (removed.status_code, gone.status_code) == (204, 204)
     assert after.json() == ["AAPL", "SPY"]
+
+
+def test_the_list_is_read_and_removed_from_with_ib_down(serve, ports):
+    with serve(ports.listen()) as client:
+        client.put("/api/watchlist/SPY")
+    with serve(ports.free()) as client:
+        listed = client.get("/api/watchlist").json()
+        removed = client.delete("/api/watchlist/SPY")
+        after = client.get("/api/watchlist").json()
+
+    assert (listed, removed.status_code, after) == (["SPY"], 204, [])
+
+
+def test_an_unknown_ticker_is_a_404_and_is_not_added(serve, ports, ib):
+    ib.unknown_symbols.add("ZZZZ")
+    with serve(ports.listen()) as client:
+        refused = client.put("/api/watchlist/zzzz")
+        listed = client.get("/api/watchlist").json()
+
+    assert refused.status_code == 404
+    assert "ZZZZ" in refused.json()["error"]
+    assert listed == []
+
+
+def test_adding_with_ib_down_is_a_503_and_leaves_the_list(serve, ports):
+    with serve(ports.free()) as client:
+        refused = client.put("/api/watchlist/SPY")
+        listed = client.get("/api/watchlist").json()
+
+    assert refused.status_code == 503
+    assert listed == []
+
+
+def test_a_symbol_in_the_list_is_not_asked_of_ib_again(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        client.put("/api/watchlist/SPY")
+        asked = len(ib.qualify_requests)
+        again = client.put("/api/watchlist/spy")
+
+    assert again.status_code == 204
+    assert len(ib.qualify_requests) == asked
+
+
+def test_indices_are_added(serve, ports):
+    with serve(ports.listen()) as client:
+        added = [client.put(f"/api/watchlist/{s}").status_code for s in ("SPX", "NDX", "RUT")]
+        listed = client.get("/api/watchlist").json()
+
+    assert added == [204, 204, 204]
+    assert listed == ["SPX", "NDX", "RUT"]
+
+
+def test_the_31st_symbol_is_refused_with_a_409(serve, ports):
+    with serve(ports.listen()) as client:
+        for number in range(30):
+            assert client.put(f"/api/watchlist/T{number}").status_code == 204
+        full = client.put("/api/watchlist/EXTRA")
+        again = client.put("/api/watchlist/T3")
+        listed = client.get("/api/watchlist").json()
+
+    assert full.status_code == 409
+    assert full.json() == {"error": "Watchlist full"}
+    assert again.status_code == 204
+    assert len(listed) == 30 and "EXTRA" not in listed
 
 
 def test_a_bad_watchlist_position_is_a_422(serve, ports):

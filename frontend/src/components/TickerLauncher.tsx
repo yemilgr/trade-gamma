@@ -42,6 +42,9 @@ type Props = {
   initialQuery: string
   // The recent tickers, the last loaded first
   recents: Ticker[]
+  // `add` (the watchlist's "+"): the same search, the ticker chosen is handed
+  // to `onLoad` to be added rather than loaded
+  mode?: 'load' | 'add'
   onLoad: (ticker: Ticker) => void
   onClose: () => void
 }
@@ -64,7 +67,8 @@ function labelOf(ticker: Ticker): string | null {
  * Up and down choose, Enter or a click loads, Escape or a click outside
  * closes.
  */
-export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props) {
+export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, onClose }: Props) {
+  const verb = mode === 'add' ? 'add' : 'load'
   const [query, setQuery] = useState(initialQuery)
   // IB's answer for what's typed, if it's the last one to come; an answer
   // for what was typed before is never shown
@@ -132,7 +136,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
 
   return (
     <DialogBackdrop onClose={onClose} field={input}>
-      <div className="launcher" role="dialog" aria-modal="true" aria-label="Change ticker">
+      <div className="launcher" role="dialog" aria-modal="true" aria-label={mode === 'add' ? 'Add to watchlist' : 'Change ticker'}>
         <div className="launcher-search">
           <input
             ref={input}
@@ -198,7 +202,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
                 <TickerIcon ticker={ticker} withLogo={row.type === 'ticker'} />
                 {row.type === 'typed' ? (
                   <span className="launcher-row-typed">
-                    load “<strong>{row.symbol}</strong>”
+                    {verb} “<strong>{row.symbol}</strong>”
                   </span>
                 ) : (
                   <span className="launcher-row-text">
@@ -217,7 +221,7 @@ export function TickerLauncher({ initialQuery, recents, onLoad, onClose }: Props
             <kbd>↓</kbd> navigate
           </span>
           <span>
-            <kbd>Enter</kbd> load
+            <kbd>Enter</kbd> {verb}
           </span>
           <span>
             <kbd>Esc</kbd> close

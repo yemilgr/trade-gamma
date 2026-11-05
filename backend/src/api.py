@@ -92,6 +92,8 @@ def drawing_key(drawing_id: str) -> str:
 # The most (ticker, interval)s a client is subscribed to: a layout's charts
 # (MAX_CHARTS in frontend/src/layout.ts)
 MAX_SUBSCRIPTIONS = 4
+# Symbols the watchlist holds (spec 23)
+MAX_WATCHLIST = 30
 
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:
@@ -339,11 +341,21 @@ def create_app(
         """The watchlist's symbols, in order (spec 23)."""
         return await store.watchlist()
 
-    @app.put("/api/watchlist/{symbol}", status_code=204)
+    @app.put("/api/watchlist/{symbol}", status_code=204, response_model=None)
     async def add_to_watchlist(symbol: str, position: Annotated[int | None, Query(ge=0)] = None):
-        """Add the symbol at the end if it isn't in the list; with a position,
-        move it there."""
-        await store.add_watchlist(symbol)
+        """Add the symbol at the end if it isn't in the list, once IB knows it
+        (404 if not, 503 if IB can't say) and the list has room (409); with a
+        position, move it there."""
+        symbol = symbol.strip().upper()
+        symbols = await store.watchlist()
+        if symbol not in symbols:
+            if len(symbols) >= MAX_WATCHLIST:
+                return JSONResponse({"error": "Watchlist full"}, status_code=409)
+            # Only IB can tell whether it's a ticker: with it down or silent
+            # (a 503) the list stays as it was
+            require_ib()
+            await contracts.underlying(symbol)
+            await store.add_watchlist(symbol)
         if position is not None:
             await store.move_watchlist(symbol, position)
 
