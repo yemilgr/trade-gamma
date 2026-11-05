@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   accountNotices,
   accountSummary,
@@ -12,6 +12,8 @@ import {
   sideTone,
   typeTone,
   formatQty,
+  netTone,
+  sortTrades,
   instrumentName,
   loadDrawer,
   MIN_DRAWER_HEIGHT,
@@ -21,102 +23,114 @@ import {
   saveDrawer,
   sortOrders,
   sortPositions,
-} from './account.ts'
-import type { AccountMessage, Instrument, OrderRow, PositionRow } from './types.ts'
+} from "./account.ts";
+import type {
+  AccountMessage,
+  Instrument,
+  OrderRow,
+  PositionRow,
+  TradeSummaryRow,
+} from "./types.ts";
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => vi.unstubAllGlobals());
 
 // A localStorage that keeps what it's given, or throws as a private window's may
-function stubStorage(store: Record<string, string> | 'throws') {
-  vi.stubGlobal('localStorage', {
+function stubStorage(store: Record<string, string> | "throws") {
+  vi.stubGlobal("localStorage", {
     getItem: (key: string) => {
-      if (store === 'throws') throw new Error('denied')
-      return store[key] ?? null
+      if (store === "throws") throw new Error("denied");
+      return store[key] ?? null;
     },
     setItem: (key: string, value: string) => {
-      if (store === 'throws') throw new Error('denied')
-      store[key] = value
+      if (store === "throws") throw new Error("denied");
+      store[key] = value;
     },
-  })
+  });
 }
 
-describe('formatMoney', () => {
-  test('is whole dollars with thousands separators', () => {
-    expect(formatMoney(2576.4)).toBe('$2,576')
-    expect(formatMoney(17175.1)).toBe('$17,175')
-    expect(formatMoney(129)).toBe('$129')
-    expect(formatMoney(0)).toBe('$0')
-  })
+describe("formatMoney", () => {
+  test("is whole dollars with thousands separators", () => {
+    expect(formatMoney(2576.4)).toBe("$2,576");
+    expect(formatMoney(17175.1)).toBe("$17,175");
+    expect(formatMoney(129)).toBe("$129");
+    expect(formatMoney(0)).toBe("$0");
+  });
 
-  test('rounds to the nearest dollar', () => {
-    expect(formatMoney(2576.5)).toBe('$2,577')
-    expect(formatMoney(2576.49)).toBe('$2,576')
-  })
+  test("rounds to the nearest dollar", () => {
+    expect(formatMoney(2576.5)).toBe("$2,577");
+    expect(formatMoney(2576.49)).toBe("$2,576");
+  });
 
-  test('has a true minus for a debit', () => {
-    expect(formatMoney(-1234.56)).toBe('−$1,235')
-  })
+  test("has a true minus for a debit", () => {
+    expect(formatMoney(-1234.56)).toBe("−$1,235");
+  });
 
-  test('is -- where IB sent none, never $0', () => {
-    expect(formatMoney(null)).toBe('--')
-  })
-})
+  test("is -- where IB sent none, never $0", () => {
+    expect(formatMoney(null)).toBe("--");
+  });
+});
 
-describe('formatPnlParts', () => {
-  test('splits the amount from its parenthesised %', () => {
-    expect(formatPnlParts(-12.5, -0.4851)).toEqual({ amount: '−$12.50', percent: '(−0.49%)' })
-    expect(formatPnlParts(5, null)).toEqual({ amount: '+$5.00', percent: null })
-    expect(formatPnlParts(null, 1)).toEqual({ amount: '--', percent: null })
-  })
-})
+describe("formatPnlParts", () => {
+  test("splits the amount from its parenthesised %", () => {
+    expect(formatPnlParts(-12.5, -0.4851)).toEqual({
+      amount: "−$12.50",
+      percent: "(−0.49%)",
+    });
+    expect(formatPnlParts(5, null)).toEqual({
+      amount: "+$5.00",
+      percent: null,
+    });
+    expect(formatPnlParts(null, 1)).toEqual({ amount: "--", percent: null });
+  });
+});
 
-describe('formatPnl', () => {
-  test('is signed with two decimals and its % of the equity the day started with', () => {
-    expect(formatPnl(25.76, 1.00994)).toBe('+$25.76 (1.01%)')
-    expect(formatPnl(0, 0)).toBe('+$0.00 (0.00%)')
-  })
+describe("formatPnl", () => {
+  test("is signed with two decimals and its % of the equity the day started with", () => {
+    expect(formatPnl(25.76, 1.00994)).toBe("+$25.76 (1.01%)");
+    expect(formatPnl(0, 0)).toBe("+$0.00 (0.00%)");
+  });
 
-  test('has a true minus on a loss, in the amount and in the %', () => {
-    expect(formatPnl(-12.5, -0.4851)).toBe('−$12.50 (−0.49%)')
-  })
+  test("has a true minus on a loss, in the amount and in the %", () => {
+    expect(formatPnl(-12.5, -0.4851)).toBe("−$12.50 (−0.49%)");
+  });
 
-  test('is a loss too small to show as zero, with no minus', () => {
-    expect(formatPnl(-0.001, -0.0001)).toBe('+$0.00 (0.00%)')
-  })
+  test("is a loss too small to show as zero, with no minus", () => {
+    expect(formatPnl(-0.001, -0.0001)).toBe("+$0.00 (0.00%)");
+  });
 
-  test('has thousands separators', () => {
-    expect(formatPnl(1234.5, 3.2)).toBe('+$1,234.50 (3.20%)')
-  })
+  test("has thousands separators", () => {
+    expect(formatPnl(1234.5, 3.2)).toBe("+$1,234.50 (3.20%)");
+  });
 
-  test('is the amount alone while the % is unknown', () => {
-    expect(formatPnl(25.76, null)).toBe('+$25.76')
-  })
+  test("is the amount alone while the % is unknown", () => {
+    expect(formatPnl(25.76, null)).toBe("+$25.76");
+  });
 
-  test('is -- where IB sent no P&L', () => {
-    expect(formatPnl(null, null)).toBe('--')
-  })
-})
+  test("is -- where IB sent no P&L", () => {
+    expect(formatPnl(null, null)).toBe("--");
+  });
+});
 
-describe('pnlTone', () => {
-  test('is positive, negative, or neither for zero (as shown) and unknown', () => {
-    expect(pnlTone(25.76)).toBe('positive')
-    expect(pnlTone(-12.5)).toBe('negative')
-    expect(pnlTone(0)).toBe('neutral')
-    expect(pnlTone(0.004)).toBe('neutral')
-    expect(pnlTone(-0.004)).toBe('neutral')
-    expect(pnlTone(null)).toBe('neutral')
-  })
-})
+describe("pnlTone", () => {
+  test("is positive, negative, or neither for zero (as shown) and unknown", () => {
+    expect(pnlTone(25.76)).toBe("positive");
+    expect(pnlTone(-12.5)).toBe("negative");
+    expect(pnlTone(0)).toBe("neutral");
+    expect(pnlTone(0.004)).toBe("neutral");
+    expect(pnlTone(-0.004)).toBe("neutral");
+    expect(pnlTone(null)).toBe("neutral");
+  });
+});
 
 // What IB sent of a paper account
 const PAPER: Extract<AccountMessage, { available: true }> = {
-  type: 'account',
+  type: "account",
   available: true,
   stale: false,
-  account: 'DU815011',
-  mode: 'paper',
+  account: "DU815011",
+  mode: "paper",
   accounts: 1,
-  currency: 'USD',
+  currency: "USD",
   net_liquidation: 2576.4,
   cash: 2576.4,
   buying_power: 17175.1,
@@ -124,179 +138,215 @@ const PAPER: Extract<AccountMessage, { available: true }> = {
   daily_pnl_pct: 0,
   positions: [],
   orders: [],
-}
+  trades: [],
+};
 
-describe('accountSummary', () => {
-  test('is the account, its net liquidation and its P&L of the day', () => {
-    expect(accountSummary(PAPER)).toBe('Account DU815011 · Net Liq $2,576 · P&L +$0.00')
-  })
+describe("accountSummary", () => {
+  test("is the account, its net liquidation and its P&L of the day", () => {
+    expect(accountSummary(PAPER)).toBe(
+      "Account DU815011 · Net Liq $2,576 · P&L +$0.00",
+    );
+  });
 
-  test('has -- for what IB sent none of', () => {
-    expect(accountSummary({ ...PAPER, net_liquidation: null, daily_pnl: null })).toBe(
-      'Account DU815011 · Net Liq -- · P&L --',
-    )
-  })
+  test("has -- for what IB sent none of", () => {
+    expect(
+      accountSummary({ ...PAPER, net_liquidation: null, daily_pnl: null }),
+    ).toBe("Account DU815011 · Net Liq -- · P&L --");
+  });
 
-  test('says it is stale while IB is down', () => {
+  test("says it is stale while IB is down", () => {
     expect(accountSummary({ ...PAPER, stale: true, daily_pnl: -12.5 })).toBe(
-      'Account DU815011 · Net Liq $2,576 · P&L −$12.50 · stale',
-    )
-  })
+      "Account DU815011 · Net Liq $2,576 · P&L −$12.50 · stale",
+    );
+  });
 
-  test('says IB has no account to read', () => {
-    const none: AccountMessage = { type: 'account', available: false, stale: false, account: null }
-    expect(accountSummary(none)).toBe('Account data unavailable')
-  })
+  test("says IB has no account to read", () => {
+    const none: AccountMessage = {
+      type: "account",
+      available: false,
+      stale: false,
+      account: null,
+    };
+    expect(accountSummary(none)).toBe("Account data unavailable");
+  });
 
-  test('says there is no data before the backend has any', () => {
-    expect(accountSummary(null)).toBe('Account · no data')
-  })
-})
+  test("says there is no data before the backend has any", () => {
+    expect(accountSummary(null)).toBe("Account · no data");
+  });
+});
 
-describe('accountNotices', () => {
-  test('are none for an account read as it is', () => {
-    expect(accountNotices(PAPER)).toEqual([])
-    expect(accountNotices(null)).toEqual([])
-  })
+describe("accountNotices", () => {
+  test("are none for an account read as it is", () => {
+    expect(accountNotices(PAPER)).toEqual([]);
+    expect(accountNotices(null)).toEqual([]);
+  });
 
-  test('say the values are the last heard while IB is down', () => {
+  test("say the values are the last heard while IB is down", () => {
     expect(accountNotices({ ...PAPER, stale: true })).toEqual([
-      'stale: showing the last values heard',
-    ])
-  })
+      "stale: showing the last values heard",
+    ]);
+  });
 
-  test('say which of several accounts is shown', () => {
+  test("say which of several accounts is shown", () => {
     expect(accountNotices({ ...PAPER, accounts: 2 })).toEqual([
-      'IB manages 2 accounts: showing the first',
-    ])
-  })
-})
+      "IB manages 2 accounts: showing the first",
+    ]);
+  });
+});
 
-describe('clampDrawerHeight', () => {
-  test('keeps a height that fits', () => {
-    expect(clampDrawerHeight(240, 900)).toBe(240)
-  })
+describe("clampDrawerHeight", () => {
+  test("keeps a height that fits", () => {
+    expect(clampDrawerHeight(240, 900)).toBe(240);
+  });
 
-  test('is at most half the window', () => {
-    expect(clampDrawerHeight(700, 900)).toBe(450)
-    expect(clampDrawerHeight(450, 900)).toBe(450)
-  })
+  test("is at most half the window", () => {
+    expect(clampDrawerHeight(700, 900)).toBe(450);
+    expect(clampDrawerHeight(450, 900)).toBe(450);
+  });
 
-  test('is at least what shows the header and a row', () => {
-    expect(clampDrawerHeight(20, 900)).toBe(MIN_DRAWER_HEIGHT)
-  })
+  test("is at least what shows the header and a row", () => {
+    expect(clampDrawerHeight(20, 900)).toBe(MIN_DRAWER_HEIGHT);
+  });
 
-  test('is that least in a window too short for half of it', () => {
-    expect(clampDrawerHeight(300, 160)).toBe(MIN_DRAWER_HEIGHT)
-  })
+  test("is that least in a window too short for half of it", () => {
+    expect(clampDrawerHeight(300, 160)).toBe(MIN_DRAWER_HEIGHT);
+  });
 
-  test('is a whole number of pixels', () => {
-    expect(clampDrawerHeight(240.6, 900)).toBe(241)
-  })
-})
+  test("is a whole number of pixels", () => {
+    expect(clampDrawerHeight(240.6, 900)).toBe(241);
+  });
+});
 
-describe('the drawer kept in the browser', () => {
-  test('is closed, at its default height, with nothing kept', () => {
-    stubStorage({})
-    expect(loadDrawer()).toEqual(DEFAULT_DRAWER)
-    expect(DEFAULT_DRAWER.open).toBe(false)
-  })
+describe("the drawer kept in the browser", () => {
+  test("is closed, at its default height, with nothing kept", () => {
+    stubStorage({});
+    expect(loadDrawer()).toEqual(DEFAULT_DRAWER);
+    expect(DEFAULT_DRAWER.open).toBe(false);
+  });
 
-  test('comes back as it was left', () => {
-    stubStorage({})
-    saveDrawer({ open: true, height: 310 })
-    expect(loadDrawer()).toEqual({ open: true, height: 310 })
-  })
+  test("comes back as it was left", () => {
+    stubStorage({});
+    saveDrawer({ open: true, height: 310, tab: "summary" });
+    expect(loadDrawer()).toEqual({ open: true, height: 310, tab: "summary" });
+  });
 
-  test('is read field by field: one that is not valid is as at first', () => {
-    expect(drawerOf({ open: 'yes', height: 310 })).toEqual({ open: false, height: 310 })
-    expect(drawerOf({ open: true, height: 'tall' })).toEqual({
+  test("is read field by field: one that is not valid is as at first", () => {
+    expect(drawerOf({ open: "yes", height: 310 })).toEqual({
+      open: false,
+      height: 310,
+      tab: "orders",
+    });
+    expect(drawerOf({ open: true, height: "tall" })).toEqual({
       open: true,
       height: DEFAULT_DRAWER.height,
-    })
-    expect(drawerOf({ open: true, height: -5 }).height).toBe(DEFAULT_DRAWER.height)
-    expect(drawerOf({ open: true, height: NaN }).height).toBe(DEFAULT_DRAWER.height)
-    expect(drawerOf({ open: true })).toEqual({ open: true, height: DEFAULT_DRAWER.height })
-  })
+      tab: "orders",
+    });
+    expect(drawerOf({ open: true, height: -5 }).height).toBe(
+      DEFAULT_DRAWER.height,
+    );
+    expect(drawerOf({ open: true, height: NaN }).height).toBe(
+      DEFAULT_DRAWER.height,
+    );
+    expect(drawerOf({ open: true })).toEqual({
+      open: true,
+      height: DEFAULT_DRAWER.height,
+      tab: "orders",
+    });
+    expect(drawerOf({ tab: "trades" }).tab).toBe("orders");
+  });
 
-  test('is as at first if what was kept is not a drawer, or not even JSON', () => {
-    for (const kept of ['null', '3', '"open"', '[true]', '{oops']) {
-      stubStorage({ 'trade-gamma.account': kept })
-      expect(loadDrawer()).toEqual(DEFAULT_DRAWER)
+  test("is as at first if what was kept is not a drawer, or not even JSON", () => {
+    for (const kept of ["null", "3", '"open"', "[true]", "{oops"]) {
+      stubStorage({ "trade-gamma.account": kept });
+      expect(loadDrawer()).toEqual(DEFAULT_DRAWER);
     }
-  })
+  });
 
-  test('is as at first where the browser keeps nothing, and keeping it fails quietly', () => {
-    stubStorage('throws')
-    expect(loadDrawer()).toEqual(DEFAULT_DRAWER)
-    expect(() => saveDrawer({ open: true, height: 310 })).not.toThrow()
-  })
-})
+  test("is as at first where the browser keeps nothing, and keeping it fails quietly", () => {
+    stubStorage("throws");
+    expect(loadDrawer()).toEqual(DEFAULT_DRAWER);
+    expect(() =>
+      saveDrawer({ open: true, height: 310, tab: "orders" }),
+    ).not.toThrow();
+  });
+});
 
 const STOCK: Instrument = {
-  symbol: 'SPY',
-  sec_type: 'STK',
-  underlying: 'SPY',
+  symbol: "SPY",
+  sec_type: "STK",
+  underlying: "SPY",
   expiry: null,
   strike: null,
   right: null,
-}
+};
 const CALL: Instrument = {
   ...STOCK,
-  sec_type: 'OPT',
-  expiry: '20261106',
+  sec_type: "OPT",
+  expiry: "20261106",
   strike: 650,
-  right: 'C',
-}
-const FUTURE: Instrument = { ...STOCK, symbol: 'ES', sec_type: 'FUT', underlying: null }
+  right: "C",
+};
+const FUTURE: Instrument = {
+  ...STOCK,
+  symbol: "ES",
+  sec_type: "FUT",
+  underlying: null,
+};
 
-describe('instrumentName', () => {
-  test('is a stock or ETF by its symbol', () => {
-    expect(instrumentName(STOCK)).toBe('SPY')
-  })
+describe("instrumentName", () => {
+  test("is a stock or ETF by its symbol", () => {
+    expect(instrumentName(STOCK)).toBe("SPY");
+  });
 
-  test('is an option as its symbol, expiry, strike and right', () => {
-    expect(instrumentName(CALL)).toBe('SPY 06 Nov 26 650 C')
-    expect(instrumentName({ ...CALL, expiry: '20270115', strike: 652.5, right: 'P' })).toBe(
-      'SPY 15 Jan 27 652.5 P',
-    )
-  })
+  test("is an option as its symbol, expiry, strike and right", () => {
+    expect(instrumentName(CALL)).toBe("SPY 06 Nov 26 650 C");
+    expect(
+      instrumentName({
+        ...CALL,
+        expiry: "20270115",
+        strike: 652.5,
+        right: "P",
+      }),
+    ).toBe("SPY 15 Jan 27 652.5 P");
+  });
 
-  test('is the symbol alone for an option IB gave no expiry, strike or right', () => {
-    expect(instrumentName({ ...CALL, expiry: null })).toBe('SPY')
-    expect(instrumentName({ ...CALL, strike: null })).toBe('SPY')
-  })
+  test("is the symbol alone for an option IB gave no expiry, strike or right", () => {
+    expect(instrumentName({ ...CALL, expiry: null })).toBe("SPY");
+    expect(instrumentName({ ...CALL, strike: null })).toBe("SPY");
+  });
 
-  test('shows an expiry it cannot read as it is', () => {
-    expect(instrumentName({ ...CALL, expiry: '202611' })).toBe('SPY 202611 650 C')
-  })
-})
+  test("shows an expiry it cannot read as it is", () => {
+    expect(instrumentName({ ...CALL, expiry: "202611" })).toBe(
+      "SPY 202611 650 C",
+    );
+  });
+});
 
-describe('rowTicker', () => {
-  test('is the underlying of a stock and of an option', () => {
-    expect(rowTicker(STOCK)).toBe('SPY')
-    expect(rowTicker(CALL)).toBe('SPY')
-  })
+describe("rowTicker", () => {
+  test("is the underlying of a stock and of an option", () => {
+    expect(rowTicker(STOCK)).toBe("SPY");
+    expect(rowTicker(CALL)).toBe("SPY");
+  });
 
-  test('is none for what has no ticker, a future', () => {
-    expect(rowTicker(FUTURE)).toBeNull()
-  })
-})
+  test("is none for what has no ticker, a future", () => {
+    expect(rowTicker(FUTURE)).toBeNull();
+  });
+});
 
-describe('formatAmount and formatQty', () => {
-  test('are dollars and cents, and none where IB sent none', () => {
-    expect(formatAmount(6900)).toBe('$6,900.00')
-    expect(formatAmount(-37.5)).toBe('−$37.50')
-    expect(formatAmount(-0.001)).toBe('$0.00')
-    expect(formatAmount(null)).toBe('--')
-  })
+describe("formatAmount and formatQty", () => {
+  test("are dollars and cents, and none where IB sent none", () => {
+    expect(formatAmount(6900)).toBe("$6,900.00");
+    expect(formatAmount(-37.5)).toBe("−$37.50");
+    expect(formatAmount(-0.001)).toBe("$0.00");
+    expect(formatAmount(null)).toBe("--");
+  });
 
-  test('is a whole quantity, a short one with a true minus', () => {
-    expect(formatQty(10)).toBe('10')
-    expect(formatQty(1200)).toBe('1,200')
-    expect(formatQty(-2)).toBe('−2')
-  })
-})
+  test("is a whole quantity, a short one with a true minus", () => {
+    expect(formatQty(10)).toBe("10");
+    expect(formatQty(1200)).toBe("1,200");
+    expect(formatQty(-2)).toBe("−2");
+  });
+});
 
 function position(symbol: string, value: number | null): PositionRow {
   return {
@@ -311,70 +361,126 @@ function position(symbol: string, value: number | null): PositionRow {
     unrealized_pct: null,
     realized: null,
     realized_pct: null,
-  }
+  };
 }
 
-describe('sortPositions', () => {
-  test('puts the largest market value first, a short one and one with none after', () => {
+describe("sortPositions", () => {
+  test("puts the largest market value first, a short one and one with none after", () => {
     const sorted = sortPositions([
-      position('B', -500),
-      position('A', 7000),
-      position('N', null),
-      position('C', 700),
-    ])
+      position("B", -500),
+      position("A", 7000),
+      position("N", null),
+      position("C", 700),
+    ]);
 
-    expect(sorted.map((row) => row.symbol)).toEqual(['A', 'C', 'B', 'N'])
-  })
+    expect(sorted.map((row) => row.symbol)).toEqual(["A", "C", "B", "N"]);
+  });
 
-  test('leaves the list it is given as it was', () => {
-    const rows = [position('A', 1), position('B', 2)]
-    sortPositions(rows)
-    expect(rows.map((row) => row.symbol)).toEqual(['A', 'B'])
-  })
-})
+  test("leaves the list it is given as it was", () => {
+    const rows = [position("A", 1), position("B", 2)];
+    sortPositions(rows);
+    expect(rows.map((row) => row.symbol)).toEqual(["A", "B"]);
+  });
+});
 
-function order(id: number, type: string, limit: number | null, stop: number | null): OrderRow {
-  return { ...STOCK, id, side: 'SELL', qty: 10, type, limit, stop, tif: 'DAY', status: 'Submitted' }
+function order(
+  id: number,
+  type: string,
+  limit: number | null,
+  stop: number | null,
+): OrderRow {
+  return {
+    ...STOCK,
+    id,
+    side: "SELL",
+    qty: 10,
+    type,
+    limit,
+    stop,
+    tif: "DAY",
+    status: "Submitted",
+  };
 }
 
-describe('orderPrice', () => {
-  test('is the limit of a limit order and the stop of a stop one', () => {
-    expect(orderPrice(order(1, 'LMT', 690, null))).toBe('690.00')
-    expect(orderPrice(order(1, 'STP', null, 680.5))).toBe('680.50')
-  })
+describe("orderPrice", () => {
+  test("is the limit of a limit order and the stop of a stop one", () => {
+    expect(orderPrice(order(1, "LMT", 690, null))).toBe("690.00");
+    expect(orderPrice(order(1, "STP", null, 680.5))).toBe("680.50");
+  });
 
-  test('is the stop then the limit of a stop-limit order', () => {
-    expect(orderPrice(order(1, 'STP LMT', 679.5, 680))).toBe('680.00 / 679.50')
-  })
+  test("is the stop then the limit of a stop-limit order", () => {
+    expect(orderPrice(order(1, "STP LMT", 679.5, 680))).toBe("680.00 / 679.50");
+  });
 
-  test('is none for a market order', () => {
-    expect(orderPrice(order(1, 'MKT', null, null))).toBe('--')
-  })
-})
+  test("is none for a market order", () => {
+    expect(orderPrice(order(1, "MKT", null, null))).toBe("--");
+  });
+});
 
-describe('sortOrders', () => {
-  test('puts the newest first, by IB permanent id', () => {
-    const sorted = sortOrders([order(10, 'LMT', 1, null), order(30, 'LMT', 1, null), order(20, 'LMT', 1, null)])
+describe("sortOrders", () => {
+  test("puts the newest first, by IB permanent id", () => {
+    const sorted = sortOrders([
+      order(10, "LMT", 1, null),
+      order(30, "LMT", 1, null),
+      order(20, "LMT", 1, null),
+    ]);
 
-    expect(sorted.map((row) => row.id)).toEqual([30, 20, 10])
-  })
-})
+    expect(sorted.map((row) => row.id)).toEqual([30, 20, 10]);
+  });
+});
 
-describe('sideTone', () => {
-  test('tells a buy from a sell, whatever the case', () => {
-    expect(sideTone('BUY')).toBe('buy')
-    expect(sideTone('sell')).toBe('sell')
-    expect(sideTone('SSHORT')).toBe('other')
-  })
-})
+describe("sideTone", () => {
+  test("tells a buy from a sell, whatever the case", () => {
+    expect(sideTone("BUY")).toBe("buy");
+    expect(sideTone("sell")).toBe("sell");
+    expect(sideTone("SSHORT")).toBe("other");
+  });
+});
 
-describe('typeTone', () => {
-  test('groups the stop kinds and leaves an unknown type plain', () => {
-    expect(typeTone('MKT')).toBe('market')
-    expect(typeTone('LMT')).toBe('limit')
-    expect(typeTone('STP')).toBe('stop')
-    expect(typeTone('STP LMT')).toBe('stop')
-    expect(typeTone('TRAIL')).toBe('stop')
-    expect(typeTone('REL')).toBe('other')
-  })
-})
+describe("typeTone", () => {
+  test("groups the stop kinds and leaves an unknown type plain", () => {
+    expect(typeTone("MKT")).toBe("market");
+    expect(typeTone("LMT")).toBe("limit");
+    expect(typeTone("STP")).toBe("stop");
+    expect(typeTone("STP LMT")).toBe("stop");
+    expect(typeTone("TRAIL")).toBe("stop");
+    expect(typeTone("REL")).toBe("other");
+  });
+});
+
+describe("sortTrades", () => {
+  test("puts an instrument by its name, an option after its underlying", () => {
+    const row = (symbol: string, strike: number | null): TradeSummaryRow => ({
+      ...(strike === null ? STOCK : CALL),
+      symbol,
+      strike,
+      id: 1,
+      buys: 1,
+      sells: 1,
+      net: 0,
+      avg_buy: null,
+      avg_sell: null,
+      realized: null,
+    });
+    const sorted = sortTrades([
+      row("SMCI", null),
+      row("QQQ", 675),
+      row("INTC", null),
+      row("QQQ", null),
+    ]);
+    expect(sorted.map((r) => r.symbol + (r.strike ?? ""))).toEqual([
+      "INTC",
+      "QQQ",
+      "QQQ675",
+      "SMCI",
+    ]);
+  });
+});
+
+describe("netTone", () => {
+  test("is long over zero, short under it and flat at zero", () => {
+    expect(netTone(2)).toBe("long");
+    expect(netTone(-100)).toBe("short");
+    expect(netTone(0)).toBe("flat");
+  });
+});

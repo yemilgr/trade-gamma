@@ -1,23 +1,32 @@
 // The account drawer's model (spec 21), pure but for keeping its state
 
-import type { AccountMessage, Instrument, OrderRow, PositionRow } from './types.ts'
+import type {
+  AccountMessage,
+  Instrument,
+  OrderRow,
+  PositionRow,
+  TradeSummaryRow,
+} from "./types.ts";
 
 // A true minus, as the drawings' labels have
-const MINUS = '−'
+const MINUS = "−";
 
-const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
-const CENTS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const CENTS = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 // Rounded to what's shown, so a loss too small to show has no minus
 function cents(value: number): number {
-  return Math.round(value * 100) / 100
+  return Math.round(value * 100) / 100;
 }
 
 /** A balance in whole dollars (`$2,576`); `--` where IB sent none, never `$0`. */
 export function formatMoney(value: number | null): string {
-  if (value === null) return '--'
-  const rounded = Math.round(Math.abs(value))
-  return `${value < 0 && rounded > 0 ? MINUS : ''}$${WHOLE.format(rounded)}`
+  if (value === null) return "--";
+  const rounded = Math.round(Math.abs(value));
+  return `${value < 0 && rounded > 0 ? MINUS : ""}$${WHOLE.format(rounded)}`;
 }
 
 /**
@@ -25,9 +34,14 @@ export function formatMoney(value: number | null): string {
  * with, `+$25.76 (1.01%)`; the amount alone while the % is unknown, `--`
  * where IB sent no P&L.
  */
-export function formatPnl(amount: number | null, percent: number | null): string {
-  const parts = formatPnlParts(amount, percent)
-  return parts.percent === null ? parts.amount : `${parts.amount} ${parts.percent}`
+export function formatPnl(
+  amount: number | null,
+  percent: number | null,
+): string {
+  const parts = formatPnlParts(amount, percent);
+  return parts.percent === null
+    ? parts.amount
+    : `${parts.amount} ${parts.percent}`;
 }
 
 /** `formatPnl` in two: the amount and, once known, its parenthesised %. */
@@ -35,89 +49,126 @@ export function formatPnlParts(
   amount: number | null,
   percent: number | null,
 ): { amount: string; percent: string | null } {
-  if (amount === null) return { amount: '--', percent: null }
-  const sign = (value: number) => (cents(value) < 0 ? MINUS : '+')
-  const shown = `${sign(amount)}$${CENTS.format(Math.abs(amount))}`
-  if (percent === null) return { amount: shown, percent: null }
-  const percentSign = cents(percent) < 0 ? MINUS : ''
-  return { amount: shown, percent: `(${percentSign}${CENTS.format(Math.abs(percent))}%)` }
+  if (amount === null) return { amount: "--", percent: null };
+  const sign = (value: number) => (cents(value) < 0 ? MINUS : "+");
+  const shown = `${sign(amount)}$${CENTS.format(Math.abs(amount))}`;
+  if (percent === null) return { amount: shown, percent: null };
+  const percentSign = cents(percent) < 0 ? MINUS : "";
+  return {
+    amount: shown,
+    percent: `(${percentSign}${CENTS.format(Math.abs(percent))}%)`,
+  };
 }
 
-export type SideTone = 'buy' | 'sell' | 'other'
-export type TypeTone = 'market' | 'limit' | 'stop' | 'other'
+export type SideTone = "buy" | "sell" | "other";
+export type TypeTone = "market" | "limit" | "stop" | "other";
 
 /** What colors an order's side (IB's `BUY` / `SELL`). */
 export function sideTone(side: string): SideTone {
-  const upper = side.trim().toUpperCase()
-  return upper === 'BUY' ? 'buy' : upper === 'SELL' ? 'sell' : 'other'
+  const upper = side.trim().toUpperCase();
+  return upper === "BUY" ? "buy" : upper === "SELL" ? "sell" : "other";
 }
 
 /** What colors an order's type: market, limit, a stop kind (`STP`, `STP LMT`, `TRAIL`…) or none. */
 export function typeTone(type: string): TypeTone {
-  const upper = type.trim().toUpperCase()
-  if (upper === 'MKT') return 'market'
-  if (upper === 'LMT') return 'limit'
-  if (upper.startsWith('STP') || upper.startsWith('TRAIL')) return 'stop'
-  return 'other'
+  const upper = type.trim().toUpperCase();
+  if (upper === "MKT") return "market";
+  if (upper === "LMT") return "limit";
+  if (upper.startsWith("STP") || upper.startsWith("TRAIL")) return "stop";
+  return "other";
 }
 
-export type PnlTone = 'positive' | 'negative' | 'neutral'
+export type PnlTone = "positive" | "negative" | "neutral";
 
 /** What colors a P&L: nothing for zero as shown, or unknown. */
 export function pnlTone(amount: number | null): PnlTone {
-  if (amount === null) return 'neutral'
-  const shown = cents(amount)
-  return shown > 0 ? 'positive' : shown < 0 ? 'negative' : 'neutral'
+  if (amount === null) return "neutral";
+  const shown = cents(amount);
+  return shown > 0 ? "positive" : shown < 0 ? "negative" : "neutral";
 }
 
 /** An amount in dollars and cents (`$690.00`); `--` where IB sent none. */
 export function formatAmount(value: number | null): string {
-  if (value === null) return '--'
-  const rounded = cents(value)
-  return `${rounded < 0 ? MINUS : ''}$${CENTS.format(Math.abs(rounded))}`
+  if (value === null) return "--";
+  const rounded = cents(value);
+  return `${rounded < 0 ? MINUS : ""}$${CENTS.format(Math.abs(rounded))}`;
 }
 
 /** A quantity in whole units, a short one with a minus: `10`, `−2`. */
 export function formatQty(qty: number): string {
-  const rounded = Math.round(qty)
-  return `${rounded < 0 ? MINUS : ''}${WHOLE.format(Math.abs(rounded))}`
+  const rounded = Math.round(qty);
+  return `${rounded < 0 ? MINUS : ""}${WHOLE.format(Math.abs(rounded))}`;
 }
 
 /** A price of an order, two decimals. */
 export function formatPrice(price: number): string {
-  return CENTS.format(price)
+  return CENTS.format(price);
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 /** An option's expiry as IB writes it (`20261106`) as `06 Nov 26`; as it is if it isn't one. */
 function expiryName(expiry: string): string {
-  const match = /^(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(expiry)
-  const month = match ? MONTHS[Number(match[3]) - 1] : undefined
-  return match && month ? `${match[4]} ${month} ${match[2]}` : expiry
+  const match = /^(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(expiry);
+  const month = match ? MONTHS[Number(match[3]) - 1] : undefined;
+  return match && month ? `${match[4]} ${month} ${match[2]}` : expiry;
 }
 
 /** What a holding or an order is of: `SPY`, or an option as `SPY 06 Nov 26 650 C`. */
 export function instrumentName(instrument: Instrument): string {
-  const { symbol, expiry, strike, right } = instrument
-  if (instrument.sec_type !== 'OPT' || !expiry || strike === null || !right) return symbol
-  return `${symbol} ${expiryName(expiry)} ${strike} ${right}`
+  const { symbol, expiry, strike, right } = instrument;
+  if (instrument.sec_type !== "OPT" || !expiry || strike === null || !right)
+    return symbol;
+  return `${symbol} ${expiryName(expiry)} ${strike} ${right}`;
 }
 
 /** The ticker a row loads in the chart, none for what isn't one (a future). */
 export function rowTicker(instrument: Instrument): string | null {
-  return instrument.underlying
+  return instrument.underlying;
 }
 
 /** Holdings from the largest market value down, one with none last. */
 export function sortPositions(positions: PositionRow[]): PositionRow[] {
-  const value = (row: PositionRow) => row.market_value ?? -Infinity
-  return [...positions].sort((a, b) => value(b) - value(a))
+  const value = (row: PositionRow) => row.market_value ?? -Infinity;
+  return [...positions].sort((a, b) => value(b) - value(a));
 }
 
 /** Orders from the newest, IB's permanent ids growing with time. */
 export function sortOrders(orders: OrderRow[]): OrderRow[] {
-  return [...orders].sort((a, b) => b.id - a.id)
+  return [...orders].sort((a, b) => b.id - a.id);
+}
+
+/** An average price per share, two decimals; `--` for a side with no trades. */
+export function formatAvgPrice(price: number | null): string {
+  return price === null ? "--" : formatPrice(price);
+}
+
+/** Today's trades by instrument, as IB lists them: by name. */
+export function sortTrades(trades: TradeSummaryRow[]): TradeSummaryRow[] {
+  return [...trades].sort((a, b) =>
+    instrumentName(a).localeCompare(instrumentName(b)),
+  );
+}
+
+/** What tints the Net cell: long, short, or flat. */
+export type NetTone = "long" | "short" | "flat";
+
+export function netTone(net: number): NetTone {
+  const shown = Math.round(net);
+  return shown > 0 ? "long" : shown < 0 ? "short" : "flat";
 }
 
 /**
@@ -125,80 +176,99 @@ export function sortOrders(orders: OrderRow[]): OrderRow[] {
  * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market).
  */
 export function orderPrice(order: OrderRow): string {
-  const prices = [order.stop, order.limit].filter((price): price is number => price !== null)
-  return prices.length === 0 ? '--' : prices.map(formatPrice).join(' / ')
+  const prices = [order.stop, order.limit].filter(
+    (price): price is number => price !== null,
+  );
+  return prices.length === 0 ? "--" : prices.map(formatPrice).join(" / ");
 }
 
 /** The closed drawer's one line: `Account DU815011 · Net Liq $2,576 · P&L +$0.00`. */
 export function accountSummary(message: AccountMessage | null): string {
-  if (message === null) return 'Account · no data'
-  if (!message.available) return 'Account data unavailable'
+  if (message === null) return "Account · no data";
+  if (!message.available) return "Account data unavailable";
   const parts = [
     `Account ${message.account}`,
     `Net Liq ${formatMoney(message.net_liquidation)}`,
     `P&L ${formatPnl(message.daily_pnl, null)}`,
-  ]
-  if (message.stale) parts.push('stale')
-  return parts.join(' · ')
+  ];
+  if (message.stale) parts.push("stale");
+  return parts.join(" · ");
 }
 
 /** What the open drawer's header warns of, apart from the values. */
 export function accountNotices(message: AccountMessage | null): string[] {
-  if (message === null || !message.available) return []
-  const notices: string[] = []
-  if (message.stale) notices.push('stale: showing the last values heard')
-  if (message.accounts > 1) notices.push(`IB manages ${message.accounts} accounts: showing the first`)
-  return notices
+  if (message === null || !message.available) return [];
+  const notices: string[] = [];
+  if (message.stale) notices.push("stale: showing the last values heard");
+  if (message.accounts > 1)
+    notices.push(`IB manages ${message.accounts} accounts: showing the first`);
+  return notices;
 }
 
 // The least the open drawer is tall: its header and a row of a table
-export const MIN_DRAWER_HEIGHT = 132
+export const MIN_DRAWER_HEIGHT = 132;
 
-/** The drawer's state: whether it's open, and how tall it is when it is. */
-export type DrawerState = { open: boolean; height: number }
+/** The tabs of the panel right of the positions. */
+export type ActivityTab = "orders" | "summary";
 
-export const DEFAULT_DRAWER: DrawerState = { open: false, height: 240 }
+export const ACTIVITY_TABS: ActivityTab[] = ["orders", "summary"];
+
+/** The drawer's state: whether it's open, how tall it is when it is, and its right panel's tab. */
+export type DrawerState = { open: boolean; height: number; tab: ActivityTab };
+
+export const DEFAULT_DRAWER: DrawerState = {
+  open: false,
+  height: 240,
+  tab: "orders",
+};
 
 /**
  * A height as the drawer can be: whole pixels, at most half the window (the
  * charts keep the rest) and at least what shows its header and a row.
  */
-export function clampDrawerHeight(height: number, windowHeight: number): number {
-  const most = Math.floor(windowHeight / 2)
-  return Math.max(MIN_DRAWER_HEIGHT, Math.min(Math.round(height), most))
+export function clampDrawerHeight(
+  height: number,
+  windowHeight: number,
+): number {
+  const most = Math.floor(windowHeight / 2);
+  return Math.max(MIN_DRAWER_HEIGHT, Math.min(Math.round(height), most));
 }
 
 // Where this browser keeps it
-const KEY = 'trade-gamma.account'
+const KEY = "trade-gamma.account";
 
 /** Value read as a drawer's state, a field it hasn't a valid value for as at first. */
 export function drawerOf(value: unknown): DrawerState {
-  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
-  const height = kept?.height
+  const kept =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : null;
+  const height = kept?.height;
   return {
     open: kept?.open === true,
     height:
-      typeof height === 'number' && Number.isFinite(height) && height > 0
+      typeof height === "number" && Number.isFinite(height) && height > 0
         ? height
         : DEFAULT_DRAWER.height,
-  }
+    tab: ACTIVITY_TABS.find((tab) => tab === kept?.tab) ?? DEFAULT_DRAWER.tab,
+  };
 }
 
 /** The state this browser kept: closed at its default height if it keeps nothing. */
 export function loadDrawer(): DrawerState {
-  let parsed: unknown = null
+  let parsed: unknown = null;
   try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    parsed = JSON.parse(localStorage.getItem(KEY) ?? "null");
   } catch {
     // Unreadable: start as at first
   }
-  return drawerOf(parsed)
+  return drawerOf(parsed);
 }
 
 /** Keeps the state in this browser, if it lets it be kept. */
 export function saveDrawer(state: DrawerState) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state))
+    localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     // Not kept: the next page load starts as at first
   }

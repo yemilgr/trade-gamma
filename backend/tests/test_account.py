@@ -1,9 +1,10 @@
 """The account: its header, from IB's account values and P&L of the day."""
 
 import asyncio
+from datetime import timedelta
 
 import pytest
-from conftest import make_trade, until, warnings
+from conftest import NOW, make_fill, make_trade, until, warnings
 from ib_async import Future, Option, Stock
 
 from src.account import AccountStream
@@ -56,6 +57,7 @@ async def test_the_header_is_the_accounts_values_and_pnl(ib, stream, messages):
         "daily_pnl_pct": pytest.approx(1.00994, abs=1e-5),
         "positions": [],
         "orders": [],
+        "trades": [],
     }
 
 
@@ -526,3 +528,87 @@ async def test_a_future_has_no_ticker_to_load(ib, stream, messages):
 
     assert messages[-1]["positions"][0]["underlying"] is None
     assert messages[-1]["orders"][0]["underlying"] is None
+
+
+# Today's trades
+
+
+async def test_the_days_fills_are_a_row_per_instrument_with_their_averages_and_net(
+    ib, stream, messages
+):
+    ib.kept_fills = [
+        make_fill(SPY, "BOT", 60, 41.00, realized=0),
+        make_fill(SPY, "BOT", 40, 42.90, realized=0),
+        make_fill(SPY, "SLD", 100, 40.91, realized=-87),
+        make_fill(CALL, "BOT", 1, 1.98),
+        make_fill(CALL, "SLD", 1, 3.56, realized=156),
+    ]
+
+    await stream.start()
+
+    spy, call = messages[-1]["trades"]
+    assert spy == {
+        "id": 756733,
+        "symbol": "SPY",
+        "sec_type": "STK",
+        "underlying": "SPY",
+        "expiry": None,
+        "strike": None,
+        "right": None,
+        "buys": 100,
+        "sells": 100,
+        "net": 0,
+        "avg_buy": pytest.approx(41.76),
+        "avg_sell": 40.91,
+        "realized": -87,
+    }
+    # An option's price is the fill's, per share
+    assert (call["avg_buy"], call["avg_sell"], call["realized"]) == (1.98, 3.56, 156)
+
+
+async def test_a_side_with_no_fills_has_no_average_and_a_report_not_here_yet_no_pnl(
+    ib, stream, messages
+):
+    ib.kept_fills = [make_fill(SPY, "BOT", 2, 690)]
+
+    await stream.start()
+
+    row = messages[-1]["trades"][0]
+    assert (row["buys"], row["sells"], row["net"]) == (2, 0, 2)
+    assert (row["avg_buy"], row["avg_sell"], row["realized"]) == (690, None, None)
+
+
+async def test_other_accounts_and_other_days_fills_are_left_out(ib, stream, messages):
+    ib.kept_fills = [
+        make_fill(SPY, account="DU999999"),
+        make_fill(CALL, time=NOW - timedelta(days=1)),
+        make_fill(ES),
+    ]
+
+    await stream.start()
+
+    assert [row["symbol"] for row in messages[-1]["trades"]] == ["ES"]
+    assert messages[-1]["trades"][0]["underlying"] is None
+
+
+async def test_a_new_fill_and_its_report_arrive_with_the_next_poll(ib, stream, messages, clock):
+    ib.kept_fills = [make_fill(SPY, "BOT", 1, 690)]
+    await stream.start()
+    ib.kept_fills = [make_fill(SPY, "BOT", 1, 690, exec_id="a"), make_fill(SPY, "SLD", 1, 691, realized=1)]
+
+    await until(lambda: messages[-1]["trades"] and messages[-1]["trades"][0]["sells"] == 1)
+
+    assert messages[-1]["trades"][0]["realized"] == 1
+
+
+async def test_executions_ib_never_answers_for_keep_the_last_rows_and_are_warned_of(
+    ib, stream, messages, caplog, quick_answers
+):
+    ib.kept_fills = [make_fill(SPY, "BOT", 1, 690)]
+    await stream.start()
+    ib.executions_unanswered = True
+
+    await stream._poll_trades_once()
+
+    assert messages[-1]["trades"][0]["buys"] == 1
+    assert any("executions" in warning for warning in warnings(caplog))

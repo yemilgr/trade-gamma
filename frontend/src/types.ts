@@ -64,6 +64,19 @@ export type OrderRow = Instrument & {
   status: string
 }
 
+// Today's trades in one instrument, from IB's executions: avg_buy and
+// avg_sell are per share, null with none on that side; realized is the P&L IB
+// reported, null until it has
+export type TradeSummaryRow = Instrument & {
+  id: number
+  buys: number
+  sells: number
+  net: number
+  avg_buy: number | null
+  avg_sell: number | null
+  realized: number | null
+}
+
 export type AccountMessage =
   | {
       type: 'account'
@@ -82,6 +95,7 @@ export type AccountMessage =
       daily_pnl_pct: number | null
       positions: PositionRow[]
       orders: OrderRow[]
+      trades: TradeSummaryRow[]
     }
   | { type: 'account'; available: false; stale: false; account: null }
 

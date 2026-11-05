@@ -715,6 +715,7 @@ function App() {
         state={drawer}
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
+        onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
         onLoad={(symbol) => loadTicker(typedTicker(symbol))}
       />
     </div>

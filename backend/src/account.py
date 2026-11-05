@@ -7,9 +7,10 @@ import math
 from collections.abc import Callable
 from datetime import datetime
 
-from ib_async import IB, PnL, PnLSingle, PortfolioItem, Trade
+from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import answered
+from .models import ET
 from .streams import Listener
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,47 @@ def _percent(amount: float | None, cost: float) -> float | None:
     return None if amount is None or not cost else amount / abs(cost) * 100
 
 
+def _trade_summary(fills: list[Fill]) -> list[dict]:
+    """Today's fills as a row per instrument: what was bought and sold, at
+    what average price per share, the net and the P&L IB realized on them."""
+    rows: dict[int, dict] = {}
+    for fill in fills:
+        contract, execution = fill.contract, fill.execution
+        row = rows.setdefault(
+            contract.conId,
+            {
+                **_contract_fields(contract),
+                "id": contract.conId,
+                "buys": 0.0,
+                "sells": 0.0,
+                "bought": 0.0,
+                "sold": 0.0,
+                "realized": None,
+            },
+        )
+        side = "buys" if execution.side == "BOT" else "sells"
+        value = "bought" if side == "buys" else "sold"
+        row[side] += execution.shares
+        row[value] += execution.shares * execution.price
+        # A report with no execution id hasn't come yet
+        report = fill.commissionReport
+        realized = _number(report.realizedPNL) if report and report.execId else None
+        if realized is not None:
+            row["realized"] = (row["realized"] or 0.0) + realized
+    summary = []
+    for row in rows.values():
+        bought, sold = row.pop("bought"), row.pop("sold")
+        summary.append(
+            {
+                **row,
+                "net": row["buys"] - row["sells"],
+                "avg_buy": bought / row["buys"] if row["buys"] else None,
+                "avg_sell": sold / row["sells"] if row["sells"] else None,
+            }
+        )
+    return sorted(summary, key=lambda r: (r["symbol"], r["expiry"] or "", r["strike"] or 0, r["right"] or ""))
+
+
 class AccountStream:
     """The account's header, sent to every listener as an account message on
     each change."""
@@ -100,6 +142,8 @@ class AccountStream:
         self._singles: set[int] = set()
         # The orders alive at the last time IB was asked, as rows
         self._orders: list[dict] = []
+        # Today's trades, a row per instrument
+        self._trades: list[dict] = []
         self._polling: asyncio.Task | None = None
         self._message: dict | None = None
         self._stale = False
@@ -138,6 +182,7 @@ class AccountStream:
         self._single_pnl.clear()
         self._singles.clear()
         self._orders = []
+        self._trades = []
         await self._request()
 
     def stop(self):
@@ -196,9 +241,9 @@ class AccountStream:
         those of the others out of the events."""
         while True:
             await self.sleep(ORDERS_POLL_SECONDS)
-            before = self._orders
+            before = (self._orders, self._trades)
             await self._poll_orders_once()
-            if self._orders != before:
+            if (self._orders, self._trades) != before:
                 self._changed()
 
     async def _poll_orders_once(self):
@@ -208,6 +253,26 @@ class AccountStream:
             log.warning("IB didn't give the open orders: %s", error)
             return
         self._orders = [self._order_row(trade) for trade in trades if self._is_live(trade)]
+        await self._poll_trades_once()
+
+    async def _poll_trades_once(self):
+        try:
+            await answered(self.ib.reqExecutionsAsync(), "the executions")
+        except ConnectionError as error:
+            log.warning("IB didn't give the executions: %s", error)
+            return
+        # Not the request's answer: each one has fresh fills with empty
+        # commission reports, and IB's reports (with the realized P&L) are
+        # applied to the fills ib_async keeps, which this lists
+        fills = self.ib.fills()
+        today = self.now().astimezone(ET).date()
+        mine = [
+            fill
+            for fill in fills
+            if fill.execution.acctNumber in ("", self._account)
+            and fill.time.astimezone(ET).date() == today
+        ]
+        self._trades = _trade_summary(mine)
 
     def _is_live(self, trade: Trade) -> bool:
         mine = trade.order.account in ("", self._account)
@@ -358,5 +423,6 @@ class AccountStream:
             "daily_pnl_pct": daily_pnl / started * 100 if started else None,
             "positions": self._positions(),
             "orders": sorted(self._orders, key=lambda row: row["id"], reverse=True),
+            "trades": self._trades,
         }
         self._send()

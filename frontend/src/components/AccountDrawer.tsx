@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import {
   accountNotices,
   accountSummary,
@@ -6,44 +12,57 @@ import {
   formatAmount,
   formatMoney,
   formatPnlParts,
+  formatAvgPrice,
   formatQty,
   instrumentName,
+  netTone,
   orderPrice,
   pnlTone,
   rowTicker,
   sortOrders,
   sideTone,
   sortPositions,
+  sortTrades,
   typeTone,
+  ACTIVITY_TABS,
+  type ActivityTab,
   type DrawerState,
   type PnlTone,
-} from '../account.ts'
-import { ACCOUNT } from '../shortcut.ts'
-import type { AccountMessage, Instrument, OrderRow, PositionRow } from '../types.ts'
-import { ChevronGlyph } from './icons.tsx'
+} from "../account.ts";
+import { ACCOUNT } from "../shortcut.ts";
+import type {
+  AccountMessage,
+  Instrument,
+  OrderRow,
+  PositionRow,
+  TradeSummaryRow,
+} from "../types.ts";
+import { ChevronGlyph } from "./icons.tsx";
 
 type Props = {
   // As last heard; null before the backend has any
-  account: AccountMessage | null
-  state: DrawerState
-  onToggle: () => void
+  account: AccountMessage | null;
+  state: DrawerState;
+  onToggle: () => void;
   // The height the drawer was dragged to, once the pointer is let go
-  onHeight: (height: number) => void
+  onHeight: (height: number) => void;
+  // The tab of the right panel chosen
+  onTab: (tab: ActivityTab) => void;
   // A row clicked: the ticker of its underlying, to load in the active chart
-  onLoad: (symbol: string) => void
-}
+  onLoad: (symbol: string) => void;
+};
 
 // Pixels a key press moves the drawer's edge
-const KEY_STEP = 16
+const KEY_STEP = 16;
 
 function useWindowHeight(): number {
-  const [height, setHeight] = useState(window.innerHeight)
+  const [height, setHeight] = useState(window.innerHeight);
   useEffect(() => {
-    const onResize = () => setHeight(window.innerHeight)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  return height
+    const onResize = () => setHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return height;
 }
 
 /**
@@ -51,36 +70,50 @@ function useWindowHeight(): number {
  * closed, and open the account's header (spec 21), as tall as its top edge
  * is dragged to, at most half the window. It only reads.
  */
-export function AccountDrawer({ account, state, onToggle, onHeight, onLoad }: Props) {
-  const windowHeight = useWindowHeight()
+export function AccountDrawer({
+  account,
+  state,
+  onToggle,
+  onHeight,
+  onTab,
+  onLoad,
+}: Props) {
+  const windowHeight = useWindowHeight();
   // The height while the edge is being dragged
-  const [dragged, setDragged] = useState<number | null>(null)
-  const drag = useRef<{ startY: number; startHeight: number } | null>(null)
-  const height = clampDrawerHeight(dragged ?? state.height, windowHeight)
-  const toggleTitle = `${state.open ? 'Hide' : 'Show'} account · ${ACCOUNT.hint}`
+  const [dragged, setDragged] = useState<number | null>(null);
+  const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+  const height = clampDrawerHeight(dragged ?? state.height, windowHeight);
+  const toggleTitle = `${state.open ? "Hide" : "Show"} account · ${ACCOUNT.hint}`;
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { startY: event.clientY, startHeight: height }
-  }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { startY: event.clientY, startHeight: height };
+  };
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return
+    if (!drag.current) return;
     // Up makes it taller
-    const { startY, startHeight } = drag.current
-    setDragged(clampDrawerHeight(startHeight + startY - event.clientY, windowHeight))
-  }
+    const { startY, startHeight } = drag.current;
+    setDragged(
+      clampDrawerHeight(startHeight + startY - event.clientY, windowHeight),
+    );
+  };
   const endDrag = () => {
-    if (!drag.current) return
-    drag.current = null
-    if (dragged !== null) onHeight(dragged)
-    setDragged(null)
-  }
+    if (!drag.current) return;
+    drag.current = null;
+    if (dragged !== null) onHeight(dragged);
+    setDragged(null);
+  };
   const keyResize = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'ArrowUp' ? KEY_STEP : event.key === 'ArrowDown' ? -KEY_STEP : 0
-    if (step === 0) return
-    event.preventDefault()
-    onHeight(clampDrawerHeight(height + step, windowHeight))
-  }
+    const step =
+      event.key === "ArrowUp"
+        ? KEY_STEP
+        : event.key === "ArrowDown"
+          ? -KEY_STEP
+          : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    onHeight(clampDrawerHeight(height + step, windowHeight));
+  };
 
   if (!state.open) {
     return (
@@ -99,11 +132,15 @@ export function AccountDrawer({ account, state, onToggle, onHeight, onLoad }: Pr
           {account?.available && <ModeBadge mode={account.mode} />}
         </button>
       </section>
-    )
+    );
   }
 
   return (
-    <section className="account-drawer account-open" aria-label="Account" style={{ height }}>
+    <section
+      className="account-drawer account-open"
+      aria-label="Account"
+      style={{ height }}
+    >
       <div
         className="account-resize"
         role="separator"
@@ -136,24 +173,35 @@ export function AccountDrawer({ account, state, onToggle, onHeight, onLoad }: Pr
         {account?.available && (
           <div className="account-tables">
             <PositionsTable positions={account.positions} onLoad={onLoad} />
-            <OrdersTable orders={account.orders} onLoad={onLoad} />
+            <ActivityPanel
+              account={account}
+              tab={state.tab}
+              onTab={onTab}
+              onLoad={onLoad}
+            />
           </div>
         )}
       </div>
     </section>
-  )
+  );
 }
 
-function ModeBadge({ mode }: { mode: 'paper' | 'live' }) {
-  return <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>
+function ModeBadge({ mode }: { mode: "paper" | "live" }) {
+  return (
+    <span className={`account-mode account-mode-${mode}`}>
+      {mode === "paper" ? "PAPER" : "LIVE"}
+    </span>
+  );
 }
 
 // The header's values, and what to warn of, all in the bar's one row
 function AccountHeader({ account }: { account: AccountMessage | null }) {
   if (account === null || !account.available) {
-    return <p className="account-note account-bar-fill">{accountSummary(account)}</p>
+    return (
+      <p className="account-note account-bar-fill">{accountSummary(account)}</p>
+    );
   }
-  const tone = pnlTone(account.daily_pnl)
+  const tone = pnlTone(account.daily_pnl);
   return (
     <>
       <dl className="account-header">
@@ -167,45 +215,61 @@ function AccountHeader({ account }: { account: AccountMessage | null }) {
           <PnlText amount={account.daily_pnl} percent={account.daily_pnl_pct} />
         </Field>
       </dl>
-      <p className="account-note account-bar-notices">{accountNotices(account).join(' · ')}</p>
+      <p className="account-note account-bar-notices">
+        {accountNotices(account).join(" · ")}
+      </p>
     </>
-  )
+  );
 }
 
 function Field({
   label,
-  tone = 'neutral',
+  tone = "neutral",
   children,
 }: {
-  label: string
-  tone?: PnlTone
-  children: React.ReactNode
+  label: string;
+  tone?: PnlTone;
+  children: React.ReactNode;
 }) {
   return (
     <div className="account-field">
       <dt>{label}</dt>
       <dd className={`account-pnl-${tone}`}>{children}</dd>
     </div>
-  )
+  );
 }
 
 // The amount, then its % smaller and in monospace
-function PnlText({ amount, percent }: { amount: number | null; percent: number | null }) {
-  const parts = formatPnlParts(amount, percent)
+function PnlText({
+  amount,
+  percent,
+}: {
+  amount: number | null;
+  percent: number | null;
+}) {
+  const parts = formatPnlParts(amount, percent);
   return (
     <>
       {parts.amount}
-      {parts.percent !== null && <span className="account-pct"> {parts.percent}</span>}
+      {parts.percent !== null && (
+        <span className="account-pct"> {parts.percent}</span>
+      )}
     </>
-  )
+  );
 }
 
-function Pnl({ amount, percent }: { amount: number | null; percent: number | null }) {
+function Pnl({
+  amount,
+  percent,
+}: {
+  amount: number | null;
+  percent: number | null;
+}) {
   return (
     <td className={`num account-pnl-${pnlTone(amount)}`}>
       <PnlText amount={amount} percent={percent} />
     </td>
-  )
+  );
 }
 
 // A row that loads its underlying in the chart when clicked, or with Enter on
@@ -215,14 +279,14 @@ function InstrumentRow({
   onLoad,
   children,
 }: {
-  instrument: Instrument
-  onLoad: (symbol: string) => void
-  children: React.ReactNode
+  instrument: Instrument;
+  onLoad: (symbol: string) => void;
+  children: React.ReactNode;
 }) {
-  const ticker = rowTicker(instrument)
+  const ticker = rowTicker(instrument);
   return (
     <tr
-      className={ticker === null ? undefined : 'account-row-loads'}
+      className={ticker === null ? undefined : "account-row-loads"}
       onClick={ticker === null ? undefined : () => onLoad(ticker)}
     >
       <td>
@@ -237,15 +301,15 @@ function InstrumentRow({
       </td>
       {children}
     </tr>
-  )
+  );
 }
 
 function PositionsTable({
   positions,
   onLoad,
 }: {
-  positions: PositionRow[]
-  onLoad: (symbol: string) => void
+  positions: PositionRow[];
+  onLoad: (symbol: string) => void;
 }) {
   return (
     <div className="account-table-scroll" role="region" aria-label="Positions">
@@ -276,18 +340,142 @@ function PositionsTable({
         </tbody>
       </table>
     </div>
-  )
+  );
+}
+
+const TAB_NAMES: Record<ActivityTab, string> = {
+  orders: "Orders",
+  summary: "Summary",
+};
+
+// The right panel: tabs over what's alive (orders) and what was done today (summary)
+function ActivityPanel({
+  account,
+  tab,
+  onTab,
+  onLoad,
+}: {
+  account: Extract<AccountMessage, { available: true }>;
+  tab: ActivityTab;
+  onTab: (tab: ActivityTab) => void;
+  onLoad: (symbol: string) => void;
+}) {
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const next =
+      ACTIVITY_TABS[
+        (ACTIVITY_TABS.indexOf(tab) + step + ACTIVITY_TABS.length) %
+          ACTIVITY_TABS.length
+      ];
+    onTab(next);
+    document.getElementById(`activity-tab-${next}`)?.focus();
+  };
+  return (
+    <div className="account-activity">
+      <div
+        className="account-tabs"
+        role="tablist"
+        aria-label="Activity"
+        onKeyDown={move}
+      >
+        {ACTIVITY_TABS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            id={`activity-tab-${name}`}
+            aria-selected={tab === name}
+            aria-controls="activity-panel"
+            tabIndex={tab === name ? 0 : -1}
+            className="account-tab"
+            onClick={() => onTab(name)}
+          >
+            {TAB_NAMES[name]}
+          </button>
+        ))}
+      </div>
+      <div
+        id="activity-panel"
+        role="tabpanel"
+        aria-labelledby={`activity-tab-${tab}`}
+        className="account-activity-body"
+      >
+        {tab === "orders" ? (
+          <OrdersTable orders={account.orders} onLoad={onLoad} />
+        ) : (
+          <TradesSummaryTable trades={account.trades} onLoad={onLoad} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TradesSummaryTable({
+  trades,
+  onLoad,
+}: {
+  trades: TradeSummaryRow[];
+  onLoad: (symbol: string) => void;
+}) {
+  return (
+    <div
+      className="account-table-scroll"
+      role="region"
+      aria-label="Today's trades"
+    >
+      <table className="account-table">
+        <caption>Today's trades</caption>
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th className="num">Buys</th>
+            <th className="num">Sells</th>
+            <th className="num">Net</th>
+            <th className="num">Avg (BOT)</th>
+            <th className="num">Avg (SLD)</th>
+            <th className="num">Realized P&amp;L</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sortTrades(trades).map((row) => (
+            <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
+              <td className="num account-cell-buy">{formatQty(row.buys)}</td>
+              <td className="num account-cell-sell">{formatQty(row.sells)}</td>
+              <td className={`num account-cell-net-${netTone(row.net)}`}>
+                {formatQty(row.net)}
+              </td>
+              <td className="num">{formatAvgPrice(row.avg_buy)}</td>
+              <td className="num">{formatAvgPrice(row.avg_sell)}</td>
+              <td className={`num account-cell-pnl-${pnlTone(row.realized)}`}>
+                {formatPnlParts(row.realized, null).amount}
+              </td>
+            </InstrumentRow>
+          ))}
+        </tbody>
+      </table>
+      {trades.length === 0 && (
+        <p className="account-note account-empty">No trades today</p>
+      )}
+    </div>
+  );
 }
 
 function OrdersTable({
   orders,
   onLoad,
 }: {
-  orders: OrderRow[]
-  onLoad: (symbol: string) => void
+  orders: OrderRow[];
+  onLoad: (symbol: string) => void;
 }) {
   return (
-    <div className="account-table-scroll" role="region" aria-label="Open orders">
+    <div
+      className="account-table-scroll"
+      role="region"
+      aria-label="Open orders"
+    >
       <table className="account-table">
         <caption>Open orders</caption>
         <thead>
@@ -305,11 +493,19 @@ function OrdersTable({
           {sortOrders(orders).map((row) => (
             <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
               <td>
-                <span className={`account-tag account-tag-${sideTone(row.side)}`}>{row.side}</span>
+                <span
+                  className={`account-tag account-tag-${sideTone(row.side)}`}
+                >
+                  {row.side}
+                </span>
               </td>
               <td className="num">{formatQty(row.qty)}</td>
               <td>
-                <span className={`account-tag account-tag-${typeTone(row.type)}`}>{row.type}</span>
+                <span
+                  className={`account-tag account-tag-${typeTone(row.type)}`}
+                >
+                  {row.type}
+                </span>
               </td>
               <td className="num">{orderPrice(row)}</td>
               <td>{row.tif}</td>
@@ -319,5 +515,5 @@ function OrdersTable({
         </tbody>
       </table>
     </div>
-  )
+  );
 }

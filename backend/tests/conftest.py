@@ -31,10 +31,13 @@ from ib_async import (
     AccountValue,
     BarData,
     BarDataList,
+    CommissionReport,
     Contract,
     ContractDescription,
     ContractDetails,
     DOMLevel,
+    Execution,
+    Fill,
     Option,
     OptionChain,
     OptionComputation,
@@ -162,6 +165,9 @@ class FakeIB:
         self.open_orders: list[Trade] = []
         self.open_orders_requests = 0
         self.open_orders_unanswered = False
+        # The fills of the day IB answers reqExecutions with
+        self.kept_fills: list[Fill] = []  # kept by ib_async, reports applied
+        self.executions_unanswered = False
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
         self.pnlSingleEvent = Event("pnlSingleEvent")
         self._req_ids = itertools.count(1)
@@ -252,6 +258,16 @@ class FakeIB:
         if self.open_orders_unanswered:
             await asyncio.Future()
         return list(self.open_orders)
+
+    async def reqExecutionsAsync(self, execFilter=None) -> list[Fill]:
+        if self.executions_unanswered:
+            await asyncio.Future()
+        # As ib_async's: new fills with empty reports, those kept by fills()
+        # getting the reports
+        return [Fill(f.contract, f.execution, CommissionReport(), f.time) for f in self.kept_fills]
+
+    def fills(self) -> list[Fill]:
+        return list(self.kept_fills)
 
     def set_holding(
         self,
@@ -697,6 +713,32 @@ def make_trade(
         **({} if stop is None else {"auxPrice": stop}),
     )
     return Trade(contract, order, OrderStatus(status=status), [], [])
+
+
+def make_fill(
+    contract: Contract,
+    side: str = "BOT",
+    shares: float = 1,
+    price: float = 1.0,
+    realized: float | None = None,
+    account: str = "DU815011",
+    time: datetime | None = None,
+    exec_id: str = "",
+) -> Fill:
+    """A fill of the day, as reqExecutions returns it. realized is the P&L of
+    its commission report, which IB sends a moment after the fill: none, and
+    the report is empty."""
+    exec_id = exec_id or f"0001.{next(_EXEC_IDS)}"
+    report = CommissionReport(execId=exec_id, realizedPNL=realized) if realized is not None else CommissionReport()
+    return Fill(
+        contract,
+        Execution(execId=exec_id, side=side, shares=shares, price=price, acctNumber=account),
+        report,
+        time or NOW,
+    )
+
+
+_EXEC_IDS = itertools.count(1)
 
 
 class Clock:

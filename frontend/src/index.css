@@ -2078,3 +2078,62 @@ kbd {
   color: var(--warning);
   border-style: dashed;
 }
+
+/* The right panel: tabs over its table */
+.account-activity {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.account-tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.account-tab {
+  padding: 4px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-tab:hover {
+  color: var(--text);
+}
+
+.account-tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--spot);
+}
+
+.account-activity-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+}
+
+.account-empty {
+  margin: 0;
+  padding: 8px;
+}
+
+/* Summary cells tinted as IB's: buys green, sells red, net and P&L by sign */
+.account-table td.account-cell-buy,
+.account-table td.account-cell-net-long,
+.account-table td.account-cell-pnl-positive {
+  background: color-mix(in srgb, var(--positive) 28%, transparent);
+}
+
+.account-table td.account-cell-sell,
+.account-table td.account-cell-net-short,
+.account-table td.account-cell-pnl-negative {
+  background: color-mix(in srgb, var(--negative) 28%, transparent);
+}

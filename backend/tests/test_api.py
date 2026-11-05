@@ -1415,6 +1415,7 @@ def test_the_account_is_served_once_ib_has_sent_it(serve, ports, ib):
         "daily_pnl_pct": None,
         "positions": [],
         "orders": [],
+        "trades": [],
     }
 
 
