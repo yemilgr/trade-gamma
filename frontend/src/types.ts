@@ -1,6 +1,7 @@
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
 import type { Interval } from './interval.ts'
+import type { Quote } from './quotes.ts'
 
 export type IbStatus = 'connected' | 'disconnected'
 
@@ -205,6 +206,9 @@ export type LiquidityMessage = {
   trades: LiquidityState
 }
 
+// The watchlist's live quotes, in the list's order (spec 23)
+export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[] }
+
 export type LiveMessage =
   | SpotMessage
   | CandleMessage
@@ -213,4 +217,4 @@ export type LiveMessage =
   | BookMessage
   | LiquidityMessage
 
-export type ServerMessage = StatusMessage | AccountMessage | LiveMessage
+export type ServerMessage = StatusMessage | AccountMessage | WatchlistMessage | LiveMessage

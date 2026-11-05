@@ -7,8 +7,12 @@ import {
   moveSelection,
   selectionAfterRemoval,
 } from '../watchlist.ts'
+import { formatChange, formatChangePercent, formatLast, quoteTone, type Quote } from '../quotes.ts'
+
 type Props = {
   symbols: string[]
+  // The live quotes heard of the symbols, in any order
+  quotes: Quote[]
   // The ticker of the active chart, whose row is highlighted; null while none is loaded
   active: string | null
   width: number
@@ -58,6 +62,7 @@ function useWindowWidth(): number {
  */
 export function WatchlistSidebar({
   symbols,
+  quotes,
   active,
   width,
   onLoad,
@@ -118,6 +123,8 @@ export function WatchlistSidebar({
   }
 
   const full = symbols.length >= MAX_WATCHLIST
+  const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]))
+
   // Row drag: the row follows the pointer, a line shows the gap it'd drop at
   const [rowDrag, setRowDrag] = useState<RowDrag | null>(null)
   const dragRef = useRef<RowDrag | null>(null)
@@ -221,6 +228,13 @@ export function WatchlistSidebar({
       {symbols.length === 0 ? (
         <p className="watchlist-empty">No tickers yet</p>
       ) : (
+        <>
+        <div className="watchlist-columns" aria-hidden="true">
+          <span>Symbol</span>
+          <span>Last</span>
+          <span>Chg</span>
+          <span>Chg%</span>
+        </div>
         <ul className="watchlist-rows" ref={list}>
           {symbols.map((symbol, index) => (
             <li
@@ -263,7 +277,18 @@ export function WatchlistSidebar({
                 onPointerCancel={endRow}
                 onKeyDown={(event) => rowKey(event, symbol)}
               >
-                {symbol}
+                <span className="watchlist-symbol">{symbol}</span>
+                {(() => {
+                  const quote = bySymbol.get(symbol) ?? { symbol, last: null, prev_close: null, subscribed: true }
+                  const tone = `watchlist-${quoteTone(quote)}`
+                  return (
+                    <>
+                      <span className="watchlist-num">{formatLast(quote)}</span>
+                      <span className={`watchlist-num ${tone}`}>{formatChange(quote)}</span>
+                      <span className={`watchlist-num ${tone}`}>{formatChangePercent(quote)}</span>
+                    </>
+                  )
+                })()}
               </button>
               <button
                 type="button"
@@ -277,6 +302,7 @@ export function WatchlistSidebar({
             </li>
           ))}
         </ul>
+        </>
       )}
     </aside>
   )

@@ -2339,3 +2339,36 @@ kbd {
 .watchlist-remove:hover {
   color: var(--text);
 }
+
+.watchlist-columns,
+.watchlist-row {
+  display: grid;
+  grid-template-columns: minmax(48px, 1fr) repeat(3, auto);
+  column-gap: 12px;
+  align-items: center;
+}
+
+.watchlist-columns {
+  padding: 4px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.watchlist-columns span:not(:first-child),
+.watchlist-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.watchlist-num {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.watchlist-positive {
+  color: var(--positive);
+}
+
+.watchlist-negative {
+  color: var(--negative);
+}

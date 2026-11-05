@@ -28,6 +28,7 @@ from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
+from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
 
@@ -135,14 +136,22 @@ async def receive_requests(
     subscriptions: Subscriptions,
     client: Listener,
     account: AccountStream,
+    quotes: WatchlistQuotes,
 ):
     """Serve what client asks for until it closes: the list each of its
-    subscribe messages asks for, and the account if it asks to watch it."""
+    subscribe messages asks for, and the account or the watchlist's quotes
+    if it asks to watch them."""
     with suppress(WebSocketDisconnect):
         while True:
             message = await websocket.receive_json()
             if isinstance(message, dict) and message.get("type") == "watch_account":
                 account.add(client)
+                continue
+            if isinstance(message, dict) and message.get("type") == "watch_watchlist":
+                await quotes.watch(client)
+                continue
+            if isinstance(message, dict) and message.get("type") == "unwatch_watchlist":
+                quotes.unwatch(client)
                 continue
             if not isinstance(message, dict) or message.get("type") != "subscribe":
                 continue
@@ -188,6 +197,7 @@ def create_app(
     )
     search = Search(connection.ib)
     account = AccountStream(connection.ib, now=now, sleep=sleep)
+    quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     scheduler = Scheduler(
         chain,
         contracts,
@@ -227,6 +237,7 @@ def create_app(
         await scheduler.stop()
         scheduler.on_market.remove(subscriptions.on_market)
         account.stop()
+        quotes.stop()
         await connection.stop()
         connection.on_status.remove(on_ib_status)
         for task in resubscribing | starting_account:
@@ -358,11 +369,13 @@ def create_app(
             await store.add_watchlist(symbol)
         if position is not None:
             await store.move_watchlist(symbol, position)
+        await quotes.sync()
 
     @app.delete("/api/watchlist/{symbol}", status_code=204)
     async def remove_from_watchlist(symbol: str):
         """Remove the symbol, if it's in the list."""
         await store.remove_watchlist(symbol)
+        await quotes.sync()
 
     @app.get("/api/drawings/{symbol}")
     async def drawings(symbol: str):
@@ -403,7 +416,7 @@ def create_app(
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
-            receive_requests(websocket, subscriptions, send, account)
+            receive_requests(websocket, subscriptions, send, account, quotes)
         )
         try:
             while True:
@@ -420,6 +433,7 @@ def create_app(
             scheduler.on_market.remove(on_status)
             closed.cancel()
             account.remove(send)
+            quotes.unwatch(send)
             subscriptions.unsubscribe(send)
 
     # Last, so /api and /ws are matched first
