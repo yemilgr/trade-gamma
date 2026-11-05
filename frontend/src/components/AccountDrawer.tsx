@@ -116,8 +116,8 @@ export function AccountDrawer({ account, state, onToggle, onHeight, onLoad }: Pr
         onKeyDown={keyResize}
       />
       <div id="account-body" className="account-body">
-        <div className="account-top">
-          <h2 className="account-title">Account</h2>
+        <div className="account-bar">
+          <AccountHeader account={account} />
           <button
             type="button"
             className="account-toggle"
@@ -131,7 +131,6 @@ export function AccountDrawer({ account, state, onToggle, onHeight, onLoad }: Pr
             <ChevronGlyph open />
           </button>
         </div>
-        <AccountHeader account={account} />
         {account?.available && (
           <div className="account-tables">
             <PositionsTable positions={account.positions} onLoad={onLoad} />
@@ -147,9 +146,10 @@ function ModeBadge({ mode }: { mode: 'paper' | 'live' }) {
   return <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>
 }
 
+// The header's values, and what to warn of, all in the bar's one row
 function AccountHeader({ account }: { account: AccountMessage | null }) {
   if (account === null || !account.available) {
-    return <p className="account-note">{accountSummary(account)}</p>
+    return <p className="account-note account-bar-fill">{accountSummary(account)}</p>
   }
   const tone = pnlTone(account.daily_pnl)
   return (
@@ -165,11 +165,7 @@ function AccountHeader({ account }: { account: AccountMessage | null }) {
           {formatPnl(account.daily_pnl, account.daily_pnl_pct)}
         </Field>
       </dl>
-      {accountNotices(account).map((notice) => (
-        <p key={notice} className="account-note">
-          {notice}
-        </p>
-      ))}
+      <p className="account-note account-bar-notices">{accountNotices(account).join(' · ')}</p>
     </>
   )
 }

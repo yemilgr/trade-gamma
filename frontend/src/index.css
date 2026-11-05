@@ -1815,23 +1815,51 @@ kbd {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 8px 16px;
+  background: var(--bg);
 }
 
-.account-top {
+/* The header: one row, tinted apart from the boxes below it */
+.account-bar {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  gap: 16px;
+  padding: 4px 16px;
+  background: var(--selected);
+  border-bottom: 1px solid var(--border);
 }
 
-.account-title {
+.account-header {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: 4px 28px;
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.account-field {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.account-bar-fill {
+  flex: 1;
+}
+
+.account-bar .account-note {
+  margin: 0;
+}
+
+.account-bar-notices {
+  flex: none;
+}
+
+.account-bar-notices:empty {
+  display: none;
 }
 
 .account-toggle {
@@ -1850,13 +1878,6 @@ kbd {
   color: var(--text);
 }
 
-.account-header {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px 24px;
-  margin: 0;
-}
-
 .account-field dt {
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -1865,8 +1886,8 @@ kbd {
 }
 
 .account-field dd {
-  margin: 2px 0 0;
-  font-size: 14px;
+  margin: 0;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1907,13 +1928,17 @@ kbd {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 8px;
+  gap: 12px;
+  padding: 8px 16px;
 }
 
+/* The boxes: the panel's color, with a border, over the drawer's background */
 .account-table-scroll {
   min-height: 0;
   overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .account-table {
