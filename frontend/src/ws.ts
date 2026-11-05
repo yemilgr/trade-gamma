@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Interval } from './interval.ts'
-import type { AccountMessage, LiveMessage, Market, ServerMessage } from './types.ts'
+import { watchMessage } from './quotes.ts'
+import type { AccountMessage, LiveMessage, Market, ServerMessage, WatchlistMessage } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
 export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
@@ -77,17 +78,21 @@ export function subscriptionsKey(subscriptions: Subscription[]): string {
  * candle, profile, trades, book, liquidity and account messages to onLive,
  * which deals them out. Returns IB's status and the market's as the backend
  * reports them, or no-backend while /ws is closed, which is reopened with
- * growing waits, subscribing again once it is.
+ * growing waits, subscribing again once it is. While watchlist is true the
+ * backend is asked for the watchlist's quotes (spec 23), and to stop when
+ * it turns false.
  */
 export function useBackendSocket(
   subscriptions: Subscription[],
-  onLive: (message: LiveMessage | AccountMessage) => void,
+  onLive: (message: LiveMessage | AccountMessage | WatchlistMessage) => void,
+  watchlist = false,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
   const subscriptionsRef = useRef<Subscription[]>([])
   const onLiveRef = useRef(onLive)
+  const watchlistRef = useRef(watchlist)
 
   useEffect(() => {
     onLiveRef.current = onLive
@@ -104,6 +109,7 @@ export function useBackendSocket(
       socketRef.current = opened
       opened.onopen = () => {
         opened.send(WATCH_ACCOUNT_MESSAGE)
+        if (watchlistRef.current) opened.send(watchMessage(true))
         opened.send(subscribeMessage(subscriptionsRef.current))
       }
       opened.onmessage = (event) => {
@@ -139,6 +145,13 @@ export function useBackendSocket(
       socketRef.current = null
     }
   }, [])
+
+  // Opening or closing the sidebar; onopen asks when the socket isn't open yet
+  useEffect(() => {
+    watchlistRef.current = watchlist
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) socket.send(watchMessage(watchlist))
+  }, [watchlist])
 
   // The same set in another order is the same key: nothing is sent again
   const key = subscriptionsKey(subscriptions)

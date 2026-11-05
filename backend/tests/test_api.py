@@ -1520,3 +1520,45 @@ def test_a_bad_watchlist_position_is_a_422(serve, ports):
         refused = client.put("/api/watchlist/SPY?position=-1")
 
     assert refused.status_code == 422
+
+
+def test_a_client_that_watches_the_watchlist_is_sent_its_quotes_and_holds_its_lines(
+    serve, ports, ib
+):
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "status"
+        client.put("/api/watchlist/SPY")
+
+        ws.send_json({"type": "watch_watchlist"})
+        first = ws.receive_json()
+        client.put("/api/watchlist/QQQ")
+        client.portal.call(until, lambda: "+QQQ" in ib.market_data_log)
+        client.portal.call(lambda: ib.tick("SPY", last=763.5, close=760.0))
+        quotes = []
+        while not quotes or quotes[-1]["quotes"][0]["last"] is None:
+            quotes.append(ws.receive_json())
+        ws.send_json({"type": "unwatch_watchlist"})
+        client.portal.call(until, lambda: ib.market_data_log[-2:] == ["-SPY", "-QQQ"])
+
+    assert first == {
+        "type": "watchlist",
+        "quotes": [{"symbol": "SPY", "last": None, "prev_close": None, "subscribed": True}],
+    }
+    assert quotes[-1]["quotes"][0] == {
+        "symbol": "SPY",
+        "last": 763.5,
+        "prev_close": 760.0,
+        "subscribed": True,
+    }
+    assert ib.market_data_log[:2] == ["+SPY", "+QQQ"]
+
+
+def test_a_client_that_closes_leaves_the_watchlists_lines_released(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        client.put("/api/watchlist/SPY")
+        with client.websocket_connect("/ws") as ws:
+            ws.receive_json()
+            ws.send_json({"type": "watch_watchlist"})
+            ws.receive_json()
+
+        client.portal.call(until, lambda: ib.market_data_log == ["+SPY", "-SPY"])

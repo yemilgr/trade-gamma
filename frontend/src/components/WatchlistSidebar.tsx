@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { clampSidebarWidth } from '../watchlist.ts'
+import { formatChange, formatChangePercent, formatLast, quoteTone, type Quote } from '../quotes.ts'
 
 type Props = {
   symbols: string[]
+  // The live quotes heard of the symbols, in any order
+  quotes: Quote[]
   // The ticker of the active chart, whose row is highlighted; null while none is loaded
   active: string | null
   width: number
@@ -34,7 +37,7 @@ function useWindowWidth(): number {
  * active chart's highlighted, as wide as its left edge is dragged to, at
  * most 40 % of the window.
  */
-export function WatchlistSidebar({ symbols, active, width, onLoad, onAdd, onRemove, onWidth }: Props) {
+export function WatchlistSidebar({ symbols, quotes, active, width, onLoad, onAdd, onRemove, onWidth }: Props) {
   const windowWidth = useWindowWidth()
   // The width while the edge is being dragged
   const [dragged, setDragged] = useState<number | null>(null)
@@ -68,6 +71,8 @@ export function WatchlistSidebar({ symbols, active, width, onLoad, onAdd, onRemo
     event.preventDefault()
     onRemove(symbol)
   }
+
+  const bySymbol = new Map(quotes.map((quote) => [quote.symbol, quote]))
 
   const canAdd = active !== null && !symbols.includes(active)
 
@@ -103,6 +108,12 @@ export function WatchlistSidebar({ symbols, active, width, onLoad, onAdd, onRemo
         <p className="watchlist-empty">No tickers yet</p>
       ) : (
         <ul className="watchlist-rows">
+          <li className="watchlist-columns" aria-hidden="true">
+            <span>Symbol</span>
+            <span>Last</span>
+            <span>Chg</span>
+            <span>Chg%</span>
+          </li>
           {symbols.map((symbol) => (
             <li key={symbol}>
               <button
@@ -112,7 +123,18 @@ export function WatchlistSidebar({ symbols, active, width, onLoad, onAdd, onRemo
                 onClick={() => onLoad(symbol)}
                 onKeyDown={(event) => rowKey(event, symbol)}
               >
-                {symbol}
+                <span className="watchlist-symbol">{symbol}</span>
+                {(() => {
+                  const quote = bySymbol.get(symbol) ?? { symbol, last: null, prev_close: null, subscribed: true }
+                  const tone = `watchlist-${quoteTone(quote)}`
+                  return (
+                    <>
+                      <span className="watchlist-num">{formatLast(quote)}</span>
+                      <span className={`watchlist-num ${tone}`}>{formatChange(quote)}</span>
+                      <span className={`watchlist-num ${tone}`}>{formatChangePercent(quote)}</span>
+                    </>
+                  )
+                })()}
               </button>
             </li>
           ))}

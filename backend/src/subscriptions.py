@@ -104,6 +104,8 @@ class Subscriptions:
         self._pending: dict[Listener, list[Subscription]] = {}
         # Called with a ticker each time its last client leaves
         self.on_inactive: list[Callable[[str], None]] = []
+        # Called when IB is back and the Level 1 lines have been requested again
+        self.on_reopen: list[Callable[[], None]] = []
 
     async def subscribe(
         self, client: Listener, subscriptions: Iterable[tuple[str, Interval]]
@@ -187,6 +189,8 @@ class Subscriptions:
         previous connection held, and subscribe the clients that asked for
         a ticker while it was down."""
         self._level_1.reopen()
+        for listener in self.on_reopen:
+            listener()
         for stream in [
             *self._spots.values(),
             *self._candles.values(),

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Watchlist sidebar with a stored list)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Opening the sidebar opens the lines; closing it cancels the ones nobody else holds
 - [ ] A symbol that is also on a chart shares its single Level 1 line; closing the sidebar doesn't cancel the chart's
