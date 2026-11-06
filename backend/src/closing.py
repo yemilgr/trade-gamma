@@ -15,6 +15,7 @@ from datetime import datetime
 
 from ib_async import IB, MarketOrder, Trade
 
+from .answers import all_open_orders
 from .refused import Refused
 
 log = logging.getLogger(__name__)
@@ -127,7 +128,7 @@ class Closer:
         sells more than is held."""
         outside = [
             trade
-            for trade in await self.ib.reqAllOpenOrdersAsync()
+            for trade in await all_open_orders(self.ib)
             if trade.contract.conId == contract.conId
             and not trade.isDone()
             and trade.order.action == action

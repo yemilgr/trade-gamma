@@ -9,7 +9,7 @@ from datetime import datetime
 
 from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
-from .answers import answered
+from .answers import all_open_orders, answered
 from .models import ET
 from .streams import Listener
 
@@ -248,7 +248,7 @@ class AccountStream:
 
     async def _poll_orders_once(self):
         try:
-            trades = await answered(self.ib.reqAllOpenOrdersAsync(), "the open orders")
+            trades = await all_open_orders(self.ib)
         except ConnectionError as error:
             log.warning("IB didn't give the open orders: %s", error)
             return

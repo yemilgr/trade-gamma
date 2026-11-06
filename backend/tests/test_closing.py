@@ -260,3 +260,16 @@ def test_close_order_says_its_tif(api, ib):
 
     (order,) = [o for _, o in ib.placed if o.orderType == "MKT"]
     assert order.tif == "DAY"
+
+
+def test_an_unanswered_open_orders_request_does_not_leave_the_holding_locked(api, ib, quick_answers):
+    """The first Close waited for ever on IB, and every one after it was
+    refused as already closing."""
+    ib.set_holding(SPY, 10)
+    ib.open_orders_unanswered = True
+
+    assert close(api, SPY, 10, half=True).status_code == 503
+
+    ib.open_orders_unanswered = False
+    assert close(api, SPY, 10, half=True).status_code == 200
+    assert sent(ib) == [("SPY", "SELL", 5)]
