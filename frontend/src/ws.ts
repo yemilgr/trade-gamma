@@ -9,6 +9,7 @@ import type {
   ServerMessage,
   SettingsMessage,
   WatchlistMessage,
+  EntryQuoteMessage,
 } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
@@ -75,6 +76,18 @@ export function distinctSubscriptions(subscriptions: Subscription[]): Subscripti
   })
 }
 
+/** The instrument the Open dialog quotes: a stock by its symbol, an option by its contract. */
+export type EntryWatch = { symbol: string; con_id: number | null }
+
+/** What tells the backend to quote an instrument (or, with none, to stop). */
+export function entryWatchMessage(watch: EntryWatch | null): string {
+  return JSON.stringify(
+    watch
+      ? { type: 'watch_entry_quote', symbol: watch.symbol, con_id: watch.con_id }
+      : { type: 'unwatch_entry_quote' },
+  )
+}
+
 /** The same for the same subscriptions, whatever their order or repeats. */
 export function subscriptionsKey(subscriptions: Subscription[]): string {
   return JSON.stringify(distinctSubscriptions(subscriptions).map(subscriptionKey).sort())
@@ -97,10 +110,12 @@ export function useBackendSocket(
       | LiveMessage
       | AccountMessage
       | WatchlistMessage
+      | EntryQuoteMessage
       | SettingsMessage
       | OrderRejectedMessage,
   ) => void,
   watchlist = false,
+  entryWatch: EntryWatch | null = null,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
@@ -108,6 +123,7 @@ export function useBackendSocket(
   const subscriptionsRef = useRef<Subscription[]>([])
   const onLiveRef = useRef(onLive)
   const watchlistRef = useRef(watchlist)
+  const entryWatchRef = useRef(entryWatch)
 
   useEffect(() => {
     onLiveRef.current = onLive
@@ -125,6 +141,7 @@ export function useBackendSocket(
       opened.onopen = () => {
         opened.send(WATCH_ACCOUNT_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
+        if (entryWatchRef.current) opened.send(entryWatchMessage(entryWatchRef.current))
         opened.send(subscribeMessage(subscriptionsRef.current))
       }
       opened.onmessage = (event) => {
@@ -167,6 +184,16 @@ export function useBackendSocket(
     const socket = socketRef.current
     if (socket?.readyState === WebSocket.OPEN) socket.send(watchMessage(watchlist))
   }, [watchlist])
+
+  // The Open dialog's instrument; onopen asks when the socket isn't open yet
+  const entryKey = entryWatch ? JSON.stringify(entryWatch) : null
+  useEffect(() => {
+    entryWatchRef.current = entryWatch
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) socket.send(entryWatchMessage(entryWatch))
+    // entryWatch is read through its key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryKey])
 
   // The same set in another order is the same key: nothing is sent again
   const key = subscriptionsKey(subscriptions)

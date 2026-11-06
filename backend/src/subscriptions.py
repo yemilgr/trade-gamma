@@ -13,7 +13,7 @@ from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .config import Config
 from .contracts import INDICES, Contracts, UnknownTicker
-from .level1 import Level1Lines
+from .level1 import Level1Lines, line_key
 from .liquidity import TradesStream
 from .liquidity_status import Status, liquidity_message
 from .models import ET
@@ -375,6 +375,10 @@ class Subscriptions:
     def level_1(self, symbol: str) -> Ticker | None:
         """The ticker of symbol's open Level 1 line, None if there is none."""
         return self._level_1.ticker(symbol)
+
+    def level_1_of(self, contract: Contract) -> Ticker | None:
+        """The ticker of contract's open Level 1 line (an option's too)."""
+        return self._level_1.ticker(line_key(contract))
 
     def active(self) -> list[str]:
         """The tickers at least one client is subscribed to."""

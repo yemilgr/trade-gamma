@@ -3,6 +3,11 @@ import { fetchChain, placeOpen, previewOpen, reasonOf } from '../api.ts'
 import {
   canConfirm,
   describeCost,
+  livePrice,
+  quoteIsOf,
+  watchTarget,
+  withLivePrice,
+  type EntryQuote,
   formatDollars,
   describeContract,
   chainKey,
@@ -27,6 +32,10 @@ type Props = {
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
   onClose: () => void
+  // The live quote of the instrument asked for through onWatch
+  quote: EntryQuote | null
+  // What the dialog needs quoted now, null for nothing
+  onWatch: (target: { symbol: string; con_id: number | null } | null) => void
 }
 
 // What the backend answered for the quantity typed (its text, trimmed)
@@ -42,7 +51,7 @@ const PREVIEW_DELAY_MS = 250
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
  */
-export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
+export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Props) {
   const side = sideOf(kind)
   const isOption = kind === 'call' || kind === 'put'
   const [text, setText] = useState('')
@@ -103,9 +112,23 @@ export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, kind, key, ready, conId])
 
+  // The price is live: the preview's contract (or the shares) quoted until the dialog closes
+  const previewConId = manual ? conId : answer?.preview?.option?.con_id
+  const target = watchTarget(kind, symbol, previewConId)
+  const targetSymbol = target?.symbol ?? null
+  const targetConId = target?.con_id ?? null
+  useEffect(() => {
+    onWatch(targetSymbol === null ? null : { symbol: targetSymbol, con_id: targetConId })
+  }, [targetSymbol, targetConId, onWatch])
+  useEffect(() => () => onWatch(null), [onWatch])
+
   const answerKey = `${key}|${conId ?? ''}`
   const shown = answer?.key === answerKey ? answer : null
-  const preview = shown?.preview ?? null
+  const recorded = shown?.preview ?? null
+  const live = quoteIsOf(quote, target) ? quote : null
+  const price = recorded && live ? livePrice(kind, live) : null
+  const preview = recorded ? withLivePrice(recorded, price) : null
+  const stale = price !== null && live?.stale === true
   const problem =
     quantity.type === 'invalid'
       ? 'Quantity must be a whole number above 0'
@@ -192,9 +215,9 @@ export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
             </>
           )}
           <dt>{isOption ? 'Price' : 'Entry'}</dt>
-          <dd>
+          <dd className={stale ? 'open-dialog-stale' : undefined}>
             {preview
-              ? `${formatDollars(preview.entry)} · ${preview.order_type === 'MKT' ? 'market' : 'limit'}`
+              ? `${formatDollars(preview.entry)} · ${preview.order_type === 'MKT' ? 'market' : 'limit'}${price !== null ? ' · live' : ''}${stale ? ' (stale)' : ''}`
               : '--'}
           </dd>
           <dt>Cost</dt>

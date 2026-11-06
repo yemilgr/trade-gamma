@@ -210,6 +210,19 @@ export type LiquidityMessage = {
 // The watchlist's live quotes, in the list's order (spec 23)
 export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[]; stale: boolean }
 
+// The live quote of what the Open dialog is about to buy or sell
+export type EntryQuoteMessage = {
+  type: 'entry_quote'
+  symbol: string
+  con_id: number | null
+  bid: number | null
+  ask: number | null
+  last: number | null
+  mid: number | null
+  subscribed: boolean
+  stale: boolean
+}
+
 export type LiveMessage =
   | SpotMessage
   | CandleMessage
@@ -227,4 +240,5 @@ export type ServerMessage =
   | SettingsMessage
   | AccountMessage
   | WatchlistMessage
+  | EntryQuoteMessage
   | LiveMessage

@@ -3,6 +3,14 @@
 from ib_async import IB, Contract, Ticker
 
 
+def line_key(contract: Contract) -> str:
+    """What a contract's line is kept by: an underlying's symbol, but an
+    option's contract id, since it shares its underlying's symbol."""
+    if contract.secType == "OPT" and contract.conId:
+        return f"OPT:{contract.conId}"
+    return contract.symbol
+
+
 class Level1Lines:
     """The one place that requests and cancels an underlying's Level 1 line
     (`reqMktData`): ib_async keeps one Ticker and one request id per
@@ -18,7 +26,7 @@ class Level1Lines:
 
     def hold(self, contract: Contract) -> Ticker:
         """The ticker of contract's line, opened if nobody held it."""
-        symbol = contract.symbol
+        symbol = line_key(contract)
         if symbol not in self._holders:
             self._holders[symbol] = 0
             self._contracts[symbol] = contract
@@ -29,7 +37,7 @@ class Level1Lines:
     def release(self, contract: Contract):
         """Let go of contract's line, cancelling it with its last holder,
         unless the connection that held it has ended."""
-        symbol = contract.symbol
+        symbol = line_key(contract)
         self._holders[symbol] -= 1
         if self._holders[symbol]:
             return

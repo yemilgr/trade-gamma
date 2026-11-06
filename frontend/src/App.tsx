@@ -30,7 +30,7 @@ import {
 } from './components/ChartView.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { OpenDialog } from './components/OpenDialog.tsx'
-import { opensFromKey, type OpenKind } from './openOrder.ts'
+import { opensFromKey, type EntryQuote, type OpenKind } from './openOrder.ts'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
@@ -116,7 +116,13 @@ import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage, Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
-import { hear, useBackendSocket, type ConnectionStatus, type Subscription } from './ws.ts'
+import {
+  hear,
+  useBackendSocket,
+  type ConnectionStatus,
+  type EntryWatch,
+  type Subscription,
+} from './ws.ts'
 
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
@@ -214,6 +220,14 @@ function App() {
   // rejection of its own Confirm, so the top bar doesn't
   const openSymbolRef = useRef<string | null>(null)
   const openSymbol = openOrder?.symbol ?? null
+  // What the Open dialog quotes live, and the last quote heard of it
+  const [entryWatch, setEntryWatch] = useState<EntryWatch | null>(null)
+  const [entryQuote, setEntryQuote] = useState<EntryQuote | null>(null)
+  const watchEntry = useCallback((target: EntryWatch | null) => {
+    setEntryWatch(target)
+    // A quote of another instrument isn't this one's
+    setEntryQuote(null)
+  }, [])
   useEffect(() => {
     openSymbolRef.current = openSymbol
   }, [openSymbol])
@@ -686,13 +700,14 @@ function App() {
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
     else if (message.type === 'account') setAccount(message)
+    else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'watchlist') {
       setQuotes(message.quotes)
       setQuotesStale(message.stale)
     }
     else setTickers((before) => receive(before, message))
-  }, sidebar.open)
+  }, sidebar.open, entryWatch)
   // Each time /ws connects (even with no overrides) the kept set is sent; what waits is retried then too
   const previousStatus = useRef(status)
   useEffect(() => {
@@ -906,6 +921,8 @@ function App() {
           kind={openOrder.kind}
           mode={account?.available ? account.mode : null}
           onClose={() => setOpenOrder(null)}
+          quote={entryQuote}
+          onWatch={watchEntry}
         />
       )}
       {confirmRemoveAll && shownSymbol !== null && (

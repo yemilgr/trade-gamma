@@ -232,3 +232,60 @@ export function formatQuote(value: number): string {
 export function expirationLabel(expiration: string): string {
   return EXPIRY.format(new Date(`${expiration}T00:00:00Z`))
 }
+
+/** The live quote of the instrument (`entry_quote` message). */
+export type EntryQuote = {
+  symbol: string
+  con_id: number | null
+  bid: number | null
+  ask: number | null
+  last: number | null
+  mid: number | null
+  subscribed: boolean
+  stale: boolean
+}
+
+/** What the dialog quotes: the shares by their symbol, an option by its contract once it's known (null before). */
+export function watchTarget(
+  kind: OpenKind,
+  symbol: string,
+  conId: number | undefined,
+): { symbol: string; con_id: number | null } | null {
+  if (kind === 'call' || kind === 'put') return conId === undefined ? null : { symbol, con_id: conId }
+  return { symbol, con_id: null }
+}
+
+/** Whether a quote is of what the dialog watches (a late one of the last instrument isn't). */
+export function quoteIsOf(
+  quote: EntryQuote | null,
+  target: { symbol: string; con_id: number | null } | null,
+): quote is EntryQuote {
+  return (
+    quote !== null &&
+    target !== null &&
+    quote.symbol === target.symbol.trim().toUpperCase() &&
+    quote.con_id === target.con_id
+  )
+}
+
+/**
+ * The price an Open would take now, as the backend takes it: shares long
+ * the ask, short the bid (else the last), an option the middle of its quote;
+ * null with none or without market data.
+ */
+export function livePrice(kind: OpenKind, quote: EntryQuote | null): number | null {
+  if (quote === null || !quote.subscribed) return null
+  if (kind === 'call' || kind === 'put') return quote.mid
+  return (kind === 'long' ? quote.ask : quote.bid) ?? quote.last
+}
+
+/** The preview with the live price in place of its entry, its cost worked out again. */
+export function withLivePrice(preview: OpenPreview, price: number | null): OpenPreview {
+  if (price === null || price === preview.entry) return preview
+  const multiplier = preview.option ? 100 : 1
+  return {
+    ...preview,
+    entry: price,
+    cost: Math.round(preview.quantity * price * multiplier * 100) / 100,
+  }
+}

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test } from "vitest";
 import {
   canConfirm,
   describeContract,
@@ -16,112 +16,147 @@ import {
   type Chain,
   type ChainContract,
   type OpenPreview,
-} from './openOrder.ts'
+  type EntryQuote,
+  livePrice,
+  quoteIsOf,
+  watchTarget,
+  withLivePrice,
+} from "./openOrder.ts";
 
 const PREVIEW: OpenPreview = {
-  symbol: 'SPY',
-  side: 'long',
-  mode: 'paper',
-  order_type: 'LMT',
+  symbol: "SPY",
+  side: "long",
+  mode: "paper",
+  order_type: "LMT",
   entry: 100,
   quantity: 2,
   cost: 200,
   stop_loss: 99,
   take_profit: 102,
-}
+};
 
-describe('opensFromKey', () => {
-  const free = { inTextField: false, hasSelection: false, dialogOpen: false }
+describe("opensFromKey", () => {
+  const free = { inTextField: false, hasSelection: false, dialogOpen: false };
 
-  test('opens with the focus out of a text field, no selection and no dialog', () => {
-    expect(opensFromKey(free)).toBe(true)
-  })
+  test("opens with the focus out of a text field, no selection and no dialog", () => {
+    expect(opensFromKey(free)).toBe(true);
+  });
 
-  test('not in a text field, over a selection or with a dialog open', () => {
-    expect(opensFromKey({ ...free, inTextField: true })).toBe(false)
-    expect(opensFromKey({ ...free, hasSelection: true })).toBe(false)
-    expect(opensFromKey({ ...free, dialogOpen: true })).toBe(false)
-  })
-})
+  test("not in a text field, over a selection or with a dialog open", () => {
+    expect(opensFromKey({ ...free, inTextField: true })).toBe(false);
+    expect(opensFromKey({ ...free, hasSelection: true })).toBe(false);
+    expect(opensFromKey({ ...free, dialogOpen: true })).toBe(false);
+  });
+});
 
-describe('parseQuantity', () => {
+describe("parseQuantity", () => {
   test("blank is the Budget's", () => {
-    expect(parseQuantity('')).toEqual({ type: 'blank' })
-    expect(parseQuantity('  ')).toEqual({ type: 'blank' })
-  })
+    expect(parseQuantity("")).toEqual({ type: "blank" });
+    expect(parseQuantity("  ")).toEqual({ type: "blank" });
+  });
 
-  test('whole positive numbers', () => {
-    expect(parseQuantity('15')).toEqual({ type: 'quantity', value: 15 })
-    expect(parseQuantity(' 007 ')).toEqual({ type: 'quantity', value: 7 })
-  })
+  test("whole positive numbers", () => {
+    expect(parseQuantity("15")).toEqual({ type: "quantity", value: 15 });
+    expect(parseQuantity(" 007 ")).toEqual({ type: "quantity", value: 7 });
+  });
 
-  test('anything else is invalid', () => {
-    for (const text of ['0', '-2', '1.5', '1e3', 'abc', '10 shares']) {
-      expect(parseQuantity(text)).toEqual({ type: 'invalid' })
+  test("anything else is invalid", () => {
+    for (const text of ["0", "-2", "1.5", "1e3", "abc", "10 shares"]) {
+      expect(parseQuantity(text)).toEqual({ type: "invalid" });
     }
-  })
-})
+  });
+});
 
-test('openTitle names the side and the ticker', () => {
-  expect(openTitle('long', 'SPY')).toBe('Open Long SPY')
-  expect(openTitle('short', 'QQQ')).toBe('Open Short QQQ')
-  expect(openTitle('call', 'SPX')).toBe('Buy Call SPX')
-  expect(openTitle('put', 'SPY')).toBe('Buy Put SPY')
-})
+test("openTitle names the side and the ticker", () => {
+  expect(openTitle("long", "SPY")).toBe("Open Long SPY");
+  expect(openTitle("short", "QQQ")).toBe("Open Short QQQ");
+  expect(openTitle("call", "SPX")).toBe("Buy Call SPX");
+  expect(openTitle("put", "SPY")).toBe("Buy Put SPY");
+});
 
-test('requestOf asks shares by side and an option, always long, by its right', () => {
-  expect(requestOf('short', 'SPY', 3)).toEqual({ symbol: 'SPY', side: 'short', quantity: 3 })
-  expect(requestOf('call', 'SPY', null)).toEqual({
-    symbol: 'SPY',
-    side: 'long',
+test("requestOf asks shares by side and an option, always long, by its right", () => {
+  expect(requestOf("short", "SPY", 3)).toEqual({
+    symbol: "SPY",
+    side: "short",
+    quantity: 3,
+  });
+  expect(requestOf("call", "SPY", null)).toEqual({
+    symbol: "SPY",
+    side: "long",
     quantity: null,
-    option: 'call',
-  })
-  expect(requestOf('put', 'SPY', 2, 99)).toMatchObject({ option: 'put', con_id: 99 })
-})
+    option: "call",
+  });
+  expect(requestOf("put", "SPY", 2, 99)).toMatchObject({
+    option: "put",
+    con_id: 99,
+  });
+});
 
-const OPTION = { expiration: '2026-10-22', strike: 101, right: 'C' as const, delta: 0.4, con_id: 5 }
+const OPTION = {
+  expiration: "2026-10-22",
+  strike: 101,
+  right: "C" as const,
+  delta: 0.4,
+  con_id: 5,
+};
 
-test('describeContract reads the chosen contract', () => {
-  expect(describeContract(OPTION)).toBe('Oct 22 · 101 C · Δ 0.40')
-  expect(describeContract({ ...OPTION, strike: 5000.5, right: 'P', delta: -0.3 })).toBe(
-    'Oct 22 · 5,000.5 P · Δ -0.30',
-  )
-})
+test("describeContract reads the chosen contract", () => {
+  expect(describeContract(OPTION)).toBe("Oct 22 · 101 C · Δ 0.40");
+  expect(
+    describeContract({ ...OPTION, strike: 5000.5, right: "P", delta: -0.3 }),
+  ).toBe("Oct 22 · 5,000.5 P · Δ -0.30");
+});
 
-test('describeCost reads the preview in en-US dollars', () => {
-  expect(describeCost(PREVIEW)).toBe('2 × $100.00 = $200.00')
-  expect(describeCost({ ...PREVIEW, quantity: 1500, entry: 12.5, cost: 18750 })).toBe(
-    '1,500 × $12.50 = $18,750.00',
-  )
-})
+test("describeCost reads the preview in en-US dollars", () => {
+  expect(describeCost(PREVIEW)).toBe("2 × $100.00 = $200.00");
+  expect(
+    describeCost({ ...PREVIEW, quantity: 1500, entry: 12.5, cost: 18750 }),
+  ).toBe("1,500 × $12.50 = $18,750.00");
+});
 
-test('describeCost of an option counts the 100 shares of each contract', () => {
-  const option = { ...PREVIEW, entry: 1.42, quantity: 3, cost: 426, option: OPTION }
-  expect(describeCost(option)).toBe('3 × $1.42 × 100 = $426.00')
-})
+test("describeCost of an option counts the 100 shares of each contract", () => {
+  const option = {
+    ...PREVIEW,
+    entry: 1.42,
+    quantity: 3,
+    cost: 426,
+    option: OPTION,
+  };
+  expect(describeCost(option)).toBe("3 × $1.42 × 100 = $426.00");
+});
 
-describe('canConfirm', () => {
-  const ready = { preview: PREVIEW, quantity: { type: 'blank' } as const, sending: false, mode: 'paper' } as const
+describe("canConfirm", () => {
+  const ready = {
+    preview: PREVIEW,
+    quantity: { type: "blank" } as const,
+    sending: false,
+    mode: "paper",
+  } as const;
 
-  test('needs a preview of what is typed, and nothing in flight', () => {
-    expect(canConfirm(ready)).toBe(true)
-    expect(canConfirm({ ...ready, quantity: { type: 'quantity', value: 2 } })).toBe(true)
-  })
+  test("needs a preview of what is typed, and nothing in flight", () => {
+    expect(canConfirm(ready)).toBe(true);
+    expect(
+      canConfirm({ ...ready, quantity: { type: "quantity", value: 2 } }),
+    ).toBe(true);
+  });
 
-  test('not without a preview, with an invalid quantity or while sending', () => {
-    expect(canConfirm({ ...ready, preview: null })).toBe(false)
-    expect(canConfirm({ ...ready, quantity: { type: 'invalid' } })).toBe(false)
-    expect(canConfirm({ ...ready, sending: true })).toBe(false)
-  })
+  test("not without a preview, with an invalid quantity or while sending", () => {
+    expect(canConfirm({ ...ready, preview: null })).toBe(false);
+    expect(canConfirm({ ...ready, quantity: { type: "invalid" } })).toBe(false);
+    expect(canConfirm({ ...ready, sending: true })).toBe(false);
+  });
 
-  test('not while the account mode (PAPER / LIVE) is unknown', () => {
-    expect(canConfirm({ ...ready, mode: null })).toBe(false)
-    expect(canConfirm({ ...ready, mode: 'live' })).toBe(true)
-  })
-})
+  test("not while the account mode (PAPER / LIVE) is unknown", () => {
+    expect(canConfirm({ ...ready, mode: null })).toBe(false);
+    expect(canConfirm({ ...ready, mode: "live" })).toBe(true);
+  });
+});
 
-const row = (con_id: number, strike: number, reject: string | null = null): ChainContract => ({
+const row = (
+  con_id: number,
+  strike: number,
+  reject: string | null = null,
+): ChainContract => ({
   con_id,
   strike,
   bid: 1,
@@ -131,68 +166,181 @@ const row = (con_id: number, strike: number, reject: string | null = null): Chai
   volume: 1000,
   open_interest: 5000,
   reject,
-})
+});
 
 const CHAIN: Chain = {
-  selection: 'manual',
+  selection: "manual",
   spot: 100,
   auto_con_id: 12,
   expirations: [
-    { expiration: '2026-10-22', contracts: [row(11, 99), row(12, 100), row(13, 101, 'volume 3 < 500')] },
-    { expiration: '2026-10-23', contracts: [row(21, 99), row(22, 100)] },
+    {
+      expiration: "2026-10-22",
+      contracts: [row(11, 99), row(12, 100), row(13, 101, "volume 3 < 500")],
+    },
+    { expiration: "2026-10-23", contracts: [row(21, 99), row(22, 100)] },
   ],
-}
+};
 
-describe('the chain the manual selection shows', () => {
-  test('starts on the expiration and the row of the contract auto would buy', () => {
-    expect(initialPick(CHAIN)).toEqual({ expiration: 0, conId: 12 })
-    expect(initialPick({ ...CHAIN, auto_con_id: 22 })).toEqual({ expiration: 1, conId: 22 })
-  })
-
-  test('with no auto pick it starts on the strike nearest the spot of the first expiration', () => {
-    expect(initialPick({ ...CHAIN, auto_con_id: null })).toEqual({ expiration: 0, conId: 12 })
-  })
-
-  test('arrows move the row within the expiration without wrapping', () => {
-    expect(movePick(CHAIN, { expiration: 0, conId: 12 }, { type: 'row', step: 1 }).conId).toBe(13)
-    expect(movePick(CHAIN, { expiration: 0, conId: 13 }, { type: 'row', step: 1 }).conId).toBe(13)
-    expect(movePick(CHAIN, { expiration: 0, conId: 11 }, { type: 'row', step: -1 }).conId).toBe(11)
-  })
-
-  test('changing the expiration keeps the strike, or the nearest one', () => {
-    expect(movePick(CHAIN, { expiration: 0, conId: 12 }, { type: 'expiration', step: 1 })).toEqual({
+describe("the chain the manual selection shows", () => {
+  test("starts on the expiration and the row of the contract auto would buy", () => {
+    expect(initialPick(CHAIN)).toEqual({ expiration: 0, conId: 12 });
+    expect(initialPick({ ...CHAIN, auto_con_id: 22 })).toEqual({
       expiration: 1,
       conId: 22,
-    })
-    expect(movePick(CHAIN, { expiration: 0, conId: 13 }, { type: 'expiration', step: 1 })).toEqual({
-      expiration: 1,
-      conId: 22,
-    })
+    });
+  });
+
+  test("with no auto pick it starts on the strike nearest the spot of the first expiration", () => {
+    expect(initialPick({ ...CHAIN, auto_con_id: null })).toEqual({
+      expiration: 0,
+      conId: 12,
+    });
+  });
+
+  test("arrows move the row within the expiration without wrapping", () => {
     expect(
-      movePick(CHAIN, { expiration: 1, conId: 22 }, { type: 'expiration', step: 1 }).expiration,
-    ).toBe(1)
-  })
+      movePick(CHAIN, { expiration: 0, conId: 12 }, { type: "row", step: 1 })
+        .conId,
+    ).toBe(13);
+    expect(
+      movePick(CHAIN, { expiration: 0, conId: 13 }, { type: "row", step: 1 })
+        .conId,
+    ).toBe(13);
+    expect(
+      movePick(CHAIN, { expiration: 0, conId: 11 }, { type: "row", step: -1 })
+        .conId,
+    ).toBe(11);
+  });
 
-  test('keys: up and down rows, page up and down expirations', () => {
-    expect(chainKey('ArrowDown')).toEqual({ type: 'row', step: 1 })
-    expect(chainKey('ArrowUp')).toEqual({ type: 'row', step: -1 })
-    expect(chainKey('PageDown')).toEqual({ type: 'expiration', step: 1 })
-    expect(chainKey('PageUp')).toEqual({ type: 'expiration', step: -1 })
-    expect(chainKey('a')).toBeNull()
-  })
+  test("changing the expiration keeps the strike, or the nearest one", () => {
+    expect(
+      movePick(
+        CHAIN,
+        { expiration: 0, conId: 12 },
+        { type: "expiration", step: 1 },
+      ),
+    ).toEqual({
+      expiration: 1,
+      conId: 22,
+    });
+    expect(
+      movePick(
+        CHAIN,
+        { expiration: 0, conId: 13 },
+        { type: "expiration", step: 1 },
+      ),
+    ).toEqual({
+      expiration: 1,
+      conId: 22,
+    });
+    expect(
+      movePick(
+        CHAIN,
+        { expiration: 1, conId: 22 },
+        { type: "expiration", step: 1 },
+      ).expiration,
+    ).toBe(1);
+  });
 
-  test('the contract picked is found by its con_id, with the reason it fails a filter', () => {
-    expect(pickedContract(CHAIN, { expiration: 0, conId: 13 })?.reject).toBe('volume 3 < 500')
-    expect(pickedContract(CHAIN, { expiration: 0, conId: 99 })).toBeNull()
-  })
+  test("keys: up and down rows, page up and down expirations", () => {
+    expect(chainKey("ArrowDown")).toEqual({ type: "row", step: 1 });
+    expect(chainKey("ArrowUp")).toEqual({ type: "row", step: -1 });
+    expect(chainKey("PageDown")).toEqual({ type: "expiration", step: 1 });
+    expect(chainKey("PageUp")).toEqual({ type: "expiration", step: -1 });
+    expect(chainKey("a")).toBeNull();
+  });
 
-  test('a missing quote shows --, the expiration reads like Oct 22', () => {
-    expect(formatQuote(0)).toBe('--')
-    expect(formatQuote(1.5)).toBe('1.50')
-    expect(expirationLabel('2026-10-22')).toBe('Oct 22')
-  })
+  test("the contract picked is found by its con_id, with the reason it fails a filter", () => {
+    expect(pickedContract(CHAIN, { expiration: 0, conId: 13 })?.reject).toBe(
+      "volume 3 < 500",
+    );
+    expect(pickedContract(CHAIN, { expiration: 0, conId: 99 })).toBeNull();
+  });
 
-  test('a chosen contract goes in the request', () => {
-    expect(requestOf('call', 'SPY', null, 12)).toMatchObject({ option: 'call', con_id: 12 })
-  })
-})
+  test("a missing quote shows --, the expiration reads like Oct 22", () => {
+    expect(formatQuote(0)).toBe("--");
+    expect(formatQuote(1.5)).toBe("1.50");
+    expect(expirationLabel("2026-10-22")).toBe("Oct 22");
+  });
+
+  test("a chosen contract goes in the request", () => {
+    expect(requestOf("call", "SPY", null, 12)).toMatchObject({
+      option: "call",
+      con_id: 12,
+    });
+  });
+});
+
+describe("live price", () => {
+  const quote: EntryQuote = {
+    symbol: "SPY",
+    con_id: null,
+    bid: 763.4,
+    ask: 763.6,
+    last: 763.5,
+    mid: 763.5,
+    subscribed: true,
+    stale: false,
+  };
+  const preview: OpenPreview = {
+    symbol: "SPY",
+    side: "long",
+    mode: "paper",
+    order_type: "MKT",
+    entry: 763.0,
+    quantity: 3,
+    cost: 2289,
+    stop_loss: null,
+    take_profit: null,
+  };
+
+  test("long takes the ask, short the bid, an option the mid", () => {
+    expect(livePrice("long", quote)).toBe(763.6);
+    expect(livePrice("short", quote)).toBe(763.4);
+    expect(livePrice("call", quote)).toBe(763.5);
+    expect(livePrice("put", { ...quote, mid: null })).toBeNull();
+  });
+
+  test("shares fall back to the last, and no subscription gives none", () => {
+    expect(livePrice("long", { ...quote, ask: null })).toBe(763.5);
+    expect(livePrice("long", { ...quote, subscribed: false })).toBeNull();
+    expect(livePrice("long", null)).toBeNull();
+  });
+
+  test("the cost is worked out again, an option's with its 100 shares", () => {
+    expect(withLivePrice(preview, 764)).toMatchObject({
+      entry: 764,
+      cost: 2292,
+    });
+    const option = {
+      ...preview,
+      option: {
+        expiration: "2026-11-06",
+        strike: 737,
+        right: "P" as const,
+        delta: -0.4,
+        con_id: 9,
+      },
+    };
+    expect(withLivePrice(option, 1.15)).toMatchObject({
+      entry: 1.15,
+      cost: 345,
+    });
+    expect(withLivePrice(preview, null)).toBe(preview);
+  });
+
+  test("only the watched instrument's quote counts", () => {
+    expect(quoteIsOf(quote, { symbol: "spy", con_id: null })).toBe(true);
+    expect(quoteIsOf(quote, { symbol: "SPY", con_id: 9 })).toBe(false);
+    expect(quoteIsOf(quote, null)).toBe(false);
+  });
+
+  test("an option is watched once its contract is known", () => {
+    expect(watchTarget("call", "SPY", undefined)).toBeNull();
+    expect(watchTarget("call", "SPY", 9)).toEqual({ symbol: "SPY", con_id: 9 });
+    expect(watchTarget("long", "SPY", undefined)).toEqual({
+      symbol: "SPY",
+      con_id: null,
+    });
+  });
+});

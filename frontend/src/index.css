@@ -2792,3 +2792,7 @@ tr:hover .account-close button,
   opacity: 0.6;
   cursor: default;
 }
+
+.open-dialog-stale {
+  color: var(--text-muted);
+}

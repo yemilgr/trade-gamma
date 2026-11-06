@@ -35,6 +35,7 @@ from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
 from .settings import SettingError, Settings
+from .entry_quote import EntryQuotes
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
@@ -144,6 +145,7 @@ async def receive_requests(
     client: Listener,
     account: AccountStream,
     quotes: WatchlistQuotes,
+    entry_quotes: EntryQuotes,
 ):
     """Serve what client asks for until it closes: the list each of its
     subscribe messages asks for, and the account or the watchlist's quotes
@@ -160,6 +162,16 @@ async def receive_requests(
                 continue
             if kind == "unwatch_watchlist":
                 quotes.unwatch(client)
+                continue
+            if kind == "watch_entry_quote":
+                symbol, con_id = message.get("symbol"), message.get("con_id")
+                if isinstance(symbol, str) and (
+                    con_id is None or (isinstance(con_id, int) and not isinstance(con_id, bool))
+                ):
+                    await entry_quotes.watch(client, symbol, con_id)
+                continue
+            if kind == "unwatch_entry_quote":
+                entry_quotes.unwatch(client)
                 continue
             if kind != "subscribe":
                 continue
@@ -236,6 +248,7 @@ def create_app(
     account = AccountStream(connection.ib, now=now, sleep=sleep)
     closer = Closer(connection.ib, lambda: connection.config.ib_client_id, now=now, sleep=sleep)
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
+    entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
     scheduler = Scheduler(
         chain,
@@ -309,6 +322,7 @@ def create_app(
             subscriptions.interrupt()
             account.interrupt()
             quotes.interrupt()
+            entry_quotes.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
@@ -330,6 +344,7 @@ def create_app(
         scheduler.on_market.remove(subscriptions.on_market)
         account.stop()
         quotes.stop()
+        entry_quotes.stop()
         await connection.stop()
         rejections.stop()
         fills.stop()
@@ -566,7 +581,7 @@ def create_app(
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
-            receive_requests(websocket, subscriptions, send, account, quotes)
+            receive_requests(websocket, subscriptions, send, account, quotes, entry_quotes)
         )
         try:
             while True:
@@ -585,6 +600,7 @@ def create_app(
             closed.cancel()
             account.remove(send)
             quotes.unwatch(send)
+            entry_quotes.unwatch(send)
             subscriptions.unsubscribe(send)
 
     # Last, so /api and /ws are matched first
