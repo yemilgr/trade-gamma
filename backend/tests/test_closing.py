@@ -250,3 +250,13 @@ def test_close_routes_a_portfolio_contract_with_no_exchange(api, ib):
     (contract, _), = [(c, o) for c, o in ib.placed if o.orderType == "MKT"]
     assert contract.exchange == "SMART"
     assert bare.exchange == ""
+
+
+def test_close_order_says_its_tif(api, ib):
+    """With no TIF TWS's order preset cancels the order (error 10349)."""
+    ib.set_holding(SPY, 10)
+
+    assert close(api, SPY, 10).status_code == 200
+
+    (order,) = [o for _, o in ib.placed if o.orderType == "MKT"]
+    assert order.tif == "DAY"

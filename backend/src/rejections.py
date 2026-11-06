@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 # the usual range; 10167 delayed data). All are guesses until checked with
 # TWS (ADR 0006); an unlisted one shows as a rejection, the safe side.
 CANCELLED = 202
-WARNING_CODES = {*range(2000, 2200), 399, 10167, 10349}
+WARNING_CODES = {*range(2000, 2200), 399, 10167}
 
 
 class Rejections:

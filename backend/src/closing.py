@@ -89,7 +89,11 @@ class Closer:
         else:
             await self._shrink_for_half(contract, action, name, size - amount)
 
-        trade = self.ib.placeOrder(contract, MarketOrder(action, amount))
+        order = MarketOrder(action, amount)
+        # Said outright: with no TIF, TWS applies its order preset and cancels
+        # the order with error 10349 ("TIF was set to DAY based on order preset")
+        order.tif = "DAY"
+        trade = self.ib.placeOrder(contract, order)
         log.info(
             "%s: %s %s %s @ MKT (ID: %s)",
             "Close Half" if half and amount != size else "Close",
