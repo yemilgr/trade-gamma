@@ -10,6 +10,8 @@ import {
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
   NEXT_CHART,
+  OPEN_LONG,
+  OPEN_SHORT,
   RECONNECT,
   RESET_VIEW,
   SETTINGS,
@@ -408,5 +410,29 @@ describe('SETTINGS', () => {
 
   test('is listed in the help', () => {
     expect(SHORTCUTS).toContain(SETTINGS)
+  })
+})
+
+describe('OPEN_LONG and OPEN_SHORT', () => {
+  test('are Ctrl+L and Ctrl+S, on a Mac too', () => {
+    for (const mac of [true, false]) {
+      expect(OPEN_LONG.matches(press('l', 'KeyL', { ctrlKey: true }), mac)).toBe(true)
+      expect(OPEN_SHORT.matches(press('s', 'KeyS', { ctrlKey: true }), mac)).toBe(true)
+    }
+  })
+
+  test('not with ⌘, Alt or Shift, nor with no modifier, nor each other', () => {
+    expect(OPEN_LONG.matches(press('l', 'KeyL', { metaKey: true }), true)).toBe(false)
+    expect(OPEN_LONG.matches(press('l', 'KeyL', { ctrlKey: true, metaKey: true }), true)).toBe(false)
+    expect(OPEN_LONG.matches(press('l', 'KeyL', { ctrlKey: true, altKey: true }))).toBe(false)
+    expect(OPEN_LONG.matches(press('L', 'KeyL', { ctrlKey: true, shiftKey: true }))).toBe(false)
+    expect(OPEN_LONG.matches(press('l', 'KeyL'))).toBe(false)
+    expect(OPEN_LONG.matches(press('s', 'KeyS', { ctrlKey: true }))).toBe(false)
+    expect(OPEN_SHORT.matches(press('l', 'KeyL', { ctrlKey: true }))).toBe(false)
+  })
+
+  test('are listed in the help', () => {
+    expect(SHORTCUTS).toContain(OPEN_LONG)
+    expect(SHORTCUTS).toContain(OPEN_SHORT)
   })
 })

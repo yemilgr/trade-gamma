@@ -173,6 +173,28 @@ export function chartStep(event: KeyboardEvent): 1 | -1 {
   return event.shiftKey ? -1 : 1
 }
 
+// Only Ctrl, on a Mac too (never ⌘), by the key's place
+function ctrlOnly(event: KeyboardEvent): boolean {
+  return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+}
+
+// Opens the Open dialog for shares of the active chart's ticker, long
+// (App also asks for a free focus, no selection and no dialog)
+export const OPEN_LONG: Shortcut = {
+  hint: 'Ctrl L',
+  keys: 'Control+L',
+  description: 'Open Long (shares)',
+  matches: (event) => ctrlOnly(event) && event.code === 'KeyL',
+}
+
+// And short
+export const OPEN_SHORT: Shortcut = {
+  hint: 'Ctrl S',
+  keys: 'Control+S',
+  description: 'Open Short (shares)',
+  matches: (event) => ctrlOnly(event) && event.code === 'KeyS',
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -187,6 +209,8 @@ export const SHORTCUTS: Shortcut[] = [
   RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,
+  OPEN_LONG,
+  OPEN_SHORT,
   MAXIMIZE_CHART,
   ACTIVATE_CHART,
   NEXT_CHART,

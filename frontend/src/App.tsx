@@ -29,6 +29,8 @@ import {
   type RecordedLiquidity,
 } from './components/ChartView.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
+import { OpenDialog } from './components/OpenDialog.tsx'
+import { opensFromKey, type Side } from './openOrder.ts'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
@@ -73,6 +75,8 @@ import {
   LAUNCHER,
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
+  OPEN_LONG,
+  OPEN_SHORT,
   RESET_VIEW,
   SETTINGS,
   SHORTCUTS_HELP,
@@ -171,6 +175,8 @@ function App() {
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
   // Whether removing all of the ticker's drawings is being asked to confirm
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
+  // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
+  const [openOrder, setOpenOrder] = useState<{ side: Side; symbol: string } | null>(null)
   // Whether the active chart takes the whole layout: not kept, and undone by
   // another layout
   const [maximized, setMaximized] = useState(false)
@@ -230,7 +236,8 @@ function App() {
     shortcutsOpen ||
     settingsOpen ||
     intervalDialog !== null ||
-    confirmRemoveAll
+    confirmRemoveAll ||
+    openOrder !== null
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
@@ -254,6 +261,8 @@ function App() {
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
   if (reports.length > shownCount) setReports(reports.slice(0, shownCount))
+  // The ticker the Open dialog opens on: the active chart's, as asked for
+  const activeSymbol = view.requested.symbol
 
   // The tickers the charts have: each one's asked for and shown, or before
   // it says, the one it opens with. Another one's data is let go of
@@ -389,6 +398,7 @@ function App() {
       !settingsOpen &&
       intervalDialog === null &&
       !confirmRemoveAll &&
+      openOrder === null &&
       !inTextField(event.target)
     // A liquidity layer of the active chart switched
     const toggle = (layer: 'map' | 'bubbles') =>
@@ -407,6 +417,7 @@ function App() {
         setShortcutsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
+        setOpenOrder(null)
         setSettingsOpen((open) => !open)
       } else if (LAUNCHER.matches(event)) {
         event.preventDefault()
@@ -414,6 +425,7 @@ function App() {
         setShortcutsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
+        setOpenOrder(null)
         setAdding(false)
         setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
@@ -423,7 +435,19 @@ function App() {
         setSettingsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
+        setOpenOrder(null)
         setShortcutsOpen((open) => !open)
+      } else if (OPEN_LONG.matches(event) || OPEN_SHORT.matches(event)) {
+        // Elsewhere they're the browser's: print, save. With a text field
+        // focused, a selection or a dialog open they stay so
+        const free = opensFromKey({
+          inTextField: inTextField(event.target),
+          hasSelection: (window.getSelection()?.toString() ?? '') !== '',
+          dialogOpen,
+        })
+        if (!free) return
+        event.preventDefault()
+        setOpenOrder({ side: OPEN_LONG.matches(event) ? 'long' : 'short', symbol: activeSymbol })
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
         if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
@@ -476,6 +500,8 @@ function App() {
     adding,
     intervalDialog,
     confirmRemoveAll,
+    openOrder,
+    activeSymbol,
     settingsOpen,
     dialogOpen,
     activeChart,
@@ -752,6 +778,7 @@ function App() {
             setShortcutsOpen(false)
             setIntervalDialog(null)
             setConfirmRemoveAll(false)
+            setOpenOrder(null)
             setSettingsOpen(true)
           }}
           status={status}
@@ -807,6 +834,14 @@ function App() {
             setIntervalDialog(null)
             applyInterval(interval)
           }}
+        />
+      )}
+      {openOrder !== null && (
+        <OpenDialog
+          symbol={openOrder.symbol}
+          side={openOrder.side}
+          mode={account?.available ? account.mode : null}
+          onClose={() => setOpenOrder(null)}
         />
       )}
       {confirmRemoveAll && shownSymbol !== null && (
@@ -912,6 +947,7 @@ function App() {
             setLauncher(null)
             setIntervalDialog(null)
             setConfirmRemoveAll(false)
+            setOpenOrder(null)
             setAdding(true)
           }}
           notice={watchlistNotice}

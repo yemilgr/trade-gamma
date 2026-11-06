@@ -10,6 +10,7 @@ import type { Drawing } from './drawings.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
+import type { OpenPreview, OpenRequest } from './openOrder.ts'
 import type { Overrides, Values } from './settings.ts'
 
 export class ApiError extends Error {
@@ -166,6 +167,31 @@ export function saveWatchlistChange(change: WatchlistChange): Promise<void> {
   const path = `/api/watchlist/${encodeURIComponent(change.symbol)}`
   if (change.type === 'move') return write('PUT', `${path}?position=${change.position}`)
   return write(change.type === 'add' ? 'PUT' : 'DELETE', path)
+}
+
+// A POST that answers JSON; a refusal is an ApiError with the reason
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const answer = await response.json().catch(() => null)
+    const detail = answer?.error ?? (Array.isArray(answer?.detail) ? 'Invalid order' : null)
+    throw new ApiError(response.status, detail ?? response.statusText)
+  }
+  return response.json()
+}
+
+/** What an Open would send, or why it's refused; sends nothing (spec 25). */
+export function previewOpen(request: OpenRequest): Promise<OpenPreview> {
+  return post('/api/orders/preview', request)
+}
+
+/** Place an Open with its Bracket; resolves once IB has taken it. */
+export function placeOpen(request: OpenRequest): Promise<OpenPreview & { order_id: number }> {
+  return post('/api/orders', request)
 }
 
 /** The tickers whose symbol or name matches what's typed, as IB finds them, that can be profiled. */

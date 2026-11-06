@@ -23,6 +23,7 @@ from .config import Config
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
+from .orders import OpenRequest, Orders, Refused
 from .scheduler import Market, Scheduler
 from .search import Search
 from .spot import NotSubscribed
@@ -230,6 +231,7 @@ def create_app(
     search = Search(connection.ib)
     account = AccountStream(connection.ib, now=now, sleep=sleep)
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
+    orders = Orders(connection.ib, contracts, account, lambda: settings.effective)
     scheduler = Scheduler(
         chain,
         contracts,
@@ -331,6 +333,10 @@ def create_app(
     def needs_ib(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, status_code=503)
 
+    @app.exception_handler(Refused)
+    def refused(request: Request, error: Refused):
+        return JSONResponse({"error": str(error)}, status_code=409)
+
     @app.exception_handler(NotSubscribed)
     def not_subscribed(request: Request, error: NotSubscribed):
         return JSONResponse({"error": str(error)}, status_code=403)
@@ -352,6 +358,20 @@ def create_app(
         if message is None:
             return JSONResponse({"error": "no account data yet"}, status_code=503)
         return message
+
+    @app.post("/api/orders/preview")
+    async def preview_order(request: OpenRequest):
+        """What an Open of shares would send, or why it's refused (409);
+        nothing is sent (spec 25)."""
+        require_ib()
+        return await orders.preview(request)
+
+    @app.post("/api/orders")
+    async def place_order(request: OpenRequest):
+        """Open shares with their Bracket once the rules allow it (409 with
+        the reason if not); returns once IB has taken the order."""
+        require_ib()
+        return await orders.place(request)
 
     @app.get("/api/candles/{symbol}")
     async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):

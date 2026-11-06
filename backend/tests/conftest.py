@@ -170,6 +170,13 @@ class FakeIB:
         self.executions_unanswered = False
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
         self.pnlSingleEvent = Event("pnlSingleEvent")
+        # Orders placed (contract, order) and their trades, in order; the
+        # status IB gives each at once (PendingSubmit: it answers when
+        # accept() says); the ids it hands out
+        self.placed: list[tuple[Contract, Order]] = []
+        self.placed_trades: list[Trade] = []
+        self.order_status = "Submitted"
+        self.client = SimpleNamespace(getReqId=itertools.count(100).__next__)
         self._req_ids = itertools.count(1)
         # Each symbol's option chain as reqSecDefOptParamsAsync lists it. Its
         # SMART entries' expirations and strikes make the option contracts
@@ -604,6 +611,19 @@ class FakeIB:
             return self.matching_symbols
         finally:
             self._searches_in_flight -= 1
+
+    def placeOrder(self, contract, order) -> Trade:
+        """Like ib_async's, the order's trade at once, its status IB's."""
+        self.placed.append((contract, order))
+        trade = Trade(contract, order, OrderStatus(status=self.order_status), [], [])
+        self.placed_trades.append(trade)
+        return trade
+
+    def accept(self, status: str = "Submitted"):
+        """IB answers every order placed so far with status."""
+        for trade in self.placed_trades:
+            trade.orderStatus.status = status
+            trade.statusEvent.emit(trade)
 
     def tick(self, key: str, at: datetime | None = None, **prices):
         """IB streams new prices on key's open market data line, at a time
