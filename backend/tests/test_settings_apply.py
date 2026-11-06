@@ -7,6 +7,7 @@ import logging
 import pytest
 from conftest import NOW, complete_data, option_chain, until
 from test_chain import EXPIRATIONS, STRIKES, with_iv
+from test_api import wait_for
 from test_liquidity import HOURS
 
 REGULAR_HOURS = "20261022:0930-20261022:1600;20261023:0930-20261023:1600"
@@ -87,15 +88,45 @@ def test_clearing_the_overrides_returns_to_the_environments_client_id(serve, por
 # GEX recording
 
 
-def test_the_next_cycle_records_the_new_watchlist(serve, ports, ib):
+def test_a_new_recorded_watchlist_starts_a_cycle_at_once(serve, ports, ib):
     spy_options(ib)
-    with serve(ports.listen(), gex_cycle_seconds=0.05, gex_batch_timeout=0.05) as client:
+    with serve(ports.listen(), gex_cycle_seconds=3600, gex_batch_timeout=0.05) as client:
         client.portal.call(asyncio.sleep, 0.2)
         assert client.get("/api/sessions/SPY").json() == []
 
         put(client, gex_watchlist=["spy"])
-        client.portal.call(asyncio.sleep, 0.5)
+        wait_for(lambda: client.get("/api/sessions/SPY").json() != [])
         assert client.get("/api/sessions/SPY").json() == ["2026-10-22"]
+
+
+def test_a_changed_gex_setting_starts_a_cycle_at_once(serve, ports, ib):
+    spy_options(ib)
+    with serve(
+        ports.listen(), gex_watchlist=("SPY",), gex_cycle_seconds=3600, gex_batch_timeout=0.05
+    ) as client:
+        wait_for(lambda: client.get("/api/sessions/SPY").json() != [])
+        before = options_asked(ib)
+        ib.market_data_log.clear()
+
+        put(client, gex_batch_size=10)
+        wait_for(lambda: options_asked(ib) > 0)
+        assert before > 0
+
+
+def test_a_set_equal_to_the_one_in_force_or_only_a_log_level_starts_nothing(serve, ports, ib):
+    spy_options(ib)
+    with serve(
+        ports.listen(), gex_watchlist=("SPY",), gex_cycle_seconds=3600, gex_batch_timeout=0.05
+    ) as client:
+        wait_for(lambda: client.get("/api/sessions/SPY").json() != [])
+        ib.market_data_log.clear()
+
+        put(client, gex_batch_size=client.get("/api/settings").json()["effective"]["gex_batch_size"])
+        put(client, log_level="DEBUG")
+        put(client)
+        client.portal.call(asyncio.sleep, 0.3)
+
+        assert ib.market_data_log == []
 
 
 def test_the_next_snapshot_uses_the_new_batch_size(serve, ports, ib):
@@ -137,6 +168,9 @@ def test_the_next_snapshot_uses_the_new_expected_move_multiple(serve, ports, ib)
         client.get("/api/profile/SPY")
         wide = options_asked(ib)
         put(client, gex_em_multiple=0.5)
+        # What was remembered of the expected moves is forgotten: the first
+        # snapshot is wide again, the next one narrow
+        client.get("/api/profile/SPY")
         ib.market_data_log.clear()
         client.get("/api/profile/SPY")
 
@@ -146,13 +180,16 @@ def test_the_next_snapshot_uses_the_new_expected_move_multiple(serve, ports, ib)
 # Candles
 
 
-def test_the_next_candle_load_asks_for_the_new_history_sessions(serve, ports, ib):
+def test_a_new_history_is_loaded_again_from_ib(serve, ports, ib):
     ib.liquid_hours["SPY"] = REGULAR_HOURS
     with serve(ports.listen()) as client:
+        client.get("/api/candles/SPY", params={"interval": "5m"})
+        assert ib.historical_requests[-1].durationStr == "20 D"
+
         put(client, candle_history_sessions=5)
         client.get("/api/candles/SPY", params={"interval": "5m"})
 
-    assert ib.historical_requests[0].durationStr == "5 D"
+    assert ib.historical_requests[-1].durationStr == "5 D"
 
 
 # Liquidity
@@ -164,37 +201,70 @@ def closed_market(ib, clock):
     clock.at = NOW.replace(hour=8)
 
 
-def test_the_next_market_open_records_the_new_tickers_with_the_new_depth(
-    serve, ports, ib, clock, closed_market
+def test_a_new_watchlist_opens_its_streams_with_the_new_depth_at_once(
+    serve, ports, ib, clock
 ):
-    with serve(ports.listen(), gex_cycle_seconds=0.05) as client:
-        put(client, liq_watchlist=["QQQ"], liq_depth_rows=10, liq_sample_seconds=5)
-        clock.at = NOW
-        client.portal.call(until, lambda: "QQQ" in ib.depth)
+    ib.liquid_hours["SPY"] = HOURS
+    with serve(ports.listen(), liq_watchlist=("SPY",), gex_cycle_seconds=0.05) as client:
+        client.portal.call(until, lambda: "SPY" in ib.depth)
 
-        assert ib.depth_log == ["+QQQ 10"]
+        put(client, liq_watchlist=["QQQ"], liq_depth_rows=10)
+        client.portal.call(until, lambda: "QQQ" in ib.depth and "SPY" not in ib.depth)
+
+        assert ib.depth_log == ["+SPY 50", "-SPY", "+QQQ 10"]
 
 
-def test_a_stream_already_open_keeps_its_depth_rows(serve, ports, ib):
+def test_new_depth_rows_reopen_the_open_streams(serve, ports, ib):
     ib.liquid_hours["SPY"] = HOURS
     with serve(ports.listen(), liq_watchlist=("SPY",), gex_cycle_seconds=0.05) as client:
         client.portal.call(until, lambda: "SPY" in ib.depth)
         put(client, liq_depth_rows=10)
-        client.portal.call(asyncio.sleep, 0.2)
+        client.portal.call(until, lambda: len(ib.depth_log) == 3)
 
-        assert ib.depth_log == ["+SPY 50"]
+        assert ib.depth_log == ["+SPY 50", "-SPY", "+SPY 10"]
 
 
-def test_clearing_returns_the_next_open_to_the_environments_depth(
-    serve, ports, ib, clock, closed_market
-):
+def test_a_new_sampling_reopens_the_open_streams_and_an_equal_one_does_not(serve, ports, ib):
+    ib.liquid_hours["SPY"] = HOURS
     with serve(ports.listen(), liq_watchlist=("SPY",), gex_cycle_seconds=0.05) as client:
-        put(client, liq_depth_rows=10)
-        put(client)
-        clock.at = NOW
         client.portal.call(until, lambda: "SPY" in ib.depth)
-
+        put(client, liq_sample_seconds=2)
+        client.portal.call(asyncio.sleep, 0.2)
         assert ib.depth_log == ["+SPY 50"]
+
+        put(client, liq_sample_seconds=5)
+        client.portal.call(until, lambda: len(ib.depth_log) == 3)
+
+
+def test_clearing_returns_the_streams_to_the_environments_depth(serve, ports, ib):
+    ib.liquid_hours["SPY"] = HOURS
+    with serve(ports.listen(), liq_watchlist=("SPY",), gex_cycle_seconds=0.05) as client:
+        client.portal.call(until, lambda: "SPY" in ib.depth)
+        put(client, liq_depth_rows=10)
+        client.portal.call(until, lambda: len(ib.depth_log) == 3)
+        put(client)
+        client.portal.call(until, lambda: len(ib.depth_log) == 5)
+
+        assert ib.depth_log[-1] == "+SPY 50"
+
+
+# The page
+
+
+def test_every_connected_page_hears_of_an_applied_change_and_of_no_other(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        with client.websocket_connect("/ws") as first, client.websocket_connect("/ws") as second:
+            first.receive_json()
+            second.receive_json()
+
+            put(client, log_level="DEBUG")
+            put(client, gex_batch_size=client.get("/api/settings").json()["effective"]["gex_batch_size"])
+            put(client, candle_history_sessions=5)
+
+            assert first.receive_json() == {"type": "settings"}
+            assert second.receive_json() == {"type": "settings"}
+            put(client)
+            assert first.receive_json() == {"type": "settings"}
 
 
 # Logging

@@ -101,6 +101,14 @@ class Scheduler:
         self.watchlist = config.gex_watchlist
         self.cycle_seconds = config.gex_cycle_seconds
 
+    def restart(self):
+        """Start a cycle now, with the tickers and period in force: the one
+        in progress, or the wait for the next, is given up."""
+        if self._running is None or self._running.done():
+            return
+        self._running.cancel()
+        self._running = asyncio.create_task(self.run())
+
     async def _check_and_cycle(self):
         await self.check_market()
         await self.cycle()

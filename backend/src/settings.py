@@ -111,9 +111,11 @@ class Settings:
         # Called with the effective Config after each replace
         self.on_change: list[Callable[[Config], None]] = []
 
-    def replace(self, overrides: Mapping[str, Any]):
+    def replace(self, overrides: Mapping[str, Any]) -> set[str]:
         """Make these the whole set of overrides (an empty one clears it); a
-        SettingError keeps the previous set."""
+        SettingError keeps the previous set. Returns the fields whose
+        effective value changed."""
+        before = values(self.effective)
         valid = validate(overrides)
         applied = {
             name: tuple(value) if isinstance(value, list) else value
@@ -127,6 +129,8 @@ class Settings:
                 listener(self.effective)
             except Exception:
                 logger.exception("A settings listener failed")
+        after = values(self.effective)
+        return {name for name in after if after[name] != before[name]}
 
     def told(self) -> dict[str, dict[str, Any]]:
         return {"env": values(self.env), "effective": values(self.effective)}

@@ -61,7 +61,7 @@ import {
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import { SettingsQueue } from './settingsSync.ts'
-import { loadSettings, saveSettings, type Overrides } from './settings.ts'
+import { loadSettings, reloadsCharts, saveSettings, type Overrides } from './settings.ts'
 import {
   ACCOUNT,
   WATCHLIST,
@@ -597,7 +597,8 @@ function App() {
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
   const { status, market } = useBackendSocket(subscriptions, (message) => {
-    if (message.type === 'account') setAccount(message)
+    if (reloadsCharts(message)) setComebacks((n) => n + 1)
+    else if (message.type === 'account') setAccount(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'watchlist') {
       setQuotes(message.quotes)

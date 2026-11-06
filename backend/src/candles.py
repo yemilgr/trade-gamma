@@ -135,6 +135,11 @@ class CandleCache:
         """Bring config's sessions of history from the next load."""
         self.history_sessions = config.candle_history_sessions
 
+    async def forget_cover(self):
+        """Drop what the cache knows of how far it reaches, so the next load
+        asks IB for the whole history again (new sessions of it)."""
+        await self.store.drop_covers()
+
     async def candles(
         self, symbol: str, interval: Interval, session: date | None = None
     ) -> list[dict]:

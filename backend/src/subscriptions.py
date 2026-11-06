@@ -237,6 +237,28 @@ class Subscriptions:
         self._depth_rows = config.liq_depth_rows
         self._sample_seconds = config.liq_sample_seconds
 
+    def refresh_liquidity(self, changed: set[str]):
+        """After apply, for what changed: new depth rows or sampling reopen
+        each book with them (its clients stay), and a new watchlist closes
+        the streams of tickers it dropped that have no client and opens
+        those of the new ones, with the market open."""
+        if "liq_watchlist" in changed:
+            for symbol in list(self._watched - set(self._liq_watchlist)):
+                self._watched.discard(symbol)
+                for streams in (self._trades, self._books):
+                    stream = streams.get(symbol)
+                    if stream is not None and not stream.listeners:
+                        stream.stop()
+                        del streams[symbol]
+        if {"liq_depth_rows", "liq_sample_seconds"} & changed:
+            for symbol, old in list(self._books.items()):
+                listeners = set(old.listeners)
+                old.stop()
+                self._books[symbol] = new = self._open_book(old.contract)
+                new.listeners = listeners
+        if "liq_watchlist" in changed and self.market_open:
+            self._watch_liquidity()
+
     def _watch_liquidity(self):
         """Open, in the background, the stream of each watchlist ticker
         that has none."""

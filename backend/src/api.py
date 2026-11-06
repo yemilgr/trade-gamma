@@ -167,6 +167,24 @@ async def receive_requests(
                 log.warning("Not subscribing to %s: %s", wanted, error)
 
 
+# The settings that start a GEX cycle when they change, and those whose
+# change shows on the charts: pages reload
+GEX_FIELDS = {
+    "gex_watchlist",
+    "gex_cycle_seconds",
+    "gex_batch_size",
+    "gex_batch_timeout",
+    "gex_strike_window_pct",
+    "gex_em_multiple",
+}
+VISIBLE_FIELDS = GEX_FIELDS | {
+    "candle_history_sessions",
+    "liq_watchlist",
+    "liq_depth_rows",
+    "liq_sample_seconds",
+}
+
+
 def apply_log_level(config: Config):
     """The root logger at config's level at once; ib_async's own stay at
     WARNING unless DEBUG (it logs every account position at INFO)."""
@@ -233,6 +251,27 @@ def create_app(
         connection.apply,
         apply_log_level,
     ]
+
+    # Every /ws client's outbox, to tell each page a change was applied
+    clients: set[Callable[[dict], None]] = set()
+
+    async def refresh(changed: set[str]):
+        """Bring each part that reads a changed setting up to date at once
+        (spec 24): a new GEX cycle, the strike windows forgotten, the
+        candles' cover dropped, the liquidity streams reopened; then tell
+        every page, unless nothing visible changed (the log level, the IB
+        connection, which reconnects by itself)."""
+        if changed & GEX_FIELDS:
+            scheduler.restart()
+        if changed & {"gex_strike_window_pct", "gex_em_multiple"}:
+            contracts.forget_bands()
+            chain.forget()
+        if "candle_history_sessions" in changed:
+            await candle_cache.forget_cover()
+        subscriptions.refresh_liquidity(changed)
+        if changed & VISIBLE_FIELDS:
+            for send in list(clients):
+                send({"type": "settings"})
 
     resubscribing: set[asyncio.Task] = set()
     starting_account: set[asyncio.Task] = set()
@@ -391,9 +430,10 @@ def create_app(
         if not isinstance(body, dict):
             return JSONResponse({"error": "Expected an object", "field": None}, status_code=422)
         try:
-            settings.replace(body)
+            changed = settings.replace(body)
         except SettingError as error:
             return JSONResponse({"error": str(error), "field": error.field}, status_code=422)
+        await refresh(changed)
 
     @app.get("/api/watchlist")
     async def watchlist():
@@ -461,6 +501,7 @@ def create_app(
 
         connection.on_status.append(on_status)
         scheduler.on_market.append(on_status)
+        clients.add(send)
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
@@ -479,6 +520,7 @@ def create_app(
         finally:
             connection.on_status.remove(on_status)
             scheduler.on_market.remove(on_status)
+            clients.discard(send)
             closed.cancel()
             account.remove(send)
             quotes.unwatch(send)

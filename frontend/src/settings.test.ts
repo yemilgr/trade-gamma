@@ -7,6 +7,7 @@ import {
   loadSettings,
   normalizeWatchlist,
   parseSetting,
+  reloadsCharts,
   resolveDrafts,
   sectionOf,
   sectionsWithErrors,
@@ -282,5 +283,17 @@ describe("the dialog's model", () => {
   it('lists the sections with an invalid field in the table order', () => {
     expect(sectionsWithErrors({})).toEqual([])
     expect(sectionsWithErrors({ log_level: 'x', ib_host: 'y' })).toEqual(['Connection', 'Logging'])
+  })
+})
+
+describe("when a change takes effect", () => {
+  it("is at once for every field, never at some later cycle, open or load", () => {
+    for (const setting of SETTINGS) expect(setting.effect).not.toMatch(/next/i)
+  })
+
+  it("is told by the backend, whose settings message reloads the charts and nothing else does", () => {
+    expect(reloadsCharts({ type: "settings" })).toBe(true)
+    expect(reloadsCharts({ type: "status" })).toBe(false)
+    expect(reloadsCharts({ type: "candle" })).toBe(false)
   })
 })

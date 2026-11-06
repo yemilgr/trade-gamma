@@ -146,6 +146,11 @@ class Contracts:
         self.strike_window_pct = config.gex_strike_window_pct
         self.em_multiple = config.gex_em_multiple
 
+    def forget_bands(self):
+        """Forget the contracts kept for the strike window of before: the
+        next snapshot lists them again."""
+        self._bands.clear()
+
     def __init__(
         self,
         ib: IB,

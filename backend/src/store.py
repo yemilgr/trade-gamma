@@ -229,6 +229,15 @@ class Store:
         are."""
         return await asyncio.to_thread(self._cover, symbol, interval)
 
+    async def drop_covers(self):
+        """Forget how far every cached series reaches (the candles stay):
+        the next load of each asks IB for the whole history."""
+        await asyncio.to_thread(self._drop_covers)
+
+    def _drop_covers(self):
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM candle_cover")
+
     def _save_candles(
         self,
         symbol: str,

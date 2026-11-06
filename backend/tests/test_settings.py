@@ -177,3 +177,16 @@ def test_a_failing_listener_does_not_stop_the_others_nor_raise(caplog):
     assert len(heard) == 1 and heard[0].gex_batch_size == 7
     assert settings.effective.gex_batch_size == 7
     assert "A settings listener failed" in caplog.text
+
+
+def test_replace_says_which_fields_changed_in_effect():
+    settings = Settings(Config.from_env(None))
+    size = settings.effective.gex_batch_size
+
+    assert settings.replace({"gex_batch_size": size}) == set()
+    assert settings.replace({"gex_batch_size": size + 1, "log_level": "DEBUG"}) == {
+        "gex_batch_size",
+        "log_level",
+    }
+    assert settings.replace({"log_level": "DEBUG"}) == {"gex_batch_size"}
+    assert settings.replace({"log_level": "DEBUG"}) == set()

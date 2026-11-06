@@ -1,6 +1,8 @@
 // The settings' model (spec 24, ADR 0005): the fields the backend lets the page override, their ranges, and the
 // overrides this browser keeps. Pure but for keeping them.
 
+import type { SettingsMessage } from './types.ts'
+
 export type SettingKey =
   | 'ib_host'
   | 'ib_client_id'
@@ -48,11 +50,10 @@ export interface Setting {
 
 export const MAX_TICKERS = 30
 
-const NEXT_CYCLE = 'Takes effect from the next cycle'
-const NEXT_OPEN = 'Takes effect from the next market open'
+const APPLIES = 'Applies when saved'
 
 export const SETTINGS: readonly Setting[] = [
-  { key: 'ib_host', env: 'IB_HOST', section: 'Connection', label: 'IB host', kind: 'text', effect: 'Reconnects to IB' },
+  { key: 'ib_host', env: 'IB_HOST', section: 'Connection', label: 'IB host', kind: 'text', effect: 'Reconnects to IB when saved' },
   {
     key: 'ib_client_id', env: 'IB_CLIENT_ID',
     section: 'Connection',
@@ -60,9 +61,9 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'integer',
     min: 0,
     max: 999999,
-    effect: 'Reconnects to IB',
+    effect: 'Reconnects to IB when saved',
   },
-  { key: 'gex_watchlist', env: 'GEX_WATCHLIST', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: NEXT_CYCLE },
+  { key: 'gex_watchlist', env: 'GEX_WATCHLIST', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
   {
     key: 'gex_cycle_seconds', env: 'GEX_CYCLE_SECONDS',
     section: 'GEX recording',
@@ -70,7 +71,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'number',
     min: 10,
     max: 3600,
-    effect: NEXT_CYCLE,
+    effect: APPLIES,
   },
   {
     key: 'gex_batch_size', env: 'GEX_BATCH_SIZE',
@@ -79,7 +80,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'integer',
     min: 1,
     max: 100,
-    effect: NEXT_CYCLE,
+    effect: APPLIES,
   },
   {
     key: 'gex_batch_timeout', env: 'GEX_BATCH_TIMEOUT',
@@ -88,7 +89,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'number',
     min: 0.5,
     max: 30,
-    effect: NEXT_CYCLE,
+    effect: APPLIES,
   },
   {
     key: 'gex_em_multiple', env: 'GEX_EM_MULTIPLE',
@@ -97,7 +98,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'number',
     min: 0.5,
     max: 5,
-    effect: NEXT_CYCLE,
+    effect: APPLIES,
   },
   {
     key: 'gex_strike_window_pct', env: 'GEX_STRIKE_WINDOW_PCT',
@@ -106,9 +107,9 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'number',
     min: 0.5,
     max: 20,
-    effect: NEXT_CYCLE,
+    effect: APPLIES,
   },
-  { key: 'liq_watchlist', env: 'LIQ_WATCHLIST', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: NEXT_OPEN },
+  { key: 'liq_watchlist', env: 'LIQ_WATCHLIST', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
   {
     key: 'liq_depth_rows', env: 'LIQ_DEPTH_ROWS',
     section: 'Liquidity',
@@ -116,7 +117,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'integer',
     min: 1,
     max: 50,
-    effect: NEXT_OPEN,
+    effect: APPLIES,
   },
   {
     key: 'liq_sample_seconds', env: 'LIQ_SAMPLE_SECONDS',
@@ -125,7 +126,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'number',
     min: 0.5,
     max: 60,
-    effect: NEXT_OPEN,
+    effect: APPLIES,
   },
   {
     key: 'candle_history_sessions', env: 'CANDLE_HISTORY_SESSIONS',
@@ -134,7 +135,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'integer',
     min: 1,
     max: 60,
-    effect: 'Takes effect from the next load',
+    effect: APPLIES,
   },
   {
     key: 'log_level', env: 'LOG_LEVEL',
@@ -142,9 +143,18 @@ export const SETTINGS: readonly Setting[] = [
     label: 'Log level',
     kind: 'choice',
     options: LOG_LEVELS,
-    effect: 'Takes effect at once',
+    effect: 'Applies when saved',
   },
 ]
+
+/**
+ * Whether a message from the backend tells the charts to load again: the
+ * backend sends `settings` to every page when it applied a change that shows
+ * (never for an equal set or the log level), so a page doesn't decide it.
+ */
+export function reloadsCharts(message: { type: string }): message is SettingsMessage {
+  return message.type === 'settings'
+}
 
 /** A watchlist as typed: comma-separated, trimmed, upper case, each ticker once, blanks dropped. */
 export function normalizeWatchlist(text: string): string[] {

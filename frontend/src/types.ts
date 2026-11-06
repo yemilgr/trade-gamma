@@ -217,4 +217,12 @@ export type LiveMessage =
   | BookMessage
   | LiquidityMessage
 
-export type ServerMessage = StatusMessage | AccountMessage | WatchlistMessage | LiveMessage
+// The backend applied a change of settings that shows (spec 24): load again
+export type SettingsMessage = { type: 'settings' }
+
+export type ServerMessage =
+  | StatusMessage
+  | SettingsMessage
+  | AccountMessage
+  | WatchlistMessage
+  | LiveMessage

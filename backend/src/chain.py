@@ -131,6 +131,11 @@ class Chain:
         self.batch_size = config.gex_batch_size
         self.batch_timeout = config.gex_batch_timeout
 
+    def forget(self):
+        """Forget the expected moves remembered: the next snapshot of each
+        ticker starts from the widest strike window."""
+        self._relative_moves.clear()
+
     async def snapshot(self, symbol: str) -> Snapshot:
         """The market data of symbol's options in the strike window, now;
         one of the ticker already being taken is shared. Raises UnknownTicker
