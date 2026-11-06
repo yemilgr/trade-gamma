@@ -249,5 +249,9 @@ _Evitar_: OCO, órdenes asociadas
 El porcentaje del net liquidation que se puede perder en el día. Alcanzado, se rechazan las Aperturas, largas y cortas; también se rechazan si no se puede comprobar. Sin él configurado no se abre nada.
 _Evitar_: stop diario
 
+**Rechazo de IB (IB rejection)**:
+El aviso de que IB ha rechazado, después de aceptarla la app, una orden que la app envió (margen insuficiente, por ejemplo). Se muestra fijo en la barra superior hasta que el usuario lo descarta, y solo para órdenes de esta app, no de otras aplicaciones.
+_Evitar_: error de orden, fallo
+
 **Selección de contrato**:
 Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto y el Límite de pérdida diaria rigen en las dos.

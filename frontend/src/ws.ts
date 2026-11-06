@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
 import type {
@@ -91,7 +92,14 @@ export function subscriptionsKey(subscriptions: Subscription[]): string {
  */
 export function useBackendSocket(
   subscriptions: Subscription[],
-  onLive: (message: LiveMessage | AccountMessage | WatchlistMessage | SettingsMessage) => void,
+  onLive: (
+    message:
+      | LiveMessage
+      | AccountMessage
+      | WatchlistMessage
+      | SettingsMessage
+      | OrderRejectedMessage,
+  ) => void,
   watchlist = false,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')

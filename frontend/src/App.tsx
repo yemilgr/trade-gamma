@@ -62,6 +62,12 @@ import {
   type Sizes,
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
+import {
+  dismissRejection,
+  isOrderRejected,
+  rejectionsAfter,
+  type OrderRejectedMessage,
+} from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
 import { loadSettings, reloadsCharts, saveSettings, type Overrides } from './settings.ts'
 import {
@@ -159,6 +165,8 @@ function App() {
   // The settings' queue to the backend, and whether the set still waits
   const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
+  // IB's rejections of orders we sent, until dismissed
+  const [rejections, setRejections] = useState<OrderRejectedMessage[]>([])
   // Save: sent first; a refusal stores nothing and goes back to the dialog, anything else
   // (the backend down included) stores them and closes it
   const saveOverrides = useCallback(
@@ -638,6 +646,7 @@ function App() {
   // ticker and interval
   const { status, market } = useBackendSocket(subscriptions, (message) => {
     if (reloadsCharts(message)) setComebacks((n) => n + 1)
+    else if (isOrderRejected(message)) setRejections((shown) => rejectionsAfter(shown, message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'watchlist') {
@@ -786,6 +795,10 @@ function App() {
           onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
           settingsUnsaved={settingsUnsaved}
+          rejections={rejections}
+          onDismissRejection={(rejection) =>
+            setRejections((shown) => dismissRejection(shown, rejection))
+          }
           onSettings={() => {
             setLauncher(null)
             setAdding(false)

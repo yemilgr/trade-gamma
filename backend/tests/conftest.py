@@ -283,6 +283,9 @@ class FakeIB:
         # getting the reports
         return [Fill(f.contract, f.execution, CommissionReport(), f.time) for f in self.kept_fills]
 
+    def trades(self) -> list[Trade]:
+        return list(self.my_trades)
+
     def openTrades(self) -> list[Trade]:
         return [t for t in self.my_trades if not t.isDone()]
 

@@ -462,3 +462,12 @@ describe('OPEN_CALL and OPEN_PUT', () => {
     expect(SHORTCUTS).toContain(OPEN_PUT)
   })
 })
+
+describe('the help lists the trading shortcuts', () => {
+  test('has the four Opens and Settings', () => {
+    for (const shortcut of [OPEN_LONG, OPEN_SHORT, OPEN_CALL, OPEN_PUT, SETTINGS]) {
+      expect(SHORTCUTS).toContain(shortcut)
+    }
+    expect(SHORTCUTS.map((s) => s.hint)).toEqual(expect.arrayContaining(['Ctrl L', 'Ctrl S', 'Ctrl C', 'Ctrl P']))
+  })
+})
