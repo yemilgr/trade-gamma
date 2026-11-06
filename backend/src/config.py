@@ -41,6 +41,17 @@ def _env_percent(name: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    """The variable as a boolean (0, false, no and off are false; 1, true,
+    yes and on true), default if unset or none of them."""
+    value = os.getenv(name, "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 def _env_choice(name: str, choices: tuple[str, ...], default: str) -> str:
     """The variable as one of choices (case-insensitive, as they are spelled),
     default if unset or none of them."""
@@ -91,6 +102,12 @@ class Config:
     order_sl_percent: float | None = None
     order_tp_percent: float | None = None
     opt_selection: str = "auto"
+    # The option selection's filters, environment only (spec 25)
+    opt_min_volume: int = 500
+    opt_min_delta: float = 0.25
+    opt_target_delta: float = 0.40
+    opt_num_strikes: int = 20
+    opt_allow_0dte: bool = True
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -121,6 +138,11 @@ class Config:
             order_sl_percent=_env_percent("ORDER_SL_PERCENT"),
             order_tp_percent=_env_percent("ORDER_TP_PERCENT"),
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
+            opt_min_volume=_env_number("OPT_MIN_VOLUME", cls.opt_min_volume),
+            opt_min_delta=_env_number("OPT_MIN_DELTA", cls.opt_min_delta),
+            opt_target_delta=_env_number("OPT_TARGET_DELTA", cls.opt_target_delta),
+            opt_num_strikes=_env_number("OPT_NUM_STRIKES", cls.opt_num_strikes),
+            opt_allow_0dte=_env_bool("OPT_ALLOW_0DTE", cls.opt_allow_0dte),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

@@ -2,6 +2,18 @@
 
 export type Side = 'long' | 'short'
 
+/** What an Open buys: shares long or short, or a call or a put (always a long position). */
+export type OpenKind = Side | 'call' | 'put'
+
+/** The contract the backend chose, or was told to. */
+export type OpenOption = {
+  expiration: string
+  strike: number
+  right: 'C' | 'P'
+  delta: number
+  con_id: number
+}
+
 /** What the backend says an Open would send (`POST /api/orders/preview`). */
 export type OpenPreview = {
   symbol: string
@@ -13,13 +25,41 @@ export type OpenPreview = {
   cost: number
   stop_loss: number | null
   take_profit: number | null
+  // Only for an option
+  option?: OpenOption
 }
 
-/** An Open as asked: no quantity is the Budget's. */
+/** An Open as asked: no quantity is the Budget's; `con_id` names the option's contract. */
 export type OpenRequest = {
   symbol: string
   side: Side
   quantity: number | null
+  option?: 'call' | 'put'
+  con_id?: number
+}
+
+/** The request for what kind of Open, a quantity (null: the Budget's) and, for an option, its contract. */
+export function requestOf(
+  kind: OpenKind,
+  symbol: string,
+  quantity: number | null,
+  conId?: number,
+): OpenRequest {
+  if (kind === 'call' || kind === 'put') {
+    return {
+      symbol,
+      side: 'long',
+      quantity,
+      option: kind,
+      ...(conId === undefined ? {} : { con_id: conId }),
+    }
+  }
+  return { symbol, side: kind, quantity }
+}
+
+/** The side of the position an Open takes, which colors Confirm: a call is long, a put short. */
+export function sideOf(kind: OpenKind): Side {
+  return kind === 'long' || kind === 'call' ? 'long' : 'short'
 }
 
 /** Whether a key that opens the dialog may: not typing, not over a selection, no dialog open. */
@@ -46,8 +86,15 @@ export function parseQuantity(text: string): ParsedQuantity {
 }
 
 /** The dialog's title. */
-export function openTitle(side: Side, symbol: string): string {
-  return `Open ${side === 'long' ? 'Long' : 'Short'} ${symbol}`
+export function openTitle(kind: OpenKind, symbol: string): string {
+  switch (kind) {
+    case 'call':
+      return `Buy Call ${symbol}`
+    case 'put':
+      return `Buy Put ${symbol}`
+    default:
+      return `Open ${kind === 'long' ? 'Long' : 'Short'} ${symbol}`
+  }
 }
 
 const MONEY = new Intl.NumberFormat('en-US', {
@@ -60,9 +107,19 @@ export function formatDollars(value: number): string {
   return MONEY.format(value)
 }
 
-/** The preview's cost as a sum: `2 × $100.00 = $200.00`. */
+/** The preview's cost as a sum: `2 × $100.00 = $200.00`; an option's counts its 100 shares. */
 export function describeCost(preview: OpenPreview): string {
-  return `${preview.quantity.toLocaleString('en-US')} × ${formatDollars(preview.entry)} = ${formatDollars(preview.cost)}`
+  const times = preview.option ? ' × 100' : ''
+  return `${preview.quantity.toLocaleString('en-US')} × ${formatDollars(preview.entry)}${times} = ${formatDollars(preview.cost)}`
+}
+
+const EXPIRY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const STRIKE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+
+/** The contract chosen: `Oct 22 · 101 C · Δ 0.40`. */
+export function describeContract(option: OpenOption): string {
+  const expiration = EXPIRY.format(new Date(`${option.expiration}T00:00:00Z`))
+  return `${expiration} · ${STRIKE.format(option.strike)} ${option.right} · Δ ${option.delta.toFixed(2)}`
 }
 
 /** Whether Confirm is enabled: a preview of what's typed, and no order in flight. */

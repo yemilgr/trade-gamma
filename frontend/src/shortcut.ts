@@ -195,6 +195,22 @@ export const OPEN_SHORT: Shortcut = {
   matches: (event) => ctrlOnly(event) && event.code === 'KeyS',
 }
 
+// Buys a call of the active chart's ticker, an index's too (Ctrl, never ⌘: copy)
+export const OPEN_CALL: Shortcut = {
+  hint: 'Ctrl C',
+  keys: 'Control+C',
+  description: 'Buy Call',
+  matches: (event) => ctrlOnly(event) && event.code === 'KeyC',
+}
+
+// And a put
+export const OPEN_PUT: Shortcut = {
+  hint: 'Ctrl P',
+  keys: 'Control+P',
+  description: 'Buy Put',
+  matches: (event) => ctrlOnly(event) && event.code === 'KeyP',
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -211,6 +227,8 @@ export const SHORTCUTS: Shortcut[] = [
   TREND_TOOL,
   OPEN_LONG,
   OPEN_SHORT,
+  OPEN_CALL,
+  OPEN_PUT,
   MAXIMIZE_CHART,
   ACTIVATE_CHART,
   NEXT_CHART,

@@ -30,7 +30,7 @@ import {
 } from './components/ChartView.tsx'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { OpenDialog } from './components/OpenDialog.tsx'
-import { opensFromKey, type Side } from './openOrder.ts'
+import { opensFromKey, type OpenKind } from './openOrder.ts'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
@@ -75,7 +75,9 @@ import {
   LAUNCHER,
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
+  OPEN_CALL,
   OPEN_LONG,
+  OPEN_PUT,
   OPEN_SHORT,
   RESET_VIEW,
   SETTINGS,
@@ -176,7 +178,7 @@ function App() {
   // Whether removing all of the ticker's drawings is being asked to confirm
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
   // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
-  const [openOrder, setOpenOrder] = useState<{ side: Side; symbol: string } | null>(null)
+  const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string } | null>(null)
   // Whether the active chart takes the whole layout: not kept, and undone by
   // another layout
   const [maximized, setMaximized] = useState(false)
@@ -437,8 +439,13 @@ function App() {
         setConfirmRemoveAll(false)
         setOpenOrder(null)
         setShortcutsOpen((open) => !open)
-      } else if (OPEN_LONG.matches(event) || OPEN_SHORT.matches(event)) {
-        // Elsewhere they're the browser's: print, save. With a text field
+      } else if (
+        OPEN_LONG.matches(event) ||
+        OPEN_SHORT.matches(event) ||
+        OPEN_CALL.matches(event) ||
+        OPEN_PUT.matches(event)
+      ) {
+        // Elsewhere they're the browser's: copy, print, save. With a text field
         // focused, a selection or a dialog open they stay so
         const free = opensFromKey({
           inTextField: inTextField(event.target),
@@ -447,7 +454,14 @@ function App() {
         })
         if (!free) return
         event.preventDefault()
-        setOpenOrder({ side: OPEN_LONG.matches(event) ? 'long' : 'short', symbol: activeSymbol })
+        const kind: OpenKind = OPEN_LONG.matches(event)
+          ? 'long'
+          : OPEN_SHORT.matches(event)
+            ? 'short'
+            : OPEN_CALL.matches(event)
+              ? 'call'
+              : 'put'
+        setOpenOrder({ kind, symbol: activeSymbol })
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
         if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
@@ -839,7 +853,7 @@ function App() {
       {openOrder !== null && (
         <OpenDialog
           symbol={openOrder.symbol}
-          side={openOrder.side}
+          kind={openOrder.kind}
           mode={account?.available ? account.mode : null}
           onClose={() => setOpenOrder(null)}
         />

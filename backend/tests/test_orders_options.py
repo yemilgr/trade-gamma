@@ -1,0 +1,270 @@
+"""Buying a call or a put from the app, the contract chosen by the ranking
+of trade-kit (spec 25, ticket 04)."""
+
+from conftest import option_chain, option_key
+from ib_async import OptionComputation
+from test_orders import TRADING, paper_account, with_trading
+
+from src.options import Criteria, Opt, rank, reject_reason, tally
+
+# 10 % of the cash, 2576.40, is 257.64: an ask of 2.57 or less buys a contract
+TODAY, TOMORROW = "20261022", "20261023"
+
+
+def line(bid: float, ask: float, delta: float, volume: float = 1000.0, gamma: float = 0.05):
+    return {
+        "bid": bid,
+        "ask": ask,
+        "volume": volume,
+        "modelGreeks": OptionComputation(tickAttrib=0, impliedVol=0.12, delta=delta, gamma=gamma),
+    }
+
+
+def chain_of(ib, quotes: dict, symbol: str = "SPY", expirations=(TODAY,), strikes=(99, 100, 101)):
+    """IB lists these strikes; quotes are {(expiration, strike, right): line}."""
+    ib.option_chains[symbol] = [option_chain(symbol, list(expirations), list(strikes))]
+    for (expiration, strike, right), data in quotes.items():
+        ib.option_data[option_key(symbol, expiration, strike, right)] = data
+
+
+def buy(client, option: str = "call", endpoint: str = "preview", **body):
+    url = "/api/orders/preview" if endpoint == "preview" else "/api/orders"
+    return client.post(url, json={"symbol": "SPY", "side": "long", "option": option, **body})
+
+
+def ready(ib, client):
+    paper_account(ib)
+    ib.snapshot_data["SPY"] = {"bid": 99.95, "ask": 100.0, "last": 100.0}
+    with_trading(ib, client)
+
+
+def test_the_preview_shows_the_best_call_with_its_cost_and_sends_nothing(serve, ports, ib):
+    chain_of(
+        ib,
+        {
+            # Delta .50 is further from the target .40 than the 101's
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.50),
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+            (TODAY, 99, "C"): line(2.90, 3.00, 0.60),
+        },
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        response = buy(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["symbol"] == "SPY" and body["mode"] == "paper"
+    assert body["option"] | {"con_id": None} == {
+        "expiration": "2026-10-22",
+        "strike": 101.0,
+        "right": "C",
+        "delta": 0.4,
+        "con_id": None,
+    }
+    # the middle of 1.40 and 1.44; 257.64 // 142 = 1
+    assert (body["entry"], body["quantity"], body["cost"]) == (1.42, 1, 142.0)
+    assert (body["order_type"], body["stop_loss"], body["take_profit"]) == ("LMT", 1.41, 1.45)
+    assert ib.placed == []
+
+
+def test_the_lines_it_opens_are_cancelled(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(2.00, 2.10, 0.50)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        before = len(ib.market_data_log)
+
+        buy(client)
+
+    options = [e for e in ib.market_data_log[before:] if "SPY " in e]
+    assert options
+    assert sorted(e[1:] for e in options if e[0] == "+") == sorted(
+        e[1:] for e in options if e[0] == "-"
+    )
+    assert not any(key.startswith("SPY ") for key in ib.market_data)
+
+
+def test_a_put_is_bought_too(serve, ports, ib):
+    chain_of(ib, {(TODAY, 99, "P"): line(1.40, 1.44, -0.40, volume=2000)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        body = buy(client, "put").json()
+
+    assert (body["option"]["right"], body["option"]["strike"], body["option"]["delta"]) == (
+        "P",
+        99.0,
+        -0.4,
+    )
+
+
+def test_confirming_places_the_contract_as_a_bracket_at_the_mid(serve, ports, ib):
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        response = buy(client, endpoint="place")
+
+    assert response.status_code == 200
+    [(contract, parent), (_, stop), (_, target)] = ib.placed
+    assert (contract.secType, contract.right, contract.strike) == ("OPT", "C", 101.0)
+    assert (parent.action, parent.orderType, parent.totalQuantity, parent.lmtPrice) == (
+        "BUY",
+        "LMT",
+        1,
+        1.42,
+    )
+    assert (stop.action, stop.auxPrice, target.action, target.lmtPrice) == (
+        "SELL",
+        1.41,
+        "SELL",
+        1.45,
+    )
+    assert [o.transmit for o in (parent, stop, target)] == [False, False, True]
+
+
+def refusal(response) -> str:
+    assert response.status_code == 409, response.text
+    return response.json()["error"]
+
+
+def test_with_no_qualifying_contract_the_refusal_tallies_the_reasons(serve, ports, ib):
+    chain_of(
+        ib,
+        {
+            (TODAY, 99, "C"): line(2.90, 3.00, 0.60, volume=10),
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.50, volume=10),
+            (TODAY, 101, "C"): line(0.40, 0.44, 0.10),
+        },
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        message = refusal(buy(client))
+
+    assert message == "No SPY call qualifies: 2 volume, 1 delta"
+
+
+def test_when_no_contract_fits_the_budget_the_open_is_refused(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(2.90, 3.00, 0.50)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        message = refusal(buy(client))
+
+    assert "1 budget" in message and "No SPY call qualifies" in message
+    assert ib.placed == []
+
+
+def test_a_typed_quantity_replaces_the_budget_for_the_chosen_contract(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        body = buy(client, quantity=3).json()
+
+    assert (body["quantity"], body["cost"]) == (3, 426.0)
+
+
+def test_the_budget_is_needed_without_a_quantity(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    with serve(ports.listen(), **(TRADING | {"order_budget_percent": None})) as client:
+        ready(ib, client)
+
+        assert refusal(buy(client)).startswith("Budget is not set")
+
+
+def test_the_daily_loss_limit_rules_here_too(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    with serve(ports.listen(), **(TRADING | {"daily_loss_percent": None})) as client:
+        ready(ib, client)
+
+        assert refusal(buy(client)).startswith("Daily Loss Limit is not set")
+
+
+def test_0dte_can_be_left_out_by_the_environment(serve, ports, ib):
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(1.40, 1.44, 0.40),
+            (TOMORROW, 100, "C"): line(1.90, 1.94, 0.40),
+        },
+        expirations=(TODAY, TOMORROW),
+    )
+    with serve(ports.listen(), **(TRADING | {"opt_allow_0dte": False})) as client:
+        ready(ib, client)
+
+        body = buy(client).json()
+
+    assert body["option"]["expiration"] == "2026-10-23"
+
+
+def test_the_environments_filters_apply(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40, volume=300)})
+    with serve(ports.listen(), **(TRADING | {"opt_min_volume": 200})) as client:
+        ready(ib, client)
+
+        assert buy(client).status_code == 200
+
+
+def test_a_chosen_contract_is_used_instead_of_the_best(serve, ports, ib):
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(1.40, 1.44, 0.40, volume=2000),
+            (TODAY, 101, "C"): line(0.90, 0.94, 0.30, volume=2000),
+        },
+    )
+    [chosen] = [o for o in ib._options("SPY") if o.strike == 101 and o.right == "C"]
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        best = buy(client).json()["option"]
+        body = buy(client, con_id=chosen.conId).json()
+        missing = buy(client, con_id=1)
+
+    assert best["strike"] == 100.0
+    assert (body["option"]["strike"], body["option"]["con_id"]) == (101.0, chosen.conId)
+    assert refusal(missing) == "Contract 1 is not among SPY calls"
+
+
+def test_an_index_is_allowed_options(serve, ports, ib):
+    chain_of(
+        ib,
+        {(TODAY, 5000, "C"): line(2.00, 2.10, 0.40, volume=2000)},
+        symbol="SPX",
+        strikes=(4990, 5000, 5010),
+    )
+    paper_account(ib)
+    ib.snapshot_data["SPX"] = {"last": 5000.0}
+    with serve(ports.listen(), **TRADING) as client:
+        with_trading(ib, client)
+
+        response = client.post(
+            "/api/orders/preview", json={"symbol": "SPX", "side": "long", "option": "call"}
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["option"]["strike"] == 5000.0
+
+
+def test_reject_reason_names_the_filter_and_tally_counts_them():
+    criteria = Criteria()
+
+    def opt(**fields):
+        base = dict(
+            contract=None, bid=1.0, ask=1.02, volume=1000, open_interest=0, delta=0.4,
+            gamma=0.05, iv=0.1,
+        )  # fmt: skip
+        return Opt(**(base | fields))
+
+    assert reject_reason(opt(), None, criteria) is None
+    assert reject_reason(opt(bid=-1), None, criteria) == "quote missing"
+    assert reject_reason(opt(volume=3), None, criteria).startswith("volume")
+    assert reject_reason(opt(bid=1.0, ask=1.5), None, criteria).startswith("spread")
+    assert reject_reason(opt(delta=-0.1), None, criteria).startswith("delta")
+    assert reject_reason(opt(), 100.0, criteria).startswith("budget")
+    assert tally(["volume 3 < 500", "delta 0.1", "volume 4 < 500"]) == "2 volume, 1 delta"
+    near, far = opt(delta=0.4), opt(delta=0.3)
+    assert [o for o, _ in rank([far, near], None, criteria)] == [near, far]

@@ -1,0 +1,175 @@
+"""Choosing the option contract of a Buy Call / Buy Put (spec 25, ticket 04),
+ported from trade-kit's `opt_utils.py`: filter a chain on quote, volume,
+spread, delta and budget, then score what's left. Pure; `orders.py` reads
+the contracts' lines and acts on what this decides, and the manual selection
+(ticket 05) uses `reject_reason` to mark the contracts that don't qualify."""
+
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from math import isnan, log
+from statistics import mean
+
+from ib_async import Contract, Ticker
+
+from .config import Config
+
+# Shares per contract
+CONTRACT_MULTIPLIER = 100
+
+
+def num(value, default: float = 0.0) -> float:
+    """A valid float, or default for None, NaN or what isn't a number: IB
+    sends NaN for what it has no data for, and NaN breaks comparisons."""
+    if isinstance(value, (int, float)) and not isnan(value):
+        return float(value)
+    return default
+
+
+@dataclass(frozen=True)
+class Opt:
+    """An option contract with what its market data line says."""
+
+    contract: Contract
+    bid: float
+    ask: float
+    volume: float
+    open_interest: float
+    delta: float
+    gamma: float
+    iv: float
+
+    @property
+    def mid(self) -> float:
+        """The middle of the quote, 0 if the bid or the ask is missing."""
+        if self.bid <= 0 or self.ask <= 0 or self.ask < self.bid:
+            return 0.0
+        return (self.bid + self.ask) / 2
+
+    @property
+    def spread(self) -> float:
+        return max(self.ask - self.bid, 0.0)
+
+
+def opt_of(ticker: Ticker) -> Opt:
+    """The contract of ticker with its quote and greeks, a missing number 0
+    (the bid and ask -1 when IB has no quote)."""
+    greeks = ticker.modelGreeks
+    right = getattr(ticker.contract, "right", "")
+    return Opt(
+        contract=ticker.contract,
+        bid=num(ticker.bid),
+        ask=num(ticker.ask),
+        volume=num(ticker.volume),
+        open_interest=num(ticker.callOpenInterest if right == "C" else ticker.putOpenInterest),
+        delta=num(greeks.delta) if greeks else 0.0,
+        gamma=num(greeks.gamma) if greeks else 0.0,
+        iv=num(greeks.impliedVol) if greeks else 0.0,
+    )
+
+
+@dataclass(frozen=True)
+class Criteria:
+    """The filters and the weights of the score."""
+
+    min_volume: int = 500
+    min_oi: float = 0  # 0DTE open interest lags the session: rely on volume
+    max_spread_pct: float = 0.10  # of the mid...
+    max_spread_abs: float = 0.05  # ...unless the spread is tight in dollars
+    min_abs_delta: float = 0.25
+    target_delta: float = 0.40
+
+    w_greeks: float = 0.5
+    w_vol: float = 0.15
+    w_spread: float = 0.15
+    w_iv: float = 0.2
+
+    def __post_init__(self):
+        if not 0 <= self.min_abs_delta < self.target_delta <= 1:
+            raise ValueError(
+                "OPT_MIN_DELTA must be under OPT_TARGET_DELTA, which is at most 1 "
+                f"(got {self.min_abs_delta} and {self.target_delta})"
+            )
+
+    @property
+    def delta_tolerance(self) -> float:
+        return self.target_delta - self.min_abs_delta
+
+
+def criteria_of(config: Config) -> Criteria:
+    """The filters of the environment's OPT_ settings; a ValueError if their
+    deltas don't make sense."""
+    return Criteria(
+        min_volume=config.opt_min_volume,
+        min_abs_delta=config.opt_min_delta,
+        target_delta=config.opt_target_delta,
+    )
+
+
+def reject_reason(op: Opt, budget: float | None, criteria: Criteria) -> str | None:
+    """Why op fails the filters, or None if it passes. The reason starts with
+    the filter's name (quote, volume, spread, oi, delta, budget), for `tally`."""
+    if op.mid <= 0:
+        return "quote missing"
+    if op.volume < criteria.min_volume:
+        return f"volume {op.volume:.0f} < {criteria.min_volume}"
+    # Wide in both % and dollars: a sub-$1 option's 2 cent spread is no reason
+    spread_pct = op.spread / op.mid
+    if spread_pct > criteria.max_spread_pct and op.spread > criteria.max_spread_abs:
+        return f"spread {spread_pct:.0%} / ${op.spread:.2f}"
+    if op.open_interest < criteria.min_oi:
+        return f"oi {op.open_interest:.0f} < {criteria.min_oi:.0f}"
+    if abs(op.delta) < criteria.min_abs_delta:
+        return f"delta {abs(op.delta):.2f} < {criteria.min_abs_delta:.2f}"
+    if budget is not None:
+        cost = op.ask * CONTRACT_MULTIPLIER
+        if cost > budget:
+            return f"budget ${cost:,.0f} > ${budget:,.0f}"
+    return None
+
+
+def tally(reasons: Iterable[str]) -> str:
+    """The reasons counted by the filter they start with, most common first:
+    `3 volume, 2 delta`."""
+    counts = Counter(reason.split()[0] for reason in reasons)
+    return ", ".join(f"{count} {name}" for name, count in counts.most_common())
+
+
+def _clip(value: float) -> float:
+    return min(max(value, 0.0), 1.0)
+
+
+def rank(
+    options: list[Opt], budget: float | None, criteria: Criteria
+) -> list[tuple[Opt, float]]:
+    """The options that pass the filters with their score (0 to 1), best
+    first; ties keep the order given (the nearest strike first)."""
+    eligible = [op for op in options if reject_reason(op, budget, criteria) is None]
+    if not eligible:
+        return []
+    # Volume on a log scale from the floor to the busiest strike
+    floor = max(criteria.min_volume, 1)
+    top = max(max(op.volume, floor) for op in eligible)
+    max_gamma = max(abs(op.gamma) for op in eligible)
+    ivs = [op.iv for op in eligible if op.iv > 0]
+    iv_min = min(ivs, default=0.0)
+    iv_mean = mean(ivs) if ivs else 0.0
+
+    def score(op: Opt) -> float:
+        volume = max(op.volume, floor)
+        vol_score = log(volume / floor) / log(top / floor) if top > floor else 1.0
+        spread_score = _clip(1 - op.spread / op.mid / criteria.max_spread_pct)
+        iv = op.iv if op.iv > 0 else iv_mean
+        iv_score = iv_min / iv if iv > 0 else 1.0
+        gap = abs(abs(op.delta) - criteria.target_delta)
+        delta_score = _clip(1 - gap / criteria.delta_tolerance)
+        gamma_score = abs(op.gamma) / max_gamma if max_gamma > 0 else 0.0
+        greeks = 0.75 * delta_score + 0.25 * gamma_score
+        return (
+            criteria.w_greeks * greeks
+            + criteria.w_vol * vol_score
+            + criteria.w_spread * spread_score
+            + criteria.w_iv * iv_score
+        )
+
+    return sorted(((op, score(op)) for op in eligible), key=lambda pair: pair[1], reverse=True)

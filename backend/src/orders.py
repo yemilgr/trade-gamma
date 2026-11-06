@@ -4,16 +4,19 @@
 An Open is planned (`Plan`: what would be sent, priced and sized) and then,
 if it's confirmed, placed as a Bracket. The rules that don't depend on the
 instrument (the account, the Daily Loss Limit, the Budget, one order at a
-time) and the Bracket itself are shared, so the options' Open (ticket 04)
-only plans its own contract and price."""
+time) and the Bracket itself are shared; the options' Open (ticket 04, the
+ranking in `options.py`) only plans its own contract and price. Its contract
+is the best of the ranking, or the one the request names by `con_id` (the
+manual selection of ticket 05)."""
 
 import asyncio
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 
-from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Trade
+from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
 from pydantic import BaseModel
 
 from . import answers
@@ -21,7 +24,8 @@ from .account import AccountStream
 from .answers import NoAnswer, answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
-from .contracts import INDICES, Contracts
+from .contracts import INDICES, Contracts, expiration_of
+from .options import CONTRACT_MULTIPLIER, Opt, criteria_of, opt_of, rank, reject_reason, tally
 
 Side = Literal["long", "short"]
 
@@ -29,14 +33,21 @@ Side = Literal["long", "short"]
 ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
 REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 
+# How long the lines of the option contracts get to bring their quotes and greeks
+QUOTE_SECONDS = 3.0
+
 
 class OpenRequest(BaseModel):
-    """An Open of shares as the page asks it: the quantity, if none, the
-    Budget's."""
+    """An Open as the page asks it: the quantity, if none, the Budget's. With
+    `option`, a Buy Call or Buy Put of the ticker's options (always a long
+    position: `side` is ignored), the contract the ranking's best unless
+    `con_id` names one."""
 
     symbol: str
-    side: Side
+    side: Side = "long"
     quantity: int | None = None
+    option: Literal["call", "put"] | None = None
+    con_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -51,23 +62,27 @@ class Plan:
     quantity: int
     stop_loss: float | None
     take_profit: float | None
+    # Shares per unit, and the option's contract data if it's one
+    multiplier: int = 1
+    option: dict | None = None
 
     @property
     def action(self) -> str:
         return "BUY" if self.side == "long" else "SELL"
 
     def told(self, mode: str) -> dict:
-        return {
+        told = {
             "symbol": self.symbol,
             "side": self.side,
             "mode": mode,
             "order_type": self.order_type,
             "entry": self.entry,
             "quantity": self.quantity,
-            "cost": round(self.quantity * self.entry, 2),
+            "cost": round(self.quantity * self.entry * self.multiplier, 2),
             "stop_loss": self.stop_loss,
             "take_profit": self.take_profit,
         }
+        return told | {"option": self.option} if self.option else told
 
 
 def legs_prices(side: Side, entry: float, config: Config) -> tuple[float | None, float | None]:
@@ -119,11 +134,13 @@ class Orders:
         contracts: Contracts,
         account: AccountStream,
         config: Callable[[], Config],
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         self.ib = ib
         self.contracts = contracts
         self.account = account
         self.config = config
+        self._now = now
         self._sending = False
 
     async def preview(self, request: OpenRequest) -> dict:
@@ -162,6 +179,8 @@ class Orders:
         """The rules of an Open of shares, in order, and the plan they leave."""
         config = self.config()
         symbol = request.symbol.strip().upper()
+        if request.option is not None:
+            return await self._plan_option(request, message, config, symbol)
         if symbol in INDICES:
             raise Refused(f"{symbol} is an index: it has no shares to open")
         contract = await self.contracts.underlying(symbol)
@@ -183,6 +202,119 @@ class Orders:
             contract, symbol, request.side, config.order_type, entry, quantity,
             stop_loss, take_profit,
         )  # fmt: skip
+
+    async def _plan_option(
+        self, request: OpenRequest, message: dict, config: Config, symbol: str
+    ) -> Plan:
+        """The rules of a Buy Call / Buy Put: the contract the ranking
+        chooses (or the one named) priced at the middle of its quote, the
+        quantity the Budget buys whole."""
+        assert request.option is not None
+        contract = await self.contracts.underlying(symbol)
+        self._daily_loss(config, message)
+        if request.quantity is not None and request.quantity <= 0:
+            raise Refused(f"Quantity must be positive (got {request.quantity})")
+        budget = None if request.quantity is not None else self._budget(config, message)
+        try:
+            criteria = criteria_of(config)
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        right = "C" if request.option == "call" else "P"
+        spot = await self._spot(contract)
+        session = await self.contracts.session(contract, self._now())
+        window = await self.contracts.options(contract, spot, session)
+        candidates = _nearest_strikes(
+            [
+                c
+                for c in window.contracts
+                if c.right == right and (config.opt_allow_0dte or expiration_of(c) > session)
+            ],
+            spot,
+            config.opt_num_strikes,
+        )
+        what = f"{symbol} {request.option}s"
+        if request.con_id is not None:
+            candidates = [c for c in candidates if c.conId == request.con_id]
+            if not candidates:
+                raise Refused(f"Contract {request.con_id} is not among {what}")
+        elif not candidates:
+            raise Refused(f"No {what} to choose from")
+        options = await self._quotes(candidates)
+        if request.con_id is not None:
+            chosen = options[0]
+            if chosen.mid <= 0:
+                raise Refused(f"No quote for the {what[:-1]} chosen; order not sent")
+        else:
+            ranked = rank(options, budget, criteria)
+            if not ranked:
+                why = tally(r for op in options if (r := reject_reason(op, budget, criteria)))
+                raise Refused(f"No {symbol} {request.option} qualifies: {why}")
+            chosen = ranked[0][0]
+        entry = _option_price(chosen.mid, symbol in INDICES)
+        quantity = request.quantity
+        if quantity is None:
+            assert budget is not None
+            quantity = math.floor(budget / (entry * CONTRACT_MULTIPLIER))
+            if quantity <= 0:
+                raise Refused(
+                    f"Budget ${budget:,.2f} can't afford one contract at ${entry:,.2f}"
+                )
+        stop_loss, take_profit = legs_prices("long", entry, config)
+        picked = chosen.contract
+        return Plan(
+            picked, symbol, "long", config.order_type, entry, quantity, stop_loss, take_profit,
+            CONTRACT_MULTIPLIER,
+            {
+                "expiration": expiration_of(picked).isoformat(),
+                "strike": picked.strike,
+                "right": picked.right,
+                "delta": round(chosen.delta, 4),
+                "con_id": picked.conId,
+            },
+        )  # fmt: skip
+
+    async def _spot(self, contract: Contract) -> float:
+        """The underlying's price: the last, else the middle of its quote or
+        its close (an index has no bid or ask)."""
+        [ticker] = await answered(
+            self.ib.reqTickersAsync(contract), f"the price of {contract.symbol}"
+        )
+        mid = (ticker.bid + ticker.ask) / 2 if ticker.bid > 0 and ticker.ask > 0 else math.nan
+        for price in (ticker.last, mid, ticker.close):
+            if price is not None and not math.isnan(price) and price > 0:
+                return price
+        raise Refused(f"No price available for {contract.symbol}; order not sent")
+
+    async def _quotes(self, contracts: list[Contract]) -> list[Opt]:
+        """The contracts with their quotes and greeks, once every line has
+        sent them or QUOTE_SECONDS have passed. The lines are shared with
+        everything else IB limits, so they're all cancelled before returning."""
+        tickers = [self.ib.reqMktData(contract, "") for contract in contracts]
+        # Nothing IB sends can arrive before this returns to the event loop
+        for ticker in tickers:
+            _forget(ticker)
+        changed = asyncio.Event()
+
+        def on_update(_):
+            changed.set()
+
+        for ticker in tickers:
+            ticker.updateEvent += on_update
+        try:
+            try:
+                async with asyncio.timeout(QUOTE_SECONDS):
+                    while not all(_sent(ticker) for ticker in tickers):
+                        changed.clear()
+                        await changed.wait()
+            except TimeoutError:
+                pass
+            return [opt_of(ticker) for ticker in tickers]
+        finally:
+            for ticker in tickers:
+                ticker.updateEvent -= on_update
+                # IB forgot the lines of a connection that ended
+                if self.ib.isConnected():
+                    self.ib.cancelMktData(ticker.contract)
 
     @staticmethod
     def _daily_loss(config: Config, message: dict):
@@ -269,3 +401,42 @@ class Orders:
         status = parent.orderStatus.status
         if status in REJECTED:
             raise Refused(f"IB did not accept the order ({status})")
+
+
+def _forget(ticker: Ticker):
+    """Clear what ticker holds from an earlier line on its contract: ib_async
+    keeps one Ticker per contract."""
+    ticker.bid = ticker.ask = ticker.volume = math.nan
+    ticker.callOpenInterest = ticker.putOpenInterest = math.nan
+    ticker.modelGreeks = None
+
+
+def _sent(ticker: Ticker) -> bool:
+    """Whether the line has brought the quote, the volume and the greeks."""
+    return (
+        ticker.modelGreeks is not None
+        and not math.isnan(ticker.bid)
+        and not math.isnan(ticker.ask)
+        and not math.isnan(ticker.volume)
+    )
+
+
+def _nearest_strikes(contracts: list[Contract], spot: float, count: int) -> list[Contract]:
+    """Of each expiration, the contracts of the count strikes nearest to the
+    spot, the expirations in order and each one's nearest strike first."""
+    ordered: list[Contract] = []
+    for expiration in sorted({expiration_of(c) for c in contracts}):
+        of_it = [c for c in contracts if expiration_of(c) == expiration]
+        nearest = sorted({c.strike for c in of_it}, key=lambda strike: abs(strike - spot))
+        wanted = {strike: place for place, strike in enumerate(nearest[:count])}
+        ordered += sorted(
+            (c for c in of_it if c.strike in wanted), key=lambda c: wanted[c.strike]
+        )
+    return ordered
+
+
+def _option_price(mid: float, index: bool) -> float:
+    """The middle of a quote on the option's tick: a cent, or a nickel over
+    $3 for an index's."""
+    tick = 0.05 if index and mid >= 3 else 0.01
+    return round(round(mid / tick) * tick, 2)

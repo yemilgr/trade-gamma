@@ -239,7 +239,7 @@ def create_app(
     account = AccountStream(connection.ib, now=now, sleep=sleep)
     closer = Closer(connection.ib, lambda: connection.config.ib_client_id, now=now, sleep=sleep)
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
-    orders = Orders(connection.ib, contracts, account, lambda: settings.effective)
+    orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
     scheduler = Scheduler(
         chain,
         contracts,

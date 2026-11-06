@@ -4,12 +4,12 @@
 
 **Blocked by:** 03
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] Ctrl+C / Ctrl+P open the dialog on the active ticker, including an index
-- [ ] The preview shows the chosen contract and the total cost, sending nothing
-- [ ] When no contract qualifies, the refusal tallies the reasons
-- [ ] The Budget buys whole contracts only; if none fits, the Open is refused
-- [ ] The greeks lines it opened are cancelled afterwards
-- [ ] pytest with the fake IB; vitest for the shortcut and dialog
-- [ ] CLAUDE.md updated (`options.py` or wherever it lands)
+- [x] Ctrl+C / Ctrl+P open the dialog on the active ticker, including an index
+- [x] The preview shows the chosen contract and the total cost, sending nothing
+- [x] When no contract qualifies, the refusal tallies the reasons
+- [x] The Budget buys whole contracts only; if none fits, the Open is refused
+- [x] The greeks lines it opened are cancelled afterwards
+- [x] pytest with the fake IB; vitest for the shortcut and dialog
+- [x] CLAUDE.md updated (`options.py` or wherever it lands)

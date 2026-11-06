@@ -4,16 +4,19 @@ import {
   canConfirm,
   describeCost,
   formatDollars,
+  describeContract,
   openTitle,
   parseQuantity,
+  requestOf,
+  sideOf,
+  type OpenKind,
   type OpenPreview,
-  type Side,
 } from '../openOrder.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
   symbol: string
-  side: Side
+  kind: OpenKind
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
   onClose: () => void
@@ -32,7 +35,9 @@ const PREVIEW_DELAY_MS = 250
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
  */
-export function OpenDialog({ symbol, side, mode, onClose }: Props) {
+export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
+  const side = sideOf(kind)
+  const isOption = kind === 'call' || kind === 'put'
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [sending, setSending] = useState(false)
@@ -51,11 +56,7 @@ export function OpenDialog({ symbol, side, mode, onClose }: Props) {
     if (quantity.type === 'invalid') return
     let current = true
     const asked = window.setTimeout(() => {
-      previewOpen({
-        symbol,
-        side,
-        quantity: quantity.type === 'quantity' ? quantity.value : null,
-      }).then(
+      previewOpen(requestOf(kind, symbol, quantity.type === 'quantity' ? quantity.value : null)).then(
         (preview) => current && setAnswer({ key, preview, refusal: null }),
         (error) => current && setAnswer({ key, preview: null, refusal: reasonOf(error) }),
       )
@@ -66,7 +67,7 @@ export function OpenDialog({ symbol, side, mode, onClose }: Props) {
     }
     // quantity is read through key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, side, key])
+  }, [symbol, kind, key])
 
   const shown = answer?.key === key ? answer : null
   const preview = shown?.preview ?? null
@@ -83,11 +84,7 @@ export function OpenDialog({ symbol, side, mode, onClose }: Props) {
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
-    placeOpen({
-      symbol,
-      side,
-      quantity: quantity.type === 'quantity' ? quantity.value : null,
-    }).then(
+    placeOpen(requestOf(kind, symbol, quantity.type === 'quantity' ? quantity.value : null)).then(
       () => {
         sendingRef.current = false
         onClose()
@@ -119,7 +116,7 @@ export function OpenDialog({ symbol, side, mode, onClose }: Props) {
         }}
       >
         <div className="open-dialog-head">
-          <h2 id={`${id}-title`}>{openTitle(side, symbol)}</h2>
+          <h2 id={`${id}-title`}>{openTitle(kind, symbol)}</h2>
           {mode !== null && (
             <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>
           )}
@@ -140,7 +137,13 @@ export function OpenDialog({ symbol, side, mode, onClose }: Props) {
           />
         </label>
         <dl className="open-dialog-preview" aria-live="polite">
-          <dt>Entry</dt>
+          {isOption && (
+            <>
+              <dt>Contract</dt>
+              <dd>{preview?.option ? describeContract(preview.option) : '--'}</dd>
+            </>
+          )}
+          <dt>{isOption ? 'Price' : 'Entry'}</dt>
           <dd>
             {preview
               ? `${formatDollars(preview.entry)} · ${preview.order_type === 'MKT' ? 'market' : 'limit'}`

@@ -10,7 +10,9 @@ import {
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
   NEXT_CHART,
+  OPEN_CALL,
   OPEN_LONG,
+  OPEN_PUT,
   OPEN_SHORT,
   RECONNECT,
   RESET_VIEW,
@@ -434,5 +436,29 @@ describe('OPEN_LONG and OPEN_SHORT', () => {
   test('are listed in the help', () => {
     expect(SHORTCUTS).toContain(OPEN_LONG)
     expect(SHORTCUTS).toContain(OPEN_SHORT)
+  })
+})
+
+describe('OPEN_CALL and OPEN_PUT', () => {
+  test('are Ctrl+C and Ctrl+P, on a Mac too', () => {
+    for (const mac of [true, false]) {
+      expect(OPEN_CALL.matches(press('c', 'KeyC', { ctrlKey: true }), mac)).toBe(true)
+      expect(OPEN_PUT.matches(press('p', 'KeyP', { ctrlKey: true }), mac)).toBe(true)
+    }
+  })
+
+  test('not with ⌘ (copy, print), Alt or Shift, nor with no modifier, nor each other', () => {
+    expect(OPEN_CALL.matches(press('c', 'KeyC', { metaKey: true }), true)).toBe(false)
+    expect(OPEN_CALL.matches(press('c', 'KeyC', { ctrlKey: true, metaKey: true }), true)).toBe(false)
+    expect(OPEN_CALL.matches(press('c', 'KeyC', { ctrlKey: true, altKey: true }))).toBe(false)
+    expect(OPEN_PUT.matches(press('P', 'KeyP', { ctrlKey: true, shiftKey: true }))).toBe(false)
+    expect(OPEN_PUT.matches(press('p', 'KeyP'))).toBe(false)
+    expect(OPEN_CALL.matches(press('p', 'KeyP', { ctrlKey: true }))).toBe(false)
+    expect(OPEN_PUT.matches(press('c', 'KeyC', { ctrlKey: true }))).toBe(false)
+  })
+
+  test('are listed in the help', () => {
+    expect(SHORTCUTS).toContain(OPEN_CALL)
+    expect(SHORTCUTS).toContain(OPEN_PUT)
   })
 })
