@@ -28,21 +28,21 @@ function stubStorage(store: Record<string, string> | 'throws') {
 const KEY = 'trade-gamma.settings'
 
 describe('the table', () => {
-  it("has the spec's fields in order, never API_PORT nor GEX_DB_PATH", () => {
+  it("has the spec's fields in order, never api_port nor gex_db_path", () => {
     expect(SETTINGS.map((s) => s.key)).toEqual([
-      'IB_HOST',
-      'IB_CLIENT_ID',
-      'GEX_WATCHLIST',
-      'GEX_CYCLE_SECONDS',
-      'GEX_BATCH_SIZE',
-      'GEX_BATCH_TIMEOUT',
-      'GEX_EM_MULTIPLE',
-      'GEX_STRIKE_WINDOW_PCT',
-      'LIQ_WATCHLIST',
-      'LIQ_DEPTH_ROWS',
-      'LIQ_SAMPLE_SECONDS',
-      'CANDLE_HISTORY_SESSIONS',
-      'LOG_LEVEL',
+      'ib_host',
+      'ib_client_id',
+      'gex_watchlist',
+      'gex_cycle_seconds',
+      'gex_batch_size',
+      'gex_batch_timeout',
+      'gex_em_multiple',
+      'gex_strike_window_pct',
+      'liq_watchlist',
+      'liq_depth_rows',
+      'liq_sample_seconds',
+      'candle_history_sessions',
+      'log_level',
     ])
   })
 
@@ -74,15 +74,15 @@ describe('parseSetting', () => {
   }
 
   it('IB host is non-empty text, trimmed', () => {
-    expect(ok('IB_HOST', ' 127.0.0.1 ')).toBe('127.0.0.1')
-    expect(error('IB_HOST', '  ')).toBe('Enter a host')
+    expect(ok('ib_host', ' 127.0.0.1 ')).toBe('127.0.0.1')
+    expect(error('ib_host', '  ')).toBe('Enter a host')
   })
 
   it.each([
-    ['IB_CLIENT_ID', 0, 999999],
-    ['GEX_BATCH_SIZE', 1, 100],
-    ['LIQ_DEPTH_ROWS', 1, 50],
-    ['CANDLE_HISTORY_SESSIONS', 1, 60],
+    ['ib_client_id', 0, 999999],
+    ['gex_batch_size', 1, 100],
+    ['liq_depth_rows', 1, 50],
+    ['candle_history_sessions', 1, 60],
   ] as const)('%s is an integer %i to %i, edges included', (key, min, max) => {
     expect(ok(key, String(min))).toBe(min)
     expect(ok(key, String(max))).toBe(max)
@@ -95,11 +95,11 @@ describe('parseSetting', () => {
   })
 
   it.each([
-    ['GEX_CYCLE_SECONDS', 10, 3600],
-    ['GEX_BATCH_TIMEOUT', 0.5, 30],
-    ['GEX_EM_MULTIPLE', 0.5, 5],
-    ['GEX_STRIKE_WINDOW_PCT', 0.5, 20],
-    ['LIQ_SAMPLE_SECONDS', 0.5, 60],
+    ['gex_cycle_seconds', 10, 3600],
+    ['gex_batch_timeout', 0.5, 30],
+    ['gex_em_multiple', 0.5, 5],
+    ['gex_strike_window_pct', 0.5, 20],
+    ['liq_sample_seconds', 0.5, 60],
   ] as const)('%s is a number %f to %f, edges included', (key, min, max) => {
     expect(ok(key, String(min))).toBe(min)
     expect(ok(key, String(max))).toBe(max)
@@ -113,35 +113,35 @@ describe('parseSetting', () => {
   })
 
   it('watchlists are normalized, may be empty, at most 30', () => {
-    expect(ok('GEX_WATCHLIST', 'spy, qqq')).toEqual(['SPY', 'QQQ'])
-    expect(ok('LIQ_WATCHLIST', '')).toEqual([])
+    expect(ok('gex_watchlist', 'spy, qqq')).toEqual(['SPY', 'QQQ'])
+    expect(ok('liq_watchlist', '')).toEqual([])
     const thirty = Array.from({ length: 30 }, (_, i) => `T${i}`).join(',')
-    expect(ok('GEX_WATCHLIST', thirty)).toHaveLength(30)
-    expect(error('GEX_WATCHLIST', `${thirty},X`)).toBe('At most 30 tickers')
-    expect(ok('GEX_WATCHLIST', `${thirty},t0`)).toHaveLength(30)
+    expect(ok('gex_watchlist', thirty)).toHaveLength(30)
+    expect(error('gex_watchlist', `${thirty},X`)).toBe('At most 30 tickers')
+    expect(ok('gex_watchlist', `${thirty},t0`)).toHaveLength(30)
   })
 
   it('log level is one of four, in any case', () => {
-    expect(ok('LOG_LEVEL', 'debug')).toBe('DEBUG')
-    expect(ok('LOG_LEVEL', 'ERROR')).toBe('ERROR')
-    expect(error('LOG_LEVEL', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
+    expect(ok('log_level', 'debug')).toBe('DEBUG')
+    expect(ok('log_level', 'ERROR')).toBe('ERROR')
+    expect(error('log_level', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
   })
 })
 
 describe('effectiveOf', () => {
-  const env = { IB_HOST: '127.0.0.1', GEX_WATCHLIST: ['SPY'], GEX_BATCH_SIZE: 80 }
+  const env = { ib_host: '127.0.0.1', gex_watchlist: ['SPY'], gex_batch_size: 80 }
   it('lays overrides over the environment', () => {
-    expect(effectiveOf(env, { GEX_BATCH_SIZE: 50 })).toEqual({ ...env, GEX_BATCH_SIZE: 50 })
+    expect(effectiveOf(env, { gex_batch_size: 50 })).toEqual({ ...env, gex_batch_size: 50 })
   })
   it('an empty list is an override, absent is not', () => {
-    expect(effectiveOf(env, { GEX_WATCHLIST: [] }).GEX_WATCHLIST).toEqual([])
-    expect(effectiveOf(env, {}).GEX_WATCHLIST).toEqual(['SPY'])
+    expect(effectiveOf(env, { gex_watchlist: [] }).gex_watchlist).toEqual([])
+    expect(effectiveOf(env, {}).gex_watchlist).toEqual(['SPY'])
   })
   it('does not mutate its arguments', () => {
-    const overrides = { IB_HOST: 'h' }
+    const overrides = { ib_host: 'h' }
     effectiveOf(env, overrides)
-    expect(env.IB_HOST).toBe('127.0.0.1')
-    expect(overrides).toEqual({ IB_HOST: 'h' })
+    expect(env.ib_host).toBe('127.0.0.1')
+    expect(overrides).toEqual({ ib_host: 'h' })
   })
 })
 
@@ -149,7 +149,7 @@ describe('keeping the overrides', () => {
   it('round-trips', () => {
     const store: Record<string, string> = {}
     stubStorage(store)
-    const overrides = { IB_HOST: 'h', GEX_WATCHLIST: [], LOG_LEVEL: 'DEBUG' as const, GEX_EM_MULTIPLE: 1.5 }
+    const overrides = { ib_host: 'h', gex_watchlist: [], log_level: 'DEBUG' as const, gex_em_multiple: 1.5 }
     saveSettings(overrides)
     expect(JSON.parse(store[KEY])).toEqual({ version: 1, overrides })
     expect(loadSettings()).toEqual(overrides)
@@ -163,14 +163,14 @@ describe('keeping the overrides', () => {
   it('has none when storage throws, and saving does not', () => {
     stubStorage('throws')
     expect(loadSettings()).toEqual({})
-    expect(() => saveSettings({ IB_HOST: 'h' })).not.toThrow()
+    expect(() => saveSettings({ ib_host: 'h' })).not.toThrow()
   })
 
   it.each([
     'not json',
     '[]',
     'null',
-    '{"version":2,"overrides":{"IB_HOST":"h"}}',
+    '{"version":2,"overrides":{"ib_host":"h"}}',
     '{"version":1}',
     '{"version":1,"overrides":[1]}',
   ])('has none from damaged %s', (raw) => {
@@ -183,24 +183,24 @@ describe('keeping the overrides', () => {
       [KEY]: JSON.stringify({
         version: 1,
         overrides: {
-          IB_HOST: 'h',
-          IB_CLIENT_ID: 1000000,
-          GEX_BATCH_SIZE: '50',
-          GEX_CYCLE_SECONDS: 30,
-          GEX_WATCHLIST: ['spy', 'SPY', 'qqq'],
-          LIQ_WATCHLIST: [],
-          LOG_LEVEL: 'TRACE',
-          API_PORT: 1,
-          GEX_DB_PATH: 'x',
+          ib_host: 'h',
+          ib_client_id: 1000000,
+          gex_batch_size: '50',
+          gex_cycle_seconds: 30,
+          gex_watchlist: ['spy', 'SPY', 'qqq'],
+          liq_watchlist: [],
+          log_level: 'TRACE',
+          api_port: 1,
+          gex_db_path: 'x',
           NOPE: 1,
         },
       }),
     })
     expect(loadSettings()).toEqual({
-      IB_HOST: 'h',
-      GEX_CYCLE_SECONDS: 30,
-      GEX_WATCHLIST: ['SPY', 'QQQ'],
-      LIQ_WATCHLIST: [],
+      ib_host: 'h',
+      gex_cycle_seconds: 30,
+      gex_watchlist: ['SPY', 'QQQ'],
+      liq_watchlist: [],
     })
   })
 })

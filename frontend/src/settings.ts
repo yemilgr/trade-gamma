@@ -2,19 +2,19 @@
 // overrides this browser keeps. Pure but for keeping them.
 
 export type SettingKey =
-  | 'IB_HOST'
-  | 'IB_CLIENT_ID'
-  | 'GEX_WATCHLIST'
-  | 'GEX_CYCLE_SECONDS'
-  | 'GEX_BATCH_SIZE'
-  | 'GEX_BATCH_TIMEOUT'
-  | 'GEX_EM_MULTIPLE'
-  | 'GEX_STRIKE_WINDOW_PCT'
-  | 'LIQ_WATCHLIST'
-  | 'LIQ_DEPTH_ROWS'
-  | 'LIQ_SAMPLE_SECONDS'
-  | 'CANDLE_HISTORY_SESSIONS'
-  | 'LOG_LEVEL'
+  | 'ib_host'
+  | 'ib_client_id'
+  | 'gex_watchlist'
+  | 'gex_cycle_seconds'
+  | 'gex_batch_size'
+  | 'gex_batch_timeout'
+  | 'gex_em_multiple'
+  | 'gex_strike_window_pct'
+  | 'liq_watchlist'
+  | 'liq_depth_rows'
+  | 'liq_sample_seconds'
+  | 'candle_history_sessions'
+  | 'log_level'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -32,6 +32,8 @@ export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice'
 
 export interface Setting {
   key: SettingKey
+  /** The environment variable it overrides. */
+  env: string
   section: string
   label: string
   kind: SettingKind
@@ -50,9 +52,9 @@ const NEXT_CYCLE = 'Takes effect from the next cycle'
 const NEXT_OPEN = 'Takes effect from the next market open'
 
 export const SETTINGS: readonly Setting[] = [
-  { key: 'IB_HOST', section: 'Connection', label: 'IB host', kind: 'text', effect: 'Reconnects to IB' },
+  { key: 'ib_host', env: 'IB_HOST', section: 'Connection', label: 'IB host', kind: 'text', effect: 'Reconnects to IB' },
   {
-    key: 'IB_CLIENT_ID',
+    key: 'ib_client_id', env: 'IB_CLIENT_ID',
     section: 'Connection',
     label: 'Client ID',
     kind: 'integer',
@@ -60,9 +62,9 @@ export const SETTINGS: readonly Setting[] = [
     max: 999999,
     effect: 'Reconnects to IB',
   },
-  { key: 'GEX_WATCHLIST', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: NEXT_CYCLE },
+  { key: 'gex_watchlist', env: 'GEX_WATCHLIST', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: NEXT_CYCLE },
   {
-    key: 'GEX_CYCLE_SECONDS',
+    key: 'gex_cycle_seconds', env: 'GEX_CYCLE_SECONDS',
     section: 'GEX recording',
     label: 'Cycle seconds',
     kind: 'number',
@@ -71,7 +73,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_CYCLE,
   },
   {
-    key: 'GEX_BATCH_SIZE',
+    key: 'gex_batch_size', env: 'GEX_BATCH_SIZE',
     section: 'GEX recording',
     label: 'Batch size',
     kind: 'integer',
@@ -80,7 +82,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_CYCLE,
   },
   {
-    key: 'GEX_BATCH_TIMEOUT',
+    key: 'gex_batch_timeout', env: 'GEX_BATCH_TIMEOUT',
     section: 'GEX recording',
     label: 'Batch timeout',
     kind: 'number',
@@ -89,7 +91,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_CYCLE,
   },
   {
-    key: 'GEX_EM_MULTIPLE',
+    key: 'gex_em_multiple', env: 'GEX_EM_MULTIPLE',
     section: 'GEX recording',
     label: 'Expected-move multiple',
     kind: 'number',
@@ -98,7 +100,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_CYCLE,
   },
   {
-    key: 'GEX_STRIKE_WINDOW_PCT',
+    key: 'gex_strike_window_pct', env: 'GEX_STRIKE_WINDOW_PCT',
     section: 'GEX recording',
     label: 'Strike window %',
     kind: 'number',
@@ -106,9 +108,9 @@ export const SETTINGS: readonly Setting[] = [
     max: 20,
     effect: NEXT_CYCLE,
   },
-  { key: 'LIQ_WATCHLIST', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: NEXT_OPEN },
+  { key: 'liq_watchlist', env: 'LIQ_WATCHLIST', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: NEXT_OPEN },
   {
-    key: 'LIQ_DEPTH_ROWS',
+    key: 'liq_depth_rows', env: 'LIQ_DEPTH_ROWS',
     section: 'Liquidity',
     label: 'Depth rows',
     kind: 'integer',
@@ -117,7 +119,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_OPEN,
   },
   {
-    key: 'LIQ_SAMPLE_SECONDS',
+    key: 'liq_sample_seconds', env: 'LIQ_SAMPLE_SECONDS',
     section: 'Liquidity',
     label: 'Sample seconds',
     kind: 'number',
@@ -126,7 +128,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: NEXT_OPEN,
   },
   {
-    key: 'CANDLE_HISTORY_SESSIONS',
+    key: 'candle_history_sessions', env: 'CANDLE_HISTORY_SESSIONS',
     section: 'Candles',
     label: 'History sessions',
     kind: 'integer',
@@ -135,7 +137,7 @@ export const SETTINGS: readonly Setting[] = [
     effect: 'Takes effect from the next load',
   },
   {
-    key: 'LOG_LEVEL',
+    key: 'log_level', env: 'LOG_LEVEL',
     section: 'Logging',
     label: 'Log level',
     kind: 'choice',
