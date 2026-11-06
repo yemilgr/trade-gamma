@@ -1,27 +1,26 @@
 import { useEffect, useState } from 'react'
-import { rejectionText, type OrderRejectedMessage } from '../orderNotices.ts'
-import { shownToasts, type ToastPrefs } from '../toasts.ts'
+import { shownToasts, type Toast as ToastItem, type ToastPrefs } from '../toasts.ts'
 
 type Props = {
-  rejections: OrderRejectedMessage[]
+  toasts: ToastItem[]
   prefs: ToastPrefs
-  onDismiss: (rejection: OrderRejectedMessage) => void
+  onDismiss: (key: string) => void
 }
 
 /**
- * IB's rejections of our orders as popups in a corner of the window: the
+ * IB's rejections of our orders and the fills of the account as popups in a corner of the window: the
  * newest nearest it, each leaving after `prefs.seconds` (never with 0), a
  * hover or the focus inside it holding it on screen, and its Dismiss button.
  */
-export function ToastStack({ rejections, prefs, onDismiss }: Props) {
-  const shown = shownToasts(rejections)
+export function ToastStack({ toasts, prefs, onDismiss }: Props) {
+  const shown = shownToasts(toasts)
   if (shown.length === 0) return null
   return (
     <div className="toast-stack" data-place={prefs.place}>
-      {shown.map((rejection) => (
+      {shown.map((toast) => (
         <Toast
-          key={rejection.order_id + ':' + rejection.code}
-          rejection={rejection}
+          key={toast.key}
+          toast={toast}
           seconds={prefs.seconds}
           onDismiss={onDismiss}
         />
@@ -31,31 +30,31 @@ export function ToastStack({ rejections, prefs, onDismiss }: Props) {
 }
 
 function Toast({
-  rejection,
+  toast,
   seconds,
   onDismiss,
 }: {
-  rejection: OrderRejectedMessage
+  toast: ToastItem
   seconds: number
-  onDismiss: (rejection: OrderRejectedMessage) => void
+  onDismiss: (key: string) => void
 }) {
   const [held, setHeld] = useState(false)
   useEffect(() => {
     if (seconds === 0 || held) return
-    const timer = setTimeout(() => onDismiss(rejection), seconds * 1000)
+    const timer = setTimeout(() => onDismiss(toast.key), seconds * 1000)
     return () => clearTimeout(timer)
-  }, [seconds, held, rejection, onDismiss])
+  }, [seconds, held, toast.key, onDismiss])
   return (
     <div
-      className="toast"
-      role="alert"
+      className={`toast toast-${toast.kind}`}
+      role={toast.kind === 'error' ? 'alert' : 'status'}
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
     >
-      <span className="toast-text">{rejectionText(rejection)}</span>
-      <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss(rejection)}>
+      <span className="toast-text">{toast.text}</span>
+      <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss(toast.key)}>
         ×
       </button>
     </div>

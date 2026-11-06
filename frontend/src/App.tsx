@@ -63,15 +63,22 @@ import {
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
 import {
-  dismissRejection,
+  fillToast,
+  isOrderFilled,
   isOrderRejected,
-  rejectionsAfter,
+  rejectionToast,
   shownByDialog,
-  type OrderRejectedMessage,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
 import { ToastStack } from './components/ToastStack.tsx'
-import { loadToastPrefs, saveToastPrefs, type ToastPrefs } from './toasts.ts'
+import {
+  dismissToast as dismissToastOf,
+  loadToastPrefs,
+  saveToastPrefs,
+  toastsAfter,
+  type Toast,
+  type ToastPrefs,
+} from './toasts.ts'
 import { loadSettings, reloadsCharts, saveSettings, type Overrides } from './settings.ts'
 import {
   ACCOUNT,
@@ -168,12 +175,13 @@ function App() {
   // The settings' queue to the backend, and whether the set still waits
   const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
-  // IB's rejections of orders we sent, until dismissed
-  const [rejections, setRejections] = useState<OrderRejectedMessage[]>([])
+  // IB's rejections of orders we sent and the fills of the account, as popups
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const fillSerial = useRef(0)
   // Where they pop up and for how long, kept in this browser
   const [toastPrefs, setToastPrefs] = useState<ToastPrefs>(loadToastPrefs)
   const dismissToast = useCallback(
-    (rejection: OrderRejectedMessage) => setRejections((shown) => dismissRejection(shown, rejection)),
+    (key: string) => setToasts((shown) => dismissToastOf(shown, key)),
     [],
   )
   const chooseToastPrefs = useCallback((prefs: ToastPrefs) => {
@@ -672,7 +680,10 @@ function App() {
     if (reloadsCharts(message)) setComebacks((n) => n + 1)
     else if (isOrderRejected(message)) {
       if (!shownByDialog(message, openSymbolRef.current))
-        setRejections((shown) => rejectionsAfter(shown, message))
+        setToasts((shown) => toastsAfter(shown, rejectionToast(message)))
+    } else if (isOrderFilled(message)) {
+      const serial = fillSerial.current++
+      setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'candle') candleListeners.send(message)
@@ -877,7 +888,7 @@ function App() {
           onSave={saveOverrides}
         />
       )}
-      <ToastStack rejections={rejections} prefs={toastPrefs} onDismiss={dismissToast} />
+      <ToastStack toasts={toasts} prefs={toastPrefs} onDismiss={dismissToast} />
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {intervalDialog !== null && (
         <IntervalDialog

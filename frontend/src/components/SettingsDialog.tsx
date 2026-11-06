@@ -183,7 +183,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                       </button>
                     )}
                   </div>
-                  <p className="settings-note">Where IB's rejections pop up · Applies when saved</p>
+                  <p className="settings-note">Where notices pop up: IB's rejections and fills · Applies when saved</p>
                 </div>
                 <div className="settings-field">
                   <label htmlFor="toast-seconds">Popup duration (seconds)</label>

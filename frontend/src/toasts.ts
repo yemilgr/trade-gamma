@@ -45,6 +45,18 @@ export function parseSeconds(text: string): ParsedSeconds {
   return { ok: true, value: Number(trimmed) }
 }
 
+/** A popup: an error (IB's rejection) or an info (a fill), told apart by its colour. */
+export type Toast = { key: string; kind: 'error' | 'info'; text: string }
+
+/** The popups with this one added, newest last; one with a key already shown isn't again. */
+export function toastsAfter(shown: Toast[], toast: Toast): Toast[] {
+  return shown.some((s) => s.key === toast.key) ? shown : [...shown, toast]
+}
+
+export function dismissToast(shown: Toast[], key: string): Toast[] {
+  return shown.filter((s) => s.key !== key)
+}
+
 /** The newest popups that fit, oldest first. */
 export function shownToasts<T>(all: readonly T[]): T[] {
   return all.slice(-MAX_TOASTS)

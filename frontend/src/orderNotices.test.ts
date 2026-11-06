@@ -1,10 +1,15 @@
 import { describe, expect, test } from 'vitest'
 import {
   dismissRejection,
+  fillText,
+  fillToast,
+  isOrderFilled,
   isOrderRejected,
   rejectionText,
+  rejectionToast,
   rejectionsAfter,
   shownByDialog,
+  type OrderFilledMessage,
   type OrderRejectedMessage,
 } from './orderNotices.ts'
 
@@ -60,5 +65,55 @@ describe('isOrderRejected', () => {
   test('tells the backend message from the others', () => {
     expect(isOrderRejected(rejected())).toBe(true)
     expect(isOrderRejected({ type: 'settings' })).toBe(false)
+  })
+})
+
+describe('fills', () => {
+  const filled = (over: Partial<OrderFilledMessage> = {}): OrderFilledMessage => ({
+    type: 'order_filled',
+    order_id: 41,
+    symbol: 'SPY',
+    sec_type: 'STK',
+    underlying: 'SPY',
+    expiry: null,
+    strike: null,
+    right: null,
+    action: 'BUY',
+    shares: 10,
+    price: 598.42,
+    ...over,
+  })
+
+  test('say what was bought or sold, how many and at what price', () => {
+    expect(fillText(filled())).toBe('Bought 10 SPY @ 598.42')
+    expect(
+      fillText(
+        filled({
+          symbol: 'QQQ',
+          sec_type: 'OPT',
+          expiry: '20261106',
+          strike: 670,
+          right: 'C',
+          action: 'SELL',
+          shares: 1,
+          price: 1.73,
+        }),
+      ),
+    ).toBe('Sold 1 QQQ 06 Nov 26 670 C @ 1.73')
+  })
+
+  test('are info popups, each one apart', () => {
+    expect(fillToast(filled(), 0).kind).toBe('info')
+    expect(fillToast(filled(), 0).key).not.toBe(fillToast(filled(), 1).key)
+    expect(isOrderFilled(filled())).toBe(true)
+    expect(isOrderFilled(rejected())).toBe(false)
+  })
+
+  test('and a rejection is an error popup', () => {
+    expect(rejectionToast(rejected())).toEqual({
+      key: 'rejected:41:201',
+      kind: 'error',
+      text: 'IB rejected BUY SPY: Order rejected - reason: Insufficient margin (201)',
+    })
   })
 })

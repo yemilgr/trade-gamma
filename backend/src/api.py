@@ -26,6 +26,7 @@ from .ib_conn import IbStatus, IBConnection
 from .models import ET
 from .orders import CloseRequest, OpenRequest, Orders
 from .refused import Refused
+from .fills import Fills
 from .rejections import Rejections
 from .scheduler import Market, Scheduler
 from .search import Search
@@ -289,6 +290,14 @@ def create_app(
         notify_clients,
     )
 
+    fills = Fills(
+        connection.ib,
+        lambda: (connection.ib.managedAccounts() or [""])[0],
+        notify_clients,
+        now,
+        sleep,
+    )
+
     resubscribing: set[asyncio.Task] = set()
     starting_account: set[asyncio.Task] = set()
 
@@ -312,6 +321,7 @@ def create_app(
     async def lifespan(app: FastAPI):
         connection.on_status.append(on_ib_status)
         rejections.start()
+        fills.start()
         await connection.start()
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
@@ -322,6 +332,7 @@ def create_app(
         quotes.stop()
         await connection.stop()
         rejections.stop()
+        fills.stop()
         connection.on_status.remove(on_ib_status)
         for task in resubscribing | starting_account:
             task.cancel()

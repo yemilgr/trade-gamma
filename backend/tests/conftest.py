@@ -148,6 +148,7 @@ class FakeIB:
         # answers a snapshot of one with error 354, and no prices
         self.not_subscribed: set[str] = set()
         self.errorEvent = Event("errorEvent")
+        self.execDetailsEvent = Event("execDetailsEvent")
         # The accounts IB manages, the values it has sent of them, and every
         # subscription to the account requested (+updates, +pnl) and
         # cancelled (-pnl), in order

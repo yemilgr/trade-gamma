@@ -1,0 +1,99 @@
+"""Every fill of the account, told to the page (spec 25: the popups' info notices).
+
+IB sends each execution as it happens (`execDetailsEvent`), whoever sent the
+order: this app, TWS by hand or a bracket's leg. Fills of one order that come
+together (a large order executes in pieces) go out as one message.
+"""
+
+import asyncio
+import logging
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+
+from ib_async import IB
+
+from .account import _contract_fields
+
+log = logging.getLogger(__name__)
+
+# Fills of one order this close to its first are one message
+COALESCE_SECONDS = 1
+# A fill older than this is history (a replay), not news
+MAX_AGE_SECONDS = 60
+# Execution ids remembered, so a replay of one isn't told twice
+REMEMBERED = 1000
+
+
+class Fills:
+    def __init__(
+        self,
+        ib: IB,
+        account: Callable[[], str],
+        notify: Callable[[dict], None],
+        now: Callable[[], datetime],
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ):
+        self.ib = ib
+        self.account = account
+        self.notify = notify
+        self.now = now
+        self.sleep = sleep
+        self._heard: OrderedDict[str, None] = OrderedDict()
+        # The fills of each order waiting to go out, and the tasks that send them
+        self._waiting: dict[object, list] = {}
+        self._tasks: set[asyncio.Task] = set()
+
+    def start(self):
+        self.ib.execDetailsEvent += self._on_fill
+
+    def stop(self):
+        self.ib.execDetailsEvent -= self._on_fill
+        for task in self._tasks:
+            task.cancel()
+        self._tasks.clear()
+        self._waiting.clear()
+
+    def _on_fill(self, trade, fill):
+        execution = fill.execution
+        if execution.acctNumber and execution.acctNumber != self.account():
+            return
+        if execution.execId in self._heard:
+            return
+        if (self.now() - fill.time).total_seconds() > MAX_AGE_SECONDS:
+            return
+        self._heard[execution.execId] = None
+        while len(self._heard) > REMEMBERED:
+            self._heard.popitem(last=False)
+        order = trade.order if trade is not None else None
+        key = (order.permId or order.orderId) if order and (order.permId or order.orderId) else execution.execId
+        first = key not in self._waiting
+        self._waiting.setdefault(key, []).append((trade, fill))
+        if first:
+            task = asyncio.create_task(self._send_later(key))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _send_later(self, key):
+        await self.sleep(COALESCE_SECONDS)
+        fills = self._waiting.pop(key, [])
+        if not fills:
+            return
+        trade, first = fills[0]
+        shares = sum(f.execution.shares for _, f in fills)
+        if not shares:
+            return
+        price = sum(f.execution.shares * f.execution.price for _, f in fills) / shares
+        action = "BUY" if first.execution.side == "BOT" else "SELL"
+        order_id = trade.order.orderId if trade is not None else first.execution.orderId
+        log.info("Filled %s %s %s @ %s", action, shares, first.contract.symbol, price)
+        self.notify(
+            {
+                "type": "order_filled",
+                "order_id": order_id,
+                **_contract_fields(first.contract),
+                "action": action,
+                "shares": shares,
+                "price": price,
+            }
+        )

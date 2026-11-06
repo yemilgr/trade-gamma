@@ -5,7 +5,9 @@ import {
   loadToastPrefs,
   parseSeconds,
   saveToastPrefs,
+  dismissToast,
   shownToasts,
+  toastsAfter,
   toastPrefsOf,
 } from './toasts.ts'
 
@@ -44,6 +46,16 @@ describe('shownToasts', () => {
     const all = Array.from({ length: MAX_TOASTS + 2 }, (_, i) => i)
     expect(shownToasts(all)).toEqual(all.slice(2))
     expect(shownToasts([1, 2])).toEqual([1, 2])
+  })
+})
+
+describe('toastsAfter', () => {
+  const toast = (key: string) => ({ key, kind: 'info' as const, text: key })
+  it('adds a popup once, newest last, and dismisses it by key', () => {
+    const shown = toastsAfter(toastsAfter([], toast('a')), toast('b'))
+    expect(toastsAfter(shown, toast('a'))).toBe(shown)
+    expect(shown.map((t) => t.key)).toEqual(['a', 'b'])
+    expect(dismissToast(shown, 'a').map((t) => t.key)).toEqual(['b'])
   })
 })
 

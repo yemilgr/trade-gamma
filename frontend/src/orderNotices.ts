@@ -1,4 +1,7 @@
-// IB's rejections of orders this app sent, as the top bar's notices (spec 25)
+// IB's rejections of orders this app sent and every fill of the account, as popups (spec 25)
+
+import { formatPrice, formatQty, instrumentName } from './account.ts'
+import type { Toast } from './toasts.ts'
 
 export type OrderRejectedMessage = {
   type: 'order_rejected'
@@ -46,4 +49,43 @@ export function dismissRejection(
   rejection: OrderRejectedMessage,
 ): OrderRejectedMessage[] {
   return shown.filter((s) => !same(s, rejection))
+}
+
+/** The rejection as a popup: one per order and code. */
+export function rejectionToast(rejection: OrderRejectedMessage): Toast {
+  return {
+    key: `rejected:${rejection.order_id}:${rejection.code}`,
+    kind: 'error',
+    text: rejectionText(rejection),
+  }
+}
+
+/** A fill of the account, one per order (its pieces together), as the backend sends it. */
+export type OrderFilledMessage = {
+  type: 'order_filled'
+  order_id: number
+  symbol: string
+  sec_type: string
+  underlying: string | null
+  expiry: string | null
+  strike: number | null
+  right: string | null
+  action: 'BUY' | 'SELL'
+  shares: number
+  price: number
+}
+
+export function isOrderFilled(message: { type: string }): message is OrderFilledMessage {
+  return message.type === 'order_filled'
+}
+
+/** The popup's text, in English: `Bought 10 SPY @ 598.42`, `Sold 1 QQQ 06 Nov 26 670 C @ 1.73`. */
+export function fillText(fill: OrderFilledMessage): string {
+  const verb = fill.action === 'BUY' ? 'Bought' : 'Sold'
+  return `${verb} ${formatQty(fill.shares)} ${instrumentName(fill)} @ ${formatPrice(fill.price)}`
+}
+
+/** The fill as a popup; `serial` tells apart the fills of one order that come apart. */
+export function fillToast(fill: OrderFilledMessage, serial: number): Toast {
+  return { key: `filled:${fill.order_id}:${serial}`, kind: 'info', text: fillText(fill) }
 }

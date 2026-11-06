@@ -1523,6 +1523,10 @@ kbd {
   animation: toast-in 150ms ease-out;
 }
 
+.toast-info {
+  border-left-color: var(--positive);
+}
+
 .toast-text {
   overflow-wrap: anywhere;
 }
