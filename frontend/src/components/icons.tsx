@@ -89,6 +89,18 @@ export function WatchlistGlyph() {
   )
 }
 
+/** The settings: three sliders. */
+export function SettingsGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M3 5h14M3 10h14M3 15h14" {...stroke} strokeLinecap="round" />
+      <circle cx="7" cy="5" r="1.8" {...stroke} fill="var(--panel)" />
+      <circle cx="13" cy="10" r="1.8" {...stroke} fill="var(--panel)" />
+      <circle cx="6" cy="15" r="1.8" {...stroke} fill="var(--panel)" />
+    </Icon>
+  )
+}
+
 /** The theme: a circle split in a light half and a dark one. */
 export function ThemeGlyph() {
   return (

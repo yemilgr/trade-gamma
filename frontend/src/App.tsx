@@ -32,6 +32,7 @@ import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
 import type { ReconnectState } from './components/StatusBadge.tsx'
+import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -58,6 +59,7 @@ import {
   type Sizes,
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
+import { loadSettings, saveSettings, type Overrides } from './settings.ts'
 import {
   ACCOUNT,
   WATCHLIST,
@@ -70,6 +72,7 @@ import {
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
   RESET_VIEW,
+  SETTINGS,
   SHORTCUTS_HELP,
   TREND_TOOL,
   TYPED_INTERVAL,
@@ -141,6 +144,10 @@ function App() {
   // Why the backend last refused to add a ticker, until the next add
   const [watchlistNotice, setWatchlistNotice] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  // Whether the settings dialog is open, and the overrides this browser keeps
+  // (the ones the backend is to be sent)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settings, setSettings] = useState<Overrides>(loadSettings)
   // What the interval dialog opened with, null while it's closed
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
   // Whether removing all of the ticker's drawings is being asked to confirm
@@ -199,7 +206,12 @@ function App() {
   const activeChart = useCallback(() => chartRefs.current[active] ?? null, [active])
   // A dialog open: the page's own keys wait for it to close
   const dialogOpen =
-    launcher !== null || adding || shortcutsOpen || intervalDialog !== null || confirmRemoveAll
+    launcher !== null ||
+    adding ||
+    shortcutsOpen ||
+    settingsOpen ||
+    intervalDialog !== null ||
+    confirmRemoveAll
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
@@ -355,6 +367,7 @@ function App() {
     const typedOutsideFieldsAndDialogs = (event: KeyboardEvent) =>
       launcher === null &&
       !adding &&
+      !settingsOpen &&
       intervalDialog === null &&
       !confirmRemoveAll &&
       !inTextField(event.target)
@@ -367,8 +380,18 @@ function App() {
         })
       })
     const onKey = (event: KeyboardEvent) => {
-      if (LAUNCHER.matches(event)) {
+      if (SETTINGS.matches(event)) {
+        // The browser's own preferences, otherwise
         event.preventDefault()
+        setLauncher(null)
+        setAdding(false)
+        setShortcutsOpen(false)
+        setIntervalDialog(null)
+        setConfirmRemoveAll(false)
+        setSettingsOpen((open) => !open)
+      } else if (LAUNCHER.matches(event)) {
+        event.preventDefault()
+        setSettingsOpen(false)
         setShortcutsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
@@ -378,6 +401,7 @@ function App() {
         event.preventDefault()
         setLauncher(null)
         setAdding(false)
+        setSettingsOpen(false)
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setShortcutsOpen((open) => !open)
@@ -433,6 +457,7 @@ function App() {
     adding,
     intervalDialog,
     confirmRemoveAll,
+    settingsOpen,
     dialogOpen,
     activeChart,
     shownCount,
@@ -692,6 +717,14 @@ function App() {
           watchlistOpen={sidebar.open}
           onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
+          onSettings={() => {
+            setLauncher(null)
+            setAdding(false)
+            setShortcutsOpen(false)
+            setIntervalDialog(null)
+            setConfirmRemoveAll(false)
+            setSettingsOpen(true)
+          }}
           status={status}
           reconnecting={reconnecting}
           onReconnect={() => reconnectRef.current()}
@@ -726,6 +759,17 @@ function App() {
           onLoad={(ticker) => {
             setAdding(false)
             addToWatchlist(ticker.symbol)
+          }}
+        />
+      )}
+      {settingsOpen && (
+        <SettingsDialog
+          overrides={settings}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(overrides) => {
+            setSettingsOpen(false)
+            setSettings(overrides)
+            saveSettings(overrides)
           }}
         />
       )}

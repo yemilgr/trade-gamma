@@ -1,0 +1,261 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  draftsOf,
+  effectiveOf,
+  envPlaceholder,
+  formatSetting,
+  loadSettings,
+  normalizeWatchlist,
+  parseSetting,
+  resolveDrafts,
+  sections,
+  saveSettings,
+  SETTINGS,
+  type SettingKey,
+} from './settings.ts'
+
+afterEach(() => vi.unstubAllGlobals())
+
+// A localStorage that keeps what it's given, or throws as a private window's may
+function stubStorage(store: Record<string, string> | 'throws') {
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => {
+      if (store === 'throws') throw new Error('denied')
+      return store[key] ?? null
+    },
+    setItem: (key: string, value: string) => {
+      if (store === 'throws') throw new Error('denied')
+      store[key] = value
+    },
+  })
+}
+
+const KEY = 'trade-gamma.settings'
+
+describe('the table', () => {
+  it("has the spec's fields in order, never api_port nor gex_db_path", () => {
+    expect(SETTINGS.map((s) => s.key)).toEqual([
+      'ib_host',
+      'ib_client_id',
+      'gex_watchlist',
+      'gex_cycle_seconds',
+      'gex_batch_size',
+      'gex_batch_timeout',
+      'gex_em_multiple',
+      'gex_strike_window_pct',
+      'liq_watchlist',
+      'liq_depth_rows',
+      'liq_sample_seconds',
+      'candle_history_sessions',
+      'log_level',
+    ])
+  })
+
+  it('groups them in the spec sections', () => {
+    const sections = [...new Set(SETTINGS.map((s) => s.section))]
+    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging'])
+  })
+})
+
+describe('normalizeWatchlist', () => {
+  it('upper-cases, trims and drops repeats and blanks', () => {
+    expect(normalizeWatchlist(' spy, qqq ,SPY,,iwm ')).toEqual(['SPY', 'QQQ', 'IWM'])
+  })
+  it('empty is an empty list', () => {
+    expect(normalizeWatchlist('')).toEqual([])
+    expect(normalizeWatchlist(' , ')).toEqual([])
+  })
+})
+
+describe('parseSetting', () => {
+  const ok = (key: SettingKey, text: string) => {
+    const r = parseSetting(key, text)
+    if (!r.ok) throw new Error(r.error)
+    return r.value
+  }
+  const error = (key: SettingKey, text: string) => {
+    const r = parseSetting(key, text)
+    return r.ok ? null : r.error
+  }
+
+  it('IB host is non-empty text, trimmed', () => {
+    expect(ok('ib_host', ' 127.0.0.1 ')).toBe('127.0.0.1')
+    expect(error('ib_host', '  ')).toBe('Enter a host')
+  })
+
+  it.each([
+    ['ib_client_id', 0, 999999],
+    ['gex_batch_size', 1, 100],
+    ['liq_depth_rows', 1, 50],
+    ['candle_history_sessions', 1, 60],
+  ] as const)('%s is an integer %i to %i, edges included', (key, min, max) => {
+    expect(ok(key, String(min))).toBe(min)
+    expect(ok(key, String(max))).toBe(max)
+    const message = `Enter a whole number from ${min} to ${max}`
+    expect(error(key, String(min - 1))).toBe(message)
+    expect(error(key, String(max + 1))).toBe(message)
+    expect(error(key, '1.5')).toBe(message)
+    expect(error(key, 'abc')).toBe(message)
+    expect(error(key, '')).toBe(message)
+  })
+
+  it.each([
+    ['gex_cycle_seconds', 10, 3600],
+    ['gex_batch_timeout', 0.5, 30],
+    ['gex_em_multiple', 0.5, 5],
+    ['gex_strike_window_pct', 0.5, 20],
+    ['liq_sample_seconds', 0.5, 60],
+  ] as const)('%s is a number %f to %f, edges included', (key, min, max) => {
+    expect(ok(key, String(min))).toBe(min)
+    expect(ok(key, String(max))).toBe(max)
+    const message = `Enter a number from ${min} to ${max}`
+    expect(error(key, String(max + 0.1))).toBe(message)
+    expect(error(key, String(min - 0.1))).toBe(message)
+    expect(error(key, 'x')).toBe(message)
+    expect(error(key, 'NaN')).toBe(message)
+    expect(error(key, 'Infinity')).toBe(message)
+    expect(error(key, '')).toBe(message)
+  })
+
+  it('watchlists are normalized, may be empty, at most 30', () => {
+    expect(ok('gex_watchlist', 'spy, qqq')).toEqual(['SPY', 'QQQ'])
+    expect(ok('liq_watchlist', '')).toEqual([])
+    const thirty = Array.from({ length: 30 }, (_, i) => `T${i}`).join(',')
+    expect(ok('gex_watchlist', thirty)).toHaveLength(30)
+    expect(error('gex_watchlist', `${thirty},X`)).toBe('At most 30 tickers')
+    expect(ok('gex_watchlist', `${thirty},t0`)).toHaveLength(30)
+  })
+
+  it('log level is one of four, in any case', () => {
+    expect(ok('log_level', 'debug')).toBe('DEBUG')
+    expect(ok('log_level', 'ERROR')).toBe('ERROR')
+    expect(error('log_level', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
+  })
+})
+
+describe('effectiveOf', () => {
+  const env = { ib_host: '127.0.0.1', gex_watchlist: ['SPY'], gex_batch_size: 80 }
+  it('lays overrides over the environment', () => {
+    expect(effectiveOf(env, { gex_batch_size: 50 })).toEqual({ ...env, gex_batch_size: 50 })
+  })
+  it('an empty list is an override, absent is not', () => {
+    expect(effectiveOf(env, { gex_watchlist: [] }).gex_watchlist).toEqual([])
+    expect(effectiveOf(env, {}).gex_watchlist).toEqual(['SPY'])
+  })
+  it('does not mutate its arguments', () => {
+    const overrides = { ib_host: 'h' }
+    effectiveOf(env, overrides)
+    expect(env.ib_host).toBe('127.0.0.1')
+    expect(overrides).toEqual({ ib_host: 'h' })
+  })
+})
+
+describe('keeping the overrides', () => {
+  it('round-trips', () => {
+    const store: Record<string, string> = {}
+    stubStorage(store)
+    const overrides = { ib_host: 'h', gex_watchlist: [], log_level: 'DEBUG' as const, gex_em_multiple: 1.5 }
+    saveSettings(overrides)
+    expect(JSON.parse(store[KEY])).toEqual({ version: 1, overrides })
+    expect(loadSettings()).toEqual(overrides)
+  })
+
+  it('has none with nothing kept', () => {
+    stubStorage({})
+    expect(loadSettings()).toEqual({})
+  })
+
+  it('has none when storage throws, and saving does not', () => {
+    stubStorage('throws')
+    expect(loadSettings()).toEqual({})
+    expect(() => saveSettings({ ib_host: 'h' })).not.toThrow()
+  })
+
+  it.each([
+    'not json',
+    '[]',
+    'null',
+    '{"version":2,"overrides":{"ib_host":"h"}}',
+    '{"version":1}',
+    '{"version":1,"overrides":[1]}',
+  ])('has none from damaged %s', (raw) => {
+    stubStorage({ [KEY]: raw })
+    expect(loadSettings()).toEqual({})
+  })
+
+  it('keeps valid fields and drops the rest', () => {
+    stubStorage({
+      [KEY]: JSON.stringify({
+        version: 1,
+        overrides: {
+          ib_host: 'h',
+          ib_client_id: 1000000,
+          gex_batch_size: '50',
+          gex_cycle_seconds: 30,
+          gex_watchlist: ['spy', 'SPY', 'qqq'],
+          liq_watchlist: [],
+          log_level: 'TRACE',
+          api_port: 1,
+          gex_db_path: 'x',
+          NOPE: 1,
+        },
+      }),
+    })
+    expect(loadSettings()).toEqual({
+      ib_host: 'h',
+      gex_cycle_seconds: 30,
+      gex_watchlist: ['SPY', 'QQQ'],
+      liq_watchlist: [],
+    })
+  })
+})
+
+describe("the dialog's model", () => {
+  it('groups the fields in their sections, in order', () => {
+    expect(sections().map((s) => s.name)).toEqual([
+      'Connection',
+      'GEX recording',
+      'Liquidity',
+      'Candles',
+      'Logging',
+    ])
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(13)
+  })
+
+  it('writes a value as a control holds it', () => {
+    expect(formatSetting(['SPY', 'QQQ'])).toBe('SPY, QQQ')
+    expect(formatSetting(5)).toBe('5')
+    expect(formatSetting('127.0.0.1')).toBe('127.0.0.1')
+    expect(formatSetting([])).toBe('')
+  })
+
+  it('shows -- as the environment value without an answer', () => {
+    expect(envPlaceholder({ ib_host: 'h' }, 'ib_host')).toBe('h')
+    expect(envPlaceholder({}, 'ib_host')).toBe('--')
+    expect(envPlaceholder(null, 'ib_host')).toBe('--')
+  })
+
+  it('starts the drafts from the overrides kept', () => {
+    expect(draftsOf({ gex_watchlist: ['SPY'], gex_batch_size: 50 })).toEqual({
+      gex_watchlist: 'SPY',
+      gex_batch_size: '50',
+    })
+  })
+
+  it('resolves the drafts into overrides', () => {
+    const { overrides, errors } = resolveDrafts({ gex_watchlist: 'spy, qqq,spy', gex_batch_size: '50' })
+    expect(overrides).toEqual({ gex_watchlist: ['SPY', 'QQQ'], gex_batch_size: 50 })
+    expect(errors).toEqual({})
+  })
+
+  it('keeps an emptied watchlist as an override of none', () => {
+    expect(resolveDrafts({ gex_watchlist: '' }).overrides).toEqual({ gex_watchlist: [] })
+  })
+
+  it('reports each invalid field and leaves it out of the overrides', () => {
+    const { overrides, errors } = resolveDrafts({ gex_batch_size: '500', ib_host: ' ' })
+    expect(overrides).toEqual({})
+    expect(Object.keys(errors).sort()).toEqual(['gex_batch_size', 'ib_host'])
+    expect(errors.gex_batch_size).toBe('Enter a whole number from 1 to 100')
+  })
+})

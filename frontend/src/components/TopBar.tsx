@@ -2,14 +2,14 @@ import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
-import { LAUNCHER, WATCHLIST } from '../shortcut.ts'
+import { LAUNCHER, SETTINGS, WATCHLIST } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
-import { SearchGlyph, WatchlistGlyph } from './icons.tsx'
+import { SearchGlyph, SettingsGlyph, WatchlistGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
@@ -59,6 +59,8 @@ type Props = {
   watchlistOpen: boolean
   onWatchlist: () => void
   watchlistUnsaved: boolean
+  // Opens the settings dialog
+  onSettings: () => void
   status: ConnectionStatus
   reconnecting: ReconnectState
   onReconnect: () => void
@@ -97,6 +99,7 @@ export function TopBar({
   watchlistOpen,
   onWatchlist,
   watchlistUnsaved,
+  onSettings,
   status,
   reconnecting,
   onReconnect,
@@ -169,6 +172,19 @@ export function TopBar({
             <WatchlistGlyph />
           </span>
           <span className="visually-hidden">watchlist</span>
+        </button>
+        <button
+          type="button"
+          className="ticker-button"
+          aria-haspopup="dialog"
+          aria-keyshortcuts={SETTINGS.keys}
+          title={`Settings · ${SETTINGS.hint}`}
+          onClick={onSettings}
+        >
+          <span className="field-icon">
+            <SettingsGlyph />
+          </span>
+          <span className="visually-hidden">settings</span>
         </button>
         <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
       </div>

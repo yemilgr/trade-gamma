@@ -10,6 +10,7 @@ import type { Drawing } from './drawings.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
+import type { Values } from './settings.ts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -124,6 +125,11 @@ export function saveDrawingChange(change: Change): Promise<void> {
     case 'clear':
       return write('DELETE', drawings)
   }
+}
+
+/** The settings: the environment's values and the ones in effect. */
+export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
+  return get('/api/settings')
 }
 
 /** The watchlist's symbols, in order. */
