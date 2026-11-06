@@ -205,3 +205,17 @@ _Evitar_: lista de seguimiento, favoritos, tickers grabados (que son otra cosa)
 **Tickers grabados (recorded tickers)**:
 Los tickers que el backend graba siempre, haya o no un cliente mirándolos (`GEX_WATCHLIST` para el GEX, `LIQ_WATCHLIST` para la liquidez). No tienen relación con la Watchlist del usuario, aunque las variables de entorno lleven "watchlist" en el nombre.
 _Evitar_: watchlist (que es la lista del usuario)
+
+### Ajustes
+
+**Ajustes (Settings)**:
+La ventana, abierta con ⌘,, y el conjunto de valores del sistema que el usuario puede cambiar desde ella: la conexión con IB, lo que se graba, el libro de liquidez, la historia de velas y el nivel del log. Se guardan en el navegador o la app de escritorio donde se cambian.
+_Evitar_: preferencias (que son las del tema, el layout y las capas, con sus propios menús), configuración
+
+**Valor del entorno (environment value)**:
+El valor de un ajuste que viene de `.env` o de las variables de entorno del sistema, o su valor por defecto si no hay ninguno. Es el que rige mientras el usuario no fije una anulación.
+_Evitar_: valor por defecto (el del entorno puede no ser el de fábrica)
+
+**Anulación (override)**:
+El valor de un ajuste que el usuario fijó en Ajustes y que prevalece sobre el valor del entorno hasta que lo restablece. Un ajuste sin anulación hereda el valor del entorno.
+_Evitar_: sobrescritura, configuración del usuario
