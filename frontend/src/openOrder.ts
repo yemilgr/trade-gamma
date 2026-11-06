@@ -89,16 +89,23 @@ export function parseQuantity(text: string): ParsedQuantity {
   return value > 0 ? { type: 'quantity', value } : { type: 'invalid' }
 }
 
+/** The dialog's title split for coloring: the verb, the uppercase term and the side's tone. */
+export function openAction(kind: OpenKind): { verb: 'Buy' | 'Open'; term: 'LONG' | 'SHORT' | 'CALL' | 'PUT'; tone: Side } {
+  const verb = kind === 'call' || kind === 'put' ? 'Buy' : 'Open'
+  return { verb, term: kind.toUpperCase() as 'LONG' | 'SHORT' | 'CALL' | 'PUT', tone: sideOf(kind) }
+}
+
 /** The dialog's title. */
 export function openTitle(kind: OpenKind, symbol: string): string {
-  switch (kind) {
-    case 'call':
-      return `Buy Call ${symbol}`
-    case 'put':
-      return `Buy Put ${symbol}`
-    default:
-      return `Open ${kind === 'long' ? 'Long' : 'Short'} ${symbol}`
-  }
+  const { verb, term } = openAction(kind)
+  return `${verb} ${term} ${symbol}`
+}
+
+/** A leg with the percent of the entry the settings give it: `$0.34 · −20%` (stop loss), `$0.60 · +40%`; `--` with no price. */
+export function describeLeg(price: number | null, percent: number | null, leg: 'stop' | 'target'): string {
+  if (price === null) return '--'
+  if (!percent) return formatDollars(price)
+  return `${formatDollars(price)} · ${leg === 'stop' ? '−' : '+'}${Number(percent.toFixed(2))}%`
 }
 
 const MONEY = new Intl.NumberFormat('en-US', {

@@ -841,6 +841,27 @@ kbd {
   font-weight: 600;
 }
 
+.term {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.term-long {
+  color: var(--positive);
+}
+
+.term-short {
+  color: var(--negative);
+}
+
+.term-lmt {
+  color: var(--spot);
+}
+
+.term-mkt {
+  color: var(--oi-negative);
+}
+
 .open-dialog-field {
   display: flex;
   align-items: center;

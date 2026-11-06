@@ -15,10 +15,11 @@ import {
   formatQuote,
   initialPick,
   movePick,
-  openTitle,
   parseQuantity,
   requestOf,
   sideOf,
+  openAction,
+  describeLeg,
   type Chain,
   type OpenKind,
   type OpenPreview,
@@ -53,6 +54,7 @@ const PREVIEW_DELAY_MS = 250
  */
 export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Props) {
   const side = sideOf(kind)
+  const action = openAction(kind)
   const isOption = kind === 'call' || kind === 'put'
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -184,7 +186,9 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
         }}
       >
         <div className="open-dialog-head">
-          <h2 id={`${id}-title`}>{openTitle(kind, symbol)}</h2>
+          <h2 id={`${id}-title`}>
+            {action.verb} <span className={`term term-${action.tone}`}>{action.term}</span> {symbol}
+          </h2>
           {mode !== null && (
             <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>
           )}
@@ -216,16 +220,23 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
           )}
           <dt>{isOption ? 'Price' : 'Entry'}</dt>
           <dd className={stale ? 'open-dialog-stale' : undefined}>
-            {preview
-              ? `${formatDollars(preview.entry)} · ${preview.order_type === 'MKT' ? 'market' : 'limit'}${price !== null ? ' · live' : ''}${stale ? ' (stale)' : ''}`
-              : '--'}
+            {preview ? (
+              <>
+                {formatDollars(preview.entry)} ·{' '}
+                <span className={`term term-${preview.order_type === 'MKT' ? 'mkt' : 'lmt'}`}>{preview.order_type}</span>
+                {price !== null ? ' · live' : ''}
+                {stale ? ' (stale)' : ''}
+              </>
+            ) : (
+              '--'
+            )}
           </dd>
           <dt>Cost</dt>
           <dd>{preview ? describeCost(preview) : loading ? 'loading…' : '--'}</dd>
           <dt>Stop loss</dt>
-          <dd>{preview?.stop_loss != null ? formatDollars(preview.stop_loss) : '--'}</dd>
+          <dd>{describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}</dd>
           <dt>Take profit</dt>
-          <dd>{preview?.take_profit != null ? formatDollars(preview.take_profit) : '--'}</dd>
+          <dd>{describeLeg(preview?.take_profit ?? null, preview?.take_profit_percent ?? null, 'target')}</dd>
         </dl>
         <div className="open-dialog-problem" role="alert">
           {problem}

@@ -4,6 +4,8 @@ import {
   describeContract,
   describeCost,
   openTitle,
+  openAction,
+  describeLeg,
   requestOf,
   opensFromKey,
   parseQuantity,
@@ -72,10 +74,10 @@ describe("parseQuantity", () => {
 });
 
 test("openTitle names the side and the ticker", () => {
-  expect(openTitle("long", "SPY")).toBe("Open Long SPY");
-  expect(openTitle("short", "QQQ")).toBe("Open Short QQQ");
-  expect(openTitle("call", "SPX")).toBe("Buy Call SPX");
-  expect(openTitle("put", "SPY")).toBe("Buy Put SPY");
+  expect(openTitle("long", "SPY")).toBe("Open LONG SPY");
+  expect(openTitle("short", "QQQ")).toBe("Open SHORT QQQ");
+  expect(openTitle("call", "SPX")).toBe("Buy CALL SPX");
+  expect(openTitle("put", "SPY")).toBe("Buy PUT SPY");
 });
 
 test("requestOf asks shares by side and an option, always long, by its right", () => {
@@ -380,4 +382,19 @@ describe("live price", () => {
       con_id: null,
     });
   });
+});
+
+test("openAction gives the uppercase term and its tone", () => {
+  expect(openAction("long")).toEqual({ verb: "Open", term: "LONG", tone: "long" });
+  expect(openAction("short")).toEqual({ verb: "Open", term: "SHORT", tone: "short" });
+  expect(openAction("call")).toEqual({ verb: "Buy", term: "CALL", tone: "long" });
+  expect(openAction("put")).toEqual({ verb: "Buy", term: "PUT", tone: "short" });
+});
+
+test("describeLeg shows the price with the config's percent", () => {
+  expect(describeLeg(0.34, 20, "stop")).toBe("$0.34 · −20%");
+  expect(describeLeg(0.6, 40, "target")).toBe("$0.60 · +40%");
+  expect(describeLeg(9.5, 12.5, "stop")).toBe("$9.50 · −12.5%");
+  expect(describeLeg(null, 20, "stop")).toBe("--");
+  expect(describeLeg(1, null, "target")).toBe("$1.00");
 });
