@@ -3,7 +3,6 @@ import { fetchSettings } from '../api.ts'
 import {
   draftsOf,
   envPlaceholder,
-  LOG_LEVELS,
   resolveDrafts,
   sectionOf,
   sections,
@@ -154,9 +153,9 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
                         }}
                       >
                         <option value="">{placeholder}</option>
-                        {LOG_LEVELS.map((level) => (
-                          <option key={level} value={level}>
-                            {level}
+                        {(setting.options ?? []).map((option) => (
+                          <option key={option} value={option}>
+                            {option}
                           </option>
                         ))}
                       </select>

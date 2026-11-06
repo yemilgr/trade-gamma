@@ -51,12 +51,18 @@ describe('the table', () => {
       'liq_sample_seconds',
       'candle_history_sessions',
       'log_level',
+      'order_budget_percent',
+      'daily_loss_percent',
+      'order_type',
+      'order_sl_percent',
+      'order_tp_percent',
+      'opt_selection',
     ])
   })
 
   it('groups them in the spec sections', () => {
     const sections = [...new Set(SETTINGS.map((s) => s.section))]
-    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging'])
+    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging', 'Trading'])
   })
 })
 
@@ -133,6 +139,43 @@ describe('parseSetting', () => {
     expect(ok('log_level', 'debug')).toBe('DEBUG')
     expect(ok('log_level', 'ERROR')).toBe('ERROR')
     expect(error('log_level', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
+  })
+
+  it.each(['order_budget_percent', 'daily_loss_percent'] as const)('%s is over 0 up to 100', (key) => {
+    expect(ok(key, '0.1')).toBe(0.1)
+    expect(ok(key, '100')).toBe(100)
+    const message = 'Enter a number over 0, up to 100'
+    for (const bad of ['0', '-1', '100.5', 'x', '']) expect(error(key, bad)).toBe(message)
+  })
+
+  it.each(['order_sl_percent', 'order_tp_percent'] as const)('%s is from 0 to 100', (key) => {
+    expect(ok(key, '0')).toBe(0)
+    expect(ok(key, '100')).toBe(100)
+    const message = 'Enter a number from 0 to 100'
+    for (const bad of ['-0.1', '100.1', 'x', '']) expect(error(key, bad)).toBe(message)
+  })
+
+  it('the order type and the contract selection are their choices, in any case', () => {
+    expect(ok('order_type', 'mkt')).toBe('MKT')
+    expect(ok('order_type', 'LMT')).toBe('LMT')
+    expect(error('order_type', 'STP')).toBe('Choose MKT or LMT')
+    expect(ok('opt_selection', 'MANUAL')).toBe('manual')
+    expect(error('opt_selection', '')).toBe('Choose auto or manual')
+  })
+})
+
+describe('the Trading section', () => {
+  it('tells the environment as placeholder, off when a percent is unset', () => {
+    expect(envPlaceholder({ order_sl_percent: null }, 'order_sl_percent')).toBe('off')
+    expect(envPlaceholder({ order_sl_percent: 20 }, 'order_sl_percent')).toBe('20')
+    expect(envPlaceholder({ order_type: 'LMT' }, 'order_type')).toBe('LMT')
+  })
+
+  it('a cleared percent is no override, and an invalid one blocks Save', () => {
+    const { overrides, errors } = resolveDrafts({ order_sl_percent: '', order_tp_percent: '150', order_type: 'mkt' })
+    expect(overrides).toEqual({ order_type: 'MKT' })
+    expect(errors).toEqual({ order_tp_percent: 'Enter a number from 0 to 100' })
+    expect(sectionsWithErrors(errors)).toEqual(['Trading'])
   })
 })
 
@@ -221,8 +264,9 @@ describe("the dialog's model", () => {
       'Liquidity',
       'Candles',
       'Logging',
+      'Trading',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(13)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(19)
   })
 
   it('writes a value as a control holds it', () => {

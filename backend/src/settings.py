@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .config import Config
+from .config import OPT_SELECTIONS, ORDER_TYPES, Config
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +25,12 @@ class SettingError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    kind: str  # text, int, float, tickers, level
+    kind: str  # text, int, float, tickers, level, percent, choice
     low: float = 0
     high: float = 0
+    # A percent: low itself isn't valid; None (clearing it) always is
+    exclusive_low: bool = False
+    choices: tuple[str, ...] = ()
 
 
 # The settable fields, by Config's names: the 13 rows of spec 24's table (the
@@ -46,6 +49,13 @@ FIELDS: dict[str, Field] = {
     "liq_sample_seconds": Field("float", 0.5, 60),
     "candle_history_sessions": Field("int", 1, 60),
     "log_level": Field("level"),
+    # Trading (spec 25)
+    "order_budget_percent": Field("percent", 0, 100, exclusive_low=True),
+    "daily_loss_percent": Field("percent", 0, 100, exclusive_low=True),
+    "order_type": Field("choice", choices=ORDER_TYPES),
+    "order_sl_percent": Field("percent", 0, 100),
+    "order_tp_percent": Field("percent", 0, 100),
+    "opt_selection": Field("choice", choices=OPT_SELECTIONS),
 }
 
 
@@ -64,6 +74,19 @@ def _number(name: str, field: Field, value: Any):
 def _valid(name: str, field: Field, value: Any):
     if field.kind in ("int", "float"):
         return _number(name, field, value)
+    if field.kind == "percent":
+        if value is None:
+            return None
+        number = _number(name, field, value)
+        if field.exclusive_low and number <= field.low:
+            raise SettingError(name, f"{name} must be over {field.low:g} and at most {field.high:g}")
+        return number
+    if field.kind == "choice":
+        wanted = value.strip().lower() if isinstance(value, str) else ""
+        for choice in field.choices:
+            if choice.lower() == wanted:
+                return choice
+        raise SettingError(name, f"{name} must be one of {', '.join(field.choices)}")
     if field.kind == "text":
         if not isinstance(value, str) or not value.strip():
             raise SettingError(name, f"{name} must be some text")

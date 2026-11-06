@@ -1,5 +1,6 @@
 """Settings read from backend/.env; real environment variables take precedence."""
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,26 @@ def _env_tickers(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     if value is None:
         return default
     return tuple(t for t in (part.strip().upper() for part in value.split(",")) if t)
+
+
+def _env_percent(name: str) -> float | None:
+    """The variable as a number, None if unset or not a finite one."""
+    try:
+        value = float(os.getenv(name, ""))
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _env_choice(name: str, choices: tuple[str, ...], default: str) -> str:
+    """The variable as one of choices (case-insensitive, as they are spelled),
+    default if unset or none of them."""
+    value = os.getenv(name, "").strip()
+    return next((c for c in choices if c.lower() == value.lower()), default)
+
+
+ORDER_TYPES = ("MKT", "LMT")
+OPT_SELECTIONS = ("auto", "manual")
 
 
 @dataclass(frozen=True)
@@ -61,6 +82,15 @@ class Config:
     # seconds between samples of it
     liq_depth_rows: int = 50
     liq_sample_seconds: float = 2.0
+    # Trading (spec 25), read at each order. A percent unset is disabled: no
+    # opening by budget without the first, nothing opened without the second,
+    # no stop loss or take profit without theirs
+    order_budget_percent: float | None = None
+    daily_loss_percent: float | None = None
+    order_type: str = "LMT"
+    order_sl_percent: float | None = None
+    order_tp_percent: float | None = None
+    opt_selection: str = "auto"
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -85,6 +115,12 @@ class Config:
             ),
             liq_depth_rows=_env_number("LIQ_DEPTH_ROWS", cls.liq_depth_rows),
             liq_sample_seconds=_env_number("LIQ_SAMPLE_SECONDS", cls.liq_sample_seconds),
+            order_budget_percent=_env_percent("ORDER_BUDGET_PERCENT"),
+            daily_loss_percent=_env_percent("DAILY_LOSS_PERCENT"),
+            order_type=_env_choice("ORDER_TYPE", ORDER_TYPES, cls.order_type),
+            order_sl_percent=_env_percent("ORDER_SL_PERCENT"),
+            order_tp_percent=_env_percent("ORDER_TP_PERCENT"),
+            opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )
