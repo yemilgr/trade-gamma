@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Every field of the table validates its range and type, with the message the dialog will show
-- [ ] Watchlists are normalized; `""` is an override of none, absent is no override
-- [ ] Reading a damaged or partial stored value keeps what is valid and never throws
-- [ ] Saving works inside `try/catch` (nothing happens if storage is blocked)
-- [ ] vitest in `settings.test.ts`
+- [x] Every field of the table validates its range and type, with the message the dialog will show
+- [x] Watchlists are normalized; `""` is an override of none, absent is no override
+- [x] Reading a damaged or partial stored value keeps what is valid and never throws
+- [x] Saving works inside `try/catch` (nothing happens if storage is blocked)
+- [x] vitest in `settings.test.ts`
