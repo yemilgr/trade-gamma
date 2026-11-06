@@ -238,3 +238,15 @@ def test_a_fractional_holding_is_refused_not_truncated(api, ib):
     assert response.status_code == 409
     assert "whole" in response.json()["error"]
     assert sent(ib) == []
+
+
+def test_close_routes_a_portfolio_contract_with_no_exchange(api, ib):
+    """IB's portfolio sends no exchange; the order needs one (error 321)."""
+    bare = Stock("RIOT", "", "USD", conId=4815)
+    ib.set_holding(bare, 10)
+
+    assert close(api, bare, 10, half=True).status_code == 200
+
+    (contract, _), = [(c, o) for c, o in ib.placed if o.orderType == "MKT"]
+    assert contract.exchange == "SMART"
+    assert bare.exchange == ""

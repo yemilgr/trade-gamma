@@ -24,6 +24,20 @@ CANCEL_TIMEOUT_SECONDS = 5.0
 POLL_SECONDS = 0.1
 
 
+def routable(contract):
+    """A copy of a portfolio contract that IB accepts an order on.
+
+    IB's portfolio updates carry the contract with no `exchange` (error 321,
+    "Missing order exchange"), so an empty one is routed through SMART; the
+    `conId` says which instrument it is.
+    """
+    if contract.exchange:
+        return contract
+    routed = copy.copy(contract)
+    routed.exchange = "SMART"
+    return routed
+
+
 class Closer:
     def __init__(
         self,
@@ -57,7 +71,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = self._holding(con_id, quantity)
-        contract = item.contract
+        contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
         if quantity != int(quantity):
             raise Refused(
@@ -211,7 +225,7 @@ class Closer:
                 smaller = copy.copy(leg.order)
                 smaller.totalQuantity = size
                 smaller.transmit = True  # SL legs were placed untransmitted
-                self.ib.placeOrder(leg.contract, smaller)
+                self.ib.placeOrder(routable(leg.contract), smaller)
                 changes.append((leg, size))
                 log.info("Shrinking %s [%s] on %s to %s", smaller.orderType, smaller.orderId, name, size)
         return await self._wait_until(
