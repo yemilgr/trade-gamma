@@ -20,16 +20,16 @@ Ventana de ajustes del sistema, abierta con ⌘, , cuyos valores (**anulaciones*
 | --- | --- | --- | --- |
 | Connection | IB host (`IB_HOST`) | texto no vacío | reconecta a IB |
 | | Client ID (`IB_CLIENT_ID`) | entero 0–999999 | reconecta a IB |
-| GEX recording | Recorded tickers (`GEX_WATCHLIST`) | lista, máx. 30 | desde el siguiente ciclo |
-| | Cycle seconds (`GEX_CYCLE_SECONDS`) | 10–3600 | desde el siguiente ciclo |
-| | Batch size (`GEX_BATCH_SIZE`) | entero 1–100 | desde el siguiente ciclo |
-| | Batch timeout (`GEX_BATCH_TIMEOUT`) | 0.5–30 s | desde el siguiente ciclo |
-| | Expected-move multiple (`GEX_EM_MULTIPLE`) | 0.5–5 | desde el siguiente ciclo |
-| | Strike window % (`GEX_STRIKE_WINDOW_PCT`) | 0.5–20 | desde el siguiente ciclo |
-| Liquidity | Recorded tickers (`LIQ_WATCHLIST`) | lista, máx. 30 | desde la siguiente apertura de mercado |
-| | Depth rows (`LIQ_DEPTH_ROWS`) | entero 1–50 | desde la siguiente apertura de mercado |
-| | Sample seconds (`LIQ_SAMPLE_SECONDS`) | 0.5–60 | desde la siguiente apertura de mercado |
-| Candles | History sessions (`CANDLE_HISTORY_SESSIONS`) | entero 1–60 | desde la siguiente carga |
+| GEX recording | Recorded tickers (`GEX_WATCHLIST`) | lista, máx. 30 | al guardar (ciclo nuevo al instante) |
+| | Cycle seconds (`GEX_CYCLE_SECONDS`) | 10–3600 | al guardar (ciclo nuevo al instante) |
+| | Batch size (`GEX_BATCH_SIZE`) | entero 1–100 | al guardar (ciclo nuevo al instante) |
+| | Batch timeout (`GEX_BATCH_TIMEOUT`) | 0.5–30 s | al guardar (ciclo nuevo al instante) |
+| | Expected-move multiple (`GEX_EM_MULTIPLE`) | 0.5–5 | al guardar (ciclo nuevo al instante) |
+| | Strike window % (`GEX_STRIKE_WINDOW_PCT`) | 0.5–20 | al guardar (ciclo nuevo al instante) |
+| Liquidity | Recorded tickers (`LIQ_WATCHLIST`) | lista, máx. 30 | al guardar (streams reabiertos) |
+| | Depth rows (`LIQ_DEPTH_ROWS`) | entero 1–50 | al guardar (streams reabiertos) |
+| | Sample seconds (`LIQ_SAMPLE_SECONDS`) | 0.5–60 | al guardar (streams reabiertos) |
+| Candles | History sessions (`CANDLE_HISTORY_SESSIONS`) | entero 1–60 | al guardar (los gráficos recargan) |
 | Logging | Log level (`LOG_LEVEL`) | DEBUG, INFO, WARNING, ERROR | al instante |
 
 - Las watchlists son texto separado por comas, en mayúsculas, sin repetidos y recortado; no se validan contra IB (un ticker desconocido da su WARNING de siempre y se omite). Vacío es una anulación válida ("ninguno"), distinta de no tener anulación.
@@ -54,6 +54,14 @@ Ventana de ajustes del sistema, abierta con ⌘, , cuyos valores (**anulaciones*
 
 - `settings.ts` (puro, vitest): `SETTINGS` (la tabla: sección, campo, tipo, rango, efecto), `parseSetting` / validación, normalización de las watchlists, lectura y guardado campo a campo, `effectiveOf(env, overrides)`.
 - `components/SettingsDialog.tsx`; `App` guarda las anulaciones (`loadSettings` / `saveSettings`), las envía con una cola al estilo de `DrawingsQueue` ("settings not applied" mientras algo espera) y las reenvía al conectar el `/ws`.
+
+## Aplicación inmediata
+
+Guardar cambia lo que se ve **sin refrescar el navegador ni reiniciar TradeKit**. Sustituye a las esperas de "siguiente ciclo", "siguiente apertura" y "siguiente carga" de la primera versión.
+
+- **Backend**: al aplicar una anulación nueva (`PUT /api/settings`, también al conectar el `/ws` si el conjunto cambia respecto al vigente), cada consumidor se refresca solo si su valor cambió: `Scheduler` empieza un ciclo ya (los tickers y el periodo nuevos rigen desde él; no se espera al ciclo en curso si el watchlist cambió, se cancela y se reinicia); `Subscriptions` cierra y vuelve a abrir los streams de trades y libro de profundidad con las filas y el muestreo nuevos, y abre o cierra los de la `liq_watchlist` si el mercado está abierto; `CandleCache` descarta su cobertura para que la siguiente carga traiga las sesiones nuevas de IB; `Chain` y `Contracts` olvidan lo que guardaron con la ventana de strikes anterior. Un conjunto igual al vigente no hace nada.
+- **Frontend**: tras un `PUT` aceptado cuyos ajustes efectivos cambiaron, `App` sube `comebacks`, como al volver IB: cada gráfico vuelve a pedir velas, sesión y perfil y `/api/liquidity`, conservando lo que hay en pantalla mientras carga. El backend avisa por `/ws` con un mensaje `settings` cuando aplica un cambio, y las demás páginas conectadas también recargan.
+- Un ajuste que no cambia nada visible (p. ej. `log_level`) no recarga los gráficos.
 
 ## Fuera de alcance
 
