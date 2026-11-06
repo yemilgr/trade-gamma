@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The ranges of the spec's table are validated in one place and tested (edges included)
-- [ ] `PUT` replaces the whole set (an empty one clears it); `GET` shows `env` untouched by overrides
-- [ ] A watchlist override of `[]` is an override ("none"), different from no override
-- [ ] 422 for an unknown field, `API_PORT`, `GEX_DB_PATH` and out-of-range values; the previous set is kept
-- [ ] pytest against the fake IB; the answers need no IB connection
+- [x] The ranges of the spec's table are validated in one place and tested (edges included)
+- [x] `PUT` replaces the whole set (an empty one clears it); `GET` shows `env` untouched by overrides
+- [x] A watchlist override of `[]` is an override ("none"), different from no override
+- [x] 422 for an unknown field, `API_PORT`, `GEX_DB_PATH` and out-of-range values; the previous set is kept
+- [x] pytest against the fake IB; the answers need no IB connection

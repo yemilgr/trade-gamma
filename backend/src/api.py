@@ -28,6 +28,7 @@ from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
+from .settings import SettingError, Settings
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
@@ -175,6 +176,8 @@ def create_app(
     (frontend/dist), also the page at /, from the same origin as /api and /ws
     (the desktop app, spec 16)."""
     config = connection.config
+    # The page's overrides of config, in memory (spec 24)
+    settings = Settings(config)
     contracts = Contracts(
         connection.ib, config.gex_strike_window_pct, config.gex_em_multiple, now=now
     )
@@ -246,6 +249,7 @@ def create_app(
             task.cancel()
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
+    app.state.settings = settings
     # A day of liquidity is several MB of JSON
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -348,6 +352,27 @@ def create_app(
     @app.get("/api/sessions/{symbol}")
     async def sessions(symbol: str):
         return await store.sessions(symbol.strip().upper())
+
+    @app.get("/api/settings")
+    async def get_settings():
+        """The environment's settings and the effective ones, the page's
+        overrides laid over them (spec 24); needs no IB."""
+        return settings.told()
+
+    @app.put("/api/settings", status_code=204, response_model=None)
+    async def put_settings(request: Request):
+        """Replace the whole set of overrides, in memory only: a 422
+        {"error", "field"} keeps the previous set."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "Expected an object", "field": None}, status_code=422)
+        try:
+            settings.replace(body)
+        except SettingError as error:
+            return JSONResponse({"error": str(error), "field": error.field}, status_code=422)
 
     @app.get("/api/watchlist")
     async def watchlist():

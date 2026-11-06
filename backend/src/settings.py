@@ -1,0 +1,121 @@
+"""The settings the page overrides the environment's with (spec 24, ADR 0005):
+validated here and nowhere else, kept in memory only."""
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any
+
+from .config import Config
+
+MAX_TICKERS = 30
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+class SettingError(ValueError):
+    """An override that isn't valid; `field` is the one at fault."""
+
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+@dataclass(frozen=True)
+class Field:
+    kind: str  # text, int, float, tickers, level
+    low: float = 0
+    high: float = 0
+
+
+# The settable fields, by Config's names: the 13 rows of spec 24's table (the
+# spec says 11, miscounting), not api_port nor gex_db_path
+FIELDS: dict[str, Field] = {
+    "ib_host": Field("text"),
+    "ib_client_id": Field("int", 0, 999999),
+    "gex_watchlist": Field("tickers"),
+    "gex_cycle_seconds": Field("float", 10, 3600),
+    "gex_batch_size": Field("int", 1, 100),
+    "gex_batch_timeout": Field("float", 0.5, 30),
+    "gex_em_multiple": Field("float", 0.5, 5),
+    "gex_strike_window_pct": Field("float", 0.5, 20),
+    "liq_watchlist": Field("tickers"),
+    "liq_depth_rows": Field("int", 1, 50),
+    "liq_sample_seconds": Field("float", 0.5, 60),
+    "candle_history_sessions": Field("int", 1, 60),
+    "log_level": Field("level"),
+}
+
+
+def _number(name: str, field: Field, value: Any):
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise SettingError(name, f"{name} must be a number")
+    if not math.isfinite(value):
+        raise SettingError(name, f"{name} must be a finite number")
+    if field.kind == "int" and value != int(value):
+        raise SettingError(name, f"{name} must be a whole number")
+    if not field.low <= value <= field.high:
+        raise SettingError(name, f"{name} must be between {field.low:g} and {field.high:g}")
+    return int(value) if field.kind == "int" else value
+
+
+def _valid(name: str, field: Field, value: Any):
+    if field.kind in ("int", "float"):
+        return _number(name, field, value)
+    if field.kind == "text":
+        if not isinstance(value, str) or not value.strip():
+            raise SettingError(name, f"{name} must be some text")
+        return value.strip()
+    if field.kind == "level":
+        if not isinstance(value, str) or value.strip().upper() not in LOG_LEVELS:
+            raise SettingError(name, f"{name} must be one of {', '.join(LOG_LEVELS)}")
+        return value.strip().upper()
+    # tickers
+    if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
+        raise SettingError(name, f"{name} must be a list of tickers")
+    tickers = list(dict.fromkeys(t for t in (t.strip().upper() for t in value) if t))
+    if len(tickers) > MAX_TICKERS:
+        raise SettingError(name, f"{name} holds {MAX_TICKERS} tickers at most")
+    return tickers
+
+
+def validate(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """The overrides normalised (trimmed, upper case, no repeats), or a
+    SettingError for the first unknown field or value out of range."""
+    valid = {}
+    for name, value in overrides.items():
+        field = FIELDS.get(name)
+        if field is None:
+            raise SettingError(name, f"{name} is not a setting")
+        valid[name] = _valid(name, field, value)
+    return valid
+
+
+def values(config: Config) -> dict[str, Any]:
+    """The settable fields of config, as JSON."""
+    out = {name: getattr(config, name) for name in FIELDS}
+    for name in ("gex_watchlist", "liq_watchlist"):
+        out[name] = list(out[name])
+    return out
+
+
+class Settings:
+    """The environment's Config and the overrides laid over it."""
+
+    def __init__(self, env: Config):
+        self.env = env
+        self.overrides: dict[str, Any] = {}
+        self.effective = env
+
+    def replace(self, overrides: Mapping[str, Any]):
+        """Make these the whole set of overrides (an empty one clears it); a
+        SettingError keeps the previous set."""
+        valid = validate(overrides)
+        applied = {
+            name: tuple(value) if isinstance(value, list) else value
+            for name, value in valid.items()
+        }
+        self.overrides = valid
+        self.effective = replace(self.env, **applied)
+
+    def told(self) -> dict[str, dict[str, Any]]:
+        return {"env": values(self.env), "effective": values(self.effective)}
