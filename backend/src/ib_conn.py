@@ -12,10 +12,11 @@ from ib_async.ib import StartupFetchNONE
 from .config import Config
 
 IbStatus = Literal["connected", "disconnected"]
+Mode = Literal["paper", "live"]
 
-# API ports probed on connect: TWS (paper, live), then IB Gateway (paper, live).
-# Paper or live doesn't matter here: the dashboard only reads market data.
-IB_PORTS = (7497, 7496, 4002, 4001)
+# API ports probed on connect and the mode each serves: TWS (paper, live),
+# then IB Gateway (paper, live). Paper and live both listening is refused.
+IB_PORTS: dict[int, Mode] = {7497: "paper", 7496: "live", 4002: "paper", 4001: "live"}
 
 # Seconds a port has to accept a TCP connection, and TWS to complete the API handshake
 PROBE_TIMEOUT = 1.0
@@ -43,12 +44,28 @@ async def port_listening(host: str, port: int, timeout: float) -> bool:
     return True
 
 
+def account_mode(accounts: list[str]) -> Mode | None:
+    """The mode IB account ids belong to: paper ids start with D (DU…, DF…).
+    None with no accounts or when they disagree."""
+    paper = [account.startswith("D") for account in accounts]
+    if paper and all(paper):
+        return "paper"
+    if paper and not any(paper):
+        return "live"
+    return None
+
+
 class IBConnection:
     def __init__(self, config: Config, ib: IB | None = None, ports=IB_PORTS, sleep=None):
         self.config = config
         self.ib = ib or IB()
-        # Candidate API ports, in the order they are preferred
-        self.ports = tuple(ports)
+        # Candidate API ports in the order they are preferred, each with its
+        # mode (None for a plain sequence of ports: no mode to check)
+        self.ports: dict[int, Mode | None] = (
+            dict(ports) if isinstance(ports, dict) else dict.fromkeys(ports)
+        )
+        # The connected account's mode, None while disconnected
+        self.mode: Mode | None = None
         self._sleep = sleep or asyncio.sleep
         self.status: IbStatus = "disconnected"
         # Called with the new status each time it changes
@@ -158,6 +175,8 @@ class IBConnection:
         if status == self.status:
             return
         self.status = status
+        if status == "disconnected":
+            self.mode = None
         for listener in list(self.on_status):
             listener(status)
 
@@ -176,7 +195,6 @@ class IBConnection:
                 port,
                 clientId=self.config.ib_client_id,
                 timeout=CONNECT_TIMEOUT,
-                readonly=True,
                 fetchFields=StartupFetchNONE,
             )
         except Exception as error:
@@ -188,7 +206,22 @@ class IBConnection:
                 str(error) or type(error).__name__,
             )
             return False
-        log.info("Connected to TWS/Gateway on port %s", port)
+        expected = self.ports[port]
+        accounts = self.ib.managedAccounts()
+        actual = account_mode(accounts)
+        if expected is not None and actual != expected:
+            # The port's mode is only a convention (TWS lets you change it);
+            # the account ids are IB's own word on paper vs live.
+            self.ib.disconnect()
+            log.error(
+                "Port %s should serve a %s account but serves %s; disconnected",
+                port,
+                expected,
+                ", ".join(accounts) or "none",
+            )
+            return False
+        self.mode = actual
+        log.info("Connected to TWS/Gateway on port %s (%s)", port, actual)
         self._ended.clear()
         self._set_status("connected")
         return True
@@ -198,8 +231,18 @@ class IBConnection:
         listening = await asyncio.gather(
             *(port_listening(host, port, PROBE_TIMEOUT) for port in self.ports)
         )
-        port = next((port for port, ok in zip(self.ports, listening) if ok), None)
-        if port is None:
+        up = [port for port, ok in zip(self.ports, listening) if ok]
+        if not up:
             tried = ", ".join(str(port) for port in self.ports)
             log.error("No TWS/Gateway API port listening on %s (tried %s)", host, tried)
-        return port
+            return None
+        if len({self.ports[port] for port in up}) > 1:
+            listed = ", ".join(f"{port} ({self.ports[port]})" for port in up)
+            log.error(
+                "Paper and live API ports are both listening on %s: %s. "
+                "Close one and reconnect",
+                host,
+                listed,
+            )
+            return None
+        return up[0]
