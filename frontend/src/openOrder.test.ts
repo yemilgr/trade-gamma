@@ -102,19 +102,22 @@ test('describeCost of an option counts the 100 shares of each contract', () => {
 })
 
 describe('canConfirm', () => {
+  const ready = { preview: PREVIEW, quantity: { type: 'blank' } as const, sending: false, mode: 'paper' } as const
+
   test('needs a preview of what is typed, and nothing in flight', () => {
-    expect(canConfirm({ preview: PREVIEW, quantity: { type: 'blank' }, sending: false })).toBe(true)
-    expect(
-      canConfirm({ preview: PREVIEW, quantity: { type: 'quantity', value: 2 }, sending: false }),
-    ).toBe(true)
+    expect(canConfirm(ready)).toBe(true)
+    expect(canConfirm({ ...ready, quantity: { type: 'quantity', value: 2 } })).toBe(true)
   })
 
   test('not without a preview, with an invalid quantity or while sending', () => {
-    expect(canConfirm({ preview: null, quantity: { type: 'blank' }, sending: false })).toBe(false)
-    expect(
-      canConfirm({ preview: PREVIEW, quantity: { type: 'invalid' }, sending: false }),
-    ).toBe(false)
-    expect(canConfirm({ preview: PREVIEW, quantity: { type: 'blank' }, sending: true })).toBe(false)
+    expect(canConfirm({ ...ready, preview: null })).toBe(false)
+    expect(canConfirm({ ...ready, quantity: { type: 'invalid' } })).toBe(false)
+    expect(canConfirm({ ...ready, sending: true })).toBe(false)
+  })
+
+  test('not while the account mode (PAPER / LIVE) is unknown', () => {
+    expect(canConfirm({ ...ready, mode: null })).toBe(false)
+    expect(canConfirm({ ...ready, mode: 'live' })).toBe(true)
   })
 })
 

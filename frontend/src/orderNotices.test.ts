@@ -4,6 +4,7 @@ import {
   isOrderRejected,
   rejectionText,
   rejectionsAfter,
+  shownByDialog,
   type OrderRejectedMessage,
 } from './orderNotices.ts'
 
@@ -41,6 +42,17 @@ describe('dismissRejection', () => {
   test('drops that one and leaves the rest', () => {
     const other = rejected({ order_id: 42 })
     expect(dismissRejection([rejected(), other], rejected())).toEqual([other])
+  })
+})
+
+describe('shownByDialog', () => {
+  test("is the Open dialog's own refusal while one is open for the ticker", () => {
+    expect(shownByDialog(rejected(), 'SPY')).toBe(true)
+  })
+
+  test('is not with no dialog open or one for another ticker', () => {
+    expect(shownByDialog(rejected(), null)).toBe(false)
+    expect(shownByDialog(rejected(), 'QQQ')).toBe(false)
   })
 })
 

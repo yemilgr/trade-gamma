@@ -66,6 +66,7 @@ import {
   dismissRejection,
   isOrderRejected,
   rejectionsAfter,
+  shownByDialog,
   type OrderRejectedMessage,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
@@ -187,6 +188,15 @@ function App() {
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
   // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
   const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string } | null>(null)
+  // Whether the account drawer's Close dialog is open (it keeps its own state)
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false)
+  // The ticker of the Open dialog, for the message handler: it shows IB's
+  // rejection of its own Confirm, so the top bar doesn't
+  const openSymbolRef = useRef<string | null>(null)
+  const openSymbol = openOrder?.symbol ?? null
+  useEffect(() => {
+    openSymbolRef.current = openSymbol
+  }, [openSymbol])
   // Whether the active chart takes the whole layout: not kept, and undone by
   // another layout
   const [maximized, setMaximized] = useState(false)
@@ -247,7 +257,8 @@ function App() {
     settingsOpen ||
     intervalDialog !== null ||
     confirmRemoveAll ||
-    openOrder !== null
+    openOrder !== null ||
+    closeDialogOpen
 
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
@@ -523,6 +534,7 @@ function App() {
     intervalDialog,
     confirmRemoveAll,
     openOrder,
+    closeDialogOpen,
     activeSymbol,
     settingsOpen,
     dialogOpen,
@@ -646,7 +658,10 @@ function App() {
   // ticker and interval
   const { status, market } = useBackendSocket(subscriptions, (message) => {
     if (reloadsCharts(message)) setComebacks((n) => n + 1)
-    else if (isOrderRejected(message)) setRejections((shown) => rejectionsAfter(shown, message))
+    else if (isOrderRejected(message)) {
+      if (!shownByDialog(message, openSymbolRef.current))
+        setRejections((shown) => rejectionsAfter(shown, message))
+    }
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'watchlist') {
@@ -959,6 +974,7 @@ function App() {
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
         onLoad={(symbol) => loadTicker(typedTicker(symbol))}
+        onClosing={setCloseDialogOpen}
       />
       </div>
       {sidebar.open && (

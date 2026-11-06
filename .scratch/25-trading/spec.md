@@ -41,12 +41,12 @@ Ajuste `OPT_SELECTION`: `auto` (por defecto) o `manual`.
 
 ## Reglas (siempre en el backend)
 
-- Una Apertura se rechaza si: el Límite de pérdida diaria está alcanzado, no se puede comprobar (net liquidation desconocido o ≤ 0) o no está configurado; ya hay una tenencia en sentido contrario del mismo valor; se pide por Presupuesto y no hay cash o no cabe ni una unidad; es de acciones sobre un índice.
+- Una Apertura se rechaza si: el Límite de pérdida diaria está alcanzado, no se puede comprobar (net liquidation desconocido o ≤ 0) o no está configurado; ya hay una tenencia en sentido contrario del mismo valor (también con opciones: una call comprada o un put vendido apuestan a la subida, un put comprado o una call vendida a la bajada, igual que acciones largas o cortas; una Apertura se rechaza contra cualquier tenencia del mismo subyacente que apueste en contra); se pide por Presupuesto y no hay cash o no cabe ni una unidad; es de acciones sobre un índice.
 - **Límite alcanzado** = la pérdida del día (el P&L diario que IB da a la cuenta, que incluye lo hecho desde otras aplicaciones) llega al `DAILY_LOSS_PERCENT` del net liquidation.
 - **Presupuesto** = `ORDER_BUDGET_PERCENT` del cash, recalculado en cada Apertura; no hay bolsa para el día.
 - Cierre y Cierre de la mitad nunca se rechazan por riesgo. Se rechazan solo mientras haya sobre la tenencia órdenes de otra aplicación que este cliente no puede gestionar (como `_refuse_if_outside_legs` de trade-kit).
 - Rechazo = 4xx `{"error"}` con el motivo en inglés; IB caído o sin respuesta = 503.
-- Un cliente envía una Apertura a la vez; el backend rechaza otra mientras una está en curso.
+- Un cliente envía una Apertura a la vez; el backend rechaza otra mientras una está en curso. Igual con el Cierre de una misma tenencia. El Cierre rechaza cantidades no enteras. Las patas SL / TP van en el tick del instrumento y se rechaza una que quede por debajo de un tick (p. ej. SL del 100 % en una larga).
 
 ## Bracket y órdenes
 

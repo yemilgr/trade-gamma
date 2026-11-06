@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { closeOrder, closeQuestion } from '../account.ts'
 import { closeHolding, reasonOf } from '../api.ts'
 import type { PositionRow } from '../types.ts'
@@ -23,7 +23,13 @@ export function CloseDialog({ position, half, mode, onDone, onCancel }: Props) {
   const [error, setError] = useState<string | null>(null)
   const { action, quantity } = closeOrder(position, half)
 
+  // Set at once, where `busy` waits for the next render: a second Enter
+  // can't send the close twice
+  const sending = useRef(false)
+
   const go = async () => {
+    if (sending.current) return
+    sending.current = true
     setBusy(true)
     setError(null)
     try {
@@ -32,6 +38,8 @@ export function CloseDialog({ position, half, mode, onDone, onCancel }: Props) {
     } catch (failure) {
       setError(reasonOf(failure))
       setBusy(false)
+    } finally {
+      sending.current = false
     }
   }
 
@@ -56,7 +64,7 @@ export function CloseDialog({ position, half, mode, onDone, onCancel }: Props) {
         </>
       }
       onConfirm={go}
-      onCancel={onCancel}
+      onCancel={() => !sending.current && onCancel()}
     />
   )
 }

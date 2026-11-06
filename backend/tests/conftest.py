@@ -532,6 +532,15 @@ class FakeIB:
             loop.call_later(self.option_delays.get(key, 0), self._stream, key, ticker, field, value)
         return ticker
 
+    def ticker(self, contract) -> Ticker | None:
+        return self._tickers.get(contract.localSymbol or contract.symbol)
+
+    @property
+    def wrapper(self):
+        """As far as ib_async's goes: the tickers with a market data line open."""
+        lines = {ticker: 1 for ticker in self.market_data.values()}
+        return SimpleNamespace(ticker2ReqId={"mktData": lines})
+
     def _stream(self, key: str, ticker: Ticker, field: str, value):
         # Nothing arrives on a line cancelled since
         if self.market_data.get(key) is ticker:

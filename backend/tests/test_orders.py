@@ -338,3 +338,62 @@ def test_a_second_open_while_one_is_in_flight_is_refused(serve, ports, ib):
     assert first[0].status_code == 200
     # Only the first one's three legs, none of the second
     assert len(ib.placed) == 3
+
+
+def held(client, ib, contract, qty):
+    client.portal.call(ib.set_holding, contract, qty, 1.0, 1.0)
+    wait_for(lambda: any(r["qty"] == qty for r in account_of(client)["positions"]))
+
+
+def test_an_sl_of_100_percent_on_a_long_is_refused(serve, ports, ib):
+    paper_account(ib)
+    with serve(ports.listen(), **TRADING | {"order_sl_percent": 100.0}) as client:
+        with_trading(ib, client)
+
+        error = refusal(client)
+
+    assert "Stop loss" in error
+    assert ib.placed == []
+
+
+def test_legs_are_on_the_ticks_tick():
+    from src.config import Config
+    from src.orders import leg_prices
+
+    config = Config(order_sl_percent=1.0, order_tp_percent=2.0)
+
+    assert leg_prices("long", 4.55, config, 0.05) == (4.5, 4.65)
+    assert leg_prices("long", 4.55, config) == (4.5, 4.64)
+
+
+def test_a_leg_under_one_tick_is_refused():
+    from src.config import Config
+    from src.orders import leg_prices
+    from src.refused import Refused
+
+    with pytest.raises(Refused, match="Stop loss"):
+        leg_prices("long", 1.0, Config(order_sl_percent=100.0, order_tp_percent=None))
+
+
+def test_an_open_against_a_holding_of_the_underlying_the_other_way_is_refused_for_options(
+    serve, ports, ib
+):
+    from ib_async import Option
+
+    put = Option("SPY", "20261106", 650, "P", "SMART", "100", "USD", conId=800651)
+    paper_account(ib)
+    with serve(ports.listen(), **TRADING) as client:
+        with_trading(ib, client)
+        # Long shares and a long put bet the other way; so do a short put and short shares
+        held(client, ib, SPY, 10)
+        wait_for(lambda: account_of(client)["positions"])
+        response = client.post(
+            "/api/orders/preview", json={"symbol": "SPY", "side": "long", "option": "put"}
+        )
+        assert response.status_code == 409
+        assert "SPY" in response.json()["error"] and "long 10" in response.json()["error"]
+        client.portal.call(ib.set_holding, SPY, 0)
+        held(client, ib, put, 1)
+        response = open_long(client)
+        assert response.status_code == 409
+        assert "long 1 put" in response.json()["error"]

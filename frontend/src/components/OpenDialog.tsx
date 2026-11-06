@@ -109,7 +109,9 @@ export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
   const problem =
     quantity.type === 'invalid'
       ? 'Quantity must be a whole number above 0'
-      : (refusal ?? chain.failure ?? shown?.refusal)
+      : mode === null
+        ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
+        : (refusal ?? chain.failure ?? shown?.refusal)
   const loading = quantity.type !== 'invalid' && chain.failure === null && shown === null
 
   const close = () => {
@@ -117,7 +119,7 @@ export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
   }
 
   const confirm = () => {
-    if (sendingRef.current || !canConfirm({ preview, quantity, sending })) return
+    if (sendingRef.current || !canConfirm({ preview, quantity, sending, mode })) return
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
@@ -212,7 +214,7 @@ export function OpenDialog({ symbol, kind, mode, onClose }: Props) {
           <button
             type="submit"
             className={`confirm-go open-${side}`}
-            disabled={!canConfirm({ preview, quantity, sending })}
+            disabled={!canConfirm({ preview, quantity, sending, mode })}
           >
             {sending ? 'Sending…' : 'Confirm'}
           </button>

@@ -14,10 +14,12 @@ log = logging.getLogger(__name__)
 
 # Codes that aren't a rejection: the order being cancelled (202: by us, by
 # IB's expiry or an OCA sibling filling), which no one needs telling, and
-# IB's warnings and connectivity messages (2000-2199). Both are guesses
-# until checked with TWS (ADR 0006).
+# IB's warnings: its connectivity messages (2000-2199) and the order ones
+# that leave the order working (399 "Order Message", such as a price out of
+# the usual range; 10167 delayed data). All are guesses until checked with
+# TWS (ADR 0006); an unlisted one shows as a rejection, the safe side.
 CANCELLED = 202
-WARNING_CODES = range(2000, 2200)
+WARNING_CODES = {*range(2000, 2200), 399, 10167}
 
 
 class Rejections:

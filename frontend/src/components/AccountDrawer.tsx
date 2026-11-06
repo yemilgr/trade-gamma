@@ -51,6 +51,8 @@ type Props = {
   onTab: (tab: ActivityTab) => void;
   // A row clicked: the ticker of its underlying, to load in the active chart
   onLoad: (symbol: string) => void;
+  // Whether a Close dialog is open, so the page's keys wait for it
+  onClosing: (open: boolean) => void;
 };
 
 // Pixels a key press moves the drawer's edge
@@ -78,6 +80,7 @@ export function AccountDrawer({
   onHeight,
   onTab,
   onLoad,
+  onClosing,
 }: Props) {
   const windowHeight = useWindowHeight();
   // The height while the edge is being dragged
@@ -177,6 +180,7 @@ export function AccountDrawer({
               positions={account.positions}
               mode={account.mode}
               onLoad={onLoad}
+              onClosing={onClosing}
             />
             <ActivityPanel
               account={account}
@@ -313,13 +317,20 @@ function PositionsTable({
   positions,
   mode,
   onLoad,
+  onClosing,
 }: {
   positions: PositionRow[];
   mode: "paper" | "live";
   onLoad: (symbol: string) => void;
+  onClosing: (open: boolean) => void;
 }) {
   // The holding being closed, whole or half, until the dialog is answered
   const [closing, setClosing] = useState<{ row: PositionRow; half: boolean } | null>(null);
+  const isClosing = closing !== null;
+  useEffect(() => {
+    onClosing(isClosing);
+    return () => onClosing(false);
+  }, [isClosing, onClosing]);
   return (
     <div className="account-table-scroll" role="region" aria-label="Positions">
       <table className="account-table">

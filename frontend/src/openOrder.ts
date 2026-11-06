@@ -122,13 +122,22 @@ export function describeContract(option: OpenOption): string {
   return `${expiration} · ${STRIKE.format(option.strike)} ${option.right} · Δ ${option.delta.toFixed(2)}`
 }
 
-/** Whether Confirm is enabled: a preview of what's typed, and no order in flight. */
+/**
+ * Whether Confirm is enabled: a preview of what's typed, no order in flight
+ * and the account's PAPER / LIVE badge known, so no order goes without it.
+ */
 export function canConfirm(state: {
   preview: OpenPreview | null
   quantity: ParsedQuantity
   sending: boolean
+  mode: 'paper' | 'live' | null
 }): boolean {
-  return state.preview !== null && state.quantity.type !== 'invalid' && !state.sending
+  return (
+    state.preview !== null &&
+    state.quantity.type !== 'invalid' &&
+    !state.sending &&
+    state.mode !== null
+  )
 }
 
 /** One contract of the chain the manual selection lists. */

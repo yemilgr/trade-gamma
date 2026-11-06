@@ -55,3 +55,14 @@ def test_an_error_for_another_applications_order_or_a_warning_is_not_sent(api, i
         notice = next_notice(ws)
 
     assert notice["message"] == "ours"
+
+
+@pytest.mark.parametrize("code", [399, 2104, 10167])
+def test_ibs_order_warnings_are_not_rejections(api, ib, code):
+    ours(ib)
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        emit(api, ib, 41, code, "Order Message: warning")
+        emit(api, ib, 41, 201, "ours")
+
+        assert next_notice(ws)["message"] == "ours"

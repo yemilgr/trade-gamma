@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
-from pydantic import BaseModel
+from pydantic import BaseModel, FiniteFloat
 
 from . import answers
 from .account import AccountStream
@@ -26,6 +26,7 @@ from .closing import Refused  # one for every order: the API answers it with a 4
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
 from .options import CONTRACT_MULTIPLIER, Opt, criteria_of, opt_of, rank, reject_reason, tally
+from .refused import Refused
 
 Side = Literal["long", "short"]
 
@@ -48,6 +49,14 @@ class OpenRequest(BaseModel):
     quantity: int | None = None
     option: Literal["call", "put"] | None = None
     con_id: int | None = None
+
+
+class CloseRequest(BaseModel):
+    """What the Close and Close Half dialog confirms: the holding as shown
+    (signed)."""
+
+    quantity: FiniteFloat
+    half: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,18 +94,30 @@ class Plan:
         return told | {"option": self.option} if self.option else told
 
 
-def legs_prices(side: Side, entry: float, config: Config) -> tuple[float | None, float | None]:
+def leg_prices(
+    side: Side, entry: float, config: Config, tick: float = 0.01
+) -> tuple[float | None, float | None]:
     """The stop loss and the take profit prices of an Open at entry, the
     percentages of the settings away from it (stop under a long's, over a
-    short's); None for each one unset."""
+    short's), each on the instrument's `tick` like the entry (IB turns down
+    a leg off it after the parent was sent); None for each one unset. A
+    price under one tick (a stop of 100 % under a long) is refused."""
     sign = 1 if side == "long" else -1
 
-    def price(percent: float | None, direction: int) -> float | None:
+    def price(percent: float | None, direction: int, what: str) -> float | None:
         if not percent:
             return None
-        return round(entry * (1 + direction * sign * percent / 100), 2)
+        price = _on_tick(entry * (1 + direction * sign * percent / 100), tick)
+        if price < tick:
+            raise Refused(
+                f"{what} of {percent:g}% from {entry:,.2f} gives {price:.2f}: "
+                "lower it in Settings, Trading"
+            )
+        return price
 
-    return price(config.order_sl_percent, -1), price(config.order_tp_percent, 1)
+    return price(config.order_sl_percent, -1, "Stop loss"), price(
+        config.order_tp_percent, 1, "Take profit"
+    )
 
 
 def bracket(ib: IB, plan: Plan) -> list[Order]:
@@ -185,7 +206,7 @@ class Orders:
             raise Refused(f"{symbol} is an index: it has no shares to open")
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
-        self._opposite(symbol, request.side, message)
+        self._opposite(symbol, 1 if request.side == "long" else -1, request.side, message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         budget = None if request.quantity is not None else self._budget(config, message)
@@ -197,7 +218,7 @@ class Orders:
                 raise Refused(
                     f"Budget ${budget:,.2f} can't afford one share of {symbol} at ${entry:,.2f}"
                 )
-        stop_loss, take_profit = legs_prices(request.side, entry, config)
+        stop_loss, take_profit = leg_prices(request.side, entry, config)
         return Plan(
             contract, symbol, request.side, config.order_type, entry, quantity,
             stop_loss, take_profit,
@@ -212,6 +233,9 @@ class Orders:
         assert request.option is not None
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
+        # A call bets on the underlying rising, a put on it falling
+        way = 1 if request.option == "call" else -1
+        self._opposite(symbol, way, f"a {request.option}", message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         budget = None if request.quantity is not None else self._budget(config, message)
@@ -247,7 +271,8 @@ class Orders:
                 raise Refused(
                     f"Budget ${budget:,.2f} can't afford one contract at ${entry:,.2f}"
                 )
-        stop_loss, take_profit = legs_prices("long", entry, config)
+        tick = _option_tick(entry, symbol in INDICES)
+        stop_loss, take_profit = leg_prices("long", entry, config, tick)
         picked = chosen.contract
         return Plan(
             picked, symbol, "long", config.order_type, entry, quantity, stop_loss, take_profit,
@@ -352,10 +377,21 @@ class Orders:
     async def _quotes(self, contracts: list[Contract]) -> list[Opt]:
         """The contracts with their quotes and greeks, once every line has
         sent them or QUOTE_SECONDS have passed. The lines are shared with
-        everything else IB limits, so they're all cancelled before returning."""
-        tickers = [self.ib.reqMktData(contract, "") for contract in contracts]
+        everything else IB limits, so the ones opened here are cancelled before
+        returning."""
+        # ib_async keeps one Ticker and request id per contract: a line
+        # someone else streams (the Chain's batch) is read as it is, not
+        # requested again, and left open
+        tickers: list[Ticker] = []
+        opened: list[Ticker] = []
+        for contract in contracts:
+            ticker = self._streaming(contract)
+            if ticker is None:
+                ticker = self.ib.reqMktData(contract, "")
+                opened.append(ticker)
+            tickers.append(ticker)
         # Nothing IB sends can arrive before this returns to the event loop
-        for ticker in tickers:
+        for ticker in opened:
             _forget(ticker)
         changed = asyncio.Event()
 
@@ -376,9 +412,17 @@ class Orders:
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
-                # IB forgot the lines of a connection that ended
-                if self.ib.isConnected():
+            # IB forgot the lines of a connection that ended
+            if self.ib.isConnected():
+                for ticker in opened:
                     self.ib.cancelMktData(ticker.contract)
+
+    def _streaming(self, contract: Contract) -> Ticker | None:
+        """The ticker of contract's line if one is open already."""
+        ticker = self.ib.ticker(contract)
+        if ticker is not None and self.ib.wrapper.ticker2ReqId["mktData"].get(ticker):
+            return ticker
+        return None
 
     @staticmethod
     def _daily_loss(config: Config, message: dict):
@@ -399,19 +443,24 @@ class Orders:
             raise Refused(f"Daily Loss Limit reached (day P&L {pnl:.2f} of {-limit:.2f})")
 
     @staticmethod
-    def _opposite(symbol: str, side: Side, message: dict):
-        """Refuse an Open against a holding of the other way: it would reduce
-        or flip it, which is a Close."""
-        held = sum(
-            row["qty"]
-            for row in message["positions"]
-            if row["sec_type"] == "STK" and row["symbol"] == symbol
-        )
-        if held and (held > 0) != (side == "long"):
-            raise Refused(
-                f"{symbol}: already {'long' if held > 0 else 'short'} {abs(held):,.0f}; "
-                f"close it before opening {side}"
-            )
+    def _opposite(symbol: str, way: int, what: str, message: dict):
+        """Refuse an Open against a holding of the same underlying the other
+        way, which would reduce or flip it: that's a Close. `way` is 1 for
+        a bet on the underlying rising (shares long, a call bought or a put
+        sold) and -1 for one on it falling (shares short, a put bought or a
+        call sold); `what` names the Open."""
+        for row in message["positions"]:
+            if row["symbol"] != symbol or row["sec_type"] not in ("STK", "OPT"):
+                continue
+            held = 1 if row["qty"] > 0 else -1
+            held_way = held if row["sec_type"] == "STK" or row["right"] == "C" else -held
+            if held_way == way:
+                continue
+            qty = abs(row["qty"])
+            described = f"{'long' if held > 0 else 'short'} {qty:,.0f}"
+            if row["sec_type"] == "OPT":
+                described += f" {'call' if row['right'] == 'C' else 'put'}{'' if qty == 1 else 's'}"
+            raise Refused(f"{symbol}: already {described}; close it before opening {what}")
 
     @staticmethod
     def _budget(config: Config, message: dict) -> float:
@@ -499,8 +548,15 @@ def _nearest_strikes(contracts: list[Contract], spot: float, count: int) -> list
     return ordered
 
 
+def _option_tick(mid: float, index: bool) -> float:
+    """The option's tick: a cent, or a nickel over $3 for an index's."""
+    return 0.05 if index and mid >= 3 else 0.01
+
+
+def _on_tick(price: float, tick: float) -> float:
+    return round(round(price / tick) * tick, 2)
+
+
 def _option_price(mid: float, index: bool) -> float:
-    """The middle of a quote on the option's tick: a cent, or a nickel over
-    $3 for an index's."""
-    tick = 0.05 if index and mid >= 3 else 0.01
-    return round(round(mid / tick) * tick, 2)
+    """The middle of a quote on the option's tick."""
+    return _on_tick(mid, _option_tick(mid, index))

@@ -1,8 +1,14 @@
 """Close and Close Half of a holding (spec 25, ticket 06), through the API."""
 
+import asyncio
+from datetime import UTC, datetime
+
 import pytest
 from conftest import make_trade
 from ib_async import Option, Order, Stock
+
+from src.closing import Closer
+from src.refused import Refused
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
@@ -190,3 +196,45 @@ def test_closing_needs_ib(api, ib):
     ib.connected = False
 
     assert close(api, SPY, 2).status_code == 503
+
+
+async def test_a_second_close_of_the_same_holding_while_one_runs_is_refused(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10)
+    leg(ib, SPY, "STP", 10)
+    ib.ignores_cancels = True
+    gate = asyncio.Event()
+
+    async def sleep(_):
+        await gate.wait()
+
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=sleep)
+    first = asyncio.create_task(closer.close(SPY.conId, 10, False))
+    await asyncio.sleep(0.01)
+
+    with pytest.raises(Refused, match="already being closed"):
+        await closer.close(SPY.conId, 10, False)
+    first.cancel()
+    assert sent(ib) == []
+
+
+async def test_the_guard_is_let_go_when_the_close_ends(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10)
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=asyncio.sleep)
+
+    await closer.close(SPY.conId, 10, False)
+    ib.set_holding(SPY, 10)  # bought again
+    await closer.close(SPY.conId, 10, False)
+
+    assert len(sent(ib)) == 2
+
+
+def test_a_fractional_holding_is_refused_not_truncated(api, ib):
+    ib.set_holding(SPY, 2.5)
+
+    response = close(api, SPY, 2.5)
+
+    assert response.status_code == 409
+    assert "whole" in response.json()["error"]
+    assert sent(ib) == []

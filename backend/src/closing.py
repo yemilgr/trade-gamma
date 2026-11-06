@@ -15,15 +15,13 @@ from datetime import datetime
 
 from ib_async import IB, MarketOrder, Trade
 
+from .refused import Refused
+
 log = logging.getLogger(__name__)
 
 # How long IB has to confirm a cancel or a shrunk leg
 CANCEL_TIMEOUT_SECONDS = 5.0
 POLL_SECONDS = 0.1
-
-
-class Refused(Exception):
-    """An order not sent, with the reason the trader is shown."""
 
 
 class Closer:
@@ -39,15 +37,33 @@ class Closer:
         self.client_id = client_id
         self.now = now
         self.sleep = sleep
+        # The holdings being closed: a second Close of one, while the first
+        # checks it, cancels its legs and sends, would flip the position
+        self._closing: set[int] = set()
 
     async def close(self, con_id: int, quantity: float, half: bool) -> dict:
         """Close the holding (or half of it, rounded up) at market. `quantity`
-        is the signed holding the trader confirmed."""
+        is the signed holding the trader confirmed. One at a time per
+        holding: another meanwhile is refused."""
+        if con_id in self._closing:
+            raise Refused("This holding is already being closed: wait for IB to answer")
+        self._closing.add(con_id)
+        try:
+            return await self._close(con_id, quantity, half)
+        finally:
+            self._closing.discard(con_id)
+
+    async def _close(self, con_id: int, quantity: float, half: bool) -> dict:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = self._holding(con_id, quantity)
         contract = item.contract
         name = contract.localSymbol or contract.symbol
+        if quantity != int(quantity):
+            raise Refused(
+                f"{name}: the holding is {quantity:,} and only whole shares or contracts "
+                "can be closed here; close it in TWS"
+            )
         action = "SELL" if quantity > 0 else "BUY"
         size = abs(int(quantity))
         await self._refuse_if_outside_legs(contract, action, name)

@@ -19,12 +19,13 @@ from . import gex
 from .account import AccountStream
 from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
-from .closing import Closer, Refused
+from .closing import Closer
 from .config import Config
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import OpenRequest, Orders
+from .orders import CloseRequest, OpenRequest, Orders
+from .refused import Refused
 from .rejections import Rejections
 from .scheduler import Market, Scheduler
 from .search import Search
@@ -36,12 +37,6 @@ from .settings import SettingError, Settings
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
-
-
-# What the Close and Close Half dialog confirms: the holding as shown
-class CloseRequest(BaseModel):
-    quantity: FiniteFloat
-    half: bool = False
 
 
 # A drawing (spec 15) as the browser sends it, by its kind; its id is the
@@ -284,10 +279,14 @@ def create_app(
             for send in list(clients):
                 send({"type": "settings"})
 
+    def notify_clients(message: dict):
+        for send in list(clients):
+            send(message)
+
     rejections = Rejections(
         connection.ib,
         lambda: connection.config.ib_client_id,
-        lambda message: [send(message) for send in list(clients)],
+        notify_clients,
     )
 
     resubscribing: set[asyncio.Task] = set()

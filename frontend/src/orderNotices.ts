@@ -29,6 +29,18 @@ export function rejectionsAfter(
   return shown.some((s) => same(s, rejection)) ? shown : [...shown, rejection]
 }
 
+/**
+ * Whether the Open dialog of `dialogSymbol` (null with none open) already
+ * shows this rejection as the refusal of its own Confirm, the backend
+ * answering with what IB's error says, so the top bar doesn't repeat it.
+ */
+export function shownByDialog(
+  rejection: OrderRejectedMessage,
+  dialogSymbol: string | null,
+): boolean {
+  return dialogSymbol !== null && rejection.symbol === dialogSymbol
+}
+
 export function dismissRejection(
   shown: OrderRejectedMessage[],
   rejection: OrderRejectedMessage,

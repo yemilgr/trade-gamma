@@ -157,14 +157,7 @@ export async function closeHolding(
   quantity: number,
   half: boolean,
 ): Promise<{ action: 'BUY' | 'SELL'; quantity: number }> {
-  const response = await fetch(`/api/close/${id}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ quantity, half }),
-  })
-  const answer = await response.json().catch(() => null)
-  if (!response.ok) throw new ApiError(response.status, answer?.error ?? response.statusText)
-  return answer
+  return post(`/api/close/${id}`, { quantity, half })
 }
 
 /** The settings: the environment's values and the ones in effect. */

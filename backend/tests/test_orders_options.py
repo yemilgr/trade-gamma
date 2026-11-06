@@ -2,7 +2,7 @@
 of trade-kit (spec 25, ticket 04)."""
 
 from conftest import option_chain, option_key
-from ib_async import OptionComputation
+from ib_async import Option, OptionComputation
 from test_orders import TRADING, paper_account, with_trading
 
 from src.options import Criteria, Opt, rank, reject_reason, tally
@@ -83,6 +83,21 @@ def test_the_lines_it_opens_are_cancelled(serve, ports, ib):
         e[1:] for e in options if e[0] == "-"
     )
     assert not any(key.startswith("SPY ") for key in ib.market_data)
+
+
+def test_a_line_someone_else_holds_is_neither_requested_again_nor_cancelled(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(2.00, 2.10, 0.50)})
+    key = option_key("SPY", TODAY, 100, "C")
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        theirs = Option("SPY", TODAY, 100, "C", "SMART", "100", "USD", localSymbol=key, conId=5)
+        client.portal.call(ib.reqMktData, theirs)
+
+        buy(client)
+
+        assert key in ib.market_data
+        assert ib.market_data_log.count(f"+{key}") == 1
+        assert f"-{key}" not in ib.market_data_log
 
 
 def test_a_put_is_bought_too(serve, ports, ib):
