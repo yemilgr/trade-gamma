@@ -64,6 +64,22 @@ class IBConnection:
         self._attempt_waiters: list[asyncio.Future] = []
         self.ib.disconnectedEvent += self._on_disconnected
 
+    def apply(self, config: Config):
+        """Use config from the next attempt on; a new host or client ID ends
+        the connection, if any, so the keeper reconnects with them at once
+        (failing, it retries as usual, and reconnect_now() still works)."""
+        changed = (config.ib_host, config.ib_client_id) != (
+            self.config.ib_host,
+            self.config.ib_client_id,
+        )
+        self.config = config
+        if not changed:
+            return
+        if self.status == "connected":
+            self.ib.disconnect()
+        else:
+            self._nudge.set()
+
     async def start(self):
         """Keep connected in the background. Returns once the first attempt
         has finished, so the status is known."""
