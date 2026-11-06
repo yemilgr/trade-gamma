@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Every field of the table validates its range and type, with the message the dialog will show
 - [ ] Watchlists are normalized; `""` is an override of none, absent is no override

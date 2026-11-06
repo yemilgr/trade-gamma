@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Effective settings in the backend)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Each setting of the table reaches the part that uses it, tested with the fake IB and the injected `now` / `sleep`
 - [ ] Changing the IB host or client ID reconnects; failing to connect leaves the override and the retry

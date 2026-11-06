@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] The ranges of the spec's table are validated in one place and tested (edges included)
 - [ ] `PUT` replaces the whole set (an empty one clears it); `GET` shows `env` untouched by overrides

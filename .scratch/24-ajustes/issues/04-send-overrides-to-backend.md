@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Effective settings in the backend), 03 (The Settings dialog)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Opening the page sends the kept overrides once `/ws` connects, empty set included
 - [ ] Saving with the backend down: stored, "settings not applied" shown, sent on reconnect

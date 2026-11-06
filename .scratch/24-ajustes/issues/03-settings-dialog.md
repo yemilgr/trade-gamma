@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Effective settings in the backend), 02 (Settings model and kept overrides)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] ⌘, opens and closes it; nothing opens it over another dialog; the focus goes back where it was
 - [ ] Every field of the table is there, in its section, with its range checked as typed
