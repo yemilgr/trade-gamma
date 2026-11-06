@@ -5,7 +5,9 @@ import {
   envPlaceholder,
   LOG_LEVELS,
   resolveDrafts,
+  sectionOf,
   sections,
+  sectionsWithErrors,
   type Drafts,
   type Overrides,
   type Setting,
@@ -55,7 +57,8 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
   }, [])
 
   const { overrides: resolved, errors } = resolveDrafts(drafts)
-  const invalid = Object.keys(errors).length > 0
+  const withErrors = sectionsWithErrors(errors)
+  const invalid = withErrors.length > 0
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
 
   const change = (setting: Setting, text: string) => {
@@ -71,12 +74,19 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
     })
   }
   const save = () => {
-    if (invalid || saving) return
+    if (saving) return
+    // Show the first section with a mistake rather than leave it out of sight
+    if (invalid) {
+      setSectionName(withErrors[0])
+      return
+    }
     setSaving(true)
     onSave(resolved).then(
       (refused) => {
         setSaving(false)
         setRefusal(refused)
+        const at = refused?.field ? sectionOf(refused.field) : undefined
+        if (at) setSectionName(at)
       },
       () => setSaving(false),
     )
@@ -109,6 +119,11 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
                 onClick={() => setSectionName(s.name)}
               >
                 {s.name}
+                {withErrors.includes(s.name) && (
+                  <span className="settings-section-error" role="img" aria-label="has an error">
+                    !
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -172,6 +187,7 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
                   </div>
                   <p id={`${id}-note`} className="settings-note">
                     {error ? <span className="settings-error">{error}</span> : setting.effect}
+                    {setting.kind === 'list' && !error && ' · Empty means none'}
                   </p>
                 </div>
               )
@@ -191,7 +207,7 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
           <button type="button" className="confirm-cancel" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="confirm-go" disabled={invalid || saving} onClick={save}>
+          <button type="button" className="confirm-go" disabled={saving} onClick={save}>
             Save
           </button>
         </div>

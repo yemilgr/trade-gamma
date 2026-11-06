@@ -1,8 +1,7 @@
 // What of the settings waits to be sent to the backend (spec 24, ADR 0005): the whole set of overrides, of which
 // only the last waits, like the drawings' and the watchlist's queues
 
-import { ApiError, reasonOf } from './api.ts'
-import { refusedForGood } from './drawingsSync.ts'
+import { ApiError, reasonOf, refusedForGood } from './api.ts'
 import type { Overrides } from './settings.ts'
 
 /** The backend refused the set: the field it names (null for none) and why. */

@@ -25,6 +25,22 @@ export class ApiError extends Error {
 }
 
 /** Why a request failed, in the error's words. */
+/**
+ * Whether a save failed because the backend won't take the change (a 4xx: a
+ * drawing it doesn't accept), which sending it again won't change; not the
+ * backend down, failing (a 5xx, the proxy's 502 without one) or asking to
+ * wait (408, 429).
+ */
+export function refusedForGood(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  )
+}
+
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }

@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { ApiError } from './api.ts'
+import { ApiError, refusedForGood } from './api.ts'
 import { newHorizontalLine, type Drawing } from './drawings.ts'
 import {
   DrawingsQueue,
   enqueue,
-  refusedForGood,
   settle,
   withPending,
   type Change,

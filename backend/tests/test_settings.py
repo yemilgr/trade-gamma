@@ -3,7 +3,8 @@ in memory only."""
 
 import pytest
 
-from src.settings import FIELDS, SettingError, validate
+from src.config import Config
+from src.settings import FIELDS, SettingError, Settings, validate
 
 # (field, lowest valid, highest valid, just under, just over)
 RANGES = [
@@ -162,3 +163,17 @@ def test_the_settings_need_no_ib_and_an_environment_out_of_range_still_works(ser
     assert answer.status_code == 200
     assert answer.json()["effective"]["gex_batch_size"] == 500
     assert put.status_code == 204
+
+
+def test_a_failing_listener_does_not_stop_the_others_nor_raise(caplog):
+    settings = Settings(Config.from_env(None))
+    heard = []
+
+    def broken(config):
+        raise RuntimeError("boom")
+
+    settings.on_change += [broken, heard.append]
+    settings.replace({"gex_batch_size": 7})
+    assert len(heard) == 1 and heard[0].gex_batch_size == 7
+    assert settings.effective.gex_batch_size == 7
+    assert "A settings listener failed" in caplog.text

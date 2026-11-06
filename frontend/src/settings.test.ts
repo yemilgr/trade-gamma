@@ -8,6 +8,8 @@ import {
   normalizeWatchlist,
   parseSetting,
   resolveDrafts,
+  sectionOf,
+  sectionsWithErrors,
   sections,
   saveSettings,
   SETTINGS,
@@ -253,9 +255,32 @@ describe("the dialog's model", () => {
   })
 
   it('reports each invalid field and leaves it out of the overrides', () => {
-    const { overrides, errors } = resolveDrafts({ gex_batch_size: '500', ib_host: ' ' })
+    const { overrides, errors } = resolveDrafts({ gex_batch_size: '500', ib_client_id: '1.5' })
     expect(overrides).toEqual({})
-    expect(Object.keys(errors).sort()).toEqual(['gex_batch_size', 'ib_host'])
+    expect(Object.keys(errors).sort()).toEqual(['gex_batch_size', 'ib_client_id'])
     expect(errors.gex_batch_size).toBe('Enter a whole number from 1 to 100')
+  })
+
+  it('takes a cleared text, number or choice as no override, not an error', () => {
+    const { overrides, errors } = resolveDrafts({
+      ib_host: '',
+      gex_batch_size: ' ',
+      gex_cycle_seconds: '',
+      log_level: '',
+      liq_watchlist: '',
+    })
+    expect(errors).toEqual({})
+    expect(overrides).toEqual({ liq_watchlist: [] })
+  })
+
+  it('says which section a field is in', () => {
+    expect(sectionOf('gex_batch_size')).toBe('GEX recording')
+    expect(sectionOf('log_level')).toBe('Logging')
+    expect(sectionOf('nope')).toBeUndefined()
+  })
+
+  it('lists the sections with an invalid field in the table order', () => {
+    expect(sectionsWithErrors({})).toEqual([])
+    expect(sectionsWithErrors({ log_level: 'x', ib_host: 'y' })).toEqual(['Connection', 'Logging'])
   })
 })

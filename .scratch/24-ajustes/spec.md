@@ -46,13 +46,13 @@ Ventana de ajustes del sistema, abierta con ⌘, , cuyos valores (**anulaciones*
 
 ## Backend
 
-- `GET /api/settings` → `{env, effective}` (los 11 ajustes de la tabla: `env` de `Config.from_env`, `effective` con las anulaciones). `PUT /api/settings` con el conjunto de anulaciones: valida los rangos (422 `{"error", "field"}`), reemplaza el conjunto, lo aplica y responde 204. Un campo desconocido o `API_PORT` / `GEX_DB_PATH` son un 422. Sin IB ni almacenamiento: nada se escribe en disco.
+- `GET /api/settings` → `{env, effective}` (los 13 ajustes de la tabla: `env` de `Config.from_env`, `effective` con las anulaciones). `PUT /api/settings` con el conjunto de anulaciones: valida los rangos (422 `{"error", "field"}`), reemplaza el conjunto, lo aplica y responde 204. Un campo desconocido o `API_PORT` / `GEX_DB_PATH` son un 422. Sin IB ni almacenamiento: nada se escribe en disco.
 - La `Config` efectiva se reconstruye en memoria; quien la usa la lee de ahí en el momento indicado por la tabla (`Scheduler` por ciclo, `Chain` por foto, `Subscriptions` al abrir streams y `CandleCache` por carga). IB host o client ID nuevos piden a `IBConnection` reconectar; si no conecta, la anulación se queda y el backend reintenta con su espera habitual (el botón Reconnect sigue valiendo). `LOG_LEVEL` cambia el nivel del logger al instante.
 - Sin página conectada rige solo el entorno.
 
 ## Frontend
 
-- `settings.ts` (puro, vitest): `SETTINGS` (la tabla: sección, campo, tipo, rango, efecto), `parseSetting` / validación, normalización de las watchlists, lectura y guardado campo a campo, `effectiveOf(env, overrides)`, el resumen de lo no aplicado.
+- `settings.ts` (puro, vitest): `SETTINGS` (la tabla: sección, campo, tipo, rango, efecto), `parseSetting` / validación, normalización de las watchlists, lectura y guardado campo a campo, `effectiveOf(env, overrides)`.
 - `components/SettingsDialog.tsx`; `App` guarda las anulaciones (`loadSettings` / `saveSettings`), las envía con una cola al estilo de `DrawingsQueue` ("settings not applied" mientras algo espera) y las reenvía al conectar el `/ws`.
 
 ## Fuera de alcance

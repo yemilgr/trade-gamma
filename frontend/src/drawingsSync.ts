@@ -3,7 +3,7 @@
 // queue is given how to send a change and load a ticker's drawings, so it
 // asks nothing itself
 
-import { ApiError } from './api.ts'
+import { refusedForGood } from './api.ts'
 import type { Drawing } from './drawings.ts'
 
 // A change to a ticker's drawings: one made or replaced, one deleted, or
@@ -65,22 +65,6 @@ export function withPending(
     }
   }
   return drawings
-}
-
-/**
- * Whether a save failed because the backend won't take the change (a 4xx: a
- * drawing it doesn't accept), which sending it again won't change; not the
- * backend down, failing (a 5xx, the proxy's 502 without one) or asking to
- * wait (408, 429).
- */
-export function refusedForGood(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.status !== 429
-  )
 }
 
 // How a flush went: whether something still waits (the backend down or

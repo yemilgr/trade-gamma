@@ -302,9 +302,23 @@ export function resolveDrafts(drafts: Drafts): {
   for (const setting of SETTINGS) {
     const text = drafts[setting.key]
     if (text === undefined) continue
+    // A cleared field has no override (a watchlist's empty text is an override of none)
+    if (setting.kind !== 'list' && text.trim() === '') continue
     const parsed = parseSetting(setting.key, text)
     if (parsed.ok) overrides[setting.key] = parsed.value
     else errors[setting.key] = parsed.error
   }
   return { overrides, errors }
+}
+
+/** The section a field is in. */
+export function sectionOf(key: string): string | undefined {
+  return definition(key)?.section
+}
+
+/** The sections with an invalid field, in the table's order. */
+export function sectionsWithErrors(errors: Partial<Record<SettingKey, string>>): string[] {
+  return sections()
+    .filter((section) => section.settings.some((setting) => errors[setting.key] !== undefined))
+    .map((section) => section.name)
 }

@@ -1,12 +1,15 @@
 """The settings the page overrides the environment's with (spec 24, ADR 0005):
 validated here and nowhere else, kept in memory only."""
 
+import logging
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from .config import Config
+
+logger = logging.getLogger(__name__)
 
 MAX_TICKERS = 30
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -118,8 +121,12 @@ class Settings:
         }
         self.overrides = valid
         self.effective = replace(self.env, **applied)
+        # One listener failing leaves neither the rest unapplied nor a 500
         for listener in list(self.on_change):
-            listener(self.effective)
+            try:
+                listener(self.effective)
+            except Exception:
+                logger.exception("A settings listener failed")
 
     def told(self) -> dict[str, dict[str, Any]]:
         return {"env": values(self.env), "effective": values(self.effective)}

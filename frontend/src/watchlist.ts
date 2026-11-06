@@ -2,8 +2,7 @@
 // kept in this browser, and what of the list is still to be saved in the
 // backend, which keeps the list itself
 
-import { reasonOf } from './api.ts'
-import { refusedForGood } from './drawingsSync.ts'
+import { reasonOf, refusedForGood } from './api.ts'
 
 // The least the sidebar is wide, and the most of the window
 export const MIN_SIDEBAR_WIDTH = 180

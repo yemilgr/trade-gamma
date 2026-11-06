@@ -608,6 +608,12 @@ kbd {
   color: var(--text);
 }
 
+.settings-section-error {
+  float: right;
+  color: var(--negative);
+  font-weight: 600;
+}
+
 .settings-fields {
   flex: 1;
   min-width: 0;
