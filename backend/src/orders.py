@@ -219,19 +219,7 @@ class Orders:
             criteria = criteria_of(config)
         except ValueError as error:
             raise Refused(str(error)) from None
-        right = "C" if request.option == "call" else "P"
-        spot = await self._spot(contract)
-        session = await self.contracts.session(contract, self._now())
-        window = await self.contracts.options(contract, spot, session)
-        candidates = _nearest_strikes(
-            [
-                c
-                for c in window.contracts
-                if c.right == right and (config.opt_allow_0dte or expiration_of(c) > session)
-            ],
-            spot,
-            config.opt_num_strikes,
-        )
+        spot, candidates = await self._candidates(contract, request.option, config)
         what = f"{symbol} {request.option}s"
         if request.con_id is not None:
             candidates = [c for c in candidates if c.conId == request.con_id]
@@ -272,6 +260,82 @@ class Orders:
                 "con_id": picked.conId,
             },
         )  # fmt: skip
+
+    async def _candidates(
+        self, contract: Contract, option: str, config: Config
+    ) -> tuple[float, list[Contract]]:
+        """The underlying's price and the contracts of the side (call or
+        put) of the first two expirations around it: the `OPT_NUM_STRIKES`
+        nearest strikes of each, the nearest first."""
+        right = "C" if option == "call" else "P"
+        spot = await self._spot(contract)
+        session = await self.contracts.session(contract, self._now())
+        window = await self.contracts.options(contract, spot, session)
+        return spot, _nearest_strikes(
+            [
+                c
+                for c in window.contracts
+                if c.right == right and (config.opt_allow_0dte or expiration_of(c) > session)
+            ],
+            spot,
+            config.opt_num_strikes,
+        )
+
+    async def chain(self, request: OpenRequest) -> dict:
+        """The contracts the manual selection (`OPT_SELECTION`) lists: each
+        of the first two expirations' strikes around the spot with its quote,
+        delta, volume and open interest, the reason it fails the filters (it
+        can still be chosen) and, as `auto_con_id`, the contract `auto` would
+        buy. In `auto` there's no chain: the page buys what the preview
+        says. Sends nothing; the Open of the contract chosen is an ordinary
+        one with its `con_id`."""
+        message = self._account()
+        config = self.config()
+        symbol = request.symbol.strip().upper()
+        if request.option is None:
+            raise Refused("The chain is for a call or a put")
+        if config.opt_selection != "manual":
+            return {"selection": "auto"}
+        contract = await self.contracts.underlying(symbol)
+        self._daily_loss(config, message)
+        try:
+            criteria = criteria_of(config)
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        try:
+            budget: float | None = self._budget(config, message)
+        except Refused:
+            budget = None  # the preview says so when it's needed
+        spot, candidates = await self._candidates(contract, request.option, config)
+        if not candidates:
+            raise Refused(f"No {symbol} {request.option}s to choose from")
+        options = await self._quotes(candidates)
+        ranked = rank(options, budget, criteria)
+        expirations: dict[str, list[dict]] = {}
+        for op in options:
+            picked = op.contract
+            expirations.setdefault(expiration_of(picked).isoformat(), []).append(
+                {
+                    "con_id": picked.conId,
+                    "strike": picked.strike,
+                    "bid": op.bid,
+                    "ask": op.ask,
+                    "spread": round(op.spread, 4),
+                    "delta": round(op.delta, 4),
+                    "volume": op.volume,
+                    "open_interest": op.open_interest,
+                    "reject": reject_reason(op, budget, criteria),
+                }
+            )
+        return {
+            "selection": "manual",
+            "spot": spot,
+            "auto_con_id": ranked[0][0].contract.conId if ranked else None,
+            "expirations": [
+                {"expiration": day, "contracts": sorted(rows, key=lambda r: r["strike"])}
+                for day, rows in sorted(expirations.items())
+            ],
+        }
 
     async def _spot(self, contract: Contract) -> float:
         """The underlying's price: the last, else the middle of its quote or

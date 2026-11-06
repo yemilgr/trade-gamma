@@ -4,11 +4,11 @@
 
 **Blocked by:** 04
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] In `manual` the chain shows with the `auto` pick preselected; in `auto` nothing changes
-- [ ] A contract that fails a filter shows its reason and can still be bought
-- [ ] A chosen contract beyond the Budget is refused with its reason
-- [ ] Changing the setting takes effect on the next dialog, no reload
-- [ ] pytest with the fake IB; vitest for the table's model and keyboard
-- [ ] CLAUDE.md updated
+- [x] In `manual` the chain shows with the `auto` pick preselected; in `auto` nothing changes
+- [x] A contract that fails a filter shows its reason and can still be bought
+- [x] A chosen contract beyond the Budget is refused with its reason
+- [x] Changing the setting takes effect on the next dialog, no reload
+- [x] pytest with the fake IB; vitest for the table's model and keyboard
+- [x] CLAUDE.md updated

@@ -10,7 +10,7 @@ import type { Drawing } from './drawings.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
-import type { OpenPreview, OpenRequest } from './openOrder.ts'
+import type { Chain, OpenPreview, OpenRequest } from './openOrder.ts'
 import type { Overrides, Values } from './settings.ts'
 
 export class ApiError extends Error {
@@ -207,6 +207,11 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 /** What an Open would send, or why it's refused; sends nothing (spec 25). */
 export function previewOpen(request: OpenRequest): Promise<OpenPreview> {
   return post('/api/orders/preview', request)
+}
+
+/** The contracts a Buy Call / Buy Put lets one choose from: none in `auto` (spec 25, ticket 05). */
+export function fetchChain(request: OpenRequest): Promise<Chain> {
+  return post('/api/orders/chain', request)
 }
 
 /** Place an Open with its Bracket; resolves once IB has taken it. */

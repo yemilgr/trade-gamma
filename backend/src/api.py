@@ -380,6 +380,14 @@ def create_app(
         require_ib()
         return await orders.preview(request)
 
+    @app.post("/api/orders/chain")
+    async def order_chain(request: OpenRequest):
+        """The contracts of a Buy Call / Buy Put to choose from when
+        `OPT_SELECTION` is manual (`{"selection": "auto"}` otherwise); sends
+        nothing (spec 25, ticket 05)."""
+        require_ib()
+        return await orders.chain(request)
+
     @app.post("/api/orders")
     async def place_order(request: OpenRequest):
         """Open shares with their Bracket once the rules allow it (409 with

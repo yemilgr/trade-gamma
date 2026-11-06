@@ -268,3 +268,108 @@ def test_reject_reason_names_the_filter_and_tally_counts_them():
     assert tally(["volume 3 < 500", "delta 0.1", "volume 4 < 500"]) == "2 volume, 1 delta"
     near, far = opt(delta=0.4), opt(delta=0.3)
     assert [o for o, _ in rank([far, near], None, criteria)] == [near, far]
+
+
+MANUAL = TRADING | {"opt_selection": "manual"}
+
+
+def chain(client, option: str = "call", **body):
+    return client.post("/api/orders/chain", json={"symbol": "SPY", "option": option, **body})
+
+
+def test_in_auto_the_chain_is_not_asked_of_ib(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        before = len(ib.market_data_log)
+
+        response = chain(client)
+
+    assert response.status_code == 200
+    assert response.json() == {"selection": "auto"}
+    assert not any("SPY " in e for e in ib.market_data_log[before:])
+
+
+def test_in_manual_the_chain_lists_each_expiration_by_strike_with_the_auto_pick(
+    serve, ports, ib
+):
+    chain_of(
+        ib,
+        {
+            (TODAY, 99, "C"): line(2.90, 3.00, 0.60),
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.50),
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+            (TOMORROW, 100, "C"): line(2.50, 2.54, 0.50),
+        },
+        expirations=(TODAY, TOMORROW),
+    )
+    [best] = [
+        o
+        for o in ib._options("SPY")
+        if o.strike == 101 and o.right == "C" and o.lastTradeDateOrContractMonth == TODAY
+    ]
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        body = chain(client).json()
+
+    assert body["selection"] == "manual" and body["spot"] == 100.0
+    assert body["auto_con_id"] == best.conId
+    assert [e["expiration"] for e in body["expirations"]] == ["2026-10-22", "2026-10-23"]
+    first = body["expirations"][0]["contracts"]
+    assert [c["strike"] for c in first] == [99.0, 100.0, 101.0]
+    row = first[2]
+    assert (row["bid"], row["ask"], row["spread"], row["delta"]) == (1.4, 1.44, 0.04, 0.4)
+    assert (row["volume"], row["con_id"], row["reject"]) == (2000.0, best.conId, None)
+
+
+def test_a_contract_failing_a_filter_shows_its_reason_and_can_still_be_bought(
+    serve, ports, ib
+):
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(1.40, 1.44, 0.40, volume=10),
+            (TODAY, 101, "C"): line(2.90, 3.00, 0.50, volume=2000),
+        },
+    )
+    [weak] = [o for o in ib._options("SPY") if o.strike == 100 and o.right == "C"]
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        rows = {c["strike"]: c for c in chain(client).json()["expirations"][0]["contracts"]}
+        bought = buy(client, con_id=weak.conId, endpoint="place")
+
+    assert rows[100.0]["reject"] == "volume 10 < 500"
+    assert rows[101.0]["reject"] == "budget $300 > $258"
+    assert bought.status_code == 200
+    assert ib.placed[0][0].strike == 100.0
+
+
+def test_a_chosen_contract_beyond_the_budget_is_refused_with_its_reason(serve, ports, ib):
+    chain_of(ib, {(TODAY, 101, "C"): line(2.90, 3.00, 0.50)})
+    [dear] = [o for o in ib._options("SPY") if o.strike == 101 and o.right == "C"]
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        message = refusal(buy(client, con_id=dear.conId, endpoint="place"))
+
+    assert message.startswith("Budget $257.64 can't afford one contract")
+    assert ib.placed == []
+
+
+def test_the_chain_follows_the_rules_too(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    with serve(ports.listen(), **(MANUAL | {"daily_loss_percent": None})) as client:
+        ready(ib, client)
+
+        assert refusal(chain(client)).startswith("Daily Loss Limit is not set")
+
+
+def test_the_chain_is_for_options(serve, ports, ib):
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        response = client.post("/api/orders/chain", json={"symbol": "SPY"})
+
+    assert refusal(response) == "The chain is for a call or a put"

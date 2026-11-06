@@ -853,6 +853,79 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.open-dialog:has(.chain) {
+  width: min(520px, 100%);
+}
+
+.chain-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.chain-tabs button {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chain-tabs button[aria-selected='true'] {
+  border-color: var(--spot);
+  color: var(--text);
+}
+
+.chain-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.chain table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chain th {
+  position: sticky;
+  top: 0;
+  padding: 3px 8px;
+  background: var(--panel);
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: right;
+}
+
+.chain td {
+  padding: 3px 8px;
+  text-align: right;
+  cursor: pointer;
+}
+
+.chain tr[aria-selected='true'] td {
+  background: var(--selected);
+}
+
+.chain-weak td {
+  color: var(--text-muted);
+}
+
+.chain-auto {
+  color: var(--spot);
+  font-size: 11px;
+}
+
+.chain-reason {
+  min-height: 1.3em;
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+
 .open-dialog-problem {
   min-height: 1.3em;
   color: var(--negative);

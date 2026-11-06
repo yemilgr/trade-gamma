@@ -130,3 +130,96 @@ export function canConfirm(state: {
 }): boolean {
   return state.preview !== null && state.quantity.type !== 'invalid' && !state.sending
 }
+
+/** One contract of the chain the manual selection lists. */
+export type ChainContract = {
+  con_id: number
+  strike: number
+  bid: number
+  ask: number
+  spread: number
+  delta: number
+  volume: number
+  open_interest: number
+  // Why it fails the quality filters, or null; it can still be chosen
+  reject: string | null
+}
+
+export type ChainExpiration = { expiration: string; contracts: ChainContract[] }
+
+export type ManualChain = {
+  selection: 'manual'
+  spot: number
+  // The contract auto would buy, null if none qualifies
+  auto_con_id: number | null
+  expirations: ChainExpiration[]
+}
+
+/** What `POST /api/orders/chain` answers: in `auto` nothing to choose from. */
+export type Chain = { selection: 'auto' } | ManualChain
+
+/** The expiration (by index) and contract (by con_id) the table has picked. */
+export type Pick = { expiration: number; conId: number }
+
+/** The auto pick, else the strike nearest the spot of the first expiration. */
+export function initialPick(chain: ManualChain): Pick {
+  const found = chain.expirations.findIndex((e) =>
+    e.contracts.some((c) => c.con_id === chain.auto_con_id),
+  )
+  if (found >= 0 && chain.auto_con_id !== null) return { expiration: found, conId: chain.auto_con_id }
+  const nearest = [...(chain.expirations[0]?.contracts ?? [])].sort(
+    (a, b) => Math.abs(a.strike - chain.spot) - Math.abs(b.strike - chain.spot),
+  )[0]
+  return { expiration: 0, conId: nearest?.con_id ?? 0 }
+}
+
+export type ChainMove = { type: 'row' | 'expiration'; step: 1 | -1 }
+
+/** The move a key makes: arrows go through the rows, Page Up / Down through the expirations. */
+export function chainKey(key: string): ChainMove | null {
+  switch (key) {
+    case 'ArrowDown':
+      return { type: 'row', step: 1 }
+    case 'ArrowUp':
+      return { type: 'row', step: -1 }
+    case 'PageDown':
+      return { type: 'expiration', step: 1 }
+    case 'PageUp':
+      return { type: 'expiration', step: -1 }
+    default:
+      return null
+  }
+}
+
+/** The pick after a move: a row stops at the ends; another expiration keeps the strike, or the nearest one. */
+export function movePick(chain: ManualChain, pick: Pick, move: ChainMove): Pick {
+  const expirations = chain.expirations
+  if (move.type === 'row') {
+    const rows = expirations[pick.expiration]?.contracts ?? []
+    const at = rows.findIndex((c) => c.con_id === pick.conId)
+    const next = rows[Math.min(Math.max(at + move.step, 0), rows.length - 1)]
+    return next ? { ...pick, conId: next.con_id } : pick
+  }
+  const target = Math.min(Math.max(pick.expiration + move.step, 0), expirations.length - 1)
+  if (target === pick.expiration) return pick
+  const strike = pickedContract(chain, pick)?.strike ?? chain.spot
+  const nearest = [...expirations[target].contracts].sort(
+    (a, b) => Math.abs(a.strike - strike) - Math.abs(b.strike - strike),
+  )[0]
+  return nearest ? { expiration: target, conId: nearest.con_id } : pick
+}
+
+/** The contract a pick names, null if it's not in that expiration. */
+export function pickedContract(chain: ManualChain, pick: Pick): ChainContract | null {
+  return chain.expirations[pick.expiration]?.contracts.find((c) => c.con_id === pick.conId) ?? null
+}
+
+/** A quote for the table: two decimals, `--` for none. */
+export function formatQuote(value: number): string {
+  return value > 0 ? value.toFixed(2) : '--'
+}
+
+/** An expiration's tab: `Oct 22`. */
+export function expirationLabel(expiration: string): string {
+  return EXPIRY.format(new Date(`${expiration}T00:00:00Z`))
+}

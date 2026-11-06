@@ -7,6 +7,14 @@ import {
   requestOf,
   opensFromKey,
   parseQuantity,
+  initialPick,
+  movePick,
+  chainKey,
+  pickedContract,
+  formatQuote,
+  expirationLabel,
+  type Chain,
+  type ChainContract,
   type OpenPreview,
 } from './openOrder.ts'
 
@@ -107,5 +115,81 @@ describe('canConfirm', () => {
       canConfirm({ preview: PREVIEW, quantity: { type: 'invalid' }, sending: false }),
     ).toBe(false)
     expect(canConfirm({ preview: PREVIEW, quantity: { type: 'blank' }, sending: true })).toBe(false)
+  })
+})
+
+const row = (con_id: number, strike: number, reject: string | null = null): ChainContract => ({
+  con_id,
+  strike,
+  bid: 1,
+  ask: 1.1,
+  spread: 0.1,
+  delta: 0.4,
+  volume: 1000,
+  open_interest: 5000,
+  reject,
+})
+
+const CHAIN: Chain = {
+  selection: 'manual',
+  spot: 100,
+  auto_con_id: 12,
+  expirations: [
+    { expiration: '2026-10-22', contracts: [row(11, 99), row(12, 100), row(13, 101, 'volume 3 < 500')] },
+    { expiration: '2026-10-23', contracts: [row(21, 99), row(22, 100)] },
+  ],
+}
+
+describe('the chain the manual selection shows', () => {
+  test('starts on the expiration and the row of the contract auto would buy', () => {
+    expect(initialPick(CHAIN)).toEqual({ expiration: 0, conId: 12 })
+    expect(initialPick({ ...CHAIN, auto_con_id: 22 })).toEqual({ expiration: 1, conId: 22 })
+  })
+
+  test('with no auto pick it starts on the strike nearest the spot of the first expiration', () => {
+    expect(initialPick({ ...CHAIN, auto_con_id: null })).toEqual({ expiration: 0, conId: 12 })
+  })
+
+  test('arrows move the row within the expiration without wrapping', () => {
+    expect(movePick(CHAIN, { expiration: 0, conId: 12 }, { type: 'row', step: 1 }).conId).toBe(13)
+    expect(movePick(CHAIN, { expiration: 0, conId: 13 }, { type: 'row', step: 1 }).conId).toBe(13)
+    expect(movePick(CHAIN, { expiration: 0, conId: 11 }, { type: 'row', step: -1 }).conId).toBe(11)
+  })
+
+  test('changing the expiration keeps the strike, or the nearest one', () => {
+    expect(movePick(CHAIN, { expiration: 0, conId: 12 }, { type: 'expiration', step: 1 })).toEqual({
+      expiration: 1,
+      conId: 22,
+    })
+    expect(movePick(CHAIN, { expiration: 0, conId: 13 }, { type: 'expiration', step: 1 })).toEqual({
+      expiration: 1,
+      conId: 22,
+    })
+    expect(
+      movePick(CHAIN, { expiration: 1, conId: 22 }, { type: 'expiration', step: 1 }).expiration,
+    ).toBe(1)
+  })
+
+  test('keys: up and down rows, page up and down expirations', () => {
+    expect(chainKey('ArrowDown')).toEqual({ type: 'row', step: 1 })
+    expect(chainKey('ArrowUp')).toEqual({ type: 'row', step: -1 })
+    expect(chainKey('PageDown')).toEqual({ type: 'expiration', step: 1 })
+    expect(chainKey('PageUp')).toEqual({ type: 'expiration', step: -1 })
+    expect(chainKey('a')).toBeNull()
+  })
+
+  test('the contract picked is found by its con_id, with the reason it fails a filter', () => {
+    expect(pickedContract(CHAIN, { expiration: 0, conId: 13 })?.reject).toBe('volume 3 < 500')
+    expect(pickedContract(CHAIN, { expiration: 0, conId: 99 })).toBeNull()
+  })
+
+  test('a missing quote shows --, the expiration reads like Oct 22', () => {
+    expect(formatQuote(0)).toBe('--')
+    expect(formatQuote(1.5)).toBe('1.50')
+    expect(expirationLabel('2026-10-22')).toBe('Oct 22')
+  })
+
+  test('a chosen contract goes in the request', () => {
+    expect(requestOf('call', 'SPY', null, 12)).toMatchObject({ option: 'call', con_id: 12 })
   })
 })
