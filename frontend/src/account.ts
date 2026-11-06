@@ -146,6 +146,27 @@ export function sortPositions(positions: PositionRow[]): PositionRow[] {
   return [...positions].sort((a, b) => value(b) - value(a));
 }
 
+/** What Close or Close Half of a holding sends: the side and how many (half rounded up, a single unit whole). */
+export function closeOrder(
+  position: PositionRow,
+  half: boolean,
+): { action: "BUY" | "SELL"; quantity: number } {
+  const size = Math.abs(Math.round(position.qty));
+  return {
+    action: position.qty > 0 ? "SELL" : "BUY",
+    quantity: half ? Math.ceil(size / 2) : size,
+  };
+}
+
+/** The close dialog's question, with the quantity that will close. */
+export function closeQuestion(position: PositionRow, half: boolean): string {
+  const { action, quantity } = closeOrder(position, half);
+  const size = Math.abs(Math.round(position.qty));
+  const name = instrumentName(position);
+  if (quantity === size) return `Close ${size} ${name} at market?`;
+  return `Close Half: ${action.toLowerCase()} ${quantity} of ${size} ${name} at market?`;
+}
+
 /** Orders from the newest, IB's permanent ids growing with time. */
 export function sortOrders(orders: OrderRow[]): OrderRow[] {
   return [...orders].sort((a, b) => b.id - a.id);

@@ -4,12 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] Close flattens a long and a short, cancelling its Bracket first
-- [ ] Close Half closes `ceil(qty / 2)` and shrinks the Brackets; with one unit it's a Close
-- [ ] The Daily Loss Limit never blocks either
-- [ ] A foreign order on the holding refuses with its reason, nothing sent
-- [ ] A holding that changed since the dialog opened is refused
-- [ ] pytest with the fake IB; vitest for the dialog's model
-- [ ] CLAUDE.md and ADR 0003/0006 cross-references updated
+- [x] Close flattens a long and a short, cancelling its Bracket first
+- [x] Close Half closes `ceil(qty / 2)` and shrinks the Brackets; with one unit it's a Close
+- [x] The Daily Loss Limit never blocks either
+- [x] A foreign order on the holding refuses with its reason, nothing sent
+- [x] A holding that changed since the dialog opened is refused
+- [x] pytest with the fake IB; vitest for the dialog's model
+- [x] CLAUDE.md and ADR 0003/0006 cross-references updated

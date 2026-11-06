@@ -19,6 +19,7 @@ from . import gex
 from .account import AccountStream
 from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
+from .closing import Closer, Refused
 from .config import Config
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -33,6 +34,12 @@ from .settings import SettingError, Settings
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
+
+
+# What the Close and Close Half dialog confirms: the holding as shown
+class CloseRequest(BaseModel):
+    quantity: FiniteFloat
+    half: bool = False
 
 
 # A drawing (spec 15) as the browser sends it, by its kind; its id is the
@@ -229,6 +236,7 @@ def create_app(
     )
     search = Search(connection.ib)
     account = AccountStream(connection.ib, now=now, sleep=sleep)
+    closer = Closer(connection.ib, lambda: connection.config.ib_client_id, now=now, sleep=sleep)
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     scheduler = Scheduler(
         chain,
@@ -331,6 +339,10 @@ def create_app(
     def needs_ib(request: Request, error: Exception):
         return JSONResponse({"error": str(error)}, status_code=503)
 
+    @app.exception_handler(Refused)
+    def refused(request: Request, error: Refused):
+        return JSONResponse({"error": str(error)}, status_code=409)
+
     @app.exception_handler(NotSubscribed)
     def not_subscribed(request: Request, error: NotSubscribed):
         return JSONResponse({"error": str(error)}, status_code=403)
@@ -344,6 +356,12 @@ def create_app(
         """Try IB now instead of at the end of the wait; the status once the
         attempt has finished (connected already, nothing is done)."""
         return {"ib": await connection.reconnect_now()}
+
+    @app.post("/api/close/{con_id}")
+    async def close_holding(con_id: int, body: CloseRequest):
+        """Close the holding, or half of it (spec 25, ticket 06); `quantity` is
+        the signed holding the trader confirmed. A 409 `{"error"}` when refused."""
+        return await closer.close(con_id, body.quantity, body.half)
 
     @app.get("/api/account")
     def get_account():

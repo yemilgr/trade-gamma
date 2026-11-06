@@ -38,6 +38,7 @@ import type {
   TradeSummaryRow,
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
+import { CloseDialog } from "./CloseDialog.tsx";
 
 type Props = {
   // As last heard; null before the backend has any
@@ -172,7 +173,11 @@ export function AccountDrawer({
         </div>
         {account?.available && (
           <div className="account-tables">
-            <PositionsTable positions={account.positions} onLoad={onLoad} />
+            <PositionsTable
+              positions={account.positions}
+              mode={account.mode}
+              onLoad={onLoad}
+            />
             <ActivityPanel
               account={account}
               tab={state.tab}
@@ -306,11 +311,15 @@ function InstrumentRow({
 
 function PositionsTable({
   positions,
+  mode,
   onLoad,
 }: {
   positions: PositionRow[];
+  mode: "paper" | "live";
   onLoad: (symbol: string) => void;
 }) {
+  // The holding being closed, whole or half, until the dialog is answered
+  const [closing, setClosing] = useState<{ row: PositionRow; half: boolean } | null>(null);
   return (
     <div className="account-table-scroll" role="region" aria-label="Positions">
       <table className="account-table">
@@ -324,6 +333,7 @@ function PositionsTable({
             <th className="num">Mkt Value</th>
             <th className="num">Unrealized (%)</th>
             <th className="num">Realized (%)</th>
+            <th aria-label="Close"></th>
           </tr>
         </thead>
         <tbody>
@@ -335,10 +345,34 @@ function PositionsTable({
               <td className="num">{formatAmount(row.market_value)}</td>
               <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
               <Pnl amount={row.realized} percent={row.realized_pct} />
+              <td className="account-close">
+                {(["Close", "Close Half"] as const).map((label) => (
+                  <button
+                    key={label}
+                    type="button"
+                    title={`${label} ${instrumentName(row)}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setClosing({ row, half: label === "Close Half" });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </td>
             </InstrumentRow>
           ))}
         </tbody>
       </table>
+      {closing && (
+        <CloseDialog
+          position={closing.row}
+          half={closing.half}
+          mode={mode}
+          onDone={() => setClosing(null)}
+          onCancel={() => setClosing(null)}
+        />
+      )}
     </div>
   );
 }
