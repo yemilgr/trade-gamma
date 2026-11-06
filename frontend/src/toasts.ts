@@ -1,9 +1,10 @@
 // The popups' preferences (IB's rejections shown as toasts), kept in this browser only
 
-export type ToastPlace = 'top-right' | 'bottom'
+export type ToastPlace = 'top-right' | 'top-center' | 'bottom'
 
 export const TOAST_PLACES: readonly { id: ToastPlace; name: string }[] = [
   { id: 'top-right', name: 'Top right' },
+  { id: 'top-center', name: 'Top center' },
   { id: 'bottom', name: 'Bottom' },
 ]
 

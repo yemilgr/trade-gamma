@@ -1499,6 +1499,13 @@ kbd {
   align-items: flex-end;
 }
 
+.toast-stack[data-place='top-center'] {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+}
+
 .toast-stack[data-place='bottom'] {
   bottom: 12px;
   left: 50%;

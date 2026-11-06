@@ -20,6 +20,9 @@ describe('toastPrefsOf', () => {
       seconds: 20,
     })
   })
+  it('reads top center', () => {
+    expect(toastPrefsOf({ place: 'top-center', seconds: 8 })).toEqual({ place: 'top-center', seconds: 8 })
+  })
   it('takes the default of each field it cannot read', () => {
     expect(toastPrefsOf({ place: 'left', seconds: -1 })).toEqual(DEFAULT_TOAST_PREFS)
     expect(toastPrefsOf({ place: 'bottom', seconds: 2.5 })).toEqual({ place: 'bottom', seconds: 8 })
