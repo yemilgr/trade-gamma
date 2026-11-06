@@ -17,6 +17,12 @@ export type SettingKey =
   | 'liq_sample_seconds'
   | 'candle_history_sessions'
   | 'log_level'
+  | 'order_budget_percent'
+  | 'daily_loss_percent'
+  | 'order_type'
+  | 'order_sl_percent'
+  | 'order_tp_percent'
+  | 'opt_selection'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -28,9 +34,12 @@ export type SettingValue = string | number | string[]
 export type Overrides = Partial<Record<SettingKey, SettingValue>>
 
 /** What the environment gave, or what is in effect: every field. */
-export type Values = Partial<Record<SettingKey, SettingValue>>
+export type Values = Partial<Record<SettingKey, SettingValue | null>>
 
 export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice'
+
+export const ORDER_TYPES = ['MKT', 'LMT'] as const
+export const OPT_SELECTIONS = ['auto', 'manual'] as const
 
 export interface Setting {
   key: SettingKey
@@ -42,6 +51,8 @@ export interface Setting {
   /** Inclusive range of a number (and the integers). */
   min?: number
   max?: number
+  /** `min` itself isn't valid. */
+  exclusiveMin?: boolean
   /** The choices of a `choice`. */
   options?: readonly string[]
   /** When a change takes effect. */
@@ -145,6 +156,60 @@ export const SETTINGS: readonly Setting[] = [
     options: LOG_LEVELS,
     effect: 'Applies when saved',
   },
+  {
+    key: 'order_budget_percent', env: 'ORDER_BUDGET_PERCENT',
+    section: 'Trading',
+    label: 'Budget %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    effect: 'Read at each order · Unset: no opening by budget',
+  },
+  {
+    key: 'daily_loss_percent', env: 'DAILY_LOSS_PERCENT',
+    section: 'Trading',
+    label: 'Daily Loss Limit %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    effect: 'Read at each order · Unset: nothing is opened',
+  },
+  {
+    key: 'order_type', env: 'ORDER_TYPE',
+    section: 'Trading',
+    label: 'Order type',
+    kind: 'choice',
+    options: ORDER_TYPES,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'order_sl_percent', env: 'ORDER_SL_PERCENT',
+    section: 'Trading',
+    label: 'Stop loss %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    effect: 'Read at each order · Unset: no stop loss',
+  },
+  {
+    key: 'order_tp_percent', env: 'ORDER_TP_PERCENT',
+    section: 'Trading',
+    label: 'Take profit %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    effect: 'Read at each order · Unset: no take profit',
+  },
+  {
+    key: 'opt_selection', env: 'OPT_SELECTION',
+    section: 'Trading',
+    label: 'Contract selection',
+    kind: 'choice',
+    options: OPT_SELECTIONS,
+    effect: 'Read at each order',
+  },
 ]
 
 /**
@@ -187,26 +252,25 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
         : { ok: true, value: list }
     }
     case 'choice': {
-      const upper = trimmed.toUpperCase()
-      return setting.options?.includes(upper)
-        ? { ok: true, value: upper }
-        : { ok: false, error: `Choose ${LOG_LEVELS.slice(0, -1).join(', ')} or ${LOG_LEVELS[LOG_LEVELS.length - 1]}` }
+      const options = setting.options ?? []
+      const option = options.find((o) => o.toLowerCase() === trimmed.toLowerCase())
+      if (option !== undefined) return { ok: true, value: option }
+      const last = options[options.length - 1]
+      return { ok: false, error: `Choose ${options.slice(0, -1).join(', ')} or ${last}` }
     }
     case 'integer':
     case 'number': {
       const whole = setting.kind === 'integer'
       const number = trimmed === '' ? NaN : Number(trimmed)
+      const min = setting.min as number
       const valid =
         Number.isFinite(number) &&
         (!whole || Number.isInteger(number)) &&
-        number >= (setting.min as number) &&
+        (setting.exclusiveMin ? number > min : number >= min) &&
         number <= (setting.max as number)
-      return valid
-        ? { ok: true, value: number }
-        : {
-            ok: false,
-            error: `Enter a ${whole ? 'whole number' : 'number'} from ${setting.min} to ${setting.max}`,
-          }
+      if (valid) return { ok: true, value: number }
+      const range = setting.exclusiveMin ? `over ${min}, up to ${setting.max}` : `from ${min} to ${setting.max}`
+      return { ok: false, error: `Enter a ${whole ? 'whole number' : 'number'} ${range}` }
     }
   }
 }
@@ -292,7 +356,9 @@ export function formatSetting(value: SettingValue): string {
 /** The environment's value of a field as its placeholder: `--` without an answer. */
 export function envPlaceholder(env: Values | null, key: SettingKey): string {
   const value = env?.[key]
-  return value === undefined ? '--' : formatSetting(value)
+  if (value === undefined) return '--'
+  // A percent the environment leaves unset is disabled
+  return value === null ? 'off' : formatSetting(value)
 }
 
 /** The controls' text for the overrides kept. */

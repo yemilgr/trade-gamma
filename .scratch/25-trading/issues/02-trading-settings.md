@@ -4,11 +4,11 @@
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] The dialog shows the Trading section with the environment value as placeholder, Reset and notes
-- [ ] Out-of-range overrides are a 422 with their field, and an invalid one blocks Save
-- [ ] An empty override of an optional percent clears it; unset means disabled for SL/TP
-- [ ] A change of only these fields refreshes no chart and sends no `settings` message that reloads them (`reloadsCharts`)
-- [ ] pytest and vitest
-- [ ] CLAUDE.md (`settings.py`, `settings.ts`, `config.py`) updated
+- [x] The dialog shows the Trading section with the environment value as placeholder, Reset and notes
+- [x] Out-of-range overrides are a 422 with their field, and an invalid one blocks Save
+- [x] An empty override of an optional percent clears it; unset means disabled for SL/TP
+- [x] A change of only these fields refreshes no chart and sends no `settings` message that reloads them (`reloadsCharts`)
+- [x] pytest and vitest
+- [x] CLAUDE.md (`settings.py`, `settings.ts`, `config.py`) updated

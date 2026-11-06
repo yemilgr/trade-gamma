@@ -90,3 +90,43 @@ def test_the_settings_can_come_from_another_env_file(monkeypatch, tmp_path):
     env_file.write_text("API_PORT=8765\n")
 
     assert Config.from_env(env_file).api_port == 8765
+
+
+def test_the_trading_settings_default_to_limit_orders_auto_selection_and_no_percents(monkeypatch):
+    for name in ("ORDER_BUDGET_PERCENT", "DAILY_LOSS_PERCENT", "ORDER_TYPE", "ORDER_SL_PERCENT",
+                 "ORDER_TP_PERCENT", "OPT_SELECTION"):
+        monkeypatch.delenv(name, raising=False)
+    config = Config.from_env(Path("/nonexistent"))
+
+    assert config.order_type == "LMT"
+    assert config.opt_selection == "auto"
+    assert config.order_budget_percent is None
+    assert config.daily_loss_percent is None
+    assert config.order_sl_percent is None
+    assert config.order_tp_percent is None
+
+
+def test_the_trading_settings_are_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("ORDER_BUDGET_PERCENT", "5")
+    monkeypatch.setenv("DAILY_LOSS_PERCENT", "2.5")
+    monkeypatch.setenv("ORDER_TYPE", "mkt")
+    monkeypatch.setenv("ORDER_SL_PERCENT", "20")
+    monkeypatch.setenv("ORDER_TP_PERCENT", "40")
+    monkeypatch.setenv("OPT_SELECTION", "Manual")
+    config = Config.from_env(Path("/nonexistent"))
+
+    assert (config.order_budget_percent, config.daily_loss_percent) == (5.0, 2.5)
+    assert (config.order_sl_percent, config.order_tp_percent) == (20.0, 40.0)
+    assert (config.order_type, config.opt_selection) == ("MKT", "manual")
+
+
+def test_an_unparsable_percent_is_none_and_an_unknown_choice_the_default(monkeypatch):
+    monkeypatch.setenv("ORDER_BUDGET_PERCENT", "lots")
+    monkeypatch.setenv("ORDER_SL_PERCENT", "nan")
+    monkeypatch.setenv("ORDER_TYPE", "STP")
+    monkeypatch.setenv("OPT_SELECTION", "x")
+    config = Config.from_env(Path("/nonexistent"))
+
+    assert config.order_budget_percent is None
+    assert config.order_sl_percent is None
+    assert (config.order_type, config.opt_selection) == ("LMT", "auto")
