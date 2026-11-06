@@ -614,6 +614,33 @@ kbd {
   font-weight: 600;
 }
 
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-tabs button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--spot);
+  color: var(--text);
+}
+
+.settings-tabs .settings-section-error {
+  margin-left: 6px;
+}
+
 .settings-fields {
   flex: 1;
   min-width: 0;

@@ -101,6 +101,12 @@ class Config:
     order_type: str = "LMT"
     order_sl_percent: float | None = None
     order_tp_percent: float | None = None
+    # The same four for options, apart from the shares' (they don't inherit
+    # ORDER_*)
+    opt_budget_percent: float | None = None
+    opt_order_type: str = "LMT"
+    opt_sl_percent: float | None = None
+    opt_tp_percent: float | None = None
     opt_selection: str = "auto"
     # The option selection's filters, environment only (spec 25)
     opt_min_volume: int = 500
@@ -137,6 +143,10 @@ class Config:
             order_type=_env_choice("ORDER_TYPE", ORDER_TYPES, cls.order_type),
             order_sl_percent=_env_percent("ORDER_SL_PERCENT"),
             order_tp_percent=_env_percent("ORDER_TP_PERCENT"),
+            opt_budget_percent=_env_percent("OPT_BUDGET_PERCENT"),
+            opt_order_type=_env_choice("OPT_ORDER_TYPE", ORDER_TYPES, cls.opt_order_type),
+            opt_sl_percent=_env_percent("OPT_SL_PERCENT"),
+            opt_tp_percent=_env_percent("OPT_TP_PERCENT"),
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
             opt_min_volume=_env_number("OPT_MIN_VOLUME", cls.opt_min_volume),
             opt_min_delta=_env_number("OPT_MIN_DELTA", cls.opt_min_delta),

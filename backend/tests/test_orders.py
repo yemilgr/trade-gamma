@@ -77,6 +77,9 @@ def test_the_preview_sizes_a_long_open_from_the_budget_at_the_ask_and_sends_noth
         "cost": 200.0,
         "stop_loss": 99.0,
         "take_profit": 102.0,
+        "stop_loss_percent": 1.0,
+        "take_profit_percent": 2.0,
+        "tick": 0.01,
     }
     assert ib.placed == []
 

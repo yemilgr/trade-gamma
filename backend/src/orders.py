@@ -12,7 +12,7 @@ manual selection of ticket 05)."""
 import asyncio
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -74,6 +74,11 @@ class Plan:
     # Shares per unit, and the option's contract data if it's one
     multiplier: int = 1
     option: dict | None = None
+    # What the legs were worked out from, so a page quoting the entry live can
+    # work them out again
+    stop_loss_percent: float | None = None
+    take_profit_percent: float | None = None
+    tick: float = 0.01
 
     @property
     def action(self) -> str:
@@ -90,8 +95,24 @@ class Plan:
             "cost": round(self.quantity * self.entry * self.multiplier, 2),
             "stop_loss": self.stop_loss,
             "take_profit": self.take_profit,
+            "stop_loss_percent": self.stop_loss_percent or None,
+            "take_profit_percent": self.take_profit_percent or None,
+            "tick": self.tick,
         }
         return told | {"option": self.option} if self.option else told
+
+
+def options_config(config: Config) -> Config:
+    """The config an Open of options reads: its own Budget, order type, stop
+    loss and take profit in the fields the shares' are in, so the rest of the
+    planning is the same."""
+    return replace(
+        config,
+        order_budget_percent=config.opt_budget_percent,
+        order_type=config.opt_order_type,
+        order_sl_percent=config.opt_sl_percent,
+        order_tp_percent=config.opt_tp_percent,
+    )
 
 
 def leg_prices(
@@ -201,7 +222,7 @@ class Orders:
         config = self.config()
         symbol = request.symbol.strip().upper()
         if request.option is not None:
-            return await self._plan_option(request, message, config, symbol)
+            return await self._plan_option(request, message, options_config(config), symbol)
         if symbol in INDICES:
             raise Refused(f"{symbol} is an index: it has no shares to open")
         contract = await self.contracts.underlying(symbol)
@@ -222,6 +243,8 @@ class Orders:
         return Plan(
             contract, symbol, request.side, config.order_type, entry, quantity,
             stop_loss, take_profit,
+            stop_loss_percent=config.order_sl_percent,
+            take_profit_percent=config.order_tp_percent,
         )  # fmt: skip
 
     async def _plan_option(
@@ -284,6 +307,9 @@ class Orders:
                 "delta": round(chosen.delta, 4),
                 "con_id": picked.conId,
             },
+            stop_loss_percent=config.order_sl_percent,
+            take_profit_percent=config.order_tp_percent,
+            tick=tick,
         )  # fmt: skip
 
     async def _candidates(
@@ -315,7 +341,7 @@ class Orders:
         says. Sends nothing; the Open of the contract chosen is an ordinary
         one with its `con_id`."""
         message = self._account()
-        config = self.config()
+        config = options_config(self.config())
         symbol = request.symbol.strip().upper()
         if request.option is None:
             raise Refused("The chain is for a call or a put")

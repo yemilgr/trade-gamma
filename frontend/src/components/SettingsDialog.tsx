@@ -5,6 +5,9 @@ import {
   envPlaceholder,
   resolveDrafts,
   sectionOf,
+  tabOf,
+  tabsOf,
+  tabsWithErrors,
   sections,
   sectionsWithErrors,
   type Drafts,
@@ -55,6 +58,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
   const [refusal, setRefusal] = useState<SettingsRefusal | null>(null)
   const [saving, setSaving] = useState(false)
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
+  const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
   const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
 
@@ -80,6 +84,14 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
   const invalid = withErrors.length > 0
   const notifications = sectionName === NOTIFICATIONS
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
+  const tabs = notifications ? [] : tabsOf(section.name)
+  const tab = tabs.find((t) => t === tabChoice) ?? tabs[0]
+  const tabErrors = tabsWithErrors(errors, section.name)
+  const shown = section.settings.filter((s) => !tab || s.tab === tab)
+  const showSection = (name: string, at?: string) => {
+    setSectionName(name)
+    setTabChoice(at ?? null)
+  }
 
   const change = (setting: Setting, text: string) => {
     if (refusal?.field === setting.key) setRefusal(null)
@@ -97,7 +109,8 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
     if (saving) return
     // Show the first section with a mistake rather than leave it out of sight
     if (invalid) {
-      setSectionName(withErrors[0])
+      const first = withErrors[0]
+      showSection(first, tabsWithErrors(errors, first)[0])
       return
     }
     setSaving(true)
@@ -107,7 +120,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, seconds: parsedSeconds.value })
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
-        if (at) setSectionName(at)
+        if (at) showSection(at, refused?.field ? tabOf(refused.field) : undefined)
       },
       () => setSaving(false),
     )
@@ -137,7 +150,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                 key={name}
                 type="button"
                 aria-current={name === (notifications ? NOTIFICATIONS : section.name) ? 'true' : undefined}
-                onClick={() => setSectionName(name)}
+                onClick={() => showSection(name)}
               >
                 {name}
                 {withErrors.includes(name) && (
@@ -156,6 +169,36 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
               save()
             }}
           >
+            {tabs.length > 0 && (
+              <div className="settings-tabs" role="tablist" aria-label={`${section.name} settings`}>
+                {tabs.map((name, i) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="tab"
+                    aria-selected={name === tab}
+                    tabIndex={name === tab ? 0 : -1}
+                    onClick={() => setTabChoice(name)}
+                    onKeyDown={(event) => {
+                      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+                      if (!step) return
+                      event.preventDefault()
+                      const next = tabs[(i + step + tabs.length) % tabs.length]
+                      setTabChoice(next)
+                      ;(event.currentTarget.parentElement?.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus()
+                    }}
+                    data-tab={name}
+                  >
+                    {name}
+                    {tabErrors.includes(name) && (
+                      <span className="settings-section-error" role="img" aria-label="has an error">
+                        !
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
             {notifications && (
               <>
                 <div className="settings-field">
@@ -220,7 +263,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                 </div>
               </>
             )}
-            {(notifications ? [] : section.settings).map((setting) => {
+            {(notifications ? [] : shown).map((setting) => {
               const id = `setting-${setting.key}`
               const text = drafts[setting.key]
               const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)

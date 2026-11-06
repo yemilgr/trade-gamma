@@ -3,13 +3,22 @@ of trade-kit (spec 25, ticket 04)."""
 
 from conftest import option_chain, option_key
 from ib_async import Option, OptionComputation
-from test_orders import TRADING, paper_account, with_trading
+from test_orders import TRADING as SHARES_TRADING
+from test_orders import paper_account, with_trading
 
 from src.options import Criteria, Opt, rank, reject_reason, tally
 
 # 10 % of the cash, 2576.40, is 257.64: an ask of 2.57 or less buys a contract
 TODAY, TOMORROW = "20261022", "20261023"
 
+
+# Options read their own Budget, stop loss and take profit (not ORDER_*)
+TRADING = {
+    "opt_budget_percent": SHARES_TRADING["order_budget_percent"],
+    "daily_loss_percent": SHARES_TRADING["daily_loss_percent"],
+    "opt_sl_percent": SHARES_TRADING["order_sl_percent"],
+    "opt_tp_percent": SHARES_TRADING["order_tp_percent"],
+}
 
 def line(bid: float, ask: float, delta: float, volume: float = 1000.0, gamma: float = 0.05):
     return {
@@ -66,6 +75,7 @@ def test_the_preview_shows_the_best_call_with_its_cost_and_sends_nothing(serve, 
     # the middle of 1.40 and 1.44; 257.64 // 142 = 1
     assert (body["entry"], body["quantity"], body["cost"]) == (1.42, 1, 142.0)
     assert (body["order_type"], body["stop_loss"], body["take_profit"]) == ("LMT", 1.41, 1.45)
+    assert (body["stop_loss_percent"], body["take_profit_percent"], body["tick"]) == (1.0, 2.0, 0.01)
     assert ib.placed == []
 
 
@@ -184,7 +194,7 @@ def test_a_typed_quantity_replaces_the_budget_for_the_chosen_contract(serve, por
 
 def test_the_budget_is_needed_without_a_quantity(serve, ports, ib):
     chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
-    with serve(ports.listen(), **(TRADING | {"order_budget_percent": None})) as client:
+    with serve(ports.listen(), **(TRADING | {"opt_budget_percent": None})) as client:
         ready(ib, client)
 
         assert refusal(buy(client)).startswith("Budget is not set")
@@ -388,3 +398,12 @@ def test_the_chain_is_for_options(serve, ports, ib):
         response = client.post("/api/orders/chain", json={"symbol": "SPY"})
 
     assert refusal(response) == "The chain is for a call or a put"
+
+
+def test_an_option_ignores_the_shares_values(serve, ports, ib):
+    chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
+    shares_only = {k: v for k, v in SHARES_TRADING.items()}
+    with serve(ports.listen(), **shares_only) as client:
+        ready(ib, client)
+
+        assert refusal(buy(client)).startswith("Budget is not set")

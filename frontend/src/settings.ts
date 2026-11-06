@@ -22,6 +22,10 @@ export type SettingKey =
   | 'order_type'
   | 'order_sl_percent'
   | 'order_tp_percent'
+  | 'opt_budget_percent'
+  | 'opt_order_type'
+  | 'opt_sl_percent'
+  | 'opt_tp_percent'
   | 'opt_selection'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
@@ -46,6 +50,8 @@ export interface Setting {
   /** The environment variable it overrides. */
   env: string
   section: string
+  /** The tab of its section it's in, for a section with tabs (Trading). */
+  tab?: string
   label: string
   kind: SettingKind
   /** Inclusive range of a number (and the integers). */
@@ -157,18 +163,9 @@ export const SETTINGS: readonly Setting[] = [
     effect: 'Applies when saved',
   },
   {
-    key: 'order_budget_percent', env: 'ORDER_BUDGET_PERCENT',
-    section: 'Trading',
-    label: 'Budget %',
-    kind: 'number',
-    min: 0,
-    max: 100,
-    exclusiveMin: true,
-    effect: 'Read at each order · Unset: no opening by budget',
-  },
-  {
     key: 'daily_loss_percent', env: 'DAILY_LOSS_PERCENT',
     section: 'Trading',
+    tab: 'General',
     label: 'Daily Loss Limit %',
     kind: 'number',
     min: 0,
@@ -177,8 +174,20 @@ export const SETTINGS: readonly Setting[] = [
     effect: 'Read at each order · Unset: nothing is opened',
   },
   {
+    key: 'order_budget_percent', env: 'ORDER_BUDGET_PERCENT',
+    section: 'Trading',
+    tab: 'Shares',
+    label: 'Budget %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    effect: 'Read at each order · Unset: no opening by budget',
+  },
+  {
     key: 'order_type', env: 'ORDER_TYPE',
     section: 'Trading',
+    tab: 'Shares',
     label: 'Order type',
     kind: 'choice',
     options: ORDER_TYPES,
@@ -187,6 +196,7 @@ export const SETTINGS: readonly Setting[] = [
   {
     key: 'order_sl_percent', env: 'ORDER_SL_PERCENT',
     section: 'Trading',
+    tab: 'Shares',
     label: 'Stop loss %',
     kind: 'number',
     min: 0,
@@ -196,6 +206,47 @@ export const SETTINGS: readonly Setting[] = [
   {
     key: 'order_tp_percent', env: 'ORDER_TP_PERCENT',
     section: 'Trading',
+    tab: 'Shares',
+    label: 'Take profit %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    effect: 'Read at each order · Unset: no take profit',
+  },
+  {
+    key: 'opt_budget_percent', env: 'OPT_BUDGET_PERCENT',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Budget %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    effect: 'Read at each order · Unset: no opening by budget',
+  },
+  {
+    key: 'opt_order_type', env: 'OPT_ORDER_TYPE',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Order type',
+    kind: 'choice',
+    options: ORDER_TYPES,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'opt_sl_percent', env: 'OPT_SL_PERCENT',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Stop loss %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    effect: 'Read at each order · Unset: no stop loss',
+  },
+  {
+    key: 'opt_tp_percent', env: 'OPT_TP_PERCENT',
+    section: 'Trading',
+    tab: 'Options',
     label: 'Take profit %',
     kind: 'number',
     min: 0,
@@ -205,6 +256,7 @@ export const SETTINGS: readonly Setting[] = [
   {
     key: 'opt_selection', env: 'OPT_SELECTION',
     section: 'Trading',
+    tab: 'Options',
     label: 'Contract selection',
     kind: 'choice',
     options: OPT_SELECTIONS,
@@ -346,6 +398,30 @@ export function sections(): Section[] {
     else result.push({ name: setting.section, settings: [setting] })
   }
   return result
+}
+
+/** The tabs of a section, in the table's order; none for a section without. */
+export function tabsOf(sectionName: string): string[] {
+  const tabs: string[] = []
+  for (const setting of SETTINGS) {
+    if (setting.section === sectionName && setting.tab && !tabs.includes(setting.tab)) tabs.push(setting.tab)
+  }
+  return tabs
+}
+
+/** The tab a field is in, none for one in a section without tabs. */
+export function tabOf(key: string): string | undefined {
+  return definition(key)?.tab
+}
+
+/** The tabs of a section with an invalid field, in order. */
+export function tabsWithErrors(
+  errors: Partial<Record<SettingKey, string>>,
+  sectionName: string,
+): string[] {
+  return tabsOf(sectionName).filter((tab) =>
+    SETTINGS.some((s) => s.section === sectionName && s.tab === tab && errors[s.key] !== undefined),
+  )
 }
 
 /** A value as a control holds it. */

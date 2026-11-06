@@ -55,6 +55,10 @@ FIELDS: dict[str, Field] = {
     "order_type": Field("choice", choices=ORDER_TYPES),
     "order_sl_percent": Field("percent", 0, 100),
     "order_tp_percent": Field("percent", 0, 100),
+    "opt_budget_percent": Field("percent", 0, 100, exclusive_low=True),
+    "opt_order_type": Field("choice", choices=ORDER_TYPES),
+    "opt_sl_percent": Field("percent", 0, 100),
+    "opt_tp_percent": Field("percent", 0, 100),
     "opt_selection": Field("choice", choices=OPT_SELECTIONS),
 }
 

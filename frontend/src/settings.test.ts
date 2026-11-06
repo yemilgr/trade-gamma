@@ -11,6 +11,9 @@ import {
   resolveDrafts,
   sectionOf,
   sectionsWithErrors,
+  tabOf,
+  tabsOf,
+  tabsWithErrors,
   sections,
   saveSettings,
   SETTINGS,
@@ -51,11 +54,15 @@ describe('the table', () => {
       'liq_sample_seconds',
       'candle_history_sessions',
       'log_level',
-      'order_budget_percent',
       'daily_loss_percent',
+      'order_budget_percent',
       'order_type',
       'order_sl_percent',
       'order_tp_percent',
+      'opt_budget_percent',
+      'opt_order_type',
+      'opt_sl_percent',
+      'opt_tp_percent',
       'opt_selection',
     ])
   })
@@ -179,6 +186,41 @@ describe('the Trading section', () => {
   })
 })
 
+describe('the Trading tabs', () => {
+  it('are General, Shares and Options, each with its fields', () => {
+    expect(tabsOf('Trading')).toEqual(['General', 'Shares', 'Options'])
+    const keysOf = (tab: string) => SETTINGS.filter((s) => s.section === 'Trading' && s.tab === tab).map((s) => s.key)
+    expect(keysOf('General')).toEqual(['daily_loss_percent'])
+    expect(keysOf('Shares')).toEqual(['order_budget_percent', 'order_type', 'order_sl_percent', 'order_tp_percent'])
+    expect(keysOf('Options')).toEqual([
+      'opt_budget_percent',
+      'opt_order_type',
+      'opt_sl_percent',
+      'opt_tp_percent',
+      'opt_selection',
+    ])
+  })
+
+  it('belong to Trading alone: no other section has tabs, every Trading field has one', () => {
+    expect(tabsOf('Connection')).toEqual([])
+    expect(SETTINGS.filter((s) => s.section !== 'Trading').every((s) => s.tab === undefined)).toBe(true)
+    expect(SETTINGS.filter((s) => s.section === 'Trading').every((s) => s.tab !== undefined)).toBe(true)
+  })
+
+  it('tell the tab of a field and which tabs have a mistake', () => {
+    expect(tabOf('opt_sl_percent')).toBe('Options')
+    expect(tabOf('ib_host')).toBeUndefined()
+    const { errors } = resolveDrafts({ opt_sl_percent: '150', order_tp_percent: '200' })
+    expect(tabsWithErrors(errors, 'Trading')).toEqual(['Shares', 'Options'])
+    expect(tabsWithErrors(errors, 'Connection')).toEqual([])
+  })
+
+  it("keep the options' percents apart from the shares'", () => {
+    const { overrides } = resolveDrafts({ opt_budget_percent: '3', order_budget_percent: '' })
+    expect(overrides).toEqual({ opt_budget_percent: 3 })
+  })
+})
+
 describe('effectiveOf', () => {
   const env = { ib_host: '127.0.0.1', gex_watchlist: ['SPY'], gex_batch_size: 80 }
   it('lays overrides over the environment', () => {
@@ -266,7 +308,7 @@ describe("the dialog's model", () => {
       'Logging',
       'Trading',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(19)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(23)
   })
 
   it('writes a value as a control holds it', () => {

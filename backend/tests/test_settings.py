@@ -73,8 +73,8 @@ def test_a_watchlist_holds_30_tickers_at_most():
         validate({"gex_watchlist": [1]})
 
 
-def test_there_are_the_tables_19_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 19
+def test_there_are_the_tables_23_settings_and_not_the_port_nor_the_database():
+    assert len(FIELDS) == 23
     for field in ("api_port", "gex_db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -192,10 +192,11 @@ def test_replace_says_which_fields_changed_in_effect():
     assert settings.replace({"log_level": "DEBUG"}) == set()
 
 
-TRADING_PERCENTS = ["order_budget_percent", "daily_loss_percent", "order_sl_percent", "order_tp_percent"]
+TRADING_PERCENTS = ["order_budget_percent", "daily_loss_percent", "order_sl_percent", "order_tp_percent",
+                    "opt_budget_percent", "opt_sl_percent", "opt_tp_percent"]
 
 
-@pytest.mark.parametrize("field", ["order_budget_percent", "daily_loss_percent"])
+@pytest.mark.parametrize("field", ["order_budget_percent", "daily_loss_percent", "opt_budget_percent"])
 def test_the_budget_and_the_loss_limit_are_over_0_up_to_100(field):
     assert validate({field: 0.1}) == {field: 0.1}
     assert validate({field: 100}) == {field: 100}
@@ -205,7 +206,7 @@ def test_the_budget_and_the_loss_limit_are_over_0_up_to_100(field):
         assert raised.value.field == field
 
 
-@pytest.mark.parametrize("field", ["order_sl_percent", "order_tp_percent"])
+@pytest.mark.parametrize("field", ["order_sl_percent", "order_tp_percent", "opt_sl_percent", "opt_tp_percent"])
 def test_the_stop_and_the_target_are_from_0_to_100(field):
     assert validate({field: 0}) == {field: 0}
     assert validate({field: 100}) == {field: 100}
@@ -227,7 +228,8 @@ def test_the_order_type_and_the_contract_selection_are_one_of_their_choices():
     assert validate({"order_type": " mkt "}) == {"order_type": "MKT"}
     assert validate({"order_type": "LMT"}) == {"order_type": "LMT"}
     assert validate({"opt_selection": " Manual"}) == {"opt_selection": "manual"}
-    for field, bad in (("order_type", "STP"), ("opt_selection", "x"), ("order_type", 1)):
+    assert validate({"opt_order_type": " mkt "}) == {"opt_order_type": "MKT"}
+    for field, bad in (("opt_order_type", "STP"), ("order_type", "STP"), ("opt_selection", "x"), ("order_type", 1)):
         with pytest.raises(SettingError) as raised:
             validate({field: bad})
         assert raised.value.field == field
@@ -255,10 +257,14 @@ def test_a_null_override_clears_an_environment_percent(serve, ports):
     assert inherited == 20.0
 
 
+TRADING_NAMES = ("opt_selection", "daily_loss_percent", "opt_budget_percent", "opt_order_type",
+                 "opt_sl_percent", "opt_tp_percent")
+
+
 def test_no_trading_setting_reloads_the_charts_nor_refreshes_a_consumer():
     from src.api import GEX_FIELDS, VISIBLE_FIELDS
 
-    trading = {name for name in FIELDS if name.startswith("order_") or name in ("opt_selection", "daily_loss_percent")}
-    assert len(trading) == 6
+    trading = {name for name in FIELDS if name.startswith("order_") or name in TRADING_NAMES}
+    assert len(trading) == 10
     assert not trading & VISIBLE_FIELDS
     assert not trading & GEX_FIELDS

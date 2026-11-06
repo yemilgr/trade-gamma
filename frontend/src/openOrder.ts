@@ -25,6 +25,10 @@ export type OpenPreview = {
   cost: number
   stop_loss: number | null
   take_profit: number | null
+  // What the legs come from, to work them out again from a live entry
+  stop_loss_percent: number | null
+  take_profit_percent: number | null
+  tick: number
   // Only for an option
   option?: OpenOption
 }
@@ -279,13 +283,42 @@ export function livePrice(kind: OpenKind, quote: EntryQuote | null): number | nu
   return (kind === 'long' ? quote.ask : quote.bid) ?? quote.last
 }
 
-/** The preview with the live price in place of its entry, its cost worked out again. */
+/** A price on the instrument's tick, as the backend rounds it. */
+function onTick(price: number, tick: number): number {
+  return Math.round(Math.round(price / tick) * tick * 100) / 100
+}
+
+/**
+ * A leg's price: `percent` away from the entry (`direction` -1 under a long's,
+ * the stop; 1 over it, the target; a short's the other way), on the tick.
+ * null for no percent, or a price under one tick, which the backend refuses.
+ */
+export function legPrice(
+  side: Side,
+  entry: number,
+  percent: number | null,
+  direction: 1 | -1,
+  tick: number,
+): number | null {
+  if (!percent) return null
+  const price = onTick(entry * (1 + (direction * (side === 'long' ? 1 : -1) * percent) / 100), tick)
+  return price < tick ? null : price
+}
+
+/**
+ * The preview with the live price in place of its entry (an option's on its
+ * tick, as the backend takes it), its cost and its legs worked out again.
+ */
 export function withLivePrice(preview: OpenPreview, price: number | null): OpenPreview {
-  if (price === null || price === preview.entry) return preview
+  if (price === null) return preview
+  const entry = preview.option ? onTick(price, preview.tick) : price
+  if (entry === preview.entry) return preview
   const multiplier = preview.option ? 100 : 1
   return {
     ...preview,
-    entry: price,
-    cost: Math.round(preview.quantity * price * multiplier * 100) / 100,
+    entry,
+    cost: Math.round(preview.quantity * entry * multiplier * 100) / 100,
+    stop_loss: legPrice(preview.side, entry, preview.stop_loss_percent, -1, preview.tick),
+    take_profit: legPrice(preview.side, entry, preview.take_profit_percent, 1, preview.tick),
   }
 }

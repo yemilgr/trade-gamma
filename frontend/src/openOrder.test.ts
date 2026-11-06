@@ -20,6 +20,7 @@ import {
   livePrice,
   quoteIsOf,
   watchTarget,
+  legPrice,
   withLivePrice,
 } from "./openOrder.ts";
 
@@ -33,6 +34,9 @@ const PREVIEW: OpenPreview = {
   cost: 200,
   stop_loss: 99,
   take_profit: 102,
+  stop_loss_percent: 1,
+  take_profit_percent: 2,
+  tick: 0.01,
 };
 
 describe("opensFromKey", () => {
@@ -292,6 +296,9 @@ describe("live price", () => {
     cost: 2289,
     stop_loss: null,
     take_profit: null,
+    stop_loss_percent: null,
+    take_profit_percent: null,
+    tick: 0.01,
   };
 
   test("long takes the ask, short the bid, an option the mid", () => {
@@ -327,6 +334,36 @@ describe("live price", () => {
       cost: 345,
     });
     expect(withLivePrice(preview, null)).toBe(preview);
+  });
+
+  test("the legs follow the live entry: a long's stop under, its target over", () => {
+    expect(withLivePrice(PREVIEW, 200)).toMatchObject({ entry: 200, stop_loss: 198, take_profit: 204 });
+  });
+
+  test("a short's legs are the other way round", () => {
+    const short = { ...PREVIEW, side: "short" as const };
+    expect(withLivePrice(short, 200)).toMatchObject({ stop_loss: 202, take_profit: 196 });
+  });
+
+  test("an option's entry and legs are on its tick, an index's a nickel over $3", () => {
+    const option = {
+      ...PREVIEW,
+      stop_loss_percent: 10,
+      take_profit_percent: 20,
+      option: { expiration: "2026-11-06", strike: 659, right: "P" as const, delta: -0.41, con_id: 9 },
+    };
+    expect(withLivePrice(option, 0.794)).toMatchObject({ entry: 0.79, stop_loss: 0.71, take_profit: 0.95 });
+    expect(withLivePrice({ ...option, tick: 0.05 }, 3.87)).toMatchObject({
+      entry: 3.85,
+      stop_loss: 3.45,
+      take_profit: 4.6,
+    });
+  });
+
+  test("a leg with no percent stays none, and one under a tick is none", () => {
+    expect(withLivePrice({ ...PREVIEW, stop_loss_percent: null, stop_loss: null }, 200).stop_loss).toBeNull();
+    expect(legPrice("long", 0.01, 100, -1, 0.01)).toBeNull();
+    expect(legPrice("long", 100, null, 1, 0.01)).toBeNull();
   });
 
   test("only the watched instrument's quote counts", () => {

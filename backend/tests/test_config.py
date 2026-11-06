@@ -94,7 +94,8 @@ def test_the_settings_can_come_from_another_env_file(monkeypatch, tmp_path):
 
 def test_the_trading_settings_default_to_limit_orders_auto_selection_and_no_percents(monkeypatch):
     for name in ("ORDER_BUDGET_PERCENT", "DAILY_LOSS_PERCENT", "ORDER_TYPE", "ORDER_SL_PERCENT",
-                 "ORDER_TP_PERCENT", "OPT_SELECTION"):
+                 "ORDER_TP_PERCENT", "OPT_SELECTION", "OPT_BUDGET_PERCENT", "OPT_ORDER_TYPE",
+                 "OPT_SL_PERCENT", "OPT_TP_PERCENT"):
         monkeypatch.delenv(name, raising=False)
     config = Config.from_env(Path("/nonexistent"))
 
@@ -145,3 +146,19 @@ def test_the_option_selection_filters_are_read_from_the_environment(monkeypatch)
     monkeypatch.setenv("OPT_ALLOW_0DTE", "No")
     loaded = Config.from_env()
     assert (loaded.opt_min_volume, loaded.opt_allow_0dte) == (1000, False)
+
+
+def test_the_option_trading_settings_are_apart_from_the_shares(monkeypatch):
+    for name in ("OPT_BUDGET_PERCENT", "OPT_ORDER_TYPE", "OPT_SL_PERCENT", "OPT_TP_PERCENT"):
+        monkeypatch.delenv(name, raising=False)
+    config = Config.from_env(Path("/nonexistent"))
+    assert (config.opt_budget_percent, config.opt_sl_percent, config.opt_tp_percent) == (None, None, None)
+    assert config.opt_order_type == "LMT"
+
+    monkeypatch.setenv("OPT_BUDGET_PERCENT", "3")
+    monkeypatch.setenv("OPT_ORDER_TYPE", "mkt")
+    monkeypatch.setenv("OPT_SL_PERCENT", "30")
+    monkeypatch.setenv("OPT_TP_PERCENT", "60")
+    config = Config.from_env(Path("/nonexistent"))
+    assert (config.opt_budget_percent, config.opt_sl_percent, config.opt_tp_percent) == (3.0, 30.0, 60.0)
+    assert config.opt_order_type == "MKT"
