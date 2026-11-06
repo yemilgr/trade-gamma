@@ -232,13 +232,13 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                     {setting.kind === 'choice' ? (
                       <select
                         id={id}
-                        value={text ?? ''}
+                        value={text || inherited(setting, placeholder) || ''}
                         onChange={(event) => {
                           if (event.target.value === '') reset(setting)
                           else change(setting, event.target.value)
                         }}
                       >
-                        <option value="">{placeholder}</option>
+                        {!inherited(setting, placeholder) && <option value="">{placeholder}</option>}
                         {(setting.options ?? []).map((option) => (
                           <option key={option} value={option}>
                             {option}
@@ -299,4 +299,9 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
       </div>
     </DialogBackdrop>
   )
+}
+
+/** The option the environment's value is, so the select needs no blank one that repeats it (Reset clears the override). */
+function inherited(setting: Setting, placeholder: string | undefined): string | undefined {
+  return (setting.options ?? []).find((o) => o.toLowerCase() === (placeholder ?? '').toLowerCase())
 }
