@@ -25,6 +25,15 @@ export const LAUNCHER: Shortcut = {
     modifier(event, mac) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k',
 }
 
+// Opens and closes the settings dialog
+export const SETTINGS: Shortcut = {
+  hint: IS_MAC ? '⌘,' : 'Ctrl ,',
+  keys: IS_MAC ? 'Meta+,' : 'Control+,',
+  description: 'Settings',
+  matches: (event, mac = IS_MAC) =>
+    modifier(event, mac) && !event.altKey && !event.shiftKey && event.key === ',',
+}
+
 // Only ⌥ (Alt)
 function altOnly(event: KeyboardEvent): boolean {
   return event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
@@ -167,6 +176,7 @@ export function chartStep(event: KeyboardEvent): 1 | -1 {
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
+  SETTINGS,
   TYPED_TICKER,
   TYPED_INTERVAL,
   RESET_VIEW,

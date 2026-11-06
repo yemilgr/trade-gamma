@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  draftsOf,
   effectiveOf,
+  envPlaceholder,
+  formatSetting,
   loadSettings,
   normalizeWatchlist,
   parseSetting,
+  resolveDrafts,
+  sections,
   saveSettings,
   SETTINGS,
   type SettingKey,
@@ -202,5 +207,55 @@ describe('keeping the overrides', () => {
       gex_watchlist: ['SPY', 'QQQ'],
       liq_watchlist: [],
     })
+  })
+})
+
+describe("the dialog's model", () => {
+  it('groups the fields in their sections, in order', () => {
+    expect(sections().map((s) => s.name)).toEqual([
+      'Connection',
+      'GEX recording',
+      'Liquidity',
+      'Candles',
+      'Logging',
+    ])
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(13)
+  })
+
+  it('writes a value as a control holds it', () => {
+    expect(formatSetting(['SPY', 'QQQ'])).toBe('SPY, QQQ')
+    expect(formatSetting(5)).toBe('5')
+    expect(formatSetting('127.0.0.1')).toBe('127.0.0.1')
+    expect(formatSetting([])).toBe('')
+  })
+
+  it('shows -- as the environment value without an answer', () => {
+    expect(envPlaceholder({ ib_host: 'h' }, 'ib_host')).toBe('h')
+    expect(envPlaceholder({}, 'ib_host')).toBe('--')
+    expect(envPlaceholder(null, 'ib_host')).toBe('--')
+  })
+
+  it('starts the drafts from the overrides kept', () => {
+    expect(draftsOf({ gex_watchlist: ['SPY'], gex_batch_size: 50 })).toEqual({
+      gex_watchlist: 'SPY',
+      gex_batch_size: '50',
+    })
+  })
+
+  it('resolves the drafts into overrides', () => {
+    const { overrides, errors } = resolveDrafts({ gex_watchlist: 'spy, qqq,spy', gex_batch_size: '50' })
+    expect(overrides).toEqual({ gex_watchlist: ['SPY', 'QQQ'], gex_batch_size: 50 })
+    expect(errors).toEqual({})
+  })
+
+  it('keeps an emptied watchlist as an override of none', () => {
+    expect(resolveDrafts({ gex_watchlist: '' }).overrides).toEqual({ gex_watchlist: [] })
+  })
+
+  it('reports each invalid field and leaves it out of the overrides', () => {
+    const { overrides, errors } = resolveDrafts({ gex_batch_size: '500', ib_host: ' ' })
+    expect(overrides).toEqual({})
+    expect(Object.keys(errors).sort()).toEqual(['gex_batch_size', 'ib_host'])
+    expect(errors.gex_batch_size).toBe('Enter a whole number from 1 to 100')
   })
 })

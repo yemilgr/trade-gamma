@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 (Effective settings in the backend), 02 (Settings model and kept overrides)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] ⌘, opens and closes it; nothing opens it over another dialog; the focus goes back where it was
-- [ ] Every field of the table is there, in its section, with its range checked as typed
-- [ ] Reset removes one override; Cancel leaves the kept ones untouched
-- [ ] Without a backend answer the dialog opens, editable, with `--` as environment values
-- [ ] Keyboard-only use works (Tab order, Escape, Enter on Save); `aria-label`s in English
-- [ ] vitest for the shortcut; the dialog's model stays in `settings.ts`
+- [x] ⌘, opens and closes it; nothing opens it over another dialog; the focus goes back where it was
+- [x] Every field of the table is there, in its section, with its range checked as typed
+- [x] Reset removes one override; Cancel leaves the kept ones untouched
+- [x] Without a backend answer the dialog opens, editable, with `--` as environment values
+- [x] Keyboard-only use works (Tab order, Escape, Enter on Save); `aria-label`s in English
+- [x] vitest for the shortcut; the dialog's model stays in `settings.ts`

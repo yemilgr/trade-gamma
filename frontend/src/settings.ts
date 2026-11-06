@@ -252,3 +252,59 @@ export function saveSettings(overrides: Overrides) {
     // Not kept: the next page load starts with none
   }
 }
+
+// The dialog's model: what its controls hold is text, resolved into overrides on Save
+
+/** The text in the controls of the fields that have an override. */
+export type Drafts = Partial<Record<SettingKey, string>>
+
+export interface Section {
+  name: string
+  settings: Setting[]
+}
+
+/** The fields by section, in the table's order. */
+export function sections(): Section[] {
+  const result: Section[] = []
+  for (const setting of SETTINGS) {
+    const last = result[result.length - 1]
+    if (last && last.name === setting.section) last.settings.push(setting)
+    else result.push({ name: setting.section, settings: [setting] })
+  }
+  return result
+}
+
+/** A value as a control holds it. */
+export function formatSetting(value: SettingValue): string {
+  return Array.isArray(value) ? value.join(', ') : String(value)
+}
+
+/** The environment's value of a field as its placeholder: `--` without an answer. */
+export function envPlaceholder(env: Values | null, key: SettingKey): string {
+  const value = env?.[key]
+  return value === undefined ? '--' : formatSetting(value)
+}
+
+/** The controls' text for the overrides kept. */
+export function draftsOf(overrides: Overrides): Drafts {
+  const drafts: Record<string, string> = {}
+  for (const [key, value] of Object.entries(overrides)) drafts[key] = formatSetting(value)
+  return drafts
+}
+
+/** The overrides the drafts make, and the message of each draft that is invalid (left out of them). */
+export function resolveDrafts(drafts: Drafts): {
+  overrides: Overrides
+  errors: Partial<Record<SettingKey, string>>
+} {
+  const overrides: Record<string, SettingValue> = {}
+  const errors: Partial<Record<SettingKey, string>> = {}
+  for (const setting of SETTINGS) {
+    const text = drafts[setting.key]
+    if (text === undefined) continue
+    const parsed = parseSetting(setting.key, text)
+    if (parsed.ok) overrides[setting.key] = parsed.value
+    else errors[setting.key] = parsed.error
+  }
+  return { overrides, errors }
+}

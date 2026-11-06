@@ -12,6 +12,7 @@ import {
   NEXT_CHART,
   RECONNECT,
   RESET_VIEW,
+  SETTINGS,
   WATCHLIST,
   SHORTCUTS,
   SHORTCUTS_HELP,
@@ -389,5 +390,23 @@ describe('RECONNECT', () => {
     expect(RECONNECT.matches(press('c', 'KeyC'))).toBe(false)
     expect(RECONNECT.matches(press('c', 'KeyC', { altKey: true, shiftKey: true }))).toBe(false)
     expect(RECONNECT.matches(press('c', 'KeyC', { altKey: true, metaKey: true }))).toBe(false)
+  })
+})
+
+describe('SETTINGS', () => {
+  test('is ⌘, on a Mac and Ctrl+, elsewhere', () => {
+    expect(SETTINGS.matches(press(',', 'Comma', { metaKey: true }), true)).toBe(true)
+    expect(SETTINGS.matches(press(',', 'Comma', { ctrlKey: true }), false)).toBe(true)
+    expect(SETTINGS.matches(press(',', 'Comma', { ctrlKey: true }), true)).toBe(false)
+  })
+
+  test('not with Alt or Shift, nor another key', () => {
+    expect(SETTINGS.matches(press(',', 'Comma', { metaKey: true, altKey: true }), true)).toBe(false)
+    expect(SETTINGS.matches(press(',', 'Comma', { metaKey: true, shiftKey: true }), true)).toBe(false)
+    expect(SETTINGS.matches(press('.', 'Period', { metaKey: true }), true)).toBe(false)
+  })
+
+  test('is listed in the help', () => {
+    expect(SHORTCUTS).toContain(SETTINGS)
   })
 })
