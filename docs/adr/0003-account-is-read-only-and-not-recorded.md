@@ -1,6 +1,6 @@
 # 3. The account is read-only and never recorded
 
-Date: 2026-11-05 · Status: accepted
+Date: 2026-11-05 · Status: accepted; "the account is read-only" superseded by 0006 (not recording the account still holds)
 
 ## Context
 

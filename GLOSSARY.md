@@ -185,7 +185,7 @@ _Evitar_: ratio, riesgo/beneficio
 ### Cuenta
 
 **Cuenta**:
-El cajón de la parte baja de la app, abierto o cerrado, que muestra la cuenta de brokeraje: su número, su modo (paper o live), su saldo y P&L del día, sus tenencias y sus órdenes activas. Solo lee: no cierra, cancela ni envía nada. Es uno para toda la app, no uno por gráfico.
+El cajón de la parte baja de la app, abierto o cerrado, que muestra la cuenta de brokeraje: su número, su modo (paper o live), su saldo y P&L del día, sus tenencias y sus órdenes activas. Muestra y, desde sus tenencias, permite el Cierre y el Cierre de la mitad (ver Trading). Es uno para toda la app, no uno por gráfico.
 _Evitar_: panel (que se evita para el gráfico), portafolio
 
 **Tenencia**:
@@ -219,3 +219,35 @@ _Evitar_: valor por defecto (el del entorno puede no ser el de fábrica)
 **Anulación (override)**:
 El valor de un ajuste que el usuario fijó en Ajustes y que prevalece sobre el valor del entorno hasta que lo restablece. Un ajuste sin anulación hereda el valor del entorno.
 _Evitar_: sobrescritura, configuración del usuario
+
+### Trading
+
+**Apertura larga / corta (Open Long / Open Short)**:
+Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones, la larga compra y la corta vende lo que no se tiene; en opciones, la apertura es siempre una compra: un call es la larga y un put la corta, y nunca se venden opciones al descubierto. **Apertura** es cualquiera de las dos: añade riesgo y nunca reduce ni invierte una tenencia en sentido contrario.
+_Evitar_: comprar, vender, posición (que es el plan dibujado), operación (que es una ejecución de la cinta), trade
+
+**Cierre (Close)**:
+Aplanar una tenencia, sea larga o corta, cancelando antes su Bracket. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
+_Evitar_: vender, salida
+
+**Cierre de la mitad (Close Half)**:
+Cerrar la mitad de una tenencia, redondeada hacia arriba, tras reducir sus Brackets al tamaño que queda. Con una sola acción o contrato equivale a un Cierre.
+_Evitar_: cierre parcial, escalar
+
+**Presupuesto (Budget)**:
+El dinero que cada Apertura puede gastar: un porcentaje fijo del cash de la cuenta, recalculado en cada Apertura. No hay una bolsa para el día. Sin cash conocido no hay Presupuesto y se rechaza la Apertura que lo necesite.
+_Evitar_: presupuesto diario, bolsa, asignación
+
+**Cantidad automática (Auto Quantity)**:
+La cantidad que sale del Presupuesto cuando el usuario deja la cantidad en blanco: las acciones o contratos enteros que el Presupuesto paga al precio de entrada.
+
+**Bracket**:
+Una Apertura junto con su stop loss y su take profit, que quedan al otro lado de la entrada (el stop de una larga por debajo, el de una corta por encima).
+_Evitar_: OCO, órdenes asociadas
+
+**Límite de pérdida diaria (Daily Loss Limit)**:
+El porcentaje del net liquidation que se puede perder en el día. Alcanzado, se rechazan las Aperturas, largas y cortas; también se rechazan si no se puede comprobar. Sin él configurado no se abre nada.
+_Evitar_: stop diario
+
+**Selección de contrato**:
+Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto y el Límite de pérdida diaria rigen en las dos.
