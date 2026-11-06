@@ -1,4 +1,3 @@
-import { rejectionText, type OrderRejectedMessage } from '../orderNotices.ts'
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
@@ -64,9 +63,6 @@ type Props = {
   settingsUnsaved: boolean
   // Opens the settings dialog
   onSettings: () => void
-  // IB's rejections of our orders, shown until dismissed
-  rejections: OrderRejectedMessage[]
-  onDismissRejection: (rejection: OrderRejectedMessage) => void
   status: ConnectionStatus
   reconnecting: ReconnectState
   onReconnect: () => void
@@ -107,8 +103,6 @@ export function TopBar({
   watchlistUnsaved,
   settingsUnsaved,
   onSettings,
-  rejections,
-  onDismissRejection,
   status,
   reconnecting,
   onReconnect,
@@ -169,23 +163,6 @@ export function TopBar({
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}
       {settingsUnsaved && <span className="top-bar-notice">settings not applied</span>}
-      {rejections.map((rejection) => (
-        <span
-          key={rejection.order_id + ':' + rejection.code}
-          className="top-bar-notice top-bar-rejection"
-          role="alert"
-        >
-          {rejectionText(rejection)}
-          <button
-            type="button"
-            aria-label="Dismiss"
-            title="Dismiss"
-            onClick={() => onDismissRejection(rejection)}
-          >
-            ×
-          </button>
-        </span>
-      ))}
       <div className="top-bar-end">
         <button
           type="button"

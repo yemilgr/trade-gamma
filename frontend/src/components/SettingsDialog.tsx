@@ -13,6 +13,14 @@ import {
   type Values,
 } from '../settings.ts'
 import type { SettingsRefusal } from '../settingsSync.ts'
+import {
+  DEFAULT_TOAST_PREFS,
+  MAX_TOAST_SECONDS,
+  TOAST_PLACES,
+  parseSeconds,
+  type ToastPlace,
+  type ToastPrefs,
+} from '../toasts.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
@@ -20,10 +28,16 @@ type Props = {
   overrides: Overrides
   // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
   onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
+  // Where the popups show and for how long: kept in this browser, no backend
+  toastPrefs: ToastPrefs
+  onToastPrefs: (prefs: ToastPrefs) => void
   onClose: () => void
 }
 
 const SECTIONS = sections()
+// The popups' section is the browser's alone: not a backend setting
+const NOTIFICATIONS = 'Notifications'
+const SECTION_NAMES = [...SECTIONS.map((s) => s.name), NOTIFICATIONS]
 
 /**
  * The settings dialog (spec 24): the sections in a column on the left, a row
@@ -32,7 +46,7 @@ const SECTIONS = sections()
  * applied while editing: Save hands the overrides over and closes; Cancel,
  * Escape or a click outside discard them.
  */
-export function SettingsDialog({ overrides, onSave, onClose }: Props) {
+export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(overrides))
   // The environment's values, null without an answer
@@ -41,6 +55,8 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
   const [refusal, setRefusal] = useState<SettingsRefusal | null>(null)
   const [saving, setSaving] = useState(false)
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
+  const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
+  const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
 
   useEffect(() => {
     panel.current?.focus()
@@ -56,8 +72,13 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
   }, [])
 
   const { overrides: resolved, errors } = resolveDrafts(drafts)
-  const withErrors = sectionsWithErrors(errors)
+  const parsedSeconds = parseSeconds(secondsText)
+  const withErrors = [
+    ...sectionsWithErrors(errors),
+    ...(parsedSeconds.ok ? [] : [NOTIFICATIONS]),
+  ]
   const invalid = withErrors.length > 0
+  const notifications = sectionName === NOTIFICATIONS
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
 
   const change = (setting: Setting, text: string) => {
@@ -83,6 +104,7 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
     onSave(resolved).then(
       (refused) => {
         setSaving(false)
+        if (!refused && parsedSeconds.ok) onToastPrefs({ place, seconds: parsedSeconds.value })
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
         if (at) setSectionName(at)
@@ -110,15 +132,15 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
         <h2 id="settings-title">Settings</h2>
         <div className="settings-body">
           <nav className="settings-sections" aria-label="Settings sections">
-            {SECTIONS.map((s) => (
+            {SECTION_NAMES.map((name) => (
               <button
-                key={s.name}
+                key={name}
                 type="button"
-                aria-current={s.name === section.name ? 'true' : undefined}
-                onClick={() => setSectionName(s.name)}
+                aria-current={name === (notifications ? NOTIFICATIONS : section.name) ? 'true' : undefined}
+                onClick={() => setSectionName(name)}
               >
-                {s.name}
-                {withErrors.includes(s.name) && (
+                {name}
+                {withErrors.includes(name) && (
                   <span className="settings-section-error" role="img" aria-label="has an error">
                     !
                   </span>
@@ -128,13 +150,77 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
           </nav>
           <form
             className="settings-fields"
-            aria-label={section.name}
+            aria-label={notifications ? NOTIFICATIONS : section.name}
             onSubmit={(event) => {
               event.preventDefault()
               save()
             }}
           >
-            {section.settings.map((setting) => {
+            {notifications && (
+              <>
+                <div className="settings-field">
+                  <label htmlFor="toast-place">Popup position</label>
+                  <div className="settings-control">
+                    <select
+                      id="toast-place"
+                      value={place}
+                      onChange={(event) => setPlace(event.target.value as ToastPlace)}
+                    >
+                      {TOAST_PLACES.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    {place !== DEFAULT_TOAST_PREFS.place && (
+                      <button
+                        type="button"
+                        className="settings-reset"
+                        aria-label="Reset Popup position to its default"
+                        onClick={() => setPlace(DEFAULT_TOAST_PREFS.place)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <p className="settings-note">Where IB's rejections pop up · Applies when saved</p>
+                </div>
+                <div className="settings-field">
+                  <label htmlFor="toast-seconds">Popup duration (seconds)</label>
+                  <div className="settings-control">
+                    <input
+                      id="toast-seconds"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={secondsText}
+                      aria-invalid={parsedSeconds.ok ? undefined : true}
+                      aria-describedby="toast-seconds-note"
+                      onChange={(event) => setSecondsText(event.target.value)}
+                    />
+                    {secondsText !== String(DEFAULT_TOAST_PREFS.seconds) && (
+                      <button
+                        type="button"
+                        className="settings-reset"
+                        aria-label="Reset Popup duration to its default"
+                        onClick={() => setSecondsText(String(DEFAULT_TOAST_PREFS.seconds))}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <p id="toast-seconds-note" className="settings-note">
+                    {parsedSeconds.ok ? (
+                      `0 to ${MAX_TOAST_SECONDS}; 0 keeps a popup until it's dismissed · Applies when saved`
+                    ) : (
+                      <span className="settings-error">{parsedSeconds.error}</span>
+                    )}
+                  </p>
+                </div>
+              </>
+            )}
+            {(notifications ? [] : section.settings).map((setting) => {
               const id = `setting-${setting.key}`
               const text = drafts[setting.key]
               const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)

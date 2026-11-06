@@ -70,6 +70,8 @@ import {
   type OrderRejectedMessage,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
+import { ToastStack } from './components/ToastStack.tsx'
+import { loadToastPrefs, saveToastPrefs, type ToastPrefs } from './toasts.ts'
 import { loadSettings, reloadsCharts, saveSettings, type Overrides } from './settings.ts'
 import {
   ACCOUNT,
@@ -168,6 +170,16 @@ function App() {
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   // IB's rejections of orders we sent, until dismissed
   const [rejections, setRejections] = useState<OrderRejectedMessage[]>([])
+  // Where they pop up and for how long, kept in this browser
+  const [toastPrefs, setToastPrefs] = useState<ToastPrefs>(loadToastPrefs)
+  const dismissToast = useCallback(
+    (rejection: OrderRejectedMessage) => setRejections((shown) => dismissRejection(shown, rejection)),
+    [],
+  )
+  const chooseToastPrefs = useCallback((prefs: ToastPrefs) => {
+    setToastPrefs(prefs)
+    saveToastPrefs(prefs)
+  }, [])
   // Save: sent first; a refusal stores nothing and goes back to the dialog, anything else
   // (the backend down included) stores them and closes it
   const saveOverrides = useCallback(
@@ -810,10 +822,6 @@ function App() {
           onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
           settingsUnsaved={settingsUnsaved}
-          rejections={rejections}
-          onDismissRejection={(rejection) =>
-            setRejections((shown) => dismissRejection(shown, rejection))
-          }
           onSettings={() => {
             setLauncher(null)
             setAdding(false)
@@ -863,10 +871,13 @@ function App() {
       {settingsOpen && (
         <SettingsDialog
           overrides={settings}
+          toastPrefs={toastPrefs}
+          onToastPrefs={chooseToastPrefs}
           onClose={() => setSettingsOpen(false)}
           onSave={saveOverrides}
         />
       )}
+      <ToastStack rejections={rejections} prefs={toastPrefs} onDismiss={dismissToast} />
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {intervalDialog !== null && (
         <IntervalDialog
