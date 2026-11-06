@@ -4,11 +4,11 @@
 
 **Blocked by:** None
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] Paper and live both listening: no connection, an error that says why, status `disconnected`
-- [ ] A mismatch between port mode and account id disconnects
-- [ ] One listening port connects as before, not read-only
-- [ ] Reconnection (`keep_connected`, `reconnect_now`) behaves the same with the guard
-- [ ] pytest with the fake IB and local listening sockets
-- [ ] CLAUDE.md (`ib_conn.py`) updated
+- [x] Paper and live both listening: no connection, an error that says why, status `disconnected`
+- [x] A mismatch between port mode and account id disconnects
+- [x] One listening port connects as before, not read-only
+- [x] Reconnection (`keep_connected`, `reconnect_now`) behaves the same with the guard
+- [x] pytest with the fake IB and local listening sockets
+- [x] CLAUDE.md (`ib_conn.py`) updated

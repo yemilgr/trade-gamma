@@ -199,6 +199,7 @@ class FakeIB:
             self.rejects -= 1
             raise ConnectionError(f"clientId {clientId} already in use?")
         self.connections.append((host, port, clientId))
+        self.connect_kwargs = kwargs
         self.connected_port = port
         self.connected = True
 
@@ -859,11 +860,13 @@ def connection_to(ib, waits):
         waits.append(seconds)
         await asyncio.sleep(0)
 
-    def connection_to(*candidate_ports: int, **config) -> IBConnection:
+    def connection_to(*candidate_ports, **config) -> IBConnection:
+        """Ports are ints (mode unknown: no guard) or one dict port -> mode."""
+        [first, *_] = candidate_ports or [None]
         return IBConnection(
             Config(ib_host="127.0.0.1", ib_client_id=11, **config),
             ib=ib,
-            ports=candidate_ports,
+            ports=first if isinstance(first, dict) else candidate_ports,
             sleep=sleep,
         )
 

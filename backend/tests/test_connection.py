@@ -180,3 +180,89 @@ async def test_reconnect_now_does_nothing_while_connected(connection_to, ib, por
 
     assert await connection.reconnect_now() == "connected"
     assert len(ib.connections) == 1
+
+
+async def test_connects_not_read_only(connection_to, ib, ports):
+    connection = connection_to(ports.listen())
+
+    assert await connection.connect()
+
+    assert ib.connect_kwargs.get("readonly") is not True
+
+
+async def test_refuses_to_connect_with_a_paper_and_a_live_port_listening(
+    connection_to, ib, ports, caplog
+):
+    paper, live = ports.listen(), ports.listen()
+    connection = connection_to({paper: "paper", live: "live"})
+
+    assert not await connection.connect()
+
+    assert ib.connections == []
+    assert connection.status == "disconnected"
+    [error] = errors(caplog)
+    assert str(paper) in error and str(live) in error
+    assert "paper" in error and "live" in error
+
+
+async def test_two_paper_ports_listening_connect_to_the_first(connection_to, ib, ports):
+    first, second = ports.listen(), ports.listen()
+    connection = connection_to({first: "paper", second: "paper"})
+
+    assert await connection.connect()
+
+    assert ib.connections == [("127.0.0.1", first, 11)]
+
+
+async def test_a_live_port_serving_a_paper_account_disconnects(
+    connection_to, ib, ports, caplog
+):
+    port = ports.listen()
+    ib.accounts = ["DU815011"]
+    connection = connection_to({port: "live"})
+
+    assert not await connection.connect()
+
+    assert connection.status == "disconnected"
+    assert connection.mode is None
+    assert ib.connected_port is None
+    [error] = errors(caplog)
+    assert str(port) in error and "DU815011" in error
+
+
+async def test_a_paper_port_serving_a_live_account_disconnects(
+    connection_to, ib, ports
+):
+    port = ports.listen()
+    ib.accounts = ["U1234567"]
+    connection = connection_to({port: "paper"})
+
+    assert not await connection.connect()
+    assert connection.status == "disconnected"
+
+
+async def test_a_matching_port_and_account_exposes_the_mode(connection_to, ib, ports):
+    port = ports.listen()
+    ib.accounts = ["U1234567"]
+    connection = connection_to({port: "live"})
+
+    assert await connection.connect()
+
+    assert connection.mode == "live"
+    assert connection.status == "connected"
+
+
+async def test_keeps_retrying_after_a_guard_refusal(
+    connection_to, ib, ports, waits, background
+):
+    paper, live = ports.listen(), ports.listen()
+    connection = connection_to({paper: "paper", live: "live"})
+
+    background(connection.keep_connected())
+    await until(lambda: len(waits) >= 2)
+    assert connection.status == "disconnected"
+    ports.stop(live)  # the user closes the live one
+    await until(lambda: connection.status == "connected")
+
+    assert ib.connections == [("127.0.0.1", paper, 11)]
+    assert connection.mode == "paper"
