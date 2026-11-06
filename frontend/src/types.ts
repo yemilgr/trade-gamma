@@ -1,3 +1,4 @@
+import type { OrderRejectedMessage } from './orderNotices.ts'
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
 import type { Interval } from './interval.ts'
@@ -221,6 +222,7 @@ export type LiveMessage =
 export type SettingsMessage = { type: 'settings' }
 
 export type ServerMessage =
+  | OrderRejectedMessage
   | StatusMessage
   | SettingsMessage
   | AccountMessage

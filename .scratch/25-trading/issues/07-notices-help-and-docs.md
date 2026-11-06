@@ -4,9 +4,9 @@
 
 **Blocked by:** 03, 04, 06
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] An IB rejection of our order shows in the top bar and can be dismissed
-- [ ] The help lists Ctrl+L, Ctrl+S, Ctrl+C and Ctrl+P
-- [ ] CLAUDE.md, GLOSSARY.md and ADR 0006 agree with the code
-- [ ] vitest for the notice's model
+- [x] An IB rejection of our order shows in the top bar and can be dismissed
+- [x] The help lists Ctrl+L, Ctrl+S, Ctrl+C and Ctrl+P
+- [x] CLAUDE.md, GLOSSARY.md and ADR 0006 agree with the code
+- [x] vitest for the notice's model
