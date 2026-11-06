@@ -4,10 +4,10 @@
 
 **Blocked by:** 01 (Effective settings in the backend), 03 (The Settings dialog)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Opening the page sends the kept overrides once `/ws` connects, empty set included
-- [ ] Saving with the backend down: stored, "settings not applied" shown, sent on reconnect
-- [ ] A 4xx refusal for good is not retried and its field shows the error; a 5xx or no backend is retried
-- [ ] Two quick saves send only the last
-- [ ] vitest for the queue
+- [x] Opening the page sends the kept overrides once `/ws` connects, empty set included
+- [x] Saving with the backend down: stored, "settings not applied" shown, sent on reconnect
+- [x] A 4xx refusal for good is not retried and its field shows the error; a 5xx or no backend is retried
+- [x] Two quick saves send only the last
+- [x] vitest for the queue

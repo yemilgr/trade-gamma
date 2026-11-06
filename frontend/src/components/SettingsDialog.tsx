@@ -11,12 +11,14 @@ import {
   type Setting,
   type Values,
 } from '../settings.ts'
+import type { SettingsRefusal } from '../settingsSync.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
   // The overrides kept in this browser
   overrides: Overrides
-  onSave: (overrides: Overrides) => void
+  // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
+  onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
   onClose: () => void
 }
 
@@ -34,6 +36,9 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
   const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(overrides))
   // The environment's values, null without an answer
   const [env, setEnv] = useState<Values | null>(null)
+  // The backend's refusal of the last Save, shown under its field until that is edited
+  const [refusal, setRefusal] = useState<SettingsRefusal | null>(null)
+  const [saving, setSaving] = useState(false)
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
 
   useEffect(() => {
@@ -53,16 +58,28 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
   const invalid = Object.keys(errors).length > 0
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
 
-  const change = (setting: Setting, text: string) =>
+  const change = (setting: Setting, text: string) => {
+    if (refusal?.field === setting.key) setRefusal(null)
     setDrafts((before) => ({ ...before, [setting.key]: text }))
-  const reset = (setting: Setting) =>
+  }
+  const reset = (setting: Setting) => {
+    if (refusal?.field === setting.key) setRefusal(null)
     setDrafts((before) => {
       const rest = { ...before }
       delete rest[setting.key]
       return rest
     })
+  }
   const save = () => {
-    if (!invalid) onSave(resolved)
+    if (invalid || saving) return
+    setSaving(true)
+    onSave(resolved).then(
+      (refused) => {
+        setSaving(false)
+        setRefusal(refused)
+      },
+      () => setSaving(false),
+    )
   }
 
   return (
@@ -106,7 +123,7 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
             {section.settings.map((setting) => {
               const id = `setting-${setting.key}`
               const text = drafts[setting.key]
-              const error = errors[setting.key]
+              const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)
               const placeholder = envPlaceholder(env, setting.key)
               return (
                 <div key={setting.key} className="settings-field">
@@ -162,13 +179,19 @@ export function SettingsDialog({ overrides, onSave, onClose }: Props) {
           </form>
         </div>
         <div className="settings-foot">
-          <span className="settings-saved">
-            Saved in this browser. The backend uses it while this page is connected.
-          </span>
+          {refusal && !SECTIONS.some((s) => s.settings.some((x) => x.key === refusal.field)) ? (
+            <span className="settings-error" role="alert">
+              {refusal.error}
+            </span>
+          ) : (
+            <span className="settings-saved">
+              Saved in this browser. The backend uses it while this page is connected.
+            </span>
+          )}
           <button type="button" className="confirm-cancel" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="confirm-go" disabled={invalid} onClick={save}>
+          <button type="button" className="confirm-go" disabled={invalid || saving} onClick={save}>
             Save
           </button>
         </div>

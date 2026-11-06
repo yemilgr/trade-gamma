@@ -4,6 +4,7 @@ import {
   fetchDrawings,
   fetchLiquidity,
   fetchWatchlist,
+  putSettings,
   reconnectIb,
   saveDrawingChange,
   saveWatchlistChange,
@@ -59,6 +60,7 @@ import {
   type Sizes,
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
+import { SettingsQueue } from './settingsSync.ts'
 import { loadSettings, saveSettings, type Overrides } from './settings.ts'
 import {
   ACCOUNT,
@@ -148,6 +150,23 @@ function App() {
   // (the ones the backend is to be sent)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState<Overrides>(loadSettings)
+  // The settings' queue to the backend, and whether the set still waits
+  const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
+  const [settingsUnsaved, setSettingsUnsaved] = useState(false)
+  // Save: sent first; a refusal stores nothing and goes back to the dialog, anything else
+  // (the backend down included) stores them and closes it
+  const saveOverrides = useCallback(
+    async (overrides: Overrides) => {
+      const result = await settingsQueue.submit(overrides)
+      if (result.refusal) return result.refusal
+      setSettingsUnsaved(result.unsaved)
+      setSettings(overrides)
+      saveSettings(overrides)
+      setSettingsOpen(false)
+      return null
+    },
+    [settingsQueue],
+  )
   // What the interval dialog opened with, null while it's closed
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
   // Whether removing all of the ticker's drawings is being asked to confirm
@@ -586,6 +605,14 @@ function App() {
     }
     else setTickers((before) => receive(before, message))
   }, sidebar.open)
+  // Each time /ws connects (even with no overrides) the kept set is sent; what waits is retried then too
+  const previousStatus = useRef(status)
+  useEffect(() => {
+    const connected = previousStatus.current === 'no-backend' && status !== 'no-backend'
+    previousStatus.current = status
+    if (!connected) return
+    void settingsQueue.submit(settings).then((result) => setSettingsUnsaved(result.unsaved))
+  }, [status, settings, settingsQueue])
   // Only with the backend up and IB down, once at a time; a failure shows
   // for a few seconds
   useEffect(() => {
@@ -717,6 +744,7 @@ function App() {
           watchlistOpen={sidebar.open}
           onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
+          settingsUnsaved={settingsUnsaved}
           onSettings={() => {
             setLauncher(null)
             setAdding(false)
@@ -766,11 +794,7 @@ function App() {
         <SettingsDialog
           overrides={settings}
           onClose={() => setSettingsOpen(false)}
-          onSave={(overrides) => {
-            setSettingsOpen(false)
-            setSettings(overrides)
-            saveSettings(overrides)
-          }}
+          onSave={saveOverrides}
         />
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}

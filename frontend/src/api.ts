@@ -10,14 +10,17 @@ import type { Drawing } from './drawings.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
-import type { Values } from './settings.ts'
+import type { Overrides, Values } from './settings.ts'
 
 export class ApiError extends Error {
   readonly status: number
+  // The field a 422 names, if any (the settings')
+  readonly field: string | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, field: string | null = null) {
     super(message)
     this.status = status
+    this.field = field
   }
 }
 
@@ -110,7 +113,7 @@ async function write(method: 'PUT' | 'DELETE', path: string, body?: unknown): Pr
   })
   if (!response.ok) {
     const answer = await response.json().catch(() => null)
-    throw new ApiError(response.status, answer?.error ?? response.statusText)
+    throw new ApiError(response.status, answer?.error ?? response.statusText, answer?.field ?? null)
   }
 }
 
@@ -130,6 +133,11 @@ export function saveDrawingChange(change: Change): Promise<void> {
 /** The settings: the environment's values and the ones in effect. */
 export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
   return get('/api/settings')
+}
+
+/** Replace the backend's whole set of overrides (spec 24); a 422 names the field. */
+export function putSettings(overrides: Overrides): Promise<void> {
+  return write('PUT', '/api/settings', overrides)
 }
 
 /** The watchlist's symbols, in order. */
