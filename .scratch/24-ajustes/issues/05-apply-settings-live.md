@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 (Effective settings in the backend)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each setting of the table reaches the part that uses it, tested with the fake IB and the injected `now` / `sleep`
-- [ ] Changing the IB host or client ID reconnects; failing to connect leaves the override and the retry
-- [ ] A running stream keeps its depth rows and sampling until it's opened again
-- [ ] Clearing the overrides returns to the environment's values
-- [ ] `LOG_LEVEL` change is visible in the next log line
-- [ ] `CLAUDE.md` describes the new modules and endpoints
+- [x] Each setting of the table reaches the part that uses it, tested with the fake IB and the injected `now` / `sleep`
+- [x] Changing the IB host or client ID reconnects; failing to connect leaves the override and the retry
+- [x] A running stream keeps its depth rows and sampling until it's opened again
+- [x] Clearing the overrides returns to the environment's values
+- [x] `LOG_LEVEL` change is visible in the next log line
+- [x] `CLAUDE.md` describes the new modules and endpoints

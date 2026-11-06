@@ -12,6 +12,7 @@ from ib_async import IB, Contract, ContractDetails, Index, Option, Stock
 from ib_async.contract import TradingSession
 
 from .answers import NoAnswer, answered
+from .config import Config
 from .models import ET
 
 log = logging.getLogger(__name__)
@@ -139,6 +140,12 @@ class _Band(NamedTuple):
 
 
 class Contracts:
+    def apply(self, config: Config):
+        """Use config's strike window and expected-move multiple from the
+        next snapshot."""
+        self.strike_window_pct = config.gex_strike_window_pct
+        self.em_multiple = config.gex_em_multiple
+
     def __init__(
         self,
         ib: IB,

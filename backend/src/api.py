@@ -19,6 +19,7 @@ from . import gex
 from .account import AccountStream
 from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
+from .config import Config
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
@@ -166,6 +167,15 @@ async def receive_requests(
                 log.warning("Not subscribing to %s: %s", wanted, error)
 
 
+def apply_log_level(config: Config):
+    """The root logger at config's level at once; ib_async's own stay at
+    WARNING unless DEBUG (it logs every account position at INFO)."""
+    logging.getLogger().setLevel(config.log_level)
+    logging.getLogger("ib_async").setLevel(
+        logging.NOTSET if config.log_level == "DEBUG" else logging.WARNING
+    )
+
+
 def create_app(
     connection: IBConnection,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -212,6 +222,17 @@ def create_app(
         config.gex_cycle_seconds,
         now=now,
     )
+
+    # Each part reads the effective config when its table row says (spec 24)
+    settings.on_change += [
+        scheduler.apply,
+        chain.apply,
+        contracts.apply,
+        candle_cache.apply,
+        subscriptions.apply,
+        connection.apply,
+        apply_log_level,
+    ]
 
     resubscribing: set[asyncio.Task] = set()
     starting_account: set[asyncio.Task] = set()

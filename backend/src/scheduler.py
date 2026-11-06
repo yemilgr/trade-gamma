@@ -15,6 +15,7 @@ from typing import Literal
 from . import gex
 from .candles import WATCHLIST_INTERVALS, CandleCache
 from .chain import Chain, NoSpot
+from .config import Config
 from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
 from .spot import NotSubscribed
@@ -94,6 +95,11 @@ class Scheduler:
                     elapsed,
                     self.cycle_seconds,
                 )
+
+    def apply(self, config: Config):
+        """Record config's tickers and wait its period from the next cycle."""
+        self.watchlist = config.gex_watchlist
+        self.cycle_seconds = config.gex_cycle_seconds
 
     async def _check_and_cycle(self):
         await self.check_market()

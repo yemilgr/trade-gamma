@@ -11,6 +11,7 @@ from test_store import snapshot_of
 
 from src.candles import CandleCache
 from src.chain import Chain
+from src.config import Config
 from src.contracts import Contracts
 from src.models import ET
 from src.scheduler import Scheduler
@@ -227,6 +228,20 @@ async def test_cycles_start_a_period_apart(ib, subscriptions, scheduler, clock, 
 
     assert asked_at[:3] == [NOW, NOW + timedelta(seconds=60), NOW + timedelta(seconds=120)]
     assert clock.sleeps[:2] == [40, 40]
+
+
+async def test_a_new_config_sets_the_period_and_the_tickers_from_the_next_cycle(
+    ib, subscriptions, scheduler, clock, background
+):
+    trading(ib, "SPY")
+    await subscriptions.subscribe([].append, [("SPY", "5m")])
+    scheduler.apply(Config(gex_cycle_seconds=30, gex_watchlist=("QQQ",)))
+
+    background(scheduler.run())
+    await until(lambda: len(clock.sleeps) >= 2)
+
+    assert clock.sleeps[:2] == [30, 30]
+    assert scheduler.watchlist == ("QQQ",)
 
 
 async def test_a_cycle_longer_than_its_period_is_followed_at_once_with_a_warning(

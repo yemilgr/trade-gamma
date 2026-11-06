@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
 
+from .config import Config
 from .contracts import Contracts, am_settled, expiration_of
 from .gex import black_scholes_gamma, expected_move
 from .models import ContractRow, DataMode, GammaSource, Snapshot
@@ -124,6 +125,11 @@ class Chain:
         # its last snapshot, as a fraction of the spot: the next one's strike
         # windows
         self._relative_moves: dict[int, dict[date, float]] = {}
+
+    def apply(self, config: Config):
+        """Batch by config's size and timeout from the next batch."""
+        self.batch_size = config.gex_batch_size
+        self.batch_timeout = config.gex_batch_timeout
 
     async def snapshot(self, symbol: str) -> Snapshot:
         """The market data of symbol's options in the strike window, now;

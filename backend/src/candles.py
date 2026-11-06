@@ -10,6 +10,7 @@ from typing import Literal, NamedTuple
 
 from ib_async import IB, BarData, BarDataList, Contract
 
+from .config import Config
 from .contracts import Contracts, NoHours
 from .models import ET
 from .store import Store
@@ -129,6 +130,10 @@ class CandleCache:
         self._now = now
         # The requests to IB in progress, by (ticker, interval)
         self._fetching: dict[tuple[str, Interval], asyncio.Task[None]] = {}
+
+    def apply(self, config: Config):
+        """Bring config's sessions of history from the next load."""
+        self.history_sessions = config.candle_history_sessions
 
     async def candles(
         self, symbol: str, interval: Interval, session: date | None = None

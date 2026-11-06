@@ -2,7 +2,7 @@
 validated here and nowhere else, kept in memory only."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -105,6 +105,8 @@ class Settings:
         self.env = env
         self.overrides: dict[str, Any] = {}
         self.effective = env
+        # Called with the effective Config after each replace
+        self.on_change: list[Callable[[Config], None]] = []
 
     def replace(self, overrides: Mapping[str, Any]):
         """Make these the whole set of overrides (an empty one clears it); a
@@ -116,6 +118,8 @@ class Settings:
         }
         self.overrides = valid
         self.effective = replace(self.env, **applied)
+        for listener in list(self.on_change):
+            listener(self.effective)
 
     def told(self) -> dict[str, dict[str, Any]]:
         return {"env": values(self.env), "effective": values(self.effective)}

@@ -11,6 +11,7 @@ from ib_async import IB, Contract, Ticker
 
 from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
+from .config import Config
 from .contracts import INDICES, Contracts, UnknownTicker
 from .level1 import Level1Lines
 from .liquidity import TradesStream
@@ -70,12 +71,7 @@ class Subscriptions:
         self.ib = ib
         self._depth_rows = depth_rows
         self._sample_seconds = sample_seconds
-        for symbol in liq_watchlist:
-            if symbol in INDICES:
-                log.warning("Ignoring %s in the liquidity watchlist: it's an index", symbol)
-        # The tickers whose trades are taken while the market is open, with
-        # no client needed
-        self._liq_watchlist = tuple(s for s in liq_watchlist if s not in INDICES)
+        self._liq_watchlist = self._stocks_of(liq_watchlist)
         # Those whose stream the watchlist holds open just now, and the tasks
         # opening them
         self._watched: set[str] = set()
@@ -223,6 +219,23 @@ class Subscriptions:
         for streams in (self._trades, self._books):
             for symbol in [s for s, stream in streams.items() if not stream.listeners]:
                 del streams[symbol]
+
+    @staticmethod
+    def _stocks_of(liq_watchlist: Sequence[str]) -> tuple[str, ...]:
+        """The tickers whose trades are taken while the market is open, with
+        no client needed: the watchlist but for indices, which are warned of."""
+        for symbol in liq_watchlist:
+            if symbol in INDICES:
+                log.warning("Ignoring %s in the liquidity watchlist: it's an index", symbol)
+        return tuple(s for s in liq_watchlist if s not in INDICES)
+
+    def apply(self, config: Config):
+        """Open the streams of config's tickers, with its depth rows and
+        sampling, from the next market open or resubscribe; those already
+        open keep what they were opened with."""
+        self._liq_watchlist = self._stocks_of(config.liq_watchlist)
+        self._depth_rows = config.liq_depth_rows
+        self._sample_seconds = config.liq_sample_seconds
 
     def _watch_liquidity(self):
         """Open, in the background, the stream of each watchlist ticker
