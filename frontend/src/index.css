@@ -2599,3 +2599,49 @@ kbd {
 .watchlist-stale .watchlist-num {
   color: var(--text-muted);
 }
+
+/* Close and Close Half, on a holding's row (spec 25): shown on hover or focus */
+.account-close {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.account-close button {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+tr:hover .account-close button,
+.account-close button:focus-visible {
+  opacity: 1;
+}
+
+.account-close button:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: 1px;
+}
+
+.close-detail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.close-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--negative);
+}
+
+.confirm-actions .confirm-go:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

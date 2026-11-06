@@ -168,6 +168,17 @@ class FakeIB:
         # The fills of the day IB answers reqExecutions with
         self.kept_fills: list[Fill] = []  # kept by ib_async, reports applied
         self.executions_unanswered = False
+        # The orders this client has placed and still rests (openTrades), the
+        # orders it sent (placed), and how IB takes them: a cancel it never
+        # confirms, a modify it never applies, a placed order it rejects
+        self.client_id: int | None = None
+        self.my_trades: list[Trade] = []
+        self.placed: list[tuple[Contract, Order]] = []
+        self.cancelled: list[Order] = []
+        self.ignores_cancels = False
+        self.ignores_modifications = False
+        self.rejects_orders = False
+        self._order_ids = itertools.count(100)
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
         self.pnlSingleEvent = Event("pnlSingleEvent")
         # Orders placed (contract, order) and their trades, in order; the
@@ -202,6 +213,7 @@ class FakeIB:
         self.most_searches_in_flight = 0
 
     async def connectAsync(self, host, port, clientId, timeout, **kwargs):
+        self.client_id = clientId
         if self.rejects:
             self.rejects -= 1
             raise ConnectionError(f"clientId {clientId} already in use?")
@@ -273,6 +285,39 @@ class FakeIB:
         # As ib_async's: new fills with empty reports, those kept by fills()
         # getting the reports
         return [Fill(f.contract, f.execution, CommissionReport(), f.time) for f in self.kept_fills]
+
+    def openTrades(self) -> list[Trade]:
+        return [t for t in self.my_trades if not t.isDone()]
+
+    def rest(self, contract: Contract, order: Order, status: str = "Submitted") -> Trade:
+        """An order of this client resting on IB (a Bracket's leg)."""
+        order.clientId = self.client_id if self.client_id is not None else 11
+        if not order.orderId:
+            order.orderId = next(self._order_ids)
+        trade = Trade(contract, order, OrderStatus(status=status), [], [])
+        self.my_trades.append(trade)
+        return trade
+
+    def placeOrder(self, contract: Contract, order: Order) -> Trade:
+        """As ib_async's: a new order is sent; one with the id of a resting one
+        modifies it (IB confirming by updating the resting order)."""
+        self.placed.append((contract, order))
+        for trade in self.my_trades:
+            if trade.order.orderId == order.orderId and order.orderId:
+                if not self.ignores_modifications:
+                    trade.order.totalQuantity = order.totalQuantity
+                return trade
+        return self.rest(
+            contract, order, "Inactive" if self.rejects_orders else "Submitted"
+        )
+
+    def cancelOrder(self, order: Order):
+        self.cancelled.append(order)
+        if self.ignores_cancels:
+            return
+        for trade in self.my_trades:
+            if trade.order.orderId == order.orderId:
+                trade.orderStatus.status = "Cancelled"
 
     def fills(self) -> list[Fill]:
         return list(self.kept_fills)

@@ -147,6 +147,26 @@ export function saveDrawingChange(change: Change): Promise<void> {
   }
 }
 
+/**
+ * Close a holding at market, or half of it (spec 25). `quantity` is the signed
+ * holding the dialog confirmed; the backend refuses (a 409 with its reason) if
+ * it has changed. Resolves with what was sent.
+ */
+export async function closeHolding(
+  id: number,
+  quantity: number,
+  half: boolean,
+): Promise<{ action: 'BUY' | 'SELL'; quantity: number }> {
+  const response = await fetch(`/api/close/${id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quantity, half }),
+  })
+  const answer = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(response.status, answer?.error ?? response.statusText)
+  return answer
+}
+
 /** The settings: the environment's values and the ones in effect. */
 export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
   return get('/api/settings')

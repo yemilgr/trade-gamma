@@ -1,0 +1,62 @@
+import { useState } from 'react'
+import { closeOrder, closeQuestion } from '../account.ts'
+import { closeHolding, reasonOf } from '../api.ts'
+import type { PositionRow } from '../types.ts'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+
+type Props = {
+  position: PositionRow
+  half: boolean
+  mode: 'paper' | 'live'
+  onDone: () => void
+  onCancel: () => void
+}
+
+/**
+ * Asks to close a holding, or half of it, at market (spec 25): the quantity
+ * that will close and the account's PAPER / LIVE badge. If the backend refuses
+ * (orders of another application on the holding, the holding changed) the
+ * dialog stays with its reason.
+ */
+export function CloseDialog({ position, half, mode, onDone, onCancel }: Props) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { action, quantity } = closeOrder(position, half)
+
+  const go = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await closeHolding(position.id, position.qty, half)
+      onDone()
+    } catch (failure) {
+      setError(reasonOf(failure))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      question={closeQuestion(position, half)}
+      confirm={half ? 'Close Half' : 'Close'}
+      busy={busy}
+      detail={
+        <>
+          <p className="close-detail">
+            <span className={`account-mode account-mode-${mode}`}>
+              {mode === 'paper' ? 'PAPER' : 'LIVE'}
+            </span>{' '}
+            {action === 'SELL' ? 'Sells' : 'Buys'} {quantity} at market
+          </p>
+          {error && (
+            <p className="close-error" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      }
+      onConfirm={go}
+      onCancel={onCancel}
+    />
+  )
+}
