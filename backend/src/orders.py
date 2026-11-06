@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from . import answers
 from .account import AccountStream
 from .answers import NoAnswer, answered
+from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts
 
@@ -27,10 +28,6 @@ Side = Literal["long", "short"]
 # What IB's status of the parent says of the order sent: taken, or turned down
 ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
 REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
-
-
-class Refused(Exception):
-    """An order the rules refuse, in the words the page shows (a 409)."""
 
 
 class OpenRequest(BaseModel):

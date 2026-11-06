@@ -24,7 +24,7 @@ from .config import Config
 from .contracts import Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import OpenRequest, Orders, Refused
+from .orders import OpenRequest, Orders
 from .scheduler import Market, Scheduler
 from .search import Search
 from .spot import NotSubscribed

@@ -300,7 +300,7 @@ def test_a_bad_side_is_a_422(serve, ports, ib):
 
 
 def test_an_order_ib_turns_down_is_refused_with_its_reason(serve, ports, ib):
-    ib.order_status = "Inactive"
+    ib.rejects_orders = True
     paper_account(ib)
     with serve(ports.listen(), **TRADING) as client:
         with_trading(ib, client)
