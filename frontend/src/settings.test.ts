@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   draftsOf,
+  isHidden,
+  selectionOf,
   effectiveOf,
   envPlaceholder,
   formatSetting,
@@ -64,6 +66,11 @@ describe('the table', () => {
       'opt_sl_percent',
       'opt_tp_percent',
       'opt_selection',
+      'opt_min_volume',
+      'opt_min_delta',
+      'opt_target_delta',
+      'opt_num_strikes',
+      'opt_allow_0dte',
     ])
   })
 
@@ -168,6 +175,12 @@ describe('parseSetting', () => {
     expect(error('order_type', 'STP')).toBe('Choose MKT or LMT')
     expect(ok('opt_selection', 'MANUAL')).toBe('manual')
     expect(error('opt_selection', '')).toBe('Choose auto or manual')
+    expect(ok('opt_min_volume', '200')).toBe(200)
+    expect(error('opt_min_volume', '1.5')).toBe('Enter a whole number from 0 to 1000000')
+    expect(error('opt_min_delta', '1.5')).toBe('Enter a number from 0 to 1')
+    expect(error('opt_num_strikes', '0')).toBe('Enter a whole number from 1 to 100')
+    expect(ok('opt_allow_0dte', 'FALSE')).toBe(false)
+    expect(error('opt_allow_0dte', 'maybe')).toBe('Choose true or false')
   })
 })
 
@@ -198,6 +211,11 @@ describe('the Trading tabs', () => {
       'opt_sl_percent',
       'opt_tp_percent',
       'opt_selection',
+      'opt_min_volume',
+      'opt_min_delta',
+      'opt_target_delta',
+      'opt_num_strikes',
+      'opt_allow_0dte',
     ])
   })
 
@@ -308,7 +326,7 @@ describe("the dialog's model", () => {
       'Logging',
       'Trading',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(23)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(28)
   })
 
   it('writes a value as a control holds it', () => {
@@ -381,5 +399,27 @@ describe("when a change takes effect", () => {
     expect(reloadsCharts({ type: "settings" })).toBe(true)
     expect(reloadsCharts({ type: "status" })).toBe(false)
     expect(reloadsCharts({ type: "candle" })).toBe(false)
+  })
+})
+
+describe('the selection-only fields', () => {
+  const find = (key: string) => SETTINGS.find((s) => s.key === key)!
+  it('are hidden while the selection is manual, the ones manual reads stay', () => {
+    expect(selectionOf({ opt_selection: 'MANUAL' }, null)).toBe('manual')
+    expect(selectionOf({}, { opt_selection: 'manual' })).toBe('manual')
+    expect(selectionOf({ opt_selection: 'auto' }, { opt_selection: 'manual' })).toBe('auto')
+    for (const key of ['opt_min_volume', 'opt_min_delta', 'opt_target_delta']) {
+      expect(isHidden(find(key), 'manual')).toBe(true)
+      expect(isHidden(find(key), 'auto')).toBe(false)
+      expect(isHidden(find(key), undefined)).toBe(false)
+    }
+    for (const key of ['opt_num_strikes', 'opt_allow_0dte']) expect(isHidden(find(key), 'manual')).toBe(false)
+  })
+  it('a hidden field with a mistake blocks nothing and is not sent', () => {
+    const drafts = { opt_min_delta: '9', opt_min_volume: '200' }
+    expect(resolveDrafts(drafts, 'auto').errors.opt_min_delta).toBeDefined()
+    const manual = resolveDrafts(drafts, 'manual')
+    expect(manual.errors).toEqual({})
+    expect(manual.overrides).toEqual({ opt_min_volume: 200 })
   })
 })

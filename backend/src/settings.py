@@ -25,7 +25,7 @@ class SettingError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    kind: str  # text, int, float, tickers, level, percent, choice
+    kind: str  # text, int, float, tickers, level, percent, choice, bool
     low: float = 0
     high: float = 0
     # A percent: low itself isn't valid; None (clearing it) always is
@@ -60,6 +60,11 @@ FIELDS: dict[str, Field] = {
     "opt_sl_percent": Field("percent", 0, 100),
     "opt_tp_percent": Field("percent", 0, 100),
     "opt_selection": Field("choice", choices=OPT_SELECTIONS),
+    "opt_min_volume": Field("int", 0, 1_000_000),
+    "opt_min_delta": Field("float", 0, 1),
+    "opt_target_delta": Field("float", 0, 1),
+    "opt_num_strikes": Field("int", 1, 100),
+    "opt_allow_0dte": Field("bool"),
 }
 
 
@@ -91,6 +96,10 @@ def _valid(name: str, field: Field, value: Any):
             if choice.lower() == wanted:
                 return choice
         raise SettingError(name, f"{name} must be one of {', '.join(field.choices)}")
+    if field.kind == "bool":
+        if not isinstance(value, bool):
+            raise SettingError(name, f"{name} must be true or false")
+        return value
     if field.kind == "text":
         if not isinstance(value, str) or not value.strip():
             raise SettingError(name, f"{name} must be some text")

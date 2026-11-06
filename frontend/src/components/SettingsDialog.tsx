@@ -4,6 +4,8 @@ import {
   draftsOf,
   envPlaceholder,
   resolveDrafts,
+  selectionOf,
+  isHidden,
   sectionOf,
   tabOf,
   tabsOf,
@@ -75,7 +77,8 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
     }
   }, [])
 
-  const { overrides: resolved, errors } = resolveDrafts(drafts)
+  const selection = selectionOf(drafts, env)
+  const { overrides: resolved, errors } = resolveDrafts(drafts, selection)
   const parsedSeconds = parseSeconds(secondsText)
   const withErrors = [
     ...sectionsWithErrors(errors),
@@ -87,7 +90,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
   const tabs = notifications ? [] : tabsOf(section.name)
   const tab = tabs.find((t) => t === tabChoice) ?? tabs[0]
   const tabErrors = tabsWithErrors(errors, section.name)
-  const shown = section.settings.filter((s) => !tab || s.tab === tab)
+  const shown = section.settings.filter((s) => (!tab || s.tab === tab) && !isHidden(s, selection))
   const showSection = (name: string, at?: string) => {
     setSectionName(name)
     setTabChoice(at ?? null)
@@ -272,7 +275,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                 <div key={setting.key} className="settings-field">
                   <label htmlFor={id}>{setting.label}</label>
                   <div className="settings-control">
-                    {setting.kind === 'choice' ? (
+                    {setting.kind === 'choice' || setting.kind === 'boolean' ? (
                       <select
                         id={id}
                         value={text || inherited(setting, placeholder) || ''}

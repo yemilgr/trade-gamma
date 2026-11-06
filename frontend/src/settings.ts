@@ -27,12 +27,17 @@ export type SettingKey =
   | 'opt_sl_percent'
   | 'opt_tp_percent'
   | 'opt_selection'
+  | 'opt_min_volume'
+  | 'opt_min_delta'
+  | 'opt_target_delta'
+  | 'opt_num_strikes'
+  | 'opt_allow_0dte'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
 
 /** A value of a setting: text, a number, a list of tickers or a log level. */
-export type SettingValue = string | number | string[]
+export type SettingValue = string | number | boolean | string[]
 
 /** The overrides: a field absent has none; a watchlist of `[]` is an override of none. */
 export type Overrides = Partial<Record<SettingKey, SettingValue>>
@@ -40,10 +45,11 @@ export type Overrides = Partial<Record<SettingKey, SettingValue>>
 /** What the environment gave, or what is in effect: every field. */
 export type Values = Partial<Record<SettingKey, SettingValue | null>>
 
-export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice'
+export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice' | 'boolean'
 
 export const ORDER_TYPES = ['MKT', 'LMT'] as const
 export const OPT_SELECTIONS = ['auto', 'manual'] as const
+export const BOOLEANS = ['true', 'false'] as const
 
 export interface Setting {
   key: SettingKey
@@ -63,6 +69,8 @@ export interface Setting {
   options?: readonly string[]
   /** When a change takes effect. */
   effect: string
+  /** Only the automatic contract selection reads it: hidden while the selection is manual. */
+  autoOnly?: boolean
 }
 
 export const MAX_TICKERS = 30
@@ -262,6 +270,58 @@ export const SETTINGS: readonly Setting[] = [
     options: OPT_SELECTIONS,
     effect: 'Read at each order',
   },
+  {
+    key: 'opt_min_volume', env: 'OPT_MIN_VOLUME',
+    autoOnly: true,
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Min volume',
+    kind: 'integer',
+    min: 0,
+    max: 1000000,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'opt_min_delta', env: 'OPT_MIN_DELTA',
+    autoOnly: true,
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Min |delta|',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'opt_target_delta', env: 'OPT_TARGET_DELTA',
+    autoOnly: true,
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Target delta',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'opt_num_strikes', env: 'OPT_NUM_STRIKES',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Strikes per expiration',
+    kind: 'integer',
+    min: 1,
+    max: 100,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'opt_allow_0dte', env: 'OPT_ALLOW_0DTE',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Allow 0DTE',
+    kind: 'boolean',
+    options: BOOLEANS,
+    effect: 'Read at each order',
+  },
 ]
 
 /**
@@ -310,6 +370,12 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
       const last = options[options.length - 1]
       return { ok: false, error: `Choose ${options.slice(0, -1).join(', ')} or ${last}` }
     }
+    case 'boolean': {
+      const lower = trimmed.toLowerCase()
+      return lower === 'true' || lower === 'false'
+        ? { ok: true, value: lower === 'true' }
+        : { ok: false, error: 'Choose true or false' }
+    }
     case 'integer':
     case 'number': {
       const whole = setting.kind === 'integer'
@@ -341,6 +407,7 @@ function validValue(key: string, raw: unknown): SettingValue | undefined {
     const parsed = parseSetting(setting.key, raw.join(','))
     return parsed.ok ? parsed.value : undefined
   }
+  if (setting.kind === 'boolean') return typeof raw === 'boolean' ? raw : undefined
   const isNumeric = setting.kind === 'integer' || setting.kind === 'number'
   if (isNumeric ? typeof raw !== 'number' : typeof raw !== 'string') return undefined
   const parsed = parseSetting(setting.key, String(raw))
@@ -445,7 +512,7 @@ export function draftsOf(overrides: Overrides): Drafts {
 }
 
 /** The overrides the drafts make, and the message of each draft that is invalid (left out of them). */
-export function resolveDrafts(drafts: Drafts): {
+export function resolveDrafts(drafts: Drafts, selection?: string): {
   overrides: Overrides
   errors: Partial<Record<SettingKey, string>>
 } {
@@ -458,9 +525,23 @@ export function resolveDrafts(drafts: Drafts): {
     if (setting.kind !== 'list' && text.trim() === '') continue
     const parsed = parseSetting(setting.key, text)
     if (parsed.ok) overrides[setting.key] = parsed.value
-    else errors[setting.key] = parsed.error
+    // A hidden field's mistake is out of sight: it blocks nothing and is not sent
+    else if (!isHidden(setting, selection)) errors[setting.key] = parsed.error
   }
   return { overrides, errors }
+}
+
+/** The contract selection in effect: the draft's, else the environment's. */
+export function selectionOf(drafts: Drafts, env: Values | null): string | undefined {
+  const draft = drafts.opt_selection?.trim().toLowerCase()
+  if (draft) return draft
+  const inherited = env?.opt_selection
+  return typeof inherited === 'string' ? inherited.toLowerCase() : undefined
+}
+
+/** Whether a field is left out of the dialog for the selection in effect. */
+export function isHidden(setting: Setting, selection: string | undefined): boolean {
+  return setting.autoOnly === true && selection === 'manual'
 }
 
 /** The section a field is in. */

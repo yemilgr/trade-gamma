@@ -73,8 +73,8 @@ def test_a_watchlist_holds_30_tickers_at_most():
         validate({"gex_watchlist": [1]})
 
 
-def test_there_are_the_tables_23_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 23
+def test_there_are_the_tables_28_settings_and_not_the_port_nor_the_database():
+    assert len(FIELDS) == 28
     for field in ("api_port", "gex_db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -268,3 +268,25 @@ def test_no_trading_setting_reloads_the_charts_nor_refreshes_a_consumer():
     assert len(trading) == 10
     assert not trading & VISIBLE_FIELDS
     assert not trading & GEX_FIELDS
+
+
+def test_the_option_selection_filters_are_in_range_and_the_0dte_flag_is_a_boolean():
+    assert validate({"opt_min_volume": 200, "opt_min_delta": 0.3, "opt_target_delta": 0.5, "opt_num_strikes": 10}) == {
+        "opt_min_volume": 200,
+        "opt_min_delta": 0.3,
+        "opt_target_delta": 0.5,
+        "opt_num_strikes": 10,
+    }
+    assert validate({"opt_allow_0dte": False}) == {"opt_allow_0dte": False}
+    for field, bad in (
+        ("opt_min_volume", -1),
+        ("opt_min_volume", 1.5),
+        ("opt_min_delta", 1.5),
+        ("opt_target_delta", -0.1),
+        ("opt_num_strikes", 0),
+        ("opt_allow_0dte", "false"),
+        ("opt_allow_0dte", 0),
+    ):
+        with pytest.raises(SettingError) as raised:
+            validate({field: bad})
+        assert raised.value.field == field
