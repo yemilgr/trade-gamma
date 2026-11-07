@@ -145,6 +145,20 @@ export const MAXIMIZE_CHART: Shortcut = {
   matches: (event) => altOnly(event) && event.key === 'Enter',
 }
 
+/** ⌥+click on a chart: maximizes it, or restores the layout. Only the primary button, no other modifier. */
+export function isMaximizeClick(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; button: number }): boolean {
+  return event.button === 0 && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+}
+
+// The pointer's twin of MAXIMIZE_CHART, handled by LayoutGrid: no key, so it
+// only shows in the help
+export const MAXIMIZE_CLICK: Shortcut = {
+  hint: IS_MAC ? '⌥Click' : 'Alt Click',
+  keys: '',
+  description: 'Maximize or restore the chart clicked',
+  matches: () => false,
+}
+
 /** The chart, from 0, that ⌥1–⌥4 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
 export function activatedChart(event: KeyboardEvent): number | null {
   const digit = /^Digit([1-4])$/.exec(event.code)
@@ -164,7 +178,7 @@ export const ACTIVATE_CHART: Shortcut = {
 export const NEXT_CHART: Shortcut = {
   hint: IS_MAC ? 'Tab · ⇧Tab' : 'Tab · Shift Tab',
   keys: 'Tab Shift+Tab',
-  description: 'Next or previous chart, from a chart',
+  description: 'Next or previous chart, from a chart (maximized too)',
   matches: (event) => event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey,
 }
 
@@ -230,6 +244,7 @@ export const SHORTCUTS: Shortcut[] = [
   OPEN_CALL,
   OPEN_PUT,
   MAXIMIZE_CHART,
+  MAXIMIZE_CLICK,
   ACTIVATE_CHART,
   NEXT_CHART,
   SHORTCUTS_HELP,

@@ -4,6 +4,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react'
@@ -20,7 +21,7 @@ import {
   type Rect,
   type Sizes,
 } from '../layout.ts'
-import { chartStep, NEXT_CHART } from '../shortcut.ts'
+import { chartStep, isMaximizeClick, NEXT_CHART } from '../shortcut.ts'
 
 type Props = {
   layout: Layout
@@ -31,6 +32,8 @@ type Props = {
   labels: string[]
   // A press on a chart, before the chart hears it, or Tab from one
   onActivate: (index: number) => void
+  // ⌥+click on a chart: it is maximized, or the layout restored
+  onToggleMaximize: (index: number) => void
   // The sizes once a divider is let go of, or double-clicked
   onSizes: (sizes: Sizes) => void
   // The chart at an index
@@ -80,10 +83,10 @@ function dividerStyle({ direction, x, y, length }: Divider): CSSProperties {
  * shares them out equally. The charts are siblings keyed by their index,
  * so one that stays in another layout isn't made again. The active one,
  * with more than one shown, is outlined; maximized, it alone is shown.
- * With the focus on a chart, Tab activates the next one (Shift+Tab the one
+ * ⌥+click on a chart maximizes it or restores the layout. With the focus on a chart, Tab (maximized too) activates the next one (Shift+Tab the one
  * before), and the focus follows the active chart wherever it goes.
  */
-export function LayoutGrid({ layout, maximized, labels, onActivate, onSizes, children }: Props) {
+export function LayoutGrid({ layout, maximized, labels, onActivate, onToggleMaximize, onSizes, children }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const cells = useRef<(HTMLDivElement | null)[]>([])
   const drag = useRef<Drag | null>(null)
@@ -113,9 +116,13 @@ export function LayoutGrid({ layout, maximized, labels, onActivate, onSizes, chi
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // From the chart itself, not a button in its legend; with one shown,
     // Tab is the browser's
-    if (!NEXT_CHART.matches(event.nativeEvent) || event.target !== event.currentTarget || !several) return
+    if (!NEXT_CHART.matches(event.nativeEvent) || event.target !== event.currentTarget || rects.length < 2) return
     event.preventDefault()
     onActivate(nextActive(layout, chartStep(event.nativeEvent)).active)
+  }
+
+  const swallowMaximizeClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (isMaximizeClick(event) && rects.length > 1) event.stopPropagation()
   }
 
   const along = (divider: Divider, event: PointerEvent) =>
@@ -172,7 +179,17 @@ export function LayoutGrid({ layout, maximized, labels, onActivate, onSizes, chi
           tabIndex={0}
           aria-label={labels[index]}
           onKeyDown={onKeyDown}
+          // The chart (Lightweight Charts hears mousedown) must not act on ⌥+click
+          onMouseDownCapture={swallowMaximizeClick}
+          onClickCapture={swallowMaximizeClick}
           onPointerDownCapture={(event) => {
+            if (isMaximizeClick(event) && rects.length > 1) {
+              event.preventDefault()
+              onActivate(index)
+              onToggleMaximize(index)
+              event.currentTarget.focus({ preventScroll: true })
+              return
+            }
             // Before the chart hears it, which it still does
             onActivate(index)
             event.currentTarget.focus({ preventScroll: true })

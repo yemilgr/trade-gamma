@@ -294,6 +294,11 @@ function App() {
     openOrder !== null ||
     closeDialogOpen
 
+  // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
+  const toggleMaximize = () => {
+    if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
+  }
+
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
   useEffect(() => saveDrawer(drawer), [drawer])
@@ -956,6 +961,7 @@ function App() {
             return `Chart ${index + 1}: ${asked.symbol} ${asked.interval}`
           })}
           onActivate={activate}
+          onToggleMaximize={toggleMaximize}
           onSizes={keepSizes}
         >
           {(index) => {

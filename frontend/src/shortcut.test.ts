@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  isMaximizeClick,
   ACCOUNT,
   ACTIVATE_CHART,
   activatedChart,
@@ -469,5 +470,17 @@ describe('the help lists the trading shortcuts', () => {
       expect(SHORTCUTS).toContain(shortcut)
     }
     expect(SHORTCUTS.map((s) => s.hint)).toEqual(expect.arrayContaining(['Ctrl L', 'Ctrl S', 'Ctrl C', 'Ctrl P']))
+  })
+})
+
+describe('isMaximizeClick', () => {
+  const base = { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, button: 0 }
+  test('is Alt and the primary button only', () => {
+    expect(isMaximizeClick(base)).toBe(true)
+    expect(isMaximizeClick({ ...base, altKey: false })).toBe(false)
+    expect(isMaximizeClick({ ...base, shiftKey: true })).toBe(false)
+    expect(isMaximizeClick({ ...base, metaKey: true })).toBe(false)
+    expect(isMaximizeClick({ ...base, ctrlKey: true })).toBe(false)
+    expect(isMaximizeClick({ ...base, button: 2 })).toBe(false)
   })
 })
