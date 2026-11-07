@@ -256,7 +256,8 @@ export function emaCloud(candles: readonly Candle[]): {
   }
   for (const { time, value: slowValue } of slow) {
     const fastValue = fastAt.get(time)!
-    const next: Tone = fastValue > slowValue ? 'up' : fastValue < slowValue ? 'down' : (tone ?? 'up')
+    const next: Tone | null = fastValue > slowValue ? 'up' : fastValue < slowValue ? 'down' : tone
+    if (next === null) continue
     if (next !== tone) {
       out.upper.push([])
       out.lower.push([])

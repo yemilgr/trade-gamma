@@ -52,6 +52,9 @@ export function strokePoints(
   ]
 }
 
+// The EMA cloud's outline, a gray that reads on dark and light themes
+const CLOUD_EDGE = 'rgba(128, 128, 128, 0.55)'
+
 /**
  * The indicators on, as thin lines over the candles and the bars' strip
  * and under the bubbles, each stretch apart; and each one's last value
@@ -61,9 +64,6 @@ export function strokePoints(
  * made it hears, on each change, what each indicator draws over the candles
  * it has (the live ones too), so the dropdown says just that.
  */
-// The EMA cloud's outline, a gray that reads on dark and light themes
-const CLOUD_EDGE = 'rgba(128, 128, 128, 0.55)'
-
 export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private candles: readonly Candle[] = []
   private interval: Interval | null = null

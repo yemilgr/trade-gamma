@@ -377,11 +377,11 @@ describe('the EMA Cloud', () => {
     expect(emaCloud(candlesAt(THU_OPEN, flat.slice(1))).upper).toEqual([])
   })
 
-  test('nothing while the close is between the averages and there is no state yet', () => {
+  test('nothing while the averages are equal and there is no state yet', () => {
     expect(cloud([]).upper).toEqual([])
   })
 
-  test('green after a close over the EMA 9, between the EMA 9 and the EMA 21', () => {
+  test('green while the EMA 9 is over the EMA 21, between the two', () => {
     const { upper, lower, tones } = cloud([110])
     expect(tones).toEqual(['up'])
     const [high] = upper[0].slice(-1)
@@ -390,20 +390,23 @@ describe('the EMA Cloud', () => {
     expect(low.value).toBeCloseTo(100 + 10 * (2 / 22), 6)
   })
 
-  test('red after a close under the EMA 21', () => {
+  test('red while the EMA 9 is under the EMA 21', () => {
     expect(cloud([90]).tones).toEqual(['down'])
   })
 
-  test('keeps its color while the close is between the averages', () => {
-    // Up, then falls to between the EMA 21 and the EMA 9
-    const { tones } = cloud([110, 108, 106])
-    expect(tones).toEqual(['up'])
+  test('keeps green when a close falls under the EMA 9 but the EMA 9 is still over', () => {
+    expect(cloud([110, 108, 100]).tones).toEqual(['up'])
   })
 
-  test('changes color when a close crosses the other average, the stretches touching', () => {
-    const { upper, tones } = cloud([110, 60])
+  test('changes color at the crossing, the stretches meeting there', () => {
+    const { upper, lower, tones } = cloud([110, 108, 60, 50])
     expect(tones).toEqual(['up', 'down'])
-    expect(upper[1][0].time).toBe(upper[0].at(-1)!.time)
+    const cross = upper[0].at(-1)!
+    expect(upper[1][0]).toEqual(cross)
+    expect(lower[0].at(-1)).toEqual({ time: cross.time, value: cross.value })
+    expect(lower[1][0]).toEqual({ time: cross.time, value: cross.value })
+    // Between the two candles it falls between
+    expect(cross.time).toBeGreaterThan(THU_OPEN + 21 * 300)
   })
 
   test('is on the dropdown with the others, and says why when it has nothing', () => {
