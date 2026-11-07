@@ -11,11 +11,13 @@ import type {
 } from 'lightweight-charts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import {
+  DEFAULT_INDICATOR_SETTINGS,
   INDICATORS,
   indicatorLines,
   indicatorStatuses,
   withLiveCandle,
   type Indicator,
+  type IndicatorSettings,
   type IndicatorStatuses,
   type PerIndicator,
   type Segment,
@@ -28,6 +30,8 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 // An indicator on, with its color and its stretches over the candles
 type Line = {
   indicator: Indicator
+  // On the price axis, before the last value: the opening range's two are apart
+  title: string
   color: string
   segments: Segment[]
   lower: Segment[]
@@ -68,6 +72,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private candles: readonly Candle[] = []
   private interval: Interval | null = null
   private on: IndicatorLayers | null = null
+  private settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS
   private colors: Partial<PerIndicator<string>> = {}
   private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
@@ -127,6 +132,12 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.recompute()
   }
 
+  /** What the indicators that have a choice are worked out with. */
+  setSettings(settings: IndicatorSettings) {
+    this.settings = settings
+    this.recompute()
+  }
+
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
     this.chart = chart
     this.series = series
@@ -175,18 +186,41 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private recompute() {
     const { on, candles, interval } = this
     if (interval === null) return
-    const lines = indicatorLines(candles, interval)
+    const { settings } = this
+    const lines = indicatorLines(candles, interval, settings)
+    const context = { ...settings, interval }
     // The band follows the VWAP: with its line off, it isn't drawn
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
-      .map((indicator) => ({
-        indicator,
-        color: this.colors[indicator.id] ?? '',
-        segments: lines[indicator.id].segments,
-        lower: indicator.lower?.(candles) ?? [],
-        tones: (indicator.tones?.(candles) ?? []).map((tone) =>
-          tone === 'down' ? (this.downColors[indicator.id] ?? '') : (this.colors[indicator.id] ?? ''),
-        ),
-      }))
+      .flatMap((indicator): Line[] => {
+        const color = this.colors[indicator.id] ?? ''
+        // The opening range is two lines, its high and its low, each with its own label
+        if (indicator.id === 'openingRange') {
+          const title = `${indicator.title}H ${settings.orMinutes}`
+          return [
+            { indicator, title, color, segments: lines[indicator.id].segments, lower: [], tones: [] },
+            {
+              indicator,
+              title: `${indicator.title}L ${settings.orMinutes}`,
+              color,
+              segments: indicator.lower?.(candles, context) ?? [],
+              lower: [],
+              tones: [],
+            },
+          ]
+        }
+        return [
+          {
+            indicator,
+            title: indicator.title,
+            color,
+            segments: lines[indicator.id].segments,
+            lower: indicator.lower?.(candles, context) ?? [],
+            tones: (indicator.tones?.(candles) ?? []).map((tone) =>
+              tone === 'down' ? (this.downColors[indicator.id] ?? '') : color,
+            ),
+          },
+        ]
+      })
       .filter((line) => line.segments.length > 0)
     // A volume-bar indicator draws no line: GexChart colors its bars by it
     this.rvol = new Map(
@@ -196,7 +230,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     )
     this.lines = this.lines.filter((line) => !line.indicator.bars)
     this.axisViews = this.lines
-      .filter((line) => !line.indicator.lower)
+      .filter((line) => line.lower.length === 0)
       .map((line) => this.axisView(line))
     this.requestUpdate?.()
     const statuses = indicatorStatuses(lines)
@@ -208,11 +242,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   // The last value of the last stretch, titled: `20 763.53`
-  private axisView({ indicator, color, segments }: Line): ISeriesPrimitiveAxisView {
+  private axisView({ title, color, segments }: Line): ISeriesPrimitiveAxisView {
     const value = segments.at(-1)!.at(-1)!.value
     return {
       coordinate: () => this.series?.priceToCoordinate(value) ?? -1,
-      text: () => `${indicator.title} ${this.series?.priceFormatter().format(value) ?? value}`,
+      text: () => `${title} ${this.series?.priceFormatter().format(value) ?? value}`,
       textColor: () => this.labelText,
       backColor: () => color,
       visible: () => this.series?.priceToCoordinate(value) != null,

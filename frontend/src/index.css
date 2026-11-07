@@ -62,6 +62,7 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #fb923c;
   --indicator-pdl: #2dd4bf;
+  --indicator-or: #cbd5e1;
   /* Volume bars with an unusual relative volume (RVOL): from 1.5x and from 3x */
   --rvol-elevated: rgba(245, 158, 11, 0.55);
   --rvol-high: rgba(245, 158, 11, 0.95);
@@ -176,6 +177,7 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --indicator-or: #475569;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #3b4252;
@@ -243,6 +245,7 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --indicator-or: #475569;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #1c1f26;
@@ -311,6 +314,7 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --indicator-or: #475569;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #3b4252;
@@ -1335,6 +1339,12 @@ kbd {
 .menu-interval-grid button[aria-pressed='true'] {
   border-color: var(--spot);
   color: var(--text);
+}
+
+/* Short text toggle buttons (the opening range's minutes), beside a switch */
+.menu-segmented-compact button {
+  width: 28px;
+  height: 22px;
 }
 
 /* Icon toggle buttons (RVOL's modes), beside a switch on one line */

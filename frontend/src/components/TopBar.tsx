@@ -1,5 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
+import type { OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
@@ -52,6 +53,7 @@ type Props = {
   // on the chart, and if not, why
   indicatorLayers: IndicatorLayers
   rvolMode: RvolMode
+  orMinutes: OrMinutes
   indicatorStatuses: IndicatorStatuses
   // The page's theme
   theme: ThemeId
@@ -78,6 +80,7 @@ type Props = {
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void
   onRvolMode: (mode: RvolMode) => void
+  onOrMinutes: (minutes: OrMinutes) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -99,6 +102,7 @@ export function TopBar({
   layers,
   indicatorLayers,
   rvolMode,
+  orMinutes,
   indicatorStatuses,
   theme,
   drawingsUnsaved,
@@ -119,6 +123,7 @@ export function TopBar({
   onLayers,
   onIndicatorLayers,
   onRvolMode,
+  onOrMinutes,
   onTheme,
 }: Props) {
   return (
@@ -165,6 +170,8 @@ export function TopBar({
         onLayers={onIndicatorLayers}
         rvolMode={rvolMode}
         onRvolMode={onRvolMode}
+        orMinutes={orMinutes}
+        onOrMinutes={onOrMinutes}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

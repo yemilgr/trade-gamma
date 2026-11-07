@@ -2,7 +2,7 @@
 // interval shown (the one in progress too), as TradingView does
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
-import type { Interval } from './interval.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
@@ -13,7 +13,21 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
+  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange'
+
+// What the user chooses of the indicators that have a choice
+export const OR_MINUTES = [5, 15, 30] as const
+export type OrMinutes = (typeof OR_MINUTES)[number]
+export type IndicatorSettings = { orMinutes: OrMinutes }
+export const DEFAULT_OR_MINUTES: OrMinutes = 15
+export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = { orMinutes: DEFAULT_OR_MINUTES }
+
+/** The duration value names; 15 if it names none. */
+export function orMinutesOf(value: unknown): OrMinutes {
+  return OR_MINUTES.find((minutes) => minutes === value) ?? DEFAULT_OR_MINUTES
+}
+// What an indicator is worked out with besides the candles
+export type IndicatorContext = IndicatorSettings & { interval: Interval }
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -32,15 +46,15 @@ export type Indicator = {
   // Not a line: it colors the volume bars (`segments` holds its value at each candle)
   bars?: true
   // A filled band instead of a line: its upper edge is `segments`, its lower this
-  lower?: (candles: readonly Candle[]) => Segment[]
+  lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // A band that changes color: the CSS variable of its color while bearish
   // (`color` is the bullish one) and the state of each of its stretches
   downColor?: string
   tones?: (candles: readonly Candle[]) => Tone[]
   // Its stretches over these candles, in time order
-  segments: (candles: readonly Candle[]) => Segment[]
+  segments: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // Why it has none over candles that are there, at this interval
-  notice: (interval: Interval) => Notice
+  notice: (interval: Interval, candles: readonly Candle[], settings: IndicatorSettings) => Notice
 }
 
 // The state of one stretch of a cloud
@@ -104,7 +118,7 @@ const RELATIVE_VOLUME: Indicator = {
   title: 'RVOL',
   color: '--rvol-high',
   bars: true,
-  segments: rvol,
+  segments: (candles) => rvol(candles),
   // Disabled only when no candle has volume (an index)
   notice: () => ({ text: 'no data', disables: false }),
 }
@@ -135,6 +149,27 @@ function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
   }
 }
 
+const OPENING_RANGE: Indicator = {
+  id: 'openingRange',
+  name: 'Opening range',
+  title: 'OR',
+  color: '--indicator-or',
+  dash: [6, 4],
+  segments: (candles, { orMinutes, interval }) => openingRange(candles, orMinutes, interval).high,
+  lower: (candles, { orMinutes, interval }) => openingRange(candles, orMinutes, interval).low,
+  notice: (interval, candles, { orMinutes }) => {
+    const { status } = openingRange(candles, orMinutes, interval)
+    switch (status.state) {
+      case 'forming':
+        return { text: `forming until ${status.until}`, disables: false }
+      case 'not-divisible':
+        return { text: `range doesn't fit ${interval} candles`, disables: true }
+      default:
+        return { text: 'no opening candles', disables: false }
+    }
+  },
+}
+
 // In the dropdown's order, and its summary's
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
@@ -148,6 +183,7 @@ export const INDICATORS: readonly Indicator[] = [
   movingAverage(200),
   previousDayLevel('pdh'),
   previousDayLevel('pdl'),
+  OPENING_RANGE,
 ]
 
 // Something of each indicator
@@ -172,13 +208,15 @@ export type IndicatorLine = { segments: Segment[]; notice: Notice | null }
 export function indicatorLines(
   candles: readonly Candle[],
   interval: Interval,
+  settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
 ): PerIndicator<IndicatorLine> {
+  const context = { ...settings, interval }
   return perIndicator((indicator) => {
-    const segments = indicator.segments(candles)
+    const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
     return {
       segments,
-      notice: drawsNothing ? indicator.notice(interval) : null,
+      notice: drawsNothing ? indicator.notice(interval, candles, settings) : null,
     }
   })
 }
@@ -205,10 +243,71 @@ export function indicatorStatuses(lines: PerIndicator<IndicatorLine>): Indicator
  * What the dropdown's button says: the titles of those on that are drawn,
  * in order (VWAP · 20 · 200), or "ninguno".
  */
-export function indicatorSummary(on: IndicatorLayers, statuses: IndicatorStatuses): string {
+export function indicatorSummary(
+  on: IndicatorLayers,
+  statuses: IndicatorStatuses,
+  settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
+): string {
   // The band is the VWAP's, on its line, so it names nothing of its own
   const drawn = INDICATORS.filter(({ id }) => id !== 'vwapBand' && on[id] && statuses[id].drawable)
-  return drawn.map((indicator) => indicator.title).join(' · ') || 'none'
+  return drawn.map((indicator) => titleOf(indicator, settings)).join(' · ') || 'none'
+}
+
+/** An indicator's title, with the choice it carries (OR 15). */
+export function titleOf(indicator: Indicator, settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS): string {
+  return indicator.id === 'openingRange' ? `${indicator.title} ${settings.orMinutes}` : indicator.title
+}
+
+const OPEN_MINUTE = 9 * 60 + 30
+
+export type OpeningRangeStatus =
+  | { state: 'ready' }
+  | { state: 'forming'; until: string }
+  | { state: 'no-candles' }
+  | { state: 'not-divisible' }
+
+/**
+ * The high and the low of the first `minutes` of the last session, from 9:30
+ * ET, each as a level from the first candle after them to the last one: none
+ * while the window forms, with no candle at the open, or when the candles of
+ * this interval don't divide it, so it is never inexact. The regular hours'
+ * candles alone, so the premarket doesn't count.
+ */
+export function openingRange(
+  candles: readonly Candle[],
+  minutes: number,
+  interval: Interval,
+): { high: Segment[]; low: Segment[]; status: OpeningRangeStatus } {
+  const none = (status: OpeningRangeStatus) => ({ high: [], low: [], status })
+  if (minutes % (intervalSeconds(interval) / 60) !== 0) return none({ state: 'not-divisible' })
+  const session = lastSession(candles)
+  if (session.length === 0 || minuteET(session[0].time) !== OPEN_MINUTE) {
+    return none({ state: 'no-candles' })
+  }
+  const end = OPEN_MINUTE + minutes
+  const inside = session.filter((candle) => minuteET(candle.time) < end)
+  const after = session.slice(inside.length)
+  if (after.length === 0) {
+    const pad = (value: number) => String(value).padStart(2, '0')
+    return none({ state: 'forming', until: `${pad(Math.floor(end / 60))}:${pad(end % 60)}` })
+  }
+  const level = (value: number): Segment[] => {
+    const from = after[0].time
+    const to = after[after.length - 1].time
+    return [
+      from === to
+        ? [{ time: from, value }]
+        : [
+            { time: from, value },
+            { time: to, value },
+          ],
+    ]
+  }
+  return {
+    high: level(Math.max(...inside.map((candle) => candle.high))),
+    low: level(Math.min(...inside.map((candle) => candle.low))),
+    status: { state: 'ready' },
+  }
 }
 
 /**

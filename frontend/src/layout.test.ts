@@ -82,8 +82,9 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
       wallFloor: 0.6,
       wallSeconds: 60,
     },
-    indicators: { vwap: false, vwapBand: false, rvol: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false },
+    indicators: { vwap: false, vwapBand: false, rvol: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false, openingRange: false },
     rvolMode: 'volume',
+    orMinutes: 15,
   }
 }
 
@@ -201,9 +202,9 @@ describe('syncChange', () => {
     const gex = { ...chart('X').gex, bars: false }
     const liquidity = { ...chart('X').liquidity, map: false }
     const indicators = { ...chart('X').indicators, vwap: true }
-    const changed = syncChange(on, 1, { gex, liquidity, indicators, rvolMode: 'histogram' })
+    const changed = syncChange(on, 1, { gex, liquidity, indicators, rvolMode: 'histogram', orMinutes: 30 })
     for (const c of changed.charts) {
-      expect(c).toMatchObject({ gex, liquidity, indicators, rvolMode: 'histogram' })
+      expect(c).toMatchObject({ gex, liquidity, indicators, rvolMode: 'histogram', orMinutes: 30 })
     }
   })
 
@@ -218,6 +219,20 @@ describe('syncChange', () => {
       }),
     )
     expect(loadLayout().charts.map((c) => c.rvolMode)).toEqual(['candles', 'volume'])
+  })
+
+  test('reads a kept opening range duration, 15 for one it cannot read', () => {
+    stubStorage(
+      kept({
+        kind: '2-cols',
+        charts: [
+          { symbol: 'SPY', orMinutes: 30 },
+          { symbol: 'QQQ', orMinutes: 7 },
+          { symbol: 'IWM' },
+        ],
+      }),
+    )
+    expect(loadLayout().charts.map((c) => c.orMinutes)).toEqual([30, 15, 15])
   })
 
   test('leaves the layout as it was', () => {

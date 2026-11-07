@@ -4,6 +4,7 @@ import {
   indicatorLines,
   indicatorStatuses,
   indicatorSummary,
+  openingRange,
   sma,
   ema,
   emaCloud,
@@ -270,6 +271,7 @@ describe("the dropdown's summary", () => {
     sma200: true,
     pdh: false,
     pdl: false,
+    openingRange: false,
   }
   // What the chart says of each indicator over these candles
   const over = (candles: Candle[]) => indicatorStatuses(indicatorLines(candles, '1h'))
@@ -289,6 +291,7 @@ describe("the dropdown's summary", () => {
           sma200: true,
           pdh: false,
           pdl: false,
+          openingRange: false,
         },
         statuses,
       ),
@@ -310,6 +313,7 @@ describe("the dropdown's summary", () => {
           sma200: false,
           pdh: false,
           pdl: false,
+          openingRange: false,
         },
         statuses,
       ),
@@ -464,5 +468,114 @@ describe('the relative volume', () => {
 
   test('buckets: normal under 1.5, elevated from 1.5, high from 3', () => {
     expect([1.49, 1.5, 2.99, 3].map(rvolBucket)).toEqual(['normal', 'elevated', 'elevated', 'high'])
+  })
+})
+
+describe('the opening range', () => {
+  const DAY = 86400
+  // Candles every `seconds` from a session's open, with these closes, a 1 point range around each
+  function every(seconds: number, open: number, closes: number[], volume: number | null = 1000): Candle[] {
+    return closes.map((close, index) => ({
+      time: open + index * seconds,
+      open: close,
+      high: close + 1,
+      low: close - 1,
+      close,
+      volume,
+    }))
+  }
+
+  test("is the first N minutes' high and low, from the first candle after them to the last", () => {
+    const candles = every(300, THU_OPEN, [100, 105, 95, 110, 111, 112])
+    const { high, low, status } = openingRange(candles, 15, '5m')
+    expect(status).toEqual({ state: 'ready' })
+    expect(high).toEqual([
+      [
+        { time: THU_OPEN + 900, value: 106 },
+        { time: THU_OPEN + 1500, value: 106 },
+      ],
+    ])
+    expect(low[0].map((point) => point.value)).toEqual([94, 94])
+  })
+
+  test('is a lone point when the first candle after the window is the last', () => {
+    const { high } = openingRange(every(300, THU_OPEN, [100, 101]), 5, '5m')
+    expect(high).toEqual([[{ time: THU_OPEN + 300, value: 101 }]])
+  })
+
+  test('draws nothing while the window forms, and says when it ends', () => {
+    for (const closes of [[100], [100, 105], [100, 105, 95]]) {
+      const result = openingRange(every(300, THU_OPEN, closes), 15, '5m')
+      expect(result.high).toEqual([])
+      expect(result.status).toEqual({ state: 'forming', until: '09:45' })
+    }
+    expect(openingRange(every(300, THU_OPEN, [100, 105]), 30, '5m').status).toEqual({
+      state: 'forming',
+      until: '10:00',
+    })
+  })
+
+  test('has none for a session with no candle at the open', () => {
+    const late = every(300, THU_OPEN + 300, [100, 105, 95, 110, 111])
+    expect(openingRange(late, 15, '5m')).toEqual({ high: [], low: [], status: { state: 'no-candles' } })
+    expect(openingRange([], 15, '5m').status).toEqual({ state: 'no-candles' })
+  })
+
+  test("has none when the candles don't divide the window", () => {
+    const tens = every(600, THU_OPEN, [100, 105, 95, 110])
+    expect(openingRange(tens, 15, '10m')).toEqual({ high: [], low: [], status: { state: 'not-divisible' } })
+    expect(openingRange(tens, 30, '10m').status).toEqual({ state: 'ready' })
+    const hours = every(3600, THU_OPEN, [100, 105])
+    expect(openingRange(hours, 30, '1h').status).toEqual({ state: 'not-divisible' })
+    expect(openingRange(every(900, THU_OPEN, [100, 105]), 15, '15m').status).toEqual({ state: 'ready' })
+  })
+
+  test('is fixed once the window is over: later candles change nothing', () => {
+    const candles = every(300, THU_OPEN, [100, 105, 95, 110])
+    const before = openingRange(candles, 15, '5m')
+    const live = { time: THU_OPEN + 1200, open: 110, high: 500, low: 1, close: 110, volume: 1 }
+    const after = openingRange(withLiveCandle(candles, live), 15, '5m')
+    expect(after.high[0].map((point) => point.value)).toEqual([106, 106])
+    expect(after.low[0].map((point) => point.value)).toEqual([94, 94])
+    expect(before.high[0][0]).toEqual(after.high[0][0])
+  })
+
+  test("is the last session's alone, a past one's too", () => {
+    const candles = [
+      ...every(300, THU_OPEN, [100, 105, 95, 110]),
+      ...every(300, THU_OPEN + DAY, [200, 205, 195, 210]),
+    ]
+    const { high, low } = openingRange(candles, 15, '5m')
+    expect(high[0][0]).toEqual({ time: THU_OPEN + DAY + 900, value: 206 })
+    expect(low[0][0].value).toBe(194)
+  })
+
+  test('needs no volume: an index has it', () => {
+    const { status } = openingRange(every(300, THU_OPEN, [100, 105, 95, 110], null), 15, '5m')
+    expect(status).toEqual({ state: 'ready' })
+  })
+
+  test('says in the dropdown why it has none, and disables the switch only for the interval', () => {
+    const settings = { orMinutes: 15 as const }
+    const forming = indicatorLines(every(300, THU_OPEN, [100, 105]), '5m', settings).openingRange
+    expect(forming.notice).toEqual({ text: 'forming until 09:45', disables: false })
+    const late = indicatorLines(every(300, THU_OPEN + 300, [100, 105]), '5m', settings).openingRange
+    expect(late.notice).toEqual({ text: 'no opening candles', disables: false })
+    const hours = indicatorLines(every(3600, THU_OPEN, [100, 105]), '1h', { orMinutes: 30 }).openingRange
+    expect(hours.notice).toEqual({ text: "range doesn't fit 1h candles", disables: true })
+    const ready = indicatorLines(every(300, THU_OPEN, [100, 105, 95, 110]), '5m', settings).openingRange
+    expect(ready.notice).toBeNull()
+  })
+
+  test('is in the summary with its duration, only when on and drawn', () => {
+    const candles = every(300, THU_OPEN, [100, 105, 95, 110])
+    const settings = { orMinutes: 15 as const }
+    const statuses = indicatorStatuses(indicatorLines(candles, '5m', settings))
+    const off = Object.fromEntries(INDICATORS.map(({ id }) => [id, false])) as Parameters<typeof indicatorSummary>[0]
+    expect(indicatorSummary({ ...off, openingRange: true }, statuses, settings)).toBe('OR 15')
+    expect(indicatorSummary({ ...off, openingRange: true }, statuses, { orMinutes: 30 })).toBe('OR 30')
+    expect(indicatorSummary(off, statuses, settings)).toBe('none')
+    const forming = indicatorStatuses(indicatorLines(candles.slice(0, 2), '5m', settings))
+    expect(indicatorSummary({ ...off, openingRange: true }, forming, settings)).toBe('none')
   })
 })
