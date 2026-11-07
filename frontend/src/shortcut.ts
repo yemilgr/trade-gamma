@@ -39,6 +39,11 @@ function altOnly(event: KeyboardEvent): boolean {
   return event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
 }
 
+// Only ⌥ (Alt) and Shift
+function altShiftOnly(event: KeyboardEvent): boolean {
+  return event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey
+}
+
 // No ⌘, Ctrl or ⌥ (which types others on a Mac), nor an IME composing
 function typed(event: KeyboardEvent): boolean {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing
@@ -134,6 +139,14 @@ export const TREND_TOOL: Shortcut = {
   keys: 'Alt+T',
   description: 'Trend line',
   matches: (event) => altOnly(event) && event.code === 'KeyT',
+}
+
+// By the key's place: on a Mac, ⌥⇧R types ‰. ⌥R alone resets the view
+export const RECT_TOOL: Shortcut = {
+  hint: IS_MAC ? '⌥⇧R' : 'Alt Shift R',
+  keys: 'Alt+Shift+R',
+  description: 'Rectangle',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyR',
 }
 
 // The active chart taking the whole layout, or back to it. By the key, the
@@ -239,6 +252,7 @@ export const SHORTCUTS: Shortcut[] = [
   RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,
+  RECT_TOOL,
   OPEN_LONG,
   OPEN_SHORT,
   OPEN_CALL,

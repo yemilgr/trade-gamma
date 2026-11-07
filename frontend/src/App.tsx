@@ -95,6 +95,7 @@ import {
   OPEN_LONG,
   OPEN_PUT,
   OPEN_SHORT,
+  RECT_TOOL,
   RESET_VIEW,
   SETTINGS,
   SHORTCUTS_HELP,
@@ -778,9 +779,15 @@ function App() {
   // outside a text field, removes the drawing selected
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const toolKey = HLINE_TOOL.matches(event) ? 'hline' : TREND_TOOL.matches(event) ? 'trend' : null
+      const toolKey = HLINE_TOOL.matches(event)
+        ? 'hline'
+        : TREND_TOOL.matches(event)
+          ? 'trend'
+          : RECT_TOOL.matches(event)
+            ? 'rect'
+            : null
       if (toolKey) {
-        // Nor does a Mac type ˙ or † in the field focused
+        // Nor does a Mac type ˙, † or ‰ in the field focused
         event.preventDefault()
         if (!dialogOpen && drawingsReady) setTool(toolKey)
       } else if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented) {

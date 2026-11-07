@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Tool } from '../drawings.ts'
-import { HLINE_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
+import { HLINE_TOOL, RECT_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
 import { Icon } from './icons.tsx'
 
 type Props = {
@@ -46,6 +46,7 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
   {
     tool: 'rect',
     name: 'Rectangle',
+    shortcut: RECT_TOOL,
     icon: (
       <rect x="3.5" y="5" width="13" height="10" fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.5" />
     ),

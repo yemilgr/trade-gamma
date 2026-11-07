@@ -23,6 +23,7 @@ import {
   SHORTCUTS_HELP,
   TYPED_INTERVAL,
   TREND_TOOL,
+  RECT_TOOL,
   TYPED_TICKER,
 } from './shortcut.ts'
 
@@ -482,5 +483,31 @@ describe('isMaximizeClick', () => {
     expect(isMaximizeClick({ ...base, metaKey: true })).toBe(false)
     expect(isMaximizeClick({ ...base, ctrlKey: true })).toBe(false)
     expect(isMaximizeClick({ ...base, button: 2 })).toBe(false)
+  })
+})
+
+describe('RECT_TOOL', () => {
+  test('is ⌥⇧R on a Mac and Alt+Shift+R elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      for (const key of ['‰', 'R']) {
+        expect(RECT_TOOL.matches(press(key, 'KeyR', { altKey: true, shiftKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('needs Alt and Shift, so ⌥R alone stays the view reset', () => {
+    const plain = press('®', 'KeyR', { altKey: true })
+    expect(RECT_TOOL.matches(plain)).toBe(false)
+    expect(RESET_VIEW.matches(plain)).toBe(true)
+    const shifted = press('‰', 'KeyR', { altKey: true, shiftKey: true })
+    expect(RESET_VIEW.matches(shifted)).toBe(false)
+    expect(RECT_TOOL.matches(press('R', 'KeyR', { shiftKey: true }))).toBe(false)
+    expect(RECT_TOOL.matches(press('‰', 'KeyR', { altKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+    expect(RECT_TOOL.matches(press('‰', 'KeyR', { altKey: true, shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(RECT_TOOL.matches(press('Ò', 'KeyT', { altKey: true, shiftKey: true }))).toBe(false)
+  })
+
+  test('is in the help, after the trend line', () => {
+    expect(SHORTCUTS.indexOf(RECT_TOOL)).toBe(SHORTCUTS.indexOf(TREND_TOOL) + 1)
   })
 })
