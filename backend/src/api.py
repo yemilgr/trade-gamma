@@ -58,12 +58,16 @@ class DrawingPoint(BaseModel):
 class TrendLine(BaseModel):
     kind: Literal["trend"]
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
+    # Carried on to both edges of the pane (a double click), the points kept
+    extended: bool = False
 
 
 # A rectangle between two opposite corners, as drawn
 class Rectangle(BaseModel):
     kind: Literal["rect"]
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
+    # Stretched across the whole pane (a double click), the points kept
+    extended: bool = False
 
 
 # A position, long or short, planned rather than an order: its entry, stop

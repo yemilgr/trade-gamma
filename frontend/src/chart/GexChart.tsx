@@ -856,13 +856,23 @@ export function GexChart({
       draftRef.current = null
       showDraft()
     }
+    // A double click on a rectangle stretches it across the pane, or back
+    const onDoubleClick = (event: MouseEvent) => {
+      const { tool, onDrawingChange } = drawingPropsRef.current
+      if (tool !== 'cursor' || draftRef.current) return
+      const box = container.getBoundingClientRect()
+      const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
+      if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
+    }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
+    container.addEventListener('dblclick', onDoubleClick)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
 
     return () => {
       container.removeEventListener('pointerdown', onPointerDown, { capture: true })
+      container.removeEventListener('dblclick', onDoubleClick)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('keydown', onKeyDown)
@@ -961,6 +971,12 @@ export function GexChart({
     chartRef.current!.indicators.setIndicators(indicatorLayers, colors, downColors)
   }, [indicatorLayers, theme])
 
+  // RVOL's colors or histogram; after the effects that hand the indicators
+  // their candles and layers, which work it out
+  useEffect(() => {
+    paintRvol(chartRef.current!, candles, rvolMode)
+  }, [candles, interval, indicatorLayers, theme, rvolMode])
+
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)
   useEffect(() => {
@@ -971,12 +987,6 @@ export function GexChart({
     ref,
     () => ({
       updateCandle: (candle) => {
-  // RVOL's colors or histogram; after the effects that hand the indicators
-  // their candles and layers, which work it out
-  useEffect(() => {
-    paintRvol(chartRef.current!, candles, rvolMode)
-  }, [candles, interval, indicatorLayers, theme, rvolMode])
-
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
       },
       resetView: () => {

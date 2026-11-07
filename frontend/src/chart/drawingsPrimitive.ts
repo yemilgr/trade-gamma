@@ -19,6 +19,7 @@ import {
   positionPixels,
   rectHandles,
   rectPixels,
+  trendLinePixels,
   trendPixels,
   type Anchor,
   type Drawing,
@@ -148,6 +149,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return {
       priceY: (price) => series.priceToCoordinate(price),
       timeX: (time) => drawingX(time, axis),
+      width: chart.paneSize().width,
     }
   }
 
@@ -214,11 +216,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             const ends = trendPixels(drawing, coords)
             if (!ends) continue
             const [first, second] = ends
+            const [from, to] = trendLinePixels(drawing, coords) ?? ends
             context.lineWidth = thickness
             context.strokeStyle = this.colors.line
             context.beginPath()
-            context.moveTo(first.x * horizontalPixelRatio, first.y * verticalPixelRatio)
-            context.lineTo(second.x * horizontalPixelRatio, second.y * verticalPixelRatio)
+            context.moveTo(from.x * horizontalPixelRatio, from.y * verticalPixelRatio)
+            context.lineTo(to.x * horizontalPixelRatio, to.y * verticalPixelRatio)
             context.stroke()
             if (drawing === selected) {
               handle(first.x, first.y)
@@ -239,7 +242,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             context.lineWidth = thickness
             context.strokeStyle = this.colors.line
             context.strokeRect(left + thickness / 2, top + thickness / 2, right - left - thickness, bottom - top - thickness)
-            if (drawing === selected) for (const [, at] of rectHandles(pixels)) handle(at.x, at.y)
+            if (drawing === selected) for (const [, at] of rectHandles(pixels, drawing.extended)) handle(at.x, at.y)
             break
           }
           case 'long':

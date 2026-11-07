@@ -18,10 +18,10 @@ export type Point = { time: number; price: number }
 export type HorizontalLine = { id: string; kind: 'hline'; price: number }
 
 // A segment between two points, as drawn: the first where it was begun
-export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point] }
+export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point]; extended?: boolean }
 
 // A rectangle between two opposite corners, as drawn: the first where it was begun
-export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point] }
+export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; extended?: boolean }
 
 // A plan drawn, not an order: its entry, stop and target (prices) from
 // its start to its end (instants). A long one's target is above its entry,
@@ -239,6 +239,8 @@ export const GRAB_PIXELS = 5
 export type DrawingCoords = {
   priceY: (price: number) => number | null
   timeX: (time: number) => number | null
+  /** The pane's width in CSS pixels, which an extended rectangle spans. */
+  width: number
 }
 
 // A drawing under the pointer, and the part of it there
@@ -259,13 +261,14 @@ function hitOf(drawing: Drawing, x: number, y: number, coords: DrawingCoords): H
       // Its ends before its body, which reaches them
       if (Math.hypot(x - first.x, y - first.y) <= GRAB_PIXELS) return { drawing, handle: 'point1' }
       if (Math.hypot(x - second.x, y - second.y) <= GRAB_PIXELS) return { drawing, handle: 'point2' }
-      return segmentDistance({ x, y }, first, second) <= GRAB_PIXELS ? { drawing, handle: 'body' } : null
+      const [from, to] = trendLinePixels(drawing, coords) ?? ends
+      return segmentDistance({ x, y }, from, to) <= GRAB_PIXELS ? { drawing, handle: 'body' } : null
     }
     case 'rect': {
       const pixels = rectPixels(drawing, coords)
       if (!pixels) return null
       // Its handles before its body, which reaches them
-      for (const [handle, at] of rectHandles(pixels)) {
+      for (const [handle, at] of rectHandles(pixels, drawing.extended)) {
         if (Math.hypot(x - at.x, y - at.y) <= GRAB_PIXELS) return { drawing, handle }
       }
       const inside =
@@ -301,23 +304,52 @@ export function trendPixels({ points }: TrendLine, coords: DrawingCoords): [Pixe
   return first && second ? [first, second] : null
 }
 
+/**
+ * What of a trend line is drawn: its ends, or, extended, the same line
+ * carried on to both edges of the pane; a vertical one can't be, and stays
+ * as it is.
+ */
+export function trendLinePixels(trend: TrendLine, coords: DrawingCoords): [Pixel, Pixel] | null {
+  const ends = trendPixels(trend, coords)
+  if (!ends || !trend.extended) return ends
+  const [first, second] = ends
+  if (first.x === second.x) return ends
+  const slope = (second.y - first.y) / (second.x - first.x)
+  const at = (x: number): Pixel => ({ x, y: first.y + (x - first.x) * slope })
+  return [at(0), at(coords.width)]
+}
+
 // Where a rectangle is on screen, in CSS pixels
 export type RectPixels = { left: number; right: number; top: number; bottom: number }
 
 /** Where a rectangle is on screen, its corners in any order; null with no candles to place it, or a price off the scale. */
-export function rectPixels({ points }: Rectangle, coords: DrawingCoords): RectPixels | null {
+export function rectPixels({ points, extended }: Rectangle, coords: DrawingCoords): RectPixels | null {
   const xs = points.map(({ time }) => coords.timeX(time))
   const ys = points.map(({ price }) => coords.priceY(price))
   if (xs.includes(null) || ys.includes(null)) return null
   const [x1, x2] = xs as number[]
   const [y1, y2] = ys as number[]
-  return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }
+  const top = Math.min(y1, y2)
+  const bottom = Math.max(y1, y2)
+  if (extended) return { left: 0, right: coords.width, top, bottom }
+  return { left: Math.min(x1, x2), right: Math.max(x1, x2), top, bottom }
+}
+
+/** A rectangle or trend line double clicked: stretched across the pane, or back to its size; any other drawing as it is. */
+export function toggleExtended(drawing: Drawing): Drawing {
+  return drawing.kind === 'rect' || drawing.kind === 'trend' ? { ...drawing, extended: !drawing.extended } : drawing
 }
 
 /** A rectangle's handles, where they are: its four corners and the middle of its four sides. */
-export function rectHandles({ left, right, top, bottom }: RectPixels): [Handle, Pixel][] {
+export function rectHandles({ left, right, top, bottom }: RectPixels, extended = false): [Handle, Pixel][] {
   const middleX = (left + right) / 2
   const middleY = (top + bottom) / 2
+  if (extended) {
+    return [
+      ['n', { x: middleX, y: top }],
+      ['s', { x: middleX, y: bottom }],
+    ]
+  }
   return [
     ['nw', { x: left, y: top }],
     ['n', { x: middleX, y: top }],
@@ -467,8 +499,9 @@ function dragRectangle(rect: Rectangle, handle: Handle, from: Anchor, to: Anchor
   let right = Math.max(a.time, b.time)
   let high = Math.max(a.price, b.price)
   let low = Math.min(a.price, b.price)
-  if (moves('w')) left = later(left)
-  if (moves('e')) right = later(right)
+  // Stretched across the pane, only its prices move
+  if (!rect.extended && moves('w')) left = later(left)
+  if (!rect.extended && moves('e')) right = later(right)
   if (moves('n')) high = shift(high)
   if (moves('s')) low = shift(low)
   return {

@@ -1216,7 +1216,7 @@ def test_a_trend_line_is_saved_and_comes_back_the_same(serve, ports):
         listed = client.get("/api/drawings/SPY")
 
     assert saved.status_code == 204
-    assert listed.json() == [{"id": LINE, **trend}]
+    assert listed.json() == [{"id": LINE, **trend, "extended": False}]
 
 
 def test_a_rectangle_is_saved_and_comes_back_the_same(serve, ports):
@@ -1232,6 +1232,22 @@ def test_a_rectangle_is_saved_and_comes_back_the_same(serve, ports):
         listed = client.get("/api/drawings/SPY")
 
     assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, **rect, "extended": False}]
+
+
+def test_a_stretched_rectangle_comes_back_stretched(serve, ports):
+    rect = {
+        "kind": "rect",
+        "points": [
+            {"time": 1_793_455_200, "price": 760.25},
+            {"time": 1_793_545_500, "price": 768.5},
+        ],
+        "extended": True,
+    }
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE}", json=rect)
+        listed = client.get("/api/drawings/SPY")
+
     assert listed.json() == [{"id": LINE, **rect}]
 
 

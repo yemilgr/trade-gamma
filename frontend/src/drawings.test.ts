@@ -11,6 +11,11 @@ import {
   newTrendLine,
   rectHandles,
   rectPixels,
+  trendLinePixels,
+  trendPixels,
+  type TrendLine,
+  toggleExtended,
+  type Rectangle,
   positionLabels,
   type DrawingCoords,
   type Position,
@@ -185,6 +190,7 @@ describe('the drawing under the pointer', () => {
   const coords: DrawingCoords = {
     priceY: (price) => (800 - price) * 10,
     timeX: (time) => time / 10,
+    width: 500,
   }
   const low = newHorizontalLine('low', 760)
   const high = newHorizontalLine('high', 761)
@@ -466,11 +472,22 @@ describe('dragging a position', () => {
 })
 
 describe('a rectangle', () => {
+  test('stretches across the pane on a double click and back to its size on another', () => {
+    const rect = newRectangle('r', { time: 1000, price: 760 }, { time: 1600, price: 764 })
+    const wide = toggleExtended(rect) as Rectangle
+    expect(wide.extended).toBe(true)
+    const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, width: 500 }
+    expect(rectPixels(wide, coords)).toMatchObject({ left: 0, right: 500, top: 360, bottom: 400 })
+    expect(rectPixels(toggleExtended(wide) as Rectangle, coords)).toMatchObject({ left: 100, right: 160 })
+    expect((toggleExtended(toggleExtended(rect)) as Rectangle).points).toEqual(rect.points)
+  })
+
   // Between the first candle at 760 and the third's at 764; 10 px a dollar,
   // 800 at the top, a pixel each 10 s
   const coords: DrawingCoords = {
     priceY: (price) => (800 - price) * 10,
     timeX: (time) => time / 10,
+    width: 500,
   }
   const rect = newRectangle('r', { time: 1000, price: 760 }, { time: 1600, price: 764 })
 
@@ -595,5 +612,32 @@ describe('a measure’s labels', () => {
 
   test('count no candles with none to place them', () => {
     expect(measureLabels({ first: at(1000, 760), second: at(1600, 761) }, noCandles).span).toBe('0 bars · 0m')
+  })
+})
+
+describe('an extended trend line', () => {
+  const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, width: 500 }
+  const trend = newTrendLine('t', { time: 1000, price: 760 }, { time: 2000, price: 762 })
+
+  test('is carried on to both edges of the pane at its slope, and back', () => {
+    const wide = toggleExtended(trend) as TrendLine
+    const [left, right] = trendLinePixels(wide, coords)!
+    expect(left.x).toBe(0)
+    expect(right.x).toBe(500)
+    expect(left.y).toBeCloseTo(400 + 100 * 0.2)
+    expect(right.y).toBeCloseTo(400 - 400 * 0.2)
+    expect(trendLinePixels(toggleExtended(wide) as TrendLine, coords)).toEqual(trendPixels(trend, coords))
+    expect((toggleExtended(wide) as TrendLine).points).toEqual(trend.points)
+  })
+
+  test('is grabbed by its body along the extension, and by its real ends', () => {
+    const wide = toggleExtended(trend) as TrendLine
+    expect(drawingAt([wide], 400, 400 - 300 * 0.2, coords, null)).toEqual({ drawing: wide, handle: 'body' })
+    expect(drawingAt([wide], 100, 400, coords, null)?.handle).toBe('point1')
+  })
+
+  test('a vertical one stays as it is', () => {
+    const vertical = toggleExtended(newTrendLine('v', { time: 1000, price: 760 }, { time: 1000, price: 762 })) as TrendLine
+    expect(trendLinePixels(vertical, coords)).toEqual(trendPixels(vertical, coords))
   })
 })
