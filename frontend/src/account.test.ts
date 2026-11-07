@@ -6,7 +6,9 @@ import {
   DEFAULT_DRAWER,
   drawerOf,
   formatAmount,
+  limitParts,
   formatMoney,
+  limitsOf,
   formatPnl,
   formatPnlParts,
   sideTone,
@@ -523,5 +525,25 @@ describe("closeQuestion", () => {
       right: "C",
     };
     expect(closeQuestion(call, true)).toBe("Close Half: sell 2 of 4 SPY 06 Nov 26 650 C at market?");
+  });
+});
+
+describe("trading limits", () => {
+  test("limitsOf reads the three percents, null for any not a number", () => {
+    expect(
+      limitsOf({ daily_loss_percent: 2, order_budget_percent: null, opt_budget_percent: 0.5 }),
+    ).toEqual({ dailyLoss: 2, sharesBudget: null, optionsBudget: 0.5 });
+    expect(limitsOf({ opt_budget_percent: "x" as never })).toEqual({
+      dailyLoss: null,
+      sharesBudget: null,
+      optionsBudget: null,
+    });
+  });
+
+  test("limitParts works the percent out of the base", () => {
+    expect(limitParts(2, 2576)).toEqual({ amount: "$52", percent: "(2%)" });
+    expect(limitParts(0.5, 10000)).toEqual({ amount: "$50", percent: "(0.5%)" });
+    expect(limitParts(null, 2576)).toEqual({ amount: "off", percent: null });
+    expect(limitParts(2, null)).toEqual({ amount: "2%", percent: null });
   });
 });

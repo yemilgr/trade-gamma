@@ -7,6 +7,8 @@ import {
 } from "react";
 import {
   accountNotices,
+  limitParts,
+  type TradingLimits,
   accountSummary,
   clampDrawerHeight,
   formatAmount,
@@ -44,6 +46,8 @@ type Props = {
   // As last heard; null before the backend has any
   account: AccountMessage | null;
   state: DrawerState;
+  // The trading limits in effect; null until the backend has said
+  limits: TradingLimits | null;
   onToggle: () => void;
   // The height the drawer was dragged to, once the pointer is let go
   onHeight: (height: number) => void;
@@ -76,6 +80,7 @@ function useWindowHeight(): number {
 export function AccountDrawer({
   account,
   state,
+  limits,
   onToggle,
   onHeight,
   onTab,
@@ -160,7 +165,7 @@ export function AccountDrawer({
       />
       <div id="account-body" className="account-body">
         <div className="account-bar">
-          <AccountHeader account={account} />
+          <AccountHeader account={account} limits={limits} />
           <button
             type="button"
             className="account-toggle"
@@ -204,7 +209,13 @@ function ModeBadge({ mode }: { mode: "paper" | "live" }) {
 }
 
 // The header's values, and what to warn of, all in the bar's one row
-function AccountHeader({ account }: { account: AccountMessage | null }) {
+function AccountHeader({
+  account,
+  limits,
+}: {
+  account: AccountMessage | null;
+  limits: TradingLimits | null;
+}) {
   if (account === null || !account.available) {
     return (
       <p className="account-note account-bar-fill">{accountSummary(account)}</p>
@@ -227,6 +238,60 @@ function AccountHeader({ account }: { account: AccountMessage | null }) {
       <p className="account-note account-bar-notices">
         {accountNotices(account).join(" · ")}
       </p>
+      <dl className="account-header account-limits">
+        <Field
+          label="Daily loss limit"
+          title="Orders are refused once the day's P&L reaches this loss: a percent of Net Liq"
+        >
+          <LimitText
+            percent={limits?.dailyLoss ?? null}
+            base={account.net_liquidation}
+            known={limits !== null}
+          />
+        </Field>
+        <Field
+          label="Shares budget"
+          title="What a share order spends when no quantity is typed: a percent of cash"
+        >
+          <LimitText
+            percent={limits?.sharesBudget ?? null}
+            base={account.cash}
+            known={limits !== null}
+          />
+        </Field>
+        <Field
+          label="Options budget"
+          title="What an option order spends when no quantity is typed: a percent of cash"
+        >
+          <LimitText
+            percent={limits?.optionsBudget ?? null}
+            base={account.cash}
+            known={limits !== null}
+          />
+        </Field>
+      </dl>
+    </>
+  );
+}
+
+// The limit in dollars of the account as it is now, then its % smaller and in monospace
+function LimitText({
+  percent,
+  base,
+  known,
+}: {
+  percent: number | null;
+  base: number | null;
+  known: boolean;
+}) {
+  if (!known) return <>--</>;
+  const parts = limitParts(percent, base);
+  return (
+    <>
+      {parts.amount}
+      {parts.percent !== null && (
+        <span className="account-pct"> {parts.percent}</span>
+      )}
     </>
   );
 }
@@ -234,14 +299,16 @@ function AccountHeader({ account }: { account: AccountMessage | null }) {
 function Field({
   label,
   tone = "neutral",
+  title,
   children,
 }: {
   label: string;
+  title?: string;
   tone?: PnlTone;
   children: React.ReactNode;
 }) {
   return (
-    <div className="account-field">
+    <div className="account-field" title={title}>
       <dt>{label}</dt>
       <dd className={`account-pnl-${tone}`}>{children}</dd>
     </div>

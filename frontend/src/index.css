@@ -2393,6 +2393,13 @@ kbd {
   white-space: nowrap;
 }
 
+.account-header.account-limits {
+  flex: none;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+  overflow: visible;
+}
+
 .account-field {
   display: flex;
   align-items: baseline;

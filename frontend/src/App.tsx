@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadDrawer, saveDrawer } from './account.ts'
+import { limitsOf, loadDrawer, saveDrawer, type TradingLimits } from './account.ts'
 import {
   fetchDrawings,
   fetchLiquidity,
+  fetchSettings,
   fetchWatchlist,
   putSettings,
   reasonOf,
@@ -185,6 +186,14 @@ function App() {
   // The settings' queue to the backend, and whether the set still waits
   const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
+  // The trading limits in effect, as the backend last said; a failed ask keeps the last
+  const [limits, setLimits] = useState<TradingLimits | null>(null)
+  const refreshLimits = useCallback(() => {
+    fetchSettings().then(
+      (answer) => setLimits(limitsOf(answer.effective)),
+      () => {},
+    )
+  }, [])
   // IB's rejections of orders we sent and the fills of the account, as popups
   const [toasts, setToasts] = useState<Toast[]>([])
   const fillSerial = useRef(0)
@@ -205,12 +214,13 @@ function App() {
       const result = await settingsQueue.submit(overrides)
       if (result.refusal) return result.refusal
       setSettingsUnsaved(result.unsaved)
+      refreshLimits()
       setSettings(overrides)
       saveSettings(overrides)
       setSettingsOpen(false)
       return null
     },
-    [settingsQueue],
+    [settingsQueue, refreshLimits],
   )
   // What the interval dialog opened with, null while it's closed
   const [intervalDialog, setIntervalDialog] = useState<string | null>(null)
@@ -738,8 +748,11 @@ function App() {
     const connected = previousStatus.current === 'no-backend' && status !== 'no-backend'
     previousStatus.current = status
     if (!connected) return
-    void settingsQueue.submit(settings).then((result) => setSettingsUnsaved(result.unsaved))
-  }, [status, settings, settingsQueue])
+    void settingsQueue.submit(settings).then((result) => {
+      setSettingsUnsaved(result.unsaved)
+      refreshLimits()
+    })
+  }, [status, settings, settingsQueue, refreshLimits])
   // Only with the backend up and IB down, once at a time; a failure shows
   // for a few seconds
   useEffect(() => {
@@ -1046,6 +1059,7 @@ function App() {
       <AccountDrawer
         account={shownAccount}
         state={drawer}
+        limits={limits}
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}

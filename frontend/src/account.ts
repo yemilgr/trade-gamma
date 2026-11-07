@@ -7,6 +7,7 @@ import type {
   PositionRow,
   TradeSummaryRow,
 } from "./types.ts";
+import type { Values } from "./settings.ts";
 
 // A true minus, as the drawings' labels have
 const MINUS = "−";
@@ -214,6 +215,48 @@ export function accountSummary(message: AccountMessage | null): string {
   ];
   if (message.stale) parts.push("stale");
   return parts.join(" · ");
+}
+
+/** The trading limits in effect, as the account header shows them (a percent, `null` for off). */
+export type TradingLimits = {
+  dailyLoss: number | null;
+  sharesBudget: number | null;
+  optionsBudget: number | null;
+};
+
+function percentOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** The limits of the settings in effect. */
+export function limitsOf(effective: Values): TradingLimits {
+  return {
+    dailyLoss: percentOf(effective.daily_loss_percent),
+    sharesBudget: percentOf(effective.order_budget_percent),
+    optionsBudget: percentOf(effective.opt_budget_percent),
+  };
+}
+
+/** A percent as `2%` or `0.5%`. */
+function formatPercent(percent: number): string {
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(percent)}%`;
+}
+
+/**
+ * A limit as the dollars it comes to of `base` (Net Liq for the daily loss, cash for
+ * the budgets) and its percent: `{amount: "$52", percent: "(2%)"}`. `off` where none
+ * is set; the percent alone where there's no base to take it of.
+ */
+export function limitParts(
+  percent: number | null,
+  base: number | null,
+): { amount: string; percent: string | null } {
+  if (percent === null) return { amount: "off", percent: null };
+  if (base === null) return { amount: formatPercent(percent), percent: null };
+  return {
+    amount: formatMoney((base * percent) / 100),
+    percent: `(${formatPercent(percent)})`,
+  };
 }
 
 /** What the open drawer's header warns of, apart from the values. */
