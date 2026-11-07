@@ -157,6 +157,10 @@ _Evitar_: MA, EMA (que es otra, exponencial)
 El precio medio ponderado por volumen desde la apertura de la sesión; vuelve a empezar en cada sesión. Un índice no tiene, porque sus velas no traen volumen.
 _Evitar_: precio medio
 
+**Rango de apertura (Opening Range, OR)**:
+El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), contados desde la apertura de las 9:30 ET. Se dibujan como dos niveles que empiezan cuando la ventana termina, y solo si las velas del intervalo mostrado la cubren exacta. El premarket no cuenta: el rango es solo del horario regular.
+_Evitar_: ORB (que es la ruptura del rango, no el rango), rango inicial
+
 ### Dibujos
 
 **Dibujo**:
