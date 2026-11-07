@@ -74,6 +74,9 @@ _Evitar_: temporalidad, timeframe
 **Historia**:
 Las sesiones de velas que trae cada carga, la última incluida (`CANDLE_HISTORY_SESSIONS`, 20).
 
+**Tramo anterior**:
+El bloque de sesiones previas a la primera vela cargada que se pide al desplazarse a la izquierda, y que se suma a la caché de velas.
+
 **Cobertura**:
 Hasta qué instante la caché de velas de un ticker e intervalo está completa, sin huecos, desde su primera vela.
 
