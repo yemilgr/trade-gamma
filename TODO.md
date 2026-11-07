@@ -4,10 +4,10 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Prioridad alta
 
-- [ ] **Opening Range (ORH/ORL de 5, 15 y 30 min) y máximo/mínimo del premarket.**
+- [x] **Opening Range (ORH/ORL de 5, 15 y 30 min) y máximo/mínimo del premarket.**
   Indicadores nuevos junto a PDH/PDL (puros, testeables con vitest). Niveles muy operados en intradía que hoy no están.
 - [ ] **Alertas sobre niveles.**
-  Popup y sonido cuando el precio cruza el zero gamma, una pared del GEX, VWAP, ORH/ORL; cuando aparece una pared nueva en el libro; o cuando el RVOL supera 3×. Reutilizar el sistema de toasts.
+  Popup y sonido cuando el precio cruza el zero gamma, una pared del GEX, VWAP, ORH/ORL; cuando aparece una pared nueva en el libro; o cuando el RVOL supera 2×. Reutilizar el sistema de toasts.
 - [ ] **Evolución del GEX durante el día.**
   Ya se graba un snapshot por ciclo: dibujar cómo se mueven el zero gamma y las paredes (call/put wall) a lo largo de la sesión. Añadir la parte del GEX que viene de 0DTE.
 

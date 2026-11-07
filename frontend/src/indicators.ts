@@ -140,7 +140,7 @@ function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
   const high = id === 'pdh'
   return {
     id,
-    name: high ? 'Previous day high' : 'Previous day low',
+    name: high ? 'PDH' : 'PDL',
     title: high ? 'PDH' : 'PDL',
     color: `--indicator-${id}`,
     dash: [6, 4],
@@ -151,7 +151,7 @@ function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
 
 const OPENING_RANGE: Indicator = {
   id: 'openingRange',
-  name: 'Opening range',
+  name: 'OR',
   title: 'OR',
   color: '--indicator-or',
   dash: [6, 4],
@@ -298,9 +298,9 @@ export function openingRange(
       from === to
         ? [{ time: from, value }]
         : [
-            { time: from, value },
-            { time: to, value },
-          ],
+          { time: from, value },
+          { time: to, value },
+        ],
     ]
   }
   return {
@@ -520,9 +520,9 @@ export function previousDayLevels(candles: readonly Candle[]): {
     from === to
       ? [{ time: from, value }]
       : [
-          { time: from, value },
-          { time: to, value },
-        ],
+        { time: from, value },
+        { time: to, value },
+      ],
   ]
   return { pdh: level(high), pdl: level(low) }
 }
