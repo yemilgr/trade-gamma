@@ -3,7 +3,7 @@
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import type { Interval } from './interval.ts'
-import { lastSessionLength } from './time.ts'
+import { dateET, lastSessionLength, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -13,7 +13,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
+  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl'
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -29,6 +29,8 @@ export type Indicator = {
   color: string
   // Its line's dash pattern in pixels; none for a solid line
   dash?: readonly number[]
+  // Not a line: it colors the volume bars (`segments` holds its value at each candle)
+  bars?: true
   // A filled band instead of a line: its upper edge is `segments`, its lower this
   lower?: (candles: readonly Candle[]) => Segment[]
   // A band that changes color: the CSS variable of its color while bearish
@@ -95,6 +97,18 @@ const VWAP_BAND: Indicator = {
   notice: () => ({ text: 'no volume', disables: true }),
 }
 
+// A candle's volume over the mean of the candles at its time of day in earlier sessions
+const RELATIVE_VOLUME: Indicator = {
+  id: 'rvol',
+  name: 'RVOL',
+  title: 'RVOL',
+  color: '--rvol-high',
+  bars: true,
+  segments: rvol,
+  // Disabled only when no candle has volume (an index)
+  notice: () => ({ text: 'no data', disables: false }),
+}
+
 // Between the EMA 9 and the EMA 21, green while bullish and red while bearish
 const EMA_CLOUD: Indicator = {
   id: 'emaCloud',
@@ -125,6 +139,7 @@ function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
   VWAP_BAND,
+  RELATIVE_VOLUME,
   exponentialAverage(9),
   exponentialAverage(21),
   EMA_CLOUD,
@@ -194,6 +209,49 @@ export function indicatorSummary(on: IndicatorLayers, statuses: IndicatorStatuse
   // The band is the VWAP's, on its line, so it names nothing of its own
   const drawn = INDICATORS.filter(({ id }) => id !== 'vwapBand' && on[id] && statuses[id].drawable)
   return drawn.map((indicator) => indicator.title).join(' · ') || 'none'
+}
+
+/**
+ * The relative volume of each candle: its volume over the mean volume of the
+ * candles at the same time of day (ET) in the last maxSessions earlier
+ * sessions. A candle gets none without volume, with fewer than minSessions
+ * earlier sessions to compare, or when their mean is 0. One stretch.
+ */
+export function rvol(candles: readonly Candle[], minSessions = 5, maxSessions = 20): Segment[] {
+  const history = new Map<number, number[]>()
+  const points: Point[] = []
+  // The session in progress: its volumes join the history once it's over
+  let date = ''
+  let today: [number, number][] = []
+  const closeSession = () => {
+    for (const [minute, volume] of today) {
+      const kept = history.get(minute)
+      if (kept) kept.push(volume)
+      else history.set(minute, [volume])
+    }
+    today = []
+  }
+  for (const { time, volume } of candles) {
+    const day = dateET(new Date(time * 1000))
+    if (day !== date) {
+      closeSession()
+      date = day
+    }
+    const minute = minuteET(time)
+    if (volume === null) continue
+    const before = history.get(minute)?.slice(-maxSessions)
+    if (before && before.length >= minSessions) {
+      const mean = before.reduce((sum, v) => sum + v, 0) / before.length
+      if (mean > 0) points.push({ time, value: volume / mean })
+    }
+    today.push([minute, volume])
+  }
+  return points.length > 0 ? [points] : []
+}
+
+/** How unusual a relative volume is: from 1.5× elevated, from 3× high. */
+export function rvolBucket(value: number): 'normal' | 'elevated' | 'high' {
+  return value >= 3 ? 'high' : value >= 1.5 ? 'elevated' : 'normal'
 }
 
 /**

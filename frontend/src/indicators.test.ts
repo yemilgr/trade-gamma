@@ -9,6 +9,8 @@ import {
   emaCloud,
   vwap,
   previousDayLevels,
+  rvol,
+  rvolBucket,
   vwapBands,
   withLiveCandle,
 } from './indicators.ts'
@@ -259,7 +261,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false,
+    vwapBand: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -278,7 +280,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false,
+          vwapBand: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -299,7 +301,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false,
+          vwapBand: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -419,5 +421,48 @@ describe('the EMA Cloud', () => {
     const candles = candlesAt(THU_OPEN, [...flat, 110])
     const live = { ...candles.at(-1)!, close: 60 }
     expect(emaCloud(withLiveCandle(candles, live)).tones).toEqual(['down'])
+  })
+})
+
+describe('the relative volume', () => {
+  const DAY = 86400
+  // One 5m candle at 9:30 ET on each of these days (Oct 2026: DST all through), with these volumes
+  const days = (volumes: (number | null)[]): Candle[] =>
+    volumes.map((volume, i) => ({
+      time: THU_OPEN + i * DAY,
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10,
+      volume,
+    }))
+
+  test('is the volume over the mean of the same time on the earlier sessions', () => {
+    const [points] = rvol(days([100, 100, 100, 100, 100, 300]))
+    expect(points).toEqual([{ time: THU_OPEN + 5 * DAY, value: 3 }])
+  })
+
+  test('has none with fewer earlier sessions than asked', () => {
+    expect(rvol(days([100, 100, 100, 100, 300]))).toEqual([])
+    expect(rvol(days([100, 100, 300]), 2)).toEqual([[{ time: THU_OPEN + 2 * DAY, value: 3 }]])
+  })
+
+  test('skips a candle without volume, and does not average it in', () => {
+    const [points] = rvol(days([100, null, 100, 100, 100, 100, 200]), 5)
+    expect(points.at(-1)).toEqual({ time: THU_OPEN + 6 * DAY, value: 2 })
+  })
+
+  test('never compares a candle with its own session', () => {
+    // Two candles of one session at the same minute can't exist; two at different minutes don't mix
+    const same = candlesAt(THU_OPEN, [10, 10, 10])
+    expect(rvol(same, 1)).toEqual([])
+  })
+
+  test('has none for an index, whose candles have no volume', () => {
+    expect(rvol(days([null, null, null, null, null, null]))).toEqual([])
+  })
+
+  test('buckets: normal under 1.5, elevated from 1.5, high from 3', () => {
+    expect([1.49, 1.5, 2.99, 3].map(rvolBucket)).toEqual(['normal', 'elevated', 'elevated', 'high'])
   })
 })

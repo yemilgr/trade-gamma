@@ -93,6 +93,14 @@ export function timeET(unixSeconds: number): string {
   return hoursMinutes.format(unixSeconds * 1000)
 }
 
+/** Minutes since midnight in ET (09:35 is 575), for a time in Unix seconds */
+export function minuteET(unixSeconds: number): number {
+  const parts = Object.fromEntries(
+    hoursMinutes.formatToParts(unixSeconds * 1000).map((part) => [part.type, part.value]),
+  )
+  return Number(parts.hour) * 60 + Number(parts.minute)
+}
+
 /** 10:42:17, in ET, for a time in Unix seconds */
 export function clockET(unixSeconds: number): string {
   return clock.format(unixSeconds * 1000)

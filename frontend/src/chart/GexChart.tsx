@@ -25,6 +25,7 @@ import {
   drag as dragDrawing,
   newHorizontalLine,
   newPosition,
+  toggleExtended,
   newRectangle,
   newTrendLine,
   type Anchor,
@@ -35,7 +36,8 @@ import {
   type Tool,
 } from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import { perIndicator, type IndicatorStatuses } from '../indicators.ts'
+import { perIndicator, rvolBucket, type IndicatorStatuses } from '../indicators.ts'
+import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { MapMode } from '../layers.ts'
 import type { Bubbles } from '../liquidity.ts'
@@ -119,6 +121,8 @@ type Props = {
   wallSeconds: number
   // Which indicators are drawn over the candles
   indicatorLayers: IndicatorLayers
+  // How RVOL is shown, when it's on
+  rvolMode: RvolMode
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -145,6 +149,11 @@ type Chart = {
   chart: IChartApi
   series: ISeriesApi<'Candlestick'>
   volume: ISeriesApi<'Histogram'>
+  // RVOL's own histogram, in a pane below the volume, while it is shown so
+  rvolSeries: ISeriesApi<'Histogram'> | null
+  // How RVOL is shown; whether the candles hold its colors
+  rvolMode: RvolMode
+  candlesTinted: boolean
   watermark: ITextWatermarkPluginApi<Time>
   gammaZones: GammaZonesPrimitive
   sessionLines: SessionLinesPrimitive
@@ -303,11 +312,95 @@ function bar({ time, open, high, low, close }: Candle) {
 }
 
 /** The candle's volume bar, in its color; none where IB has no volume. */
-function volumeBar(candle: Candle): HistogramData | WhitespaceData {
+function volumeBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData {
   const time = candle.time as UTCTimestamp
   if (candle.volume === null) return { time }
-  const color = cssColor(candle.close >= candle.open ? '--volume-positive' : '--volume-negative')
+  const bucket = rvol === undefined ? 'normal' : rvolBucket(rvol)
+  const color = cssColor(
+    bucket === 'high'
+      ? '--rvol-high'
+      : bucket === 'elevated'
+        ? '--rvol-elevated'
+        : candle.close >= candle.open
+          ? '--volume-positive'
+          : '--volume-negative',
+  )
   return { time, value: candle.volume, color }
+}
+
+/** The candle, its border and wick amber if its RVOL is unusual. */
+function candleBar(candle: Candle, rvol?: number) {
+  const base = bar(candle)
+  const bucket = rvol === undefined ? 'normal' : rvolBucket(rvol)
+  if (bucket === 'normal') return base
+  const color = cssColor(bucket === 'high' ? '--rvol-high' : '--rvol-elevated')
+  return { ...base, borderColor: color, wickColor: color }
+}
+
+/** The candle's bar in RVOL's histogram; none without a value. */
+function rvolBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData {
+  const time = candle.time as UTCTimestamp
+  if (rvol === undefined) return { time }
+  const bucket = rvolBucket(rvol)
+  const color = cssColor(
+    bucket === 'high'
+      ? '--rvol-high'
+      : bucket === 'elevated'
+        ? '--rvol-elevated'
+        : candle.close >= candle.open
+          ? '--volume-positive'
+          : '--volume-negative',
+  )
+  return { time, value: rvol, color }
+}
+
+/** The histogram's series, in a pane of its own below the volume, made if there is none. */
+function rvolHistogram(current: Chart): ISeriesApi<'Histogram'> {
+  if (current.rvolSeries) return current.rvolSeries
+  const series = current.chart.addSeries(
+    HistogramSeries,
+    {
+      priceFormat: { type: 'custom', formatter: (value: number) => `${value.toFixed(1)}×` },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    },
+    1,
+  )
+  series.createPriceLine({
+    price: 1,
+    color: cssColor('--text-muted'),
+    lineWidth: 1,
+    lineStyle: LineStyle.Dashed,
+    axisLabelVisible: false,
+    title: '',
+  })
+  current.chart.panes()[1]?.setStretchFactor(0.25)
+  current.rvolSeries = series
+  return series
+}
+
+/**
+ * Color the volume bars, the candles or RVOL's own histogram by the candles'
+ * RVOL, as the mode says, undoing the other two. Candles are the whole chart's.
+ */
+function paintRvol(current: Chart, candles: readonly Candle[], mode: RvolMode) {
+  current.rvolMode = mode
+  const rvolAt = (candle: Candle) => current.indicators.rvolAt(candle.time)
+  current.volume.setData(
+    candles.map((c) => volumeBar(c, mode === 'volume' ? rvolAt(c) : undefined)),
+  )
+  const tint = mode === 'candles' && candles.some((c) => rvolAt(c) !== undefined)
+  if (tint || current.candlesTinted) {
+    current.series.setData(candles.map((c) => candleBar(c, tint ? rvolAt(c) : undefined)))
+    current.candlesTinted = tint
+  }
+  const shown = mode === 'histogram' && candles.some((c) => rvolAt(c) !== undefined)
+  if (shown) {
+    rvolHistogram(current).setData(candles.map((c) => rvolBar(c, rvolAt(c))))
+  } else if (current.rvolSeries) {
+    current.chart.removeSeries(current.rvolSeries)
+    current.rvolSeries = null
+  }
 }
 
 /**
@@ -346,9 +439,12 @@ function placeCandleTimes({ series, bubbles, heatmap, drawings }: Chart, interva
 function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
-  current.series.update(bar(candle))
-  current.volume.update(volumeBar(candle))
   current.indicators.updateCandle(candle)
+  const rvol = current.indicators.rvolAt(candle.time)
+  const mode = current.rvolMode
+  current.series.update(candleBar(candle, mode === 'candles' ? rvol : undefined))
+  current.volume.update(volumeBar(candle, mode === 'volume' ? rvol : undefined))
+  current.rvolSeries?.update(rvolBar(candle, rvol))
   if (last === undefined || candle.time > last) placeCandleTimes(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
@@ -387,6 +483,7 @@ export function GexChart({
   wallFloor,
   wallSeconds,
   indicatorLayers,
+  rvolMode,
   onIndicatorStatuses,
   loading,
   drawings,
@@ -512,6 +609,9 @@ export function GexChart({
       chart,
       series,
       volume,
+      rvolSeries: null,
+      rvolMode: 'volume',
+      candlesTinted: false,
       watermark,
       gammaZones,
       sessionLines,
@@ -871,6 +971,12 @@ export function GexChart({
     ref,
     () => ({
       updateCandle: (candle) => {
+  // RVOL's colors or histogram; after the effects that hand the indicators
+  // their candles and layers, which work it out
+  useEffect(() => {
+    paintRvol(chartRef.current!, candles, rvolMode)
+  }, [candles, interval, indicatorLayers, theme, rvolMode])
+
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
       },
       resetView: () => {

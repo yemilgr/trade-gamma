@@ -71,6 +71,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private colors: Partial<PerIndicator<string>> = {}
   private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
+  // The relative volume at each candle's time, while RVOL is on
+  private rvol = new Map<number, number>()
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
@@ -100,6 +102,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   updateCandle(candle: Candle) {
     this.candles = withLiveCandle(this.candles, candle)
     this.recompute()
+  }
+
+  /** The relative volume of the candle at this time; none with RVOL off or no value there. */
+  rvolAt(time: number): number | undefined {
+    return this.rvol.get(time)
   }
 
   /** The labels' text color, from the theme. */
@@ -181,6 +188,13 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         ),
       }))
       .filter((line) => line.segments.length > 0)
+    // A volume-bar indicator draws no line: GexChart colors its bars by it
+    this.rvol = new Map(
+      this.lines
+        .filter((line) => line.indicator.bars)
+        .flatMap((line) => line.segments.flat().map((p): [number, number] => [p.time, p.value])),
+    )
+    this.lines = this.lines.filter((line) => !line.indicator.bars)
     this.axisViews = this.lines
       .filter((line) => !line.indicator.lower)
       .map((line) => this.axisView(line))

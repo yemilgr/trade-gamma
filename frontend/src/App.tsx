@@ -871,6 +871,7 @@ function App() {
           dtes={view.dtes}
           layers={activeConfig.liquidity}
           indicatorLayers={activeConfig.indicators}
+          rvolMode={activeConfig.rvolMode}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
@@ -898,6 +899,7 @@ function App() {
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}
           onIndicatorLayers={(indicators) => changeActive({ indicators })}
+          onRvolMode={(rvolMode) => changeActive({ rvolMode })}
           onTheme={chooseTheme}
         />
       </PopupReport>

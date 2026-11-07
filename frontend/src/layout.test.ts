@@ -82,7 +82,8 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
       wallFloor: 0.6,
       wallSeconds: 60,
     },
-    indicators: { vwap: false, vwapBand: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false },
+    indicators: { vwap: false, vwapBand: false, rvol: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false },
+    rvolMode: 'volume',
   }
 }
 
@@ -200,8 +201,23 @@ describe('syncChange', () => {
     const gex = { ...chart('X').gex, bars: false }
     const liquidity = { ...chart('X').liquidity, map: false }
     const indicators = { ...chart('X').indicators, vwap: true }
-    const changed = syncChange(on, 1, { gex, liquidity, indicators })
-    for (const c of changed.charts) expect(c).toMatchObject({ gex, liquidity, indicators })
+    const changed = syncChange(on, 1, { gex, liquidity, indicators, rvolMode: 'histogram' })
+    for (const c of changed.charts) {
+      expect(c).toMatchObject({ gex, liquidity, indicators, rvolMode: 'histogram' })
+    }
+  })
+
+  test('reads a kept RVOL mode, the default for one it cannot read', () => {
+    stubStorage(
+      kept({
+        kind: '2-cols',
+        charts: [
+          { symbol: 'SPY', rvolMode: 'candles' },
+          { symbol: 'QQQ', rvolMode: 'nope' },
+        ],
+      }),
+    )
+    expect(loadLayout().charts.map((c) => c.rvolMode)).toEqual(['candles', 'volume'])
   })
 
   test('leaves the layout as it was', () => {
@@ -468,7 +484,7 @@ describe('the layout kept in the browser', () => {
         charts: [
           { symbol: 'QQQ', interval: '7m', metric: 'OI', gex: 'all of it', liquidity: { bubbles: false } },
           'not a chart',
-          { symbol: 42, interval: '1h', metric: 'GEX', indicators: { vwap: true } },
+          { symbol: 42, interval: '1h', metric: 'GEX', indicators: { vwap: true }, rvolMode: 'bars' },
         ],
         active: 1,
         sizes: { '2-cols': [[3, 1]], '2-rows': [[0.5, 0.5, 0.5]], nope: [[1, 1]] },

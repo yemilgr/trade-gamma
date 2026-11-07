@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { RvolMode } from '../rvolMode.ts'
 
 /** A line icon on a 20 × 20 grid, drawn in the text's color; decorative, so hidden from screen readers. */
 export function Icon({ size = 20, children }: { size?: number; children: ReactNode }) {
@@ -143,4 +144,45 @@ export function ChevronGlyph({ open }: { open: boolean }) {
       />
     </Icon>
   )
+}
+
+/** RVOL on the volume bars: bars of four heights, the tall ones filled. */
+export function RvolVolumeGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M2 18h16" {...stroke} strokeLinecap="round" opacity="0.5" />
+      <rect x="3" y="11" width="2.6" height="6" {...stroke} />
+      <rect x="7.3" y="5" width="2.6" height="12" fill="currentColor" />
+      <rect x="11.6" y="9" width="2.6" height="8" {...stroke} />
+      <rect x="15.9" y="3" width="2.6" height="14" fill="currentColor" />
+    </Icon>
+  )
+}
+
+/** RVOL on the candles: a candlestick with a heavy outline and wick. */
+export function RvolCandlesGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M7 2v16M14 4v12" {...stroke} strokeWidth="2.4" strokeLinecap="round" />
+      <rect x="4" y="6" width="6" height="8" fill="none" stroke="currentColor" strokeWidth="2.4" />
+      <rect x="11.5" y="7" width="5" height="6" fill="currentColor" opacity="0.4" />
+    </Icon>
+  )
+}
+
+/** RVOL as a histogram: bars over a dashed line at 1.0. */
+export function RvolHistogramGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M3 17V10M7.5 17V13M12 17V5M16.5 17V8" {...stroke} strokeWidth="2.6" />
+      <path d="M2 11h16" {...stroke} strokeWidth="1.2" strokeDasharray="2 2" />
+    </Icon>
+  )
+}
+
+/** The glyph of each way RVOL is shown. */
+export const RVOL_MODE_GLYPHS: Record<RvolMode, () => ReactNode> = {
+  volume: RvolVolumeGlyph,
+  candles: RvolCandlesGlyph,
+  histogram: RvolHistogramGlyph,
 }

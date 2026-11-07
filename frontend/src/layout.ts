@@ -2,6 +2,7 @@
 // ticker, interval and layers, one of them active. Pure but for loadLayout
 // and saveLayout, which keep it in the browser.
 
+import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
@@ -220,6 +221,8 @@ export type ChartConfig = {
   gex: GexLayers
   liquidity: Layers
   indicators: IndicatorLayers
+  // How RVOL is shown, when it's on
+  rvolMode: RvolMode
 }
 
 // The most charts a layout has
@@ -244,7 +247,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators'],
+  indicators: ['indicators', 'rvolMode'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -457,6 +460,7 @@ function chartOfBefore(): ChartConfig {
     gex: loadGexLayers(),
     liquidity: loadLayers(),
     indicators: loadIndicatorLayers(),
+    rvolMode: DEFAULT_RVOL_MODE,
   }
 }
 
@@ -475,6 +479,7 @@ function chartOf(value: unknown): ChartConfig | null {
     gex: gexLayersOf(value.gex),
     liquidity: layersOf(value.liquidity),
     indicators: indicatorLayersOf(value.indicators),
+    rvolMode: rvolModeOf(value.rvolMode),
   }
 }
 

@@ -1,5 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
+import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
 import { LAUNCHER, SETTINGS, WATCHLIST } from '../shortcut.ts'
@@ -50,6 +51,7 @@ type Props = {
   // Which indicators are on, and whether each draws a line over the candles
   // on the chart, and if not, why
   indicatorLayers: IndicatorLayers
+  rvolMode: RvolMode
   indicatorStatuses: IndicatorStatuses
   // The page's theme
   theme: ThemeId
@@ -75,6 +77,7 @@ type Props = {
   onGexLayers: (layers: GexLayers) => void
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void
+  onRvolMode: (mode: RvolMode) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -95,6 +98,7 @@ export function TopBar({
   dtes,
   layers,
   indicatorLayers,
+  rvolMode,
   indicatorStatuses,
   theme,
   drawingsUnsaved,
@@ -114,6 +118,7 @@ export function TopBar({
   onGexLayers,
   onLayers,
   onIndicatorLayers,
+  onRvolMode,
   onTheme,
 }: Props) {
   return (
@@ -158,6 +163,8 @@ export function TopBar({
         layers={indicatorLayers}
         statuses={indicatorStatuses}
         onLayers={onIndicatorLayers}
+        rvolMode={rvolMode}
+        onRvolMode={onRvolMode}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

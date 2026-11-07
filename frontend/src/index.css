@@ -62,6 +62,9 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #fb923c;
   --indicator-pdl: #2dd4bf;
+  /* Volume bars with an unusual relative volume (RVOL): from 1.5x and from 3x */
+  --rvol-elevated: rgba(245, 158, 11, 0.55);
+  --rvol-high: rgba(245, 158, 11, 0.95);
   /* The user's drawings: a soft white for lines, apart from the SPOT's cyan
      and the zero gamma's brighter white; a position's target and stop, a
      green and a red apart from VOL's and the candles' */
@@ -173,6 +176,8 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --rvol-elevated: rgba(217, 119, 6, 0.5);
+  --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(8, 153, 129, 0.18);
@@ -238,6 +243,8 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --rvol-elevated: rgba(217, 119, 6, 0.5);
+  --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #1c1f26;
   --drawing-rect: rgba(28, 31, 38, 0.08);
   --drawing-target: rgba(85, 117, 190, 0.19);
@@ -304,6 +311,8 @@
   --indicator-sma200: #a855f7;
   --indicator-pdh: #c2410c;
   --indicator-pdl: #0f766e;
+  --rvol-elevated: rgba(217, 119, 6, 0.5);
+  --rvol-high: rgba(194, 65, 12, 0.9);
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(137, 184, 245, 0.25);
@@ -1326,6 +1335,24 @@ kbd {
 .menu-interval-grid button[aria-pressed='true'] {
   border-color: var(--spot);
   color: var(--text);
+}
+
+/* Icon toggle buttons (RVOL's modes), beside a switch on one line */
+.menu-segmented-icons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+}
+
+.menu-switch-pair .menu-segmented {
+  padding-right: 4px;
+}
+
+.menu-segmented button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .menu-group {

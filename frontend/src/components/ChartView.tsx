@@ -410,7 +410,7 @@ export function ChartView({
       (!frozen || candidate.snapshot_id === frozenId)
       ? candidate
       : null
-  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers } = config
+  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode } = config
   // A past profile has its own SPOT
   const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
   const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
@@ -646,6 +646,7 @@ export function ChartView({
         wallFloor={layers.wallFloor}
         wallSeconds={layers.wallSeconds}
         indicatorLayers={indicatorLayers}
+        rvolMode={rvolMode}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
         drawings={shownDrawings ?? NO_DRAWINGS}

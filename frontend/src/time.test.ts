@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   candlesEndET,
   lastSessionLength,
+  minuteET,
   minutesSeconds,
   opensSession,
   secondsLeftInCandle,
@@ -131,5 +132,12 @@ describe('secondsLeftInCandle', () => {
     const start = at('2026-10-28T14:05:00Z')
     const left = secondsLeftInCandle(start, 300, new Date('2026-10-28T14:10:03Z'))
     expect(minutesSeconds(left)).toBe('00:00')
+  })
+})
+
+describe('minuteET', () => {
+  test('is the minutes since midnight in ET, in summer and winter time', () => {
+    expect(minuteET(at('2026-10-22T13:30:00Z'))).toBe(9 * 60 + 30)
+    expect(minuteET(at('2026-11-02T14:30:00Z'))).toBe(9 * 60 + 30)
   })
 })

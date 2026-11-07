@@ -1,7 +1,15 @@
 import type { IndicatorLayers } from '../indicatorLayers.ts'
+import { RVOL_MODES, type RvolMode } from '../rvolMode.ts'
 import { INDICATORS, indicatorSummary, type IndicatorStatuses } from '../indicators.ts'
-import { IndicatorsGlyph } from './icons.tsx'
+import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
+
+// What each button says of its mode
+const RVOL_MODE_LABELS: Record<RvolMode, string> = {
+  volume: 'RVOL on the volume bars',
+  candles: 'RVOL on the candles',
+  histogram: 'RVOL as a histogram',
+}
 
 type Props = {
   // Which indicators are on
@@ -9,10 +17,13 @@ type Props = {
   // Whether each draws a line over the candles on the chart, and if not, why
   statuses: IndicatorStatuses
   onLayers: (layers: IndicatorLayers) => void
+  // How RVOL is shown
+  rvolMode: RvolMode
+  onRvolMode: (mode: RvolMode) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
-export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
+export function IndicatorsMenu({ layers, statuses, onLayers, rvolMode, onRvolMode }: Props) {
   return (
     <Menu
       id="indicators"
@@ -32,13 +43,41 @@ export function IndicatorsMenu({ layers, statuses, onLayers }: Props) {
               disabled={notice?.disables}
               onChange={(on) => onLayers({ ...layers, [id]: on })}
               sample={
-                <LineSample color={color} style={id === 'emaCloud' ? 'band' : dash ? 'dashed' : 'solid'} />
+                <LineSample color={color} style={id === 'emaCloud' || id === 'rvol' ? 'band' : dash ? 'dashed' : 'solid'} />
               }
             >
               {name}
               {notice && <span className="menu-note">{notice.text}</span>}
             </MenuSwitch>
           )
+          if (id === 'rvol') {
+            // How it is shown, as toggle buttons on its own line
+            const off = !layers.rvol || notice?.disables
+            return (
+              <div key={id} className="menu-switch-pair">
+                {row}
+                <div className="menu-segmented menu-segmented-icons" role="group" aria-label="RVOL shown as">
+                  {(Object.keys(RVOL_MODES) as RvolMode[]).map((mode) => {
+                    const Glyph = RVOL_MODE_GLYPHS[mode]
+                    const label = RVOL_MODE_LABELS[mode]
+                    return (
+                      <button
+                        type="button"
+                        key={mode}
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={mode === rvolMode}
+                        disabled={off}
+                        onClick={() => onRvolMode(mode)}
+                      >
+                        <Glyph />
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          }
           if (id !== 'vwap') return row
           // The first standard deviation's band, on the VWAP's own line
           return (
