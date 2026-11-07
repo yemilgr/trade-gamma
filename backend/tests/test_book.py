@@ -17,6 +17,8 @@ def open_market(ib):
 
 
 def subscribe(client, ws, ib, symbol="SPY"):
+    # Its liquidity is loaded first (spec 26): a ticker opened takes none
+    client.put(f"/api/loaded/{symbol}/liquidity")
     ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": symbol, "interval": "5m"}]})
     client.portal.call(until, lambda: ib.bar_streams)
 
@@ -104,7 +106,7 @@ def test_with_no_book_there_is_no_sample(serve, ports, ib, clock, open_market):
         assert next_book(ws)["sample"]["time"] == int(NOW.timestamp()) + 10
 
 
-def test_clients_on_the_same_ticker_share_one_book_cancelled_with_the_last(
+def test_clients_on_the_same_ticker_share_one_book_cancelled_once_let_go_of(
     serve, ports, ib, open_market
 ):
     with serve(ports.listen()) as client:
@@ -127,6 +129,10 @@ def test_clients_on_the_same_ticker_share_one_book_cancelled_with_the_last(
             client.portal.call(asyncio.sleep, 0.2)
             assert "SPY" in ib.depth
 
+        # Loaded, it stays open with no client, until it's let go of
+        client.portal.call(asyncio.sleep, 0.2)
+        assert "SPY" in ib.depth
+        client.delete("/api/loaded/SPY/liquidity")
         client.portal.call(until, lambda: ib.depth == {})
         assert ib.depth_log == ["+SPY 50", "-SPY"]
 

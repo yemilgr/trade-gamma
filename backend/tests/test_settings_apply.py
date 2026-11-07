@@ -5,7 +5,7 @@ import asyncio
 import logging
 
 import pytest
-from conftest import NOW, complete_data, option_chain, until
+from conftest import NOW, complete_data, load_gex, option_chain, until
 from test_chain import EXPIRATIONS, STRIKES, with_iv
 from test_api import wait_for
 from test_liquidity import HOURS
@@ -132,6 +132,7 @@ def test_a_set_equal_to_the_one_in_force_or_only_a_log_level_starts_nothing(serv
 def test_the_next_snapshot_uses_the_new_batch_size(serve, ports, ib):
     spy_options(ib)
     with serve(ports.listen(), gex_batch_timeout=0.05) as client:
+        load_gex(client, "SPY")
         put(client, gex_batch_size=4)
         assert client.get("/api/profile/SPY").status_code == 200
 
@@ -150,6 +151,7 @@ def test_the_next_snapshot_uses_the_new_batch_size(serve, ports, ib):
 def test_the_next_snapshot_uses_the_new_strike_window(serve, ports, ib):
     spy_options(ib, strikes=range(90, 111))
     with serve(ports.listen(), gex_batch_timeout=0.05) as client:
+        load_gex(client, "SPY")
         put(client, gex_strike_window_pct=1)
         client.get("/api/profile/SPY")
 
@@ -163,6 +165,7 @@ def test_the_next_snapshot_uses_the_new_expected_move_multiple(serve, ports, ib)
     ib.option_chains["SPY"] = [option_chain("SPY", list(EXPIRATIONS), STRIKES)]
     with_iv(ib, 0.2)
     with serve(ports.listen(), gex_batch_timeout=0.05) as client:
+        load_gex(client, "SPY")
         client.get("/api/profile/SPY")
         ib.market_data_log.clear()
         client.get("/api/profile/SPY")

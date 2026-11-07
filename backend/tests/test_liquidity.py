@@ -24,6 +24,8 @@ def open_market(ib):
 
 
 def subscribe(client, ws, ib, symbol="SPY"):
+    # Its liquidity is loaded first (spec 26): a ticker opened takes none
+    client.put(f"/api/loaded/{symbol}/liquidity")
     ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": symbol, "interval": "5m"}]})
     client.portal.call(until, lambda: ib.bar_streams)
 
@@ -173,7 +175,7 @@ def test_a_group_closes_a_second_after_its_own_with_no_more_trades(
         assert group["volume"] == 100
 
 
-def test_clients_on_the_same_ticker_share_one_subscription_cancelled_with_the_last(
+def test_clients_on_the_same_ticker_share_one_subscription_cancelled_once_let_go_of(
     serve, ports, ib, open_market
 ):
     with serve(ports.listen()) as client:
@@ -198,6 +200,10 @@ def test_clients_on_the_same_ticker_share_one_subscription_cancelled_with_the_la
             client.portal.call(asyncio.sleep, 0.2)
             assert "SPY" in ib.tick_by_tick
 
+        # Loaded, it stays open with no client, until it's let go of
+        client.portal.call(asyncio.sleep, 0.2)
+        assert "SPY" in ib.tick_by_tick
+        client.delete("/api/loaded/SPY/liquidity")
         client.portal.call(until, lambda: ib.tick_by_tick == {} and ib.market_data == {})
         assert ib.tick_by_tick_log == ["+SPY", "-SPY"]
 

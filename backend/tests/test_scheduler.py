@@ -14,7 +14,7 @@ from src.chain import Chain
 from src.config import Config
 from src.contracts import Contracts
 from src.models import ET
-from src.scheduler import Scheduler
+from src.scheduler import NotLoaded, Scheduler
 from src.store import Store
 from src.subscriptions import Subscriptions
 
@@ -109,7 +109,9 @@ async def test_a_cycle_sends_each_active_tickers_profile_to_its_subscribers(
     trading(ib, "QQQ")
     spy_client, qqq_client = [], []
     await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
+    scheduler.loaded.set("QQQ", "gex", True)
 
     await scheduler.cycle()
 
@@ -131,6 +133,7 @@ async def test_outside_regular_hours_a_ticker_with_a_recording_is_asked_of_ib_no
     await store.save(snapshot_of("SPY"))
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     clock.at = now
     # Which fetches its regular hours, once a session
     await scheduler.cycle()
@@ -154,6 +157,7 @@ async def test_outside_regular_hours_a_ticker_never_recorded_gets_one_frozen_sna
     ib.market_open = False
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     clock.at = now
 
     await scheduler.cycle()
@@ -180,38 +184,39 @@ async def test_the_one_snapshot_of_a_ticker_never_recorded_is_also_taken_for_the
     assert (await store.load("SPY", "latest")).data_mode == "frozen"
 
 
-async def test_a_ticker_is_in_the_cycle_until_its_last_client_leaves(
-    ib, subscriptions, scheduler
-):
+async def test_a_ticker_is_in_the_cycle_until_it_is_let_go_of(ib, subscriptions, scheduler):
     trading(ib, "SPY")
     first, second = [], []
     await subscriptions.subscribe(first.append, [("SPY", "5m")])
     await subscriptions.subscribe(second.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     subscriptions.unsubscribe(first.append)
     await scheduler.cycle()
     asked = len(ib.market_data_requests)
 
-    subscriptions.unsubscribe(second.append)
+    scheduler.loaded.set("SPY", "gex", False)
     await scheduler.cycle()
 
     assert profiles(second) == ["SPY"]
     assert len(ib.market_data_requests) == asked
 
 
-async def test_the_cycle_stops_waiting_for_a_ticker_once_its_last_client_leaves(
+async def test_the_cycle_stops_waiting_for_a_ticker_once_it_is_let_go_of(
     ib, subscriptions, scheduler
 ):
     trading(ib, "SPY")
     trading(ib, "QQQ")
     spy_client, qqq_client = [], []
     await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
+    scheduler.loaded.set("QQQ", "gex", True)
     # From now on, IB answers nothing about SPY's contracts
     ib.unanswered.add("SPY")
     cycle = asyncio.create_task(scheduler.cycle())
     await asyncio.sleep(0.01)
 
-    subscriptions.unsubscribe(spy_client.append)
+    scheduler.loaded.set("SPY", "gex", False)
 
     async with asyncio.timeout(1):
         await cycle
@@ -221,6 +226,7 @@ async def test_the_cycle_stops_waiting_for_a_ticker_once_its_last_client_leaves(
 async def test_cycles_start_a_period_apart(ib, subscriptions, scheduler, clock, background):
     trading(ib, "SPY")
     await subscriptions.subscribe([].append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     asked_at = answering_spots_in(ib, clock, 20)
 
     background(scheduler.run())
@@ -235,6 +241,7 @@ async def test_a_new_config_sets_the_period_and_the_tickers_from_the_next_cycle(
 ):
     trading(ib, "SPY")
     await subscriptions.subscribe([].append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     scheduler.apply(Config(gex_cycle_seconds=30, gex_watchlist=("QQQ",)))
 
     background(scheduler.run())
@@ -249,6 +256,7 @@ async def test_a_cycle_longer_than_its_period_is_followed_at_once_with_a_warning
 ):
     trading(ib, "SPY")
     await subscriptions.subscribe([].append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     asked_at = answering_spots_in(ib, clock, 90)
 
     background(scheduler.run())
@@ -268,7 +276,9 @@ async def test_a_ticker_ib_fails_for_leaves_the_others_in_the_cycle(
     del ib.snapshot_data["SPY"]
     spy_client, qqq_client = [], []
     await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
+    scheduler.loaded.set("QQQ", "gex", True)
 
     await scheduler.cycle()
 
@@ -276,7 +286,7 @@ async def test_a_ticker_ib_fails_for_leaves_the_others_in_the_cycle(
     assert any("SPY" in w and "IB sent no price" in w for w in warnings(caplog))
 
 
-async def test_a_ticker_whose_last_client_leaves_before_its_turn_is_not_waited_for(
+async def test_a_ticker_let_go_of_before_its_turn_is_not_waited_for(
     ib, subscriptions, scheduler
 ):
     trading(ib, "QQQ")
@@ -286,13 +296,15 @@ async def test_a_ticker_whose_last_client_leaves_before_its_turn_is_not_waited_f
         ib.option_delays[key] = 0.05
     qqq_client, spy_client = [], []
     await subscriptions.subscribe(qqq_client.append, [("QQQ", "5m")])
+    scheduler.loaded.set("QQQ", "gex", True)
     await subscriptions.subscribe(spy_client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     # From now on, IB answers nothing about SPY's contracts
     ib.unanswered.add("SPY")
     cycle = asyncio.create_task(scheduler.cycle())
     await until(lambda: any(key.startswith("QQQ ") for key in ib.market_data_requests))
 
-    subscriptions.unsubscribe(spy_client.append)
+    scheduler.loaded.set("SPY", "gex", False)
 
     async with asyncio.timeout(1):
         await cycle
@@ -305,6 +317,7 @@ async def test_a_ticker_ib_sends_no_regular_hours_for_is_left_out_with_a_warning
     trading(ib, "SPY")
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     # IB answers the request for its hours with an error
     ib.contract_details_errors = 1
 
@@ -362,6 +375,7 @@ async def test_a_cycle_records_an_active_ticker_and_sends_the_recorded_id(
     trading(ib, "QQQ")
     client = []
     await subscriptions.subscribe(client.append, [("QQQ", "5m")])
+    scheduler.loaded.set("QQQ", "gex", True)
 
     await scheduler.cycle()
 
@@ -378,6 +392,7 @@ async def test_a_ticker_in_the_watchlist_and_active_is_recorded_once_a_cycle(
     watchlist.append("SPY")
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
 
     await scheduler.cycle()
 
@@ -421,6 +436,7 @@ async def test_a_snapshot_that_cannot_be_recorded_is_still_sent_with_a_warning(
     trading(ib, "SPY")
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
 
     async def failing(snapshot):
         raise OSError("disk full")
@@ -440,6 +456,7 @@ async def test_while_ib_is_down_the_cycle_asks_it_nothing_and_logs_no_errors_the
     trading(ib, "SPY")
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     ib.drop()
     asked = requests(ib)
 
@@ -459,6 +476,7 @@ async def test_a_cycle_waiting_on_ib_when_it_drops_is_interrupted_and_the_next_o
     trading(ib, "SPY")
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    scheduler.loaded.set("SPY", "gex", True)
     # IB never answers for SPY's hours
     ib.unanswered.add("SPY")
     background(scheduler.run())
@@ -483,10 +501,55 @@ async def test_the_latest_recording_is_what_the_profile_is_while_ib_is_down(
 
 
 async def test_a_profile_never_recorded_needs_ib(ib, scheduler):
+    scheduler.loaded.set("SPY", "gex", True)
     ib.drop()
 
     with pytest.raises(ConnectionError):
         await scheduler.snapshot_now("SPY")
+
+
+async def test_the_profile_of_a_ticker_not_loaded_is_its_latest_recording_asking_ib_nothing(
+    ib, scheduler, store
+):
+    trading(ib, "SPY")
+    await store.save(snapshot_of("SPY"))
+
+    assert (await scheduler.snapshot_now("spy")).id == 1
+    assert ib.market_data_requests == [] and ib.market_data_log == []
+
+
+async def test_the_profile_of_a_ticker_not_loaded_nor_recorded_is_not_loaded(ib, scheduler):
+    trading(ib, "SPY")
+
+    with pytest.raises(NotLoaded):
+        await scheduler.snapshot_now("SPY")
+    assert ib.market_data_requests == [] and ib.market_data_log == []
+
+
+async def test_a_ticker_is_in_the_cycle_only_if_it_is_in_the_watchlist_or_loaded(
+    ib, subscriptions, scheduler
+):
+    trading(ib, "SPY")
+    client = []
+    # Opened by a client, but not loaded
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    await scheduler.cycle()
+    assert profiles(client) == []
+
+    scheduler.loaded.set("SPY", "gex", True)
+    await scheduler.cycle()
+    assert profiles(client) == ["SPY"]
+
+
+async def test_loading_a_ticker_takes_its_snapshot_at_once(ib, subscriptions, scheduler):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
+
+    scheduler.loaded.set("SPY", "gex", True)
+    scheduler.load_now("SPY")
+
+    await until(lambda: profiles(client))
 
 
 def candles_asked(ib) -> list[tuple[str, str, str]]:

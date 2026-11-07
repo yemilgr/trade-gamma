@@ -206,6 +206,10 @@ _Evitar_: lista de seguimiento, favoritos, tickers grabados (que son otra cosa)
 Los tickers que el backend graba siempre, haya o no un cliente mirándolos (`GEX_WATCHLIST` para el GEX, `LIQ_WATCHLIST` para la liquidez). No tienen relación con la Watchlist del usuario, aunque las variables de entorno lleven "watchlist" en el nombre.
 _Evitar_: watchlist (que es la lista del usuario)
 
+**Ticker cargado (loaded ticker)**:
+Un ticker cuyo GEX, o cuya liquidez, el usuario activó con el botón del gráfico (**Load GEX**, **Load liquidity**); son dos interruptores independientes por ticker. Solo un ticker cargado, o grabado, pide a IB la cadena de opciones o los trades y el libro: abrir un ticker ya no lo hace. Vale para el ticker en todos los gráficos y se mantiene hasta que el usuario lo apaga o el backend se reinicia. Un ticker grabado aparece siempre como cargado y no se puede apagar desde el botón. Mostrar los niveles y las burbujas es aparte: con el ticker sin cargar se ve lo ya grabado.
+_Evitar_: ticker activo (que es el que muestra el gráfico activo), suscrito
+
 ### Ajustes
 
 **Ajustes (Settings)**:

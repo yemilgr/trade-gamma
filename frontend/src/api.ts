@@ -12,16 +12,20 @@ import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
 import type { Chain, OpenPreview, OpenRequest } from './openOrder.ts'
 import type { Overrides, Values } from './settings.ts'
+import type { LoadKind } from './loaded.ts'
 
 export class ApiError extends Error {
   readonly status: number
   // The field a 422 names, if any (the settings')
   readonly field: string | null
+  // A profile that 404s because the ticker's GEX isn't loaded (spec 26)
+  readonly notLoaded: boolean
 
-  constructor(status: number, message: string, field: string | null = null) {
+  constructor(status: number, message: string, field: string | null = null, notLoaded = false) {
     super(message)
     this.status = status
     this.field = field
+    this.notLoaded = notLoaded
   }
 }
 
@@ -51,7 +55,7 @@ async function get<T>(path: string): Promise<T> {
   if (!response.ok) {
     // Errors come as {"error": "…"} (docs/SPEC.md §7.8)
     const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body?.error ?? response.statusText)
+    throw new ApiError(response.status, body?.error ?? response.statusText, null, body?.not_loaded === true)
   }
   return response.json()
 }
@@ -132,6 +136,11 @@ async function write(method: 'PUT' | 'DELETE', path: string, body?: unknown): Pr
     const answer = await response.json().catch(() => null)
     throw new ApiError(response.status, answer?.error ?? response.statusText, answer?.field ?? null)
   }
+}
+
+/** Load (or let go of) a ticker's GEX or liquidity: the backend asks IB for it from now on, or stops (spec 26). */
+export function setLoaded(symbol: string, kind: LoadKind, on: boolean): Promise<void> {
+  return write(on ? 'PUT' : 'DELETE', `/api/loaded/${encodeURIComponent(symbol)}/${kind}`)
 }
 
 /** Save a change to a ticker's drawings: one made or replaced, one deleted, or all deleted. */

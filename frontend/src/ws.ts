@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
+import { WATCH_LOADED_MESSAGE, type LoadedMessage } from './loaded.ts'
 import type {
   AccountMessage,
   LiveMessage,
@@ -112,6 +113,7 @@ export function useBackendSocket(
       | WatchlistMessage
       | EntryQuoteMessage
       | SettingsMessage
+      | LoadedMessage
       | OrderRejectedMessage,
   ) => void,
   watchlist = false,
@@ -140,6 +142,7 @@ export function useBackendSocket(
       socketRef.current = opened
       opened.onopen = () => {
         opened.send(WATCH_ACCOUNT_MESSAGE)
+        opened.send(WATCH_LOADED_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
         if (entryWatchRef.current) opened.send(entryWatchMessage(entryWatchRef.current))
         opened.send(subscribeMessage(subscriptionsRef.current))

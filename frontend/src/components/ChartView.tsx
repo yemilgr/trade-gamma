@@ -34,6 +34,7 @@ import type {
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import { Legend, type Maximize } from './Legend.tsx'
+import { hasLiquidity, loadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
@@ -117,7 +118,9 @@ function loadError(symbol: string, error: unknown): string {
   return `${symbol}: couldn't load candles (${reasonOf(error)})`
 }
 
-function profileError(symbol: string, error: unknown): string {
+function profileError(symbol: string, error: unknown): string | null {
+  // Its GEX isn't loaded and nothing is recorded: the button says so
+  if (error instanceof ApiError && error.notLoaded) return null
   if (error instanceof ApiError && error.status === 404) {
     return `${symbol}: no options in IB, no GEX profile`
   }
@@ -163,6 +166,9 @@ type Props = {
   onLoaded: (index: number, ticker: Ticker, interval: Interval) => void
   // Hears a ticker's live profile, as /api/profile answers it
   onLiveProfile: (profile: Profile) => void
+  // The tickers loaded (spec 26) and what loads or lets go of one
+  loaded: LoadedState
+  onToggleLoaded: (symbol: string, kind: LoadKind, on: boolean) => void
   // Hears a change to a ticker's drawings, a drawing made (then selected)
   // and one selected
   onDrawingChange: (change: Change) => void
@@ -197,6 +203,8 @@ export function ChartView({
   onReport,
   onLoaded,
   onLiveProfile,
+  loaded: loadedTickers,
+  onToggleLoaded,
   onDrawingChange,
   onDrawingCreated,
   onDrawingSelect,
@@ -498,6 +506,13 @@ export function ChartView({
   const drawingsReady = shownDrawings !== undefined
   const drawingsNotLoaded = shown && !drawingsReady && drawingsFailed.includes(shown.symbol)
 
+  const buttonSymbol = shown?.symbol ?? requested.symbol
+  const loadButtons = [
+    loadButton(loadedTickers, buttonSymbol, 'gex', profileLoading && !frozen),
+    ...(hasLiquidity(buttonSymbol)
+      ? [loadButton(loadedTickers, buttonSymbol, 'liquidity', false)]
+      : []),
+  ]
   const notices = [
     candlesNotice,
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
@@ -656,6 +671,8 @@ export function ChartView({
         error={error ?? profileFailure}
         notices={notices}
         calculated={calculated ? cycles : null}
+        loadButtons={loadButtons}
+        onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         levels={majors}
         maximize={maximize}
       />

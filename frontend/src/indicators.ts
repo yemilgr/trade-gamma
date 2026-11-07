@@ -233,10 +233,10 @@ export function ema(candles: readonly Candle[], period: number): Segment[] {
 
 /**
  * The cloud between the EMA 9 and the EMA 21, from the candle where both
- * exist. It is bullish once a candle closes over the EMA 9, bearish once one
- * closes under the EMA 21, and keeps the state it had in between; nothing
- * is drawn before the first state. Each stretch has one state, and starts
- * at the candle before its first so that two touch.
+ * exist, as TradingView draws it: bullish while the EMA 9 is over the EMA 21,
+ * bearish while it is under, changing at the crossing. Each stretch has one
+ * tone; two that meet share the crossing's point, interpolated between the two
+ * candles it falls between, so its time may lie between candles.
  */
 export function emaCloud(candles: readonly Candle[]): {
   upper: Segment[]
@@ -248,33 +248,34 @@ export function emaCloud(candles: readonly Candle[]): {
   const out = { upper: [] as Segment[], lower: [] as Segment[], tones: [] as Tone[] }
   if (!fast || !slow) return out
   const fastAt = new Map(fast.map((p) => [p.time, p.value]))
-  const closeAt = new Map(candles.map((c) => [c.time, c.close]))
   let tone: Tone | null = null
-  let previous: { time: number; high: number; low: number } | null = null
+  let previous: { time: number; fast: number; slow: number } | null = null
+  const push = (time: number, a: number, b: number) => {
+    out.upper.at(-1)!.push({ time, value: Math.max(a, b) })
+    out.lower.at(-1)!.push({ time, value: Math.min(a, b) })
+  }
   for (const { time, value: slowValue } of slow) {
     const fastValue = fastAt.get(time)!
-    const close = closeAt.get(time)!
-    const next: Tone | null = close > fastValue ? 'up' : close < slowValue ? 'down' : tone
-    const point = {
-      time,
-      high: Math.max(fastValue, slowValue),
-      low: Math.min(fastValue, slowValue),
-    }
-    if (next !== null) {
-      if (next !== tone) {
-        out.upper.push([])
-        out.lower.push([])
-        out.tones.push(next)
-        if (tone !== null && previous) {
-          out.upper.at(-1)!.push({ time: previous.time, value: previous.high })
-          out.lower.at(-1)!.push({ time: previous.time, value: previous.low })
-        }
-        tone = next
+    const next: Tone = fastValue > slowValue ? 'up' : fastValue < slowValue ? 'down' : (tone ?? 'up')
+    if (next !== tone) {
+      out.upper.push([])
+      out.lower.push([])
+      out.tones.push(next)
+      if (tone !== null && previous) {
+        const before = previous.fast - previous.slow
+        const after = fastValue - slowValue
+        const t = before === after ? 1 : before / (before - after)
+        const at = previous.time + t * (time - previous.time)
+        const level = previous.fast + t * (fastValue - previous.fast)
+        // Closes the stretch before and opens this one
+        out.upper.at(-2)!.push({ time: at, value: level })
+        out.lower.at(-2)!.push({ time: at, value: level })
+        push(at, level, level)
       }
-      out.upper.at(-1)!.push({ time, value: point.high })
-      out.lower.at(-1)!.push({ time, value: point.low })
+      tone = next
     }
-    previous = point
+    push(time, fastValue, slowValue)
+    previous = { time, fast: fastValue, slow: slowValue }
   }
   return out
 }

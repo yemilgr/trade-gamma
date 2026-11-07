@@ -72,6 +72,8 @@ class Subscriptions:
         self._depth_rows = depth_rows
         self._sample_seconds = sample_seconds
         self._liq_watchlist = self._stocks_of(liq_watchlist)
+        # The tickers whose liquidity the user loaded (spec 26)
+        self._liq_loaded: dict[str, None] = {}
         # Those whose stream the watchlist holds open just now, and the tasks
         # opening them
         self._watched: set[str] = set()
@@ -164,15 +166,65 @@ class Subscriptions:
 
     def _join_ticker(self, client: Listener, contract: Contract):
         """Add client to the ticker's spot stream and, a stock or ETF's,
-        its trades and book."""
+        its trades and book, if its liquidity is loaded or recorded (spec 26)."""
         symbol = contract.symbol
         _join(self._spots, symbol, client, lambda: SpotStream(self._level_1, contract))
-        if contract.secType == "STK":
+        if contract.secType == "STK" and self._liquidity_wanted(symbol):
             _join(self._books, symbol, client, lambda: self._open_book(contract))
             _join(self._trades, symbol, client, lambda: self._open_trades(contract))
         else:
-            # An index has no trades taken
+            # An index has no trades taken, nor does a ticker not loaded
             client(liquidity_message(symbol, "off"))
+
+    def _liquidity_wanted(self, symbol: str) -> bool:
+        return symbol in self._liq_watchlist or symbol in self._liq_loaded
+
+    def _clients_of(self, symbol: str) -> list[Listener]:
+        return [
+            client
+            for client, subscriptions in self._subscribed.items()
+            if any(s.symbol == symbol for s in subscriptions)
+        ]
+
+    def load_liquidity(self, symbol: str, on: bool):
+        """The user loaded (or let go of) symbol's liquidity: its trades and
+        book are taken like a watchlist ticker's, with no client needed and
+        recorded, from now if the market is open, else from its open; its
+        clients, if any, join them. Let go of, they close, unless the ticker
+        is in the liquidity watchlist, and its clients are told it's off."""
+        if on:
+            self._liq_loaded[symbol] = None
+            if self.market_open:
+                self._watch_liquidity()
+            else:
+                self._join_clients(symbol)
+            return
+        self._liq_loaded.pop(symbol, None)
+        if symbol not in self._liq_watchlist:
+            self._close_liquidity(symbol)
+
+    def _join_clients(self, symbol: str):
+        """Put symbol's clients on its trades and book, opening them."""
+        contract = self._contract_of(symbol)
+        if contract is None or contract.secType != "STK":
+            return
+        for client in self._clients_of(symbol):
+            _join(self._books, symbol, client, lambda: self._open_book(contract))
+            _join(self._trades, symbol, client, lambda: self._open_trades(contract))
+
+    def _contract_of(self, symbol: str) -> Contract | None:
+        spot = self._spots.get(symbol)
+        return spot.contract if spot is not None else None
+
+    def _close_liquidity(self, symbol: str):
+        """Close symbol's trades and book, with their clients, and tell
+        them it's off."""
+        self._watched.discard(symbol)
+        for streams in (self._trades, self._books):
+            stream = streams.pop(symbol, None)
+            if stream is not None:
+                stream.stop()
+        self.send(symbol, liquidity_message(symbol, "off"))
 
     def interrupt(self):
         """IB dropped: the trades' groups are closed, and what they and the
@@ -229,6 +281,10 @@ class Subscriptions:
                 log.warning("Ignoring %s in the liquidity watchlist: it's an index", symbol)
         return tuple(s for s in liq_watchlist if s not in INDICES)
 
+    @property
+    def liq_watchlist(self) -> tuple[str, ...]:
+        return self._liq_watchlist
+
     def apply(self, config: Config):
         """Open the streams of config's tickers, with its depth rows and
         sampling, from the next market open or resubscribe; those already
@@ -243,13 +299,10 @@ class Subscriptions:
         the streams of tickers it dropped that have no client and opens
         those of the new ones, with the market open."""
         if "liq_watchlist" in changed:
-            for symbol in list(self._watched - set(self._liq_watchlist)):
-                self._watched.discard(symbol)
-                for streams in (self._trades, self._books):
-                    stream = streams.get(symbol)
-                    if stream is not None and not stream.listeners:
-                        stream.stop()
-                        del streams[symbol]
+            wanted = set(self._liq_watchlist) | set(self._liq_loaded)
+            for symbol in list(set(self._trades) | set(self._books)):
+                if symbol not in wanted:
+                    self._close_liquidity(symbol)
         if {"liq_depth_rows", "liq_sample_seconds"} & changed:
             for symbol, old in list(self._books.items()):
                 listeners = set(old.listeners)
@@ -260,9 +313,9 @@ class Subscriptions:
             self._watch_liquidity()
 
     def _watch_liquidity(self):
-        """Open, in the background, the stream of each watchlist ticker
-        that has none."""
-        for symbol in self._liq_watchlist:
+        """Open, in the background, the stream of each watchlist or loaded
+        ticker that has none."""
+        for symbol in dict.fromkeys([*self._liq_watchlist, *self._liq_loaded]):
             if symbol in self._watched:
                 continue
             task = asyncio.create_task(self._open_watched(symbol))
@@ -283,6 +336,10 @@ class Subscriptions:
             self._trades[symbol] = self._open_trades(contract)
         if symbol not in self._books:
             self._books[symbol] = self._open_book(contract)
+        # Clients that were there before it was wanted
+        for client in self._clients_of(symbol):
+            self._trades[symbol].add(client)
+            self._books[symbol].add(client)
 
     def _open_trades(self, contract: Contract) -> TradesStream:
         stream = TradesStream(

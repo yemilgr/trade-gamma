@@ -69,7 +69,7 @@ def test_a_client_of_a_watchlist_ticker_shares_its_flow_and_leaving_cancels_noth
         assert ib.tick_by_tick_log == ["+SPY"] and ib.market_data_log == ["+SPY"]
 
 
-def test_a_client_of_a_ticker_outside_the_watchlist_opens_and_cancels_its_flow(
+def test_a_client_of_a_ticker_not_loaded_opens_no_flow_and_a_loaded_one_stays_until_let_go_of(
     serve, ports, ib, open_market
 ):
     with serve(ports.listen(), liq_watchlist=("SPY",)) as client:
@@ -79,7 +79,17 @@ def test_a_client_of_a_ticker_outside_the_watchlist_opens_and_cancels_its_flow(
             ws.send_json(
                 {"type": "subscribe", "subscriptions": [{"symbol": "AAPL", "interval": "5m"}]}
             )
+            client.portal.call(until, lambda: "AAPL" in ib.market_data)
+            client.portal.call(asyncio.sleep, 0.2)
+            # Opened, not loaded: its spot and nothing of its liquidity
+            assert "AAPL" not in ib.tick_by_tick and "AAPL" not in ib.depth
+
+            assert client.put("/api/loaded/AAPL/liquidity").status_code == 204
             client.portal.call(until, lambda: "AAPL" in ib.tick_by_tick)
+        client.portal.call(asyncio.sleep, 0.2)
+        assert "AAPL" in ib.tick_by_tick
+
+        assert client.delete("/api/loaded/AAPL/liquidity").status_code == 204
         client.portal.call(until, lambda: "AAPL" not in ib.tick_by_tick)
 
         assert "SPY" in ib.tick_by_tick

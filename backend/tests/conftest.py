@@ -971,3 +971,10 @@ async def until(condition, timeout: float = 2.0):
     async with asyncio.timeout(timeout):
         while not condition():
             await asyncio.sleep(0.005)
+
+
+def load_gex(client, *symbols: str):
+    """Mark symbols' GEX loaded, as the user's button does, but without
+    taking a snapshot at once: the tests ask for the profile themselves."""
+    for symbol in symbols:
+        client.app.state.loaded._loaded["gex"][symbol] = None

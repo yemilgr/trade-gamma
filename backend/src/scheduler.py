@@ -1,5 +1,5 @@
 """The cycle: every period, during regular hours, a snapshot of each ticker in
-the watchlist and each active one, recorded and sent to its subscribers as a
+the watchlist and each one the user loaded (spec 26), recorded and sent to its subscribers as a
 profile. Outside them, only a ticker never recorded gets one, frozen; and the
 watchlist's candles cache is brought up to its last session's close."""
 
@@ -18,6 +18,7 @@ from .chain import Chain, NoSpot
 from .config import Config
 from .models import Snapshot
 from .contracts import Contracts, NoHours, UnknownTicker
+from .loaded import Loaded
 from .spot import NotSubscribed
 from .store import Store
 from .subscriptions import Subscriptions
@@ -29,6 +30,10 @@ Market = Literal["open", "closed"]
 MARKET_CLOCK = "SPY"
 
 log = logging.getLogger(__name__)
+
+
+class NotLoaded(LookupError):
+    """A ticker's GEX isn't loaded and nothing of it is recorded."""
 
 
 class Scheduler:
@@ -43,8 +48,12 @@ class Scheduler:
         cycle_seconds: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable] = asyncio.sleep,
+        loaded: Loaded | None = None,
     ):
         self.chain = chain
+        self.loaded = loaded if loaded is not None else Loaded(lambda: list(self.watchlist))
+        # The snapshots taken as a ticker is loaded
+        self._loading: set[asyncio.Task] = set()
         self.contracts = contracts
         self.subscriptions = subscriptions
         self.store = store
@@ -68,6 +77,8 @@ class Scheduler:
 
     async def stop(self):
         """Stop running cycles."""
+        for task in list(self._loading):
+            task.cancel()
         if self._running:
             self._running.cancel()
             with suppress(asyncio.CancelledError):
@@ -109,6 +120,25 @@ class Scheduler:
         self._running.cancel()
         self._running = asyncio.create_task(self.run())
 
+    def load_now(self, symbol: str):
+        """symbol was just loaded: take its snapshot now instead of at the
+        next cycle. With IB down the cycle does it once IB is back."""
+        if not self._ib_up():
+            return
+        task = asyncio.create_task(self._load(symbol))
+        self._loading.add(task)
+        task.add_done_callback(self._loading.discard)
+
+    async def _load(self, symbol: str):
+        try:
+            await self._while_loaded(symbol, self._refresh(symbol))
+        except asyncio.CancelledError:
+            raise
+        except (UnknownTicker, NoHours, NoSpot, NotSubscribed, ConnectionError) as error:
+            log.warning("No profile of %s: %s", symbol, error)
+        except Exception:
+            log.exception("No profile of %s", symbol)
+
     async def _check_and_cycle(self):
         await self.check_market()
         await self.cycle()
@@ -126,24 +156,24 @@ class Scheduler:
         return self.contracts.ib.isConnected()
 
     async def cycle(self):
-        """A snapshot of each ticker in the watchlist or active, in its regular
+        """A snapshot of each ticker in the watchlist or loaded, in its regular
         hours, one after another: recorded, and sent to its subscribers as a
         profile message. While IB is down, none."""
         if not self._ib_up():
             log.info("IB is disconnected: no cycle until it's back")
             return
-        tickers = [*self.watchlist, *self.subscriptions.active()]
+        tickers = [*self.watchlist, *self.loaded.gex()]
         for symbol in dict.fromkeys(tickers):
             watched = symbol in self.watchlist
-            # It may have left while the tickers before it took their turn
-            if not watched and symbol not in self.subscriptions.active():
+            # It may have been let go of while the tickers before it took their turn
+            if not watched and symbol not in self.loaded.gex():
                 continue
             try:
                 if watched:
                     # Recorded whether or not anyone is watching
                     await self._refresh(symbol)
                 else:
-                    await self._while_active(symbol, self._refresh(symbol))
+                    await self._while_loaded(symbol, self._refresh(symbol))
             except (UnknownTicker, NoHours, NoSpot, NotSubscribed, ConnectionError) as error:
                 log.warning("No profile of %s this cycle: %s", symbol, error)
             except Exception:
@@ -212,10 +242,17 @@ class Scheduler:
         self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
 
     async def snapshot_now(self, symbol: str) -> Snapshot:
-        """What to show of symbol now: a snapshot taken now in its regular
-        hours; outside them its latest recording, asking IB for nothing, or
-        if there's none a frozen one taken now and recorded. While IB is
-        down, the latest recording or else ConnectionError."""
+        """What to show of symbol now. If its GEX is loaded or recorded: a
+        snapshot taken now in its regular hours; outside them its latest
+        recording, asking IB for nothing, or if there's none a frozen one
+        taken now and recorded. Otherwise its latest recording, asking IB
+        for nothing, or NotLoaded. While IB is down, the latest recording or
+        else ConnectionError."""
+        if not self.loaded.is_loaded(symbol.strip().upper(), "gex"):
+            recorded = await self.store.load(symbol.strip().upper(), "latest")
+            if recorded is None:
+                raise NotLoaded(f"{symbol.strip().upper()}'s GEX isn't loaded")
+            return recorded
         if not self._ib_up():
             # The last one is still there to see; the rest needs IB
             recorded = await self.store.load(symbol.strip().upper(), "latest")
@@ -242,24 +279,24 @@ class Scheduler:
             log.warning("Couldn't record %s's snapshot: %s", symbol, error)
             return snapshot
 
-    async def _while_active(self, symbol: str, work: Coroutine):
-        """Wait for work while symbol has a client, cancelling it otherwise: a
-        ticker IB is slow to answer for, or never does, doesn't hold up the
-        cycle once nobody watches it. A snapshot being taken goes on for
-        anyone else who asked for it."""
+    async def _while_loaded(self, symbol: str, work: Coroutine):
+        """Wait for work while symbol's GEX is loaded, cancelling it
+        otherwise: a ticker IB is slow to answer for, or never does, doesn't
+        hold up the cycle once the user lets go of it. A snapshot being taken
+        goes on for anyone else who asked for it."""
         left = asyncio.Event()
 
-        def on_inactive(inactive: str):
-            if inactive == symbol:
+        def on_change(changed: str, kind: str, on: bool):
+            if changed == symbol and kind == "gex" and not on:
                 left.set()
 
-        self.subscriptions.on_inactive.append(on_inactive)
+        self.loaded.on_change.append(on_change)
         working = asyncio.create_task(work)
         leaving = asyncio.create_task(left.wait())
         try:
             done, _ = await asyncio.wait({working, leaving}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            self.subscriptions.on_inactive.remove(on_inactive)
+            self.loaded.on_change.remove(on_change)
             working.cancel()
             leaving.cancel()
         if working in done:

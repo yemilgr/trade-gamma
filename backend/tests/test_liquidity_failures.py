@@ -109,6 +109,7 @@ def liquidity_until(ws, trades: str) -> bool:
 
 def subscribe_unaccepted(client, ws):
     """Subscribe to SPY, whose trades IB rejects: no line opens."""
+    client.put("/api/loaded/SPY/liquidity")
     ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
 
 
@@ -140,6 +141,7 @@ def test_a_request_repeated_within_15_seconds_waits_for_them(serve, ports, ib, o
             ws.receive_json()
             subscribe(client, ws, ib)
             client.portal.call(until, lambda: "SPY" in ib.tick_by_tick)
+        client.delete("/api/loaded/SPY/liquidity")
         client.portal.call(until, lambda: ib.tick_by_tick == {})
 
         with client.websocket_connect("/ws") as ws:

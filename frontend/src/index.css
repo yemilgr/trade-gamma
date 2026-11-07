@@ -1920,6 +1920,39 @@ kbd {
   font-weight: 600;
 }
 
+.legend-load {
+  padding: 0 6px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  /* The legend lets the pointer through to the chart; not here */
+  pointer-events: auto;
+}
+
+.legend-load:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--selected);
+}
+
+.legend-load-on {
+  color: var(--spot);
+  border-color: var(--spot);
+}
+
+.legend-load:disabled {
+  cursor: default;
+}
+
+.legend-load:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
 .legend-time,
 .legend-notice {
   color: var(--text-muted);

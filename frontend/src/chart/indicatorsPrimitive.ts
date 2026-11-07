@@ -61,6 +61,9 @@ export function strokePoints(
  * made it hears, on each change, what each indicator draws over the candles
  * it has (the live ones too), so the dropdown says just that.
  */
+// The EMA cloud's outline, a gray that reads on dark and light themes
+const CLOUD_EDGE = 'rgba(128, 128, 128, 0.55)'
+
 export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private candles: readonly Candle[] = []
   private interval: Interval | null = null
@@ -137,6 +140,30 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     return this.axisViews
   }
 
+  // The x of an instant: a candle's, or between two candles' by how far it is
+  // (a crossing of two averages falls between them)
+  private xOf(time: number): number | null {
+    const timeScale = this.chart?.timeScale()
+    if (!timeScale) return null
+    const { candles } = this
+    let lo = 0
+    let hi = candles.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (candles[mid].time <= time) lo = mid
+      else hi = mid - 1
+    }
+    const here = candles[lo]
+    const next = candles[lo + 1]
+    if (!here || here.time === time || !next || time < here.time) {
+      return timeScale.timeToCoordinate(time as Time)
+    }
+    const x0 = timeScale.timeToCoordinate(here.time as Time)
+    const x1 = timeScale.timeToCoordinate(next.time as Time)
+    if (x0 === null || x1 === null) return null
+    return x0 + ((x1 - x0) * (time - here.time)) / (next.time - here.time)
+  }
+
   // All of it again on each change: at most ~7,800 candles (20 sessions at 1m)
   private recompute() {
     const { on, candles, interval } = this
@@ -194,7 +221,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           context.fillStyle = tones[i] ?? color
           const edge = (points: Segment) =>
             points.flatMap((p): [number, number][] => {
-              const x = timeScale.timeToCoordinate(p.time as Time)
+              const x = this.xOf(p.time)
               const y = series.priceToCoordinate(p.value)
               return x !== null && y !== null ? [[x, y]] : []
             })
@@ -206,6 +233,15 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           for (const point of [...top.slice(1), ...bottom]) context.lineTo(...point)
           context.closePath()
           context.fill()
+          // The cloud's two edges, thin and gray, as TradingView draws them
+          context.strokeStyle = CLOUD_EDGE
+          context.setLineDash([])
+          for (const points of [top, bottom]) {
+            context.beginPath()
+            context.moveTo(...points[0])
+            for (const point of points.slice(1)) context.lineTo(...point)
+            context.stroke()
+          }
         })
       }
       for (const { indicator, color, segments, lower } of this.lines) {

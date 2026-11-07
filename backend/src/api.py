@@ -21,14 +21,15 @@ from .candles import INTERVALS, CandleCache, Interval
 from .chain import Chain, NoSpot
 from .closing import Closer
 from .config import Config
-from .contracts import Contracts, NoHours, UnknownTicker
+from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
 from .orders import CloseRequest, OpenRequest, Orders
 from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
-from .scheduler import Market, Scheduler
+from .loaded import KINDS, Loaded
+from .scheduler import Market, NotLoaded, Scheduler
 from .search import Search
 from .spot import NotSubscribed
 from .store import Store
@@ -146,6 +147,7 @@ async def receive_requests(
     account: AccountStream,
     quotes: WatchlistQuotes,
     entry_quotes: EntryQuotes,
+    loaded_message: Callable[[], dict],
 ):
     """Serve what client asks for until it closes: the list each of its
     subscribe messages asks for, and the account or the watchlist's quotes
@@ -156,6 +158,9 @@ async def receive_requests(
             kind = message.get("type") if isinstance(message, dict) else None
             if kind == "watch_account":
                 account.add(client)
+                continue
+            if kind == "watch_loaded":
+                client(loaded_message())
                 continue
             if kind == "watch_watchlist":
                 await quotes.watch(client)
@@ -250,6 +255,7 @@ def create_app(
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
+    loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(
         chain,
         contracts,
@@ -259,6 +265,7 @@ def create_app(
         config.gex_watchlist,
         config.gex_cycle_seconds,
         now=now,
+        loaded=loaded,
     )
 
     # Each part reads the effective config when its table row says (spec 24)
@@ -289,6 +296,8 @@ def create_app(
         if "candle_history_sessions" in changed:
             await candle_cache.forget_cover()
         subscriptions.refresh_liquidity(changed)
+        if changed & {"gex_watchlist", "liq_watchlist"}:
+            notify_clients(loaded.message())
         if changed & VISIBLE_FIELDS:
             for send in list(clients):
                 send({"type": "settings"})
@@ -296,6 +305,18 @@ def create_app(
     def notify_clients(message: dict):
         for send in list(clients):
             send(message)
+
+    def on_loaded(symbol: str, kind: str, on: bool):
+        """A ticker was loaded or let go of (spec 26): its GEX or liquidity
+        starts or stops, and every page is told."""
+        if kind == "gex":
+            if on:
+                scheduler.load_now(symbol)
+        else:
+            subscriptions.load_liquidity(symbol, on)
+        notify_clients(loaded.message())
+
+    loaded.on_change.append(on_loaded)
 
     rejections = Rejections(
         connection.ib,
@@ -354,6 +375,7 @@ def create_app(
 
     app = FastAPI(title="trade-gamma", lifespan=lifespan)
     app.state.settings = settings
+    app.state.loaded = loaded
     # A day of liquidity is several MB of JSON
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -450,10 +472,36 @@ def create_app(
         require_ib()
         return await contracts.session(await contracts.underlying(symbol), now())
 
+    @app.exception_handler(NotLoaded)
+    async def not_loaded(_, error: NotLoaded):
+        return JSONResponse({"error": str(error), "not_loaded": True}, status_code=404)
+
+    @app.put("/api/loaded/{symbol}/{kind}", status_code=204, response_model=None)
+    async def load(symbol: str, kind: str):
+        """Load the ticker's GEX or liquidity (spec 26). With IB up it must
+        know the ticker (404); with it down the choice is kept and applies
+        once IB is back. An index has no liquidity (409)."""
+        symbol = symbol.strip().upper()
+        if kind not in KINDS:
+            return JSONResponse({"error": f"Unknown kind: {kind}"}, status_code=422)
+        if kind == "liquidity" and symbol in INDICES:
+            return JSONResponse({"error": f"{symbol} is an index: no liquidity"}, status_code=409)
+        if connection.status == "connected":
+            await contracts.underlying(symbol)
+        loaded.set(symbol, kind, True)  # type: ignore[arg-type]
+
+    @app.delete("/api/loaded/{symbol}/{kind}", status_code=204, response_model=None)
+    async def unload(symbol: str, kind: str):
+        """Let go of the ticker's GEX or liquidity, if it was loaded."""
+        if kind not in KINDS:
+            return JSONResponse({"error": f"Unknown kind: {kind}"}, status_code=422)
+        loaded.set(symbol.strip().upper(), kind, False)  # type: ignore[arg-type]
+
     @app.get("/api/profile/{symbol}")
     async def profile(symbol: str, snapshot: int | Literal["latest"] | None = None):
         """What to show now (a snapshot taken now, or outside regular hours
-        the latest recorded), or a recorded one: the latest or by id."""
+        the latest recorded), or a recorded one: the latest or by id. A
+        ticker whose GEX isn't loaded shows its latest recorded, or 404."""
         if snapshot is None:
             return gex.profile(await scheduler.snapshot_now(symbol))
         symbol = symbol.strip().upper()
@@ -581,7 +629,9 @@ def create_app(
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
-            receive_requests(websocket, subscriptions, send, account, quotes, entry_quotes)
+            receive_requests(
+                websocket, subscriptions, send, account, quotes, entry_quotes, loaded.message
+            )
         )
         try:
             while True:

@@ -12,6 +12,7 @@ from conftest import (
     complete_data,
     description,
     greeks,
+    load_gex,
     make_trade,
     option_chain,
     option_key,
@@ -490,6 +491,7 @@ def test_ws_sends_the_profile_of_the_ticker_subscribed_to_each_cycle(serve, port
         client.websocket_connect("/ws") as ws,
     ):
         ws.receive_json()
+        client.put("/api/loaded/SPY/gex")
 
         ws.send_json({"type": "subscribe", "subscriptions": [{"symbol": "SPY", "interval": "5m"}]})
 
@@ -736,6 +738,7 @@ def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(
             "putOpenInterest": 300.0,
         }
     with serve(ports.listen()) as client:
+        load_gex(client, "SPY")
         response = client.get("/api/profile/spy")
 
     profile = response.json()
@@ -779,6 +782,7 @@ def test_profile_has_the_major_levels_and_zero_gamma_of_each_metric(serve, ports
                     "putOpenInterest": float(oi if right == "P" else 0),
                 }
     with serve(ports.listen()) as client:
+        load_gex(client, "SPY")
         metrics = client.get("/api/profile/SPY").json()["metrics"]
 
     # VOL: 99 at 0, 100 at +150,000 and 101 at −50,000
@@ -798,6 +802,7 @@ def test_the_profile_of_a_ticker_without_options_is_a_404(serve, ports, ib, symb
     ib.unknown_symbols.add("ZZZZ")
     ib.snapshot_data["BRK A"] = {"last": 700_000.0}
     with serve(ports.listen()) as client:
+        load_gex(client, symbol)
         response = client.get(f"/api/profile/{symbol}")
 
     assert response.status_code == 404
@@ -811,6 +816,7 @@ def test_the_profile_of_a_ticker_the_account_has_no_market_data_for_is_a_403(
     ib.not_subscribed.add("SPX")
     ib.option_chains["SPX"] = [option_chain("SPXW", ["20990102"], [6000])]
     with serve(ports.listen()) as client:
+        load_gex(client, "SPX")
         response = client.get("/api/profile/SPX")
 
     assert response.status_code == 403
@@ -820,6 +826,7 @@ def test_the_profile_of_a_ticker_the_account_has_no_market_data_for_is_a_403(
 def test_the_profile_of_a_ticker_ib_sends_no_price_for_is_a_503(serve, ports, ib):
     ib.option_chains["SPY"] = [option_chain("SPY", ["20990102"], [100])]
     with serve(ports.listen()) as client:
+        load_gex(client, "SPY")
         response = client.get("/api/profile/SPY")
 
     assert response.status_code == 503
@@ -832,6 +839,7 @@ def test_the_profile_of_a_ticker_ib_never_answers_for_is_a_503(
     ib.option_chains["SPY"] = [option_chain("SPY", ["20990102"], [100])]
     ib.unanswered_snapshots.add("SPY")
     with serve(ports.listen()) as client:
+        load_gex(client, "SPY")
         response = client.get("/api/profile/SPY")
 
     assert response.status_code == 503
@@ -917,6 +925,7 @@ def test_outside_regular_hours_a_ticker_never_recorded_is_loaded_once_frozen_and
     for expiration in ("20261022", "20261023"):
         ib.option_data |= complete_data("SPY", expiration, [100])
     with serve(ports.listen()) as client:
+        load_gex(client, "SPY")
         first = client.get("/api/profile/SPY").json()
         second = client.get("/api/profile/SPY").json()
         sessions = client.get("/api/sessions/SPY").json()
@@ -934,6 +943,7 @@ def test_while_ib_is_down_the_latest_recording_is_still_served_and_what_needs_ib
     ib.connected = False
     newest = record(db_path)
     with serve(ports.free()) as client:
+        load_gex(client, "QQQ")
         served = client.get("/api/profile/SPY")
         never_recorded = client.get("/api/profile/QQQ")
         candles = client.get("/api/candles/SPY")

@@ -5,10 +5,13 @@ import {
   fetchLiquidity,
   fetchWatchlist,
   putSettings,
+  reasonOf,
   reconnectIb,
   saveDrawingChange,
   saveWatchlistChange,
+  setLoaded,
 } from './api.ts'
+import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loaded.ts'
 import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
 import {
@@ -256,6 +259,20 @@ function App() {
   const [watchlist, setWatchlist] = useState<string[]>([])
   const [watchlistUnsaved, setWatchlistUnsaved] = useState(false)
   // The quotes last heard of the list's symbols (ticket 03)
+  const [loaded, setLoadedState] = useState<LoadedState>(NOTHING_LOADED)
+  // Load or let go of a ticker's GEX or liquidity (spec 26): the backend tells
+  // every page when it has, so a failure only shows
+  const toggleLoaded = useCallback((symbol: string, kind: LoadKind, on: boolean) => {
+    setLoaded(symbol, kind, on).catch((failure: unknown) => {
+      setToasts((shown) =>
+        toastsAfter(shown, {
+          key: `load-${symbol}-${kind}`,
+          kind: 'error',
+          text: `Couldn't ${on ? 'load' : 'stop loading'} ${symbol}'s ${kind === 'gex' ? 'GEX' : 'liquidity'}: ${reasonOf(failure)}`,
+        }),
+      )
+    })
+  }, [])
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [quotesStale, setQuotesStale] = useState(false)
   const [watchlistQueue] = useState(() => new WatchlistQueue(saveWatchlistChange, fetchWatchlist))
@@ -705,6 +722,7 @@ function App() {
       const serial = fillSerial.current++
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
+    else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'candle') candleListeners.send(message)
@@ -1011,6 +1029,8 @@ function App() {
                 onReport={reportChart}
                 onLoaded={chartLoaded}
                 onLiveProfile={liveProfile}
+                loaded={loaded}
+                onToggleLoaded={toggleLoaded}
                 onDrawingChange={changeDrawings}
                 onDrawingCreated={drawingCreated}
                 onDrawingSelect={setSelectedDrawing}

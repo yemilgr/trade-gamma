@@ -4,6 +4,7 @@ import { MaximizeGlyph, RestoreGlyph } from './icons.tsx'
 import { typedTicker } from '../launcher.ts'
 import { TickerIcon } from './TickerIcon.tsx'
 import { dayTimeET } from '../time.ts'
+import type { LoadButton } from '../loaded.ts'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
 export type Maximize = { maximized: boolean; onToggle: () => void }
@@ -20,6 +21,9 @@ type Props = {
   notices: string[]
   // The cycle that just calculated the GEX, for a moment; null otherwise
   calculated: number | null
+  // The buttons that load the ticker's GEX and liquidity, and what a press does
+  loadButtons: LoadButton[]
+  onLoadButton: (button: LoadButton) => void
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -32,7 +36,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, levels, maximize }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, levels, maximize }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -54,6 +58,19 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
             {maximize.maximized ? <RestoreGlyph /> : <MaximizeGlyph />}
           </button>
         )}
+        {loadButtons.map((button) => (
+          <button
+            key={button.kind}
+            type="button"
+            className={`legend-load${button.on ? ' legend-load-on' : ''}`}
+            title={button.title}
+            aria-pressed={button.on}
+            disabled={button.locked}
+            onClick={() => onLoadButton(button)}
+          >
+            {button.label}
+          </button>
+        ))}
         {profileTs && <span className="legend-time">GEX · {dayTimeET(profileTs)} ET</span>}
         {calculated !== null && (
           // Keyed by the cycle, so one right after another starts over
