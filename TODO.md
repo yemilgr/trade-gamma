@@ -30,6 +30,16 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [ ] **Escáner del watchlist:** columnas con RVOL, gap %, distancia al zero gamma y fuerza relativa frente a SPY.
 - [ ] **Franja de internals:** VIX y SPY/QQQ, con TICK y ADD si la suscripción los da.
 
+## Indicadores
+
+- [ ] **Internos del mercado (market internals) como indicador del gráfico.**
+  Panel bajo las velas (como el histograma de RVOL) con $TICK, $ADD, $VOLD y $TRIN de NYSE, más VIX. Interpretación: TICK sostenido por encima de +600 o por debajo de −600 marca tendencia del día; ADD y VOLD confirman la amplitud; divergencias frente a SPY avisan de agotamiento. Líneas de referencia en 0 y ±600 y color por tramo.
+  Comprobar primero con IB qué suscripciones entregan estos índices (si no, calcular una aproximación desde el watchlist). Relacionado con la "Franja de internals" de Contexto de mercado: la franja sería el resumen y este indicador el detalle sobre el tiempo.
+- [ ] **ATR visual (niveles de ATR sobre el cierre anterior).**
+  Línea del cierre del día anterior como ancla y, a partir de ella, niveles por porcentaje del ATR (p. ej. 25 %, 50 %, 75 %, 100 %) hacia arriba y hacia abajo, hasta +1 ATR y −1 ATR. Sirve para ver cuánto del rango diario típico lleva recorrido el precio y dónde se agota. Puntos a decidir: ATR de 14 sesiones diarias (necesita velas diarias, no solo las 20 sesiones del caché intradía); línea del cierre y niveles con etiqueta en el eje (`PC`, `+50%`, `−1 ATR`); porcentajes configurables; compararlo con el expected move de las opciones, que ya se dibuja.
+- [ ] **Opening Range y premarket** como indicadores (ver Prioridad alta).
+- [ ] **VWAP anclado y perfil de volumen (POC, VAH, VAL)** como indicadores (ver Otras ideas).
+
 ## Otras ideas
 
 - [ ] **Perfil de volumen de la sesión (POC, VAH, VAL) y VWAP anclado.**
