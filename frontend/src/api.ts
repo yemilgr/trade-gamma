@@ -75,6 +75,25 @@ export function fetchCandles(
 }
 
 /**
+ * The tramo of candles before `before` (Unix seconds): the 10 sessions before
+ * its session, and whether IB has no more history (`end`; false too when the
+ * backend couldn't ask), spec 28.
+ */
+export async function fetchEarlierCandles(
+  symbol: string,
+  interval: Interval,
+  before: number,
+): Promise<{ candles: Candle[]; end: boolean }> {
+  const path = `/api/candles/${encodeURIComponent(symbol)}?interval=${interval}&before=${before}`
+  const response = await fetch(path)
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new ApiError(response.status, body?.error ?? response.statusText)
+  }
+  return { candles: await response.json(), end: response.headers.get('X-Candles-End') === 'true' }
+}
+
+/**
  * The liquidity recorded of a session (YYYY-MM-DD), or of today's with none
  * given: the groups of trades and the samples of the book.
  */
