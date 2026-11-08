@@ -10,6 +10,7 @@ from typing import Any, Literal, NamedTuple
 
 from ib_async import IB, BarData, BarDataList, Contract
 
+from .answers import answered
 from .config import Config
 from .contracts import Contracts, NoHours
 from .models import ET
@@ -50,6 +51,38 @@ INTERVALS: dict[Interval, _Bars] = {
 # The sessions (one candle each) a 1d chart loads: about a year
 DAILY_HISTORY_SESSIONS = 252
 OPEN = time(9, 30)
+CLOSE = time(16)
+
+# The intervals that have pre-market candles (spec 30): those whose bars
+# divide the 9:30 open (570 minutes after midnight), so none mixes the
+# pre-market with the regular hours. Not the daily, which has none
+PREMARKET_INTERVALS: tuple[Interval, ...] = tuple(
+    interval
+    for interval, bars in INTERVALS.items()
+    if interval != "1d" and timedelta(minutes=570) % bars.length == timedelta(0)
+)
+
+
+def premarket_allowed(interval: Interval) -> bool:
+    """Whether interval has pre-market candles, setting on or not."""
+    return interval in PREMARKET_INTERVALS
+
+
+def is_premarket(candle: dict) -> bool:
+    """Whether a candle (as candle() gives it) starts before the 09:30 open."""
+    return datetime.fromtimestamp(candle["time"], ET).time() < OPEN
+
+
+def is_after_hours(candle: dict) -> bool:
+    """Whether a candle starts at or after the 16:00 close."""
+    return datetime.fromtimestamp(candle["time"], ET).time() >= CLOSE
+
+
+class Candles(list):
+    """Candles as the API serves them, and why the pre-market ones asked for
+    are missing, if IB failed to give them (premarket_error)."""
+
+    premarket_error: str | None = None
 
 # The intervals the watchlist's candles cache is brought up to date at after
 # each close: every one would be 12 requests of 20 sessions per ticker, and
@@ -91,6 +124,7 @@ async def _session_bars(
     keep_up_to_date: bool,
     session: date | None = None,
     days: int = 1,
+    rth: bool = True,
 ) -> BarDataList:
     # The days up to the session's close (the regular hours' last bar, early
     # on a half day too), or up to now
@@ -102,7 +136,7 @@ async def _session_bars(
         durationStr=_duration(interval, days),
         barSizeSetting=INTERVALS[interval].size,
         whatToShow="TRADES",
-        useRTH=True,
+        useRTH=rth,
         formatDate=2,
         keepUpToDate=keep_up_to_date,
     )
@@ -142,18 +176,27 @@ class CandleCache:
         contracts: Contracts,
         history_sessions: int,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        premarket: bool = False,
     ):
         self.ib = ib
         self.store = store
         self.contracts = contracts
         self.history_sessions = history_sessions
+        # Whether the pre-market candles are loaded too (spec 30)
+        self.premarket = premarket
         self._now = now
-        # The requests to IB in progress, by (ticker, interval)
-        self._fetching: dict[tuple[str, Interval], asyncio.Task[Any]] = {}
+        # The requests to IB in progress, by (ticker, interval), and (ticker,
+        # interval, "pre") for the pre-market's
+        self._fetching: dict[tuple[str, ...], asyncio.Task[Any]] = {}
 
     def apply(self, config: Config):
-        """Bring config's sessions of history from the next load."""
+        """Bring config's sessions of history, and its pre-market candles,
+        from the next load."""
         self.history_sessions = config.candle_history_sessions
+        self.premarket = config.premarket_candles
+
+    def _with_premarket(self, interval: Interval) -> bool:
+        return self.premarket and premarket_allowed(interval)
 
     def _sessions(self, interval: Interval) -> int:
         """How many sessions of history an interval loads."""
@@ -171,21 +214,35 @@ class CandleCache:
         last one, regular trading hours only. Raises UnknownTicker if IB
         doesn't recognise symbol. While IB is down, or if it fails to answer,
         those in the cache; ConnectionError if it has none, as whether symbol
-        exists can't be told."""
+        exists can't be told. With the pre-market setting on, and an interval
+        that has it, the pre-market candles are in too, marked; if IB fails to
+        give them the regular ones are served, with the reason in
+        premarket_error."""
         key = symbol.strip().upper()
         if not self.ib.isConnected():
             return await self._cached(key, interval, session, "IB is disconnected")
+        error = None
         try:
             contract = await self.contracts.underlying(symbol)
             session = await self._past(contract, session)
             await self._update(contract, interval, session)
-        except ConnectionError as error:
-            candles = await self._cached(key, interval, session, str(error))
-            log.warning("Candles of %s at %s from the cache: %s", key, interval, error)
+            if self._with_premarket(interval):
+                error = await self._update_premarket(contract, interval, session)
+        except ConnectionError as failure:
+            candles = await self._cached(key, interval, session, str(failure))
+            log.warning("Candles of %s at %s from the cache: %s", key, interval, failure)
             return candles
-        return await self.store.candles(
-            contract.symbol, interval, self._sessions(interval), session
+        candles = Candles(
+            await self.store.candles(
+                contract.symbol,
+                interval,
+                self._sessions(interval),
+                session,
+                premarket=self._with_premarket(interval),
+            )
         )
+        candles.premarket_error = error
+        return candles
 
     async def update(self, symbol: str, interval: Interval):
         """Bring the cache of the history up to now, as a load would, serving
@@ -223,8 +280,9 @@ class CandleCache:
         session = datetime.fromtimestamp(before, ET).date()
         # Read once: a setting changed meanwhile applies to the next stretch
         sessions = self._sessions(interval)
+        premarket = self._with_premarket(interval)
         if not self.ib.isConnected():
-            return await self._earlier_cached(key, interval, session, sessions), False
+            return await self._earlier_cached(key, interval, session, sessions, premarket), False
         contract = await self.contracts.underlying(symbol)
         try:
             ended = await self._update(
@@ -233,12 +291,26 @@ class CandleCache:
         except ConnectionError as error:
             log.warning("Earlier candles of %s at %s: %s", key, interval, error)
             raise
-        return await self._earlier_cached(contract.symbol, interval, session, sessions), bool(ended)
+        error = None
+        if premarket:
+            regular = await self._earlier_cached(
+                contract.symbol, interval, session, sessions, False
+            )
+            error = await self._update_premarket_earlier(contract, interval, regular)
+        candles = await self._earlier_cached(
+            contract.symbol, interval, session, sessions, premarket
+        )
+        candles.premarket_error = error
+        return candles, bool(ended)
 
     async def _earlier_cached(
-        self, symbol: str, interval: Interval, session: date, sessions: int
-    ) -> list[dict]:
-        return await self.store.candles(symbol, interval, sessions, session - timedelta(days=1))
+        self, symbol: str, interval: Interval, session: date, sessions: int, premarket: bool
+    ) -> Candles:
+        return Candles(
+            await self.store.candles(
+                symbol, interval, sessions, session - timedelta(days=1), premarket=premarket
+            )
+        )
 
     async def _fetch_earlier(
         self, contract: Contract, interval: Interval, session: date, sessions: int
@@ -276,8 +348,9 @@ class CandleCache:
         interval: Interval,
         session: date | None,
         fetch: Callable[[], Any] | None = None,
+        kind: tuple[str, ...] = (),
     ):
-        key = (contract.symbol, interval)
+        key = (contract.symbol, interval, *kind)
         # One request to IB at a time per (ticker, interval), shared: a
         # caller arriving meanwhile waits for it, then asks only for what its
         # own history still misses (nothing, if it's the same)
@@ -312,18 +385,143 @@ class CandleCache:
     ) -> list[dict]:
         """The candles of the history in the cache, or ConnectionError (for
         reason) if it has none."""
-        candles = await self.store.candles(symbol, interval, self._sessions(interval), session)
-        if not candles:
+        candles = Candles(
+            await self.store.candles(
+                symbol,
+                interval,
+                self._sessions(interval),
+                session,
+                premarket=self._with_premarket(interval),
+            )
+        )
+        if not any(not c.get("premarket") for c in candles):
             raise ConnectionError(reason)
         return candles
 
     async def save_closed(self, symbol: str, interval: Interval, closed: dict):
         """Cache a live candle (as candle() gives it) that just closed, and
         move the cover on to its end if it already reached its start: never
-        over a gap, which the next load asks IB for."""
+        over a gap, which the next load asks IB for. A pre-market candle
+        (marked) moves the pre-market cover instead."""
         start = datetime.fromtimestamp(closed["time"], UTC)
         await self.store.save_candles(
-            symbol, interval, [closed], start + INTERVALS[interval].length, since=start
+            symbol,
+            interval,
+            [closed],
+            start + INTERVALS[interval].length,
+            since=start,
+            premarket=bool(closed.get("premarket")),
+        )
+
+    async def _update_premarket(
+        self, contract: Contract, interval: Interval, session: date | None
+    ) -> str | None:
+        """Bring the pre-market candles of the sessions the regular history
+        has up to session (or now); why IB failed to give them, if it did."""
+        try:
+            await self._update(
+                contract,
+                interval,
+                session,
+                lambda: self._fetch_premarket(contract, interval, session),
+                kind=("pre",),
+            )
+        except ConnectionError as error:
+            log.warning("Pre-market candles of %s at %s: %s", contract.symbol, interval, error)
+            return str(error)
+        return None
+
+    async def _update_premarket_earlier(
+        self, contract: Contract, interval: Interval, regular: list[dict]
+    ) -> str | None:
+        try:
+            await self._update(
+                contract,
+                interval,
+                None,
+                lambda: self._fetch_premarket_earlier(contract, interval, regular),
+                kind=("pre",),
+            )
+        except ConnectionError as error:
+            log.warning(
+                "Earlier pre-market candles of %s at %s: %s", contract.symbol, interval, error
+            )
+            return str(error)
+        return None
+
+    async def _fetch_premarket(self, contract: Contract, interval: Interval, session: date | None):
+        """Ask IB, outside regular hours, for the pre-market the cache is
+        missing of the sessions of the regular history up to session."""
+        symbol, now = contract.symbol, self._now()
+        loaded = await self.store.candles(symbol, interval, self._sessions(interval), session)
+        if not loaded:
+            return
+        first = datetime.fromtimestamp(loaded[0]["time"], ET).date()
+        last = session or now.astimezone(ET).date()
+        while last.weekday() >= 5:
+            last -= timedelta(days=1)
+        cover = await self.store.premarket_cover(symbol, interval)
+        start = first
+        if cover is not None and cover.first <= first:
+            opens = datetime.combine(last, OPEN, ET)
+            # The cover reaches the last open, or while it's not open yet,
+            # now (or very nearly)
+            if cover.through >= (opens if opens <= now else now - RECENT):
+                return
+            start = max(first, cover.through.astimezone(ET).date())
+        through = now if session is None else min(_close(session), now)
+        await self._save_premarket(contract, interval, start, session, last, through, first)
+
+    async def _fetch_premarket_earlier(
+        self, contract: Contract, interval: Interval, regular: list[dict]
+    ):
+        """Ask IB for the pre-market of an earlier stretch's sessions that
+        the pre-market cover doesn't reach back to, leaving the cover's end."""
+        cover = await self.store.premarket_cover(contract.symbol, interval)
+        if cover is None or not regular:
+            return
+        first = datetime.fromtimestamp(regular[0]["time"], ET).date()
+        if cover.first <= first:
+            return
+        end = cover.first - timedelta(days=1)
+        while end.weekday() >= 5:
+            end -= timedelta(days=1)
+        await self._save_premarket(contract, interval, first, end, end, cover.through, first)
+
+    async def _save_premarket(
+        self,
+        contract: Contract,
+        interval: Interval,
+        start: date,
+        end_session: date | None,
+        last: date,
+        through: datetime,
+        first: date,
+    ):
+        """Ask IB for the days from start to last outside regular hours and
+        save the pre-market candles of what it sends."""
+        symbol = contract.symbol
+        bars = await answered(
+            _session_bars(
+                self.ib,
+                contract,
+                interval,
+                keep_up_to_date=False,
+                session=end_session,
+                days=max(1, _weekdays(start, last)),
+                rth=False,
+            ),
+            f"the {interval} pre-market candles of {symbol}",
+        )
+        # The regular hours come with them, and so does the after-hours; an
+        # empty answer is an error, as with the regular candles
+        if not bars:
+            raise ConnectionError(f"IB sent no pre-market {interval} candles of {symbol}")
+        candles = [
+            c | {"premarket": True} for c in (candle(bar) for bar in bars) if is_premarket(c)
+        ]
+        await self.store.save_candles(
+            symbol, interval, candles, through, premarket=True, first=first
         )
 
     async def _fetch(self, contract: Contract, interval: Interval, session: date | None):
@@ -404,15 +602,23 @@ class CandleStream(Stream):
         self.contract = contract
         self.cache = cache
         self._bars: BarDataList | None = None
+        self._extended = False
         self._closed = False
         # The candles that closed being cached: a minute apart at least
         self._saving: set[asyncio.Task[None]] = set()
         self._opening = asyncio.create_task(self._open())
 
     async def _open(self):
+        # Outside regular hours too, while the pre-market is on (spec 30); the
+        # after-hours bars that come with it are dropped
+        self._extended = self.cache.premarket and premarket_allowed(self.interval)
         try:
             bars = await _session_bars(
-                self.ib, self.contract, self.interval, keep_up_to_date=True
+                self.ib,
+                self.contract,
+                self.interval,
+                keep_up_to_date=True,
+                rth=not self._extended,
             )
         except ConnectionError as error:
             # Requested again when IB is back
@@ -432,7 +638,15 @@ class CandleStream(Stream):
         """The last two candles: a listener loaded the session's candles
         before subscribing, and since then the one in progress may have
         changed, or closed and been followed by a new one."""
-        return [self._message(bar) for bar in (self._bars or [])[-2:]]
+        kept = [m for bar in self._bars or [] if (m := self._message(bar))]
+        return kept[-2:]
+
+    def restart(self):
+        """Cancel the subscription and request it again, as the pre-market
+        setting changed what it asks for."""
+        if self._bars is not None:
+            self._cancel(self._bars)
+        self.reopen()
 
     def reopen(self):
         """Request the subscription again, dropping what's left of the one
@@ -458,22 +672,36 @@ class CandleStream(Stream):
         if self.ib.isConnected():
             self.ib.cancelHistoricalData(bars)
 
-    def _message(self, bar: BarData) -> dict:
+    def _candle(self, bar: BarData) -> dict | None:
+        """The bar as a candle, marked if it's the pre-market's; None for
+        an after-hours one, which isn't drawn nor cached."""
+        found = candle(bar)
+        if not self._extended:
+            return found
+        if is_after_hours(found):
+            return None
+        return found | {"premarket": True} if is_premarket(found) else found
+
+    def _message(self, bar: BarData) -> dict | None:
+        found = self._candle(bar)
+        if found is None:
+            return None
         return {
             "type": "candle",
             "symbol": self.symbol,
             "interval": self.interval,
-            "bar": candle(bar),
+            "bar": found,
         }
 
     def _on_update(self, bars: BarDataList, has_new_bar: bool):
         # The one before the new candle has closed: the one in progress
         # isn't cached, as it changes every few seconds
-        if has_new_bar and len(bars) > 1:
-            saving = asyncio.create_task(self._save(candle(bars[-2])))
+        if has_new_bar and len(bars) > 1 and (closed := self._candle(bars[-2])):
+            saving = asyncio.create_task(self._save(closed))
             self._saving.add(saving)
             saving.add_done_callback(self._saving.discard)
-        self._send(self._message(bars[-1]))
+        if message := self._message(bars[-1]):
+            self._send(message)
 
     async def _save(self, closed: dict):
         try:

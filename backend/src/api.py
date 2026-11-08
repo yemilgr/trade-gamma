@@ -196,6 +196,16 @@ async def receive_requests(
                 log.warning("Not subscribing to %s: %s", wanted, error)
 
 
+def premarket_headers(candles) -> dict[str, str]:
+    """X-Premarket-Error, if IB failed to give the pre-market candles asked
+    for (the CandleCache's Candles say so)."""
+    error = getattr(candles, "premarket_error", None)
+    if not error:
+        return {}
+    # A header is one line of latin-1
+    return {"X-Premarket-Error": " ".join(error.split()).encode("latin-1", "replace").decode()}
+
+
 # The settings that start a GEX cycle when they change, and those whose
 # change shows on the charts: pages reload
 GEX_FIELDS = {
@@ -208,6 +218,7 @@ GEX_FIELDS = {
 }
 VISIBLE_FIELDS = GEX_FIELDS | {
     "candle_history_sessions",
+    "premarket_candles",
     "liq_watchlist",
     "liq_depth_rows",
     "liq_sample_seconds",
@@ -240,7 +251,12 @@ def create_app(
     )
     store = Store(config.gex_db_path)
     candle_cache = CandleCache(
-        connection.ib, store, contracts, config.candle_history_sessions, now=now
+        connection.ib,
+        store,
+        contracts,
+        config.candle_history_sessions,
+        now=now,
+        premarket=config.premarket_candles,
     )
     subscriptions = Subscriptions(
         connection.ib,
@@ -303,6 +319,8 @@ def create_app(
         if "candle_history_sessions" in changed:
             await candle_cache.forget_cover()
         subscriptions.refresh_liquidity(changed)
+        if "premarket_candles" in changed:
+            subscriptions.reopen_candles()
         if changed & {"gex_watchlist", "liq_watchlist"}:
             notify_clients(loaded.message())
         if changed & VISIBLE_FIELDS:
@@ -468,11 +486,18 @@ def create_app(
         """The history of candles up to a past session, or up to the last one.
         With before (Unix seconds), date ignored, the earlier stretch: the 10
         sessions before the one it is in; X-Candles-End says whether IB has
-        no more before them (false: unknown, or there may be)."""
+        no more before them (false: unknown, or there may be). With the
+        pre-market setting on, those of the intervals that have it come among
+        them, marked "premarket": true; if IB failed to give them,
+        X-Premarket-Error says why (spec 30)."""
         if before is None:
-            return await candle_cache.candles(symbol, interval, date)
+            candles = await candle_cache.candles(symbol, interval, date)
+            return JSONResponse(candles, headers=premarket_headers(candles))
         earlier, end = await candle_cache.earlier(symbol, interval, before)
-        return JSONResponse(earlier, headers={"X-Candles-End": "true" if end else "false"})
+        return JSONResponse(
+            earlier,
+            headers={"X-Candles-End": "true" if end else "false"} | premarket_headers(earlier),
+        )
 
     @app.get("/api/search")
     async def search_tickers(q: str = ""):

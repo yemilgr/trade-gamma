@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS candle (
   low          REAL NOT NULL,
   close        REAL NOT NULL,
   volume       REAL,
+  premarket    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (symbol, interval, time)
 );
 CREATE INDEX IF NOT EXISTS candle_session ON candle (symbol, interval, session_date);
@@ -58,6 +59,16 @@ CREATE INDEX IF NOT EXISTS candle_session ON candle (symbol, interval, session_d
 CREATE TABLE IF NOT EXISTS candle_cover (
   symbol   TEXT NOT NULL,
   interval TEXT NOT NULL,
+  through  TEXT NOT NULL,
+  PRIMARY KEY (symbol, interval)
+);
+
+-- How far the pre-market candles (spec 30) are held: from the session
+-- `first` up to the instant `through`, apart from the regular cover
+CREATE TABLE IF NOT EXISTS premarket_cover (
+  symbol   TEXT NOT NULL,
+  interval TEXT NOT NULL,
+  first    TEXT NOT NULL,
   through  TEXT NOT NULL,
   PRIMARY KEY (symbol, interval)
 );
@@ -204,20 +215,37 @@ class Store:
         candles: list[dict],
         through: datetime,
         since: datetime | None = None,
+        premarket: bool = False,
+        first: date | None = None,
     ):
         """Cache candles (as candle() gives them), each replacing the one of
         its time if any, and move the cover on to through, unless it's
         already past it: it never goes back. With since, only if the cover
         already reaches since, so that a gap before it stays one; else
-        whoever saves them makes sure the cache is left with no gaps."""
-        await asyncio.to_thread(self._save_candles, symbol, interval, candles, through, since)
+        whoever saves them makes sure the cache is left with no gaps.
+        With premarket the candles are the pre-market's (spec 30) and the
+        cover moved is the pre-market cover, whose start is moved back to
+        first if given (it never moves forward)."""
+        await asyncio.to_thread(
+            self._save_candles, symbol, interval, candles, through, since, premarket, first
+        )
 
     async def candles(
-        self, symbol: str, interval: str, sessions: int, until: date | None = None
+        self,
+        symbol: str,
+        interval: str,
+        sessions: int,
+        until: date | None = None,
+        premarket: bool = False,
     ) -> list[dict]:
-        """The cached candles of the last sessions (dates with any) up to
-        until, or the last one cached, in time order."""
-        return await asyncio.to_thread(self._candles, symbol, interval, sessions, until)
+        """The cached regular candles of the last sessions (dates with any)
+        up to until, or the last one cached, in time order. With premarket,
+        also the pre-market candles (marked "premarket": true) of those
+        sessions and of any after them up to until: they never count as a
+        session."""
+        return await asyncio.to_thread(
+            self._candles, symbol, interval, sessions, until, premarket
+        )
 
     async def cached_sessions(self, symbol: str, interval: str, until: date | None = None) -> int:
         """How many sessions (dates with any candle) are cached up to until,
@@ -229,6 +257,11 @@ class Store:
         are."""
         return await asyncio.to_thread(self._cover, symbol, interval)
 
+    async def premarket_cover(self, symbol: str, interval: str) -> Cover | None:
+        """What symbol's pre-market candles at interval are held for (the
+        session they start at and the instant they reach), or None."""
+        return await asyncio.to_thread(self._premarket_cover, symbol, interval)
+
     async def drop_covers(self):
         """Forget how far every cached series reaches (the candles stay):
         the next load of each asks IB for the whole history."""
@@ -237,6 +270,7 @@ class Store:
     def _drop_covers(self):
         with closing(self._connect()) as db, db:
             db.execute("DELETE FROM candle_cover")
+            db.execute("DELETE FROM premarket_cover")
 
     def _save_candles(
         self,
@@ -245,10 +279,12 @@ class Store:
         candles: list[dict],
         through: datetime,
         since: datetime | None,
+        premarket: bool = False,
+        first: date | None = None,
     ):
         with closing(self._connect()) as db, db:
             db.executemany(
-                "INSERT OR REPLACE INTO candle VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO candle VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         symbol,
@@ -260,12 +296,15 @@ class Store:
                         c["low"],
                         c["close"],
                         c["volume"],
+                        int(premarket),
                     )
                     for c in candles
                 ],
             )
             # UTC times to the second sort as text
-            if since is None:
+            if premarket:
+                self._move_premarket_cover(db, symbol, interval, through, since, first)
+            elif since is None:
                 db.execute(
                     "INSERT INTO candle_cover VALUES (?, ?, ?) ON CONFLICT (symbol, interval)"
                     " DO UPDATE SET through = max(through, excluded.through)",
@@ -278,29 +317,66 @@ class Store:
                     (iso_utc(through), symbol, interval, iso_utc(since)),
                 )
 
+    @staticmethod
+    def _move_premarket_cover(
+        db: sqlite3.Connection,
+        symbol: str,
+        interval: str,
+        through: datetime,
+        since: datetime | None,
+        first: date | None,
+    ):
+        if since is None:
+            start = (first or through.astimezone(ET).date()).isoformat()
+            db.execute(
+                "INSERT INTO premarket_cover VALUES (?, ?, ?, ?) ON CONFLICT (symbol, interval)"
+                " DO UPDATE SET through = max(through, excluded.through),"
+                " first = min(first, excluded.first)",
+                (symbol, interval, start, iso_utc(through)),
+            )
+        else:
+            db.execute(
+                "UPDATE premarket_cover SET through = max(through, ?)"
+                " WHERE symbol = ? AND interval = ? AND through >= ?",
+                (iso_utc(through), symbol, interval, iso_utc(since)),
+            )
+
     def _candles(
-        self, symbol: str, interval: str, sessions: int, until: date | None
+        self, symbol: str, interval: str, sessions: int, until: date | None, premarket: bool = False
     ) -> list[dict]:
+        last = (until or date.max).isoformat()
         with closing(self._connect()) as db:
-            found = db.execute(
-                "SELECT time, open, high, low, close, volume FROM candle"
-                " WHERE symbol = ? AND interval = ? AND session_date IN ("
-                "  SELECT DISTINCT session_date FROM candle"
-                "  WHERE symbol = ? AND interval = ? AND session_date <= ?"
-                "  ORDER BY session_date DESC LIMIT ?"
-                " ) ORDER BY time",
-                (symbol, interval, symbol, interval, (until or date.max).isoformat(), sessions),
-            ).fetchall()
+            window = (
+                "SELECT DISTINCT session_date FROM candle"
+                " WHERE symbol = ? AND interval = ? AND premarket = 0 AND session_date <= ?"
+                " ORDER BY session_date DESC LIMIT ?"
+            )
+            if premarket:
+                found = db.execute(
+                    "SELECT time, open, high, low, close, volume, premarket FROM candle"
+                    f" WHERE symbol = ? AND interval = ? AND session_date <= ? AND session_date >= ("
+                    f"  SELECT min(session_date) FROM ({window})"
+                    " ) ORDER BY time",
+                    (symbol, interval, last, symbol, interval, last, sessions),
+                ).fetchall()
+            else:
+                found = db.execute(
+                    "SELECT time, open, high, low, close, volume, premarket FROM candle"
+                    f" WHERE symbol = ? AND interval = ? AND premarket = 0 AND session_date IN ({window})"
+                    " ORDER BY time",
+                    (symbol, interval, symbol, interval, last, sessions),
+                ).fetchall()
         return [
             {"time": t, "open": o, "high": h, "low": low, "close": c, "volume": v}
-            for t, o, h, low, c, v in found
+            | ({"premarket": True} if pre else {})
+            for t, o, h, low, c, v, pre in found
         ]
 
     def _cached_sessions(self, symbol: str, interval: str, until: date | None) -> int:
         with closing(self._connect()) as db:
             [count] = db.execute(
                 "SELECT count(DISTINCT session_date) FROM candle"
-                " WHERE symbol = ? AND interval = ? AND session_date <= ?",
+                " WHERE symbol = ? AND interval = ? AND premarket = 0 AND session_date <= ?",
                 (symbol, interval, (until or date.max).isoformat()),
             ).fetchone()
         return count
@@ -308,7 +384,8 @@ class Store:
     def _cover(self, symbol: str, interval: str) -> Cover | None:
         with closing(self._connect()) as db:
             found = db.execute(
-                "SELECT (SELECT min(session_date) FROM candle WHERE symbol = ? AND interval = ?),"
+                "SELECT (SELECT min(session_date) FROM candle"
+                " WHERE symbol = ? AND interval = ? AND premarket = 0),"
                 " through FROM candle_cover WHERE symbol = ? AND interval = ?",
                 (symbol, interval, symbol, interval),
             ).fetchone()
@@ -316,6 +393,16 @@ class Store:
             return None
         first, through = found
         return Cover(date.fromisoformat(first), datetime.fromisoformat(through))
+
+    def _premarket_cover(self, symbol: str, interval: str) -> Cover | None:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT first, through FROM premarket_cover WHERE symbol = ? AND interval = ?",
+                (symbol, interval),
+            ).fetchone()
+        if found is None:
+            return None
+        return Cover(date.fromisoformat(found[0]), datetime.fromisoformat(found[1]))
 
     def _save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
         with closing(self._connect()) as db, db:
@@ -442,6 +529,13 @@ class Store:
                     # Readers don't wait for a write
                     db.execute("PRAGMA journal_mode=WAL")
                     db.executescript(SCHEMA)
+                    # A database from before the pre-market candles (spec 30)
+                    columns = {row[1] for row in db.execute("PRAGMA table_info(candle)")}
+                    if "premarket" not in columns:
+                        db.execute(
+                            "ALTER TABLE candle ADD COLUMN premarket INTEGER NOT NULL DEFAULT 0"
+                        )
+                        db.commit()
                 self._ready = True
         return sqlite3.connect(self.path)
 
