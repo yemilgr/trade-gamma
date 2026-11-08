@@ -50,6 +50,7 @@ INTERVALS: dict[Interval, _Bars] = {
 
 # The sessions (one candle each) a 1d chart loads: about a year
 DAILY_HISTORY_SESSIONS = 252
+PREMARKET_START = time(4)
 OPEN = time(9, 30)
 CLOSE = time(16)
 
@@ -69,8 +70,14 @@ def premarket_allowed(interval: Interval) -> bool:
 
 
 def is_premarket(candle: dict) -> bool:
-    """Whether a candle (as candle() gives it) starts before the 09:30 open."""
-    return datetime.fromtimestamp(candle["time"], ET).time() < OPEN
+    """Whether a candle (as candle() gives it) starts from 04:00 ET up to
+    the 09:30 open: IB's overnight bars (useRTH off) aren't the pre-market."""
+    return PREMARKET_START <= datetime.fromtimestamp(candle["time"], ET).time() < OPEN
+
+
+def is_overnight(candle: dict) -> bool:
+    """Whether a candle starts before the 04:00 pre-market."""
+    return datetime.fromtimestamp(candle["time"], ET).time() < PREMARKET_START
 
 
 def is_after_hours(candle: dict) -> bool:
@@ -418,34 +425,32 @@ class CandleCache:
     ) -> str | None:
         """Bring the pre-market candles of the sessions the regular history
         has up to session (or now); why IB failed to give them, if it did."""
-        try:
-            await self._update(
-                contract,
-                interval,
-                session,
-                lambda: self._fetch_premarket(contract, interval, session),
-                kind=("pre",),
-            )
-        except ConnectionError as error:
-            log.warning("Pre-market candles of %s at %s: %s", contract.symbol, interval, error)
-            return str(error)
-        return None
+        return await self._guarded_premarket(
+            "Pre-market",
+            contract,
+            interval,
+            session,
+            lambda: self._fetch_premarket(contract, interval, session),
+        )
 
     async def _update_premarket_earlier(
         self, contract: Contract, interval: Interval, regular: list[dict]
     ) -> str | None:
+        return await self._guarded_premarket(
+            "Earlier pre-market",
+            contract,
+            interval,
+            None,
+            lambda: self._fetch_premarket_earlier(contract, interval, regular),
+        )
+
+    async def _guarded_premarket(self, what: str, contract, interval, session, fetch) -> str | None:
+        """Run fetch as the pre-market's update; the reason, logged, if IB
+        fails: the regular candles are served anyway."""
         try:
-            await self._update(
-                contract,
-                interval,
-                None,
-                lambda: self._fetch_premarket_earlier(contract, interval, regular),
-                kind=("pre",),
-            )
+            await self._update(contract, interval, session, fetch, kind=("pre",))
         except ConnectionError as error:
-            log.warning(
-                "Earlier pre-market candles of %s at %s: %s", contract.symbol, interval, error
-            )
+            log.warning("%s candles of %s at %s: %s", what, contract.symbol, interval, error)
             return str(error)
         return None
 
@@ -477,9 +482,17 @@ class CandleCache:
     ):
         """Ask IB for the pre-market of an earlier stretch's sessions that
         the pre-market cover doesn't reach back to, leaving the cover's end."""
-        cover = await self.store.premarket_cover(contract.symbol, interval)
-        if cover is None or not regular:
+        if not regular:
             return
+        cover = await self.store.premarket_cover(contract.symbol, interval)
+        if cover is None:
+            # The loaded window's own pre-market failed or was never asked
+            # (the setting turned on after it): bring it first, so the
+            # cover has a start to reach back from
+            await self._fetch_premarket(contract, interval, None)
+            cover = await self.store.premarket_cover(contract.symbol, interval)
+            if cover is None:
+                return
         first = datetime.fromtimestamp(regular[0]["time"], ET).date()
         if cover.first <= first:
             return
@@ -674,11 +687,11 @@ class CandleStream(Stream):
 
     def _candle(self, bar: BarData) -> dict | None:
         """The bar as a candle, marked if it's the pre-market's; None for
-        an after-hours one, which isn't drawn nor cached."""
+        an after-hours or overnight one, which isn't drawn nor cached."""
         found = candle(bar)
         if not self._extended:
             return found
-        if is_after_hours(found):
+        if is_after_hours(found) or is_overnight(found):
             return None
         return found | {"premarket": True} if is_premarket(found) else found
 
