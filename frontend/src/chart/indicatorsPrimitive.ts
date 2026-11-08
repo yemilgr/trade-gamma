@@ -37,6 +37,9 @@ type Line = {
   lower: Segment[]
   // The color of each stretch of a band that changes color, else all `color`
   tones: string[]
+  // Instead of the indicator's dash pattern and full opacity, for one of several lines
+  dash?: readonly number[]
+  alpha?: number
 }
 
 /**
@@ -193,6 +196,20 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
       .flatMap((indicator): Line[] => {
         const color = this.colors[indicator.id] ?? ''
+        // The ATR levels are several lines, each with its own label and weight
+        if (indicator.levels) {
+          return indicator.levels(candles, context).map((level) => ({
+            indicator,
+            title: level.label,
+            color,
+            segments: level.segments,
+            lower: [],
+            tones: [],
+            // The previous close solid, the levels dashed and the full ATR's stronger
+            dash: level.percent === null ? [] : [6, 4],
+            alpha: level.percent === null || level.percent === 100 ? 1 : 0.6,
+          }))
+        }
         // The opening range is two lines, its high and its low, each with its own label
         if (indicator.id === 'openingRange') {
           const title = `${indicator.title}H ${settings.orMinutes}`
@@ -292,10 +309,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           }
         })
       }
-      for (const { indicator, color, segments, lower } of this.lines) {
+      for (const { indicator, color, segments, lower, dash, alpha } of this.lines) {
         if (lower.length > 0) continue
         context.strokeStyle = color
-        context.setLineDash([...(indicator.dash ?? [])])
+        context.globalAlpha = alpha ?? 1
+        context.setLineDash([...(dash ?? indicator.dash ?? [])])
         for (const segment of segments) {
           const placed: [number, number][] = []
           for (const point of segment) {

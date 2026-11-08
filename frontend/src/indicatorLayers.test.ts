@@ -33,6 +33,7 @@ const ALL_OFF: IndicatorLayers = {
   pdh: false,
   pdl: false,
   openingRange: false,
+  atr: false,
 }
 
 describe('the indicators kept in the browser', () => {
@@ -50,6 +51,7 @@ describe('the indicators kept in the browser', () => {
       pdh: false,
       pdl: false,
       openingRange: false,
+      atr: false,
     }
     saveIndicatorLayers(layers)
     expect(loadIndicatorLayers()).toEqual(layers)
@@ -64,6 +66,7 @@ describe('the indicators kept in the browser', () => {
       pdh: false,
       pdl: false,
       openingRange: false,
+      atr: false,
     })
   })
 

@@ -82,9 +82,10 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
       wallFloor: 0.6,
       wallSeconds: 60,
     },
-    indicators: { vwap: false, vwapBand: false, rvol: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false, openingRange: false },
+    indicators: { vwap: false, vwapBand: false, rvol: false, ema9: false, ema21: false, emaCloud: false, sma20: false, sma50: false, sma200: false, pdh: false, pdl: false, openingRange: false, atr: false },
     rvolMode: 'volume',
     orMinutes: 15,
+    atrPercents: [25, 50, 75, 100],
   }
 }
 
@@ -233,6 +234,22 @@ describe('syncChange', () => {
       }),
     )
     expect(loadLayout().charts.map((c) => c.orMinutes)).toEqual([30, 15, 15])
+  })
+
+  test('reads kept ATR percents, all four for ones it cannot read, and spreads them with the indicators', () => {
+    stubStorage(
+      kept({
+        kind: '2-cols',
+        charts: [
+          { symbol: 'SPY', atrPercents: [100, 50] },
+          { symbol: 'QQQ', atrPercents: 'x' },
+          { symbol: 'IWM' },
+        ],
+      }),
+    )
+    expect(loadLayout().charts.map((c) => c.atrPercents)).toEqual([[50, 100], [25, 50, 75, 100], [25, 50, 75, 100]])
+    const changed = syncChange(three({ indicators: true }), 1, { atrPercents: [75] })
+    for (const c of changed.charts) expect(c.atrPercents).toEqual([75])
   })
 
   test('leaves the layout as it was', () => {

@@ -1,6 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import type { OrMinutes } from '../indicators.ts'
+import type { AtrPercent, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
@@ -54,6 +54,7 @@ type Props = {
   indicatorLayers: IndicatorLayers
   rvolMode: RvolMode
   orMinutes: OrMinutes
+  atrPercents: readonly AtrPercent[]
   indicatorStatuses: IndicatorStatuses
   // The page's theme
   theme: ThemeId
@@ -81,6 +82,7 @@ type Props = {
   onIndicatorLayers: (layers: IndicatorLayers) => void
   onRvolMode: (mode: RvolMode) => void
   onOrMinutes: (minutes: OrMinutes) => void
+  onAtrPercents: (percents: readonly AtrPercent[]) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -103,6 +105,7 @@ export function TopBar({
   indicatorLayers,
   rvolMode,
   orMinutes,
+  atrPercents,
   indicatorStatuses,
   theme,
   drawingsUnsaved,
@@ -124,6 +127,7 @@ export function TopBar({
   onIndicatorLayers,
   onRvolMode,
   onOrMinutes,
+  onAtrPercents,
   onTheme,
 }: Props) {
   return (
@@ -172,6 +176,8 @@ export function TopBar({
         onRvolMode={onRvolMode}
         orMinutes={orMinutes}
         onOrMinutes={onOrMinutes}
+        atrPercents={atrPercents}
+        onAtrPercents={onAtrPercents}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

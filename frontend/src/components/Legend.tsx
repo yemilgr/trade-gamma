@@ -24,6 +24,8 @@ type Props = {
   // The buttons that load the ticker's GEX and liquidity, and what a press does
   loadButtons: LoadButton[]
   onLoadButton: (button: LoadButton) => void
+  // The ATR against the expected move, while the ATR levels are on; none otherwise
+  atrChip: string | null
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -36,7 +38,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, levels, maximize }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, levels, maximize }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -78,6 +80,7 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
             GEX calculated
           </span>
         )}
+        {atrChip && <span className="legend-atr">{atrChip}</span>}
         {error ? (
           <span className="legend-error" role="alert" title={error}>
             {error}

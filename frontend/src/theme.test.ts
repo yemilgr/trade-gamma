@@ -99,6 +99,14 @@ describe("THEMES", () => {
     for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`);
   });
 
+  test("Midnight and each light theme set the ATR levels' color, the dark ones that follow Midnight inheriting it", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    for (const id of ["midnight", "daylight", "sora", "pastel"]) {
+      const block = new RegExp(`\\[data-theme='${id}'\\] \\{([^}]*)\\}`).exec(css)![1];
+      expect(block, id).toContain("--indicator-atr:");
+    }
+  });
+
   test("each block sets every token a swatch reads, so none is inherited from the page theme", () => {
     const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
     const swatch = [

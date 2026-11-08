@@ -2,7 +2,7 @@
 // ticker, interval and layers, one of them active. Pure but for loadLayout
 // and saveLayout, which keep it in the browser.
 
-import { DEFAULT_OR_MINUTES, orMinutesOf, type OrMinutes } from './indicators.ts'
+import { DEFAULT_ATR_PERCENTS, DEFAULT_OR_MINUTES, atrPercentsOf, orMinutesOf, type AtrPercent, type OrMinutes } from './indicators.ts'
 import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
@@ -226,6 +226,8 @@ export type ChartConfig = {
   rvolMode: RvolMode
   // The minutes the opening range covers, when it's on
   orMinutes: OrMinutes
+  // The percents of the ATR the ATR levels draw, when they're on
+  atrPercents: readonly AtrPercent[]
 }
 
 // The most charts a layout has
@@ -250,7 +252,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators', 'rvolMode', 'orMinutes'],
+  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -465,6 +467,7 @@ function chartOfBefore(): ChartConfig {
     indicators: loadIndicatorLayers(),
     rvolMode: DEFAULT_RVOL_MODE,
     orMinutes: DEFAULT_OR_MINUTES,
+    atrPercents: DEFAULT_ATR_PERCENTS,
   }
 }
 
@@ -485,6 +488,7 @@ function chartOf(value: unknown): ChartConfig | null {
     indicators: indicatorLayersOf(value.indicators),
     rvolMode: rvolModeOf(value.rvolMode),
     orMinutes: orMinutesOf(value.orMinutes),
+    atrPercents: atrPercentsOf(value.atrPercents),
   }
 }
 

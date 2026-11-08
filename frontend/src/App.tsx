@@ -902,6 +902,7 @@ function App() {
           indicatorLayers={activeConfig.indicators}
           rvolMode={activeConfig.rvolMode}
           orMinutes={activeConfig.orMinutes}
+          atrPercents={activeConfig.atrPercents}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
@@ -931,6 +932,7 @@ function App() {
           onIndicatorLayers={(indicators) => changeActive({ indicators })}
           onRvolMode={(rvolMode) => changeActive({ rvolMode })}
           onOrMinutes={(orMinutes) => changeActive({ orMinutes })}
+          onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onTheme={chooseTheme}
         />
       </PopupReport>

@@ -39,7 +39,7 @@ import {
 } from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, type IndicatorStatuses } from '../indicators.ts'
-import type { OrMinutes } from '../indicators.ts'
+import type { AtrPercent, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { MapMode } from '../layers.ts'
@@ -129,6 +129,8 @@ type Props = {
   rvolMode: RvolMode
   // The minutes the opening range covers
   orMinutes: OrMinutes
+  // The percents of the ATR the ATR levels draw
+  atrPercents: readonly AtrPercent[]
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -494,6 +496,7 @@ export function GexChart({
   indicatorLayers,
   rvolMode,
   orMinutes,
+  atrPercents,
   onIndicatorStatuses,
   loading,
   drawings,
@@ -1024,8 +1027,8 @@ export function GexChart({
   }, [indicatorLayers, theme])
 
   useEffect(() => {
-    chartRef.current!.indicators.setSettings({ orMinutes })
-  }, [orMinutes])
+    chartRef.current!.indicators.setSettings({ orMinutes, atrPercents })
+  }, [orMinutes, atrPercents])
 
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out

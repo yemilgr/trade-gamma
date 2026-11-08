@@ -1,6 +1,14 @@
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { RVOL_MODES, type RvolMode } from '../rvolMode.ts'
-import { INDICATORS, OR_MINUTES, indicatorSummary, type IndicatorStatuses, type OrMinutes } from '../indicators.ts'
+import {
+  ATR_PERCENTS,
+  INDICATORS,
+  OR_MINUTES,
+  indicatorSummary,
+  type AtrPercent,
+  type IndicatorStatuses,
+  type OrMinutes,
+} from '../indicators.ts'
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
@@ -23,17 +31,30 @@ type Props = {
   // The minutes the opening range covers
   orMinutes: OrMinutes
   onOrMinutes: (minutes: OrMinutes) => void
+  // The percents of the ATR the ATR levels draw
+  atrPercents: readonly AtrPercent[]
+  onAtrPercents: (percents: readonly AtrPercent[]) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
-export function IndicatorsMenu({ layers, statuses, onLayers, rvolMode, onRvolMode, orMinutes, onOrMinutes }: Props) {
+export function IndicatorsMenu({
+  layers,
+  statuses,
+  onLayers,
+  rvolMode,
+  onRvolMode,
+  orMinutes,
+  onOrMinutes,
+  atrPercents,
+  onAtrPercents,
+}: Props) {
   return (
     <Menu
       id="indicators"
       label="indicators"
       icon={<IndicatorsGlyph />}
       title="Indicators"
-      summary={indicatorSummary(layers, statuses, { orMinutes })}
+      summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents })}
     >
       <fieldset className="menu-group">
         <legend>show</legend>
@@ -99,6 +120,36 @@ export function IndicatorsMenu({ layers, statuses, onLayers, rvolMode, onRvolMod
                       onClick={() => onOrMinutes(minutes)}
                     >
                       {minutes}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          }
+          if (id === 'atr') {
+            // The percents it draws, each on or off, as toggle buttons on its own line
+            const off = !layers.atr || notice?.disables
+            return (
+              <div key={id} className="menu-switch-pair">
+                {row}
+                <div className="menu-segmented menu-segmented-compact" role="group" aria-label="ATR percents">
+                  {ATR_PERCENTS.map((percent) => (
+                    <button
+                      type="button"
+                      key={percent}
+                      title={`${percent}% of the ATR`}
+                      aria-label={`${percent}% of the ATR`}
+                      aria-pressed={atrPercents.includes(percent)}
+                      disabled={off}
+                      onClick={() =>
+                        onAtrPercents(
+                          atrPercents.includes(percent)
+                            ? atrPercents.filter((p) => p !== percent)
+                            : ATR_PERCENTS.filter((p) => p === percent || atrPercents.includes(p)),
+                        )
+                      }
+                    >
+                      {percent}
                     </button>
                   ))}
                 </div>

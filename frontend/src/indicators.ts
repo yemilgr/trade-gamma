@@ -13,14 +13,29 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange'
+  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
+
+// The percents of the ATR the ATR levels can draw, each on or off
+export const ATR_PERCENTS = [25, 50, 75, 100] as const
+export type AtrPercent = (typeof ATR_PERCENTS)[number]
+export const DEFAULT_ATR_PERCENTS: readonly AtrPercent[] = ATR_PERCENTS
+
+/** The percents value names, in order; all four if it names none valid. */
+export function atrPercentsOf(value: unknown): readonly AtrPercent[] {
+  if (!Array.isArray(value)) return DEFAULT_ATR_PERCENTS
+  const kept = ATR_PERCENTS.filter((percent) => value.includes(percent))
+  return kept.length === 0 && value.length > 0 ? DEFAULT_ATR_PERCENTS : kept
+}
 
 // What the user chooses of the indicators that have a choice
 export const OR_MINUTES = [5, 15, 30] as const
 export type OrMinutes = (typeof OR_MINUTES)[number]
-export type IndicatorSettings = { orMinutes: OrMinutes }
+export type IndicatorSettings = { orMinutes: OrMinutes; atrPercents: readonly AtrPercent[] }
 export const DEFAULT_OR_MINUTES: OrMinutes = 15
-export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = { orMinutes: DEFAULT_OR_MINUTES }
+export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = {
+  orMinutes: DEFAULT_OR_MINUTES,
+  atrPercents: DEFAULT_ATR_PERCENTS,
+}
 
 /** The duration value names; 15 if it names none. */
 export function orMinutesOf(value: unknown): OrMinutes {
@@ -47,6 +62,8 @@ export type Indicator = {
   bars?: true
   // A filled band instead of a line: its upper edge is `segments`, its lower this
   lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
+  // Several lines, each with its own axis label, instead of one: `segments` is the main one
+  levels?: (candles: readonly Candle[], context: IndicatorContext) => AtrLevel[]
   // A band that changes color: the CSS variable of its color while bearish
   // (`color` is the bullish one) and the state of each of its stretches
   downColor?: string
@@ -170,6 +187,19 @@ const OPENING_RANGE: Indicator = {
   },
 }
 
+// The previous close and the percents of the ATR either side of it
+const ATR_LEVELS: Indicator = {
+  id: 'atr',
+  name: 'ATR levels',
+  title: 'ATR',
+  color: '--indicator-atr',
+  dash: [6, 4],
+  segments: (candles, { atrPercents }) =>
+    atrLevels(candles, atrPercents).levels.find((level) => level.label === 'PC')?.segments ?? [],
+  levels: (candles, { atrPercents }) => atrLevels(candles, atrPercents).levels,
+  notice: () => ({ text: 'needs 15 sessions', disables: true }),
+}
+
 // In the dropdown's order, and its summary's
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
@@ -184,6 +214,7 @@ export const INDICATORS: readonly Indicator[] = [
   previousDayLevel('pdh'),
   previousDayLevel('pdl'),
   OPENING_RANGE,
+  ATR_LEVELS,
 ]
 
 // Something of each indicator
@@ -198,7 +229,7 @@ export function perIndicator<T>(value: (indicator: Indicator) => T): PerIndicato
 
 // What an indicator draws over the candles, and why nothing if it draws
 // nothing over candles that are there
-export type IndicatorLine = { segments: Segment[]; notice: Notice | null }
+export type IndicatorLine = { segments: Segment[]; notice: Notice | null; value?: number }
 
 /**
  * What each indicator draws over these candles (those on the chart, the
@@ -214,15 +245,18 @@ export function indicatorLines(
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
+    // The ATR levels' headline number, for what's compared with it
+    const value = indicator.id === 'atr' ? atr(candles) : null
     return {
       segments,
       notice: drawsNothing ? indicator.notice(interval, candles, settings) : null,
+      ...(value === null ? {} : { value }),
     }
   })
 }
 
 // What the dropdown knows of an indicator over the candles on the chart
-export type IndicatorStatus = { drawable: boolean; notice: Notice | null }
+export type IndicatorStatus = { drawable: boolean; notice: Notice | null; value?: number }
 export type IndicatorStatuses = PerIndicator<IndicatorStatus>
 
 // With no candles on the chart: nothing to draw, nothing to say
@@ -236,6 +270,7 @@ export function indicatorStatuses(lines: PerIndicator<IndicatorLine>): Indicator
   return perIndicator(({ id }) => ({
     drawable: lines[id].segments.length > 0,
     notice: lines[id].notice,
+    ...(lines[id].value === undefined ? {} : { value: lines[id].value }),
   }))
 }
 
@@ -525,6 +560,106 @@ export function previousDayLevels(candles: readonly Candle[]): {
       ],
   ]
   return { pdh: level(high), pdl: level(low) }
+}
+
+// The ATR's period, in sessions
+const ATR_PERIOD = 14
+
+// The high, low and close of a session
+type DailyBar = { high: number; low: number; close: number }
+
+// Of each session before the last one's (by ET date), in order
+function completedSessions(candles: readonly Candle[]): DailyBar[] {
+  const before = candles.slice(0, candles.length - lastSessionLength(candles.map((candle) => candle.time)))
+  const bars: DailyBar[] = []
+  let date = ''
+  for (const candle of before) {
+    const day = dateET(new Date(candle.time * 1000))
+    if (day !== date) {
+      bars.push({ high: candle.high, low: candle.low, close: candle.close })
+      date = day
+    } else {
+      const bar = bars[bars.length - 1]
+      bar.high = Math.max(bar.high, candle.high)
+      bar.low = Math.min(bar.low, candle.low)
+      bar.close = candle.close
+    }
+  }
+  return bars
+}
+
+/**
+ * The average true range of the sessions before the last one's, as of the
+ * previous close: each session's true range, its gap from the close before
+ * it included, averaged by Wilder's smoothing seeded with the simple mean of
+ * the first 14. None with fewer than 15 sessions (14 ranges and the close
+ * the first of them gaps from).
+ */
+export function atr(candles: readonly Candle[]): number | null {
+  const bars = completedSessions(candles)
+  if (bars.length < ATR_PERIOD + 1) return null
+  const ranges = bars.slice(1).map((bar, i) => {
+    const previous = bars[i].close
+    return Math.max(bar.high - bar.low, Math.abs(bar.high - previous), Math.abs(bar.low - previous))
+  })
+  let value = ranges.slice(0, ATR_PERIOD).reduce((sum, range) => sum + range, 0) / ATR_PERIOD
+  for (const range of ranges.slice(ATR_PERIOD)) value = (value * (ATR_PERIOD - 1) + range) / ATR_PERIOD
+  return value
+}
+
+export type AtrStatus = 'ready' | 'too-few-sessions'
+
+// One line of the ATR levels: the previous close or a percent of the ATR from it
+// (`percent` is null for the previous close itself)
+export type AtrLevel = { label: string; percent: AtrPercent | null; segments: Segment[] }
+
+/** What a level is called on the axis: +25%, −50%, +1 ATR, −1 ATR. */
+export function atrLabel(percent: number, side: 'up' | 'down'): string {
+  const sign = side === 'up' ? '+' : '−'
+  return percent === 100 ? `${sign}1 ATR` : `${sign}${percent}%`
+}
+
+/**
+ * The previous close (the last close before the last session) and, for each
+ * chosen percent, the levels that percent of the ATR above and below it,
+ * from the top down. Each is a stretch from the last session's first candle
+ * to its last. None without 15 earlier sessions.
+ */
+export function atrLevels(
+  candles: readonly Candle[],
+  percents: readonly AtrPercent[],
+): { status: AtrStatus; levels: AtrLevel[] } {
+  const range = atr(candles)
+  const bars = completedSessions(candles)
+  if (range === null) return { status: 'too-few-sessions', levels: [] }
+  const close = bars[bars.length - 1].close
+  const session = lastSession(candles)
+  const from = session[0].time
+  const to = session[session.length - 1].time
+  const level = (label: string, value: number, percent: AtrPercent | null = null): AtrLevel => ({
+    label,
+    percent,
+    segments: [from === to ? [{ time: from, value }] : [{ time: from, value }, { time: to, value }]],
+  })
+  const ascending = [...percents].sort((a, b) => a - b)
+  return {
+    status: 'ready',
+    levels: [
+      ...[...ascending].reverse().map((p) => level(atrLabel(p, 'up'), close + (range * p) / 100, p)),
+      level('PC', close),
+      ...ascending.map((p) => level(atrLabel(p, 'down'), close - (range * p) / 100, p)),
+    ],
+  }
+}
+
+/**
+ * What the legend says to compare the ATR with the expected move, both in
+ * dollars: `ATR 3.20 · EM 3.90 (122% of ATR)`; none without either.
+ */
+export function atrVsExpectedMove(atrValue: number | null, expectedMove: number | null): string | null {
+  if (atrValue === null || expectedMove === null || atrValue <= 0) return null
+  const percent = Math.round((expectedMove / atrValue) * 100)
+  return `ATR ${atrValue.toFixed(2)} · EM ${expectedMove.toFixed(2)} (${percent}% of ATR)`
 }
 
 /**

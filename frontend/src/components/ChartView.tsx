@@ -15,7 +15,7 @@ import { prepend } from '../earlier.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
-import { NOTHING_DRAWN, type IndicatorStatuses } from '../indicators.ts'
+import { NOTHING_DRAWN, atrVsExpectedMove, type IndicatorStatuses } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import type { ChartConfig } from '../layout.ts'
@@ -431,7 +431,12 @@ export function ChartView({
       (!frozen || candidate.snapshot_id === frozenId)
       ? candidate
       : null
-  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode, orMinutes } = config
+  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode, orMinutes, atrPercents } = config
+  // The ATR against the 1st expiration's expected move, while the ATR levels are on and draw
+  const atrChip =
+    indicatorLayers.atr && indicatorStatuses.atr.drawable
+      ? atrVsExpectedMove(indicatorStatuses.atr.value ?? null, shownProfile?.expirations[0]?.expected_move ?? null)
+      : null
   // A past profile has its own SPOT
   const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
   const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
@@ -750,6 +755,7 @@ export function ChartView({
         indicatorLayers={indicatorLayers}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
+        atrPercents={atrPercents}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
         drawings={drawingsHidden ? NO_DRAWINGS : (shownDrawings ?? NO_DRAWINGS)}
@@ -778,6 +784,7 @@ export function ChartView({
         calculated={calculated ? cycles : null}
         loadButtons={loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
+        atrChip={atrChip}
         levels={majors}
         maximize={maximize}
       />
