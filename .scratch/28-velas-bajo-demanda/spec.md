@@ -1,6 +1,6 @@
 # 28 — Velas bajo demanda hacia la izquierda
 
-Fecha: 2026-11-08 · Status: ready-for-agent
+Fecha: 2026-11-08 · Status: resolved
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**tramo anterior**, **historia**, **caché de velas**, **cobertura**, **gráfico**, **intervalo**). Sin ADR: se puede revertir sin coste y no cambia el modelo de datos (la cobertura ya no guarda su inicio). Los textos de la UI van en inglés ([ADR 0001](../../docs/adr/0001-ui-in-english.md)). Origen: `TODO.md`, sección Gráfico.
 
