@@ -1,0 +1,52 @@
+// The premarket's model (spec 30): which candles are of the 4:00-9:30 ET hours, the stretches the background
+// band covers, and the intervals that can show it. Pure.
+
+import { INTERVALS, intervalSeconds, type Interval } from './interval.ts'
+import { dateET } from './time.ts'
+import type { Candle } from './types.ts'
+
+// The 9:30 ET open, in seconds from midnight
+const OPEN_SECONDS = 9.5 * 3600
+
+/** A stretch of consecutive premarket candles, by the times of its first and last. */
+export type Band = { from: number; to: number }
+
+/** Whether the backend marked the candle as premarket. */
+export function isPremarket(candle: Candle): boolean {
+  return candle.premarket === true
+}
+
+/** The candles of the regular hours: those not marked. The same list when none is. */
+export function regularCandles(candles: readonly Candle[]): readonly Candle[] {
+  return candles.some(isPremarket) ? candles.filter((candle) => !isPremarket(candle)) : candles
+}
+
+/**
+ * The stretches of premarket candles, one per session: a regular candle between,
+ * or another day, starts a new one.
+ */
+export function premarketBands(candles: readonly Candle[]): Band[] {
+  const bands: Band[] = []
+  let open: Band | null = null
+  let day = ''
+  for (const candle of candles) {
+    if (!isPremarket(candle)) {
+      open = null
+      continue
+    }
+    const candleDay = dateET(new Date(candle.time * 1000))
+    if (open && candleDay === day) {
+      open.to = candle.time
+    } else {
+      open = { from: candle.time, to: candle.time }
+      day = candleDay
+      bands.push(open)
+    }
+  }
+  return bands
+}
+
+/** Whether the interval shows the premarket: those whose candles divide the 9:30 open (1 to 30 minutes). */
+export function premarketAllowed(interval: Interval): boolean {
+  return INTERVALS.includes(interval) && intervalSeconds(interval) < 3600 && OPEN_SECONDS % intervalSeconds(interval) === 0
+}
