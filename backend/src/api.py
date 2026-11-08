@@ -456,9 +456,20 @@ def create_app(
         return await orders.place(request)
 
     @app.get("/api/candles/{symbol}")
-    async def candles(symbol: str, interval: Interval = "5m", date: date | None = None):
-        """The history of candles up to a past session, or up to the last one."""
-        return await candle_cache.candles(symbol, interval, date)
+    async def candles(
+        symbol: str,
+        interval: Interval = "5m",
+        date: date | None = None,
+        before: int | None = Query(None, ge=0),
+    ):
+        """The history of candles up to a past session, or up to the last one.
+        With before (Unix seconds), date ignored, the earlier stretch: the 10
+        sessions before the one it is in; X-Candles-End says whether IB has
+        no more before them (false: unknown, or there may be)."""
+        if before is None:
+            return await candle_cache.candles(symbol, interval, date)
+        earlier, end = await candle_cache.earlier(symbol, interval, before)
+        return JSONResponse(earlier, headers={"X-Candles-End": "true" if end else "false"})
 
     @app.get("/api/search")
     async def search_tickers(q: str = ""):

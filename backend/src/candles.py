@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from ib_async import IB, BarData, BarDataList, Contract
 
@@ -91,6 +91,9 @@ async def _session_bars(
 # brought up to now that recently is up to date
 RECENT = timedelta(seconds=15)
 
+# The sessions an earlier stretch of candles is
+EARLIER_SESSIONS = 10
+
 
 class _Sessions(NamedTuple):
     """Sessions to ask IB for ("N D", with useRTH IB counts sessions): this
@@ -129,7 +132,7 @@ class CandleCache:
         self.history_sessions = history_sessions
         self._now = now
         # The requests to IB in progress, by (ticker, interval)
-        self._fetching: dict[tuple[str, Interval], asyncio.Task[None]] = {}
+        self._fetching: dict[tuple[str, Interval], asyncio.Task[Any]] = {}
 
     def apply(self, config: Config):
         """Bring config's sessions of history from the next load."""
@@ -182,7 +185,69 @@ class CandleCache:
             return session
         return None if session == latest else session
 
-    async def _update(self, contract: Contract, interval: Interval, session: date | None):
+    async def earlier(
+        self, symbol: str, interval: Interval, before: int
+    ) -> tuple[list[dict], bool]:
+        """The candles of the 10 sessions before the one before (Unix
+        seconds) is in, in time order, and whether IB has no more before them.
+        Those the cache holds; the rest asked of IB, contiguous to the first
+        cached session, and saved without moving the cover. While IB is down,
+        the cache alone and False (unknown). Raises UnknownTicker, and
+        ConnectionError if IB fails to answer. IB sending fewer sessions than
+        asked, or none, is its end: ib_async answers an error with no bars too."""
+        key = symbol.strip().upper()
+        session = datetime.fromtimestamp(before, ET).date()
+        if not self.ib.isConnected():
+            return await self._earlier_cached(key, interval, session), False
+        contract = await self.contracts.underlying(symbol)
+        try:
+            ended = await self._update(
+                contract, interval, None, lambda: self._fetch_earlier(contract, interval, session)
+            )
+        except ConnectionError as error:
+            log.warning("Earlier candles of %s at %s: %s", key, interval, error)
+            raise
+        return await self._earlier_cached(contract.symbol, interval, session), bool(ended)
+
+    async def _earlier_cached(self, symbol: str, interval: Interval, session: date) -> list[dict]:
+        return await self.store.candles(
+            symbol, interval, EARLIER_SESSIONS, session - timedelta(days=1)
+        )
+
+    async def _fetch_earlier(self, contract: Contract, interval: Interval, session: date) -> bool:
+        """Ask IB for the sessions missing of the stretch before session;
+        whether it has no more before."""
+        symbol = contract.symbol
+        cover = await self.store.cover(symbol, interval)
+        if cover is None:
+            return False
+        held = await self.store.cached_sessions(symbol, interval, session - timedelta(days=1))
+        if held >= EARLIER_SESSIONS:
+            return False
+        # Up to the session before the first cached, so there's no gap
+        end = cover.first - timedelta(days=1)
+        while end.weekday() >= 5:
+            end -= timedelta(days=1)
+        count = EARLIER_SESSIONS - held
+        if session <= end:
+            count += _weekdays(session, end)
+        bars = await _session_bars(
+            self.ib, contract, interval, keep_up_to_date=False, session=end, days=count
+        )
+        candles = [candle(bar) for bar in bars]
+        got = len({datetime.fromtimestamp(c["time"], ET).date() for c in candles})
+        if candles:
+            # The cover stays: it already reaches now
+            await self.store.save_candles(symbol, interval, candles, cover.through)
+        return got < count
+
+    async def _update(
+        self,
+        contract: Contract,
+        interval: Interval,
+        session: date | None,
+        fetch: Callable[[], Any] | None = None,
+    ):
         key = (contract.symbol, interval)
         # One request to IB at a time per (ticker, interval), shared: a
         # caller arriving meanwhile waits for it, then asks only for what its
@@ -190,16 +255,16 @@ class CandleCache:
         while (fetching := self._fetching.get(key)) is not None:
             await self._shared(fetching)
         fetching = self._fetching[key] = asyncio.create_task(
-            self._fetch(contract, interval, session)
+            fetch() if fetch else self._fetch(contract, interval, session)
         )
         fetching.add_done_callback(lambda _: self._fetching.pop(key))
-        await self._shared(fetching)
+        return await self._shared(fetching)
 
     @staticmethod
-    async def _shared(fetching: asyncio.Task[None]):
+    async def _shared(fetching: asyncio.Task[Any]):
         try:
             # A caller that gives up mustn't cancel it for the others
-            await asyncio.shield(fetching)
+            return await asyncio.shield(fetching)
         except asyncio.CancelledError:
             # Cancelled by abort, not the caller being cancelled too
             if fetching.cancelled() and not asyncio.current_task().cancelling():
