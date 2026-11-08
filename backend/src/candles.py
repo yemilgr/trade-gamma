@@ -602,15 +602,23 @@ class CandleStream(Stream):
         self.contract = contract
         self.cache = cache
         self._bars: BarDataList | None = None
+        self._extended = False
         self._closed = False
         # The candles that closed being cached: a minute apart at least
         self._saving: set[asyncio.Task[None]] = set()
         self._opening = asyncio.create_task(self._open())
 
     async def _open(self):
+        # Outside regular hours too, while the pre-market is on (spec 30); the
+        # after-hours bars that come with it are dropped
+        self._extended = self.cache.premarket and premarket_allowed(self.interval)
         try:
             bars = await _session_bars(
-                self.ib, self.contract, self.interval, keep_up_to_date=True
+                self.ib,
+                self.contract,
+                self.interval,
+                keep_up_to_date=True,
+                rth=not self._extended,
             )
         except ConnectionError as error:
             # Requested again when IB is back
@@ -630,7 +638,15 @@ class CandleStream(Stream):
         """The last two candles: a listener loaded the session's candles
         before subscribing, and since then the one in progress may have
         changed, or closed and been followed by a new one."""
-        return [self._message(bar) for bar in (self._bars or [])[-2:]]
+        kept = [m for bar in self._bars or [] if (m := self._message(bar))]
+        return kept[-2:]
+
+    def restart(self):
+        """Cancel the subscription and request it again, as the pre-market
+        setting changed what it asks for."""
+        if self._bars is not None:
+            self._cancel(self._bars)
+        self.reopen()
 
     def reopen(self):
         """Request the subscription again, dropping what's left of the one
@@ -656,22 +672,36 @@ class CandleStream(Stream):
         if self.ib.isConnected():
             self.ib.cancelHistoricalData(bars)
 
-    def _message(self, bar: BarData) -> dict:
+    def _candle(self, bar: BarData) -> dict | None:
+        """The bar as a candle, marked if it's the pre-market's; None for
+        an after-hours one, which isn't drawn nor cached."""
+        found = candle(bar)
+        if not self._extended:
+            return found
+        if is_after_hours(found):
+            return None
+        return found | {"premarket": True} if is_premarket(found) else found
+
+    def _message(self, bar: BarData) -> dict | None:
+        found = self._candle(bar)
+        if found is None:
+            return None
         return {
             "type": "candle",
             "symbol": self.symbol,
             "interval": self.interval,
-            "bar": candle(bar),
+            "bar": found,
         }
 
     def _on_update(self, bars: BarDataList, has_new_bar: bool):
         # The one before the new candle has closed: the one in progress
         # isn't cached, as it changes every few seconds
-        if has_new_bar and len(bars) > 1:
-            saving = asyncio.create_task(self._save(candle(bars[-2])))
+        if has_new_bar and len(bars) > 1 and (closed := self._candle(bars[-2])):
+            saving = asyncio.create_task(self._save(closed))
             self._saving.add(saving)
             saving.add_done_callback(self._saving.discard)
-        self._send(self._message(bars[-1]))
+        if message := self._message(bars[-1]):
+            self._send(message)
 
     async def _save(self, closed: dict):
         try:

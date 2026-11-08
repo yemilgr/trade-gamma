@@ -293,6 +293,12 @@ class Subscriptions:
         self._depth_rows = config.liq_depth_rows
         self._sample_seconds = config.liq_sample_seconds
 
+    def reopen_candles(self):
+        """After the pre-market setting changed: every candle stream asks IB
+        again, now with or without extended hours (its listeners stay)."""
+        for stream in self._candles.values():
+            stream.restart()
+
     def refresh_liquidity(self, changed: set[str]):
         """After apply, for what changed: new depth rows or sampling reopen
         each book with them (its clients stay), and a new watchlist closes
