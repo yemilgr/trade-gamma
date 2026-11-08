@@ -94,6 +94,16 @@ describe("THEMES", () => {
     expect(block).toMatch(/--candle-down-body:\s*#6b6b73;/);
   });
 
+  test("the pre-market band's color is a token of the base theme and of each light one (Slate and Mono inherit Midnight's)", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    for (const selector of [":root,\n[data-theme='midnight']", "[data-theme='daylight']", "[data-theme='sora']", "[data-theme='pastel']"]) {
+      const start = css.indexOf(selector);
+      expect(start, selector).toBeGreaterThanOrEqual(0);
+      const block = css.slice(start, css.indexOf("}", start));
+      expect(block, selector).toMatch(/--premarket-bg:\s*rgba\(/);
+    }
+  });
+
   test("each has a block of tokens in index.css", () => {
     const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
     for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`);

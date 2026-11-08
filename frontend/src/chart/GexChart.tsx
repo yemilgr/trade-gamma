@@ -38,7 +38,7 @@ import {
   type Tool,
 } from '../drawings.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import { perIndicator, rvolBucket, type IndicatorStatuses } from '../indicators.ts'
+import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
@@ -65,6 +65,8 @@ import type {
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { DrawingsPrimitive } from './drawingsPrimitive.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
+import { PremarketPrimitive } from './premarketPrimitive.ts'
+import { premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
@@ -168,6 +170,10 @@ type Chart = {
   candlesTinted: boolean
   watermark: ITextWatermarkPluginApi<Time>
   gammaZones: GammaZonesPrimitive
+  // The pre-market hours' background band (spec 30)
+  premarket: PremarketPrimitive
+  // The candles as given, the pre-market flag included (the series' data lose it), for the band
+  allCandles: Candle[]
   sessionLines: SessionLinesPrimitive
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
@@ -327,9 +333,11 @@ function bar({ time, open, high, low, close }: Candle) {
 }
 
 /** The candle's volume bar, in its color; none where IB has no volume. */
-function volumeBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData {
+function volumeBar(candle: Candle, relative?: number): HistogramData | WhitespaceData {
   const time = candle.time as UTCTimestamp
   if (candle.volume === null) return { time }
+  // The pre-market has no RVOL (spec 30): its bars keep the plain up and down colors
+  const rvol = candle.premarket ? undefined : relative
   const bucket = rvol === undefined ? 'normal' : rvolBucket(rvol)
   const color = cssColor(
     bucket === 'high'
@@ -459,6 +467,8 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
   current.indicators.updateCandle(candle)
+  current.allCandles = withLiveCandle(current.allCandles, candle)
+  if (candle.premarket) current.premarket.setBands(premarketBands(current.allCandles))
   const rvol = current.indicators.rvolAt(candle.time)
   const mode = current.rvolMode
   current.series.update(candleBar(candle, mode === 'candles' ? rvol : undefined))
@@ -613,6 +623,9 @@ export function GexChart({
     const watermark = createTextWatermark(chart.panes()[0], { lines: [] })
     const gammaZones = new GammaZonesPrimitive(cssColor('--positive-zone'), cssColor('--negative-zone'))
     series.attachPrimitive(gammaZones)
+    // Under everything else: it only tints the background
+    const premarket = new PremarketPrimitive(cssColor('--premarket-bg'))
+    series.attachPrimitive(premarket)
     // The map stops where the bars' strip starts, if they're shown
     const profile = new GexProfilePrimitive()
     const stripWidth = (paneWidth: number) => profile.stripWidth(paneWidth)
@@ -645,6 +658,8 @@ export function GexChart({
       candlesTinted: false,
       watermark,
       gammaZones,
+      premarket,
+      allCandles: [],
       sessionLines,
       profile,
       levelLabels,
@@ -976,8 +991,9 @@ export function GexChart({
       wickDownColor: cssColor('--candle-down-wick'),
     })
     // Each bar holds its own color
-    current.volume.setData(candles.map(volumeBar))
+    current.volume.setData(candles.map((c) => volumeBar(c)))
     current.gammaZones.setColors(cssColor('--positive-zone'), cssColor('--negative-zone'))
+    current.premarket.setColor(cssColor('--premarket-bg'))
     current.heatmap.setRamp(themeOf(theme).ramp)
     current.heatmap.setLabelColors(muted, background)
     current.sessionLines.setColor(cssColor('--session-line'))
@@ -996,7 +1012,9 @@ export function GexChart({
     lastFromRef.current = null
     const range = added > 0 ? current.chart.timeScale().getVisibleLogicalRange() : null
     current.series.setData(candles.map(bar))
-    current.volume.setData(candles.map(volumeBar))
+    current.volume.setData(candles.map((c) => volumeBar(c)))
+    current.allCandles = candles
+    current.premarket.setBands(premarketBands(candles))
     markSessions(current)
     placeCandleTimes(current, intervalRef.current)
     if (range) {

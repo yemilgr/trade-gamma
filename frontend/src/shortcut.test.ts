@@ -16,6 +16,7 @@ import {
   OPEN_CALL,
   OPEN_LONG,
   OPEN_PUT,
+  PREMARKET,
   OPEN_SHORT,
   RECONNECT,
   RESET_VIEW,
@@ -547,5 +548,31 @@ describe('HIDE_DRAWINGS', () => {
 
   test('is in the help, after the rectangle', () => {
     expect(SHORTCUTS.indexOf(HIDE_DRAWINGS)).toBe(SHORTCUTS.indexOf(RECT_TOOL) + 1)
+  })
+})
+
+describe('PREMARKET', () => {
+  test('is ⌥⇧E on a Mac and Alt+Shift+E elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      for (const key of ['´', 'E']) {
+        expect(PREMARKET.matches(press(key, 'KeyE', { altKey: true, shiftKey: true }), mac)).toBe(true)
+      }
+    }
+    expect(PREMARKET.hint).toMatch(/^(⌥⇧E|Alt Shift E)$/)
+    expect(PREMARKET.keys).toBe('Alt+Shift+E')
+    expect(PREMARKET.description).toBe('Show or hide pre-market')
+  })
+
+  test('needs Alt and Shift: not ⌥E, not ⌥R, not ⌥⇧R, not with ⌘ or Ctrl', () => {
+    expect(PREMARKET.matches(press('´', 'KeyE', { altKey: true }))).toBe(false)
+    expect(PREMARKET.matches(press('®', 'KeyR', { altKey: true }))).toBe(false)
+    expect(PREMARKET.matches(press('‰', 'KeyR', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(PREMARKET.matches(press('E', 'KeyE', { shiftKey: true }))).toBe(false)
+    expect(PREMARKET.matches(press('´', 'KeyE', { altKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+    expect(PREMARKET.matches(press('´', 'KeyE', { altKey: true, shiftKey: true, ctrlKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(PREMARKET)
   })
 })
