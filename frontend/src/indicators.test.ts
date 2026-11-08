@@ -723,3 +723,27 @@ describe('the ATR against the expected move', () => {
     expect(indicatorStatuses(indicatorLines(gappedHistory().slice(3), '5m')).atr.value ?? null).toBeNull()
   })
 })
+
+describe('the pre-market candles', () => {
+  // 4:00 to 9:25 ET of the Friday, before its regular candles
+  const PRE_FRI = Date.UTC(2026, 9, 23, 8, 0) / 1000
+  const premarket: Candle[] = Array.from({ length: 66 }, (_, i) => ({
+    time: PRE_FRI + i * 300,
+    open: 900,
+    high: 950,
+    low: 850,
+    close: 900 + i,
+    volume: 5_000_000,
+    premarket: true,
+  }))
+
+  test('change no indicator: the lines are the same with and without them', () => {
+    const wave = (n: number) => Array.from({ length: n }, (_, i) => 100 + Math.sin(i / 5) * 3 + i * 0.05)
+    const thursday = candlesAt(THU_OPEN, wave(78))
+    const friday = candlesAt(FRI_OPEN, wave(78))
+    const without = indicatorLines([...thursday, ...friday], '5m')
+    const withPremarket = indicatorLines([...thursday, ...premarket, ...friday], '5m')
+    expect(withPremarket).toEqual(without)
+    expect(without.vwap.segments.length).toBeGreaterThan(0)
+  })
+})

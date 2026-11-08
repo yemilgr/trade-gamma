@@ -4,6 +4,7 @@
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
+import { regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -246,10 +247,12 @@ export type IndicatorLine = { segments: Segment[]; notice: Notice | null; value?
  * nothing and no notice.
  */
 export function indicatorLines(
-  candles: readonly Candle[],
+  allCandles: readonly Candle[],
   interval: Interval,
   settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
 ): PerIndicator<IndicatorLine> {
+  // Their definitions are of the regular hours: the pre-market candles (spec 30) don't count
+  const candles = regularCandles(allCandles)
   const context = { ...settings, interval }
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
