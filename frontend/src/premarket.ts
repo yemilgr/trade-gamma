@@ -50,3 +50,8 @@ export function premarketBands(candles: readonly Candle[]): Band[] {
 export function premarketAllowed(interval: Interval): boolean {
   return INTERVALS.includes(interval) && intervalSeconds(interval) < 3600 && OPEN_SECONDS % intervalSeconds(interval) === 0
 }
+
+/** The legend's notice when the backend couldn't bring the premarket (its X-Premarket-Error), none otherwise. */
+export function premarketNotice(reason: string | null): string | null {
+  return reason ? `Pre-market candles unavailable: ${reason}` : null
+}

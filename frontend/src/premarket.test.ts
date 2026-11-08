@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isPremarket, premarketAllowed, premarketBands, regularCandles } from './premarket.ts'
+import { isPremarket, premarketAllowed, premarketBands, premarketNotice, regularCandles } from './premarket.ts'
 import { INTERVALS } from './interval.ts'
 import type { Candle } from './types.ts'
 
@@ -89,5 +89,16 @@ describe('premarketBands', () => {
 describe('premarketAllowed', () => {
   test('is the intervals that divide the 9:30 open', () => {
     expect(INTERVALS.filter(premarketAllowed)).toEqual(['1m', '2m', '3m', '5m', '10m', '15m', '30m'])
+  })
+})
+
+describe('premarketNotice', () => {
+  test('says the reason the backend gave', () => {
+    expect(premarketNotice('request timed out')).toBe('Pre-market candles unavailable: request timed out')
+  })
+
+  test('is none without a reason', () => {
+    expect(premarketNotice(null)).toBeNull()
+    expect(premarketNotice('')).toBeNull()
   })
 })

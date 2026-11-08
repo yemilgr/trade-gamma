@@ -12,6 +12,7 @@ import {
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
 import { prepend } from '../earlier.ts'
+import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
@@ -40,7 +41,12 @@ import { hasLiquidity, loadButton, type LoadedState, type LoadKind } from '../lo
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
-type Loaded = Subscription & { session: string | null; candles: Candle[] }
+type Loaded = Subscription & {
+  session: string | null
+  candles: Candle[]
+  // Why the backend couldn't bring the pre-market candles (spec 30), null if it could
+  premarketError: string | null
+}
 
 // The candles put before one view's (spec 28): kept in the chart that asked,
 // for its ticker, interval and session only
@@ -267,9 +273,9 @@ export function ChartView({
   useEffect(() => {
     let current = true
     fetchCandles(requested.symbol, requested.interval, session ?? undefined).then(
-      (candles) => {
+      ({ candles, premarketError }) => {
         if (!current) return
-        setLoaded({ ...requested, session, candles })
+        setLoaded({ ...requested, session, candles, premarketError })
         setError(null)
         // A ticker is recent once its candles load
         const ticker =
@@ -562,6 +568,7 @@ export function ChartView({
   ]
   const notices = [
     candlesNotice,
+    !loading && premarketNotice(loaded?.premarketError ?? null),
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
     ...liquidityNoticeList,
     drawingsNotLoaded && 'drawings not loaded',
