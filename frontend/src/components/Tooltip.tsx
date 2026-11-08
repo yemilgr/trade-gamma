@@ -1,4 +1,4 @@
-import { bubbleTooltip } from '../liquidity.ts'
+import { bubbleTooltip, volumeTooltip } from '../liquidity.ts'
 import type { Group, ProfileBar, ProfileStrike } from '../types.ts'
 
 // Gap, in pixels, between the pointer and the tooltip
@@ -116,6 +116,31 @@ export function BubbleTooltip({ group, x, y, left, above }: BubbleProps) {
       <div>{when}</div>
       <div>{size}</div>
       <div>{total}</div>
+    </div>
+  )
+}
+
+type VolumeProps = Placement & { time: number; value: number; rvol?: number }
+
+/** A volume bar's tooltip: its candle's time, volume and, with RVOL on, its RVOL. */
+export function VolumeTooltip({ time, value, rvol, x, y, left, above }: VolumeProps) {
+  const shift = `translate(${left ? '-100%' : '0'}, ${above ? '-100%' : '0'})`
+  const [when, ...rest] = volumeTooltip(time, value, rvol)
+
+  return (
+    <div
+      className="gex-tooltip gex-tooltip-bubble"
+      role="tooltip"
+      style={{
+        left: left ? x - OFFSET : x + OFFSET,
+        top: above ? y - OFFSET : y + OFFSET,
+        transform: shift,
+      }}
+    >
+      <div>{when}</div>
+      {rest.map((line) => (
+        <div key={line}>{line}</div>
+      ))}
     </div>
   )
 }

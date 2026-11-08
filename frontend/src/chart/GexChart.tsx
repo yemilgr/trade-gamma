@@ -22,7 +22,7 @@ import { containerResized, type Size } from './viewport'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
 import { candleAt, type CrosshairPoint } from '../crosshair.ts'
-import { BubbleTooltip, Tooltip, type Placement } from '../components/Tooltip.tsx'
+import { BubbleTooltip, Tooltip, VolumeTooltip, type Placement } from '../components/Tooltip.tsx'
 import {
   drag as dragDrawing,
   newHorizontalLine,
@@ -211,7 +211,8 @@ function showSyncedCrosshair(current: Chart, at: CrosshairPoint | null) {
 }
 
 // The bar or bubble under the pointer, and where its tooltip goes
-type Hover = Placement & ({ bar: ProfileBar } | { group: Group })
+type Hover = Placement &
+  ({ bar: ProfileBar } | { group: Group } | { volume: { time: number; value: number; rvol?: number } })
 
 // The pointer over a part of a drawing, by what it does to it
 const HANDLE_CURSORS: Record<Handle, string> = {
@@ -706,7 +707,22 @@ export function GexChart({
       // The bubbles are drawn over the candles and the bars
       const group = point ? bubbles.bubbleAt(point.x, point.y) : null
       const bar = point ? profile.barAt(point.x, point.y) : null
-      const over = group ? { group } : bar ? { bar } : null
+      // The volume histogram: the bar of the candle under the pointer, if the
+      // pointer is at or under its top
+      let volumeOver: { time: number; value: number; rvol?: number } | null = null
+      if (point && !group && !bar) {
+        const logical = chart.timeScale().coordinateToLogical(point.x)
+        const data = logical === null ? null : volume.dataByIndex(Math.round(logical))
+        if (data && 'value' in data && typeof data.value === 'number') {
+          const value: number = data.value
+          const top = volume.priceToCoordinate(value)
+          if (top !== null && point.y >= top) {
+            const rvol = indicators.rvolAt(data.time as number)
+            volumeOver = { time: data.time as number, value, ...(rvol !== undefined && { rvol }) }
+          }
+        }
+      }
+      const over = group ? { group } : bar ? { bar } : volumeOver ? { volume: volumeOver } : null
       if (!point || !over) {
         setHover(null)
         return
@@ -1154,6 +1170,8 @@ export function GexChart({
   const hoveredBar = hover && 'bar' in hover && bars.includes(hover.bar) ? hover : null
   const hoveredGroup = hover && 'group' in hover && bubbles.groups.includes(hover.group) ? hover : null
 
+  const hoveredVolume = hover && 'volume' in hover ? hover : null
+
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
@@ -1163,6 +1181,13 @@ export function GexChart({
           loading {symbol}…
         </div>
       )}
+      {hoveredVolume && <VolumeTooltip
+          {...hoveredVolume.volume}
+          x={hoveredVolume.x}
+          y={hoveredVolume.y}
+          left={hoveredVolume.left}
+          above={hoveredVolume.above}
+        />}
       {hoveredGroup && <BubbleTooltip {...hoveredGroup} />}
       {hoveredBar && (
         <Tooltip

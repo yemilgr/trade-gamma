@@ -11,6 +11,7 @@ import {
   mergeSamples,
   timeX,
   visibleBubbles,
+  volumeTooltip,
   walls,
   wallSize,
   type Group,
@@ -510,5 +511,16 @@ describe('wallSize', () => {
   test('what rounds up to the next unit is said in it', () => {
     expect(wallSize(999.6)).toBe('1k')
     expect(wallSize(999_999)).toBe('1M')
+  })
+})
+
+describe('volumeTooltip', () => {
+  test('volume alone without RVOL', () => {
+    const lines = volumeTooltip(1_700_000_000, 1234567)
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toBe('Volume 1,234,567')
+  })
+  test('RVOL with one decimal', () => {
+    expect(volumeTooltip(1_700_000_000, 500, 1.84).at(-1)).toBe('RVOL 1.8×')
   })
 })

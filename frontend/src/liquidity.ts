@@ -174,6 +174,13 @@ export function bubbleTooltip(group: Group): [string, string, string] {
   ]
 }
 
+/** A volume bar's tooltip: its candle's time, its volume and, if known, its RVOL. */
+export function volumeTooltip(time: number, volume: number, rvol?: number): string[] {
+  const lines = [`${clockET(time)} ET`, `Volume ${shares.format(volume)}`]
+  if (rvol !== undefined) lines.push(`RVOL ${rvol.toFixed(1)}×`)
+  return lines
+}
+
 import type { BookSample as Sample } from './types.ts'
 
 // A sample of the book: its time in Unix seconds and its levels, as [price,
