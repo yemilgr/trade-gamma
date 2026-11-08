@@ -1,6 +1,7 @@
 // The settings' model (spec 24, ADR 0005): the fields the backend lets the page override, their ranges, and the
 // overrides this browser keeps. Pure but for keeping them.
 
+import { premarketHint } from './premarket.ts'
 import type { SettingsMessage } from './types.ts'
 
 export type SettingKey =
@@ -171,7 +172,7 @@ export const SETTINGS: readonly Setting[] = [
     label: 'Pre-market candles',
     kind: 'boolean',
     options: BOOLEANS,
-    hint: 'Intraday intervals of 1, 2, 3, 5, 10, 15 and 30 minutes only',
+    hint: premarketHint(),
     effect: APPLIES,
   },
   {
