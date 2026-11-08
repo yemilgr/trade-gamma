@@ -149,6 +149,16 @@ export const RECT_TOOL: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyR',
 }
 
+// Hides or shows every drawing, keeping them. ⌘⌥H on a Mac (Ctrl+Alt+H
+// elsewhere); by the key's place, since ⌥H types ˙. ⌥H alone is the line tool
+export const HIDE_DRAWINGS: Shortcut = {
+  hint: IS_MAC ? '⌘⌥H' : 'Ctrl Alt H',
+  keys: IS_MAC ? 'Meta+Alt+H' : 'Control+Alt+H',
+  description: 'Show or hide drawings',
+  matches: (event, mac = IS_MAC) =>
+    event.altKey && !event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
+}
+
 // The active chart taking the whole layout, or back to it. By the key, the
 // keypad's Enter too
 export const MAXIMIZE_CHART: Shortcut = {
@@ -270,6 +280,7 @@ export const SHORTCUTS: Shortcut[] = [
   HLINE_TOOL,
   TREND_TOOL,
   RECT_TOOL,
+  HIDE_DRAWINGS,
   OPEN_LONG,
   OPEN_SHORT,
   OPEN_CALL,

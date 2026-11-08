@@ -7,6 +7,7 @@ import {
   activatedChart,
   BUBBLES,
   chartStep,
+  HIDE_DRAWINGS,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
@@ -524,5 +525,27 @@ describe('isDuplicateDrag', () => {
     expect(isDuplicateDrag({ ...base, metaKey: true, altKey: true }, true)).toBe(false)
     expect(isDuplicateDrag({ ...base, metaKey: true, button: 2 }, true)).toBe(false)
     expect(isDuplicateDrag(base, true)).toBe(false)
+  })
+})
+
+describe('HIDE_DRAWINGS', () => {
+  test('is ⌘⌥H on a Mac and Ctrl+Alt+H elsewhere, by the key', () => {
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(true)
+    expect(HIDE_DRAWINGS.matches(press('h', 'KeyH', { altKey: true, ctrlKey: true }), false)).toBe(true)
+  })
+
+  test('needs both modifiers, so ⌥H alone stays the line tool', () => {
+    const alone = press('˙', 'KeyH', { altKey: true })
+    expect(HIDE_DRAWINGS.matches(alone, true)).toBe(false)
+    expect(HLINE_TOOL.matches(alone)).toBe(true)
+    const both = press('˙', 'KeyH', { altKey: true, metaKey: true })
+    expect(HLINE_TOOL.matches(both)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('h', 'KeyH', { metaKey: true }), true)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, ctrlKey: true }), true)).toBe(false)
+  })
+
+  test('is in the help, after the rectangle', () => {
+    expect(SHORTCUTS.indexOf(HIDE_DRAWINGS)).toBe(SHORTCUTS.indexOf(RECT_TOOL) + 1)
   })
 })

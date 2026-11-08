@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Tool } from '../drawings.ts'
-import { HLINE_TOOL, RECT_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
+import { HIDE_DRAWINGS, HLINE_TOOL, RECT_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
 import { Icon } from './icons.tsx'
 
 type Props = {
@@ -10,6 +10,9 @@ type Props = {
   // While a ticker loads, or its drawings couldn't be loaded: nothing to draw on
   disabled: boolean
   onTool: (tool: Tool) => void
+  // Whether every drawing is hidden, and what hides or shows them
+  hidden: boolean
+  onToggleHidden: () => void
   onRemoveAll: () => void
 }
 
@@ -91,7 +94,7 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
  * tool, the one on pressed, and at the foot one that removes all of the
  * ticker's drawings.
  */
-export function DrawingToolbar({ tool, hasDrawings, disabled, onTool, onRemoveAll }: Props) {
+export function DrawingToolbar({ tool, hasDrawings, disabled, onTool, hidden, onToggleHidden, onRemoveAll }: Props) {
   return (
     <nav className="drawing-toolbar" aria-label="Drawing tools">
       {TOOLS.map(({ tool: each, name, shortcut, icon }) => {
@@ -112,6 +115,28 @@ export function DrawingToolbar({ tool, hasDrawings, disabled, onTool, onRemoveAl
           </button>
         )
       })}
+      <button
+        type="button"
+        className="drawing-tool"
+        aria-label="Hide drawings"
+        aria-pressed={hidden}
+        aria-keyshortcuts={HIDE_DRAWINGS.keys}
+        title={`${hidden ? 'Show' : 'Hide'} drawings · ${HIDE_DRAWINGS.hint}`}
+        disabled={disabled}
+        onClick={onToggleHidden}
+      >
+        <Icon>
+          <path
+            d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="10" cy="10" r="2.2" fill="currentColor" />
+          {hidden && <path d="M3.5 16.5l13-13" stroke="currentColor" strokeWidth="1.6" />}
+        </Icon>
+      </button>
       <button
         type="button"
         className="drawing-tool drawing-tool-remove"

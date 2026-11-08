@@ -91,6 +91,7 @@ import {
   ACTIVATE_CHART,
   activatedChart,
   BUBBLES,
+  HIDE_DRAWINGS,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
@@ -288,6 +289,8 @@ function App() {
   const [watchlistQueue] = useState(() => new WatchlistQueue(saveWatchlistChange, fetchWatchlist))
   const toggleSidebar = useCallback(() => setSidebar((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
+  // Every drawing hidden, in memory only: choosing a tool shows them again
+  const [drawingsHidden, setDrawingsHidden] = useState(false)
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
   // The changes waiting to be saved, sent in order, and the drawings loaded
   // with them laid over
@@ -817,10 +820,23 @@ function App() {
           : RECT_TOOL.matches(event)
             ? 'rect'
             : null
-      if (toolKey) {
+      if (HIDE_DRAWINGS.matches(event)) {
+        event.preventDefault()
+        if (!dialogOpen) {
+          if (!drawingsHidden) {
+            // Nothing selected nor half drawn while they're hidden
+            setTool('cursor')
+            setSelectedDrawing(null)
+          }
+          setDrawingsHidden(!drawingsHidden)
+        }
+      } else if (toolKey) {
         // Nor does a Mac type ˙, † or ‰ in the field focused
         event.preventDefault()
-        if (!dialogOpen && drawingsReady) setTool(toolKey)
+        if (!dialogOpen && drawingsReady) {
+          setTool(toolKey)
+          setDrawingsHidden(false)
+        }
       } else if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented) {
         // A popup's Escape, closing it, is marked handled (useDismiss): it
         // may close before this hears it
@@ -839,7 +855,7 @@ function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialogOpen, drawingsReady, tool, selectedDrawing, removeSelectedDrawing])
+  }, [dialogOpen, drawingsReady, drawingsHidden, tool, selectedDrawing, removeSelectedDrawing])
 
   // A ticker chosen, from the launcher or an account row, loaded in the
   // active chart
@@ -992,7 +1008,18 @@ function App() {
           tool={tool}
           hasDrawings={(shownDrawings?.length ?? 0) > 0}
           disabled={!drawingsReady}
-          onTool={setTool}
+          onTool={(next) => {
+            setTool(next)
+            if (next !== 'cursor') setDrawingsHidden(false)
+          }}
+          hidden={drawingsHidden}
+          onToggleHidden={() => {
+            if (!drawingsHidden) {
+              setTool('cursor')
+              setSelectedDrawing(null)
+            }
+            setDrawingsHidden(!drawingsHidden)
+          }}
           onRemoveAll={() => setConfirmRemoveAll(true)}
         />
         <LayoutGrid
@@ -1029,6 +1056,7 @@ function App() {
                 recorded={keptRecorded}
                 drawingsOf={keptDrawings}
                 drawingsFailed={drawingsFailed}
+                drawingsHidden={drawingsHidden}
                 status={status}
                 market={market}
                 comebacks={comebacks}

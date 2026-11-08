@@ -172,6 +172,8 @@ type Props = {
   // The drawing tool on, and the drawing selected
   tool: Tool
   selectedDrawing: string | null
+  // Every drawing hidden (kept, only not shown nor touched)
+  drawingsHidden: boolean
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -212,6 +214,7 @@ export function ChartView({
   status,
   market,
   comebacks,
+  drawingsHidden,
   tool,
   selectedDrawing,
   maximize,
@@ -559,6 +562,7 @@ export function ChartView({
     drawingsNotLoaded && 'drawings not loaded',
     loadingEarlier !== null && loadingEarlier === currentKey && 'loading earlier candles…',
     earlier?.failed && loadingEarlier === null && "couldn't load earlier candles",
+    drawingsHidden && drawingsReady && 'drawings hidden',
   ].filter((notice): notice is string => typeof notice === 'string')
 
   // What the top bar shows of it, and the app needs: told on each change
@@ -748,8 +752,8 @@ export function ChartView({
         orMinutes={orMinutes}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
-        drawings={shownDrawings ?? NO_DRAWINGS}
-        selectedDrawing={selectedDrawing}
+        drawings={drawingsHidden ? NO_DRAWINGS : (shownDrawings ?? NO_DRAWINGS)}
+        selectedDrawing={drawingsHidden ? null : selectedDrawing}
         tool={drawingsReady ? tool : 'cursor'}
         onDrawingCreate={(drawing) => {
           if (!shown) return
