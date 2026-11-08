@@ -50,14 +50,18 @@ export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function get<T>(path: string): Promise<T> {
+async function fetchOk(path: string): Promise<Response> {
   const response = await fetch(path)
   if (!response.ok) {
     // Errors come as {"error": "…"} (docs/SPEC.md §7.8)
     const body = await response.json().catch(() => null)
     throw new ApiError(response.status, body?.error ?? response.statusText, null, body?.not_loaded === true)
   }
-  return response.json()
+  return response
+}
+
+async function get<T>(path: string): Promise<T> {
+  return (await fetchOk(path)).json()
 }
 
 /**
@@ -85,11 +89,7 @@ export async function fetchEarlierCandles(
   before: number,
 ): Promise<{ candles: Candle[]; end: boolean }> {
   const path = `/api/candles/${encodeURIComponent(symbol)}?interval=${interval}&before=${before}`
-  const response = await fetch(path)
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body?.error ?? response.statusText)
-  }
+  const response = await fetchOk(path)
   return { candles: await response.json(), end: response.headers.get('X-Candles-End') === 'true' }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { needsEarlier, prepend, prependedCount, shiftRange } from './earlier.ts'
+import { edgeRequest, needsEarlier, prepend, prependedCount, shiftRange } from './earlier.ts'
 import type { Candle } from './types.ts'
 
 const candle = (time: number): Candle => ({ time, open: 1, high: 2, low: 0, close: 1, volume: 1 })
@@ -56,6 +56,33 @@ describe('prependedCount', () => {
     expect(prependedCount([], [candle(10)])).toBe(0)
     expect(prependedCount([candle(30)], [candle(10), candle(20)])).toBe(0)
     expect(prependedCount([candle(30)], [candle(30), candle(40)])).toBe(0)
+    expect(prependedCount([candle(30), candle(40)], [candle(10), candle(30), candle(50)])).toBe(0)
     expect(prependedCount([candle(30)], [])).toBe(0)
+  })
+})
+
+describe('prependedCount with the tail changed', () => {
+  it('still finds the candles put before', () => {
+    expect(
+      prependedCount([candle(30), candle(40)], [candle(10), candle(20), candle(30), candle(40), candle(50)]),
+    ).toBe(2)
+  })
+})
+
+describe('edgeRequest', () => {
+  it('asks nothing for the first range heard (the initial fit or a prepend)', () => {
+    expect(edgeRequest({ from: 0, to: 40 }, null, 0)).toEqual({ ask: false, entering: false })
+  })
+  it('asks when the view enters the edge', () => {
+    expect(edgeRequest({ from: 40, to: 90 }, 80, 0)).toEqual({ ask: true, entering: true })
+  })
+  it('asks when the view keeps moving left at the edge, not when it stays or moves away', () => {
+    expect(edgeRequest({ from: 10, to: 60 }, 20, 0)).toEqual({ ask: true, entering: false })
+    expect(edgeRequest({ from: 10, to: 60 }, 10, 0).ask).toBe(false)
+    expect(edgeRequest({ from: 30, to: 80 }, 10, 0).ask).toBe(false)
+  })
+  it('asks nothing away from the edge', () => {
+    expect(edgeRequest({ from: 90, to: 140 }, 100, 0).ask).toBe(false)
+    expect(edgeRequest(null, 100, 0).ask).toBe(false)
   })
 })

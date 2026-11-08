@@ -606,47 +606,52 @@ export function ChartView({
   // The view reached the first candle: the tramo before it, one request at a
   // time, not once IB has no more or while the last one is waiting. A tramo
   // for a view no longer shown is dropped
+  // keyed by view, so a request left for another view blocks nothing
   const earlierRequest = useRef<string | null>(null)
-  const needEarlier = () => {
-    if (loading || !loaded || earlierRequest.current !== null) return
-    if (earlier?.exhausted) return
-    const first = candles.at(0)
-    if (!first) return
+  const needEarlier = (entering: boolean) => {
+    if (loading || !loaded) return
     const { symbol, interval, session } = loaded
     const key = `${symbol}|${interval}|${session}`
+    if (earlierRequest.current === key) return
+    if (earlier?.exhausted) return
+    // A failed one is asked again only when the view comes back to the edge
+    if (earlier?.failed && !entering) return
+    const first = candles.at(0)
+    if (!first) return
     earlierRequest.current = key
     setLoadingEarlier(key)
     const stillShown = () => viewKey.current === key
+    // What of this view was kept already
+    const kept = (last: Earlier | null) =>
+      last && last.symbol === symbol && last.interval === interval && last.session === session
+        ? last.candles
+        : []
+    const settle = (change: (last: Earlier | null) => Earlier) => {
+      if (earlierRequest.current === key) earlierRequest.current = null
+      if (!stillShown()) return
+      setLoadingEarlier(null)
+      setEarlierState(change)
+    }
     fetchEarlierCandles(symbol, interval, first.time).then(
-      (answer) => {
-        if (earlierRequest.current === key) earlierRequest.current = null
-        setLoadingEarlier(null)
-        if (!stillShown()) return
-        setEarlierState((last) => {
-          const base = last && last.symbol === symbol && last.interval === interval && last.session === session ? last.candles : []
-          return {
-            symbol,
-            interval,
-            session,
-            candles: prepend(base, answer.candles),
-            exhausted: answer.end,
-            failed: false,
-          }
-        })
-      },
-      () => {
-        if (earlierRequest.current === key) earlierRequest.current = null
-        setLoadingEarlier(null)
-        if (!stillShown()) return
-        setEarlierState((last) => ({
+      (answer) =>
+        settle((last) => ({
           symbol,
           interval,
           session,
-          candles: last && last.symbol === symbol && last.interval === interval && last.session === session ? last.candles : [],
+          candles: prepend(kept(last), answer.candles),
+          exhausted: answer.end,
+          // Nothing and no end: IB couldn't be asked (down, or no cache cover)
+          failed: answer.candles.length === 0 && !answer.end,
+        })),
+      () =>
+        settle((last) => ({
+          symbol,
+          interval,
+          session,
+          candles: kept(last),
           exhausted: false,
           failed: true,
-        }))
-      },
+        })),
     )
   }
   // The view (ticker, interval, session) the earlier candles belong to

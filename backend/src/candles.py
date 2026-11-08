@@ -193,8 +193,11 @@ class CandleCache:
         Those the cache holds; the rest asked of IB, contiguous to the first
         cached session, and saved without moving the cover. While IB is down,
         the cache alone and False (unknown). Raises UnknownTicker, and
-        ConnectionError if IB fails to answer. IB sending fewer sessions than
-        asked, or none, is its end: ib_async answers an error with no bars too."""
+        ConnectionError if IB fails to answer. IB sending some sessions but
+        fewer than asked is its end; sending none is a ConnectionError, since
+        ib_async answers an error with no bars too (an error isn't told from
+        the end of the history, and an end taken for an error is retried when
+        the view returns to the edge, while the reverse would be final)."""
         key = symbol.strip().upper()
         session = datetime.fromtimestamp(before, ET).date()
         if not self.ib.isConnected():
@@ -228,17 +231,18 @@ class CandleCache:
         end = cover.first - timedelta(days=1)
         while end.weekday() >= 5:
             end -= timedelta(days=1)
-        count = EARLIER_SESSIONS - held
-        if session <= end:
-            count += _weekdays(session, end)
+        # Plus the weekdays between session and the cached ones, if the cache
+        # starts after it (0 when it starts before: the range is empty)
+        count = EARLIER_SESSIONS - held + _weekdays(session, end)
         bars = await _session_bars(
             self.ib, contract, interval, keep_up_to_date=False, session=end, days=count
         )
         candles = [candle(bar) for bar in bars]
+        if not candles:
+            raise ConnectionError(f"IB sent no earlier candles of {symbol} at {interval}")
         got = len({datetime.fromtimestamp(c["time"], ET).date() for c in candles})
-        if candles:
-            # The cover stays: it already reaches now
-            await self.store.save_candles(symbol, interval, candles, cover.through)
+        # The cover stays: it already reaches now
+        await self.store.save_candles(symbol, interval, candles, cover.through)
         return got < count
 
     async def _update(

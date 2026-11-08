@@ -29,12 +29,38 @@ export function shiftRange(range: Range, added: number): Range {
 }
 
 /**
+ * Whether a change of the visible range asks for earlier candles, given the
+ * range's `from` before it (`null` when it is the first heard since the
+ * candles changed: the initial fit or a prepend, which never asks). Only the
+ * view moving left (or entering the edge) within the threshold asks, so a
+ * range that merely stays there, or is set by the chart itself, asks nothing
+ * and a prepend that leaves the view at the edge doesn't chain. `entering`
+ * is a view that came to the edge from beyond the threshold.
+ */
+export function edgeRequest(
+  range: Range | null,
+  previousFrom: number | null,
+  firstIndex: number,
+  threshold = EARLIER_THRESHOLD,
+): { ask: boolean; entering: boolean } {
+  if (!range || previousFrom === null || !needsEarlier(range, firstIndex, threshold)) {
+    return { ask: false, entering: false }
+  }
+  const entering = !needsEarlier({ from: previousFrom, to: previousFrom }, firstIndex, threshold)
+  return { ask: entering || range.from < previousFrom, entering }
+}
+
+/**
  * How many candles `next` has before the first of `previous`, when it is the
- * same series with an earlier tramo put in front (same last candle); else 0.
+ * same series with an earlier tramo put in front; else 0. The tail may have
+ * changed in the same batch (a live candle): what counts is the previous
+ * first candle (and the second, if any) found together at that index.
  */
 export function prependedCount(previous: readonly Candle[], next: readonly Candle[]): number {
   const first = previous.at(0)
-  if (!first || next.at(-1)?.time !== previous.at(-1)?.time) return 0
+  if (!first) return 0
   const at = next.findIndex((candle) => candle.time === first.time)
-  return at > 0 ? at : 0
+  if (at <= 0) return 0
+  const second = previous.at(1)
+  return second && next[at + 1]?.time !== second.time ? 0 : at
 }

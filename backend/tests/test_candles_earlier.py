@@ -91,11 +91,14 @@ async def test_ib_with_fewer_sessions_than_asked_is_the_end(cache, ib):
     assert (len(sessions_of(candles)), end) == (9, True)
 
 
-async def test_ib_with_no_candles_is_the_end(cache, ib):
+async def test_ib_with_no_candles_is_a_connection_error_not_the_end(cache, ib, store):
     ib.session_bars = weekday_bars(date(2026, 10, 22), 20)
     await cache.candles("SPY", "5m")
 
-    assert await cache.earlier("SPY", "5m", at("2026-09-25")) == ([], True)
+    with pytest.raises(ConnectionError):
+        await cache.earlier("SPY", "5m", at("2026-09-25"))
+
+    assert (await store.cover("SPY", "5m")).first == date(2026, 9, 25)
 
 
 async def test_ib_failing_is_a_connection_error_and_nothing_is_saved(cache, ib, store):

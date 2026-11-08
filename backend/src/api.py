@@ -109,6 +109,9 @@ MAX_SUBSCRIPTIONS = 4
 # Symbols the watchlist holds (spec 23)
 MAX_WATCHLIST = 30
 
+# Latest `before` taken (Unix seconds, 9999-12-31): more overflows a date
+MAX_BEFORE = 253402300799
+
 
 def status_message(ib_status: IbStatus, market: Market) -> dict:
     return {"type": "status", "ib": ib_status, "market": market}
@@ -460,7 +463,7 @@ def create_app(
         symbol: str,
         interval: Interval = "5m",
         date: date | None = None,
-        before: int | None = Query(None, ge=0),
+        before: int | None = Query(None, ge=0, le=MAX_BEFORE),
     ):
         """The history of candles up to a past session, or up to the last one.
         With before (Unix seconds), date ignored, the earlier stretch: the 10
