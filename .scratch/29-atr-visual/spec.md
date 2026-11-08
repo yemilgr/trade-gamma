@@ -1,6 +1,6 @@
 # 29 — ATR visual (niveles de ATR sobre el cierre anterior)
 
-Fecha: 2026-11-08 · Status: ready-for-agent
+Fecha: 2026-11-08 · Status: resolved
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**ATR**, **cierre anterior**, **niveles de ATR**, **movimiento esperado**, **indicador**). Sin ADR: es un indicador más del [spec 12](../12-indicadores/spec.md), sin estado en el backend y fácil de revertir. Los textos de la UI van en inglés ([ADR 0001](../../docs/adr/0001-ui-in-english.md)). Origen: `TODO.md`, Indicadores.
 
