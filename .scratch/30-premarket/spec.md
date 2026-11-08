@@ -10,7 +10,7 @@ Todas las peticiones de velas a IB usan `useRTH=True`: el gráfico empieza a las
 
 ## Solución
 
-Un ajuste, `premarket_candles` (apagado por defecto), que trae también las velas de 4:00 a 9:30 ET de los intervalos que dividen la apertura. Se dibujan con sus colores normales sobre una **franja vertical de fondo distinta**, de alto completo, como TradingView. Un shortcut, **Alt+Shift+E** (⌥⇧E en Mac), alterna el mismo ajuste. Los indicadores siguen siendo del horario regular: sus números no cambian al alternar.
+Un ajuste, `premarket_candles` (apagado por defecto), que trae también las velas de 4:00 a 9:30 ET de los intervalos que dividen la apertura. Se dibujan con sus colores normales sobre una **franja vertical de fondo distinta**, de alto completo, como TradingView. Un shortcut, **Alt+Shift+E** (⌥⇧E en Mac), alterna el mismo ajuste. Los indicadores de todo el día (VWAP y su banda, medias, nube EMA, RVOL, rango del ATR) cuentan las velas del premarket mientras se muestran (cambio posterior, 2026-11-08); el rango de apertura, PDH/PDL y el cierre anterior siguen siendo del horario regular. Apagado, no cambia nada.
 
 ## Historias de usuario
 
@@ -40,7 +40,7 @@ Un ajuste, `premarket_candles` (apagado por defecto), que trae también las vela
 | Columna `premarket` en `candle` y tabla `premarket_cover` | Reutilizar `candle_cover` | Que la caché llegue hasta ahora no significa que tenga el premarket |
 | Premarket solo en 1m, 2m, 3m, 5m, 10m, 15m y 30m | Partir las velas que cruzan las 9:30 | Un intervalo que no divide la apertura mezclaría premarket y regular (mismo criterio que `not-divisible` del Opening Range) |
 | El premarket nunca define la historia | Contar sesiones de premarket | Acompaña a las velas regulares ya cargadas, también en `earlier()` |
-| Indicadores solo con velas regulares (`regularCandles()`) | Incluir el premarket | Sus definiciones del glosario son de la sesión regular |
+| ~~Indicadores solo con velas regulares~~ (revertido 2026-11-08: cuentan el premarket mostrado, salvo OR, PDH/PDL y cierre anterior) | | |
 | Franja como primitiva de panel, por debajo de todo | Color de fondo por vela | Es lo que hace TradingView: toda la franja vertical |
 | Stream en vivo con `useRTH=False` mientras el ajuste esté activo | Solo historia | El premarket sirve para verlo formarse |
 
@@ -60,7 +60,7 @@ Un ajuste, `premarket_candles` (apagado por defecto), que trae también las vela
 - **Ajuste:** entrada en `SETTINGS` (`settings.ts`), `kind: 'boolean'`, etiqueta `Pre-market candles`, tooltip "Intraday intervals of 1, 2, 3, 5, 10, 15 and 30 minutes only".
 - **Shortcut:** `PREMARKET` en `shortcut.ts` (`Alt+Shift+E`, hint `⌥⇧E` / `Alt Shift E`, descripción `Show or hide pre-market`, `altShiftOnly(event) && event.code === 'KeyE'`), en `SHORTCUTS` y en la ayuda ⌘/. Alterna el valor del ajuste y lo guarda como cualquier otro (`saveSettings`), con los mismos efectos que cambiarlo en el diálogo.
 - **Modelo puro** en `premarket.ts` (vitest): `isPremarket(candle)`, `regularCandles(candles)` (sin las marcadas), `premarketBands(candles)` (los tramos `{from, to}` de velas consecutivas de premarket por sesión), `premarketAllowed(interval)`.
-- **Indicadores:** `indicatorLines` y las funciones que reciben `Candle[]` trabajan sobre `regularCandles(candles)`. Las líneas no se dibujan en la franja.
+- **Indicadores:** `indicatorLines` recibe todas las velas; `openingRange`, `previousDayLevels` (del día anterior) y `completedSessions` (cierre) usan `regularCandles` por dentro. Las líneas sí se dibujan en la franja.
 - **Franja:** `PremarketPrimitive` (primitiva de panel de Lightweight Charts, como `gexProfilePrimitive`), un rectángulo de alto completo por tramo, dibujado por debajo de las velas, el GEX, la liquidez y los indicadores; color `--premarket-bg` en cada tema (en `index.css`) (oscuro y claro, baja opacidad). Las velas conservan sus colores.
 - **Volumen:** las barras del premarket usan los colores normales de subida y bajada, sin resaltar por RVOL; el tooltip muestra el volumen y omite el RVOL.
 - **Aviso:** `fetchCandles` lee `X-Premarket-Error`; la leyenda (`Legend.tsx`) muestra `Pre-market candles unavailable: <motivo>` (sin toast).

@@ -4,7 +4,7 @@
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
-import { regularCandles } from './premarket.ts'
+import { isPremarket, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -251,8 +251,9 @@ export function indicatorLines(
   interval: Interval,
   settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
 ): PerIndicator<IndicatorLine> {
-  // Their definitions are of the regular hours: the pre-market candles (spec 30) don't count
-  const candles = regularCandles(allCandles)
+  // The pre-market candles (spec 30) are there only when the setting is on, and count for the indicators that
+  // are of the whole day; the opening range, the previous day's levels and the previous close are of the regular hours
+  const candles = allCandles
   const context = { ...settings, interval }
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
@@ -327,7 +328,8 @@ export function openingRange(
 ): { high: Segment[]; low: Segment[]; status: OpeningRangeStatus } {
   const none = (status: OpeningRangeStatus) => ({ high: [], low: [], status })
   if (minutes % (intervalSeconds(interval) / 60) !== 0) return none({ state: 'not-divisible' })
-  const session = lastSession(candles)
+  // Counted from the 9:30 open: the pre-market candles don't enter
+  const session = lastSession(regularCandles(candles))
   if (session.length === 0 || minuteET(session[0].time) !== OPEN_MINUTE) {
     return none({ state: 'no-candles' })
   }
@@ -545,8 +547,9 @@ function lastSession(candles: readonly Candle[]): readonly Candle[] {
 
 /**
  * The high and the low of the session before the last one's (by ET date),
- * each as a level from the last session's first candle to its last; none
- * with no session before. Candles are the regular hours' alone.
+ * each as a level from the last session's first candle (its pre-market's, if
+ * shown) to its last; none with no session before. The previous session's
+ * levels are of its regular hours: its pre-market doesn't count.
  */
 export function previousDayLevels(candles: readonly Candle[]): {
   pdh: Segment[]
@@ -557,7 +560,8 @@ export function previousDayLevels(candles: readonly Candle[]): {
   const before = candles.slice(0, candles.length - length)
   const previousLength = lastSessionLength(before.map((candle) => candle.time))
   if (previousLength === 0) return none
-  const previous = before.slice(before.length - previousLength)
+  const previous = regularCandles(before.slice(before.length - previousLength))
+  if (previous.length === 0) return none
   const high = Math.max(...previous.map((candle) => candle.high))
   const low = Math.min(...previous.map((candle) => candle.low))
   const today = candles.slice(candles.length - length)
@@ -580,7 +584,8 @@ const ATR_PERIOD = 14
 // The high, low and close of a session
 type DailyBar = { high: number; low: number; close: number }
 
-// Of each session before the last one's (by ET date), in order
+// Of each session before the last one's (by ET date), in order: its range takes in the pre-market's
+// candles when they're there, its close is the last regular candle's
 function completedSessions(candles: readonly Candle[]): DailyBar[] {
   const before = candles.slice(0, candles.length - lastSessionLength(candles.map((candle) => candle.time)))
   const bars: DailyBar[] = []
@@ -594,8 +599,9 @@ function completedSessions(candles: readonly Candle[]): DailyBar[] {
       const bar = bars[bars.length - 1]
       bar.high = Math.max(bar.high, candle.high)
       bar.low = Math.min(bar.low, candle.low)
-      bar.close = candle.close
+      if (!isPremarket(candle)) bar.close = candle.close
     }
+
   }
   return bars
 }

@@ -23,7 +23,6 @@ import {
   type Segment,
 } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
-import { regularCandles } from '../premarket.ts'
 import type { Candle } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -191,8 +190,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private recompute() {
     const { on, interval } = this
     if (interval === null) return
-    // Their definitions are of the regular hours (spec 30); the pre-market candles only place instants
-    const candles = regularCandles(this.candles)
+    // The pre-market candles (spec 30) are there only while the setting is on; each indicator takes what it needs
+    const { candles } = this
     const { settings } = this
     const lines = indicatorLines(candles, interval, settings)
     const context = { ...settings, interval }

@@ -336,9 +336,7 @@ function bar({ time, open, high, low, close }: Candle) {
 function volumeBar(candle: Candle, relative?: number): HistogramData | WhitespaceData {
   const time = candle.time as UTCTimestamp
   if (candle.volume === null) return { time }
-  // The pre-market has no RVOL (spec 30): its bars keep the plain up and down colors
-  const shown = candle.premarket ? undefined : relative
-  const bucket = shown === undefined ? 'normal' : rvolBucket(shown)
+  const bucket = relative === undefined ? 'normal' : rvolBucket(relative)
   const color = cssColor(
     bucket === 'high'
       ? '--rvol-high'

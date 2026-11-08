@@ -737,13 +737,43 @@ describe('the pre-market candles', () => {
     premarket: true,
   }))
 
-  test('change no indicator: the lines are the same with and without them', () => {
-    const wave = (n: number) => Array.from({ length: n }, (_, i) => 100 + Math.sin(i / 5) * 3 + i * 0.05)
-    const thursday = candlesAt(THU_OPEN, wave(78))
-    const friday = candlesAt(FRI_OPEN, wave(78))
-    const without = indicatorLines([...thursday, ...friday], '5m')
-    const withPremarket = indicatorLines([...thursday, ...premarket, ...friday], '5m')
-    expect(withPremarket).toEqual(without)
-    expect(without.vwap.segments.length).toBeGreaterThan(0)
+  const wave = (n: number) => Array.from({ length: n }, (_, i) => 100 + Math.sin(i / 5) * 3 + i * 0.05)
+  const thursday = candlesAt(THU_OPEN, wave(78))
+  const friday = candlesAt(FRI_OPEN, wave(78))
+  const without = indicatorLines([...thursday, ...friday], '5m')
+  const withPremarket = indicatorLines([...thursday, ...premarket, ...friday], '5m')
+
+  test('start the VWAP at the first of them and count them in the averages and the RVOL', () => {
+    expect(withPremarket.vwap.segments[0][0].time).toBe(PRE_FRI)
+    expect(withPremarket.vwap.segments[0].length).toBe(without.vwap.segments[0].length + premarket.length)
+    expect(withPremarket.sma20.segments[0].at(-1)).not.toEqual(without.sma20.segments[0].at(-1))
+    expect(withPremarket.ema9.segments[0].length).toBe(without.ema9.segments[0].length + premarket.length)
+  })
+
+  test('leave the opening range and the previous day\'s levels as they are', () => {
+    expect(withPremarket.openingRange.segments).toEqual(without.openingRange.segments)
+    expect(without.openingRange.segments.length).toBeGreaterThan(0)
+    // The levels are of Thursday's regular hours, drawn from the Friday's first candle, the pre-market's
+    expect(withPremarket.pdh.segments[0][0].value).toBe(without.pdh.segments[0][0].value)
+    expect(withPremarket.pdh.segments[0][0].time).toBe(PRE_FRI)
+  })
+
+  test('are the same as no candles of them: without any, nothing changes', () => {
+    expect(indicatorLines([...thursday, ...friday], '5m')).toEqual(without)
+  })
+
+  test('count in the range of a day for the ATR, not in its close', () => {
+    const day = (open: number, premarketHigh: boolean): Candle[] => {
+      const pre: Candle[] = premarketHigh
+        ? [{ time: open - 1800, open: 100, high: 130, low: 100, close: 125, volume: 1, premarket: true }]
+        : []
+      return [...pre, { time: open, open: 100, high: 110, low: 100, close: 105, volume: 1 }]
+    }
+    const days = (premarketHigh: boolean) =>
+      Array.from({ length: 16 }, (_, i) => day(THU_OPEN - 86400 * 7 + i * 86400 * 0 + i * 3600 * 24, premarketHigh)).flat()
+    const plain = atr(days(false))
+    const wide = atr(days(true))
+    expect(plain).not.toBeNull()
+    expect(wide!).toBeGreaterThan(plain!)
   })
 })

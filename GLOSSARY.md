@@ -81,7 +81,7 @@ El bloque de sesiones previas a la primera vela cargada que se pide al desplazar
 Hasta qué instante la caché de velas de un ticker e intervalo está completa, sin huecos, desde su primera vela.
 
 **Premarket**:
-Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta; no cuentan para los indicadores, que son del horario regular. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
+Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta. Mientras se muestra, cuenta para los indicadores de todo el día (VWAP, medias, RVOL y el rango del ATR); no para los de la sesión regular (rango de apertura, máximo y mínimo del día anterior, cierre anterior). Apagado, no cuenta para ninguno. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
 _Evitar_: horario extendido (incluye también el after-hours, que no se muestra)
 
 ### Vista
@@ -165,7 +165,7 @@ El precio medio ponderado por volumen desde la apertura de la sesión; vuelve a 
 _Evitar_: precio medio
 
 **Rango de apertura (Opening Range, OR)**:
-El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), contados desde la apertura de las 9:30 ET. Se dibujan como dos niveles que empiezan cuando la ventana termina, y solo si las velas del intervalo mostrado la cubren exacta. El premarket no cuenta: el rango es solo del horario regular.
+El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), contados desde la apertura de las 9:30 ET. Se dibujan como dos niveles que empiezan cuando la ventana termina, y solo si las velas del intervalo mostrado la cubren exacta. El premarket no cuenta: el rango es solo del horario regular, con el premarket mostrado o no.
 _Evitar_: ORB (que es la ruptura del rango, no el rango), rango inicial
 
 **Cierre anterior (Previous Close, PC)**:
