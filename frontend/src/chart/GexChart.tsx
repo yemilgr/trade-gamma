@@ -48,6 +48,7 @@ import type { Bubbles } from '../liquidity.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import {
   dayET,
+  isDaily,
   lastSessionLength,
   opensSession,
   sessionStarts,
@@ -275,6 +276,8 @@ const MAX_BAR_SPACING = 12
 // left at the bottom of
 const VOLUME_SCALE = 'volume'
 const VOLUME_HEIGHT = 0.2
+// How many daily candles fit the view on load
+const DAILY_VIEW_CANDLES = 60
 
 // At 1 px, LineStyle.Dashed (2 on, 2 off) looks dotted
 const LEVEL_LINE_STYLES: Record<Level['style'], LineStyle> = {
@@ -426,7 +429,9 @@ function keepCandlesLeft({ chart, series, profile }: Chart) {
   if (!width) return
   const strip = profile.stripWidth(width)
   // One bar more than there are, so the first one isn't cut in half
-  const slots = lastSessionLength(series.data().map((candle) => candle.time as number)) + 1
+  const times = series.data().map((candle) => candle.time as number)
+  // A day's candle is a session of its own: the last DAILY_VIEW_CANDLES fit
+  const slots = (isDaily(times) ? DAILY_VIEW_CANDLES : lastSessionLength(times)) + 1
   const barSpacing = Math.min(
     Math.max((width - strip - STRIP_GAP) / slots, MIN_BAR_SPACING),
     MAX_BAR_SPACING,
@@ -436,7 +441,9 @@ function keepCandlesLeft({ chart, series, profile }: Chart) {
 
 /** A line before each session's first candle but the first's. */
 function markSessions({ series, sessionLines }: Chart) {
-  sessionLines.setStarts(sessionStarts(series.data().map((candle) => candle.time as number)))
+  const times = series.data().map((candle) => candle.time as number)
+  // Every daily candle is a session: no line between them
+  sessionLines.setStarts(isDaily(times) ? [] : sessionStarts(times))
 }
 
 /** The candles' times to the bubbles, the map and the drawings, which place each instant among them. */
@@ -1011,18 +1018,20 @@ export function GexChart({
     placeCandleTimes(chartRef.current!, interval)
   }, [interval])
 
+  // A day's candle holds a whole session's trades and book: the bubbles and
+  // the map are intraday, and draw nothing at 1d
   useEffect(() => {
-    chartRef.current!.bubbles.setBubbles(bubbles, {
+    chartRef.current!.bubbles.setBubbles(interval === '1d' ? { groups: [], maxVolume: 0 } : bubbles, {
       buy: cssColor('--bubble-buy'),
       sell: cssColor('--bubble-sell'),
       mid: cssColor('--bubble-mid'),
       off: cssColor('--bubble-off'),
     })
-  }, [bubbles, theme])
+  }, [bubbles, theme, interval])
 
   useEffect(() => {
-    chartRef.current!.heatmap.setSamples(samples)
-  }, [samples])
+    chartRef.current!.heatmap.setSamples(interval === '1d' ? [] : samples)
+  }, [samples, interval])
 
   useEffect(() => {
     chartRef.current!.heatmap.setMinIntensity(mapFloor)

@@ -40,6 +40,7 @@ describe('the intervals', () => {
       '2h',
       '3h',
       '4h',
+      '1d',
     ])
   })
 
@@ -56,6 +57,7 @@ describe('the intervals', () => {
     ['2h', 7200],
     ['3h', 10800],
     ['4h', 14400],
+    ['1d', 23400],
   ] as const)('a %s candle lasts %i seconds', (interval, seconds) => {
     expect(intervalSeconds(interval)).toBe(seconds)
   })
@@ -64,6 +66,7 @@ describe('the intervals', () => {
     expect(INTERVAL_GROUPS).toEqual([
       { label: 'minutes', intervals: ['1m', '2m', '3m', '5m', '10m', '15m', '20m', '30m'] },
       { label: 'hours', intervals: ['1h', '2h', '3h', '4h'] },
+      { label: 'days', intervals: ['1d'] },
     ])
   })
 })
@@ -84,11 +87,14 @@ describe('parseInterval', () => {
     ['60m', '1h'],
     [' 1 h ', '1h'],
     ['1 0', '10m'],
+    ['1d', '1d'],
+    ['1D', '1d'],
+    ['d', '1d'],
   ] as const)('%j is %s', (text, interval) => {
     expect(parseInterval(text)).toEqual({ type: 'interval', interval })
   })
 
-  test.each(['90', '7', '45', '0', '00', '0h', '8h', '2x', 'x', '1.5', '-5', 'hm', '1hm', '1d'])(
+  test.each(['90', '7', '45', '0', '00', '0h', '8h', '2x', 'x', '1.5', '-5', 'hm', '1hm', '2d', '1440'])(
     '%j is unavailable',
     (text) => {
       expect(parseInterval(text)).toEqual({ type: 'unavailable' })
@@ -105,6 +111,7 @@ describe('intervalName', () => {
   test.each([
     ['1m', '1 minute'],
     ['10m', '10 minutes'],
+    ['1d', '1 day'],
     ['1h', '1 hour'],
     ['2h', '2 hours'],
   ] as const)('%s is "%s"', (interval, name) => {

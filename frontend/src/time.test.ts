@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   candlesEndET,
+  isDaily,
   lastSessionLength,
   minuteET,
   minutesSeconds,
@@ -139,5 +140,18 @@ describe('minuteET', () => {
   test('is the minutes since midnight in ET, in summer and winter time', () => {
     expect(minuteET(at('2026-10-22T13:30:00Z'))).toBe(9 * 60 + 30)
     expect(minuteET(at('2026-11-02T14:30:00Z'))).toBe(9 * 60 + 30)
+  })
+})
+
+describe('isDaily', () => {
+  const day = 24 * 3600
+  test('candles a day or more apart', () => {
+    expect(isDaily([0, day, 2 * day])).toBe(true)
+    expect(isDaily([0, 3 * day])).toBe(true)
+  })
+  test('intraday ones, overnight gap included', () => {
+    expect(isDaily([0, 300])).toBe(false)
+    expect(isDaily([0, 4 * 3600, 24 * 3600])).toBe(false)
+    expect(isDaily([0])).toBe(false)
   })
 })

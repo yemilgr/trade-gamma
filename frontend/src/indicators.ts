@@ -107,14 +107,19 @@ function exponentialAverage(period: 9 | 21): Indicator {
   }
 }
 
+// What a day's candles can't have: a session's own VWAP or opening range
+function intradayOnly(interval: Interval): Notice | null {
+  return interval === '1d' ? { text: 'not on 1d', disables: true } : null
+}
+
 // The session's, from each one's first candle; none for an index, whose candles have no volume
 const SESSION_VWAP: Indicator = {
   id: 'vwap',
   name: 'VWAP',
   title: 'VWAP',
   color: '--indicator-vwap',
-  segments: vwap,
-  notice: () => ({ text: 'no volume', disables: true }),
+  segments: (candles, { interval }) => (interval === '1d' ? [] : vwap(candles)),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no volume', disables: true },
 }
 
 // One standard deviation either side of the VWAP, filled; the VWAP line has its own switch
@@ -123,9 +128,9 @@ const VWAP_BAND: Indicator = {
   name: 'VWAP ±1σ',
   title: 'VWAP σ',
   color: '--indicator-vwap-band',
-  segments: (candles) => vwapBands(candles).upper,
-  lower: (candles) => vwapBands(candles).lower,
-  notice: () => ({ text: 'no volume', disables: true }),
+  segments: (candles, { interval }) => (interval === '1d' ? [] : vwapBands(candles).upper),
+  lower: (candles, { interval }) => (interval === '1d' ? [] : vwapBands(candles).lower),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no volume', disables: true },
 }
 
 // A candle's volume over the mean of the candles at its time of day in earlier sessions
@@ -172,9 +177,13 @@ const OPENING_RANGE: Indicator = {
   title: 'OR',
   color: '--indicator-or',
   dash: [6, 4],
-  segments: (candles, { orMinutes, interval }) => openingRange(candles, orMinutes, interval).high,
-  lower: (candles, { orMinutes, interval }) => openingRange(candles, orMinutes, interval).low,
+  segments: (candles, { orMinutes, interval }) =>
+    interval === '1d' ? [] : openingRange(candles, orMinutes, interval).high,
+  lower: (candles, { orMinutes, interval }) =>
+    interval === '1d' ? [] : openingRange(candles, orMinutes, interval).low,
   notice: (interval, candles, { orMinutes }) => {
+    const intraday = intradayOnly(interval)
+    if (intraday) return intraday
     const { status } = openingRange(candles, orMinutes, interval)
     switch (status.state) {
       case 'forming':

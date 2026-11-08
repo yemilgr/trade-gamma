@@ -50,6 +50,15 @@ export function lastSessionLength(times: readonly number[]): number {
 }
 
 /**
+ * Whether candles, by their times in Unix seconds, are daily: the last two
+ * start a day or more apart (an intraday session's overnight gap is 20 hours
+ * at most, a day's candle opens 24 hours after the one before it).
+ */
+export function isDaily(times: readonly number[]): boolean {
+  return times.length > 1 && times.at(-1)! - times.at(-2)! >= 23 * 3600
+}
+
+/**
  * The indexes of the candles, by their times in Unix seconds, that open a
  * session after another: the first of each date in ET but the first's.
  */

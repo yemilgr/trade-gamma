@@ -1,5 +1,5 @@
 // The candles' intervals: IB's bar sizes of minutes and hours but 8 hours,
-// longer than a session. What the API and /ws take (docs/SPEC.md §7.7)
+// longer than a session, and a day (a session's regular hours, 6.5 h). What the API and /ws take (docs/SPEC.md §7.7)
 
 const SECONDS = {
   '1m': 60,
@@ -14,6 +14,7 @@ const SECONDS = {
   '2h': 7200,
   '3h': 10800,
   '4h': 14400,
+  '1d': 23400,
 } as const
 
 export type Interval = keyof typeof SECONDS
@@ -25,6 +26,7 @@ export const INTERVALS = Object.keys(SECONDS) as Interval[]
 export const INTERVAL_GROUPS: { label: string; intervals: Interval[] }[] = [
   { label: 'minutes', intervals: INTERVALS.filter((interval) => interval.endsWith('m')) },
   { label: 'hours', intervals: INTERVALS.filter((interval) => interval.endsWith('h')) },
+  { label: 'days', intervals: INTERVALS.filter((interval) => interval.endsWith('d')) },
 ]
 
 /** A candle's length in seconds */
@@ -35,7 +37,7 @@ export function intervalSeconds(interval: Interval): number {
 /** As the interval dialog says it understood it: "1 minute", "2 hours" */
 export function intervalName(interval: Interval): string {
   const count = parseInt(interval, 10)
-  const unit = interval.endsWith('h') ? 'hour' : 'minute'
+  const unit = interval.endsWith('d') ? 'day' : interval.endsWith('h') ? 'hour' : 'minute'
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
 
@@ -56,13 +58,17 @@ export type ParsedInterval =
 export function parseInterval(text: string): ParsedInterval {
   const typed = text.replace(/\s+/g, '').toLowerCase()
   if (!typed) return { type: 'empty' }
-  const match = /^(\d*)([mh]?)$/.exec(typed)
+  const match = /^(\d*)([mhd]?)$/.exec(typed)
   if (!match) return { type: 'unavailable' }
   const [, digits, unit] = match
   // A unit alone is 1 of it; leading zeros don't count
   const count = digits ? Number(digits) : 1
+  if (unit === 'd') {
+    // Only a day (a session's candle is not a whole number of days)
+    return count === 1 ? { type: 'interval', interval: '1d' } : { type: 'unavailable' }
+  }
   const seconds = count * (unit === 'h' ? 3600 : 60)
-  const interval = INTERVALS.find((candidate) => SECONDS[candidate] === seconds)
+  const interval = INTERVALS.find((candidate) => candidate !== '1d' && SECONDS[candidate] === seconds)
   return interval ? { type: 'interval', interval } : { type: 'unavailable' }
 }
 

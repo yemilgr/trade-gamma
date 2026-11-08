@@ -16,8 +16,9 @@ from .models import ET
 from .store import Store
 from .streams import Stream
 
-# IB's bar sizes of minutes and hours, but 8 hours: longer than a session
-Interval = Literal["1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "1h", "2h", "3h", "4h"]
+# IB's bar sizes of minutes and hours, but 8 hours (longer than a session), and
+# a day
+Interval = Literal["1m", "2m", "3m", "5m", "10m", "15m", "20m", "30m", "1h", "2h", "3h", "4h", "1d"]
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +43,13 @@ INTERVALS: dict[Interval, _Bars] = {
     "2h": _Bars("2 hours", timedelta(hours=2)),
     "3h": _Bars("3 hours", timedelta(hours=3)),
     "4h": _Bars("4 hours", timedelta(hours=4)),
+    # A session's regular hours, from the 09:30 ET its candle is timed at
+    "1d": _Bars("1 day", timedelta(hours=6, minutes=30)),
 }
+
+# The sessions (one candle each) a 1d chart loads: about a year
+DAILY_HISTORY_SESSIONS = 252
+OPEN = time(9, 30)
 
 # The intervals the watchlist's candles cache is brought up to date at after
 # each close: every one would be 12 requests of 20 sessions per ticker, and
@@ -52,15 +59,29 @@ WATCHLIST_INTERVALS: tuple[Interval, ...] = ("1m", "5m", "15m")
 
 def candle(bar: BarData) -> dict:
     """A bar as the chart draws it, timed by its start in Unix seconds. Its
-    volume is None where IB has none: 0 for an index, -1 if unset."""
+    volume is None where IB has none: 0 for an index, -1 if unset. A daily
+    bar is dated by its day: timed at the session's open, 09:30 ET."""
+    start = bar.date
+    if not isinstance(start, datetime):
+        start = datetime.combine(start, OPEN, ET)
     return {
-        "time": int(bar.date.timestamp()),
+        "time": int(start.timestamp()),
         "open": bar.open,
         "high": bar.high,
         "low": bar.low,
         "close": bar.close,
         "volume": bar.volume if bar.volume > 0 else None,
     }
+
+
+def _duration(interval: Interval, sessions: int) -> str:
+    """IB's duration for that many sessions: "N D" counts sessions with
+    intraday bars (useRTH), calendar days with daily ones, so those get the
+    weekdays' calendar (enough days, over a year in years)."""
+    if interval != "1d":
+        return f"{sessions} D"
+    days = -(-sessions * 7 // 5) + 2
+    return f"{days} D" if days <= 365 else f"{-(-days // 365)} Y"
 
 
 async def _session_bars(
@@ -78,7 +99,7 @@ async def _session_bars(
     return await ib.reqHistoricalDataAsync(
         contract,
         endDateTime=end,
-        durationStr=f"{days} D",
+        durationStr=_duration(interval, days),
         barSizeSetting=INTERVALS[interval].size,
         whatToShow="TRADES",
         useRTH=True,
@@ -134,6 +155,10 @@ class CandleCache:
         """Bring config's sessions of history from the next load."""
         self.history_sessions = config.candle_history_sessions
 
+    def _sessions(self, interval: Interval) -> int:
+        """How many sessions of history an interval loads."""
+        return DAILY_HISTORY_SESSIONS if interval == "1d" else self.history_sessions
+
     async def forget_cover(self):
         """Drop what the cache knows of how far it reaches, so the next load
         asks IB for the whole history again (new sessions of it)."""
@@ -159,7 +184,7 @@ class CandleCache:
             log.warning("Candles of %s at %s from the cache: %s", key, interval, error)
             return candles
         return await self.store.candles(
-            contract.symbol, interval, self.history_sessions, session
+            contract.symbol, interval, self._sessions(interval), session
         )
 
     async def update(self, symbol: str, interval: Interval):
@@ -197,7 +222,7 @@ class CandleCache:
         key = symbol.strip().upper()
         session = datetime.fromtimestamp(before, ET).date()
         # Read once: a setting changed meanwhile applies to the next stretch
-        sessions = self.history_sessions
+        sessions = self._sessions(interval)
         if not self.ib.isConnected():
             return await self._earlier_cached(key, interval, session, sessions), False
         contract = await self.contracts.underlying(symbol)
@@ -287,7 +312,7 @@ class CandleCache:
     ) -> list[dict]:
         """The candles of the history in the cache, or ConnectionError (for
         reason) if it has none."""
-        candles = await self.store.candles(symbol, interval, self.history_sessions, session)
+        candles = await self.store.candles(symbol, interval, self._sessions(interval), session)
         if not candles:
             raise ConnectionError(reason)
         return candles
@@ -329,7 +354,7 @@ class CandleCache:
     ) -> _Sessions | None:
         """The sessions to ask IB for so that the cache holds the history up
         to session (or now), and still has no gaps; None if it already does."""
-        symbol, history = contract.symbol, self.history_sessions
+        symbol, history = contract.symbol, self._sessions(interval)
         cover = await self.store.cover(symbol, interval)
         if cover is None:
             return _Sessions(history, session)
