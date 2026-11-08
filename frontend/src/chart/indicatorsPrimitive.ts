@@ -59,9 +59,6 @@ export function strokePoints(
   ]
 }
 
-// The EMA cloud's outline, a gray that reads on dark and light themes
-const CLOUD_EDGE = 'rgba(128, 128, 128, 0.55)'
-
 /**
  * The indicators on, as thin lines over the candles and the bars' strip
  * and under the bubbles, each stretch apart; and each one's last value
@@ -301,15 +298,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           for (const point of [...top.slice(1), ...bottom]) context.lineTo(...point)
           context.closePath()
           context.fill()
-          // The cloud's two edges, thin and gray, as TradingView draws them
-          context.strokeStyle = CLOUD_EDGE
-          context.setLineDash([])
-          for (const points of [top, bottom]) {
-            context.beginPath()
-            context.moveTo(...points[0])
-            for (const point of points.slice(1)) context.lineTo(...point)
-            context.stroke()
-          }
         })
       }
       for (const { indicator, color, segments, lower, dash, alpha } of this.lines) {
