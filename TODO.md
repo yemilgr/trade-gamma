@@ -34,6 +34,9 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Gráfico
 
+- [ ] **Velas del after-hours (16:00–20:00 ET).**
+  Como el premarket (spec 30): una franja de fondo propia y un ajuste con su shortcut. Spec 30 descarta en el backend las velas de ≥16:00 ET, tanto en la historia como en el stream. Habría que decidir si va en el mismo ajuste que el premarket o en uno aparte, y si la caché distingue las dos sesiones (`premarket` pasaría a una columna de sesión). Mismas reglas de intervalo, y sigue fuera de los indicadores.
+
 ## Indicadores
 
 - [ ] **Internos del mercado (market internals) como indicador del gráfico.**

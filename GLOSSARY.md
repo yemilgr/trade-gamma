@@ -80,6 +80,10 @@ El bloque de sesiones previas a la primera vela cargada que se pide al desplazar
 **Cobertura**:
 Hasta qué instante la caché de velas de un ticker e intervalo está completa, sin huecos, desde su primera vela.
 
+**Premarket**:
+Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta; no cuentan para los indicadores, que son del horario regular. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
+_Evitar_: horario extendido (incluye también el after-hours, que no se muestra)
+
 ### Vista
 
 **Lanzador**:
