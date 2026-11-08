@@ -19,6 +19,8 @@ export type Candle = {
   low: number
   close: number
   volume: number | null
+  // Of the 4:00-9:30 ET hours (spec 30); the regular candles don't carry it
+  premarket?: boolean
 }
 
 export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }

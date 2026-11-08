@@ -273,7 +273,9 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
               const placeholder = envPlaceholder(env, setting.key)
               return (
                 <div key={setting.key} className="settings-field">
-                  <label htmlFor={id}>{setting.label}</label>
+                  <label htmlFor={id} title={setting.hint}>
+                    {setting.label}
+                  </label>
                   <div className="settings-control">
                     {setting.kind === 'choice' || setting.kind === 'boolean' ? (
                       <select
@@ -319,6 +321,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                   <p id={`${id}-note`} className="settings-note">
                     {error ? <span className="settings-error">{error}</span> : setting.effect}
                     {setting.kind === 'list' && !error && ' · Empty means none'}
+                    {setting.hint && !error && ` · ${setting.hint}`}
                   </p>
                 </div>
               )

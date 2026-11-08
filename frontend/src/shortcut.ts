@@ -149,6 +149,14 @@ export const RECT_TOOL: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyR',
 }
 
+// Shows or hides the premarket candles (spec 30). By the key's place: on a Mac, ⌥⇧E types ´ (or ´ dead)
+export const PREMARKET: Shortcut = {
+  hint: IS_MAC ? '⌥⇧E' : 'Alt Shift E',
+  keys: 'Alt+Shift+E',
+  description: 'Show or hide pre-market',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyE',
+}
+
 // Hides or shows every drawing, keeping them. ⌘⌥H on a Mac (Ctrl+Alt+H
 // elsewhere); by the key's place, since ⌥H types ˙. ⌥H alone is the line tool
 export const HIDE_DRAWINGS: Shortcut = {
@@ -281,6 +289,7 @@ export const SHORTCUTS: Shortcut[] = [
   TREND_TOOL,
   RECT_TOOL,
   HIDE_DRAWINGS,
+  PREMARKET,
   OPEN_LONG,
   OPEN_SHORT,
   OPEN_CALL,

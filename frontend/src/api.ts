@@ -69,13 +69,15 @@ async function get<T>(path: string): Promise<T> {
  * session (YYYY-MM-DD) or, with none given, up to the one in progress,
  * regular trading hours only.
  */
-export function fetchCandles(
+export async function fetchCandles(
   symbol: string,
   interval: Interval,
   session?: string,
-): Promise<Candle[]> {
+): Promise<{ candles: Candle[]; premarketError: string | null }> {
   const date = session ? `&date=${session}` : ''
-  return get(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}${date}`)
+  const response = await fetchOk(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}${date}`)
+  // The regular candles came but the pre-market ones didn't (spec 30): the reason
+  return { candles: await response.json(), premarketError: response.headers.get('X-Premarket-Error') }
 }
 
 /**

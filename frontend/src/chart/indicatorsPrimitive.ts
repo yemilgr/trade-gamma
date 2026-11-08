@@ -23,6 +23,7 @@ import {
   type Segment,
 } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
+import { regularCandles } from '../premarket.ts'
 import type { Candle } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -72,6 +73,7 @@ const CLOUD_EDGE = 'rgba(128, 128, 128, 0.55)'
  * it has (the live ones too), so the dropdown says just that.
  */
 export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
+  // Every candle on the chart, the pre-market ones too (they place instants)
   private candles: readonly Candle[] = []
   private interval: Interval | null = null
   private on: IndicatorLayers | null = null
@@ -187,8 +189,10 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
 
   // All of it again on each change: at most ~7,800 candles (20 sessions at 1m)
   private recompute() {
-    const { on, candles, interval } = this
+    const { on, interval } = this
     if (interval === null) return
+    // Their definitions are of the regular hours (spec 30); the pre-market candles only place instants
+    const candles = regularCandles(this.candles)
     const { settings } = this
     const lines = indicatorLines(candles, interval, settings)
     const context = { ...settings, interval }

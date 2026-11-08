@@ -83,7 +83,7 @@ import {
   type Toast,
   type ToastPrefs,
 } from './toasts.ts'
-import { loadSettings, reloadsCharts, saveSettings, type Overrides } from './settings.ts'
+import { loadSettings, reloadsCharts, saveSettings, toggledPremarket, type Overrides, type Values } from './settings.ts'
 import {
   ACCOUNT,
   WATCHLIST,
@@ -100,6 +100,7 @@ import {
   OPEN_LONG,
   OPEN_PUT,
   OPEN_SHORT,
+  PREMARKET,
   RECT_TOOL,
   RESET_VIEW,
   SETTINGS,
@@ -263,6 +264,8 @@ function App() {
   // function is set once the status is known
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
   const reconnectRef = useRef<() => void>(() => {})
+  // Flips the pre-market setting as the dialog would: saved, sent and the charts reloaded (spec 30)
+  const premarketRef = useRef<() => void>(() => {})
   const toggleDrawer = useCallback(() => setDrawer((before) => ({ ...before, open: !before.open })), [])
   // The watchlist (spec 23): its sidebar, the symbols as last loaded with each
   // change since, and the changes waiting to be saved in the backend
@@ -574,6 +577,10 @@ function App() {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
         if (!dialogOpen) toggle('bubbles')
+      } else if (PREMARKET.matches(event)) {
+        // Nor does a Mac type ´ in the field focused
+        event.preventDefault()
+        if (!dialogOpen) premarketRef.current()
       } else if (ACCOUNT.matches(event)) {
         // Nor does a Mac type å in the field focused
         event.preventDefault()
@@ -756,6 +763,13 @@ function App() {
       refreshLimits()
     })
   }, [status, settings, settingsQueue, refreshLimits])
+  useEffect(() => {
+    premarketRef.current = () => {
+      // The environment's value is the base when nothing overrides it; without an answer, off
+      const toggle = (env: Values | null) => void saveOverrides(toggledPremarket(env, settings))
+      fetchSettings().then((answer) => toggle(answer.env), () => toggle(null))
+    }
+  }, [settings, saveOverrides])
   // Only with the backend up and IB down, once at a time; a failure shows
   // for a few seconds
   useEffect(() => {

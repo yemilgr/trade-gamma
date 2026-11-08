@@ -16,6 +16,7 @@ export type SettingKey =
   | 'liq_depth_rows'
   | 'liq_sample_seconds'
   | 'candle_history_sessions'
+  | 'premarket_candles'
   | 'log_level'
   | 'order_budget_percent'
   | 'daily_loss_percent'
@@ -69,6 +70,8 @@ export interface Setting {
   options?: readonly string[]
   /** When a change takes effect. */
   effect: string
+  /** A note under the field's label (its tooltip), where the label isn't enough. */
+  hint?: string
   /** Only the automatic contract selection reads it: hidden while the selection is manual. */
   autoOnly?: boolean
 }
@@ -160,6 +163,15 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'integer',
     min: 1,
     max: 60,
+    effect: APPLIES,
+  },
+  {
+    key: 'premarket_candles', env: 'PREMARKET_CANDLES',
+    section: 'Candles',
+    label: 'Pre-market candles',
+    kind: 'boolean',
+    options: BOOLEANS,
+    hint: 'Intraday intervals of 1, 2, 3, 5, 10, 15 and 30 minutes only',
     effect: APPLIES,
   },
   {
@@ -396,6 +408,16 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
 /** The environment's values with the overrides laid over. */
 export function effectiveOf(env: Values, overrides: Overrides): Values {
   return { ...env, ...overrides }
+}
+
+/** Whether the pre-market candles are on: the override over the environment's value, off with neither. */
+export function premarketOn(env: Values | null, overrides: Overrides): boolean {
+  return effectiveOf(env ?? {}, overrides).premarket_candles === true
+}
+
+/** The overrides with the pre-market setting flipped (the shortcut's), the others kept. */
+export function toggledPremarket(env: Values | null, overrides: Overrides): Overrides {
+  return { ...overrides, premarket_candles: !premarketOn(env, overrides) }
 }
 
 /** A stored value of a field, if it is of the right type and in range (a watchlist normalized). */

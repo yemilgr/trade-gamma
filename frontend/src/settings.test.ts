@@ -9,6 +9,8 @@ import {
   loadSettings,
   normalizeWatchlist,
   parseSetting,
+  premarketOn,
+  toggledPremarket,
   reloadsCharts,
   resolveDrafts,
   sectionOf,
@@ -55,6 +57,7 @@ describe('the table', () => {
       'liq_depth_rows',
       'liq_sample_seconds',
       'candle_history_sessions',
+      'premarket_candles',
       'log_level',
       'daily_loss_percent',
       'order_budget_percent',
@@ -326,7 +329,7 @@ describe("the dialog's model", () => {
       'Logging',
       'Trading',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(28)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(29)
   })
 
   it('writes a value as a control holds it', () => {
@@ -421,5 +424,39 @@ describe('the selection-only fields', () => {
     const manual = resolveDrafts(drafts, 'manual')
     expect(manual.errors).toEqual({})
     expect(manual.overrides).toEqual({ opt_min_volume: 200 })
+  })
+})
+
+describe('the pre-market setting', () => {
+  const field = SETTINGS.find((s) => s.key === 'premarket_candles')!
+
+  it('is a boolean of the Candles section, with the intervals it works at in its hint', () => {
+    expect(field.env).toBe('PREMARKET_CANDLES')
+    expect(field.section).toBe('Candles')
+    expect(field.kind).toBe('boolean')
+    expect(field.label).toBe('Pre-market candles')
+    expect(field.hint).toBe('Intraday intervals of 1, 2, 3, 5, 10, 15 and 30 minutes only')
+  })
+
+  it('is parsed as true or false', () => {
+    expect(parseSetting('premarket_candles', 'TRUE')).toEqual({ ok: true, value: true })
+    expect(parseSetting('premarket_candles', 'maybe').ok).toBe(false)
+  })
+
+  it('is off with no value anywhere', () => {
+    expect(premarketOn({}, {})).toBe(false)
+    expect(premarketOn(null, {})).toBe(false)
+  })
+
+  it('takes the override over the environment', () => {
+    expect(premarketOn({ premarket_candles: true }, {})).toBe(true)
+    expect(premarketOn({ premarket_candles: true }, { premarket_candles: false })).toBe(false)
+    expect(premarketOn({ premarket_candles: false }, { premarket_candles: true })).toBe(true)
+  })
+
+  it('toggles into an override, keeping the others', () => {
+    expect(toggledPremarket({}, { gex_batch_size: 5 })).toEqual({ gex_batch_size: 5, premarket_candles: true })
+    expect(toggledPremarket({ premarket_candles: true }, {})).toEqual({ premarket_candles: false })
+    expect(toggledPremarket(null, { premarket_candles: true })).toEqual({ premarket_candles: false })
   })
 })

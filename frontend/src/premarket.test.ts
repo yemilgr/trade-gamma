@@ -1,0 +1,104 @@
+import { describe, expect, test } from 'vitest'
+import { isPremarket, premarketAllowed, premarketBands, premarketNotice, regularCandles } from './premarket.ts'
+import { INTERVALS } from './interval.ts'
+import type { Candle } from './types.ts'
+
+// 2026-10-22 and 2026-10-23, 4:00 ET (08:00 UTC) and 9:30 ET (13:30 UTC)
+const THU_PRE = Date.UTC(2026, 9, 22, 8, 0) / 1000
+const THU_OPEN = Date.UTC(2026, 9, 22, 13, 30) / 1000
+const FRI_PRE = Date.UTC(2026, 9, 23, 8, 0) / 1000
+const FRI_OPEN = Date.UTC(2026, 9, 23, 13, 30) / 1000
+const STEP = 300
+
+function candle(time: number, premarket = false): Candle {
+  return { time, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10, ...(premarket && { premarket: true }) }
+}
+
+// n 5m candles from a start
+function run(start: number, n: number, premarket = false): Candle[] {
+  return Array.from({ length: n }, (_, i) => candle(start + i * STEP, premarket))
+}
+
+describe('isPremarket', () => {
+  test('is the mark the backend puts on the candle, nothing else', () => {
+    expect(isPremarket(candle(THU_PRE, true))).toBe(true)
+    expect(isPremarket(candle(THU_PRE))).toBe(false)
+    expect(isPremarket({ ...candle(THU_OPEN), premarket: false })).toBe(false)
+  })
+})
+
+describe('regularCandles', () => {
+  test('drops the marked ones and keeps the order', () => {
+    const regular = run(THU_OPEN, 3)
+    expect(regularCandles([...run(THU_PRE, 4, true), ...regular])).toEqual(regular)
+  })
+
+  test('is the same list when none is marked', () => {
+    const regular = run(THU_OPEN, 3)
+    expect(regularCandles(regular)).toBe(regular)
+  })
+
+  test('is empty with nothing but premarket', () => {
+    expect(regularCandles(run(THU_PRE, 2, true))).toEqual([])
+  })
+})
+
+describe('premarketBands', () => {
+  test('is one band from the first premarket candle to the last', () => {
+    const candles = [...run(THU_PRE, 4, true), ...run(THU_OPEN, 3)]
+    expect(premarketBands(candles)).toEqual([{ from: THU_PRE, to: THU_PRE + 3 * STEP }])
+  })
+
+  test('is one band for each session with premarket', () => {
+    const candles = [
+      ...run(THU_PRE, 2, true),
+      ...run(THU_OPEN, 2),
+      ...run(FRI_PRE, 3, true),
+      ...run(FRI_OPEN, 2),
+    ]
+    expect(premarketBands(candles)).toEqual([
+      { from: THU_PRE, to: THU_PRE + STEP },
+      { from: FRI_PRE, to: FRI_PRE + 2 * STEP },
+    ])
+  })
+
+  test('skips a session with no premarket', () => {
+    const candles = [...run(THU_OPEN, 2), ...run(FRI_PRE, 1, true), ...run(FRI_OPEN, 2)]
+    expect(premarketBands(candles)).toEqual([{ from: FRI_PRE, to: FRI_PRE }])
+  })
+
+  test('splits a stretch a regular candle interrupts', () => {
+    const candles = [candle(THU_PRE, true), candle(THU_PRE + STEP), candle(THU_PRE + 2 * STEP, true)]
+    expect(premarketBands(candles)).toEqual([
+      { from: THU_PRE, to: THU_PRE },
+      { from: THU_PRE + 2 * STEP, to: THU_PRE + 2 * STEP },
+    ])
+  })
+
+  test('splits premarket candles of two days with no regular candle between', () => {
+    const candles = [candle(THU_PRE, true), candle(FRI_PRE, true)]
+    expect(premarketBands(candles)).toHaveLength(2)
+  })
+
+  test('is empty with no premarket', () => {
+    expect(premarketBands(run(THU_OPEN, 3))).toEqual([])
+    expect(premarketBands([])).toEqual([])
+  })
+})
+
+describe('premarketAllowed', () => {
+  test('is the intervals that divide the 9:30 open', () => {
+    expect(INTERVALS.filter(premarketAllowed)).toEqual(['1m', '2m', '3m', '5m', '10m', '15m', '30m'])
+  })
+})
+
+describe('premarketNotice', () => {
+  test('says the reason the backend gave', () => {
+    expect(premarketNotice('request timed out')).toBe('Pre-market candles unavailable: request timed out')
+  })
+
+  test('is none without a reason', () => {
+    expect(premarketNotice(null)).toBeNull()
+    expect(premarketNotice('')).toBeNull()
+  })
+})
