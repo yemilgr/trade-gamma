@@ -1,6 +1,6 @@
 # 01 — ATR levels: cierre anterior y niveles de ATR en la última sesión
 
-Status: ready-for-agent
+Status: resolved
 
 Spec: [`../spec.md`](../spec.md). Un solo ticket, de punta a punta, en frontend.
 
