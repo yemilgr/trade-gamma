@@ -61,7 +61,7 @@ Un ajuste, `premarket_candles` (apagado por defecto), que trae también las vela
 - **Shortcut:** `PREMARKET` en `shortcut.ts` (`Alt+Shift+E`, hint `⌥⇧E` / `Alt Shift E`, descripción `Show or hide pre-market`, `altShiftOnly(event) && event.code === 'KeyE'`), en `SHORTCUTS` y en la ayuda ⌘/. Alterna el valor del ajuste y lo guarda como cualquier otro (`saveSettings`), con los mismos efectos que cambiarlo en el diálogo.
 - **Modelo puro** en `premarket.ts` (vitest): `isPremarket(candle)`, `regularCandles(candles)` (sin las marcadas), `premarketBands(candles)` (los tramos `{from, to}` de velas consecutivas de premarket por sesión), `premarketAllowed(interval)`.
 - **Indicadores:** `indicatorLines` y las funciones que reciben `Candle[]` trabajan sobre `regularCandles(candles)`. Las líneas no se dibujan en la franja.
-- **Franja:** `PremarketPrimitive` (primitiva de panel de Lightweight Charts, como `gexProfilePrimitive`), un rectángulo de alto completo por tramo, dibujado por debajo de las velas, el GEX, la liquidez y los indicadores; color `--premarket-bg` en cada tema de `theme.ts` (oscuro y claro, baja opacidad). Las velas conservan sus colores.
+- **Franja:** `PremarketPrimitive` (primitiva de panel de Lightweight Charts, como `gexProfilePrimitive`), un rectángulo de alto completo por tramo, dibujado por debajo de las velas, el GEX, la liquidez y los indicadores; color `--premarket-bg` en cada tema (en `index.css`) (oscuro y claro, baja opacidad). Las velas conservan sus colores.
 - **Volumen:** las barras del premarket usan los colores normales de subida y bajada, sin resaltar por RVOL; el tooltip muestra el volumen y omite el RVOL.
 - **Aviso:** `fetchCandles` lee `X-Premarket-Error`; la leyenda (`Legend.tsx`) muestra `Pre-market candles unavailable: <motivo>` (sin toast).
 - **`ChartView`/`GexChart`:** pasan la serie completa; `placeCandleTimes`, `earlier.ts` (`prepend`) y el stream en vivo aceptan velas con `premarket`. Los dibujos, ancladas a instantes, y Reset view no cambian de comportamiento.
@@ -87,4 +87,5 @@ Un ajuste, `premarket_candles` (apagado por defecto), que trae también las vela
 ## Notas
 
 - Suposición a verificar con TWS: que IB parta las barras de 1m–30m en las 9:30 sin mezclar premarket y regular, y cómo cuenta `durationStr` con `useRTH=False`.
+- Los tokens `--premarket-bg` están en `index.css` (donde viven los temas), no en `theme.ts`; `premarket_cover` tiene una columna `first` (`premarket_cover (symbol, interval, first, through)`).
 - Al terminar, actualizar `docs/ARCHITECTURE.md` (`candles.py`, `store.py`, `api.py`, `settings`, `shortcut.ts`, `indicators.ts`, `ChartView`, `GexChart`, `Legend`, `theme.ts`), `docs/SPEC.md` si habla de las velas, la tabla de atajos de `CLAUDE.md` si la hay, y marcar la entrada de `TODO.md`. La ayuda de shortcuts (⌘/) lista `PREMARKET` sola por estar en `SHORTCUTS`.

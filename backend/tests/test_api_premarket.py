@@ -149,6 +149,28 @@ def test_a_premarket_candle_is_sent_marked_and_an_after_hours_one_is_dropped(ser
     assert not any(b["time"] >= unix("2026-10-22T20:00:00Z") for b in bars)
 
 
+def test_an_overnight_bar_before_04_00_is_dropped_from_the_stream(serve, ports, ib):
+    with serve(ports.listen(), premarket_candles=True) as client, client.websocket_connect(
+        "/ws"
+    ) as ws:
+        ws.receive_json()
+        subscribe(client, ws)
+        wait_for(lambda: ib.bar_streams)
+        assert ws.receive_json()["type"] == "liquidity"
+
+        # 03:55 ET (07:55Z), then 04:00 ET, then the marker
+        live(client, ib, bar("2026-10-22T07:55:00Z", 760, 761, 759, 760.5, volume=100))
+        live(client, ib, bar("2026-10-22T08:00:00Z", 760.5, 762, 760, 761.5, volume=100))
+        live(client, ib, bar("2026-10-22T13:30:00Z", 760.5, 762, 760, 999, volume=100))
+        messages = []
+        while not messages or messages[-1]["bar"]["close"] != 999:
+            messages.append(ws.receive_json())
+
+    times = [m["bar"]["time"] for m in messages]
+    assert unix("2026-10-22T07:55:00Z") not in times
+    assert unix("2026-10-22T08:00:00Z") in times
+
+
 def test_the_premarket_candle_that_closes_is_cached_marked_and_after_hours_is_not(
     serve, ports, ib, db_path
 ):

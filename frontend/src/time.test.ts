@@ -62,6 +62,19 @@ describe('sessionStarts', () => {
     expect(sessionStarts(times)).toEqual([2, 4, 5])
   })
 
+  test('with pre-market candles is the first of the day, 04:00 ET, one line per session', () => {
+    const times = [
+      at('2026-10-22T08:00:00Z'), // 04:00 ET
+      at('2026-10-22T13:25:00Z'), // 09:25
+      at('2026-10-22T13:30:00Z'), // 09:30, the regular open: no line
+      at('2026-10-22T19:55:00Z'),
+      at('2026-10-23T08:00:00Z'), // 04:00 ET on the next day
+      at('2026-10-23T13:30:00Z'),
+    ]
+    expect(sessionStarts(times)).toEqual([4])
+    expect(isDaily(times.slice(3))).toBe(false)
+  })
+
   test('is none with one session', () => {
     expect(sessionStarts([at('2026-10-22T13:30:00Z'), at('2026-10-22T19:55:00Z')])).toEqual([])
   })

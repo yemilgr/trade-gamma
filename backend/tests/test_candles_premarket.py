@@ -9,7 +9,14 @@ import pytest
 from conftest import bar, until
 from test_api import sessions_of, weekday_bars
 
-from src.candles import PREMARKET_INTERVALS, CandleCache, premarket_allowed
+from src.candles import (
+    PREMARKET_INTERVALS,
+    CandleCache,
+    is_after_hours,
+    is_overnight,
+    is_premarket,
+    premarket_allowed,
+)
 from src.config import Config
 from src.contracts import Contracts
 from src.models import ET
@@ -248,3 +255,83 @@ async def test_the_earlier_stretch_with_the_setting_off_has_no_premarket(ib, sto
 
     assert extended_requests(ib) == []
     assert not any("premarket" in c for c in earlier)
+
+
+def at(day: str, hour: int, minute: int = 0) -> dict:
+    moment = datetime.fromisoformat(day).replace(hour=hour, minute=minute, tzinfo=ET)
+    return {"time": int(moment.timestamp())}
+
+
+@pytest.mark.parametrize(
+    "day",
+    [
+        "2026-10-22",  # daylight time
+        "2026-11-02",  # the day after the clocks went back: standard time
+        "2026-03-09",  # the day after they went forward
+        "2026-11-27",  # a half day: closes at 13:00, opens at 09:30 as ever
+    ],
+)
+def test_the_premarket_is_04_00_to_09_30_et_whatever_the_utc_offset_or_the_close(day):
+    assert not is_premarket(at(day, 3, 55)) and is_overnight(at(day, 3, 55))
+    assert is_premarket(at(day, 4)) and not is_overnight(at(day, 4))
+    assert is_premarket(at(day, 9, 25))
+    assert not is_premarket(at(day, 9, 30))
+    assert not is_overnight(at(day, 9, 30)) and not is_after_hours(at(day, 9, 30))
+    assert is_after_hours(at(day, 16))
+
+
+async def test_overnight_bars_before_04_00_are_not_premarket(cache, ib):
+    stocked(ib)
+    overnight = [
+        bar(datetime(2026, 10, 22, h, m, tzinfo=ET).isoformat(), 760, 761, 759, 760, 500)
+        for h, m in ((0, 0), (2, 30), (3, 55))
+    ]
+    ib.session_bars = sorted(ib.session_bars + overnight, key=lambda b: b.date)
+
+    candles = await cache.candles("SPY", "5m")
+
+    assert day_hours(candles, "2026-10-22") == ["04:00", "09:25", "09:30", "15:45"]
+
+
+async def test_a_half_day_has_the_same_premarket_cutoffs(cache, ib):
+    # 27 Nov 2026 closes at 13:00 ET; the pre-market is the same hours
+    day = datetime(2026, 11, 27, tzinfo=ET)
+    bars = [
+        bar(day.replace(hour=h, minute=m).isoformat(), 760, 761, 759, 760, 500)
+        for h, m in ((3, 55), (4, 0), (9, 25), (9, 30), (12, 55), (19, 55))
+    ]
+    ib.session_bars = bars
+
+    candles = await cache.candles("SPY", "5m", date(2026, 11, 27))
+
+    assert day_hours(candles, "2026-11-27") == ["04:00", "09:25", "09:30", "12:55"]
+
+
+async def test_over_a_weekend_the_premarket_is_covered_and_asks_ib_nothing(cache, ib, clock):
+    stocked(ib)
+    clock.at = datetime(2026, 10, 24, 11, 0, tzinfo=ET)  # a Saturday
+    await cache.candles("SPY", "5m")
+    requests = len(ib.historical_requests)
+
+    await cache.candles("SPY", "5m")
+
+    assert len(ib.historical_requests) == requests
+
+
+async def test_the_earlier_stretch_loads_the_loaded_windows_premarket_first_if_it_has_no_cover(
+    cache, ib
+):
+    stocked(ib, 60)
+    # The premarket of the first load failed: no cover
+    ib.extended_hours_error = ConnectionError("no pre-market data")
+    loaded = await cache.candles("SPY", "5m")
+    assert loaded.premarket_error and await cache.store.premarket_cover("SPY", "5m") is None
+    ib.extended_hours_error = None
+    start = int(datetime(2026, 9, 25, 9, 30, tzinfo=ET).timestamp())
+
+    earlier, _ = await cache.earlier("SPY", "5m", start)
+
+    assert earlier.premarket_error is None
+    assert sum(1 for c in earlier if c.get("premarket")) == 40
+    cover = await cache.store.premarket_cover("SPY", "5m")
+    assert cover is not None and cover.first == datetime.fromtimestamp(earlier[0]["time"], ET).date()

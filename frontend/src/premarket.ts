@@ -51,6 +51,12 @@ export function premarketAllowed(interval: Interval): boolean {
   return INTERVALS.includes(interval) && intervalSeconds(interval) < 3600 && OPEN_SECONDS % intervalSeconds(interval) === 0
 }
 
+/** The setting's tooltip, its intervals those premarketAllowed gives: "Intraday intervals of 1, 2 and 3 minutes only". */
+export function premarketHint(): string {
+  const minutes = INTERVALS.filter(premarketAllowed).map((interval) => String(intervalSeconds(interval) / 60))
+  return `Intraday intervals of ${minutes.slice(0, -1).join(', ')} and ${minutes.at(-1)} minutes only`
+}
+
 /** The legend's notice when the backend couldn't bring the premarket (its X-Premarket-Error), none otherwise. */
 export function premarketNotice(reason: string | null): string | null {
   return reason ? `Pre-market candles unavailable: ${reason}` : null

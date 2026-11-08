@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isPremarket, premarketAllowed, premarketBands, premarketNotice, regularCandles } from './premarket.ts'
+import { isPremarket, premarketAllowed, premarketBands, premarketHint, premarketNotice, regularCandles } from './premarket.ts'
 import { INTERVALS } from './interval.ts'
 import type { Candle } from './types.ts'
 
@@ -89,6 +89,12 @@ describe('premarketBands', () => {
 describe('premarketAllowed', () => {
   test('is the intervals that divide the 9:30 open', () => {
     expect(INTERVALS.filter(premarketAllowed)).toEqual(['1m', '2m', '3m', '5m', '10m', '15m', '30m'])
+  })
+
+  // The backend's PREMARKET_INTERVALS (spec 30): a change on either side fails here
+  test("is the spec's list, and the setting's tooltip says it", () => {
+    expect(INTERVALS.filter(premarketAllowed)).toEqual(['1m', '2m', '3m', '5m', '10m', '15m', '30m'])
+    expect(premarketHint()).toBe('Intraday intervals of 1, 2, 3, 5, 10, 15 and 30 minutes only')
   })
 })
 
