@@ -164,6 +164,18 @@ _Evitar_: precio medio
 El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), contados desde la apertura de las 9:30 ET. Se dibujan como dos niveles que empiezan cuando la ventana termina, y solo si las velas del intervalo mostrado la cubren exacta. El premarket no cuenta: el rango es solo del horario regular.
 _Evitar_: ORB (que es la ruptura del rango, no el rango), rango inicial
 
+**Cierre anterior (Previous Close, PC)**:
+El precio de cierre de la sesión regular anterior a la última que muestra el gráfico; el ancla de los niveles de ATR.
+_Evitar_: cierre de ayer (con un fin de semana o festivo de por medio no es ayer)
+
+**ATR**:
+El rango verdadero medio de las últimas 14 sesiones diarias completas, en horario regular, calculado al cierre anterior con el suavizado de Wilder. El rango verdadero de una sesión incluye el hueco con el cierre de la sesión previa. Es un solo número para todo el día: la sesión en curso no entra. Necesita 15 sesiones cargadas; con menos no hay ATR.
+_Evitar_: rango diario, volatilidad (que es la implícita de las opciones)
+
+**Niveles de ATR**:
+Líneas a un porcentaje del ATR sobre y bajo el Cierre anterior (25 %, 50 %, 75 % y 100 %, cada par activable), dibujadas solo sobre la última sesión. Miden cuánto del rango diario típico lleva recorrido el precio; el de 100 % es "±1 ATR". No son el Movimiento esperado, que sale de las opciones y cuelga del precio del momento, no del Cierre anterior.
+_Evitar_: bandas de ATR, canal
+
 ### Dibujos
 
 **Dibujo**:
