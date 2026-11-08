@@ -11,11 +11,13 @@ import {
   type IPriceLine,
   type ISeriesApi,
   type ITextWatermarkPluginApi,
+  type LogicalRange,
   type MouseEventParams,
   type Time,
   type UTCTimestamp,
   type WhitespaceData,
 } from 'lightweight-charts'
+import { needsEarlier, prependedCount, shiftRange } from '../earlier.ts'
 import { containerResized, type Size } from './viewport'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { CandleCountdown } from '../components/CandleCountdown.tsx'
@@ -146,6 +148,8 @@ type Props = {
   // Hears where the user's pointer is on the chart, the instant and the
   // price, to show on the others; null once it leaves
   onCrosshair: (at: { time: number; price: number } | null) => void
+  // The view has reached the first candle loaded: earlier ones are wanted
+  onNeedEarlier: () => void
   ref?: Ref<GexChartHandle>
 }
 
@@ -498,6 +502,7 @@ export function GexChart({
   onDrawingSelect,
   onDrawingChange,
   onCrosshair,
+  onNeedEarlier,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -512,6 +517,12 @@ export function GexChart({
   useEffect(() => {
     onIndicatorStatusesRef.current = onIndicatorStatuses
   }, [onIndicatorStatuses])
+  const onNeedEarlierRef = useRef(onNeedEarlier)
+  useEffect(() => {
+    onNeedEarlierRef.current = onNeedEarlier
+  }, [onNeedEarlier])
+  // The candles last given, to tell an earlier tramo put in front of them
+  const shownCandlesRef = useRef<readonly Candle[]>([])
   const onCrosshairRef = useRef(onCrosshair)
   useEffect(() => {
     onCrosshairRef.current = onCrosshair
@@ -648,6 +659,11 @@ export function GexChart({
       frame = requestAnimationFrame(() => keepCandlesLeft(current))
     }
     chart.timeScale().subscribeSizeChange(onResize)
+    // The view reaching the first candle loaded asks for earlier ones
+    const onRange = (range: LogicalRange | null) => {
+      if (needsEarlier(range, 0)) onNeedEarlierRef.current()
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
     // A drawing being dragged: the part grabbed, where, and as it is now
     let dragging: { hit: Hit; from: Anchor; now: Drawing; copyId: string | null } | null = null
     const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
@@ -943,11 +959,19 @@ export function GexChart({
 
   useEffect(() => {
     const current = chartRef.current!
+    const added = prependedCount(shownCandlesRef.current, candles)
+    shownCandlesRef.current = candles
+    const range = added > 0 ? current.chart.timeScale().getVisibleLogicalRange() : null
     current.series.setData(candles.map(bar))
     current.volume.setData(candles.map(volumeBar))
     markSessions(current)
     placeCandleTimes(current, intervalRef.current)
-    keepCandlesLeft(current)
+    if (range) {
+      // An earlier tramo: the same candles stay in view, nothing refitted
+      current.chart.timeScale().setVisibleLogicalRange(shiftRange(range, added))
+    } else {
+      keepCandlesLeft(current)
+    }
   }, [candles])
 
   // The indicators' notices name the interval, which changes with the

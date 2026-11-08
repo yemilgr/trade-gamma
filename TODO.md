@@ -34,9 +34,6 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Gráfico
 
-- [ ] **Cargar más velas on demand al desplazarse a la izquierda, guardándolas en el caché.**
-  Diseñado en [`.scratch/28-velas-bajo-demanda/spec.md`](.scratch/28-velas-bajo-demanda/spec.md).
-
 ## Indicadores
 
 - [ ] **Internos del mercado (market internals) como indicador del gráfico.**

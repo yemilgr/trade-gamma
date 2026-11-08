@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } f
 import {
   ApiError,
   fetchCandles,
+  fetchEarlierCandles,
   fetchProfile,
   fetchProfiles,
   fetchSession,
@@ -10,6 +11,7 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
+import { prepend } from '../earlier.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
@@ -39,6 +41,19 @@ import { hasLiquidity, loadButton, type LoadedState, type LoadKind } from '../lo
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
 type Loaded = Subscription & { session: string | null; candles: Candle[] }
+
+// The candles put before one view's (spec 28): kept in the chart that asked,
+// for its ticker, interval and session only
+type Earlier = {
+  symbol: string
+  interval: Interval
+  session: string | null
+  candles: Candle[]
+  // IB has no more history before them
+  exhausted: boolean
+  // The last request failed: asked again when the view returns to the edge
+  failed: boolean
+}
 
 // The start of the last live candle of a ticker at an interval
 type LiveCandle = Subscription & { time: number }
@@ -217,6 +232,9 @@ export function ChartView({
   }))
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [earlierState, setEarlierState] = useState<Earlier | null>(null)
+  // The view (see viewKey) an earlier tramo is being loaded for
+  const [loadingEarlier, setLoadingEarlier] = useState<string | null>(null)
   const [liveCandle, setLiveCandle] = useState<LiveCandle | null>(null)
   // A ticker's live profile is asked for once each time it's loaded, not on
   // an interval change; the last one stays while the next loads
@@ -472,6 +490,27 @@ export function ChartView({
     shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
     shownProfile && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
   ]
+  // Earlier candles only count for the view they were loaded for
+  const earlier =
+    earlierState &&
+    loaded &&
+    earlierState.symbol === loaded.symbol &&
+    earlierState.interval === loaded.interval &&
+    earlierState.session === loaded.session
+      ? earlierState
+      : null
+  const loadedCandles = loaded?.candles
+  const earlierCandles = earlier?.candles
+  const candles = useMemo(
+    () =>
+      loadedCandles
+        ? earlierCandles
+          ? prepend(loadedCandles, earlierCandles)
+          : loadedCandles
+        : NO_CANDLES,
+    [loadedCandles, earlierCandles],
+  )
+  const currentKey = loaded ? `${loaded.symbol}|${loaded.interval}|${loaded.session}` : null
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
   // The bubbles: what was recorded of the session, plus in the live view
@@ -518,6 +557,8 @@ export function ChartView({
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
     ...liquidityNoticeList,
     drawingsNotLoaded && 'drawings not loaded',
+    loadingEarlier !== null && loadingEarlier === currentKey && 'loading earlier candles…',
+    earlier?.failed && loadingEarlier === null && "couldn't load earlier candles",
   ].filter((notice): notice is string => typeof notice === 'string')
 
   // What the top bar shows of it, and the app needs: told on each change
@@ -561,6 +602,58 @@ export function ChartView({
     ],
   )
   useEffect(() => onReport(index, report), [index, report, onReport])
+
+  // The view reached the first candle: the tramo before it, one request at a
+  // time, not once IB has no more or while the last one is waiting. A tramo
+  // for a view no longer shown is dropped
+  const earlierRequest = useRef<string | null>(null)
+  const needEarlier = () => {
+    if (loading || !loaded || earlierRequest.current !== null) return
+    if (earlier?.exhausted) return
+    const first = candles.at(0)
+    if (!first) return
+    const { symbol, interval, session } = loaded
+    const key = `${symbol}|${interval}|${session}`
+    earlierRequest.current = key
+    setLoadingEarlier(key)
+    const stillShown = () => viewKey.current === key
+    fetchEarlierCandles(symbol, interval, first.time).then(
+      (answer) => {
+        if (earlierRequest.current === key) earlierRequest.current = null
+        setLoadingEarlier(null)
+        if (!stillShown()) return
+        setEarlierState((last) => {
+          const base = last && last.symbol === symbol && last.interval === interval && last.session === session ? last.candles : []
+          return {
+            symbol,
+            interval,
+            session,
+            candles: prepend(base, answer.candles),
+            exhausted: answer.end,
+            failed: false,
+          }
+        })
+      },
+      () => {
+        if (earlierRequest.current === key) earlierRequest.current = null
+        setLoadingEarlier(null)
+        if (!stillShown()) return
+        setEarlierState((last) => ({
+          symbol,
+          interval,
+          session,
+          candles: last && last.symbol === symbol && last.interval === interval && last.session === session ? last.candles : [],
+          exhausted: false,
+          failed: true,
+        }))
+      },
+    )
+  }
+  // The view (ticker, interval, session) the earlier candles belong to
+  const viewKey = useRef<string | null>(null)
+  useEffect(() => {
+    viewKey.current = currentKey
+  }, [currentKey])
 
   // The crosshair of the chart under the pointer, here too: at its price
   // if it's of the ticker shown, else only its instant. None while it loads
@@ -625,7 +718,7 @@ export function ChartView({
         ref={chartRef}
         symbol={shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
-        candles={shown?.candles ?? NO_CANDLES}
+        candles={shown ? candles : NO_CANDLES}
         candleStart={
           market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
             ? candlesThrough
@@ -662,6 +755,7 @@ export function ChartView({
         onDrawingChange={(drawing) => {
           if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
         }}
+        onNeedEarlier={needEarlier}
         onCrosshair={(at) => {
           crosshairs.publish(index, at && shown ? { ...at, symbol: shown.symbol } : null)
         }}
