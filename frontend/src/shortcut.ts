@@ -172,6 +172,23 @@ export const MAXIMIZE_CLICK: Shortcut = {
   matches: () => false,
 }
 
+/** ⌘ (Ctrl elsewhere) with the press that grabs a drawing: drag a copy of it, as in TradingView. */
+export function isDuplicateDrag(
+  event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; button: number },
+  mac = IS_MAC,
+): boolean {
+  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+  return event.button === 0 && mod && !event.altKey && !event.shiftKey
+}
+
+// Handled by GexChart's pointer: no key, so it only shows in the help
+export const DUPLICATE_DRAG: Shortcut = {
+  hint: IS_MAC ? '⌘Drag' : 'Ctrl Drag',
+  keys: '',
+  description: 'Drag a copy of the drawing grabbed',
+  matches: () => false,
+}
+
 /** The chart, from 0, that ⌥1–⌥4 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
 export function activatedChart(event: KeyboardEvent): number | null {
   const digit = /^Digit([1-4])$/.exec(event.code)
@@ -259,6 +276,7 @@ export const SHORTCUTS: Shortcut[] = [
   OPEN_PUT,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
+  DUPLICATE_DRAG,
   ACTIVATE_CHART,
   NEXT_CHART,
   SHORTCUTS_HELP,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  isDuplicateDrag,
   isMaximizeClick,
   ACCOUNT,
   ACTIVATE_CHART,
@@ -509,5 +510,19 @@ describe('RECT_TOOL', () => {
 
   test('is in the help, after the trend line', () => {
     expect(SHORTCUTS.indexOf(RECT_TOOL)).toBe(SHORTCUTS.indexOf(TREND_TOOL) + 1)
+  })
+})
+
+describe('isDuplicateDrag', () => {
+  const base = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, button: 0 }
+  test('is ⌘ on a Mac and Ctrl elsewhere, with the main button alone', () => {
+    expect(isDuplicateDrag({ ...base, metaKey: true }, true)).toBe(true)
+    expect(isDuplicateDrag({ ...base, ctrlKey: true }, true)).toBe(false)
+    expect(isDuplicateDrag({ ...base, ctrlKey: true }, false)).toBe(true)
+    expect(isDuplicateDrag({ ...base, metaKey: true }, false)).toBe(false)
+    expect(isDuplicateDrag({ ...base, metaKey: true, shiftKey: true }, true)).toBe(false)
+    expect(isDuplicateDrag({ ...base, metaKey: true, altKey: true }, true)).toBe(false)
+    expect(isDuplicateDrag({ ...base, metaKey: true, button: 2 }, true)).toBe(false)
+    expect(isDuplicateDrag(base, true)).toBe(false)
   })
 })

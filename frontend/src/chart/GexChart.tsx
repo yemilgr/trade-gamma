@@ -41,6 +41,7 @@ import type { OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { MapMode } from '../layers.ts'
+import { isDuplicateDrag } from '../shortcut.ts'
 import type { Bubbles } from '../liquidity.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import {
@@ -648,7 +649,7 @@ export function GexChart({
     }
     chart.timeScale().subscribeSizeChange(onResize)
     // A drawing being dragged: the part grabbed, where, and as it is now
-    let dragging: { hit: Hit; from: Anchor; now: Drawing } | null = null
+    let dragging: { hit: Hit; from: Anchor; now: Drawing; copyId: string | null } | null = null
     const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
       // The user's pointer, moved or gone, is told to the other charts, and
       // takes the crosshair back from them. Lightweight Charts tells again
@@ -715,8 +716,13 @@ export function GexChart({
     // A press with a tool on, or on nothing with the cursor, to tell a
     // click from a pan once let go
     let pressed: { x: number; y: number; tool: Tool } | null = null
-    const showDragged = (now: Drawing) => {
+    const showDragged = (now: Drawing, copyId: string | null) => {
       const { drawings, selectedDrawing } = drawingPropsRef.current
+      // A copy leaves the original where it was
+      if (copyId) {
+        drawingsPrimitive.setDrawings([...drawings, { ...now, id: copyId }], copyId, drawingColors())
+        return
+      }
       const shown = drawings.map((drawing) => (drawing.id === now.id ? now : drawing))
       drawingsPrimitive.setDrawings(shown, selectedDrawing, drawingColors())
     }
@@ -774,9 +780,11 @@ export function GexChart({
       const from = hit && drawingsPrimitive.anchorAt(point.x, point.y)
       if (hit && from) {
         holdChart(true)
-        dragging = { hit, from, now: hit.drawing }
+        const copyId = isDuplicateDrag(event) ? crypto.randomUUID() : null
+        dragging = { hit, from, now: hit.drawing, copyId }
         setHover(null)
-        onDrawingSelect(hit.drawing.id)
+        // A copy is selected once made, if it moves
+        if (!copyId) onDrawingSelect(hit.drawing.id)
         return
       }
       pressed = { ...point, tool }
@@ -789,7 +797,7 @@ export function GexChart({
         if (!to || !axis) return
         const { hit, from } = dragging
         dragging.now = dragDrawing(hit.drawing, hit.handle, from, to, axis)
-        showDragged(dragging.now)
+        showDragged(dragging.now, dragging.copyId)
         return
       }
       // The line, rectangle or measure being drawn: its second point at the pointer
@@ -809,9 +817,18 @@ export function GexChart({
     const onPointerUp = (event: PointerEvent) => {
       const point = onPane(event)
       if (dragging) {
-        const { hit, now } = dragging
+        const { hit, now, copyId } = dragging
         dragging = null
         holdChart(false)
+        if (copyId) {
+          if (now !== hit.drawing) drawingPropsRef.current.onDrawingCreate({ ...now, id: copyId })
+          else {
+            // Not moved: no copy, the original selected
+            drawingPropsRef.current.onDrawingSelect(hit.drawing.id)
+            showDraft()
+          }
+          return
+        }
         if (now !== hit.drawing) drawingPropsRef.current.onDrawingChange(now)
         return
       }
