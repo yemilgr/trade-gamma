@@ -5,7 +5,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 ## Prioridad alta
 
 - [x] **Opening Range (ORH/ORL de 5, 15 y 30 min) y máximo/mínimo del premarket.**
-  Indicadores nuevos junto a PDH/PDL (puros, testeables con vitest). Niveles muy operados en intradía que hoy no están.
+  Indicadores nuevos junto a PDH/PDL (puros, testeables con vitest). Niveles muy operados en intradía que hoy no están. Las velas del premarket ya se dibujan (spec 30: ajuste `premarket_candles`, Alt+Shift+E, franja de fondo); falta el máximo/mínimo del premarket como niveles.
 - [ ] **Alertas sobre niveles.**
   Popup y sonido cuando el precio cruza el zero gamma, una pared del GEX, VWAP, ORH/ORL; cuando aparece una pared nueva en el libro; o cuando el RVOL supera 2×. Reutilizar el sistema de toasts.
 - [ ] **Evolución del GEX durante el día.**
