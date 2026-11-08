@@ -48,6 +48,8 @@
   --bubble-mid: rgba(138, 147, 166, 0.45);
   --bubble-off: rgba(138, 147, 166, 0.9);
   --positive-zone: rgba(63, 182, 139, 0.06);
+  /* The pre-market hours' band behind the candles (spec 30) */
+  --premarket-bg: rgba(255, 183, 77, 0.07);
   --negative-zone: rgba(224, 85, 97, 0.06);
   /* The indicators' lines, apart from the GEX's levels: yellow, a blue
      deeper than OI's and away from the SPOT's cyan, a crimson red, purple */
@@ -166,6 +168,8 @@
   --bubble-mid: rgba(93, 102, 120, 0.4);
   --bubble-off: rgba(93, 102, 120, 0.9);
   --positive-zone: rgba(8, 153, 129, 0.06);
+  /* The pre-market hours' band behind the candles (spec 30) */
+  --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
@@ -235,6 +239,8 @@
   --bubble-mid: rgba(93, 102, 120, 0.4);
   --bubble-off: rgba(93, 102, 120, 0.9);
   --positive-zone: rgba(8, 153, 129, 0.06);
+  /* The pre-market hours' band behind the candles (spec 30) */
+  --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
@@ -305,6 +311,8 @@
   --bubble-mid: rgba(93, 102, 120, 0.4);
   --bubble-off: rgba(93, 102, 120, 0.9);
   --positive-zone: rgba(8, 153, 129, 0.06);
+  /* The pre-market hours' band behind the candles (spec 30) */
+  --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
