@@ -20,7 +20,7 @@ import asyncio
 import itertools
 import socket
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -107,6 +107,8 @@ class FakeIB:
         # What historical requests raise, if anything: ib_async fails those
         # pending with ConnectionError when the connection drops
         self.history_error: Exception | None = None
+        # What only the requests outside regular hours (useRTH False) raise
+        self.extended_hours_error: Exception | None = None
         # Market data lines open and the key of every line requested: the
         # symbol, or an option's local symbol (SPY 20261022 765C)
         self.market_data: dict[str, Ticker] = {}
@@ -419,7 +421,9 @@ class FakeIB:
         )
         self.historical_requests.append(request)
         self.request_log.append(f"history {contract.symbol} {barSizeSetting}")
-        bars = BarDataList(self._bars_within(endDateTime, durationStr))
+        if not useRTH and self.extended_hours_error:
+            raise self.extended_hours_error
+        bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH))
         bars.contract, bars.barSizeSetting = contract, barSizeSetting
         # Like ib_async, a subscription starts with the request, not the answer
         if keepUpToDate:
@@ -430,18 +434,24 @@ class FakeIB:
             raise self.history_error
         return bars
 
-    def _bars_within(self, end: str, duration: str) -> list[BarData]:
+    def _bars_within(self, end: str, duration: str, rth: bool = True) -> list[BarData]:
         """The bars of the N sessions of "N D" up to end's date (YYYYMMDD
         hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
-        not calendar days (docs/SPEC.md §11)."""
+        not calendar days (docs/SPEC.md §11). Only with useRTH False, the
+        bars outside 09:30-16:00 ET (pre-market and after-hours) too."""
         if end:
             last = datetime.strptime(end[:8], "%Y%m%d").date()
         else:
             last = self.now().astimezone(ET).date()
-        day_of = {b.date: b.date.astimezone(ET).date() for b in self.session_bars}
+        has = [b for b in self.session_bars if not rth or self._regular(b)]
+        day_of = {b.date: b.date.astimezone(ET).date() for b in has}
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])
-        return [b for b in self.session_bars if day_of[b.date] in wanted]
+        return [b for b in has if day_of[b.date] in wanted]
+
+    @staticmethod
+    def _regular(bar: BarData) -> bool:
+        return time(9, 30) <= bar.date.astimezone(ET).time() < time(16)
 
     def cancelHistoricalData(self, bars):
         self.bar_streams.remove(bars)

@@ -73,8 +73,8 @@ def test_a_watchlist_holds_30_tickers_at_most():
         validate({"gex_watchlist": [1]})
 
 
-def test_there_are_the_tables_28_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 28
+def test_there_are_the_tables_29_settings_and_not_the_port_nor_the_database():
+    assert len(FIELDS) == 29
     for field in ("api_port", "gex_db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})

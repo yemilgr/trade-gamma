@@ -48,6 +48,7 @@ FIELDS: dict[str, Field] = {
     "liq_depth_rows": Field("int", 1, 50),
     "liq_sample_seconds": Field("float", 0.5, 60),
     "candle_history_sessions": Field("int", 1, 60),
+    "premarket_candles": Field("bool"),
     "log_level": Field("level"),
     # Trading (spec 25)
     "order_budget_percent": Field("percent", 0, 100, exclusive_low=True),

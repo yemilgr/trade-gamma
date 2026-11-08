@@ -89,6 +89,9 @@ class Config:
     # Sessions of candles each load brings, the last one included, at every
     # interval
     candle_history_sessions: int = 20
+    # Also the pre-market candles (4:00-9:30 ET) of the intervals that divide
+    # the open, under the regular hours' (spec 30)
+    premarket_candles: bool = False
     # The liquidity map: rows per side asked of IB for the book, and the
     # seconds between samples of it
     liq_depth_rows: int = 50
@@ -136,6 +139,7 @@ class Config:
             candle_history_sessions=_env_number(
                 "CANDLE_HISTORY_SESSIONS", cls.candle_history_sessions
             ),
+            premarket_candles=_env_bool("PREMARKET_CANDLES", cls.premarket_candles),
             liq_depth_rows=_env_number("LIQ_DEPTH_ROWS", cls.liq_depth_rows),
             liq_sample_seconds=_env_number("LIQ_SAMPLE_SECONDS", cls.liq_sample_seconds),
             order_budget_percent=_env_percent("ORDER_BUDGET_PERCENT"),
