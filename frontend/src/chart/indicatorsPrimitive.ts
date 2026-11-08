@@ -40,6 +40,48 @@ type Line = {
   // Instead of the indicator's dash pattern and full opacity, for one of several lines
   dash?: readonly number[]
   alpha?: number
+  // A small text at the right end of the line, for the levels that are several: PDH, PDL, OR, ATR
+  label?: string
+}
+
+const END_LABEL_FONT = "600 10px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+const END_LABEL_HEIGHT = 12
+const END_LABEL_MARGIN = 4
+
+type LabelBox = { left: number; right: number; y: number }
+
+/**
+ * Where a line's end label goes: right-aligned to end at the last point
+ * (kept inside the plot), just above the line. None for a line with no points.
+ */
+export function labelAnchor(
+  placed: readonly [number, number][],
+  width: number,
+  plotWidth: number,
+): LabelBox | null {
+  const last = placed.at(-1)
+  if (!last) return null
+  const right = Math.min(last[0], plotWidth - END_LABEL_MARGIN)
+  return { left: right - width, right, y: last[1] - 3 }
+}
+
+/** The y for a label so it doesn't sit on one already placed: nudged up by a label's height. */
+export function staggerLabel(box: LabelBox, taken: readonly LabelBox[]): number {
+  let { y } = box
+  for (let moved = true; moved; ) {
+    moved = false
+    for (const other of taken) {
+      if (
+        box.left < other.right &&
+        other.left < box.right &&
+        Math.abs(other.y - y) < END_LABEL_HEIGHT
+      ) {
+        y = other.y - END_LABEL_HEIGHT
+        moved = true
+      }
+    }
+  }
+  return y
 }
 
 /**
@@ -201,6 +243,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           return indicator.levels(candles, context).map((level) => ({
             indicator,
             title: level.label,
+            label: `${indicator.title} ${level.label}`,
             color,
             segments: level.segments,
             lower: [],
@@ -214,10 +257,19 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         if (indicator.id === 'openingRange') {
           const title = `${indicator.title}H ${settings.orMinutes}`
           return [
-            { indicator, title, color, segments: lines[indicator.id].segments, lower: [], tones: [] },
+            {
+              indicator,
+              title,
+              label: `${indicator.title}H`,
+              color,
+              segments: lines[indicator.id].segments,
+              lower: [],
+              tones: [],
+            },
             {
               indicator,
               title: `${indicator.title}L ${settings.orMinutes}`,
+              label: `${indicator.title}L`,
               color,
               segments: indicator.lower?.(candles, context) ?? [],
               lower: [],
@@ -229,6 +281,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           {
             indicator,
             title: indicator.title,
+            label: indicator.id === 'pdh' || indicator.id === 'pdl' ? indicator.title : undefined,
             color,
             segments: lines[indicator.id].segments,
             lower: indicator.lower?.(candles, context) ?? [],
@@ -276,7 +329,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     const timeScale = chart.timeScale()
     // A lone point's tick is as wide as a candle's room, and shows at any zoom
     const halfWidth = Math.max(timeScale.options().barSpacing / 2, 2)
-    target.useMediaCoordinateSpace(({ context }) => {
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      const taken: LabelBox[] = []
       context.save()
       context.lineWidth = 1
       context.lineJoin = 'round'
@@ -300,11 +354,12 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           context.fill()
         })
       }
-      for (const { indicator, color, segments, lower, dash, alpha } of this.lines) {
+      for (const { indicator, color, segments, lower, dash, alpha, label } of this.lines) {
         if (lower.length > 0) continue
         context.strokeStyle = color
         context.globalAlpha = alpha ?? 1
         context.setLineDash([...(dash ?? indicator.dash ?? [])])
+        let ends: [number, number][] = []
         for (const segment of segments) {
           const placed: [number, number][] = []
           for (const point of segment) {
@@ -312,12 +367,28 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
             const y = series.priceToCoordinate(point.value)
             if (x !== null && y !== null) placed.push([x, y])
           }
+          if (placed.length > 0) ends = placed
           const stroke = strokePoints(placed, halfWidth)
           if (stroke.length === 0) continue
           context.beginPath()
           context.moveTo(...stroke[0])
           for (const point of stroke.slice(1)) context.lineTo(...point)
           context.stroke()
+        }
+        // The line's label, at the end of its last stretch
+        if (label && ends.length > 0) {
+          context.globalAlpha = 1
+          context.setLineDash([])
+          context.font = END_LABEL_FONT
+          context.textAlign = 'left'
+          context.textBaseline = 'bottom'
+          context.fillStyle = color
+          const anchor = labelAnchor(ends, context.measureText(label).width, mediaSize.width)
+          if (anchor) {
+            anchor.y = staggerLabel(anchor, taken)
+            taken.push(anchor)
+            context.fillText(label, anchor.left, anchor.y)
+          }
         }
       }
       context.restore()
