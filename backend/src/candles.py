@@ -91,10 +91,6 @@ async def _session_bars(
 # brought up to now that recently is up to date
 RECENT = timedelta(seconds=15)
 
-# The sessions an earlier stretch of candles is
-EARLIER_SESSIONS = 10
-
-
 class _Sessions(NamedTuple):
     """Sessions to ask IB for ("N D", with useRTH IB counts sessions): this
     many, up to the close of last, or up to now if last is None."""
@@ -188,7 +184,7 @@ class CandleCache:
     async def earlier(
         self, symbol: str, interval: Interval, before: int
     ) -> tuple[list[dict], bool]:
-        """The candles of the 10 sessions before the one before (Unix
+        """The candles of the `history_sessions` sessions before the one before (Unix
         seconds) is in, in time order, and whether IB has no more before them.
         Those the cache holds; the rest asked of IB, contiguous to the first
         cached session, and saved without moving the cover. While IB is down,
@@ -200,24 +196,28 @@ class CandleCache:
         the view returns to the edge, while the reverse would be final)."""
         key = symbol.strip().upper()
         session = datetime.fromtimestamp(before, ET).date()
+        # Read once: a setting changed meanwhile applies to the next stretch
+        sessions = self.history_sessions
         if not self.ib.isConnected():
-            return await self._earlier_cached(key, interval, session), False
+            return await self._earlier_cached(key, interval, session, sessions), False
         contract = await self.contracts.underlying(symbol)
         try:
             ended = await self._update(
-                contract, interval, None, lambda: self._fetch_earlier(contract, interval, session)
+                contract, interval, None, lambda: self._fetch_earlier(contract, interval, session, sessions)
             )
         except ConnectionError as error:
             log.warning("Earlier candles of %s at %s: %s", key, interval, error)
             raise
-        return await self._earlier_cached(contract.symbol, interval, session), bool(ended)
+        return await self._earlier_cached(contract.symbol, interval, session, sessions), bool(ended)
 
-    async def _earlier_cached(self, symbol: str, interval: Interval, session: date) -> list[dict]:
-        return await self.store.candles(
-            symbol, interval, EARLIER_SESSIONS, session - timedelta(days=1)
-        )
+    async def _earlier_cached(
+        self, symbol: str, interval: Interval, session: date, sessions: int
+    ) -> list[dict]:
+        return await self.store.candles(symbol, interval, sessions, session - timedelta(days=1))
 
-    async def _fetch_earlier(self, contract: Contract, interval: Interval, session: date) -> bool:
+    async def _fetch_earlier(
+        self, contract: Contract, interval: Interval, session: date, sessions: int
+    ) -> bool:
         """Ask IB for the sessions missing of the stretch before session;
         whether it has no more before."""
         symbol = contract.symbol
@@ -225,7 +225,7 @@ class CandleCache:
         if cover is None:
             return False
         held = await self.store.cached_sessions(symbol, interval, session - timedelta(days=1))
-        if held >= EARLIER_SESSIONS:
+        if held >= sessions:
             return False
         # Up to the session before the first cached, so there's no gap
         end = cover.first - timedelta(days=1)
@@ -233,7 +233,7 @@ class CandleCache:
             end -= timedelta(days=1)
         # Plus the weekdays between session and the cached ones, if the cache
         # starts after it (0 when it starts before: the range is empty)
-        count = EARLIER_SESSIONS - held + _weekdays(session, end)
+        count = sessions - held + _weekdays(session, end)
         bars = await _session_bars(
             self.ib, contract, interval, keep_up_to_date=False, session=end, days=count
         )

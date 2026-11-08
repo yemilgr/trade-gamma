@@ -1,4 +1,4 @@
-"""The earlier stretch of candles: the 10 sessions before the one an instant
+"""The earlier stretch of candles: the history's sessions before the one an instant
 is in, from the candles cache or else from IB, saved without moving the
 cover (spec 28)."""
 
@@ -34,15 +34,15 @@ def at(day: str) -> int:
 async def test_a_stretch_the_cache_holds_is_served_without_asking_ib(cache, ib, store):
     ib.session_bars = weekday_bars(date(2026, 10, 22), 40)
     await cache.candles("SPY", "5m")
-    # The cache holds 10 sessions more, from an earlier load
-    older = [candle(b) for b in weekday_bars(date(2026, 9, 24), 10)]
+    # The cache holds as many sessions more, from an earlier load
+    older = [candle(b) for b in weekday_bars(date(2026, 9, 24), 20)]
     await store.save_candles("SPY", "5m", older, datetime(2026, 9, 1, tzinfo=ET))
     requests = len(ib.historical_requests)
 
     candles, end = await cache.earlier("SPY", "5m", at("2026-09-25"))
 
     sessions = sessions_of(candles)
-    assert (len(sessions), sessions[0], sessions[-1], end) == (10, "2026-09-11", "2026-09-24", False)
+    assert (len(sessions), sessions[0], sessions[-1], end) == (20, "2026-08-28", "2026-09-24", False)
     assert len(ib.historical_requests) == requests
 
 
@@ -56,16 +56,16 @@ async def test_a_stretch_missing_is_asked_of_ib_ending_before_the_cache_starts_a
     candles, end = await cache.earlier("SPY", "5m", at("2026-09-25"))
 
     sessions = sessions_of(candles)
-    assert (len(sessions), sessions[0], sessions[-1], end) == (10, "2026-09-11", "2026-09-24", False)
+    assert (len(sessions), sessions[0], sessions[-1], end) == (20, "2026-08-28", "2026-09-24", False)
     request = ib.historical_requests[-1]
     assert (request.endDateTime, request.durationStr, request.useRTH) == (
         "20260924 16:00:00 US/Eastern",
-        "10 D",
+        "20 D",
         True,
     )
     # Saved, the cover reaching as far as before
     after = await store.cover("SPY", "5m")
-    assert (after.first, after.through) == (date(2026, 9, 11), before.through)
+    assert (after.first, after.through) == (date(2026, 8, 28), before.through)
     # So the next one needs no IB
     requests = len(ib.historical_requests)
     assert await cache.earlier("SPY", "5m", at("2026-09-25")) == (candles, False)
@@ -140,4 +140,17 @@ async def test_two_stretches_at_once_ask_ib_once(cache, ib):
     first, second = await both
 
     assert len(ib.historical_requests) == requests + 1
-    assert first == second and len(sessions_of(first[0])) == 10
+    assert first == second and len(sessions_of(first[0])) == 20
+
+
+async def test_the_stretch_is_as_many_sessions_as_the_history_setting(cache, ib):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 40)
+    await cache.candles("SPY", "5m")
+    # A setting changed (CandleCache.apply) applies to the next stretch
+    cache.history_sessions = 5
+
+    candles, end = await cache.earlier("SPY", "5m", at("2026-09-25"))
+
+    sessions = sessions_of(candles)
+    assert (len(sessions), sessions[0], sessions[-1], end) == (5, "2026-09-18", "2026-09-24", False)
+    assert ib.historical_requests[-1].durationStr == "5 D"

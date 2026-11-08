@@ -10,7 +10,7 @@ El historial de cada carga es fijo (`CANDLE_HISTORY_SESSIONS`, 20 sesiones). Par
 
 ## Solución
 
-Al desplazarse a la izquierda hasta el borde de lo cargado, el gráfico pide al backend el **tramo anterior** (10 sesiones) y lo antepone sin mover la vista. El backend lo sirve de la caché si ya lo tiene y, si no, lo pide a IB y lo guarda, de modo que la próxima vez no hace falta IB. La carga inicial sigue siendo la **historia** de siempre.
+Al desplazarse a la izquierda hasta el borde de lo cargado, el gráfico pide al backend el **tramo anterior** (`CANDLE_HISTORY_SESSIONS` sesiones, como la carga inicial) y lo antepone sin mover la vista. El backend lo sirve de la caché si ya lo tiene y, si no, lo pide a IB y lo guarda, de modo que la próxima vez no hace falta IB. La carga inicial sigue siendo la **historia** de siempre.
 
 ## Historias de usuario
 
@@ -32,7 +32,7 @@ Al desplazarse a la izquierda hasta el borde de lo cargado, el gráfico pide al 
 
 | Decisión | Alternativa descartada | Motivo |
 | --- | --- | --- |
-| Tramos de 10 sesiones | Un tramo grande o por tiempo | Una petición razonable también a 1m; el tope lo pone IB |
+| Tramos de `CANDLE_HISTORY_SESSIONS` sesiones (20 por defecto; antes, 10 fijas) | Un tramo grande o por tiempo | Una petición razonable también a 1m; el tope lo pone IB |
 | Sin tope propio de tamaño | Máximo de sesiones en la caché | SQLite aguanta años de 5m; el límite real es el de IB |
 | `CANDLE_HISTORY_SESSIONS` sigue siendo la carga inicial | Sustituirlo por el scroll | Predecible; el ajuste y el glosario no cambian |
 | Lo cargado de más vive solo en el gráfico | Subir la historia de todos | Recargar vuelve a 20 aunque la caché tenga más |
@@ -41,7 +41,7 @@ Al desplazarse a la izquierda hasta el borde de lo cargado, el gráfico pide al 
 
 ### Backend
 
-- `GET /api/candles/{symbol}?interval=&before=<Unix s>`: las velas de las 10 sesiones anteriores a la sesión (fecha ET) de `before`, sin incluirla, en orden de tiempo. Lista vacía = no hay más. Con `before`, `date` se ignora. `before` no entero o negativo: 422.
+- `GET /api/candles/{symbol}?interval=&before=<Unix s>`: las velas de las `CANDLE_HISTORY_SESSIONS` sesiones anteriores a la sesión (fecha ET) de `before`, sin incluirla, en orden de tiempo. Lista vacía = no hay más. Con `before`, `date` se ignora. `before` no entero o negativo: 422.
 - `CandleCache.earlier(symbol, interval, before)`: primero lo que el `Store` tiene antes de `before`; si faltan sesiones, las pide a IB (`endDateTime` = cierre de la sesión anterior a la primera cacheada, `useRTH`, "N D", N sesiones) y las guarda con `Store.save_candles` **sin mover la cobertura** (ya llega hasta ahora; el inicio es `min(session_date)`). Contiguas a la primera cacheada, así que no hay huecos. Menos sesiones de las pedidas, o ninguna, es el límite de IB.
 - Comparte la petición única por (ticker, intervalo) de `_fetching`; la respuesta de IB vacía o con error es `ConnectionError`.
 - Con IB caído (`ib.isConnected()` falso) sirve solo la caché, sin error si no tiene nada (lista vacía **no** significa "no hay más" para el gráfico: ver abajo). Un fallo de IB es un WARNING.
