@@ -233,10 +233,11 @@ class Scheduler:
 
     async def _refresh(self, symbol: str):
         """Record symbol's snapshot and send its profile to its subscribers:
-        in its regular hours, or outside them if it has no recording yet."""
+        in its regular hours, or outside them if its latest recording is from
+        before the last close (or it has none)."""
         underlying = await self.contracts.underlying(symbol)
         in_hours = await self.contracts.in_regular_hours(underlying, self._now())
-        if not in_hours and await self.store.sessions(underlying.symbol):
+        if not in_hours and not await self._needs_close_snapshot(underlying):
             return
         snapshot = await self.record(symbol, in_hours)
         self.subscriptions.send(symbol, {"type": "profile", "profile": gex.profile(snapshot)})
@@ -244,8 +245,8 @@ class Scheduler:
     async def snapshot_now(self, symbol: str) -> Snapshot:
         """What to show of symbol now. If its GEX is loaded or recorded: a
         snapshot taken now in its regular hours; outside them its latest
-        recording, asking IB for nothing, or if there's none a frozen one
-        taken now and recorded. Otherwise its latest recording, asking IB
+        recording if it is from after the last close, else (or if there's
+        none) a frozen one taken now and recorded. Otherwise its latest recording, asking IB
         for nothing, or NotLoaded. While IB is down, the latest recording or
         else ConnectionError."""
         if not self.loaded.is_loaded(symbol.strip().upper(), "gex"):
@@ -262,9 +263,19 @@ class Scheduler:
         underlying = await self.contracts.underlying(symbol)
         if await self.contracts.in_regular_hours(underlying, self._now()):
             return await self.chain.snapshot(symbol)
-        return await self.store.load(underlying.symbol, "latest") or await self.record(
-            symbol, in_hours=False
-        )
+        recorded = await self.store.load(underlying.symbol, "latest")
+        if recorded is None or await self._stale(underlying, recorded):
+            return await self.record(symbol, in_hours=False)
+        return recorded
+
+    async def _stale(self, underlying, recorded: Snapshot) -> bool:
+        """Whether recorded was taken before the latest close, so the close's
+        own (frozen) data is still to take."""
+        return recorded.ts < await self.contracts.last_close(underlying, self._now())
+
+    async def _needs_close_snapshot(self, underlying) -> bool:
+        recorded = await self.store.load(underlying.symbol, "latest")
+        return recorded is None or await self._stale(underlying, recorded)
 
     async def record(self, symbol: str, in_hours: bool) -> Snapshot:
         """Take symbol's snapshot and record it. Outside regular hours it's

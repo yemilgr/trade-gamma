@@ -130,7 +130,8 @@ async def test_outside_regular_hours_a_ticker_with_a_recording_is_asked_of_ib_no
     ib, subscriptions, scheduler, store, clock, now
 ):
     trading(ib, "SPY")
-    await store.save(snapshot_of("SPY"))
+    # Recorded after the close, so there's nothing left to take
+    await store.save(snapshot_of("SPY", ts=now))
     client = []
     await subscriptions.subscribe(client.append, [("SPY", "5m")])
     scheduler.loaded.set("SPY", "gex", True)
@@ -725,3 +726,21 @@ async def test_an_expiration_ib_never_finishes_listing_holds_up_no_ticker(
     assert qqq is not None and {row.expiration for row in qqq.rows} == {date(2026, 10, 22)}
     assert await store.load("SPY", "latest") is not None
     assert any("QQQ" in w and "20261023" in w for w in warnings(caplog))
+
+
+async def test_loading_a_ticker_outside_hours_takes_a_frozen_snapshot_if_its_recording_predates_the_last_close(
+    ib, subscriptions, scheduler, store, clock
+):
+    trading(ib, "SPY")
+    client = []
+    await subscriptions.subscribe(client.append, [("SPY", "5m")])
+    # A recording from days before the Thursday close
+    await scheduler.record("SPY", in_hours=True)
+    clock.at = AFTER_THE_CLOSE + timedelta(days=3)
+
+    scheduler.loaded.set("SPY", "gex", True)
+    scheduler.load_now("SPY")
+
+    await until(lambda: profiles(client))
+    latest = await store.load("SPY", "latest")
+    assert latest.data_mode == "frozen"
