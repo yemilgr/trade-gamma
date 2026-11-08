@@ -113,6 +113,7 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_STRIKE_WINDOW_PCT` | `3` | Tope de la ventana de strikes (±% alrededor del spot), y la ventana cuando no hay EM |
 | `GEX_DB_PATH` | `data/gex.sqlite` | Base de datos de grabaciones y de la caché de velas |
 | `CANDLE_HISTORY_SESSIONS` | `20` | Sesiones de velas de cada carga (la historia), la última incluida, en todos los intervalos; también las de cada tramo anterior bajo demanda (spec 28) |
+| `PREMARKET_CANDLES` | `false` | Trae también las velas del premarket (4:00 a 9:30 ET) de 1m, 2m, 3m, 5m, 10m, 15m y 30m, con una franja de fondo distinta (spec 30); Alt+Shift+E lo alterna |
 | `LIQ_DEPTH_ROWS` | `50` | Filas del libro por lado que se piden a IB (el máximo que dé sin cortar: §11.14) |
 | `LIQ_SAMPLE_SECONDS` | `2` | Cada cuánto se toma una muestra del libro (§7.10) |
 | `API_PORT` | `8000` | Puerto del backend (siempre en `127.0.0.1`) |
