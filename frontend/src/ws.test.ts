@@ -7,6 +7,27 @@ import {
   subscriptionsKey,
 } from "./ws.ts";
 
+describe("contract subscriptions", () => {
+  test("go in the subscribe message beside the tickers', in order", () => {
+    expect(
+      JSON.parse(subscribeMessage([{ symbol: "SPY", interval: "5m" }, { con_id: 712345 }])),
+    ).toEqual({
+      type: "subscribe",
+      subscriptions: [{ symbol: "SPY", interval: "5m" }, { con_id: 712345 }],
+    });
+  });
+
+  test("are kept once, and the same whatever their order", () => {
+    expect(distinctSubscriptions([{ con_id: 1 }, { con_id: 1 }, { con_id: 2 }])).toEqual([
+      { con_id: 1 },
+      { con_id: 2 },
+    ]);
+    expect(subscriptionsKey([{ con_id: 2 }, { symbol: "SPY", interval: "1m" }])).toBe(
+      subscriptionsKey([{ symbol: "SPY", interval: "1m" }, { con_id: 2 }]),
+    );
+  });
+});
+
 describe("hear", () => {
   test("is IB coming back", () => {
     expect(hear("ib-disconnected", "active", false)).toEqual({

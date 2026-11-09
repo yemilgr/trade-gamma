@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } f
 import {
   ApiError,
   fetchCandles,
+  fetchContractCandles,
   fetchEarlierCandles,
   fetchProfile,
   fetchProfiles,
@@ -11,6 +12,7 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
+import { contractNotices, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend } from '../earlier.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
@@ -37,7 +39,7 @@ import type {
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import { Legend, type Maximize } from './Legend.tsx'
-import { hasLiquidity, loadButton, type LoadedState, type LoadKind } from '../loaded.ts'
+import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
@@ -47,6 +49,10 @@ type Loaded = Subscription & {
   // Why the backend couldn't bring the pre-market candles (spec 30), null if it could
   premarketError: string | null
 }
+
+// A contract (spec 31) at an interval whose candles loaded, or failed to
+type ContractLoaded = { conId: number; interval: Interval; candles: Candle[] }
+type ContractFailure = { conId: number; interval: Interval; message: string }
 
 // The candles put before one view's (spec 28): kept in the chart that asked,
 // for its ticker, interval and session only
@@ -122,6 +128,7 @@ export type ChartViewHandle = {
 const CALCULATED_MS = 5000
 
 const NO_CANDLES: Candle[] = []
+const NO_BUTTONS: LoadButton[] = []
 const NO_BARS: ProfileBar[] = []
 const NO_STRIKES: ProfileStrike[] = []
 const NO_LEVELS: Level[] = []
@@ -183,6 +190,10 @@ type Props = {
   drawingsHidden: boolean
   // The GEX, liquidity and indicators hidden (their settings kept, only not drawn)
   overlaysHidden: boolean
+  // The option it shows instead of its ticker (spec 31), and whether the
+  // account no longer holds it: then it keeps its last candles, saying so
+  contract: ContractTarget | null
+  contractClosed: boolean
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -227,6 +238,8 @@ export function ChartView({
   overlaysHidden,
   tool,
   selectedDrawing,
+  contract,
+  contractClosed,
   maximize,
   onReport,
   onLoaded,
@@ -243,8 +256,30 @@ export function ChartView({
     symbol: config.symbol,
     interval: config.interval,
   }))
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The ticker's own state; while a contract is shown it is as if it had
+  // none: nothing of its GEX, liquidity, indicators or drawings is asked for
+  // or drawn
+  const [tickerLoaded, setLoaded] = useState<Loaded | null>(null)
+  const [tickerError, setError] = useState<string | null>(null)
+  const [contractLoaded, setContractLoaded] = useState<ContractLoaded | null>(null)
+  const [contractFailure, setContractFailure] = useState<ContractFailure | null>(null)
+  const contractId = contract?.conId ?? null
+  const contractName = contract?.name ?? null
+  const inContract = contract !== null
+  const contractCandles =
+    contractId !== null &&
+    contractLoaded?.conId === contractId &&
+    contractLoaded.interval === requested.interval
+      ? contractLoaded
+      : null
+  const contractError =
+    contractId !== null &&
+    contractFailure?.conId === contractId &&
+    contractFailure.interval === requested.interval
+      ? contractFailure.message
+      : null
+  const loaded = inContract ? null : tickerLoaded
+  const error = inContract ? contractError : tickerError
   const [earlierState, setEarlierState] = useState<Earlier | null>(null)
   // The view (see viewKey) an earlier tramo is being loaded for
   const [loadingEarlier, setLoadingEarlier] = useState<string | null>(null)
@@ -275,6 +310,7 @@ export function ChartView({
   const chosen = useRef<Ticker>(initialTicker)
 
   useEffect(() => {
+    if (inContract) return
     let current = true
     fetchCandles(requested.symbol, requested.interval, session ?? undefined).then(
       ({ candles, premarketError }) => {
@@ -295,9 +331,56 @@ export function ChartView({
     return () => {
       current = false
     }
-  }, [requested, session, comebacks, index, onLoaded])
+  }, [requested, session, comebacks, index, onLoaded, inContract])
+
+  // A contract's candles (spec 31), by its id, at the chart's interval
+  const contractInterval = requested.interval
+  useEffect(() => {
+    if (contractId === null) return
+    let current = true
+    fetchContractCandles(contractId, contractInterval).then(
+      ({ candles }) => {
+        if (!current) return
+        setContractLoaded({ conId: contractId, interval: contractInterval, candles })
+        setContractFailure(null)
+      },
+      (failure: unknown) => {
+        if (!current) return
+        setContractFailure({
+          conId: contractId,
+          interval: contractInterval,
+          message: `${contractName}: couldn't load candles (${reasonOf(failure)})`,
+        })
+      },
+    )
+    return () => {
+      current = false
+    }
+    // contractName follows contractId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contractId, contractInterval, comebacks])
+
+  // The contract's live price, folded into its last candle: there is no
+  // candle stream for it
+  const foldedRef = useRef<readonly Candle[]>(NO_CANDLES)
+  useEffect(() => {
+    foldedRef.current = contractCandles?.candles ?? NO_CANDLES
+  }, [contractCandles])
+  useEffect(() => {
+    if (contractId === null || contractCandles === null) return
+    const interval = contractCandles.interval
+    return candleListeners.listenContract(contractId, (price, ts) => {
+      const before = foldedRef.current
+      const after = foldSpot(before, price, ts, interval)
+      if (after === before) return
+      foldedRef.current = after
+      const last = after.at(-1)
+      if (last) chartRef.current?.updateCandle(last)
+    })
+  }, [candleListeners, contractId, contractCandles])
 
   useEffect(() => {
+    if (inContract) return
     let current = true
     fetchProfile(profileRequest.symbol).then(
       (answer) => {
@@ -314,13 +397,15 @@ export function ChartView({
     return () => {
       current = false
     }
-  }, [profileRequest, onLiveProfile])
+  }, [profileRequest, onLiveProfile, inContract])
 
   // A past session or profile freezes the view: nothing live changes it
   const frozen = session !== null || profileLabel !== null
   // Another ticker asked for whose candles haven't come yet: the chart is
   // cleared rather than showing the last one's
-  const loading = error === null && loaded?.symbol !== requested.symbol
+  const loading = inContract
+    ? error === null && contractCandles === null
+    : error === null && loaded?.symbol !== requested.symbol
   const symbol = loaded?.symbol
   const ofTicker = symbol === undefined ? undefined : tickers[symbol]
   // Each cycle's profile message means a new recording to list
@@ -459,6 +544,12 @@ export function ChartView({
     [shownProfile, metric, gexLayers, overlaysHidden],
   )
   const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
+  // A contract chart's one line, at the price paid; the same array until that changes
+  const avgPrice = contract?.avgPrice ?? null
+  const entryLevels = useMemo(
+    () => (avgPrice === null ? null : [entryLevel(avgPrice)]),
+    [avgPrice],
+  )
   // Named in the GEX menu's switches
   const dtes = useMemo(
     () => shownProfile?.expirations.map((expiration) => expiration.dte) ?? NO_NUMBERS,
@@ -581,6 +672,10 @@ export function ChartView({
     drawingsHidden && drawingsReady && 'drawings hidden',
     overlaysHidden && 'overlays hidden',
   ].filter((notice): notice is string => typeof notice === 'string')
+  // A contract chart has no GEX, liquidity or drawings to say anything of
+  const shownNotices = inContract
+    ? contractNotices({ closed: contractClosed })
+    : notices
 
   // What the top bar shows of it, and the app needs: told on each change
   const loadedSymbol = loaded?.symbol
@@ -684,9 +779,11 @@ export function ChartView({
   // The crosshair of the chart under the pointer, here too: at its price
   // if it's of the ticker shown, else only its instant. None while it loads
   const crosshairSymbol = useRef<string | null>(null)
+  const shownContractName = inContract && !loading ? contractName : null
+  const crosshairName = shownContractName ?? shownSymbol
   useEffect(() => {
-    crosshairSymbol.current = shownSymbol
-  }, [shownSymbol])
+    crosshairSymbol.current = crosshairName
+  }, [crosshairName])
   useEffect(
     () =>
       crosshairs.listen(index, (at) => {
@@ -742,9 +839,9 @@ export function ChartView({
     <div className="chart-view">
       <GexChart
         ref={chartRef}
-        symbol={shown?.symbol ?? requested.symbol}
+        symbol={contractName ?? shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
-        candles={shown ? candles : NO_CANDLES}
+        candles={contractCandles ? contractCandles.candles : shown ? candles : NO_CANDLES}
         candleStart={
           market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
             ? candlesThrough
@@ -754,9 +851,9 @@ export function ChartView({
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
-        barsShown={gexLayers.bars && !overlaysHidden}
+        barsShown={gexLayers.bars && !overlaysHidden && !inContract}
         strikes={strikes}
-        levels={levels}
+        levels={entryLevels ?? levels}
         bubbles={bubbles}
         samples={samples}
         theme={theme}
@@ -764,7 +861,7 @@ export function ChartView({
         mapFloor={layers.mapFloor}
         wallFloor={layers.wallFloor}
         wallSeconds={layers.wallSeconds}
-        indicatorLayers={overlaysHidden ? NO_INDICATORS : indicatorLayers}
+        indicatorLayers={overlaysHidden || inContract ? NO_INDICATORS : indicatorLayers}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}
@@ -784,19 +881,19 @@ export function ChartView({
         }}
         onNeedEarlier={needEarlier}
         onCrosshair={(at) => {
-          crosshairs.publish(index, at && shown ? { ...at, symbol: shown.symbol } : null)
+          crosshairs.publish(index, at && crosshairName !== null ? { ...at, symbol: crosshairName } : null)
         }}
       />
       <Legend
-        symbol={shown?.symbol ?? requested.symbol}
+        symbol={contractName ?? shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
         profileTs={shownProfile?.ts ?? null}
-        error={error ?? profileFailure}
-        notices={notices}
+        error={inContract ? error : (error ?? profileFailure)}
+        notices={shownNotices}
         calculated={calculated ? cycles : null}
-        loadButtons={loadButtons}
+        loadButtons={inContract ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
-        atrChip={atrChip}
+        atrChip={inContract ? null : atrChip}
         levels={majors}
         maximize={maximize}
       />

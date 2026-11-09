@@ -8,6 +8,7 @@ import type {
   TradeSummaryRow,
 } from "./types.ts";
 import type { Values } from "./settings.ts";
+import type { ContractTarget } from "./contractChart.ts";
 
 // A true minus, as the drawings' labels have
 const MINUS = "−";
@@ -139,6 +140,29 @@ export function instrumentName(instrument: Instrument): string {
 /** The ticker a row loads in the chart, none for what isn't one (a future). */
 export function rowTicker(instrument: Instrument): string | null {
   return instrument.underlying;
+}
+
+/**
+ * What a position row loads in the active chart (spec 31): an option's own
+ * contract, any other row's ticker, none for what has no ticker (a future).
+ */
+export type RowTarget =
+  | { kind: 'ticker'; symbol: string }
+  | { kind: 'contract'; contract: ContractTarget }
+
+export function positionTarget(position: PositionRow): RowTarget | null {
+  const symbol = rowTicker(position)
+  if (symbol === null) return null
+  if (position.sec_type !== 'OPT') return { kind: 'ticker', symbol }
+  return {
+    kind: 'contract',
+    contract: {
+      conId: position.id,
+      name: instrumentName(position),
+      avgPrice: position.avg_price,
+      symbol,
+    },
+  }
 }
 
 /** Holdings from the largest market value down, one with none last. */

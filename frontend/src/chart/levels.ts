@@ -4,7 +4,8 @@ import type { Metric, MetricProfile, Profile } from '../types.ts'
 // A price line over the chart: an expiration's major level, the zero gamma,
 // or an edge of the 1st expiration's expected move
 export type Level = {
-  kind: 'major' | 'zero-gamma' | 'expected-move'
+  // 'entry': a contract chart's average entry price (spec 31)
+  kind: 'major' | 'zero-gamma' | 'expected-move' | 'entry'
   price: number
   // VOL+ 0DTE 765, ZG VOL · 763.04, or EM 0DTE +3.92
   label: string

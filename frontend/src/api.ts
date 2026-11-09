@@ -81,6 +81,18 @@ export async function fetchCandles(
 }
 
 /**
+ * A contract's candles by IB's contract id (spec 31), regular hours only, and
+ * what they are of: TRADES, or MIDPOINT (no volume) where IB had no trades.
+ */
+export async function fetchContractCandles(
+  conId: number,
+  interval: Interval,
+): Promise<{ candles: Candle[]; source: string | null }> {
+  const response = await fetchOk(`/api/candles/contract/${conId}?interval=${interval}`)
+  return { candles: await response.json(), source: response.headers.get('X-Candles-Source') }
+}
+
+/**
  * The tramo of candles before `before` (Unix seconds): the 10 sessions before
  * its session, and whether IB has no more history (`end`; false too when the
  * backend couldn't ask), spec 28.

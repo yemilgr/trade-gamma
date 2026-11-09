@@ -22,6 +22,7 @@ import {
   orderPrice,
   pnlTone,
   rowTicker,
+  positionTarget,
   saveDrawer,
   sortOrders,
   groupOrders,
@@ -336,6 +337,39 @@ describe("rowTicker", () => {
 
   test("is none for what has no ticker, a future", () => {
     expect(rowTicker(FUTURE)).toBeNull();
+  });
+});
+
+describe("positionTarget", () => {
+  const held = (instrument: Instrument): PositionRow => ({
+    ...position("SPY", 100),
+    ...instrument,
+    id: 712345,
+    avg_price: 4.2,
+  });
+
+  test("is the contract of an option position: its id, name, entry price and underlying", () => {
+    expect(positionTarget(held(CALL))).toEqual({
+      kind: "contract",
+      contract: {
+        conId: 712345,
+        name: "SPY 06 Nov 26 650 C",
+        avgPrice: 4.2,
+        symbol: "SPY",
+      },
+    });
+  });
+
+  test("is the ticker of a stock position, as before", () => {
+    expect(positionTarget(held(STOCK))).toEqual({ kind: "ticker", symbol: "SPY" });
+  });
+
+  test("is none for a future, which has no ticker", () => {
+    expect(positionTarget(held(FUTURE))).toBeNull();
+  });
+
+  test("is none for an option with no underlying to go back to", () => {
+    expect(positionTarget(held({ ...CALL, underlying: null }))).toBeNull();
   });
 });
 

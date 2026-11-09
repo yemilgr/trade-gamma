@@ -161,6 +161,28 @@ describe('CandleListeners', () => {
   })
 })
 
+describe('CandleListeners, a contract\'s price', () => {
+  const message = { type: 'contract_spot' as const, con_id: 7, price: 4.5, ts: '2026-11-09T15:00:00Z' }
+
+  test('hands the price to each chart of its contract alone, with its time in Unix seconds', () => {
+    const listeners = new CandleListeners()
+    const heard: string[] = []
+    listeners.listenContract(7, (price, ts) => heard.push(`7: ${price} ${ts}`))
+    listeners.listenContract(8, () => heard.push('8'))
+    listeners.sendContract(message)
+    expect(heard).toEqual([`7: 4.5 ${Date.parse(message.ts) / 1000}`])
+  })
+
+  test('hands nothing more to a chart that stopped listening', () => {
+    const listeners = new CandleListeners()
+    const heard: number[] = []
+    const stop = listeners.listenContract(7, (price) => heard.push(price))
+    stop()
+    listeners.sendContract(message)
+    expect(heard).toEqual([])
+  })
+})
+
 describe('only', () => {
   test("lets go of what's of a key no longer wanted", () => {
     expect(only({ SPY: 1, QQQ: 2 }, ['QQQ', 'IWM'])).toEqual({ QQQ: 2 })

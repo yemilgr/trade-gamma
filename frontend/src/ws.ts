@@ -11,6 +11,7 @@ import type {
   SettingsMessage,
   WatchlistMessage,
   EntryQuoteMessage,
+  ContractSpotMessage,
 } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
@@ -57,17 +58,24 @@ export const WATCH_ACCOUNT_MESSAGE = JSON.stringify({ type: 'watch_account' })
 
 // The subscribe message: the whole list of what the page watches, which
 // replaces whatever it watched before
-export function subscribeMessage(subscriptions: Subscription[]): string {
+export function subscribeMessage(subscriptions: WatchSubscription[]): string {
   return JSON.stringify({ type: 'subscribe', subscriptions })
 }
 
-/** What tells a ticker at an interval apart from another. */
-export function subscriptionKey({ symbol, interval }: Subscription): string {
-  return `${symbol} ${interval}`
+/** An option contract's live price (spec 31), by IB's contract id: no interval, no candle stream. */
+export type ContractSubscription = { con_id: number }
+
+/** What the socket watches: a ticker at an interval, or a contract's price. */
+export type WatchSubscription = Subscription | ContractSubscription
+
+/** What tells a ticker at an interval, or a contract, apart from another. */
+export function subscriptionKey(subscription: WatchSubscription): string {
+  if ('con_id' in subscription) return `contract ${subscription.con_id}`
+  return `${subscription.symbol} ${subscription.interval}`
 }
 
 /** Each of subscriptions once, in their order. */
-export function distinctSubscriptions(subscriptions: Subscription[]): Subscription[] {
+export function distinctSubscriptions(subscriptions: WatchSubscription[]): WatchSubscription[] {
   const seen = new Set<string>()
   return subscriptions.filter((subscription) => {
     const key = subscriptionKey(subscription)
@@ -90,7 +98,7 @@ export function entryWatchMessage(watch: EntryWatch | null): string {
 }
 
 /** The same for the same subscriptions, whatever their order or repeats. */
-export function subscriptionsKey(subscriptions: Subscription[]): string {
+export function subscriptionsKey(subscriptions: WatchSubscription[]): string {
   return JSON.stringify(distinctSubscriptions(subscriptions).map(subscriptionKey).sort())
 }
 
@@ -105,13 +113,14 @@ export function subscriptionsKey(subscriptions: Subscription[]): string {
  * it turns false.
  */
 export function useBackendSocket(
-  subscriptions: Subscription[],
+  subscriptions: WatchSubscription[],
   onLive: (
     message:
       | LiveMessage
       | AccountMessage
       | WatchlistMessage
       | EntryQuoteMessage
+      | ContractSpotMessage
       | SettingsMessage
       | LoadedMessage
       | OrderRejectedMessage,
@@ -122,7 +131,7 @@ export function useBackendSocket(
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
-  const subscriptionsRef = useRef<Subscription[]>([])
+  const subscriptionsRef = useRef<WatchSubscription[]>([])
   const onLiveRef = useRef(onLive)
   const watchlistRef = useRef(watchlist)
   const entryWatchRef = useRef(entryWatch)

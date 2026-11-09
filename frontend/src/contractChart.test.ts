@@ -1,0 +1,120 @@
+import { describe, expect, test } from "vitest";
+import {
+  contractNotices,
+  entryLevel,
+  foldSpot,
+  positionClosed,
+  type ContractTarget,
+} from "./contractChart.ts";
+import type { AccountMessage, Candle, PositionRow } from "./types.ts";
+
+const TARGET: ContractTarget = {
+  conId: 712345,
+  name: "SPY 06 Nov 26 650 C",
+  avgPrice: 4.2,
+  symbol: "SPY",
+};
+
+// 2026-11-09 09:30 ET (14:30 UTC), 5-minute candles
+const OPEN = Date.UTC(2026, 10, 9, 14, 30) / 1000;
+function candle(time: number, price: number): Candle {
+  return { time, open: price, high: price, low: price, close: price, volume: 10 };
+}
+
+describe("entryLevel", () => {
+  test("is a labelled line at the average entry price", () => {
+    const level = entryLevel(4.2);
+    expect(level.price).toBe(4.2);
+    expect(level.title).toBe("Avg entry");
+    expect(level.label).toBe("Avg entry 4.20");
+  });
+});
+
+describe("foldSpot", () => {
+  test("moves the close of the candle the price falls in, widening its range", () => {
+    const candles = [candle(OPEN, 4)];
+    const [folded] = foldSpot(candles, 4.5, OPEN + 60, "5m");
+    expect(folded).toEqual({ ...candles[0], high: 4.5, close: 4.5 });
+    const [lower] = foldSpot(candles, 3.5, OPEN + 120, "5m");
+    expect(lower).toMatchObject({ low: 3.5, close: 3.5, high: 4, open: 4 });
+  });
+
+  test("opens the next candle when the price is past the last one, in the same session", () => {
+    const folded = foldSpot([candle(OPEN, 4)], 4.8, OPEN + 330, "5m");
+    expect(folded).toHaveLength(2);
+    expect(folded[1]).toEqual({
+      time: OPEN + 300,
+      open: 4.8,
+      high: 4.8,
+      low: 4.8,
+      close: 4.8,
+      volume: null,
+    });
+  });
+
+  test("skips empty candles to the one the price falls in", () => {
+    const folded = foldSpot([candle(OPEN, 4)], 4.8, OPEN + 17 * 60, "5m");
+    expect(folded.at(-1)?.time).toBe(OPEN + 900);
+  });
+
+  test("ignores a price after the close, or on another day", () => {
+    const last = candle(OPEN + 6 * 3600 + 25 * 60, 4); // 15:55
+    const candles = [last];
+    expect(foldSpot(candles, 5, last.time + 300, "5m")).toBe(candles);
+    expect(foldSpot(candles, 5, last.time + 86_400, "5m")).toBe(candles);
+  });
+
+  test("ignores a price after the close even where the last candle is long enough to hold it", () => {
+    const candles = [candle(OPEN + 3600 * 5, 4)]; // 14:30, a 1h candle
+    expect(foldSpot(candles, 5, OPEN + 6.5 * 3600 + 60, "1h")).toBe(candles);
+    expect(foldSpot(candles, 5, OPEN + 6 * 3600, "1h")).not.toBe(candles);
+  });
+
+  test("ignores a price before the last candle, and does nothing with no candles", () => {
+    const candles = [candle(OPEN, 4)];
+    expect(foldSpot(candles, 9, OPEN - 10, "5m")).toBe(candles);
+    expect(foldSpot([], 9, OPEN, "5m")).toEqual([]);
+  });
+
+  test("leaves the given candles as they were", () => {
+    const candles = [candle(OPEN, 4)];
+    foldSpot(candles, 5, OPEN + 10, "5m");
+    expect(candles[0].close).toBe(4);
+  });
+});
+
+function accountWith(ids: number[], stale = false) {
+  return {
+    type: "account",
+    available: true,
+    stale,
+    positions: ids.map((id) => ({ id }) as PositionRow),
+  } as unknown as AccountMessage;
+}
+
+describe("positionClosed", () => {
+  test("is false while the position is among the account's", () => {
+    expect(positionClosed(TARGET, accountWith([1, 712345]))).toBe(false);
+  });
+
+  test("is true once the account no longer lists it", () => {
+    expect(positionClosed(TARGET, accountWith([1]))).toBe(true);
+    expect(positionClosed(TARGET, accountWith([], true))).toBe(true);
+  });
+
+  test("is false while nothing is known of the account", () => {
+    expect(positionClosed(TARGET, null)).toBe(false);
+    const none = { type: "account", available: false, stale: false, account: null } as AccountMessage;
+    expect(positionClosed(TARGET, none)).toBe(false);
+  });
+});
+
+describe("contractNotices", () => {
+  test("says the position closed, in English", () => {
+    expect(contractNotices({ closed: true })).toEqual(["Position closed"]);
+  });
+
+  test("says nothing while it is open", () => {
+    expect(contractNotices({ closed: false })).toEqual([]);
+  });
+});

@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import type { ContractTarget } from "../contractChart.ts";
 import {
   accountNotices,
   limitParts,
@@ -23,6 +24,7 @@ import {
   orderPrice,
   pnlTone,
   rowTicker,
+  positionTarget,
   sideTone,
   sortPositions,
   sortTrades,
@@ -57,6 +59,8 @@ type Props = {
   onTab: (tab: ActivityTab) => void;
   // A row clicked: the ticker of its underlying, to load in the active chart
   onLoad: (symbol: string) => void;
+  // A position row of an option clicked: its contract, to chart in the active chart
+  onLoadContract: (contract: ContractTarget) => void;
   // Whether a Close dialog is open, so the page's keys wait for it
   onClosing: (open: boolean) => void;
 };
@@ -87,6 +91,7 @@ export function AccountDrawer({
   onHeight,
   onTab,
   onLoad,
+  onLoadContract,
   onClosing,
 }: Props) {
   const windowHeight = useWindowHeight();
@@ -187,6 +192,7 @@ export function AccountDrawer({
               positions={account.positions}
               mode={account.mode}
               onLoad={onLoad}
+              onLoadContract={onLoadContract}
               onClosing={onClosing}
             />
             <ActivityPanel
@@ -356,30 +362,42 @@ function Pnl({
 function InstrumentRow({
   instrument,
   onLoad,
+  position,
+  onLoadContract,
   className,
   children,
 }: {
   instrument: Instrument;
   onLoad: (symbol: string) => void;
+  // A position row: an option's loads its own contract (spec 31)
+  position?: PositionRow;
+  onLoadContract?: (contract: ContractTarget) => void;
   className?: string;
   children: React.ReactNode;
 }) {
   const ticker = rowTicker(instrument);
+  const target = position && onLoadContract ? positionTarget(position) : null;
+  const contract = target?.kind === "contract" ? target.contract : null;
+  const loads = ticker !== null;
+  const load = () => {
+    if (contract && onLoadContract) onLoadContract(contract);
+    else if (ticker !== null) onLoad(ticker);
+  };
   return (
     <tr
       className={
-        [ticker === null ? null : "account-row-loads", className]
+        [loads ? "account-row-loads" : null, className]
           .filter(Boolean)
           .join(" ") || undefined
       }
-      onClick={ticker === null ? undefined : () => onLoad(ticker)}
+      onClick={loads ? load : undefined}
     >
       <td>
         <button
           type="button"
           className="account-row-button"
-          disabled={ticker === null}
-          title={ticker === null ? undefined : `Load ${ticker}`}
+          disabled={!loads}
+          title={!loads ? undefined : `Load ${contract?.name ?? ticker}`}
         >
           {instrumentName(instrument)}
         </button>
@@ -393,11 +411,13 @@ function PositionsTable({
   positions,
   mode,
   onLoad,
+  onLoadContract,
   onClosing,
 }: {
   positions: PositionRow[];
   mode: "paper" | "live";
   onLoad: (symbol: string) => void;
+  onLoadContract: (contract: ContractTarget) => void;
   onClosing: (open: boolean) => void;
 }) {
   // The holding being closed, whole or half, until the dialog is answered
@@ -425,7 +445,13 @@ function PositionsTable({
         </thead>
         <tbody>
           {sortPositions(positions).map((row) => (
-            <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
+            <InstrumentRow
+              key={row.id}
+              instrument={row}
+              onLoad={onLoad}
+              position={row}
+              onLoadContract={onLoadContract}
+            >
               <td className="num">{formatQty(row.qty)}</td>
               <td className="num">{formatAmount(row.avg_price)}</td>
               <td className="num">{formatAmount(row.cost)}</td>

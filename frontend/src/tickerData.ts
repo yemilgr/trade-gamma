@@ -9,6 +9,7 @@ import type {
   BookSample,
   Candle,
   CandleMessage,
+  ContractSpotMessage,
   Group,
   LiquidityMessage,
   LiveMessage,
@@ -118,6 +119,29 @@ export class CandleListeners {
     return () => {
       those.delete(listener)
       if (those.size === 0 && this.listeners.get(key) === those) this.listeners.delete(key)
+    }
+  }
+
+  private readonly contractListeners = new Map<number, Set<(price: number, ts: number) => void>>()
+
+  /** Hear each price of the contract (spec 31) with its time in Unix seconds; returns what stops hearing them. */
+  listenContract(conId: number, listener: (price: number, ts: number) => void): () => void {
+    const those = this.contractListeners.get(conId) ?? new Set()
+    those.add(listener)
+    this.contractListeners.set(conId, those)
+    return () => {
+      those.delete(listener)
+      if (those.size === 0 && this.contractListeners.get(conId) === those) {
+        this.contractListeners.delete(conId)
+      }
+    }
+  }
+
+  /** Hand message's price to those hearing its contract. */
+  sendContract(message: ContractSpotMessage) {
+    const ts = Date.parse(message.ts) / 1000
+    for (const listener of this.contractListeners.get(message.con_id) ?? []) {
+      listener(message.price, ts)
     }
   }
 

@@ -110,6 +110,9 @@ export type AccountMessage =
 
 export type SpotMessage = { type: 'spot'; symbol: string; price: number; ts: string }
 
+// An option contract's last price (spec 31): there is no candle stream for it
+export type ContractSpotMessage = { type: 'contract_spot'; con_id: number; price: number; ts: string }
+
 // The candle in progress, each time it changes
 export type CandleMessage = { type: 'candle'; symbol: string; interval: Interval; bar: Candle }
 
@@ -249,4 +252,5 @@ export type ServerMessage =
   | AccountMessage
   | WatchlistMessage
   | EntryQuoteMessage
+  | ContractSpotMessage
   | LiveMessage

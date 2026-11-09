@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { limitsOf, loadDrawer, saveDrawer, type TradingLimits } from './account.ts'
+import { positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   fetchDrawings,
   fetchLiquidity,
@@ -129,7 +130,7 @@ import {
   useBackendSocket,
   type ConnectionStatus,
   type EntryWatch,
-  type Subscription,
+  type WatchSubscription,
 } from './ws.ts'
 
 const NO_STRINGS: string[] = []
@@ -261,6 +262,9 @@ function App() {
   // The account as last heard, and whether its drawer is open and how tall
   const [account, setAccount] = useState<AccountMessage | null>(null)
   const [drawer, setDrawer] = useState(loadDrawer)
+  // The option a chart shows instead of its ticker (spec 31), by the chart's
+  // index: temporary, never saved, replaced by loading any ticker in it
+  const [contract, setContract] = useState<{ index: number; target: ContractTarget } | null>(null)
   // Reconnecting to IB (the top bar's button and its shortcut), whose
   // function is set once the status is known
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
@@ -381,11 +385,15 @@ function App() {
   }
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
-  const loadedCharts = shownReports.flatMap((report) => report.loaded ?? [])
-  const subscriptions: Subscription[] = loadedCharts.map(({ symbol, interval }) => ({
-    symbol,
-    interval,
-  }))
+  // The chart showing a contract (spec 31) watches its price instead of its ticker
+  const contractShown = contract !== null && contract.index < shownCount ? contract : null
+  const loadedCharts = shownCharts.flatMap((index) =>
+    index === contractShown?.index ? [] : (reports[index]?.loaded ?? []),
+  )
+  const subscriptions: WatchSubscription[] = [
+    ...loadedCharts.map(({ symbol, interval }) => ({ symbol, interval })),
+    ...(contractShown ? [{ con_id: contractShown.target.conId }] : []),
+  ]
   const recordedKeys = loadedCharts.map(({ symbol, session }) => sessionKey(symbol, session))
   const keptRecorded = only(recorded, recordedKeys)
   if (keptRecorded !== recorded) setRecorded(keptRecorded)
@@ -752,6 +760,7 @@ function App() {
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'candle') candleListeners.send(message)
+    else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
       setQuotes(message.quotes)
       setQuotesStale(message.stale)
@@ -881,6 +890,8 @@ function App() {
   // active chart
   const loadTicker = (ticker: Ticker) => {
     const symbol = ticker.symbol
+    // A ticker replaces the contract the active chart shows
+    setContract((before) => (before?.index === active ? null : before))
     // Another ticker's drawings: none selected, nothing being drawn,
     // and asked for again: none of one seen before (they may have
     // changed since) until they come, the tools disabled meanwhile.
@@ -899,6 +910,16 @@ function App() {
     activeChart()?.load(ticker)
   }
 
+  // An option position clicked: its contract shown in the active chart, with
+  // the drawing tool put away since a contract has no drawings
+  const loadContract = (target: ContractTarget) => {
+    putDrawingToolAway()
+    setContract({ index: active, target })
+  }
+
+  // The active chart's contract, if it shows one: its name is the top bar's
+  const activeContract = contractShown?.index === active ? contractShown.target : null
+
   return (
     <div className="app">
       {/* Its popups say when they're open */}
@@ -908,7 +929,7 @@ function App() {
           onLayoutKind={chooseKind}
           sync={layout.sync}
           onSync={chooseSync}
-          symbol={view.requested.symbol}
+          symbol={activeContract?.name ?? view.requested.symbol}
           latestSession={view.latestSession}
           session={view.session}
           recordedSessions={view.recordedSessions}
@@ -1085,6 +1106,10 @@ function App() {
                 comebacks={comebacks}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
+                contract={contractShown?.index === index ? contractShown.target : null}
+                contractClosed={
+                  contractShown?.index === index && positionClosed(contractShown.target, account)
+                }
                 maximize={
                   shownCount > 1
                     ? {
@@ -1115,6 +1140,7 @@ function App() {
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
         onLoad={(symbol) => loadTicker(typedTicker(symbol))}
+        onLoadContract={loadContract}
         onClosing={setCloseDialogOpen}
       />
       </div>
