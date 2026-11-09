@@ -104,6 +104,8 @@ class FakeIB:
         # (qualifying a Contract with just its conId), spec 31
         self.midpoint_bars: list[BarData] = []
         self.known_contracts: dict[int, Contract] = {}
+        # conIds whose qualifying never gets an answer
+        self.unanswered_con_ids: set[int] = set()
         self.historical_requests: list[SimpleNamespace] = []
         # keepUpToDate subscriptions still open
         self.bar_streams: list[BarDataList] = []
@@ -394,6 +396,9 @@ class FakeIB:
             # A contract named by its conId alone: one IB knows, or None
             if not contract.symbol and contract.conId:
                 self.qualify_requests.append(f"conId {contract.conId}")
+                await asyncio.sleep(0)
+                if contract.conId in self.unanswered_con_ids:
+                    await asyncio.Future()
                 qualified.append(self.known_contracts.get(contract.conId))
                 continue
             self.qualify_requests.append(contract.symbol)

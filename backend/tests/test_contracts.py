@@ -1,6 +1,7 @@
 """Resolving the ticker typed in the UI to the underlying contract IB knows,
 and the option contracts of its strike window."""
 
+import asyncio
 from collections import defaultdict
 from datetime import date, datetime
 
@@ -373,3 +374,15 @@ async def test_a_chain_ib_never_answers_for_is_no_answer(contracts_at, ib, quick
 def test_no_answer_is_a_connection_error():
     # Which the API answers with a 503, and the cycle logs as a warning
     assert issubclass(NoAnswer, ConnectionError)
+
+
+async def test_lookups_of_the_same_con_id_at_once_share_the_request(ib):
+    from ib_async import Option
+
+    ib.known_contracts[7] = Option("SPY", "20261121", 600, "C", "SMART", "100", "USD", conId=7)
+    contracts = Contracts(ib, 3, 2)
+
+    first, second = await asyncio.gather(contracts.by_con_id(7), contracts.by_con_id(7))
+
+    assert first is second
+    assert ib.qualify_requests == ["conId 7"]

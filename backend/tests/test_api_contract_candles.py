@@ -73,6 +73,23 @@ def test_with_no_trades_the_candles_of_a_contract_come_from_midpoint_without_vol
     assert {c["volume"] for c in response.json()} == {None}
 
 
+def test_the_same_contract_and_interval_asked_again_within_seconds_is_not_asked_of_ib_again(
+    serve, ports, ib, option, clock
+):
+    ib.session_bars = weekday_bars(date(2026, 10, 22), 3)
+    with serve(ports.listen()) as client:
+        first = get(client)
+        second = get(client)
+        get(client, interval="1h")
+        assert len(ib.historical_requests) == 2
+        clock.advance(60)
+        third = get(client)
+
+    assert second.json() == first.json() == third.json()
+    assert second.headers["X-Candles-Source"] == "TRADES"
+    assert len(ib.historical_requests) == 3
+
+
 def test_a_contract_with_no_candles_of_either_kind_is_a_404_with_the_reason(
     serve, ports, ib, option
 ):

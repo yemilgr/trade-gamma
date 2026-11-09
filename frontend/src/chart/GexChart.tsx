@@ -1000,7 +1000,6 @@ export function GexChart({
     current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the chart's own candles are read; only a new theme redoes the volume
   }, [theme])
 
   useEffect(() => {

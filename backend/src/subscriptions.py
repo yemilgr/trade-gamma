@@ -129,18 +129,28 @@ class Subscriptions:
         found_by_id: dict[int, Contract] = {}
         if self.ib.isConnected():
             self._pending.pop(client, None)
+            # Each lookup at once: one IB is slow to answer doesn't hold the
+            # rest back
+            symbols = list(dict.fromkeys(symbol for symbol, _ in wanted))
+            looked_up = await asyncio.gather(
+                *(self.contracts.underlying(symbol) for symbol in symbols),
+                *(self.contracts.by_con_id(con_id) for con_id in con_ids),
+                return_exceptions=True,
+            )
+            by_symbol: dict[str, Contract] = {}
+            for name, result in zip([*symbols, *con_ids], looked_up, strict=True):
+                if isinstance(result, (UnknownTicker, ConnectionError)):
+                    what = f"contract {name}" if isinstance(name, int) else name
+                    log.warning("Not subscribing to %s: %s", what, result)
+                elif isinstance(result, BaseException):
+                    raise result
+                elif isinstance(name, int):
+                    found_by_id[name] = result
+                else:
+                    by_symbol[name] = result
             for symbol, interval in wanted:
-                try:
-                    contract = await self.contracts.underlying(symbol)
-                except (UnknownTicker, ConnectionError) as error:
-                    log.warning("Not subscribing to %s: %s", symbol, error)
-                    continue
-                found[Subscription(contract.symbol, interval)] = contract
-            for con_id in con_ids:
-                try:
-                    found_by_id[con_id] = await self.contracts.by_con_id(con_id)
-                except (UnknownTicker, ConnectionError) as error:
-                    log.warning("Not subscribing to contract %s: %s", con_id, error)
+                if symbol in by_symbol:
+                    found[Subscription(by_symbol[symbol].symbol, interval)] = by_symbol[symbol]
         # IB may have dropped while the tickers were looked up
         if not self.ib.isConnected():
             self._pending[client] = (wanted, con_ids)

@@ -419,3 +419,28 @@ async def test_releasing_a_level_1_line_while_ib_is_down_cancels_nothing(subscri
     subscriptions.release_level_1(contract)
 
     assert ib.market_data_log == ["+SPY"]
+
+
+async def test_contracts_ib_never_answers_for_are_waited_for_together_and_the_rest_subscribed(
+    subscriptions, ib, monkeypatch, caplog
+):
+    import time
+
+    from ib_async import Option
+
+    from src import answers
+
+    monkeypatch.setattr(answers, "ANSWER_SECONDS", 0.3)
+    ib.known_contracts[7] = Option("SPY", "20261121", 600, "C", "SMART", "100", "USD", conId=7)
+    ib.unanswered_con_ids.update({8, 9})
+    client = []
+
+    started = time.monotonic()
+    await subscriptions.subscribe(client.append, [("SPY", "5m")], [8, 9, 7])
+    elapsed = time.monotonic() - started
+
+    # One wait for both, not one after the other
+    assert elapsed < 0.55
+    await until(lambda: ib.bar_streams and ib.market_data)
+    assert "Not subscribing to contract 8" in caplog.text
+    assert "Not subscribing to contract 9" in caplog.text

@@ -177,6 +177,10 @@ def _weekdays(first: date, last: date) -> int:
     return sum((first + timedelta(days=n)).weekday() < 5 for n in range((last - first).days + 1))
 
 
+# How long a contract's candles are served again without asking IB (spec 31)
+CONTRACT_CANDLES_TTL = timedelta(seconds=15)
+
+
 class CandleCache:
     """The history of a ticker's candles at an interval, served from the
     candles cache, asking IB only for what's missing from it."""
@@ -200,6 +204,10 @@ class CandleCache:
         # The requests to IB in progress, by (ticker, interval), and (ticker,
         # interval, "pre") for the pre-market's
         self._fetching: dict[tuple[str, ...], asyncio.Task[Any]] = {}
+        # What IB last said of a contract's candles (spec 31), by (con_id,
+        # interval), and until when it serves: a click or an interval switch
+        # again soon asks IB nothing, which paces historical requests
+        self._contract_cache: dict[tuple[int, Interval], tuple[datetime, list[dict], str]] = {}
 
     def apply(self, config: Config):
         """Bring config's sessions of history, and its pre-market candles,
@@ -266,6 +274,9 @@ class CandleCache:
         is down or if it fails to answer."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
+        kept = self._contract_cache.get((con_id, interval))
+        if kept is not None and self._now() < kept[0]:
+            return list(kept[1]), kept[2]
         contract = await self.contracts.by_con_id(con_id)
         for what in ("TRADES", "MIDPOINT"):
             bars = await answered(
@@ -280,7 +291,10 @@ class CandleCache:
                 f"the {interval} {what} candles of contract {con_id}",
             )
             if bars:
-                return [candle(bar) for bar in bars], what
+                candles = [candle(bar) for bar in bars]
+                until = self._now() + CONTRACT_CANDLES_TTL
+                self._contract_cache[(con_id, interval)] = (until, candles, what)
+                return list(candles), what
         raise NoCandles(f"IB has no candles for contract {con_id}")
 
     async def update(self, symbol: str, interval: Interval):

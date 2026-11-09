@@ -126,18 +126,16 @@ def wanted_subscriptions(message: dict) -> tuple[list[tuple[str, Interval]], lis
     if not isinstance(entries, list):
         log.warning("Ignoring an invalid subscribe message: %s", message)
         return None
-    wanted: list[tuple[str, Interval]] = []
-    contracts: list[int] = []
-    # Each one asked for, in the message's order
-    order: list[tuple[str, Interval] | int] = []
+    # Each one asked for, in the message's order: a contract as its con_id,
+    # a ticker as (symbol, interval)
+    asked: list[tuple[str, Interval] | int] = []
     for entry in entries:
         if isinstance(entry, dict) and "con_id" in entry:
             con_id = entry["con_id"]
             if not isinstance(con_id, int) or isinstance(con_id, bool) or con_id <= 0:
                 log.warning("Ignoring an invalid subscription: %s", entry)
-            elif con_id not in contracts:
-                contracts.append(con_id)
-                order.append(con_id)
+            elif con_id not in asked:
+                asked.append(con_id)
             continue
         symbol = entry.get("symbol") if isinstance(entry, dict) else None
         interval = entry.get("interval") if isinstance(entry, dict) else None
@@ -145,22 +143,17 @@ def wanted_subscriptions(message: dict) -> tuple[list[tuple[str, Interval]], lis
             log.warning("Ignoring an invalid subscription: %s", entry)
             continue
         # As Contracts.underlying reads it, so spy and SPY count once
-        symbol = symbol.strip().upper()
-        if (symbol, interval) not in wanted:
-            wanted.append((symbol, interval))
-            order.append((symbol, interval))
-    if len(order) > MAX_SUBSCRIPTIONS:
+        ticker = (symbol.strip().upper(), interval)
+        if ticker not in asked:
+            asked.append(ticker)
+    if len(asked) > MAX_SUBSCRIPTIONS:
         log.warning(
-            "Subscribing to only the first %d of %d: %s, contracts %s",
-            MAX_SUBSCRIPTIONS,
-            len(order),
-            wanted,
-            contracts,
+            "Subscribing to only the first %d of %d: %s", MAX_SUBSCRIPTIONS, len(asked), asked
         )
         # The first ones in the message's order
-        kept = order[:MAX_SUBSCRIPTIONS]
-        wanted = [w for w in wanted if w in kept]
-        contracts = [c for c in contracts if c in kept]
+        asked = asked[:MAX_SUBSCRIPTIONS]
+    contracts = [one for one in asked if isinstance(one, int)]
+    wanted = [one for one in asked if not isinstance(one, int)]
     return wanted, contracts
 
 

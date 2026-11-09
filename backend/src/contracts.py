@@ -169,6 +169,9 @@ class Contracts:
         self._underlyings: dict[str, Contract] = {}
         # Those qualified by conId
         self._by_con_id: dict[int, Contract] = {}
+        # The lookups by conId in progress: another for the same one waits
+        # for it rather than asking IB again
+        self._looking_up: dict[int, asyncio.Task[Contract]] = {}
         # By the underlying's conId: the session's band, and the regular
         # trading hours IB listed on that session's date
         self._bands: dict[int, _Band] = {}
@@ -199,6 +202,14 @@ class Contracts:
         recognise it, and NoAnswer if it doesn't answer."""
         if con_id in self._by_con_id:
             return self._by_con_id[con_id]
+        task = self._looking_up.get(con_id)
+        if task is None:
+            task = self._looking_up[con_id] = asyncio.create_task(self._qualify_con_id(con_id))
+            task.add_done_callback(lambda _: self._looking_up.pop(con_id, None))
+        # Shielded: a caller giving up doesn't cancel the others' lookup
+        return await asyncio.shield(task)
+
+    async def _qualify_con_id(self, con_id: int) -> Contract:
         [contract] = await answered(
             self.ib.qualifyContractsAsync(Contract(conId=con_id, exchange="SMART")),
             f"which contract {con_id} is",
