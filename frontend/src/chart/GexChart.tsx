@@ -593,18 +593,6 @@ export function GexChart({
     orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected }
   })
   useEffect(() => {
-    const current = chartRef.current!
-    current.orderLines.setLines(orderLines)
-    // The line is where it was dropped until the account shows the new price,
-    // then where the account has it (what held it at the drop gives way)
-    current.orderLines.setPending(
-      orderPending && { id: orderPending.id, price: orderPending.price, outside: false },
-    )
-  }, [orderLines, orderPending])
-  useEffect(() => {
-    if (!pressingOrderRef.current) chartRef.current!.orderLines.setDrag(null)
-  }, [orderPending])
-  useEffect(() => {
     drawingPropsRef.current = {
       drawings,
       selectedDrawing,
@@ -1082,6 +1070,21 @@ export function GexChart({
       chartRef.current = null
     }
   }, [])
+
+  // The order lines go after the effect that makes the chart: effects run in
+  // the order they're written, and chartRef is null until that one has run
+  useEffect(() => {
+    const current = chartRef.current!
+    current.orderLines.setLines(orderLines)
+    // The line is where it was dropped until the account shows the new price,
+    // then where the account has it (what held it at the drop gives way)
+    current.orderLines.setPending(
+      orderPending && { id: orderPending.id, price: orderPending.price, outside: false },
+    )
+  }, [orderLines, orderPending])
+  useEffect(() => {
+    if (!pressingOrderRef.current) chartRef.current!.orderLines.setDrag(null)
+  }, [orderPending])
 
   // Another theme: the colors read again and given to the chart as it is,
   // which neither reloads nor moves the view. The ones the data effects
