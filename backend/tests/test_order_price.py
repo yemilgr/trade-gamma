@@ -1,0 +1,216 @@
+"""Changing the price of a live order from the contract chart (spec 32,
+ticket 02, ADR 0007), through the API: the same order is resent with only its
+price changed."""
+
+import pytest
+from conftest import until
+from ib_async import Option, Order, Stock
+
+CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
+PORT = 7497
+
+
+@pytest.fixture
+def live(serve, ib):
+    ib.accounts = ["DU815011"]
+    with serve(PORT) as client:
+        yield client
+
+
+@pytest.fixture
+def master(live, ib):
+    """The same client, once settings have made it the master (client ID 0)."""
+    assert live.put("/api/settings", json={"ib_client_id": 0}).status_code == 204
+    live.portal.call(until, lambda: len(ib.connections) == 2)
+    return live
+
+
+@pytest.fixture
+def held(ib):
+    """A long of 2 calls bought at 3.00 (IB's average cost is per contract)."""
+    ib.accounts = ["DU815011"]
+    ib.set_holding(CALL, 2, market_price=3.5, average_cost=300)
+
+
+def rest(ib, kind: str, price: float, action: str = "SELL", perm_id: int = 1, **fields):
+    """An order of this client on the call, priced as its type says."""
+    prices = {"lmtPrice": price} if kind == "LMT" else {"auxPrice": price}
+    return ib.rest(
+        CALL,
+        Order(
+            action=action, totalQuantity=2, orderType=kind, permId=perm_id, tif="GTC", **prices, **fields
+        ),
+    )
+
+
+def change(client, trade, price):
+    order = trade.order
+    return client.put(f"/api/orders/{order.permId or order.orderId}/price", json={"price": price})
+
+
+def test_a_take_profit_is_resent_with_only_its_price_changed(live, ib, held):
+    target = rest(ib, "LMT", 4.0, parentId=77)
+
+    response = change(live, target, 4.2)
+
+    assert response.status_code == 200
+    assert response.json() == {"order_id": target.order.orderId, "price": 4.2}
+    [(contract, sent)] = ib.placed
+    assert contract.conId == CALL.conId
+    assert (sent.orderId, sent.action, sent.totalQuantity, sent.orderType, sent.parentId, sent.tif) == (
+        target.order.orderId,
+        "SELL",
+        2,
+        "LMT",
+        77,
+        "GTC",
+    )
+    assert sent.lmtPrice == 4.2
+    assert sent.transmit is True
+
+
+def test_a_stop_loss_changes_its_trigger(live, ib, held):
+    stop = rest(ib, "STP", 2.0)
+
+    assert change(live, stop, 2.5).status_code == 200
+    assert ib.placed[0][1].auxPrice == 2.5
+    assert stop.order.auxPrice == 2.5
+
+
+def test_the_price_is_snapped_to_the_options_tick(live, ib, held):
+    target = rest(ib, "LMT", 4.0)
+
+    response = change(live, target, 4.204)
+
+    assert response.json()["price"] == 4.2
+    assert ib.placed[0][1].lmtPrice == 4.2
+
+
+def test_only_the_dragged_order_is_sent_not_its_other_leg(live, ib, held):
+    target = rest(ib, "LMT", 4.0, perm_id=1)
+    stop = rest(ib, "STP", 2.0, perm_id=2)
+
+    change(live, target, 4.5)
+
+    assert [o.orderId for _, o in ib.placed] == [target.order.orderId]
+    assert stop.order.auxPrice == 2.0
+
+
+@pytest.mark.parametrize(("kind", "original", "price"), [("LMT", 4.0, 2.9), ("STP", 2.0, 3.1)])
+def test_a_price_on_the_wrong_side_of_a_long_is_refused(live, ib, held, kind, original, price):
+    order = rest(ib, kind, original)
+
+    response = change(live, order, price)
+
+    assert response.status_code == 409
+    assert "take profit" in response.json()["error"] or "stop loss" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_the_sides_are_the_other_way_round_for_a_short(live, ib):
+    ib.set_holding(CALL, -2, market_price=3.5, average_cost=300)
+    target = rest(ib, "LMT", 2.0, "BUY")
+    stop = rest(ib, "STP", 4.0, "BUY", perm_id=2)
+
+    assert change(live, target, 3.1).status_code == 409
+    assert change(live, stop, 2.9).status_code == 409
+    assert change(live, target, 1.5).status_code == 200
+    assert change(live, stop, 4.5).status_code == 200
+
+
+def test_the_legs_of_a_bracket_not_yet_filled_are_judged_against_its_entry(live, ib):
+    parent = ib.rest(CALL, Order(action="BUY", totalQuantity=2, orderType="LMT", lmtPrice=3.0, permId=1))
+    target = rest(ib, "LMT", 4.0, perm_id=2, parentId=parent.order.orderId)
+
+    assert change(live, target, 2.9).status_code == 409
+    assert change(live, target, 3.5).status_code == 200
+
+
+def test_a_price_of_zero_or_less_is_refused(live, ib, held):
+    stop = rest(ib, "STP", 2.0)
+
+    assert change(live, stop, 0).status_code == 409
+    assert change(live, stop, -1).status_code == 409
+    assert ib.placed == []
+
+
+def test_a_market_order_has_no_price_to_change(live, ib, held):
+    market = ib.rest(CALL, Order(action="SELL", totalQuantity=2, orderType="MKT", permId=5))
+
+    response = change(live, market, 3.0)
+
+    assert response.status_code == 409
+    assert ib.placed == []
+
+
+def test_an_order_of_another_application_is_refused_to_a_client_that_is_not_the_master(live, ib, held):
+    other = rest(ib, "LMT", 4.0)
+    other.order.clientId = 99
+    ib.open_orders = [other]
+
+    response = change(live, other, 4.2)
+
+    assert response.status_code == 409
+    assert "client ID 0" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_the_master_client_changes_the_orders_of_others(master, ib, held):
+    other = rest(ib, "LMT", 4.0)
+    other.order.clientId = 99
+    ib.open_orders = [other]
+
+    response = change(master, other, 4.2)
+
+    assert response.status_code == 200
+    assert other.order.lmtPrice == 4.2
+
+
+def test_a_tws_order_with_no_id_cannot_be_changed_even_by_the_master(master, ib, held):
+    tws = rest(ib, "LMT", 4.0)
+    tws.order.clientId = 0
+    tws.order.orderId = 0
+    ib.open_orders = [tws]
+
+    response = change(master, tws, 4.2)
+
+    assert response.status_code == 409
+    assert ib.placed == []
+
+
+def test_an_order_that_is_gone_is_refused(live, ib, held):
+    gone = rest(ib, "LMT", 4.0)
+    gone.orderStatus.status = "Cancelled"
+
+    response = change(live, gone, 4.2)
+
+    assert response.status_code == 409
+    assert "no longer open" in response.json()["error"]
+
+
+def test_it_is_refused_when_ib_does_not_apply_it(live, ib, held, monkeypatch):
+    monkeypatch.setattr("src.closing.CANCEL_ORDER_TIMEOUT_SECONDS", 0.2)
+    ib.ignores_modifications = True
+    target = rest(ib, "LMT", 4.0)
+
+    response = change(live, target, 4.2)
+
+    assert response.status_code == 409
+    assert "did not confirm" in response.json()["error"]
+
+
+def test_it_is_refused_when_ib_rejects_the_change(live, ib, held):
+    target = rest(ib, "LMT", 4.0)
+    ib.rejects_modifications = True
+
+    response = change(live, target, 4.2)
+
+    assert response.status_code == 409
+    assert "rejected" in response.json()["error"]
+
+
+def test_it_is_a_503_while_ib_is_down(live, ib, held):
+    target = rest(ib, "LMT", 4.0)
+    ib.connected = False
+
+    assert change(live, target, 4.2).status_code == 503

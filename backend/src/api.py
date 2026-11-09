@@ -24,7 +24,7 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import CloseRequest, OpenRequest, Orders
+from .orders import CloseRequest, OpenRequest, Orders, PriceRequest
 from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
@@ -284,7 +284,9 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     search = Search(connection.ib)
-    account = AccountStream(connection.ib, now=now, sleep=sleep)
+    account = AccountStream(
+        connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
+    )
     closer = Closer(connection.ib, lambda: connection.config.ib_client_id, now=now, sleep=sleep)
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
@@ -471,6 +473,18 @@ def create_app(
             return await closer.cancel(order_id)
         finally:
             # Also when IB was slow to confirm: the order may be gone by now
+            await account.refresh_orders()
+
+    @app.put("/api/orders/{order_id}/price")
+    async def change_order_price(order_id: int, body: PriceRequest):
+        """Change the price of a live order (a limit's, a stop's trigger) by
+        resending it with only that changed (spec 32, ADR 0007); `order_id` is
+        the row's `id`. The price is snapped to the tick, and the order's
+        `price` returned; a 409 `{"error"}` when refused or IB doesn't confirm."""
+        require_ib()
+        try:
+            return await closer.change_price(order_id, body.price)
+        finally:
             await account.refresh_orders()
 
     @app.get("/api/account")

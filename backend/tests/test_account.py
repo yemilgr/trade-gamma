@@ -22,7 +22,7 @@ def messages():
 
 @pytest.fixture
 def stream(ib, clock, messages):
-    stream = AccountStream(ib, now=clock.now, sleep=clock.sleep)
+    stream = AccountStream(ib, now=clock.now, sleep=clock.sleep, client_id=lambda: 11)
     stream.add(messages.append)
     return stream
 
@@ -433,6 +433,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "stop": None,
         "tif": "GTC",
         "status": "PreSubmitted",
+        "modifiable": False,  # no client id: placed in TWS
     }
 
 
@@ -451,6 +452,42 @@ async def test_a_stop_and_a_stop_limit_have_their_prices_and_a_market_order_none
     assert (stop["limit"], stop["stop"]) == (None, 680)
     assert (stop_limit["limit"], stop_limit["stop"]) == (679.5, 680)
     assert (market["limit"], market["stop"]) == (None, None)
+
+
+async def test_an_order_is_modifiable_when_priced_and_this_connection_may_change_it(
+    ib, stream, messages
+):
+    def order(perm_id, kind, client, order_id, **prices):
+        trade = make_trade(SPY, "SELL", 1, kind, perm_id=perm_id, **prices)
+        trade.order.clientId, trade.order.orderId = client, order_id
+        return trade
+
+    ib.open_orders = [
+        order(1, "LMT", 11, 5, limit=700),
+        order(2, "STP", 11, 6, stop=680),
+        order(3, "MKT", 11, 7),
+        order(4, "STP LMT", 11, 8, limit=679, stop=680),
+        order(5, "LMT", 99, 9, limit=700),
+        order(6, "LMT", 0, 0, limit=700),
+    ]
+
+    await stream.start()
+
+    assert {row["id"]: row["modifiable"] for row in messages[-1]["orders"]} == {
+        1: True, 2: True, 3: False, 4: False, 5: False, 6: False,
+    }
+
+
+async def test_the_master_client_may_change_the_orders_of_others(ib, clock, messages):
+    stream = AccountStream(ib, now=clock.now, sleep=clock.sleep, client_id=lambda: 0)
+    stream.add(messages.append)
+    other = make_trade(SPY, "SELL", 1, "LMT", limit=700, perm_id=1)
+    other.order.clientId, other.order.orderId = 99, 5
+    ib.open_orders = [other]
+
+    await stream.start()
+
+    assert messages[-1]["orders"][0]["modifiable"] is True
 
 
 async def test_the_children_of_a_bracket_are_orders_like_the_rest(ib, stream, messages):

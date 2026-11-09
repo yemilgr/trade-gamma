@@ -52,3 +52,13 @@ class Snapshot:
     rows: list[ContractRow]
     # The recorded snapshot's id; None until it's recorded
     id: int | None = None
+
+
+def multiplier(contract) -> float:
+    """What IB's average cost of a holding is multiplied by (100 for an option),
+    1 when the contract says none."""
+    try:
+        value = float(contract.multiplier)
+    except (TypeError, ValueError):
+        return 1.0
+    return value if value > 0 else 1.0

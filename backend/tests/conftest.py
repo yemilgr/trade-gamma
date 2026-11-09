@@ -187,6 +187,7 @@ class FakeIB:
         self.cancelled: list[Order] = []
         self.ignores_cancels = False
         self.ignores_modifications = False
+        self.rejects_modifications = False
         self.rejects_orders = False
         self._order_ids = itertools.count(100)
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
@@ -316,6 +317,10 @@ class FakeIB:
             if trade.order.orderId == order.orderId and order.orderId:
                 if not self.ignores_modifications:
                     trade.order.totalQuantity = order.totalQuantity
+                    trade.order.lmtPrice = order.lmtPrice
+                    trade.order.auxPrice = order.auxPrice
+                if self.rejects_modifications:
+                    trade.orderStatus.status = "Inactive"
                 return trade
         return self.rest(
             contract, order, "Inactive" if self.rejects_orders else self.order_status

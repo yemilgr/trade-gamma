@@ -173,3 +173,12 @@ def rank(
         )
 
     return sorted(((op, score(op)) for op in eligible), key=lambda pair: pair[1], reverse=True)
+
+
+def option_tick(mid: float, index: bool) -> float:
+    """The option's tick: a cent, or a nickel over $3 for an index's."""
+    return 0.05 if index and mid >= 3 else 0.01
+
+
+def on_tick(price: float, tick: float) -> float:
+    return round(round(price / tick) * tick, 2)

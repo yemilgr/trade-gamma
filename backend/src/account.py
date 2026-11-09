@@ -10,7 +10,8 @@ from datetime import datetime
 from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import all_open_orders, answered
-from .models import ET
+from .closing import modifiable
+from .models import ET, multiplier
 from .streams import Listener
 
 log = logging.getLogger(__name__)
@@ -68,16 +69,6 @@ def _contract_fields(contract) -> dict:
     }
 
 
-def _multiplier(contract) -> float:
-    """What IB's average cost of a holding is multiplied by (100 for an option),
-    1 when the contract says none."""
-    try:
-        multiplier = float(contract.multiplier)
-    except (TypeError, ValueError):
-        return 1.0
-    return multiplier if multiplier > 0 else 1.0
-
-
 def _percent(amount: float | None, cost: float) -> float | None:
     """amount as a % of what the holding cost (its size, whichever side)."""
     return None if amount is None or not cost else amount / abs(cost) * 100
@@ -128,8 +119,10 @@ class AccountStream:
     """The account's header, sent to every listener as an account message on
     each change."""
 
-    def __init__(self, ib: IB, now: Callable, sleep: Callable):
+    def __init__(self, ib: IB, now: Callable, sleep: Callable, client_id: Callable[[], int]):
         self.ib = ib
+        # The effective client ID, which a settings change may move
+        self.client_id = client_id
         self.now = now
         self.sleep = sleep
         self.listeners: set[Listener] = set()
@@ -285,8 +278,7 @@ class AccountStream:
         mine = trade.order.account in ("", self._account)
         return mine and trade.orderStatus.status in LIVE_STATUSES
 
-    @staticmethod
-    def _order_row(trade: Trade) -> dict:
+    def _order_row(self, trade: Trade) -> dict:
         order = trade.order
         return {
             **_contract_fields(trade.contract),
@@ -301,6 +293,8 @@ class AccountStream:
             "stop": _number(order.auxPrice) if order.orderType in STOP_TYPES else None,
             "tif": order.tif,
             "status": trade.orderStatus.status,
+            # Whether its price can be changed from the chart (spec 32)
+            "modifiable": modifiable(order, self.client_id()),
         }
 
     def _sync_singles(self):
@@ -339,7 +333,7 @@ class AccountStream:
             **_contract_fields(item.contract),
             "id": item.contract.conId,
             "qty": item.position,
-            "avg_price": item.averageCost / _multiplier(item.contract),
+            "avg_price": item.averageCost / multiplier(item.contract),
             "cost": cost,
             "market_value": _number(item.marketValue),
             "unrealized": unrealized,
@@ -356,11 +350,11 @@ class AccountStream:
         row = next((r for r in self._trades if r["id"] == item.contract.conId), None)
         if row is None or row["realized"] is None:
             return 0.0
-        multiplier = _multiplier(item.contract)
+        size = multiplier(item.contract)
         if item.position >= 0:
-            closed = row["sells"] * (row["avg_sell"] or 0.0) * multiplier - row["realized"]
+            closed = row["sells"] * (row["avg_sell"] or 0.0) * size - row["realized"]
         else:
-            closed = row["buys"] * (row["avg_buy"] or 0.0) * multiplier + row["realized"]
+            closed = row["buys"] * (row["avg_buy"] or 0.0) * size + row["realized"]
         return max(closed, 0.0)
 
     def _give_up(self, reason: str):

@@ -25,7 +25,17 @@ from .answers import NoAnswer, answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
-from .options import CONTRACT_MULTIPLIER, Opt, criteria_of, opt_of, rank, reject_reason, tally
+from .options import (
+    CONTRACT_MULTIPLIER,
+    Opt,
+    criteria_of,
+    on_tick,
+    opt_of,
+    option_tick,
+    rank,
+    reject_reason,
+    tally,
+)
 from .refused import Refused
 
 Side = Literal["long", "short"]
@@ -57,6 +67,12 @@ class CloseRequest(BaseModel):
 
     quantity: FiniteFloat
     half: bool = False
+
+
+class PriceRequest(BaseModel):
+    """The new price of a live order, dragged on the contract chart (spec 32)."""
+
+    price: FiniteFloat
 
 
 @dataclass(frozen=True)
@@ -128,7 +144,7 @@ def leg_prices(
     def price(percent: float | None, direction: int, what: str) -> float | None:
         if not percent:
             return None
-        price = _on_tick(entry * (1 + direction * sign * percent / 100), tick)
+        price = on_tick(entry * (1 + direction * sign * percent / 100), tick)
         if price < tick:
             raise Refused(
                 f"{what} of {percent:g}% from {entry:,.2f} gives {price:.2f}: "
@@ -294,7 +310,7 @@ class Orders:
                 raise Refused(
                     f"Budget ${budget:,.2f} can't afford one contract at ${entry:,.2f}"
                 )
-        tick = _option_tick(entry, symbol in INDICES)
+        tick = option_tick(entry, symbol in INDICES)
         stop_loss, take_profit = leg_prices("long", entry, config, tick)
         picked = chosen.contract
         return Plan(
@@ -578,15 +594,6 @@ def _nearest_strikes(contracts: list[Contract], spot: float, count: int) -> list
     return ordered
 
 
-def _option_tick(mid: float, index: bool) -> float:
-    """The option's tick: a cent, or a nickel over $3 for an index's."""
-    return 0.05 if index and mid >= 3 else 0.01
-
-
-def _on_tick(price: float, tick: float) -> float:
-    return round(round(price / tick) * tick, 2)
-
-
 def _option_price(mid: float, index: bool) -> float:
     """The middle of a quote on the option's tick."""
-    return _on_tick(mid, _option_tick(mid, index))
+    return on_tick(mid, option_tick(mid, index))

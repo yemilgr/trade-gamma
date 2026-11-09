@@ -16,6 +16,9 @@ from datetime import datetime
 from ib_async import IB, MarketOrder, Trade
 
 from .answers import all_open_orders
+from .contracts import INDICES
+from .models import multiplier
+from .options import on_tick, option_tick
 from .refused import Refused
 
 log = logging.getLogger(__name__)
@@ -26,6 +29,22 @@ CANCEL_TIMEOUT_SECONDS = 5.0
 # confirm a resting limit, which a Close can't wait for (it holds the position)
 CANCEL_ORDER_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.1
+
+
+# The order types whose price can be changed from the chart, and the order
+# field that holds it: a limit's price, a stop's trigger
+PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice"}
+
+
+def modifiable(order, client_id: int) -> bool:
+    """Whether this connection can change the order's price: one with a single
+    price, with a client id (a TWS order has none until that client binds it),
+    its own or, as the master client (ID 0), anyone's."""
+    return (
+        order.orderType in PRICE_FIELDS
+        and order.orderId != 0
+        and (order.clientId == client_id or client_id == 0)
+    )
 
 
 def routable(contract):
@@ -203,6 +222,112 @@ class Closer:
             )
             raise Refused(f"IB did not confirm cancelling the order on {name}{hint}")
         return {"cancelled": [t.order.permId or t.order.orderId for t in group]}
+
+    async def change_price(self, order_id: int, price: float) -> dict:
+        """Resend a live order with only its price changed (spec 32, ADR 0007):
+        a limit's price or a stop's trigger, snapped to the tick. Quantity,
+        side, type and the rest of its Bracket are untouched. `order_id` is the
+        one the orders list shows. Refused when this connection can't modify
+        it, the price is on the wrong side for a take profit or a stop loss,
+        or IB doesn't take the change."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        trades = await self._live_orders()
+        target = next(
+            (t for t in trades if (t.order.permId or t.order.orderId) == order_id), None
+        )
+        if target is None:
+            raise Refused("That order is no longer open")
+        order, contract = target.order, target.contract
+        name = contract.localSymbol or contract.symbol
+        field = PRICE_FIELDS.get(order.orderType)
+        if field is None:
+            raise Refused(f"A {order.orderType} order has no single price to change here")
+        if order.orderId == 0:
+            raise Refused(
+                f"The order on {name} was placed in TWS and has no API id: change it in TWS"
+            )
+        if order.clientId != self.client_id() and self.client_id() != 0:
+            raise Refused(
+                f"The order on {name} belongs to another application: IB only lets the "
+                "master API client (client ID 0) change it; set IB_CLIENT_ID=0 or change it in TWS"
+            )
+        tick = option_tick(price, contract.symbol in INDICES) if contract.secType == "OPT" else 0.01
+        snapped = on_tick(price, tick)
+        if snapped <= 0:
+            raise Refused("The price must be above zero")
+        self._refuse_wrong_side(target, trades, snapped, name)
+
+        new = copy.copy(order)
+        setattr(new, field, snapped)
+        new.transmit = True  # legs of a Bracket were placed untransmitted
+        trade = self.ib.placeOrder(routable(contract), new)
+        log.info(
+            "Changing %s [%s] on %s: %s %s -> %s",
+            order.orderType, order.orderId, name, field, getattr(order, field), snapped,
+        )
+        # IB confirms by updating the resting order, or by turning it down
+        if not await self._wait_until(
+            lambda: trade.isDone() or getattr(trade.order, field) == snapped,
+            CANCEL_ORDER_TIMEOUT_SECONDS,
+        ) or (trade.isDone() and getattr(trade.order, field) != snapped):
+            raise Refused(f"IB did not confirm the new price of the order on {name}")
+        if trade.isDone():
+            raise Refused(f"IB rejected the new price of the order on {name}")
+        return {"order_id": order.orderId, "price": snapped}
+
+    def _refuse_wrong_side(self, target: Trade, trades: list[Trade], price: float, name: str):
+        """A take profit (limit) stays beyond what it protects and a stop loss
+        short of it: of its entry while the entry rests (a Bracket's legs), else
+        of the holding's average price when it closes it. Orders that protect
+        nothing are free."""
+        order = target.order
+        reference = None
+        parent = next(
+            (
+                t
+                for t in trades
+                if order.parentId
+                and t.order.clientId == order.clientId
+                and t.order.orderId == order.parentId
+            ),
+            None,
+        )
+        if parent is not None:
+            for kind, field in PRICE_FIELDS.items():
+                if parent.order.orderType == kind:
+                    reference = getattr(parent.order, field)
+        else:
+            accounts = self.ib.managedAccounts()
+            held = next(
+                (
+                    i
+                    for i in self.ib.portfolio(accounts[0] if accounts else "")
+                    if i.contract.conId == target.contract.conId
+                ),
+                None,
+            )
+            closes = held is not None and (
+                (held.position > 0 and order.action == "SELL")
+                or (held.position < 0 and order.action == "BUY")
+            )
+            if closes:
+                reference = held.averageCost / multiplier(held.contract)
+        if reference is None:
+            return
+        # Selling closes a long, whose profit lies above what it cost
+        up = order.action == "SELL"
+        if order.orderType == "LMT":
+            if price <= reference if up else price >= reference:
+                raise Refused(
+                    f"A take profit on {name} must be {'above' if up else 'below'} "
+                    f"{reference:,.2f}, where it was entered"
+                )
+        elif price >= reference if up else price <= reference:
+            raise Refused(
+                f"A stop loss on {name} must be {'below' if up else 'above'} "
+                f"{reference:,.2f}, where it was entered"
+            )
 
     async def _live_orders(self) -> list[Trade]:
         """The live orders of the account of every application: this client's
