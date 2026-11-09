@@ -110,21 +110,21 @@
   --grid: #2a2e39;
 }
 
-/* Mono: up candles hollow (a transparent body, the border and wick light) */
+/* Mono: black, with solid white up candles and slate-blue down ones */
 [data-theme='mono'] {
-  --bg: #0b0b0c;
-  --panel: #121214;
+  --bg: #000000;
+  --panel: #0a0a0b;
   --border: #26262a;
   --text: #e4e4e7;
   --text-muted: #8b8b93;
-  --volume-positive: rgba(228, 228, 231, 0.25);
-  --volume-negative: rgba(107, 107, 115, 0.35);
-  --candle-up-body: transparent;
-  --candle-up-border: #e4e4e7;
-  --candle-up-wick: #e4e4e7;
-  --candle-down-body: #6b6b73;
-  --candle-down-border: #6b6b73;
-  --candle-down-wick: #6b6b73;
+  --volume-positive: rgba(255, 255, 255, 0.25);
+  --volume-negative: rgba(110, 127, 160, 0.35);
+  --candle-up-body: #ffffff;
+  --candle-up-border: #ffffff;
+  --candle-up-wick: #ffffff;
+  --candle-down-body: #6e7fa0;
+  --candle-down-border: #6e7fa0;
+  --candle-down-wick: #6e7fa0;
   --grid: transparent;
 }
 
@@ -225,7 +225,7 @@
   --candle-up-body: rgba(208, 212, 222, 0.71);
   --candle-up-border: #000000;
   --candle-up-wick: #000000;
-  --candle-down-body: rgba(97, 110, 141, 0.71);
+  --candle-down-body: rgba(72, 83, 109, 0.71);
   --candle-down-border: #000000;
   --candle-down-wick: #000000;
   --grid: transparent;

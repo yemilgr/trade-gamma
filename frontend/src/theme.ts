@@ -41,7 +41,7 @@ export const THEMES: readonly Theme[] = [
     name: 'Slate',
     ramp: DARK_RAMP,
   },
-  // Dark, with hollow up candles: Midnight's ramp too
+  // Black, with white up candles and slate-blue down ones: Midnight's ramp too
   {
     id: 'mono',
     name: 'Mono',

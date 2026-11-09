@@ -80,7 +80,7 @@ describe("THEMES", () => {
     expect(themeOf("slate").id).toBe("slate");
   });
 
-  test("Mono follows Slate, with a hollow up candle in index.css", () => {
+  test("Mono follows Slate, with white up candles and slate-blue down ones in index.css", () => {
     expect(THEMES.map(({ id }) => id).slice(0, 3)).toEqual([
       "midnight",
       "slate",
@@ -89,9 +89,9 @@ describe("THEMES", () => {
     expect(themeOf("mono").name).toBe("Mono");
     const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
     const block = /\[data-theme='mono'\] \{([^}]*)\}/.exec(css)![1];
-    expect(block).toMatch(/--candle-up-body:\s*transparent;/);
-    expect(block).toMatch(/--candle-up-border:\s*#e4e4e7;/);
-    expect(block).toMatch(/--candle-down-body:\s*#6b6b73;/);
+    expect(block).toMatch(/--candle-up-body:\s*#ffffff;/);
+    expect(block).toMatch(/--candle-up-border:\s*#ffffff;/);
+    expect(block).toMatch(/--candle-down-body:\s*#6e7fa0;/);
   });
 
   test("the pre-market band's color is a token of the base theme and of each light one (Slate and Mono inherit Midnight's)", () => {
@@ -171,7 +171,7 @@ describe("THEMES", () => {
     const block = /\[data-theme='sora'\] \{([^}]*)\}/.exec(css)![1];
     expect(block).toMatch(/--bg:\s*#f1f1f1;/);
     expect(block).toMatch(/--candle-up-body:\s*rgba\(208, 212, 222, 0\.71\);/);
-    expect(block).toMatch(/--candle-down-body:\s*rgba\(97, 110, 141, 0\.71\);/);
+    expect(block).toMatch(/--candle-down-body:\s*rgba\(72, 83, 109, 0\.71\);/);
     for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
       expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#000000;`));
     expect(block).toMatch(/color-scheme:\s*light;/);
