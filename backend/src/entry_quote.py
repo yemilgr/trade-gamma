@@ -10,7 +10,6 @@ from datetime import datetime
 
 from ib_async import Contract, Ticker
 
-from .answers import answered
 from .contracts import UnknownTicker
 from .spot import NOT_SUBSCRIBED
 from .streams import Listener
@@ -112,13 +111,7 @@ class EntryQuotes:
         contracts = self.subscriptions.contracts
         if con_id is None:
             return await contracts.underlying(symbol)
-        [contract] = await answered(
-            contracts.ib.qualifyContractsAsync(Contract(conId=con_id, exchange="SMART")),
-            f"which contract {con_id} is",
-        )
-        if contract is None:
-            raise UnknownTicker(f"contract {con_id} is not one IB recognises")
-        return contract
+        return await contracts.by_con_id(con_id)
 
     def _build(self, watch: _Watch) -> dict:
         ticker = watch.ticker

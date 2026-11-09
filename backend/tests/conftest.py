@@ -99,6 +99,11 @@ class FakeIB:
         # The bars IB has, and every historical request made: one gets those
         # of the sessions its durationStr spans up to its endDateTime, or now
         self.session_bars: list[BarData] = []
+        # The bars of the requests for whatToShow MIDPOINT (those for TRADES
+        # get session_bars), and the contracts IB knows by conId alone
+        # (qualifying a Contract with just its conId), spec 31
+        self.midpoint_bars: list[BarData] = []
+        self.known_contracts: dict[int, Contract] = {}
         self.historical_requests: list[SimpleNamespace] = []
         # keepUpToDate subscriptions still open
         self.bar_streams: list[BarDataList] = []
@@ -386,6 +391,11 @@ class FakeIB:
     async def qualifyContractsAsync(self, *contracts):
         qualified = []
         for contract in contracts:
+            # A contract named by its conId alone: one IB knows, or None
+            if not contract.symbol and contract.conId:
+                self.qualify_requests.append(f"conId {contract.conId}")
+                qualified.append(self.known_contracts.get(contract.conId))
+                continue
             self.qualify_requests.append(contract.symbol)
             if contract.symbol in self.unanswered:
                 await asyncio.Future()
@@ -423,7 +433,9 @@ class FakeIB:
         self.request_log.append(f"history {contract.symbol} {barSizeSetting}")
         if not useRTH and self.extended_hours_error:
             raise self.extended_hours_error
-        bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH))
+        # (Only a MIDPOINT request names its kind, as tests may wrap _bars_within)
+        kind = (True,) if whatToShow == "MIDPOINT" else ()
+        bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, *kind))
         bars.contract, bars.barSizeSetting = contract, barSizeSetting
         # Like ib_async, a subscription starts with the request, not the answer
         if keepUpToDate:
@@ -434,7 +446,9 @@ class FakeIB:
             raise self.history_error
         return bars
 
-    def _bars_within(self, end: str, duration: str, rth: bool = True) -> list[BarData]:
+    def _bars_within(
+        self, end: str, duration: str, rth: bool = True, midpoint: bool = False
+    ) -> list[BarData]:
         """The bars of the N sessions of "N D" up to end's date (YYYYMMDD
         hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
         not calendar days (docs/SPEC.md §11). Only with useRTH False, the
@@ -443,7 +457,8 @@ class FakeIB:
             last = datetime.strptime(end[:8], "%Y%m%d").date()
         else:
             last = self.now().astimezone(ET).date()
-        has = [b for b in self.session_bars if not rth or self._regular(b)]
+        held = self.midpoint_bars if midpoint else self.session_bars
+        has = [b for b in held if not rth or self._regular(b)]
         day_of = {b.date: b.date.astimezone(ET).date() for b in has}
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])

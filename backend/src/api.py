@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from . import gex
 from .account import AccountStream
-from .candles import INTERVALS, CandleCache, Interval
+from .candles import INTERVALS, CandleCache, Interval, NoCandles
 from .chain import Chain, NoSpot
 from .closing import Closer
 from .config import Config
@@ -117,16 +117,28 @@ def status_message(ib_status: IbStatus, market: Market) -> dict:
     return {"type": "status", "ib": ib_status, "market": market}
 
 
-def wanted_subscriptions(message: dict) -> list[tuple[str, Interval]] | None:
-    """The (ticker, interval)s a subscribe message asks for: each once, at
-    most MAX_SUBSCRIPTIONS, an invalid one ignored with a WARNING. None,
-    with a WARNING, if it has no list of them."""
+def wanted_subscriptions(message: dict) -> tuple[list[tuple[str, Interval]], list[int]] | None:
+    """The (ticker, interval)s and the contracts (by con_id, spec 31) a
+    subscribe message asks for: each once, at most MAX_SUBSCRIPTIONS in all,
+    an invalid one ignored with a WARNING. None, with a WARNING, if it has no
+    list of them."""
     entries = message.get("subscriptions")
     if not isinstance(entries, list):
         log.warning("Ignoring an invalid subscribe message: %s", message)
         return None
     wanted: list[tuple[str, Interval]] = []
+    contracts: list[int] = []
+    # Each one asked for, in the message's order
+    order: list[tuple[str, Interval] | int] = []
     for entry in entries:
+        if isinstance(entry, dict) and "con_id" in entry:
+            con_id = entry["con_id"]
+            if not isinstance(con_id, int) or isinstance(con_id, bool) or con_id <= 0:
+                log.warning("Ignoring an invalid subscription: %s", entry)
+            elif con_id not in contracts:
+                contracts.append(con_id)
+                order.append(con_id)
+            continue
         symbol = entry.get("symbol") if isinstance(entry, dict) else None
         interval = entry.get("interval") if isinstance(entry, dict) else None
         if not isinstance(symbol, str) or interval not in INTERVALS:
@@ -136,15 +148,20 @@ def wanted_subscriptions(message: dict) -> list[tuple[str, Interval]] | None:
         symbol = symbol.strip().upper()
         if (symbol, interval) not in wanted:
             wanted.append((symbol, interval))
-    if len(wanted) > MAX_SUBSCRIPTIONS:
+            order.append((symbol, interval))
+    if len(order) > MAX_SUBSCRIPTIONS:
         log.warning(
-            "Subscribing to only the first %d of %d: %s",
+            "Subscribing to only the first %d of %d: %s, contracts %s",
             MAX_SUBSCRIPTIONS,
-            len(wanted),
+            len(order),
             wanted,
+            contracts,
         )
-        wanted = wanted[:MAX_SUBSCRIPTIONS]
-    return wanted
+        # The first ones in the message's order
+        kept = order[:MAX_SUBSCRIPTIONS]
+        wanted = [w for w in wanted if w in kept]
+        contracts = [c for c in contracts if c in kept]
+    return wanted, contracts
 
 
 async def receive_requests(
@@ -187,13 +204,14 @@ async def receive_requests(
                 continue
             if kind != "subscribe":
                 continue
-            wanted = wanted_subscriptions(message)
-            if wanted is None:
+            asked = wanted_subscriptions(message)
+            if asked is None:
                 continue
+            wanted, contracts = asked
             try:
-                await subscriptions.subscribe(client, wanted)
+                await subscriptions.subscribe(client, wanted, contracts)
             except ConnectionError as error:
-                log.warning("Not subscribing to %s: %s", wanted, error)
+                log.warning("Not subscribing to %s, contracts %s: %s", wanted, contracts, error)
 
 
 def premarket_headers(candles) -> dict[str, str]:
@@ -413,6 +431,10 @@ def create_app(
     def unknown_ticker(request: Request, error: UnknownTicker):
         return JSONResponse({"error": str(error)}, status_code=404)
 
+    @app.exception_handler(NoCandles)
+    def no_candles(request: Request, error: NoCandles):
+        return JSONResponse({"error": str(error)}, status_code=404)
+
     @app.exception_handler(NoSpot)
     def no_spot(request: Request, error: NoSpot):
         return JSONResponse({"error": str(error)}, status_code=503)
@@ -487,6 +509,16 @@ def create_app(
         the reason if not); returns once IB has taken the order."""
         require_ib()
         return await orders.place(request)
+
+    @app.get("/api/candles/contract/{con_id}")
+    async def contract_candles(con_id: int, interval: Interval = "5m"):
+        """The candles of the contract IB knows by con_id (an option
+        position's id, spec 31), regular hours like a ticker's: from IB's
+        TRADES, or its MIDPOINT (no volume) if it has no trades, which
+        X-Candles-Source says. 404 with the reason if IB doesn't recognise it
+        or has no candles of it. No pre-market, sessions or earlier stretch."""
+        found, source = await candle_cache.contract_candles(con_id, interval)
+        return JSONResponse(found, headers={"X-Candles-Source": source})
 
     @app.get("/api/candles/{symbol}")
     async def candles(

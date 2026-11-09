@@ -167,6 +167,8 @@ class Contracts:
         self._now = now
         # The contracts IB qualified, by ticker
         self._underlyings: dict[str, Contract] = {}
+        # Those qualified by conId
+        self._by_con_id: dict[int, Contract] = {}
         # By the underlying's conId: the session's band, and the regular
         # trading hours IB listed on that session's date
         self._bands: dict[int, _Band] = {}
@@ -189,6 +191,21 @@ class Contracts:
         if contract is None:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         self._underlyings[symbol] = contract
+        return contract
+
+    async def by_con_id(self, con_id: int) -> Contract:
+        """The contract IB knows by its conId (an option position's id),
+        asked of IB the first time only. Raises UnknownTicker if IB doesn't
+        recognise it, and NoAnswer if it doesn't answer."""
+        if con_id in self._by_con_id:
+            return self._by_con_id[con_id]
+        [contract] = await answered(
+            self.ib.qualifyContractsAsync(Contract(conId=con_id, exchange="SMART")),
+            f"which contract {con_id} is",
+        )
+        if contract is None:
+            raise UnknownTicker(f"contract {con_id} is not one IB recognises")
+        self._by_con_id[con_id] = contract
         return contract
 
     async def _sessions(self, underlying: Contract, now: datetime) -> list[TradingSession]:

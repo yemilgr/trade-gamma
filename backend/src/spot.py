@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from ib_async import IB, Contract, Ticker
 
 from .answers import answered
-from .level1 import Level1Lines
+from .level1 import Level1Lines, line_key
 from .models import iso_utc
 from .streams import Stream
 
@@ -64,12 +64,15 @@ async def current_spot(ib: IB, contract: Contract) -> float | None:
 
 class SpotStream(Stream):
     """The spot of the underlying, from its shared Level 1 line: each change
-    of it goes to every listener as a spot message."""
+    of it goes to every listener as a spot message. With con_id, it is the
+    price of that contract (spec 31) instead, as a contract_spot message
+    that says which by con_id, not by symbol, as no ticker's chart takes it."""
 
-    def __init__(self, lines: Level1Lines, contract: Contract):
+    def __init__(self, lines: Level1Lines, contract: Contract, con_id: int | None = None):
         super().__init__()
         self.lines = lines
         self.contract = contract
+        self.con_id = con_id
         # The last spot message sent
         self._message: dict | None = None
         self._ticker = lines.hold(contract)
@@ -83,7 +86,7 @@ class SpotStream(Stream):
         """Listen to the line's new ticker: the lines have been requested
         again."""
         self._ticker.updateEvent -= self._on_update
-        self._ticker = self.lines.ticker(self.contract.symbol)
+        self._ticker = self.lines.ticker(line_key(self.contract))
         self._ticker.updateEvent += self._on_update
 
     def close(self):
@@ -95,10 +98,19 @@ class SpotStream(Stream):
         price = spot_price(ticker)
         if price is None or (self._message and price == self._message["price"]):
             return
-        self._message = {
-            "type": "spot",
-            "symbol": self.contract.symbol,
-            "price": price,
-            "ts": iso_utc(ticker.time or datetime.now(UTC)),
-        }
+        ts = iso_utc(ticker.time or datetime.now(UTC))
+        if self.con_id is not None:
+            self._message = {
+                "type": "contract_spot",
+                "con_id": self.con_id,
+                "price": price,
+                "ts": ts,
+            }
+        else:
+            self._message = {
+                "type": "spot",
+                "symbol": self.contract.symbol,
+                "price": price,
+                "ts": ts,
+            }
         self._send(self._message)

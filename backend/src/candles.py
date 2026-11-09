@@ -85,6 +85,10 @@ def is_after_hours(candle: dict) -> bool:
     return datetime.fromtimestamp(candle["time"], ET).time() >= CLOSE
 
 
+class NoCandles(LookupError):
+    """IB has no candles of a contract (it answers an error the same way)."""
+
+
 class Candles(list):
     """Candles as the API serves them, and why the pre-market ones asked for
     are missing, if IB failed to give them (premarket_error)."""
@@ -132,6 +136,7 @@ async def _session_bars(
     session: date | None = None,
     days: int = 1,
     rth: bool = True,
+    what: str = "TRADES",
 ) -> BarDataList:
     # The days up to the session's close (the regular hours' last bar, early
     # on a half day too), or up to now
@@ -142,7 +147,7 @@ async def _session_bars(
         endDateTime=end,
         durationStr=_duration(interval, days),
         barSizeSetting=INTERVALS[interval].size,
-        whatToShow="TRADES",
+        whatToShow=what,
         useRTH=rth,
         formatDate=2,
         keepUpToDate=keep_up_to_date,
@@ -250,6 +255,33 @@ class CandleCache:
         )
         candles.premarket_error = error
         return candles
+
+    async def contract_candles(self, con_id: int, interval: Interval) -> tuple[list[dict], str]:
+        """The candles of the contract IB knows by con_id (an option position's
+        id), regular hours, as many sessions as a ticker's, and what they were
+        built from: IB's TRADES, or its MIDPOINT if it has no trades (no
+        volume then). Straight from IB, not the candles cache, which is
+        keyed by ticker. Raises UnknownTicker if IB doesn't recognise it,
+        NoCandles if it has none of either kind, and ConnectionError while IB
+        is down or if it fails to answer."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        contract = await self.contracts.by_con_id(con_id)
+        for what in ("TRADES", "MIDPOINT"):
+            bars = await answered(
+                _session_bars(
+                    self.ib,
+                    contract,
+                    interval,
+                    keep_up_to_date=False,
+                    days=self._sessions(interval),
+                    what=what,
+                ),
+                f"the {interval} {what} candles of contract {con_id}",
+            )
+            if bars:
+                return [candle(bar) for bar in bars], what
+        raise NoCandles(f"IB has no candles for contract {con_id}")
 
     async def update(self, symbol: str, interval: Interval):
         """Bring the cache of the history up to now, as a load would, serving

@@ -93,29 +93,40 @@ class Subscriptions:
         self._subscribed: dict[Listener, dict[Subscription, None]] = {}
         self._spots: dict[str, SpotStream] = {}
         self._candles: dict[Subscription, CandleStream] = {}
+        # A contract's price by its conId, and each client's contracts (spec 31)
+        self._contract_spots: dict[int, SpotStream] = {}
+        self._contract_subscribed: dict[Listener, dict[int, None]] = {}
         self._trades: dict[str, TradesStream] = {}
         self._books: dict[str, BookStream] = {}
         # Whether the market is open: the trades are asked for only then
         self.market_open = False
         # What clients asked for while IB was down, to subscribe them to
         # once it's back
-        self._pending: dict[Listener, list[Subscription]] = {}
+        self._pending: dict[Listener, tuple[list[Subscription], list[int]]] = {}
         # Called with a ticker each time its last client leaves
         self.on_inactive: list[Callable[[str], None]] = []
         # Called when IB is back and the Level 1 lines have been requested again
         self.on_reopen: list[Callable[[], None]] = []
 
     async def subscribe(
-        self, client: Listener, subscriptions: Iterable[tuple[str, Interval]]
+        self,
+        client: Listener,
+        subscriptions: Iterable[tuple[str, Interval]],
+        contracts: Iterable[int] = (),
     ):
         """Subscribe client to each (ticker, interval) of subscriptions,
         instead of whatever it was subscribed to: an empty one leaves it
         subscribed to nothing. A ticker IB doesn't recognise (or doesn't
         answer for) is left out, with a WARNING, and the rest subscribed.
         Raises ConnectionError while IB is down: they're subscribed once IB
-        is back, as by resubscribe."""
+        is back, as by resubscribe. Each con_id of contracts (spec 31) is a
+        contract subscribed to by its price alone, on its Level 1 line,
+        shared like a ticker's spot; one IB doesn't recognise is left out
+        the same way."""
         wanted = list(dict.fromkeys(Subscription(*s) for s in subscriptions))
-        contracts: dict[Subscription, Contract] = {}
+        con_ids = list(dict.fromkeys(contracts))
+        found: dict[Subscription, Contract] = {}
+        found_by_id: dict[int, Contract] = {}
         if self.ib.isConnected():
             self._pending.pop(client, None)
             for symbol, interval in wanted:
@@ -124,12 +135,37 @@ class Subscriptions:
                 except (UnknownTicker, ConnectionError) as error:
                     log.warning("Not subscribing to %s: %s", symbol, error)
                     continue
-                contracts[Subscription(contract.symbol, interval)] = contract
+                found[Subscription(contract.symbol, interval)] = contract
+            for con_id in con_ids:
+                try:
+                    found_by_id[con_id] = await self.contracts.by_con_id(con_id)
+                except (UnknownTicker, ConnectionError) as error:
+                    log.warning("Not subscribing to contract %s: %s", con_id, error)
         # IB may have dropped while the tickers were looked up
         if not self.ib.isConnected():
-            self._pending[client] = wanted
+            self._pending[client] = (wanted, con_ids)
             raise ConnectionError("IB is disconnected")
-        self._set_subscriptions(client, contracts)
+        self._set_subscriptions(client, found)
+        self._set_contracts(client, found_by_id)
+
+    def _set_contracts(self, client: Listener, contracts: dict[int, Contract]):
+        """Make the contracts client is subscribed to those of contracts,
+        joining the lines of the new ones before leaving those of what's
+        gone."""
+        old = self._contract_subscribed.pop(client, {})
+        if contracts:
+            self._contract_subscribed[client] = dict.fromkeys(contracts)
+        for con_id, contract in contracts.items():
+            if con_id not in old:
+                _join(
+                    self._contract_spots,
+                    con_id,
+                    client,
+                    lambda: SpotStream(self._level_1, contract, con_id),
+                )
+        for con_id in old:
+            if con_id not in contracts:
+                _leave(self._contract_spots, con_id, client)
 
     def _set_subscriptions(self, client: Listener, contracts: dict[Subscription, Contract]):
         """Make client's subscriptions those of contracts (each with its
@@ -241,17 +277,20 @@ class Subscriptions:
             listener()
         for stream in [
             *self._spots.values(),
+            *self._contract_spots.values(),
             *self._candles.values(),
             *self._trades.values(),
             *self._books.values(),
         ]:
             stream.reopen()
         pending, self._pending = self._pending, {}
-        for client, subscriptions in pending.items():
+        for client, (subscriptions, con_ids) in pending.items():
             try:
-                await self.subscribe(client, subscriptions)
+                await self.subscribe(client, subscriptions, con_ids)
             except ConnectionError as error:
-                log.warning("Not subscribing to %s: %s", subscriptions, error)
+                log.warning(
+                    "Not subscribing to %s, contracts %s: %s", subscriptions, con_ids, error
+                )
         if self.market_open:
             self._watch_liquidity()
 
@@ -458,6 +497,7 @@ class Subscriptions:
         """Subscribe client to nothing."""
         self._pending.pop(client, None)
         self._set_subscriptions(client, {})
+        self._set_contracts(client, {})
 
     def _leave_ticker(self, symbol: str, client: Listener):
         """Take client off symbol's spot stream, the ticker's last client
