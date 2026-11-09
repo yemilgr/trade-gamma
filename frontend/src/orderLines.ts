@@ -79,11 +79,6 @@ function roleOf(order: OrderRow): OrderRole {
   return 'other'
 }
 
-/** A Bracket's take profit and stop loss pills carry an icon. */
-export function hasRoleIcon(role: OrderRole): boolean {
-  return role === 'tp' || role === 'sl'
-}
-
 const LABELS: Record<Exclude<OrderRole, 'other'>, string> = {
   tp: 'TP',
   sl: 'SL',

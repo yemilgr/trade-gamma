@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { hasRoleIcon, lineLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
+import { lineLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -27,8 +27,6 @@ const MARGIN = 8
 const GAP = 2
 const NEAR = 4
 const LOCK = 10
-const ICON = 8
-const ICON_GAP = 4
 const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 type Box = { left: number; top: number; width: number }
@@ -45,8 +43,7 @@ function textWidth(text: string): number {
  * Order lines (spec 32): each live order with a price on the contract as a
  * horizontal line across the pane with a pill at its right end, `TP 4.20 · 2`.
  * A movable one is a solid line in its role's color (take profit, stop loss,
- * other); a locked one is dashed and outlined, with a padlock. A Bracket's take profit and stop loss carry a flag icon
- * left of the text. Lines at the
+ * other); a locked one is dashed and outlined, with a padlock. Lines at the
  * same price stack their pills upwards, the first on top. `lineAt` finds what
  * the pointer is on, for the chart to drag.
  */
@@ -122,7 +119,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
       const price = this.priceOf(line)
       const y = series.priceToCoordinate(price)
       if (y === null) continue
-      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4) + (hasRoleIcon(line.role) ? ICON + ICON_GAP : 0)
+      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4)
       // A line held elsewhere leaves the stack it was in
       const above = this.drag?.id === line.id ? 0 : depth
       const top = Math.round(y - HEIGHT / 2) - above * (HEIGHT + GAP)
@@ -184,27 +181,12 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
           context.stroke()
           context.fillStyle = color
         }
-        const iconLeft = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4)
-        const textLeft = iconLeft + (hasRoleIcon(line.role) ? ICON + ICON_GAP : 0)
+        const textLeft = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4)
         context.fillText(lineLabel(line, this.priceOf(line)), textLeft, box.top + HEIGHT / 2 + 1)
-        if (hasRoleIcon(line.role)) drawFlag(context, iconLeft, box.top + HEIGHT / 2, line.modifiable ? this.colors.text : color)
         if (!line.modifiable) drawLock(context, box.left + PADDING, box.top + HEIGHT / 2, color)
       }
     })
   }
-}
-
-// A TWS-style flag: a pentagon pointing left, centred vertically on y
-function drawFlag(context: CanvasRenderingContext2D, x: number, y: number, color: string) {
-  context.fillStyle = color
-  context.beginPath()
-  context.moveTo(x, y)
-  context.lineTo(x + ICON / 2, y - ICON / 2)
-  context.lineTo(x + ICON, y - ICON / 2)
-  context.lineTo(x + ICON, y + ICON / 2)
-  context.lineTo(x + ICON / 2, y + ICON / 2)
-  context.closePath()
-  context.fill()
 }
 
 // A small padlock: a body and a shackle, centred vertically on y
