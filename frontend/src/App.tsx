@@ -39,6 +39,8 @@ import {
   orderLines as orderLinesOf,
   rejectionNotice,
   settle,
+  withMove,
+  withoutMove,
   type OrderLine,
   type PendingMove,
 } from './orderLines.ts'
@@ -143,6 +145,7 @@ import {
 } from './ws.ts'
 
 const NO_LINES: OrderLine[] = []
+const NO_MOVES: readonly PendingMove[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
 
@@ -244,8 +247,13 @@ function App() {
   const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string } | null>(null)
   // A line of a contract chart dropped on a new price (spec 32): the move
   // waiting for the account to show it, and, in LIVE, the one asked about first
-  const [orderPending, setOrderPending] = useState<PendingMove | null>(null)
-  const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
+  // The moves waiting for the account, one per line (a second drop doesn't
+  // take over the first's)
+  const [orderPending, setOrderPending] = useState<readonly PendingMove[]>([])
+  // The LIVE question, with the contract it was asked on
+  const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number; conId: number } | null>(
+    null,
+  )
   // Whether the account drawer's Close dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -416,7 +424,11 @@ function App() {
     [contractShown?.target, account],
   )
   const waitingMove = settle(orderPending, contractLines)
-  if (orderPending !== null && waitingMove === null) setOrderPending(null)
+  if (waitingMove !== orderPending) setOrderPending(waitingMove)
+  // The question is about a line of the contract chart it was asked on: not
+  // once that chart shows another contract or none
+  const shownConId = contractShown?.target.conId ?? null
+  if (orderAsk !== null && orderAsk.conId !== shownConId) setOrderAsk(null)
   // A notice on screen for a move that didn't go through: the line is back
   const noticeMove = useCallback((text: string) => {
     const serial = fillSerial.current++
@@ -425,13 +437,15 @@ function App() {
   // Sends a line's new price; the line stays at it until the account shows it
   const sendMove = useCallback(
     async (line: OrderLine, price: number) => {
-      setOrderPending({ id: line.id, price })
+      setOrderPending((before) => withMove(before, { id: line.id, price }))
       try {
         const done = await changeOrderPrice(line.id, price)
         // The backend's tick is the one that counts
-        setOrderPending((before) => (before?.id === line.id ? { id: line.id, price: done.price } : before))
+        setOrderPending((before) =>
+          before.some((move) => move.id === line.id) ? withMove(before, { id: line.id, price: done.price }) : before,
+        )
       } catch (failure) {
-        setOrderPending((before) => (before?.id === line.id ? null : before))
+        setOrderPending((before) => withoutMove(before, line.id))
         noticeMove(rejectionNotice(line, reasonOf(failure)))
       }
     },
@@ -441,11 +455,14 @@ function App() {
   const dropOrder = useCallback(
     (line: OrderLine, price: number) => {
       if (account?.available && account.mode === 'live') {
-        setOrderPending({ id: line.id, price })
-        setOrderAsk({ line, price })
+        if (shownConId === null) return
+        // The line stays where it was dropped while the question is open; a
+        // drop on another line meanwhile leaves that one's alone
+        setOrderPending((before) => withMove(before, { id: line.id, price }))
+        setOrderAsk({ line, price, conId: shownConId })
       } else void sendMove(line, price)
     },
-    [account, sendMove],
+    [account, sendMove, shownConId],
   )
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
@@ -1105,8 +1122,8 @@ function App() {
             </p>
           }
           onCancel={() => {
+            setOrderPending((before) => withoutMove(before, orderAsk.line.id))
             setOrderAsk(null)
-            setOrderPending(null)
           }}
           onConfirm={() => {
             const { line, price } = orderAsk
@@ -1195,7 +1212,7 @@ function App() {
                   contractShown?.index === index && positionClosed(contractShown.target, account)
                 }
                 orderLines={contractShown?.index === index ? contractLines : NO_LINES}
-                orderPending={contractShown?.index === index ? waitingMove : null}
+                orderPending={contractShown?.index === index ? waitingMove : NO_MOVES}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
                 maximize={

@@ -1,4 +1,5 @@
 import type {
+  IChartApi,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
   ISeriesApi,
@@ -49,10 +50,10 @@ function textWidth(text: string): number {
 export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   private lines: OrderLine[] = []
   private drag: OrderDrag | null = null
-  private pending: OrderDrag | null = null
+  private pending: readonly OrderDrag[] = []
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
-  private paneWidth = 0
+  private chart: IChartApi | null = null
   private readonly views: readonly IPrimitivePaneView[]
 
   private colors: OrderLineColors
@@ -80,17 +81,19 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Show a line at the price it was dropped on, while the account hasn't yet, or none. */
-  setPending(pending: OrderDrag | null) {
+  setPending(pending: readonly OrderDrag[]) {
     this.pending = pending
     this.requestUpdate?.()
   }
 
-  attached({ series, requestUpdate }: SeriesAttachedParameter<Time>) {
+  attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
+    this.chart = chart
     this.series = series
     this.requestUpdate = requestUpdate
   }
 
   detached() {
+    this.chart = null
     this.series = null
     this.requestUpdate = null
   }
@@ -102,13 +105,15 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   // The price a line is shown at: where it is held, else its own
   private priceOf(line: OrderLine): number {
     if (this.drag?.id === line.id) return this.drag.price
-    return this.pending?.id === line.id ? this.pending.price : line.price
+    return this.pending.find((move) => move.id === line.id)?.price ?? line.price
   }
 
   // Each line with its y, and the pill's box for its stack position
   private place(): { line: OrderLine; y: number; box: Box }[] {
     const series = this.series
-    if (!series) return []
+    if (!series || !this.chart) return []
+    // Read from the chart, so a hit-test before the first draw has it too
+    const paneWidth = this.chart.timeScale().width()
     const placed: { line: OrderLine; y: number; box: Box }[] = []
     for (const { line, depth } of stacked(this.lines)) {
       const price = this.priceOf(line)
@@ -118,7 +123,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
       // A line held elsewhere leaves the stack it was in
       const above = this.drag?.id === line.id ? 0 : depth
       const top = Math.round(y - HEIGHT / 2) - above * (HEIGHT + GAP)
-      placed.push({ line, y, box: { left: this.paneWidth - MARGIN - width, top, width } })
+      placed.push({ line, y, box: { left: paneWidth - MARGIN - width, top, width } })
     }
     return placed
   }
@@ -145,7 +150,6 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     if (!this.series || this.lines.length === 0) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      this.paneWidth = mediaSize.width
       context.font = FONT
       context.textBaseline = 'middle'
       context.lineWidth = 1

@@ -3,11 +3,15 @@ import type { ContractTarget } from "./contractChart.ts";
 import {
   dragStarted,
   dropOutcome,
+  lineLabel,
   moveQuestion,
   orderLines,
   priceDrag,
   rejectionNotice,
   settle,
+  snapToTick,
+  withMove,
+  withoutMove,
   stacked,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
@@ -123,22 +127,27 @@ describe("orderLines: labels", () => {
     const tp = order({ parent_id: parent.order_id, type: "LMT", limit: 4.2 });
     const sl = order({ parent_id: parent.order_id, type: "STP", limit: null, stop: 2.1 });
     const lines = orderLines(TARGET, account([parent, tp, sl]));
-    expect(lines.find((line) => line.id === tp.id)?.label).toBe("TP 4.20 · 2");
-    expect(lines.find((line) => line.id === sl.id)?.label).toBe("SL 2.10 · 2");
-    expect(lines.find((line) => line.id === parent.id)?.label).toBe("LMT 3.50 · 2");
+    const labelOf = (id: number) => {
+      const line = lines.find((l) => l.id === id)!;
+      return lineLabel(line, line.price);
+    };
+    expect(labelOf(tp.id)).toBe("TP 4.20 · 2");
+    expect(labelOf(sl.id)).toBe("SL 2.10 · 2");
+    expect(labelOf(parent.id)).toBe("LMT 3.50 · 2");
   });
 
   test("a plain limit or stop is LMT / STP", () => {
     const limit = order({ limit: 4.2 });
     const stop = order({ type: "STP", limit: null, stop: 2.1 });
-    const labels = orderLines(TARGET, account([limit, stop])).map((line) => line.label);
+    const labels = orderLines(TARGET, account([limit, stop])).map((line) => lineLabel(line, line.price));
     // Newest first
     expect(labels).toEqual(["STP 2.10 · 2", "LMT 4.20 · 2"]);
   });
 
   test("a partly filled order shows what remains", () => {
     const partly = order({ qty: 10, remaining: 4 });
-    expect(orderLines(TARGET, account([partly]))[0].label).toBe("LMT 4.20 · 4");
+    const [line] = orderLines(TARGET, account([partly]));
+    expect(lineLabel(line, line.price)).toBe("LMT 4.20 · 4");
   });
 });
 
@@ -205,6 +214,20 @@ describe("orderLines: where a price may go", () => {
     expect(range(sl, [parent, tp, sl])).toEqual({ min: 0.01, max: 2.99 });
   });
 
+  test("the entry of a Bracket stays short of its take profit and beyond its stop loss", () => {
+    const parent = order({ side: "BUY", limit: 3 });
+    const tp = order({ side: "SELL", parent_id: parent.order_id, limit: 4 });
+    const sl = order({ side: "SELL", parent_id: parent.order_id, type: "STP", limit: null, stop: 2 });
+    expect(range(parent, [parent, tp, sl])).toEqual({ min: 2.01, max: 3.99 });
+  });
+
+  test("a short's entry has its legs the other way round", () => {
+    const parent = order({ side: "SELL", limit: 3 });
+    const tp = order({ side: "BUY", parent_id: parent.order_id, limit: 2 });
+    const sl = order({ side: "BUY", parent_id: parent.order_id, type: "STP", limit: null, stop: 4 });
+    expect(range(parent, [parent, tp, sl])).toEqual({ min: 2.01, max: 3.99 });
+  });
+
   test("an order that protects nothing is free above zero", () => {
     // A buy limit on a long: opens more
     expect(range(order({ side: "BUY", limit: 3 }))).toEqual({ min: 0.01, max: null });
@@ -218,6 +241,20 @@ describe("orderLines: where a price may go", () => {
     const [line] = orderLines(target, account([row], [held]));
     expect(line.tick).toBe(0.05);
     expect(line.range).toEqual({ min: 3.55, max: null });
+  });
+});
+
+describe("snapToTick", () => {
+  // The same table as the backend's tests/test_order_price.py (SNAPS): the
+  // frontend mirrors options.on_tick / option_tick, and the two must agree
+  test.each([
+    [4.204, false, 4.2],
+    [4.206, false, 4.21],
+    [3.02, true, 3.0],
+    [3.03, true, 3.05],
+    [2.994, true, 2.99],
+  ])("%s (index: %s) snaps to %s", (raw, index, snapped) => {
+    expect(snapToTick(raw, index)).toBe(snapped);
   });
 });
 
@@ -304,13 +341,27 @@ describe("settle", () => {
   const [line] = orderLines(TARGET, account([order({ limit: 4.2 })]));
 
   test("a move waits while its line is still at the old price", () => {
-    const pending = { id: line.id, price: 4.5 };
+    const pending = [{ id: line.id, price: 4.5 }];
     expect(settle(pending, [line])).toBe(pending);
   });
 
   test("it is over once the line shows the new price, or is gone, or nothing is waiting", () => {
-    expect(settle({ id: line.id, price: 4.2 }, [line])).toBeNull();
-    expect(settle({ id: line.id + 99, price: 4.5 }, [line])).toBeNull();
-    expect(settle(null, [line])).toBeNull();
+    expect(settle([{ id: line.id, price: 4.2 }], [line])).toEqual([]);
+    expect(settle([{ id: line.id + 99, price: 4.5 }], [line])).toEqual([]);
+    expect(settle([], [line])).toEqual([]);
+  });
+
+  test("each line's move is its own: settling one keeps the other", () => {
+    const other = { id: line.id + 99, price: 4.5 };
+    const mine = { id: line.id, price: 4.5 };
+    expect(settle([other, mine], [line])).toEqual([mine]);
+  });
+
+  test("a second move does not replace the first line's, only the same line's", () => {
+    const first = { id: 1, price: 4.5 };
+    const second = { id: 2, price: 2.5 };
+    expect(withMove([first], second)).toEqual([first, second]);
+    expect(withMove([first, second], { id: 1, price: 4.6 })).toEqual([second, { id: 1, price: 4.6 }]);
+    expect(withoutMove([first, second], 1)).toEqual([second]);
   });
 });
