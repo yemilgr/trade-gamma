@@ -3,6 +3,7 @@ import { RVOL_MODES, type RvolMode } from '../rvolMode.ts'
 import {
   ATR_PERCENTS,
   INDICATORS,
+  INDICATOR_GROUPS,
   OR_MINUTES,
   indicatorSummary,
   type AtrPercent,
@@ -71,9 +72,10 @@ export function IndicatorsMenu({
       title="Indicators"
       summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents })}
     >
-      <fieldset className="menu-group">
-        <legend>show</legend>
-        {INDICATORS.filter(({ id }) => id !== 'vwapBand').map(({ id, name, color, dash }) => {
+      {INDICATOR_GROUPS.map(({ title, ids }) => (
+        <fieldset key={title} className="menu-group">
+          <legend>{title}</legend>
+          {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash }) => {
           const { notice } = statuses[id]
           const row = (
             <MenuSwitch
@@ -186,7 +188,11 @@ export function IndicatorsMenu({
               </MenuSwitch>
             </div>
           )
-        })}
+          })}
+        </fieldset>
+      ))}
+      <fieldset className="menu-group">
+        <legend>Trades</legend>
         <MenuSwitch checked={fillMarks} onChange={onFillMarks} sample={<FillMarkSample />}>
           Trades
           <span className="menu-note">your buys and sells</span>

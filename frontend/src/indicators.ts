@@ -200,7 +200,7 @@ const OPENING_RANGE: Indicator = {
 // The previous close and the percents of the ATR either side of it
 const ATR_LEVELS: Indicator = {
   id: 'atr',
-  name: 'ATR levels',
+  name: 'ATR',
   title: 'ATR',
   color: '--indicator-atr',
   dash: [6, 4],
@@ -225,6 +225,13 @@ export const INDICATORS: readonly Indicator[] = [
   previousDayLevel('pdl'),
   OPENING_RANGE,
   ATR_LEVELS,
+]
+
+// How the dropdown groups the indicators by likeness; the VWAP's band is shown on the VWAP's own line
+export const INDICATOR_GROUPS: readonly { title: string; ids: readonly IndicatorId[] }[] = [
+  { title: 'Volume', ids: ['vwap', 'rvol'] },
+  { title: 'Moving averages', ids: ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] },
+  { title: 'Levels', ids: ['pdh', 'pdl', 'openingRange', 'atr'] },
 ]
 
 // Something of each indicator

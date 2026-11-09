@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   INDICATORS,
+  INDICATOR_GROUPS,
   atr,
   atrLevels,
   atrVsExpectedMove,
@@ -775,5 +776,13 @@ describe('the pre-market candles', () => {
     const wide = atr(days(true))
     expect(plain).not.toBeNull()
     expect(wide!).toBeGreaterThan(plain!)
+  })
+})
+
+describe('INDICATOR_GROUPS', () => {
+  test('every indicator but the VWAP band is in exactly one group', () => {
+    const grouped = INDICATOR_GROUPS.flatMap(({ ids }) => ids).sort()
+    const all = INDICATORS.filter(({ id }) => id !== 'vwapBand').map(({ id }) => id).sort()
+    expect(grouped).toEqual(all)
   })
 })
