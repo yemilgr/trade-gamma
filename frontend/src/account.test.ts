@@ -439,12 +439,26 @@ function order(
     type,
     limit,
     stop,
+    trail_amount: null,
+    trail_percent: null,
     tif: "DAY",
     status: "Submitted",
   };
 }
 
 describe("orderPrice", () => {
+  test("is the stop and how far it trails for a trailing stop", () => {
+    const trail = { ...order(1, "TRAIL", null, 1.74), trail_amount: 0.25 };
+    expect(orderPrice(trail)).toBe("1.74 (trail 0.25)");
+  });
+
+  test("is only how far it trails until IB has worked out the stop", () => {
+    const amount = { ...order(1, "TRAIL", null, null), trail_amount: 0.25 };
+    const percent = { ...order(1, "TRAIL", null, null), trail_percent: 2 };
+    expect(orderPrice(amount)).toBe("trail 0.25");
+    expect(orderPrice(percent)).toBe("trail 2%");
+  });
+
   test("is the limit of a limit order and the stop of a stop one", () => {
     expect(orderPrice(order(1, "LMT", 690, null))).toBe("690.00");
     expect(orderPrice(order(1, "STP", null, 680.5))).toBe("680.50");

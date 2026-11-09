@@ -284,13 +284,23 @@ export function netTone(net: number): NetTone {
 
 /**
  * What an order asks: its limit, its stop, or the stop and then the limit of
- * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market).
+ * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market). A
+ * trailing stop adds how far it trails (`1.74 (trail 0.25)`, `trail 2%` until
+ * IB has worked out its stop).
  */
 export function orderPrice(order: OrderRow): string {
   const prices = [order.stop, order.limit].filter(
     (price): price is number => price !== null,
   );
-  return prices.length === 0 ? "--" : prices.map(formatPrice).join(" / ");
+  const trail =
+    order.trail_amount !== null
+      ? `trail ${formatPrice(order.trail_amount)}`
+      : order.trail_percent !== null
+        ? `trail ${order.trail_percent}%`
+        : null;
+  const shown = prices.map(formatPrice).join(" / ");
+  if (trail === null) return prices.length === 0 ? "--" : shown;
+  return prices.length === 0 ? trail : `${shown} (${trail})`;
 }
 
 /** The closed drawer's one line: `Account DU815011 · Net Liq $2,576 · P&L +$0.00`. */

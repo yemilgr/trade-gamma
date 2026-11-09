@@ -56,7 +56,9 @@ export type PositionRow = Instrument & {
 }
 
 // An order alive on the account, from any application. limit and stop: the
-// prices its type has, null otherwise
+// prices its type has, null otherwise (a trailing stop's stop is the one IB
+// works out, null until it has; trail_amount or trail_percent is how far it
+// trails)
 export type OrderRow = Instrument & {
   // IB's permanent id: grows with time
   id: number
@@ -69,6 +71,8 @@ export type OrderRow = Instrument & {
   type: string
   limit: number | null
   stop: number | null
+  trail_amount: number | null
+  trail_percent: number | null
   tif: string
   status: string
 }

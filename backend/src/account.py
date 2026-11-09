@@ -31,6 +31,9 @@ UNSET = 1e307
 # The order types that carry a limit price, and those with a stop (trigger) one
 LIMIT_TYPES = ("LMT", "STP LMT", "LIT")
 STOP_TYPES = ("STP", "STP LMT", "LIT", "MIT")
+# A trailing stop's trigger is the one IB works out (trailStopPrice, which follows
+# the market); its auxPrice is the distance it trails by, or trailingPercent is
+TRAIL_TYPES = ("TRAIL", "TRAIL LIMIT")
 
 # The security types whose symbol is a ticker the page can load
 TICKER_TYPES = ("STK", "OPT")
@@ -41,6 +44,13 @@ TICKER_TYPES = ("STK", "OPT")
 NET_LIQUIDATION_TAGS = ("NetLiquidationByCurrency", "$LEDGER-NetLiquidationByCurrency")
 CASH_BALANCE_TAGS = ("CashBalance", "$LEDGER-CashBalance")
 BUYING_POWER_TAGS = ("BuyingPower",)
+
+
+def _stop_price(order) -> float | None:
+    """The price an order triggers at: its stop's, or a trailing stop's current one."""
+    if order.orderType in TRAIL_TYPES:
+        return _number(order.trailStopPrice)
+    return _number(order.auxPrice) if order.orderType in STOP_TYPES else None
 
 
 def _number(value: str | float | None) -> float | None:
@@ -298,7 +308,11 @@ class AccountStream:
             "qty": order.totalQuantity,
             "type": order.orderType,
             "limit": _number(order.lmtPrice) if order.orderType in LIMIT_TYPES else None,
-            "stop": _number(order.auxPrice) if order.orderType in STOP_TYPES else None,
+            "stop": _stop_price(order),
+            "trail_amount": _number(order.auxPrice) if order.orderType in TRAIL_TYPES else None,
+            "trail_percent": (
+                _number(order.trailingPercent) if order.orderType in TRAIL_TYPES else None
+            ),
             "tif": order.tif,
             "status": trade.orderStatus.status,
         }
