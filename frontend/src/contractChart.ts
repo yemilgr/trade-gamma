@@ -74,6 +74,21 @@ export function foldSpot(
   return [...candles, { time, open: price, high: price, low: price, close: price, volume }]
 }
 
+/**
+ * The price the contract chart's axis label shows: the live price heard for
+ * this contract, else the last candle's close (until the first live price
+ * arrives), else none.
+ */
+export function contractPrice(
+  live: { conId: number; price: number } | null,
+  conId: number | null,
+  candles: readonly Candle[],
+): number | null {
+  if (conId === null) return null
+  if (live !== null && live.conId === conId) return live.price
+  return candles.at(-1)?.close ?? null
+}
+
 /** Whether the account, as last heard and up to date, no longer holds the position shown. */
 export function positionClosed(target: ContractTarget, account: AccountMessage | null): boolean {
   // Stale: IB dropped and the positions are reloaded on its return

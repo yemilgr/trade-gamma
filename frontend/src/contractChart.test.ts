@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   contractNotices,
+  contractPrice,
   entryLevel,
   foldSpot,
   positionClosed,
@@ -158,5 +159,26 @@ describe("shownContract", () => {
 
   test("is none when there is none", () => {
     expect(shownContract(null, ["SPY"])).toBeNull();
+  });
+});
+
+describe("contractPrice", () => {
+  const candles = [candle(OPEN, 4.1), candle(OPEN + 300, 4.3)];
+
+  test("is the live price once it arrives", () => {
+    expect(contractPrice({ conId: 712345, price: 4.55 }, 712345, candles)).toBe(4.55);
+  });
+
+  test("is the last candle's close until then", () => {
+    expect(contractPrice(null, 712345, candles)).toBe(4.3);
+  });
+
+  test("ignores a live price heard for another contract", () => {
+    expect(contractPrice({ conId: 999, price: 9 }, 712345, candles)).toBe(4.3);
+  });
+
+  test("is null with neither a price nor candles", () => {
+    expect(contractPrice(null, 712345, [])).toBeNull();
+    expect(contractPrice(null, null, candles)).toBeNull();
   });
 });

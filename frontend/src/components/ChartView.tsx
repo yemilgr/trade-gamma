@@ -12,7 +12,7 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
-import { contractNotices, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
+import { contractNotices, contractPrice, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend } from '../earlier.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
@@ -363,6 +363,7 @@ export function ChartView({
   // The contract's live price, folded into its last candle: there is no
   // candle stream for it
   const foldedRef = useRef<readonly Candle[]>(NO_CANDLES)
+  const [livePrice, setLivePrice] = useState<{ conId: number; price: number } | null>(null)
   useEffect(() => {
     foldedRef.current = contractCandles?.candles ?? NO_CANDLES
   }, [contractCandles])
@@ -370,6 +371,7 @@ export function ChartView({
     if (contractId === null || contractCandles === null) return
     const interval = contractCandles.interval
     return candleListeners.listenContract(contractId, (price, ts) => {
+      setLivePrice({ conId: contractId, price })
       const before = foldedRef.current
       const after = foldSpot(before, price, ts, interval)
       if (after === before) return
@@ -847,7 +849,7 @@ export function ChartView({
             ? candlesThrough
             : null
         }
-        spot={shown ? spot : null}
+        spot={inContract ? contractPrice(livePrice, contractId, contractCandles?.candles ?? NO_CANDLES) : shown ? spot : null}
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
