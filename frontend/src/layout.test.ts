@@ -86,6 +86,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     rvolMode: 'volume',
     orMinutes: 15,
     atrPercents: [25, 50, 75, 100],
+    maSources: { ema9: 'current', ema21: 'current', emaCloud: 'current', sma20: 'current', sma50: 'current', sma200: 'current' },
     fillMarks: true,
   }
 }
@@ -256,6 +257,8 @@ describe('syncChange', () => {
       }),
     )
     expect(loadLayout().charts.map((c) => c.atrPercents)).toEqual([[50, 100], [25, 50, 75, 100], [25, 50, 75, 100]])
+    const sourced = syncChange(three({ indicators: true }), 1, { maSources: { ...three({}).charts[0].maSources, sma50: 'daily' } })
+    for (const c of sourced.charts) expect(c.maSources.sma50).toBe('daily')
     const changed = syncChange(three({ indicators: true }), 1, { atrPercents: [75] })
     for (const c of changed.charts) expect(c.atrPercents).toEqual([75])
   })

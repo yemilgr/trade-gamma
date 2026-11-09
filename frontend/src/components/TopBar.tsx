@@ -1,6 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
-import type { AtrPercent, OrMinutes } from '../indicators.ts'
+import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
@@ -55,6 +55,7 @@ type Props = {
   rvolMode: RvolMode
   orMinutes: OrMinutes
   atrPercents: readonly AtrPercent[]
+  maSources: MaSources
   // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
@@ -85,6 +86,7 @@ type Props = {
   onRvolMode: (mode: RvolMode) => void
   onOrMinutes: (minutes: OrMinutes) => void
   onAtrPercents: (percents: readonly AtrPercent[]) => void
+  onMaSource: (id: MaId, source: MaSource) => void
   onFillMarks: (on: boolean) => void
   onTheme: (theme: ThemeId) => void
 }
@@ -109,6 +111,7 @@ export function TopBar({
   rvolMode,
   orMinutes,
   atrPercents,
+  maSources,
   fillMarks,
   indicatorStatuses,
   theme,
@@ -132,6 +135,7 @@ export function TopBar({
   onRvolMode,
   onOrMinutes,
   onAtrPercents,
+  onMaSource,
   onFillMarks,
   onTheme,
 }: Props) {
@@ -183,6 +187,8 @@ export function TopBar({
         onOrMinutes={onOrMinutes}
         atrPercents={atrPercents}
         onAtrPercents={onAtrPercents}
+        maSources={maSources}
+        onMaSource={onMaSource}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
       />

@@ -1354,6 +1354,11 @@ kbd {
 }
 
 /* Short text toggle buttons (the opening range's minutes), beside a switch */
+.menu-segmented-source button {
+  width: 28px;
+  height: 22px;
+}
+
 .menu-segmented-compact button {
   width: 28px;
   height: 22px;
@@ -1477,12 +1482,16 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
+  min-height: 26px;
   padding: 0 4px;
   border-radius: 4px;
   font-size: 13px;
   color: var(--text);
   cursor: pointer;
+}
+
+.menu .menu-switch:has(.menu-note) {
+  padding-block: 3px;
 }
 
 .menu .menu-switch:hover {
@@ -1523,13 +1532,17 @@ kbd {
   margin-left: auto;
 }
 
-/* Why an indicator isn't drawn, faint, at the switch's right */
+/* A switch's name, with its note faint under it, so a long one doesn't widen the list */
+.menu-switch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
 .menu-note {
-  margin-left: auto;
-  padding-left: 12px;
   font-size: 11px;
   color: var(--text-muted);
-  white-space: nowrap;
 }
 
 /* What's off: the bubbles' kinds and the percentile they're from, with

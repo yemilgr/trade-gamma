@@ -4,10 +4,15 @@ import {
   ATR_PERCENTS,
   INDICATORS,
   INDICATOR_GROUPS,
+  MA_IDS,
+  MA_SOURCES,
   OR_MINUTES,
   indicatorSummary,
   type AtrPercent,
   type IndicatorStatuses,
+  type MaId,
+  type MaSource,
+  type MaSources,
   type OrMinutes,
 } from '../indicators.ts'
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
@@ -45,6 +50,9 @@ type Props = {
   // The percents of the ATR the ATR levels draw
   atrPercents: readonly AtrPercent[]
   onAtrPercents: (percents: readonly AtrPercent[]) => void
+  // What the moving averages are worked out from
+  maSources: MaSources
+  onMaSource: (id: MaId, source: MaSource) => void
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
   onFillMarks: (on: boolean) => void
@@ -61,6 +69,8 @@ export function IndicatorsMenu({
   onOrMinutes,
   atrPercents,
   onAtrPercents,
+  maSources,
+  onMaSource,
   fillMarks,
   onFillMarks,
 }: Props) {
@@ -70,7 +80,7 @@ export function IndicatorsMenu({
       label="indicators"
       icon={<IndicatorsGlyph />}
       title="Indicators"
-      summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents })}
+      summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents, maSources })}
     >
       {INDICATOR_GROUPS.map(({ title, ids }) => (
         <fieldset key={title} className="menu-group">
@@ -87,10 +97,37 @@ export function IndicatorsMenu({
                 <LineSample color={color} style={id === 'emaCloud' || id === 'rvol' ? 'band' : dash ? 'dashed' : 'solid'} />
               }
             >
-              {name}
-              {notice && <span className="menu-note">{notice.text}</span>}
+              <span className="menu-switch-text">
+                {name}
+                {notice && <span className="menu-note">{notice.text}</span>}
+              </span>
             </MenuSwitch>
           )
+          if ((MA_IDS as readonly string[]).includes(id)) {
+            // What it is worked out from, as toggle buttons on its own line
+            const maId = id as MaId
+            const off = !layers[id] || notice?.disables
+            return (
+              <div key={id} className="menu-switch-pair">
+                {row}
+                <div className="menu-segmented menu-segmented-source" role="group" aria-label={`${name} calculated on`}>
+                  {MA_SOURCES.map((source) => (
+                    <button
+                      type="button"
+                      key={source}
+                      title={source === 'current' ? 'Current timeframe' : 'Daily candles'}
+                      aria-label={source === 'current' ? 'Current timeframe' : 'Daily candles'}
+                      aria-pressed={source === maSources[maId]}
+                      disabled={off}
+                      onClick={() => onMaSource(maId, source)}
+                    >
+                      {source === 'current' ? 'C' : 'D'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          }
           if (id === 'rvol') {
             // How it is shown, as toggle buttons on its own line
             const off = !layers.rvol || notice?.disables
@@ -194,8 +231,10 @@ export function IndicatorsMenu({
       <fieldset className="menu-group">
         <legend>Trades</legend>
         <MenuSwitch checked={fillMarks} onChange={onFillMarks} sample={<FillMarkSample />}>
-          Trades
-          <span className="menu-note">your buys and sells</span>
+          <span className="menu-switch-text">
+            Trades
+            <span className="menu-note">your buys and sells</span>
+          </span>
         </MenuSwitch>
       </fieldset>
     </Menu>

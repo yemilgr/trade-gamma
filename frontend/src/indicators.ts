@@ -31,11 +31,38 @@ export function atrPercentsOf(value: unknown): readonly AtrPercent[] {
 // What the user chooses of the indicators that have a choice
 export const OR_MINUTES = [5, 15, 30] as const
 export type OrMinutes = (typeof OR_MINUTES)[number]
-export type IndicatorSettings = { orMinutes: OrMinutes; atrPercents: readonly AtrPercent[] }
+// What the moving averages are worked out from: the candles shown or the daily ones
+export const MA_SOURCES = ['current', 'daily'] as const
+export type MaSource = (typeof MA_SOURCES)[number]
+export const DEFAULT_MA_SOURCE: MaSource = 'current'
+// The indicators that are moving averages (the EMA cloud's two EMAs too), each with its own source
+export const MA_IDS = ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] as const
+export type MaId = (typeof MA_IDS)[number]
+export type MaSources = Readonly<Record<MaId, MaSource>>
+export const DEFAULT_MA_SOURCES: MaSources = Object.fromEntries(
+  MA_IDS.map((id) => [id, DEFAULT_MA_SOURCE]),
+) as MaSources
+export type IndicatorSettings = {
+  orMinutes: OrMinutes
+  atrPercents: readonly AtrPercent[]
+  maSources: MaSources
+}
 export const DEFAULT_OR_MINUTES: OrMinutes = 15
 export const DEFAULT_INDICATOR_SETTINGS: IndicatorSettings = {
   orMinutes: DEFAULT_OR_MINUTES,
   atrPercents: DEFAULT_ATR_PERCENTS,
+  maSources: DEFAULT_MA_SOURCES,
+}
+
+/** The source value names; the current timeframe if it names none. */
+export function maSourceOf(value: unknown): MaSource {
+  return MA_SOURCES.find((source) => source === value) ?? DEFAULT_MA_SOURCE
+}
+
+/** The source of each moving average a value names; the current timeframe for each it doesn't. */
+export function maSourcesOf(value: unknown): MaSources {
+  const named = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  return Object.fromEntries(MA_IDS.map((id) => [id, maSourceOf(named[id])])) as MaSources
 }
 
 /** The duration value names; 15 if it names none. */
@@ -43,7 +70,8 @@ export function orMinutesOf(value: unknown): OrMinutes {
   return OR_MINUTES.find((minutes) => minutes === value) ?? DEFAULT_OR_MINUTES
 }
 // What an indicator is worked out with besides the candles
-export type IndicatorContext = IndicatorSettings & { interval: Interval }
+// `daily`: the ticker's daily candles, for the moving averages on the daily source
+export type IndicatorContext = IndicatorSettings & { interval: Interval; daily?: readonly Candle[] }
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -68,7 +96,7 @@ export type Indicator = {
   // A band that changes color: the CSS variable of its color while bearish
   // (`color` is the bullish one) and the state of each of its stretches
   downColor?: string
-  tones?: (candles: readonly Candle[]) => Tone[]
+  tones?: (candles: readonly Candle[], context: IndicatorContext) => Tone[]
   // Its stretches over these candles, in time order
   segments: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // Why it has none over candles that are there, at this interval
@@ -78,33 +106,54 @@ export type Indicator = {
 // The state of one stretch of a cloud
 export type Tone = 'up' | 'down'
 
-function movingAverage(period: 20 | 50 | 200): Indicator {
+// A moving average's stretches: of the candles shown, or of the daily ones as a step line per session
+function averageOf(
+  id: MaId,
+  kind: 'sma' | 'ema',
+  period: number,
+  candles: readonly Candle[],
+  context: IndicatorContext,
+): Segment[] {
+  if (isDaily(id, context.interval, context)) return dailyAverage(context.daily ?? [], candles, kind, period)
+  return (kind === 'sma' ? sma : ema)(candles, period)
+}
+
+// Whether this moving average is worked out from daily candles (on a 1d chart they are the current ones)
+function isDaily(id: MaId, interval: Interval, { maSources }: IndicatorSettings): boolean {
+  return maSources[id] === 'daily' && interval !== '1d'
+}
+
+// Why a moving average has no line over candles that are there
+function averageNotice(id: MaId, interval: Interval, settings: IndicatorSettings): Notice {
   return {
-    id: `sma${period}`,
+    text: isDaily(id, interval, settings) ? 'too few daily candles' : `too few candles at ${interval}`,
+    disables: false,
+  }
+}
+
+function movingAverage(period: 20 | 50 | 200): Indicator {
+  const id = `sma${period}` as const
+  return {
+    id,
     name: `SMA ${period}`,
     title: String(period),
     color: `--indicator-sma${period}`,
-    segments: (candles) => sma(candles, period),
+    segments: (candles, context) => averageOf(id, 'sma', period, candles, context),
     // Fewer candles than its period
-    notice: (interval) => ({
-      text: `too few candles at ${interval}`,
-      disables: false,
-    }),
+    notice: (interval, _candles, settings) => averageNotice(id, interval, settings),
   }
 }
 
 function exponentialAverage(period: 9 | 21): Indicator {
+  const id = `ema${period}` as const
   return {
-    id: `ema${period}`,
+    id,
     name: `EMA ${period}`,
     title: `EMA ${period}`,
     color: `--indicator-ema${period}`,
     dash: [4, 3],
-    segments: (candles) => ema(candles, period),
-    notice: (interval) => ({
-      text: `too few candles at ${interval}`,
-      disables: false,
-    }),
+    segments: (candles, context) => averageOf(id, 'ema', period, candles, context),
+    notice: (interval, _candles, settings) => averageNotice(id, interval, settings),
   }
 }
 
@@ -146,6 +195,21 @@ const RELATIVE_VOLUME: Indicator = {
   notice: () => ({ text: 'no data', disables: false }),
 }
 
+// The cloud of the EMAs on the cloud's own source: on the daily one, each session's own flat levels
+function cloudOf(candles: readonly Candle[], context: IndicatorContext) {
+  if (!isDaily('emaCloud', context.interval, context)) return emaCloud(candles)
+  const fast = averageOf('emaCloud', 'ema', 9, candles, context)
+  const slow = averageOf('emaCloud', 'ema', 21, candles, context)
+  const out = { upper: [] as Segment[], lower: [] as Segment[], tones: [] as Tone[] }
+  fast.forEach((segment) => {
+    const cloud = cloudBetween(segment, slow.find((other) => other[0].time === segment[0].time))
+    out.upper.push(...cloud.upper)
+    out.lower.push(...cloud.lower)
+    out.tones.push(...cloud.tones)
+  })
+  return out
+}
+
 // Between the EMA 9 and the EMA 21, green while bullish and red while bearish
 const EMA_CLOUD: Indicator = {
   id: 'emaCloud',
@@ -153,10 +217,10 @@ const EMA_CLOUD: Indicator = {
   title: 'EMA Cloud',
   color: '--indicator-ema-cloud-up',
   downColor: '--indicator-ema-cloud-down',
-  segments: (candles) => emaCloud(candles).upper,
-  lower: (candles) => emaCloud(candles).lower,
-  tones: (candles) => emaCloud(candles).tones,
-  notice: (interval) => ({ text: `too few candles at ${interval}`, disables: true }),
+  segments: (candles, context) => cloudOf(candles, context).upper,
+  lower: (candles, context) => cloudOf(candles, context).lower,
+  tones: (candles, context) => cloudOf(candles, context).tones,
+  notice: (interval, _candles, settings) => ({ ...averageNotice('emaCloud', interval, settings), disables: true }),
 }
 
 function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
@@ -257,11 +321,12 @@ export function indicatorLines(
   allCandles: readonly Candle[],
   interval: Interval,
   settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
+  daily?: readonly Candle[],
 ): PerIndicator<IndicatorLine> {
   // The pre-market candles (spec 30) are there only when the setting is on, and count for the indicators that
   // are of the whole day; the opening range, the previous day's levels and the previous close are of the regular hours
   const candles = allCandles
-  const context = { ...settings, interval }
+  const context = { ...settings, interval, daily }
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
@@ -445,6 +510,39 @@ export function ema(candles: readonly Candle[], period: number): Segment[] {
 }
 
 /**
+ * A moving average of the daily candles seen from intraday ones: each session
+ * of `candles` (by ET date, its pre-market too) is a flat stretch at the value
+ * the average had at the close of the last daily bar before that date, so a
+ * session never sees its own day (no lookahead). No stretch for a session
+ * with no such value (fewer than `period` daily bars before it).
+ */
+export function dailyAverage(
+  daily: readonly Candle[],
+  candles: readonly Candle[],
+  kind: 'sma' | 'ema',
+  period: number,
+): Segment[] {
+  const average = (kind === 'sma' ? sma : ema)(daily, period)[0] ?? []
+  const days = average.map(({ time, value }) => ({ date: dateET(new Date(time * 1000)), value }))
+  const out: Segment[] = []
+  let session: string | null = null
+  let value: number | null = null
+  let stretch: Segment = []
+  for (const { time } of candles) {
+    const date = dateET(new Date(time * 1000))
+    if (date !== session) {
+      session = date
+      // The last day before this date (ISO dates compare as text)
+      value = days.findLast((day) => day.date < date)?.value ?? null
+      stretch = []
+      if (value !== null) out.push(stretch)
+    }
+    if (value !== null) stretch.push({ time, value })
+  }
+  return out
+}
+
+/**
  * The cloud between the EMA 9 and the EMA 21, from the candle where both
  * exist, as TradingView draws it: bullish while the EMA 9 is over the EMA 21,
  * bearish while it is under, changing at the crossing. Each stretch has one
@@ -456,8 +554,14 @@ export function emaCloud(candles: readonly Candle[]): {
   lower: Segment[]
   tones: Tone[]
 } {
-  const fast = ema(candles, 9)[0]
-  const slow = ema(candles, 21)[0]
+  return cloudBetween(ema(candles, 9)[0], ema(candles, 21)[0])
+}
+
+/** The cloud between two lines, as emaCloud's: none if either is missing. */
+export function cloudBetween(
+  fast: Segment | undefined,
+  slow: Segment | undefined,
+): { upper: Segment[]; lower: Segment[]; tones: Tone[] } {
   const out = { upper: [] as Segment[], lower: [] as Segment[], tones: [] as Tone[] }
   if (!fast || !slow) return out
   const fastAt = new Map(fast.map((p) => [p.time, p.value]))

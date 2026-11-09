@@ -2,7 +2,17 @@
 // ticker, interval and layers, one of them active. Pure but for loadLayout
 // and saveLayout, which keep it in the browser.
 
-import { DEFAULT_ATR_PERCENTS, DEFAULT_OR_MINUTES, atrPercentsOf, orMinutesOf, type AtrPercent, type OrMinutes } from './indicators.ts'
+import {
+  DEFAULT_ATR_PERCENTS,
+  DEFAULT_MA_SOURCES,
+  DEFAULT_OR_MINUTES,
+  atrPercentsOf,
+  maSourcesOf,
+  orMinutesOf,
+  type AtrPercent,
+  type MaSources,
+  type OrMinutes,
+} from './indicators.ts'
 import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
@@ -228,6 +238,8 @@ export type ChartConfig = {
   orMinutes: OrMinutes
   // The percents of the ATR the ATR levels draw, when they're on
   atrPercents: readonly AtrPercent[]
+  // What each moving average is worked out from: the candles shown or the daily ones
+  maSources: MaSources
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
 }
@@ -254,7 +266,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'fillMarks'],
+  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'maSources', 'fillMarks'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -470,6 +482,7 @@ function chartOfBefore(): ChartConfig {
     rvolMode: DEFAULT_RVOL_MODE,
     orMinutes: DEFAULT_OR_MINUTES,
     atrPercents: DEFAULT_ATR_PERCENTS,
+    maSources: DEFAULT_MA_SOURCES,
     fillMarks: true,
   }
 }
@@ -492,6 +505,7 @@ function chartOf(value: unknown): ChartConfig | null {
     rvolMode: rvolModeOf(value.rvolMode),
     orMinutes: orMinutesOf(value.orMinutes),
     atrPercents: atrPercentsOf(value.atrPercents),
+    maSources: maSourcesOf(value.maSources),
     fillMarks: value.fillMarks !== false,
   }
 }

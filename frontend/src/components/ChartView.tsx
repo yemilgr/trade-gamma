@@ -18,7 +18,7 @@ import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
-import { NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
+import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import type { ChartConfig } from '../layout.ts'
@@ -326,6 +326,8 @@ export function ChartView({
   const [profileLabel, setProfileLabel] = useState<string | null>(null)
   const [recordings, setRecordings] = useState<Recordings | null>(null)
   const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
+  // The ticker's daily candles up to the session shown, for the moving averages on the daily source
+  const [daily, setDaily] = useState<{ symbol: string; session: string | null; candles: Candle[] } | null>(null)
   const chartRef = useRef<GexChartHandle>(null)
   // The ticker last chosen in the launcher (or the one the chart opened
   // with), remembered with its name once its candles load
@@ -354,6 +356,26 @@ export function ChartView({
       current = false
     }
   }, [requested, session, comebacks, index, onLoaded, inContract])
+
+  // The daily candles the moving averages on the daily source need; not on a 1d chart or a contract's
+  const needsDaily = MA_IDS.some((id) => config.maSources[id] === 'daily') && requested.interval !== '1d' && !inContract
+  useEffect(() => {
+    if (!needsDaily) return
+    let current = true
+    fetchCandles(requested.symbol, '1d', session ?? undefined).then(
+      ({ candles }) => {
+        if (current) setDaily({ symbol: requested.symbol, session, candles })
+      },
+      () => {
+        // No daily candles: the averages say so
+        if (current) setDaily({ symbol: requested.symbol, session, candles: [] })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [needsDaily, requested.symbol, session, comebacks])
+  const dailyShown = needsDaily && daily?.symbol === requested.symbol && daily.session === session ? daily.candles : NO_CANDLES
 
   // A contract's candles (spec 31), by its id, at the chart's interval
   const contractInterval = requested.interval
@@ -559,7 +581,7 @@ export function ChartView({
       (!frozen || candidate.snapshot_id === frozenId)
       ? candidate
       : null
-  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode, orMinutes, atrPercents } = config
+  const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode, orMinutes, atrPercents, maSources } = config
   // The ATR against the 1st expiration's expected move, while the ATR levels are on and draw
   const atrChip =
     !overlaysHidden && indicatorLayers.atr && indicatorStatuses.atr.drawable
@@ -912,6 +934,8 @@ export function ChartView({
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}
+        maSources={maSources}
+        dailyCandles={dailyShown}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
         drawings={drawingsHidden ? NO_DRAWINGS : (shownDrawings ?? NO_DRAWINGS)}

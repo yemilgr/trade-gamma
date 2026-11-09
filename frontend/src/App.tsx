@@ -1066,6 +1066,7 @@ function App() {
           rvolMode={activeConfig.rvolMode}
           orMinutes={activeConfig.orMinutes}
           atrPercents={activeConfig.atrPercents}
+          maSources={activeConfig.maSources}
           fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
@@ -1097,6 +1098,7 @@ function App() {
           onRvolMode={(rvolMode) => changeActive({ rvolMode })}
           onOrMinutes={(orMinutes) => changeActive({ orMinutes })}
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
+          onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
           onTheme={chooseTheme}
         />

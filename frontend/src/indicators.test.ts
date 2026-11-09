@@ -6,6 +6,10 @@ import {
   atrLevels,
   atrVsExpectedMove,
   atrPercentsOf,
+  dailyAverage,
+  maSourceOf,
+  maSourcesOf,
+  DEFAULT_MA_SOURCES,
   indicatorLines,
   indicatorStatuses,
   indicatorSummary,
@@ -564,12 +568,12 @@ describe('the opening range', () => {
   })
 
   test('says in the dropdown why it has none, and disables the switch only for the interval', () => {
-    const settings = { orMinutes: 15 as const, atrPercents: [] as const }
+    const settings = { orMinutes: 15 as const, atrPercents: [] as const, maSources: DEFAULT_MA_SOURCES }
     const forming = indicatorLines(every(300, THU_OPEN, [100, 105]), '5m', settings).openingRange
     expect(forming.notice).toEqual({ text: 'forming until 09:45', disables: false })
     const late = indicatorLines(every(300, THU_OPEN + 300, [100, 105]), '5m', settings).openingRange
     expect(late.notice).toEqual({ text: 'no opening candles', disables: false })
-    const hours = indicatorLines(every(3600, THU_OPEN, [100, 105]), '1h', { orMinutes: 30, atrPercents: [] }).openingRange
+    const hours = indicatorLines(every(3600, THU_OPEN, [100, 105]), '1h', { orMinutes: 30, atrPercents: [], maSources: DEFAULT_MA_SOURCES }).openingRange
     expect(hours.notice).toEqual({ text: "range doesn't fit 1h candles", disables: true })
     const ready = indicatorLines(every(300, THU_OPEN, [100, 105, 95, 110]), '5m', settings).openingRange
     expect(ready.notice).toBeNull()
@@ -577,11 +581,11 @@ describe('the opening range', () => {
 
   test('is in the summary with its duration, only when on and drawn', () => {
     const candles = every(300, THU_OPEN, [100, 105, 95, 110])
-    const settings = { orMinutes: 15 as const, atrPercents: [] as const }
+    const settings = { orMinutes: 15 as const, atrPercents: [] as const, maSources: DEFAULT_MA_SOURCES }
     const statuses = indicatorStatuses(indicatorLines(candles, '5m', settings))
     const off = Object.fromEntries(INDICATORS.map(({ id }) => [id, false])) as Parameters<typeof indicatorSummary>[0]
     expect(indicatorSummary({ ...off, openingRange: true }, statuses, settings)).toBe('OR 15')
-    expect(indicatorSummary({ ...off, openingRange: true }, statuses, { orMinutes: 30, atrPercents: [] })).toBe('OR 30')
+    expect(indicatorSummary({ ...off, openingRange: true }, statuses, { orMinutes: 30, atrPercents: [], maSources: DEFAULT_MA_SOURCES })).toBe('OR 30')
     expect(indicatorSummary(off, statuses, settings)).toBe('none')
     const forming = indicatorStatuses(indicatorLines(candles.slice(0, 2), '5m', settings))
     expect(indicatorSummary({ ...off, openingRange: true }, forming, settings)).toBe('none')
@@ -681,7 +685,7 @@ describe('the percents the ATR levels draw', () => {
 })
 
 describe('the ATR levels as an indicator', () => {
-  const settings = { orMinutes: 15 as const, atrPercents: [50, 100] as const }
+  const settings = { orMinutes: 15 as const, atrPercents: [50, 100] as const, maSources: DEFAULT_MA_SOURCES }
 
   test('draw the previous close as their line, and are summarised as ATR when on', () => {
     const candles = gappedHistory()
@@ -784,5 +788,98 @@ describe('INDICATOR_GROUPS', () => {
     const grouped = INDICATOR_GROUPS.flatMap(({ ids }) => ids).sort()
     const all = INDICATORS.filter(({ id }) => id !== 'vwapBand').map(({ id }) => id).sort()
     expect(grouped).toEqual(all)
+  })
+})
+
+const allDaily = maSourcesOf({ ema9: 'daily', ema21: 'daily', emaCloud: 'daily', sma20: 'daily', sma50: 'daily', sma200: 'daily' })
+const base = { orMinutes: 15 as const, atrPercents: [] as const, maSources: DEFAULT_MA_SOURCES }
+
+// One daily candle per weekday from 2026-09-01 (a Tuesday) at 09:30 ET, closing at 100, 101, 102…
+function dailies(count: number): Candle[] {
+  const out: Candle[] = []
+  for (let n = 0, day = 0; n < count; day++) {
+    const date = new Date(Date.UTC(2026, 8, 1 + day, 13, 30))
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue
+    const close = 100 + n++
+    out.push({ time: date.getTime() / 1000, open: close, high: close, low: close, close, volume: 1000 })
+  }
+  return out
+}
+
+describe('a moving average on the daily source', () => {
+  // 2026-09-01 is day 0: SMA 3 at day d (the d-th weekday) is its close minus 1
+  const daily = dailies(10)
+  const at = (iso: string) => Date.parse(`${iso}T14:00:00Z`) / 1000
+  const intraday = (...isos: string[]): Candle[] =>
+    isos.flatMap((iso) => [0, 300].map((s) => ({ time: at(iso) + s, open: 1, high: 1, low: 1, close: 1, volume: 1 })))
+
+  test("gives each session the average at the previous day's close, never its own", () => {
+    // Fri 09-11 is the 9th weekday (close 108): the SMA 3 at Thu 09-10 is mean(105, 106, 107) = 106
+    const [stretch] = dailyAverage(daily, intraday('2026-09-11'), 'sma', 3)
+    expect(stretch.map((p) => p.value)).toEqual([106, 106])
+  })
+
+  test('is one flat stretch per session, so nothing joins two sessions', () => {
+    const segments = dailyAverage(daily, intraday('2026-09-10', '2026-09-11'), 'sma', 3)
+    expect(segments.map((s) => s[0].value)).toEqual([105, 106])
+    expect(segments.every((s) => s.length === 2)).toBe(true)
+  })
+
+  test('uses the last day before a weekend or holiday', () => {
+    const [stretch] = dailyAverage(daily, intraday('2026-09-14'), 'sma', 3)
+    expect(stretch[0].value).toBe(107)
+  })
+
+  test('has no stretch for a session with fewer than N daily bars before it', () => {
+    expect(dailyAverage(daily, intraday('2026-09-03'), 'sma', 3)).toEqual([])
+    expect(dailyAverage([], intraday('2026-09-11'), 'ema', 9)).toEqual([])
+  })
+
+  test('is what the indicators draw with the daily source, and the same as before with the current one', () => {
+    const candles = intraday('2026-10-12')
+    const sma3 = INDICATORS.find(({ id }) => id === 'sma20')!
+    const daily20 = dailies(30)
+    const daily20Lines = indicatorLines(candles, '5m', { ...base, maSources: allDaily }, daily20)
+    expect(daily20Lines.sma20.segments.length).toBeGreaterThan(0)
+    expect(sma3.notice('5m', candles, { ...base, maSources: allDaily }).text).toBe('too few daily candles')
+    expect(indicatorLines(candles, '5m', base, daily20).sma20.notice?.text).toBe('too few candles at 5m')
+  })
+
+  test('changes nothing on a 1d chart', () => {
+    const lines = indicatorLines(daily, '1d', { ...base, maSources: allDaily }, daily)
+    expect(lines.sma20.notice?.text).toBe('too few candles at 1d')
+    expect(indicatorLines(daily, '1d', base).sma20).toEqual(lines.sma20)
+  })
+
+  test('colors the EMA cloud per session by which EMA is higher', () => {
+    const candles = intraday('2026-09-30')
+    const lines = indicatorLines(candles, '5m', { ...base, maSources: allDaily }, dailies(60))
+    // Rising closes: the EMA 9 is over the EMA 21
+    expect(lines.emaCloud.segments.length).toBe(1)
+    const cloud = INDICATORS.find(({ id }) => id === 'emaCloud')!
+    const context = { ...base, maSources: allDaily, interval: '5m' as const, daily: dailies(60) }
+    expect(cloud.tones!(candles, context)).toEqual(['up'])
+  })
+
+  test("is chosen for each average apart: one on daily leaves the others on the chart's candles", () => {
+    const candles = intraday('2026-11-20')
+    const only50 = { ...base, maSources: { ...DEFAULT_MA_SOURCES, sma50: 'daily' as const } }
+    const lines = indicatorLines(candles, '5m', only50, dailies(60))
+    expect(lines.sma50.segments.length).toBe(1)
+    expect(lines.sma20.segments).toEqual([])
+    expect(lines.sma20.notice?.text).toBe('too few candles at 5m')
+    expect(lines.sma50.notice).toBeNull()
+  })
+
+  test('is read from a value for each average, the current timeframe for any it doesn\'t name', () => {
+    expect(maSourcesOf({ sma50: 'daily', ema9: 'x' })).toEqual({ ...DEFAULT_MA_SOURCES, sma50: 'daily' })
+    expect(maSourcesOf(undefined)).toEqual(DEFAULT_MA_SOURCES)
+    expect(maSourcesOf('daily')).toEqual(DEFAULT_MA_SOURCES)
+  })
+
+  test('is read from a value, the current timeframe unless it says daily', () => {
+    expect(maSourceOf('daily')).toBe('daily')
+    expect(maSourceOf('weekly')).toBe('current')
+    expect(maSourceOf(undefined)).toBe('current')
   })
 })

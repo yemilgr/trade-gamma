@@ -112,6 +112,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private interval: Interval | null = null
   private on: IndicatorLayers | null = null
   private settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS
+  // The ticker's daily candles, for the moving averages on the daily source
+  private daily: readonly Candle[] = []
   private colors: Partial<PerIndicator<string>> = {}
   private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
@@ -167,6 +169,12 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.recompute()
   }
 
+  /** The ticker's daily candles (the moving averages' daily source). */
+  setDailyCandles(daily: readonly Candle[]) {
+    this.daily = daily
+    this.recompute()
+  }
+
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
     this.chart = chart
     this.series = series
@@ -214,8 +222,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     // The pre-market candles (spec 30) are there only while the setting is on; each indicator takes what it needs
     const { candles } = this
     const { settings } = this
-    const lines = indicatorLines(candles, interval, settings)
-    const context = { ...settings, interval }
+    const lines = indicatorLines(candles, interval, settings, this.daily)
+    const context = { ...settings, interval, daily: this.daily }
     // The band follows the VWAP: with its line off, it isn't drawn
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
       .flatMap((indicator): Line[] => {
@@ -262,7 +270,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
             color,
             segments: lines[indicator.id].segments,
             lower: indicator.lower?.(candles, context) ?? [],
-            tones: (indicator.tones?.(candles) ?? []).map((tone) =>
+            tones: (indicator.tones?.(candles, context) ?? []).map((tone) =>
               tone === 'down' ? (this.downColors[indicator.id] ?? '') : color,
             ),
           },
