@@ -17,6 +17,7 @@ API ports.
 """
 
 import asyncio
+import copy
 import itertools
 import socket
 from collections.abc import Callable
@@ -157,6 +158,8 @@ class FakeIB:
         # answers a snapshot of one with error 354, and no prices
         self.not_subscribed: set[str] = set()
         self.errorEvent = Event("errorEvent")
+        self.openOrderEvent = Event("openOrderEvent")
+        self.orderStatusEvent = Event("orderStatusEvent")
         self.execDetailsEvent = Event("execDetailsEvent")
         # The accounts IB manages, the values it has sent of them, and every
         # subscription to the account requested (+updates, +pnl) and
@@ -188,6 +191,11 @@ class FakeIB:
         self.ignores_cancels = False
         self.ignores_modifications = False
         self.rejects_modifications = False
+        # IB answers a modification with this error (code, text) for the order
+        self.modification_error: tuple[int, str] | None = None
+        # IB confirms a modification only by an openOrder event, handing back
+        # another Trade object than the one placeOrder returns
+        self.modifies_by_event = False
         self.rejects_orders = False
         self._order_ids = itertools.count(100)
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
@@ -315,6 +323,17 @@ class FakeIB:
         self.placed.append((contract, order))
         for trade in self.my_trades:
             if trade.order.orderId == order.orderId and order.orderId:
+                if self.modification_error is not None:
+                    code, text = self.modification_error
+                    self.errorEvent.emit(order.orderId, code, text, contract)
+                    if code != 399:  # 399 is a warning: the order is still modified
+                        return trade
+                if self.modifies_by_event:
+                    stale = Trade(contract, copy.copy(trade.order), trade.orderStatus, [], [])
+                    trade.order.lmtPrice = order.lmtPrice
+                    trade.order.auxPrice = order.auxPrice
+                    self.openOrderEvent.emit(trade)
+                    return stale
                 if not self.ignores_modifications:
                     trade.order.totalQuantity = order.totalQuantity
                     trade.order.lmtPrice = order.lmtPrice

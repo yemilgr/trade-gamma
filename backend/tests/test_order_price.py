@@ -214,3 +214,90 @@ def test_it_is_a_503_while_ib_is_down(live, ib, held):
     ib.connected = False
 
     assert change(live, target, 4.2).status_code == 503
+
+
+def test_a_price_already_there_is_answered_without_asking_ib(live, ib, held):
+    target = rest(ib, "LMT", 4.0)
+
+    response = change(live, target, 4.004)  # snaps to what it already is
+
+    assert response.status_code == 200
+    assert response.json() == {"order_id": target.order.orderId, "price": 4.0}
+    assert ib.placed == []
+
+
+def test_it_is_confirmed_by_the_order_ib_hands_back_not_the_one_placeorder_returned(live, ib, held):
+    ib.modifies_by_event = True
+    target = rest(ib, "LMT", 4.0)
+
+    response = change(live, target, 4.5)
+
+    assert response.status_code == 200
+    assert response.json()["price"] == 4.5
+
+
+def test_an_ib_error_for_the_order_ends_the_wait_with_its_reason(live, ib, held):
+    ib.ignores_modifications = True
+    ib.modification_error = (110, "The price does not conform to the minimum price variation")
+    target = rest(ib, "LMT", 4.0)
+
+    response = change(live, target, 4.5)
+
+    assert response.status_code == 409
+    assert "minimum price variation" in response.json()["error"]
+
+
+def test_a_warning_for_the_order_does_not_end_the_wait(live, ib, held):
+    ib.modification_error = (399, "Order Message: price far from the market")
+    target = rest(ib, "LMT", 4.0)
+
+    assert change(live, target, 4.5).status_code == 200
+
+
+def bracket(ib):
+    """A long entry resting at 3.00 with its take profit at 4.00 and stop at 2.00."""
+    parent = ib.rest(
+        CALL, Order(action="BUY", totalQuantity=2, orderType="LMT", lmtPrice=3.0, permId=1, tif="GTC")
+    )
+    take = rest(ib, "LMT", 4.0, perm_id=2, parentId=parent.order.orderId)
+    stop = rest(ib, "STP", 2.0, perm_id=3, parentId=parent.order.orderId)
+    return parent, take, stop
+
+
+@pytest.mark.parametrize("price", [4.5, 4.0, 2.0, 1.5])
+def test_the_entry_of_a_bracket_is_not_moved_past_its_legs(live, ib, price):
+    parent, take, stop = bracket(ib)
+
+    response = change(live, parent, price)
+
+    assert response.status_code == 409
+    assert "take profit" in response.json()["error"] or "stop loss" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_the_entry_of_a_bracket_moves_between_its_legs(live, ib):
+    parent, take, stop = bracket(ib)
+
+    assert change(live, parent, 3.5).status_code == 200
+    assert parent.order.lmtPrice == 3.5
+
+
+def test_the_entry_of_a_short_bracket_is_judged_the_other_way_round(live, ib):
+    parent = ib.rest(CALL, Order(action="SELL", totalQuantity=2, orderType="LMT", lmtPrice=3.0, permId=1))
+    rest(ib, "LMT", 2.0, "BUY", perm_id=2, parentId=parent.order.orderId)
+    rest(ib, "STP", 4.0, "BUY", perm_id=3, parentId=parent.order.orderId)
+
+    assert change(live, parent, 1.5).status_code == 409
+    assert change(live, parent, 4.5).status_code == 409
+    assert change(live, parent, 3.4).status_code == 200
+
+
+# Pinned by the same table in the frontend's orderLines.test.ts: the two snap alike
+SNAPS = [(4.204, False, 4.2), (4.206, False, 4.21), (3.02, True, 3.0), (3.03, True, 3.05), (2.994, True, 2.99)]
+
+
+@pytest.mark.parametrize(("raw", "index", "snapped"), SNAPS)
+def test_the_snap_the_frontend_mirrors(raw, index, snapped):
+    from src.options import on_tick, option_tick
+
+    assert on_tick(raw, option_tick(raw, index)) == snapped
