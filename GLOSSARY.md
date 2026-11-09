@@ -97,6 +97,10 @@ Uno que se cargó bien en este navegador; los más recientes primero, hasta 8. U
 Uno de los recuadros de la disposición: un ticker a un intervalo, en vivo o en una sesión o perfil pasados, con sus propias capas.
 _Evitar_: ventana (que es la de strikes, el lanzador o la de la app), panel, pane
 
+**Gráfico de contrato**:
+Un gráfico que muestra las velas de un contrato de opción de una posición abierta en vez de las de un ticker. Es temporal (no se guarda en la disposición ni en los tickers recientes) y no lleva GEX, liquidez, indicadores ni dibujos.
+_Evitar_: gráfico de opción, segundo gráfico
+
 **Disposición**:
 Cómo se reparte la vista entre uno y cuatro gráficos, con el tamaño de cada uno.
 _Evitar_: layout (en la UI sí se llama así), multiventana, plantilla
