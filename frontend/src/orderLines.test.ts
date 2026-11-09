@@ -3,6 +3,7 @@ import type { ContractTarget } from "./contractChart.ts";
 import {
   dragStarted,
   dropOutcome,
+  hasRoleIcon,
   lineLabel,
   moveQuestion,
   orderLines,
@@ -483,5 +484,13 @@ describe("shownLinesOf: the lines on screen", () => {
 
   test("an order on several charts counts once, by line id", () => {
     expect(shownLinesOf([{ lines: [a], drawn: true }, { lines: [a, b], drawn: true }])).toEqual([a, b]);
+  });
+});
+
+describe("hasRoleIcon", () => {
+  test("only a Bracket's legs carry an icon", () => {
+    expect(hasRoleIcon("tp")).toBe(true);
+    expect(hasRoleIcon("sl")).toBe(true);
+    for (const role of ["lmt", "stp", "other"] as const) expect(hasRoleIcon(role)).toBe(false);
   });
 });
