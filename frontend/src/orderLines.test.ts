@@ -1,0 +1,316 @@
+import { describe, expect, test } from "vitest";
+import type { ContractTarget } from "./contractChart.ts";
+import {
+  dragStarted,
+  dropOutcome,
+  moveQuestion,
+  orderLines,
+  priceDrag,
+  rejectionNotice,
+  settle,
+  stacked,
+} from "./orderLines.ts";
+import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
+
+const TARGET: ContractTarget = {
+  conId: 712345,
+  name: "SPY 06 Nov 26 650 C",
+  avgPrice: 4.2,
+  symbol: "SPY",
+};
+
+const INSTRUMENT = {
+  symbol: "SPY",
+  sec_type: "OPT",
+  underlying: "SPY",
+  expiry: "20261106",
+  strike: 650,
+  right: "C",
+};
+
+function position(over: Partial<PositionRow> = {}): PositionRow {
+  return {
+    ...INSTRUMENT,
+    id: 712345,
+    qty: 2,
+    avg_price: 3.5,
+    cost: 700,
+    market_value: 800,
+    unrealized: 100,
+    unrealized_pct: 14,
+    realized: null,
+    realized_pct: null,
+    ...over,
+  };
+}
+
+let next = 1;
+function order(over: Partial<OrderRow> = {}): OrderRow {
+  const id = next++;
+  return {
+    ...INSTRUMENT,
+    id,
+    order_id: id,
+    parent_id: null,
+    side: "SELL",
+    qty: 2,
+    type: "LMT",
+    limit: 4.2,
+    stop: null,
+    tif: "GTC",
+    status: "Submitted",
+    modifiable: true,
+    ...over,
+  } as OrderRow;
+}
+
+function account(
+  orders: OrderRow[],
+  positions: PositionRow[] = [position()],
+  stale = false,
+): AccountMessage {
+  return {
+    type: "account",
+    available: true,
+    stale,
+    account: "DU1",
+    mode: "paper",
+    accounts: 1,
+    currency: "USD",
+    net_liquidation: null,
+    cash: null,
+    buying_power: null,
+    daily_pnl: null,
+    daily_pnl_pct: null,
+    positions,
+    orders,
+    trades: [],
+  };
+}
+
+describe("orderLines: which orders are drawn", () => {
+  test("a priced order on the shown contract is a line; a market order, another contract's and a dead account's are not", () => {
+    const limit = order({ type: "LMT", limit: 4.2 });
+    const market = order({ type: "MKT", limit: null });
+    const other = order({ strike: 655, limit: 3 });
+    const shares = order({ sec_type: "STK", expiry: null, strike: null, right: null, limit: 650 });
+    const lines = orderLines(TARGET, account([limit, market, other, shares]));
+    expect(lines.map((line) => line.id)).toEqual([limit.id]);
+    expect(orderLines(TARGET, null)).toEqual([]);
+    expect(orderLines(TARGET, { type: "account", available: false, stale: false, account: null })).toEqual([]);
+  });
+
+  test("nothing is drawn when the position is not in the account", () => {
+    expect(orderLines(TARGET, account([order()], []))).toEqual([]);
+  });
+
+  test("a line is gone once its order leaves the stream", () => {
+    const kept = order({ limit: 5 });
+    const gone = order({ limit: 6 });
+    expect(orderLines(TARGET, account([kept, gone]))).toHaveLength(2);
+    expect(orderLines(TARGET, account([kept])).map((line) => line.id)).toEqual([kept.id]);
+  });
+
+  test("a stop sits at its trigger", () => {
+    const stop = order({ type: "STP", limit: null, stop: 2.1 });
+    expect(orderLines(TARGET, account([stop]))[0].price).toBe(2.1);
+  });
+});
+
+describe("orderLines: labels", () => {
+  test("a Bracket's legs are TP and SL with the price and the quantity", () => {
+    const parent = order({ side: "BUY", limit: 3.5 });
+    const tp = order({ parent_id: parent.order_id, type: "LMT", limit: 4.2 });
+    const sl = order({ parent_id: parent.order_id, type: "STP", limit: null, stop: 2.1 });
+    const lines = orderLines(TARGET, account([parent, tp, sl]));
+    expect(lines.find((line) => line.id === tp.id)?.label).toBe("TP 4.20 · 2");
+    expect(lines.find((line) => line.id === sl.id)?.label).toBe("SL 2.10 · 2");
+    expect(lines.find((line) => line.id === parent.id)?.label).toBe("LMT 3.50 · 2");
+  });
+
+  test("a plain limit or stop is LMT / STP", () => {
+    const limit = order({ limit: 4.2 });
+    const stop = order({ type: "STP", limit: null, stop: 2.1 });
+    const labels = orderLines(TARGET, account([limit, stop])).map((line) => line.label);
+    // Newest first
+    expect(labels).toEqual(["STP 2.10 · 2", "LMT 4.20 · 2"]);
+  });
+
+  test("a partly filled order shows what remains", () => {
+    const partly = order({ qty: 10, remaining: 4 });
+    expect(orderLines(TARGET, account([partly]))[0].label).toBe("LMT 4.20 · 4");
+  });
+});
+
+describe("orderLines: locked or movable", () => {
+  test("a modifiable order is movable, with no reason", () => {
+    const line = orderLines(TARGET, account([order()]))[0];
+    expect(line.modifiable).toBe(true);
+    expect(line.lockReason).toBeNull();
+  });
+
+  test("an order the connection can't modify is locked and says why, in English", () => {
+    const tws = order({ order_id: 0, modifiable: false });
+    const foreign = order({ modifiable: false });
+    const both = order({ type: "STP LMT", limit: 2, stop: 2.1, modifiable: false });
+    const lines = orderLines(TARGET, account([tws, foreign, both]));
+    const [a, b, c] = [tws, foreign, both].map((row) => lines.find((line) => line.id === row.id)!);
+    expect(a.modifiable).toBe(false);
+    expect(a.lockReason).toBe("Placed in TWS: change its price there");
+    expect(b.lockReason).toBe("Placed by another application: only the master API client can change it");
+    expect(c.lockReason).toBe("Only a limit or a stop order can be changed here");
+    // A priced order that is locked still draws, at its stop for a stop limit
+    expect(c.price).toBe(2.1);
+  });
+
+  test("with the account stale, every line is locked", () => {
+    const [line] = orderLines(TARGET, account([order()], [position()], true));
+    expect(line.modifiable).toBe(false);
+    expect(line.lockReason).toBe("IB is not connected");
+  });
+});
+
+describe("orderLines: where a price may go", () => {
+  const range = (row: OrderRow, rows: OrderRow[] = [row], held = position()) =>
+    orderLines(TARGET, account(rows, [held])).find((line) => line.id === row.id)!.range;
+
+  test("a take profit on a long's close stays above the holding's average price", () => {
+    expect(range(order({ side: "SELL", type: "LMT", limit: 4.2 }))).toEqual({ min: 3.51, max: null });
+  });
+
+  test("a stop loss on a long's close stays below it", () => {
+    expect(range(order({ side: "SELL", type: "STP", limit: null, stop: 2.1 }))).toEqual({
+      min: 0.01,
+      max: 3.49,
+    });
+  });
+
+  test("on a short, the sides turn over", () => {
+    const short = position({ qty: -2 });
+    expect(range(order({ side: "BUY", type: "LMT", limit: 2 }), undefined, short)).toEqual({
+      min: 0.01,
+      max: 3.49,
+    });
+    expect(range(order({ side: "BUY", type: "STP", limit: null, stop: 5 }), undefined, short)).toEqual({
+      min: 3.51,
+      max: null,
+    });
+  });
+
+  test("a Bracket's leg is judged against its resting parent's price, not the holding's", () => {
+    const parent = order({ side: "BUY", limit: 3 });
+    const tp = order({ side: "SELL", parent_id: parent.order_id, limit: 4 });
+    const sl = order({ side: "SELL", parent_id: parent.order_id, type: "STP", limit: null, stop: 2 });
+    expect(range(tp, [parent, tp, sl])).toEqual({ min: 3.01, max: null });
+    expect(range(sl, [parent, tp, sl])).toEqual({ min: 0.01, max: 2.99 });
+  });
+
+  test("an order that protects nothing is free above zero", () => {
+    // A buy limit on a long: opens more
+    expect(range(order({ side: "BUY", limit: 3 }))).toEqual({ min: 0.01, max: null });
+  });
+
+  test("an index option moves by nickels from $3", () => {
+    const index = { symbol: "SPX" };
+    const held = position({ ...index, avg_price: 3.5 });
+    const target = { ...TARGET, symbol: "SPX" };
+    const row = order({ ...index, side: "SELL", limit: 4 });
+    const [line] = orderLines(target, account([row], [held]));
+    expect(line.tick).toBe(0.05);
+    expect(line.range).toEqual({ min: 3.55, max: null });
+  });
+});
+
+describe("stacked", () => {
+  test("lines at equal prices stack, the first (newest) on top and grabbed", () => {
+    const rows = [order({ limit: 4.2 }), order({ limit: 4.2 }), order({ limit: 5 })];
+    const lines = orderLines(TARGET, account(rows));
+    const placed = stacked(lines);
+    const depth = (id: number) => placed.find((p) => p.line.id === id)!.depth;
+    expect(depth(rows[1].id)).toBe(0);
+    expect(depth(rows[0].id)).toBe(1);
+    expect(depth(rows[2].id)).toBe(0);
+  });
+});
+
+describe("priceDrag", () => {
+  const [tp] = orderLines(TARGET, account([order({ side: "SELL", limit: 4.2 })]));
+
+  test("snaps to the tick", () => {
+    expect(priceDrag(tp, 4.5649)).toEqual({ price: 4.56, outside: null });
+  });
+
+  test("stays at the edge of its side, and says it is outside", () => {
+    const drag = priceDrag(tp, 3.0);
+    expect(drag.price).toBe(3.51);
+    expect(drag.outside).toBe("A take profit on SPY 06 Nov 26 650 C must be above 3.50");
+  });
+});
+
+describe("dropOutcome", () => {
+  const [tp] = orderLines(TARGET, account([order({ side: "SELL", limit: 4.2 })]));
+
+  test("a new price on its side is sent", () => {
+    expect(dropOutcome(tp, 4.5)).toEqual({ kind: "send", price: 4.5, from: 4.2 });
+  });
+
+  test("the same price after snapping does nothing", () => {
+    expect(dropOutcome(tp, 4.2004)).toEqual({ kind: "none" });
+  });
+
+  test("a drop outside its side is rejected with the reason and nothing is sent", () => {
+    expect(dropOutcome(tp, 3)).toEqual({
+      kind: "rejected",
+      reason: "A take profit on SPY 06 Nov 26 650 C must be above 3.50",
+    });
+  });
+
+  test("a locked line never sends", () => {
+    const [locked] = orderLines(TARGET, account([order({ modifiable: false })]));
+    expect(dropOutcome(locked, 5)).toEqual({ kind: "none" });
+  });
+});
+
+describe("dragStarted", () => {
+  test("only past a small movement", () => {
+    expect(dragStarted({ x: 10, y: 10 }, { x: 10, y: 12 })).toBe(false);
+    expect(dragStarted({ x: 10, y: 10 }, { x: 10, y: 15 })).toBe(true);
+    expect(dragStarted({ x: 10, y: 10 }, { x: 15, y: 10 })).toBe(true);
+  });
+});
+
+describe("texts", () => {
+  const [tp] = orderLines(TARGET, account([order({ side: "SELL", limit: 4.2 })]));
+
+  test("the LIVE confirmation names the old and the new price", () => {
+    expect(moveQuestion(tp, 4.5)).toBe("Move the limit order on SPY 06 Nov 26 650 C from 4.20 to 4.50?");
+  });
+
+  test("a bracket leg is named by its role", () => {
+    const parent = order({ side: "BUY", limit: 3 });
+    const leg = order({ parent_id: parent.order_id, limit: 4 });
+    const line = orderLines(TARGET, account([parent, leg])).find((l) => l.id === leg.id)!;
+    expect(moveQuestion(line, 4.5)).toBe("Move the take profit on SPY 06 Nov 26 650 C from 4.00 to 4.50?");
+  });
+
+  test("a rejection names the backend's reason and that the line is back", () => {
+    expect(rejectionNotice(tp, "IB did not confirm the new price")).toBe(
+      "Couldn't move the limit order on SPY 06 Nov 26 650 C: IB did not confirm the new price",
+    );
+  });
+});
+
+describe("settle", () => {
+  const [line] = orderLines(TARGET, account([order({ limit: 4.2 })]));
+
+  test("a move waits while its line is still at the old price", () => {
+    const pending = { id: line.id, price: 4.5 };
+    expect(settle(pending, [line])).toBe(pending);
+  });
+
+  test("it is over once the line shows the new price, or is gone, or nothing is waiting", () => {
+    expect(settle({ id: line.id, price: 4.2 }, [line])).toBeNull();
+    expect(settle({ id: line.id + 99, price: 4.5 }, [line])).toBeNull();
+    expect(settle(null, [line])).toBeNull();
+  });
+});

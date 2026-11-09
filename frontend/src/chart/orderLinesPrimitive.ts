@@ -1,0 +1,196 @@
+import type {
+  IPrimitivePaneRenderer,
+  IPrimitivePaneView,
+  ISeriesApi,
+  ISeriesPrimitive,
+  SeriesAttachedParameter,
+  SeriesType,
+  Time,
+} from 'lightweight-charts'
+import { lineLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
+
+type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
+
+// The colors, read from the theme: a take profit's and a stop loss's, the
+// other orders', and the text over a filled pill
+export type OrderLineColors = { profit: string; loss: string; plain: string; text: string; background: string }
+
+// Where a line is held by the pointer, and the price it shows
+export type OrderDrag = { id: number; price: number; outside: boolean }
+
+// A pill's height, the space either side of its text, the gap to the pane's
+// right edge and between stacked pills, and how near a line the pointer is on it
+const HEIGHT = 18
+const PADDING = 7
+const MARGIN = 8
+const GAP = 2
+const NEAR = 4
+const LOCK = 10
+const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+
+type Box = { left: number; top: number; width: number }
+
+let measuring: CanvasRenderingContext2D | null = null
+function textWidth(text: string): number {
+  measuring ??= document.createElement('canvas').getContext('2d')
+  if (!measuring) return text.length * 7
+  measuring.font = FONT
+  return Math.ceil(measuring.measureText(text).width)
+}
+
+/**
+ * Order lines (spec 32): each live order with a price on the contract as a
+ * horizontal line across the pane with a pill at its right end, `TP 4.20 · 2`.
+ * A movable one is a solid line in its role's color (take profit, stop loss,
+ * other); a locked one is dashed and outlined, with a padlock. Lines at the
+ * same price stack their pills upwards, the first on top. `lineAt` finds what
+ * the pointer is on, for the chart to drag.
+ */
+export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
+  private lines: OrderLine[] = []
+  private drag: OrderDrag | null = null
+  private pending: OrderDrag | null = null
+  private series: ISeriesApi<SeriesType, Time> | null = null
+  private requestUpdate: (() => void) | null = null
+  private paneWidth = 0
+  private readonly views: readonly IPrimitivePaneView[]
+
+  private colors: OrderLineColors
+
+  constructor(colors: OrderLineColors) {
+    this.colors = colors
+    this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) }]
+  }
+
+  setColors(colors: OrderLineColors) {
+    this.colors = colors
+    this.requestUpdate?.()
+  }
+
+  /** Draw these lines instead of the last ones. */
+  setLines(lines: OrderLine[]) {
+    this.lines = lines
+    this.requestUpdate?.()
+  }
+
+  /** Show a line at the price the pointer holds it at, or none. */
+  setDrag(drag: OrderDrag | null) {
+    this.drag = drag
+    this.requestUpdate?.()
+  }
+
+  /** Show a line at the price it was dropped on, while the account hasn't yet, or none. */
+  setPending(pending: OrderDrag | null) {
+    this.pending = pending
+    this.requestUpdate?.()
+  }
+
+  attached({ series, requestUpdate }: SeriesAttachedParameter<Time>) {
+    this.series = series
+    this.requestUpdate = requestUpdate
+  }
+
+  detached() {
+    this.series = null
+    this.requestUpdate = null
+  }
+
+  paneViews() {
+    return this.views
+  }
+
+  // The price a line is shown at: where it is held, else its own
+  private priceOf(line: OrderLine): number {
+    if (this.drag?.id === line.id) return this.drag.price
+    return this.pending?.id === line.id ? this.pending.price : line.price
+  }
+
+  // Each line with its y, and the pill's box for its stack position
+  private place(): { line: OrderLine; y: number; box: Box }[] {
+    const series = this.series
+    if (!series) return []
+    const placed: { line: OrderLine; y: number; box: Box }[] = []
+    for (const { line, depth } of stacked(this.lines)) {
+      const price = this.priceOf(line)
+      const y = series.priceToCoordinate(price)
+      if (y === null) continue
+      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4)
+      // A line held elsewhere leaves the stack it was in
+      const above = this.drag?.id === line.id ? 0 : depth
+      const top = Math.round(y - HEIGHT / 2) - above * (HEIGHT + GAP)
+      placed.push({ line, y, box: { left: this.paneWidth - MARGIN - width, top, width } })
+    }
+    return placed
+  }
+
+  /**
+   * The line the pointer is on, at a point of the pane in CSS pixels: on a
+   * pill (any of a stack's), else on the line itself, where the top of those
+   * at that price is the one.
+   */
+  lineAt(x: number, y: number): OrderLine | null {
+    const placed = this.place()
+    const onPill = placed.find(({ box }) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT)
+    if (onPill) return onPill.line
+    // Stacked at one price, the first listed is on top
+    return placed.find((p) => Math.abs(p.y - y) <= NEAR)?.line ?? null
+  }
+
+  private colorOf(role: OrderRole): string {
+    if (role === 'tp') return this.colors.profit
+    if (role === 'sl') return this.colors.loss
+    return this.colors.plain
+  }
+
+  private draw(target: Target) {
+    if (!this.series || this.lines.length === 0) return
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      this.paneWidth = mediaSize.width
+      context.font = FONT
+      context.textBaseline = 'middle'
+      context.lineWidth = 1
+      // The held line last, over the rest
+      const placed = this.place().sort((a, b) => Number(this.drag?.id === a.line.id) - Number(this.drag?.id === b.line.id))
+      for (const { line, y, box } of placed) {
+        const held = this.drag?.id === line.id
+        const color = held && this.drag?.outside ? this.colors.plain : this.colorOf(line.role)
+        const row = Math.round(y) + 0.5
+        context.strokeStyle = color
+        context.setLineDash(line.modifiable ? [] : [3, 3])
+        context.globalAlpha = line.modifiable ? 1 : 0.6
+        context.beginPath()
+        context.moveTo(0, row)
+        context.lineTo(mediaSize.width, row)
+        context.stroke()
+        context.setLineDash([])
+        context.globalAlpha = 1
+        context.beginPath()
+        context.roundRect(box.left + 0.5, box.top + 0.5, box.width, HEIGHT, HEIGHT / 2)
+        if (line.modifiable) {
+          context.fillStyle = color
+          context.fill()
+          context.fillStyle = this.colors.text
+        } else {
+          context.fillStyle = this.colors.background
+          context.fill()
+          context.strokeStyle = color
+          context.stroke()
+          context.fillStyle = color
+        }
+        const textLeft = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4)
+        context.fillText(lineLabel(line, this.priceOf(line)), textLeft, box.top + HEIGHT / 2 + 1)
+        if (!line.modifiable) drawLock(context, box.left + PADDING, box.top + HEIGHT / 2, color)
+      }
+    })
+  }
+}
+
+// A small padlock: a body and a shackle, centred vertically on y
+function drawLock(context: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  context.strokeStyle = color
+  context.fillStyle = color
+  context.beginPath()
+  context.arc(x + LOCK / 2, y - 1, 2.5, Math.PI, 0)
+  context.stroke()
+  context.fillRect(x + 1, y - 1, LOCK - 2, 6)
+}

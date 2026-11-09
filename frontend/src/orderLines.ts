@@ -1,0 +1,243 @@
+// Order lines (spec 32, ADR 0007): the account's live orders with a price on
+// the contract a contract chart shows, as lines that can be dragged to a new
+// price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
+// and GexChart.
+
+import { formatPrice } from './account.ts'
+import type { ContractTarget } from './contractChart.ts'
+import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
+
+// What a line is: a Bracket's take profit or stop loss, a plain limit or
+// stop, any other priced order (locked)
+export type OrderRole = 'tp' | 'sl' | 'lmt' | 'stp' | 'other'
+
+// The prices a line may be dropped on, inclusive, on the tick; null: unbounded
+export type PriceRange = { min: number | null; max: number | null }
+
+export type OrderLine = {
+  // The order row's id: what the backend's PUT is addressed to
+  id: number
+  price: number
+  role: OrderRole
+  label: string
+  // The label's role text and the quantity still to fill, which make it
+  prefix: string
+  quantity: number
+  // The contract's name, for texts
+  name: string
+  // Whether this connection can move it, and if not, why (the tooltip)
+  modifiable: boolean
+  lockReason: string | null
+  range: PriceRange
+  // The tick at its price, and whether the option is an index's
+  tick: number
+  index: boolean
+}
+
+// Index options the backend knows (contracts.INDICES): a nickel from $3
+const INDICES = new Set(['SPX', 'NDX', 'RUT'])
+const MIN_PRICE = 0.01
+
+/** The option's tick at a price: a cent, or a nickel from $3 for an index's. */
+export function optionTick(price: number, index: boolean): number {
+  return index && price >= 3 ? 0.05 : 0.01
+}
+
+/** A price on the tick (the backend snaps the same way). */
+export function snapToTick(price: number, index: boolean): number {
+  const tick = optionTick(price, index)
+  return Math.round((Math.round(price / tick) * tick) * 100) / 100
+}
+
+// The nearest price on the tick above (or below) a reference, never at it
+function strictlyAbove(reference: number, index: boolean): number {
+  const near = snapToTick(reference, index)
+  return near > reference + 1e-9 ? near : snapToTick(near + optionTick(near, index), index)
+}
+function strictlyBelow(reference: number, index: boolean): number {
+  const near = snapToTick(reference, index)
+  const below = near < reference - 1e-9 ? near : snapToTick(near - optionTick(near - 0.01, index), index)
+  return Math.max(below, MIN_PRICE)
+}
+
+function sameInstrument(order: OrderRow, held: PositionRow): boolean {
+  return (
+    order.sec_type === held.sec_type &&
+    order.symbol === held.symbol &&
+    order.expiry === held.expiry &&
+    order.strike === held.strike &&
+    order.right === held.right
+  )
+}
+
+function roleOf(order: OrderRow): OrderRole {
+  if (order.type === 'LMT') return order.parent_id !== null ? 'tp' : 'lmt'
+  if (order.type === 'STP') return order.parent_id !== null ? 'sl' : 'stp'
+  return 'other'
+}
+
+const LABELS: Record<Exclude<OrderRole, 'other'>, string> = {
+  tp: 'TP',
+  sl: 'SL',
+  lmt: 'LMT',
+  stp: 'STP',
+}
+const NAMES: Record<OrderRole, string> = {
+  tp: 'take profit',
+  sl: 'stop loss',
+  lmt: 'limit order',
+  stp: 'stop order',
+  other: 'order',
+}
+
+function lockReason(order: OrderRow, stale: boolean): string | null {
+  if (stale) return 'IB is not connected'
+  if (order.modifiable) return null
+  if (order.type !== 'LMT' && order.type !== 'STP') return 'Only a limit or a stop order can be changed here'
+  if (order.order_id === 0) return 'Placed in TWS: change its price there'
+  return 'Placed by another application: only the master API client can change it'
+}
+
+// Where its price may go, as the backend's side rule has it: a limit is a
+// take profit and a stop a stop loss, against its resting parent's price or
+// else, if it closes the holding, the holding's average price per share
+function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow, index: boolean): PriceRange {
+  const free: PriceRange = { min: MIN_PRICE, max: null }
+  if (order.type !== 'LMT' && order.type !== 'STP') return free
+  let reference: number | null = null
+  const parent =
+    order.parent_id === null ? undefined : orders.find((row) => row.order_id === order.parent_id)
+  if (parent !== undefined) {
+    reference = parent.type === 'LMT' ? parent.limit : parent.type === 'STP' ? parent.stop : null
+  } else {
+    const closes = (held.qty > 0 && order.side === 'SELL') || (held.qty < 0 && order.side === 'BUY')
+    if (closes) reference = held.avg_price
+  }
+  if (reference === null) return free
+  // Selling closes a long, whose profit lies above what it cost
+  const up = order.side === 'SELL'
+  const profit = order.type === 'LMT'
+  if (profit === up) return { min: strictlyAbove(reference, index), max: null }
+  return { min: MIN_PRICE, max: strictlyBelow(reference, index) }
+}
+
+/** A line's label with the price it is shown at (`TP 4.20 · 2`). */
+export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity'>, price: number): string {
+  return `${line.prefix} ${formatPrice(price)} · ${line.quantity}`
+}
+
+/**
+ * The lines to draw on a contract chart: the account's orders on the
+ * contract (found by the position's instrument, since order rows carry no
+ * conId) that have a price, newest first. None while the position isn't in
+ * the account. With the account stale every line is locked.
+ */
+export function orderLines(target: ContractTarget, account: AccountMessage | null): OrderLine[] {
+  if (!account?.available) return []
+  const held = account.positions.find((position) => position.id === target.conId)
+  if (!held) return []
+  const index = INDICES.has(held.symbol)
+  return account.orders
+    .filter((order) => sameInstrument(order, held) && (order.stop ?? order.limit) !== null)
+    .sort((a, b) => b.id - a.id)
+    .map((order) => {
+      const price = (order.stop ?? order.limit)!
+      const role = roleOf(order)
+      const reason = lockReason(order, account.stale)
+      const line = {
+        id: order.id,
+        price,
+        role,
+        label: '',
+        prefix: role === 'other' ? order.type : LABELS[role],
+        quantity: order.remaining ?? order.qty,
+        name: target.name,
+        modifiable: reason === null,
+        lockReason: reason,
+        range: rangeOf(order, account.orders, held, index),
+        tick: optionTick(price, index),
+        index,
+      }
+      return { ...line, label: lineLabel(line, price) }
+    })
+}
+
+/** A line and how many sit above it at its price: the one at depth 0 is on top, and grabbed. */
+export type Placed = { line: OrderLine; depth: number }
+
+/** The lines with the depth each has among those at the same price (the list's order, newest first, top). */
+export function stacked(lines: readonly OrderLine[]): Placed[] {
+  const seen = new Map<number, number>()
+  return lines.map((line) => {
+    const depth = seen.get(line.price) ?? 0
+    seen.set(line.price, depth + 1)
+    return { line, depth }
+  })
+}
+
+// What the line may not go to, in words
+function outsideReason(line: OrderLine, price: number): string | null {
+  const { min, max } = line.range
+  const limit = line.role === 'tp' || line.role === 'lmt'
+  const what = `${limit ? 'A take profit' : 'A stop loss'} on ${line.name}`
+  if (min !== null && price < min) {
+    return min === MIN_PRICE
+      ? `${what} must be at least ${formatPrice(MIN_PRICE)}`
+      : `${what} must be above ${formatPrice(min - line.tick)}`
+  }
+  if (max !== null && price > max) return `${what} must be below ${formatPrice(max + line.tick)}`
+  return null
+}
+
+/**
+ * Where a line is while dragged to a raw price: snapped to the tick, held at
+ * the edge of its side, and, if the pointer went past it, why it can't go.
+ */
+export function priceDrag(line: OrderLine, raw: number): { price: number; outside: string | null } {
+  const snapped = Math.max(snapToTick(raw, line.index), MIN_PRICE)
+  const { min, max } = line.range
+  const price = Math.min(Math.max(snapped, min ?? snapped), max ?? Infinity)
+  return { price, outside: price === snapped ? null : outsideReason(line, snapped) }
+}
+
+export type DropOutcome =
+  | { kind: 'none' }
+  | { kind: 'send'; price: number; from: number }
+  | { kind: 'rejected'; reason: string }
+
+/** What letting go at a raw price does: nothing, send the new price, or reject it. */
+export function dropOutcome(line: OrderLine, raw: number): DropOutcome {
+  if (!line.modifiable) return { kind: 'none' }
+  const { price, outside } = priceDrag(line, raw)
+  if (outside !== null) return { kind: 'rejected', reason: outside }
+  if (price === line.price) return { kind: 'none' }
+  return { kind: 'send', price, from: line.price }
+}
+
+// Pixels the pointer must move before a press on a line is a drag
+const DRAG_PIXELS = 4
+
+/** Whether the pointer has moved far enough from where it pressed to be dragging. */
+export function dragStarted(from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+  return Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_PIXELS
+}
+
+/** The LIVE confirmation's question. */
+export function moveQuestion(line: OrderLine, price: number): string {
+  return `Move the ${NAMES[line.role]} on ${line.name} from ${formatPrice(line.price)} to ${formatPrice(price)}?`
+}
+
+/** The notice for a change the backend (or the model) rejected: the line is back where it was. */
+export function rejectionNotice(line: OrderLine, reason: string): string {
+  return `Couldn't move the ${NAMES[line.role]} on ${line.name}: ${reason}`
+}
+
+/** A move in flight: the line, at the price it was dropped on, until the account shows it. */
+export type PendingMove = { id: number; price: number }
+
+/** The move still waiting: none once its line is gone or already at the new price. */
+export function settle(pending: PendingMove | null, lines: readonly OrderLine[]): PendingMove | null {
+  if (pending === null) return null
+  const line = lines.find((l) => l.id === pending.id)
+  return line === undefined || line.price === pending.price ? null : pending
+}

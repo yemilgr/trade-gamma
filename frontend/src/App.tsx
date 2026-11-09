@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { limitsOf, loadDrawer, saveDrawer, type TradingLimits } from './account.ts'
 import { positionClosed, shownContract, type ContractHeld, type ContractTarget } from './contractChart.ts'
 import {
+  changeOrderPrice,
   fetchDrawings,
   fetchLiquidity,
   fetchSettings,
@@ -33,6 +34,14 @@ import {
   type ChartViewHandle,
   type RecordedLiquidity,
 } from './components/ChartView.tsx'
+import {
+  moveQuestion,
+  orderLines as orderLinesOf,
+  rejectionNotice,
+  settle,
+  type OrderLine,
+  type PendingMove,
+} from './orderLines.ts'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { OpenDialog } from './components/OpenDialog.tsx'
 import { opensFromKey, type EntryQuote, type OpenKind } from './openOrder.ts'
@@ -133,6 +142,7 @@ import {
   type WatchSubscription,
 } from './ws.ts'
 
+const NO_LINES: OrderLine[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
 
@@ -232,6 +242,10 @@ function App() {
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
   // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
   const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string } | null>(null)
+  // A line of a contract chart dropped on a new price (spec 32): the move
+  // waiting for the account to show it, and, in LIVE, the one asked about first
+  const [orderPending, setOrderPending] = useState<PendingMove | null>(null)
+  const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
   // Whether the account drawer's Close dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -333,6 +347,7 @@ function App() {
     intervalDialog !== null ||
     confirmRemoveAll ||
     openOrder !== null ||
+    orderAsk !== null ||
     closeDialogOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
@@ -393,6 +408,49 @@ function App() {
   // Gone for good once its chart changed ticker or left the layout: it doesn't
   // come back with the layout's growth or the ticker's return
   if (contract !== null && contractShown === null) setContract(null)
+  // The orders on the contract shown, as lines; the move waiting for the
+  // account is over once the account shows it
+  const contractLines = useMemo(
+    () => (contractShown ? orderLinesOf(contractShown.target, account) : NO_LINES),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contractShown?.target, account],
+  )
+  const waitingMove = settle(orderPending, contractLines)
+  if (orderPending !== null && waitingMove === null) setOrderPending(null)
+  // A notice on screen for a move that didn't go through: the line is back
+  const noticeMove = useCallback((text: string) => {
+    const serial = fillSerial.current++
+    setToasts((shown) => toastsAfter(shown, { key: `move:${serial}`, kind: 'error', text }))
+  }, [])
+  // Sends a line's new price; the line stays at it until the account shows it
+  const sendMove = useCallback(
+    async (line: OrderLine, price: number) => {
+      setOrderPending({ id: line.id, price })
+      try {
+        const done = await changeOrderPrice(line.id, price)
+        // The backend's tick is the one that counts
+        setOrderPending((before) => (before?.id === line.id ? { id: line.id, price: done.price } : before))
+      } catch (failure) {
+        setOrderPending((before) => (before?.id === line.id ? null : before))
+        noticeMove(rejectionNotice(line, reasonOf(failure)))
+      }
+    },
+    [noticeMove],
+  )
+  // PAPER sends on release; LIVE asks first, with the old and the new price
+  const dropOrder = useCallback(
+    (line: OrderLine, price: number) => {
+      if (account?.available && account.mode === 'live') {
+        setOrderPending({ id: line.id, price })
+        setOrderAsk({ line, price })
+      } else void sendMove(line, price)
+    },
+    [account, sendMove],
+  )
+  const rejectOrder = useCallback(
+    (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
+    [noticeMove],
+  )
   const loadedCharts = shownCharts.flatMap((index) =>
     index === contractShown?.index ? [] : (reports[index]?.loaded ?? []),
   )
@@ -1037,6 +1095,26 @@ function App() {
           onWatch={watchEntry}
         />
       )}
+      {orderAsk !== null && (
+        <ConfirmDialog
+          question={moveQuestion(orderAsk.line, orderAsk.price)}
+          confirm="Move"
+          detail={
+            <p className="close-detail">
+              <span className="account-mode account-mode-live">LIVE</span> Only the price changes
+            </p>
+          }
+          onCancel={() => {
+            setOrderAsk(null)
+            setOrderPending(null)
+          }}
+          onConfirm={() => {
+            const { line, price } = orderAsk
+            setOrderAsk(null)
+            void sendMove(line, price)
+          }}
+        />
+      )}
       {confirmRemoveAll && shownSymbol !== null && (
         <ConfirmDialog
           question={`Remove all drawings of ${shownSymbol}?`}
@@ -1116,6 +1194,10 @@ function App() {
                 contractClosed={
                   contractShown?.index === index && positionClosed(contractShown.target, account)
                 }
+                orderLines={contractShown?.index === index ? contractLines : NO_LINES}
+                orderPending={contractShown?.index === index ? waitingMove : null}
+                onOrderMove={dropOrder}
+                onOrderRejected={rejectOrder}
                 maximize={
                   shownCount > 1
                     ? {

@@ -71,6 +71,10 @@ export type OrderRow = Instrument & {
   stop: number | null
   tif: string
   status: string
+  // What of qty is still to fill (a partly filled order's remaining)
+  remaining?: number
+  // Whether this connection can change its price (spec 32)
+  modifiable: boolean
 }
 
 // Today's trades in one instrument, from IB's executions: avg_buy and

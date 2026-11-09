@@ -212,6 +212,20 @@ export async function cancelOrder(orderId: number): Promise<{ cancelled: number[
   return post(`/api/orders/${orderId}`, undefined, 'DELETE')
 }
 
+/**
+ * Change the price of a live order (the row's `id`) to `price`: a limit's
+ * price or a stop's trigger, never its quantity or type (spec 32, ADR 0007).
+ * The backend snaps it to the tick and refuses (a 409 with its reason) a wrong
+ * side, an order it can't modify, or one IB doesn't confirm. Resolves with the
+ * price as snapped.
+ */
+export async function changeOrderPrice(
+  orderId: number,
+  price: number,
+): Promise<{ order_id: number; price: number }> {
+  return post(`/api/orders/${orderId}/price`, { price }, 'PUT')
+}
+
 /** The settings: the environment's values and the ones in effect. */
 export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
   return get('/api/settings')
@@ -235,7 +249,7 @@ export function saveWatchlistChange(change: WatchlistChange): Promise<void> {
 }
 
 // A POST (or DELETE, with no body) that answers JSON; a refusal is an ApiError with the reason
-async function post<T>(path: string, body: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<T> {
+async function post<T>(path: string, body: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

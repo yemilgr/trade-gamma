@@ -428,6 +428,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "right": "C",
         "side": "SELL",
         "qty": 2,
+        "remaining": 2,
         "type": "LMT",
         "limit": 4.2,
         "stop": None,
@@ -435,6 +436,16 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "status": "PreSubmitted",
         "modifiable": False,  # no client id: placed in TWS
     }
+
+
+async def test_a_partly_filled_order_carries_what_remains(ib, stream, messages):
+    trade = make_trade(CALL, "SELL", 10, "LMT", limit=4.2, perm_id=5)
+    trade.orderStatus.filled = 6
+    ib.open_orders = [trade]
+
+    await stream.start()
+
+    assert messages[-1]["orders"][0]["remaining"] == 4
 
 
 async def test_a_stop_and_a_stop_limit_have_their_prices_and_a_market_order_none(

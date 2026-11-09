@@ -64,6 +64,8 @@ import type {
 } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { DrawingsPrimitive } from './drawingsPrimitive.ts'
+import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
+import { dragStarted, dropOutcome, priceDrag, type OrderLine, type PendingMove } from '../orderLines.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { PremarketPrimitive } from './premarketPrimitive.ts'
 import { premarketBands } from '../premarket.ts'
@@ -156,6 +158,13 @@ type Props = {
   // The view has reached the first candle loaded: earlier ones are wanted
   // (entering: it came to the edge from farther off, not moving on along it)
   onNeedEarlier: (entering: boolean) => void
+  // A contract chart's order lines (spec 32), none on a ticker's, and the move
+  // waiting for the account to show it, which keeps its line where it was dropped
+  orderLines: OrderLine[]
+  orderPending: PendingMove | null
+  // Hear a line dropped on a new price, and one dropped where it can't go
+  onOrderMove: (line: OrderLine, price: number) => void
+  onOrderRejected: (line: OrderLine, reason: string) => void
   ref?: Ref<GexChartHandle>
 }
 
@@ -182,6 +191,7 @@ type Chart = {
   indicators: IndicatorsPrimitive
   snapshotLine: SnapshotLinePrimitive
   drawings: DrawingsPrimitive
+  orderLines: OrderLinesPrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
   // Whether the crosshair is another chart's, and whether its horizontal
@@ -300,6 +310,18 @@ const BAR_COLORS: Record<Metric, { positive: string; negative: string }> = {
 
 function cssColor(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+// The order lines' colors from the theme: a take profit is the profit side's
+// and a stop loss the loss side's, the rest the text's
+function orderLineColors() {
+  return {
+    profit: cssColor('--positive'),
+    loss: cssColor('--negative'),
+    plain: cssColor('--text'),
+    text: cssColor('--bg'),
+    background: cssColor('--bg'),
+  }
 }
 
 function drawingColors() {
@@ -523,6 +545,10 @@ export function GexChart({
   onDrawingChange,
   onCrosshair,
   onNeedEarlier,
+  orderLines,
+  orderPending,
+  onOrderMove,
+  onOrderRejected,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -559,6 +585,25 @@ export function GexChart({
     onDrawingSelect,
     onDrawingChange,
   })
+  // Whether the pointer holds an order line right now
+  const pressingOrderRef = useRef(false)
+  // The order lines' handlers go by the latest of them too
+  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected })
+  useEffect(() => {
+    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected }
+  })
+  useEffect(() => {
+    const current = chartRef.current!
+    current.orderLines.setLines(orderLines)
+    // The line is where it was dropped until the account shows the new price,
+    // then where the account has it (what held it at the drop gives way)
+    current.orderLines.setPending(
+      orderPending && { id: orderPending.id, price: orderPending.price, outside: false },
+    )
+  }, [orderLines, orderPending])
+  useEffect(() => {
+    if (!pressingOrderRef.current) chartRef.current!.orderLines.setDrag(null)
+  }, [orderPending])
   useEffect(() => {
     drawingPropsRef.current = {
       drawings,
@@ -647,6 +692,9 @@ export function GexChart({
     // Last: over everything else, under the crosshair
     const drawingsPrimitive = new DrawingsPrimitive(cssColor('--bg'))
     series.attachPrimitive(drawingsPrimitive)
+    // Over the drawings: an order is the more urgent thing to grab
+    const orderPrimitive = new OrderLinesPrimitive(orderLineColors())
+    series.attachPrimitive(orderPrimitive)
     const current: Chart = {
       chart,
       series,
@@ -666,6 +714,7 @@ export function GexChart({
       indicators,
       snapshotLine,
       drawings: drawingsPrimitive,
+      orderLines: orderPrimitive,
       spotLine: null,
       levelLines: [],
       synced: false,
@@ -695,6 +744,17 @@ export function GexChart({
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange)
     // A drawing being dragged: the part grabbed, where, and as it is now
+    // An order line pressed, where, and the raw price under the pointer once
+    // it has moved far enough to be dragged
+    let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null } | null =
+      null
+    const stopOrderDrag = () => {
+      orderPress = null
+      pressingOrderRef.current = false
+      holdChart(false)
+      container.style.cursor = ''
+      orderPrimitive.setDrag(null)
+    }
     let dragging: { hit: Hit; from: Anchor; now: Drawing; copyId: string | null } | null = null
     const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
       // The user's pointer, moved or gone, is told to the other charts, and
@@ -837,6 +897,18 @@ export function GexChart({
         }
         return
       }
+      // An order line, if one is there, is pressed before any drawing; a
+      // locked one is only looked at
+      const orderHit = orderPrimitive.lineAt(point.x, point.y)
+      if (orderHit) {
+        if (orderHit.modifiable) {
+          holdChart(true)
+          orderPress = { line: orderHit, from: point, started: false, raw: null }
+          pressingOrderRef.current = true
+          setHover(null)
+        }
+        return
+      }
       const hit = drawingsPrimitive.drawingAt(point.x, point.y)
       const from = hit && drawingsPrimitive.anchorAt(point.x, point.y)
       if (hit && from) {
@@ -852,6 +924,21 @@ export function GexChart({
     }
     const onPointerMove = (event: PointerEvent) => {
       const point = onPane(event)
+      if (orderPress) {
+        // Held by the pointer even when it leaves the pane: its height only
+        const box = container.getBoundingClientRect()
+        const here = { x: event.clientX - box.left, y: event.clientY - box.top }
+        if (!orderPress.started && dragStarted(orderPress.from, here)) orderPress.started = true
+        if (orderPress.started) {
+          const raw = series.coordinateToPrice(here.y)
+          if (raw === null) return
+          orderPress.raw = raw
+          const { price, outside } = priceDrag(orderPress.line, raw)
+          orderPrimitive.setDrag({ id: orderPress.line.id, price, outside: outside !== null })
+          container.style.cursor = 'ns-resize'
+        }
+        return
+      }
       if (dragging) {
         const to = point && drawingsPrimitive.anchorAt(point.x, point.y)
         const axis = drawingsPrimitive.axis()
@@ -871,12 +958,37 @@ export function GexChart({
       // A cross to draw with; over a drawing, what grabbing it does
       const { tool } = drawingPropsRef.current
       const measuring = draftRef.current?.tool === 'measure'
-      const hit = tool === 'cursor' && !measuring && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
-      container.style.cursor =
-        tool !== 'cursor' || measuring ? 'crosshair' : hit ? HANDLE_CURSORS[hit.handle] : ''
+      // An order line: a movable one resizes, a locked one says why
+      const orderHit = tool === 'cursor' && !measuring && point ? orderPrimitive.lineAt(point.x, point.y) : null
+      container.title = orderHit?.lockReason ?? ''
+      const hit =
+        tool === 'cursor' && !measuring && !orderHit && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
+      container.style.cursor = orderHit
+        ? orderHit.modifiable
+          ? 'ns-resize'
+          : ''
+        : tool !== 'cursor' || measuring
+          ? 'crosshair'
+          : hit
+            ? HANDLE_CURSORS[hit.handle]
+            : ''
     }
     const onPointerUp = (event: PointerEvent) => {
       const point = onPane(event)
+      if (orderPress) {
+        const { line, started, raw } = orderPress
+        stopOrderDrag()
+        // A press that never moved far is a click, which does nothing
+        if (!started || raw === null) return
+        const outcome = dropOutcome(line, raw)
+        const { onOrderMove, onOrderRejected } = orderPropsRef.current
+        if (outcome.kind === 'send') {
+          // Stays where it was dropped until the account shows the new price
+          orderPrimitive.setDrag({ id: line.id, price: outcome.price, outside: false })
+          onOrderMove(line, outcome.price)
+        } else if (outcome.kind === 'rejected') onOrderRejected(line, outcome.reason)
+        return
+      }
       if (dragging) {
         const { hit, now, copyId } = dragging
         dragging = null
@@ -934,6 +1046,11 @@ export function GexChart({
     }
     // Escape drops a measure begun with Shift, which the tool doesn't hold
     const onKeyDown = (event: KeyboardEvent) => {
+      // Escape lets go of an order line, which stays where it was
+      if (event.key === 'Escape' && orderPress) {
+        stopOrderDrag()
+        return
+      }
       if (event.key !== 'Escape' || draftRef.current?.tool !== 'measure') return
       draftRef.current = null
       showDraft()
@@ -999,6 +1116,7 @@ export function GexChart({
     current.snapshotLine.setColor(muted)
     current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
+    current.orderLines.setColors(orderLineColors())
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
   }, [theme])
 

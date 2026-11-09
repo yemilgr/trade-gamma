@@ -38,6 +38,7 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
+import type { OrderLine, PendingMove } from '../orderLines.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
@@ -127,6 +128,7 @@ export type ChartViewHandle = {
 // How long "GEX calculated" stays in the legend
 const CALCULATED_MS = 5000
 
+const NO_ORDER_LINES: OrderLine[] = []
 const NO_CANDLES: Candle[] = []
 const NO_BUTTONS: LoadButton[] = []
 const NO_BARS: ProfileBar[] = []
@@ -194,6 +196,13 @@ type Props = {
   // account no longer holds it: then it keeps its last candles, saying so
   contract: ContractTarget | null
   contractClosed: boolean
+  // The orders on that option drawn as lines to drag (spec 32), the move
+  // waiting for the account to show it, and what hears a line dropped on a
+  // new price or where it can't go
+  orderLines: OrderLine[]
+  orderPending: PendingMove | null
+  onOrderMove: (line: OrderLine, price: number) => void
+  onOrderRejected: (line: OrderLine, reason: string) => void
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -240,6 +249,10 @@ export function ChartView({
   selectedDrawing,
   contract,
   contractClosed,
+  orderLines,
+  orderPending,
+  onOrderMove,
+  onOrderRejected,
   maximize,
   onReport,
   onLoaded,
@@ -882,6 +895,10 @@ export function ChartView({
           if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
         }}
         onNeedEarlier={needEarlier}
+        orderLines={inContract ? orderLines : NO_ORDER_LINES}
+        orderPending={inContract ? orderPending : null}
+        onOrderMove={onOrderMove}
+        onOrderRejected={onOrderRejected}
         onCrosshair={(at) => {
           crosshairs.publish(index, at && crosshairName !== null ? { ...at, symbol: crosshairName } : null)
         }}

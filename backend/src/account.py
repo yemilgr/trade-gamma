@@ -288,6 +288,8 @@ class AccountStream:
             "parent_id": order.parentId or None,
             "side": order.action,
             "qty": order.totalQuantity,
+            # What of it is still to fill: a partly filled order's label (spec 32)
+            "remaining": max(order.totalQuantity - (trade.orderStatus.filled or 0), 0),
             "type": order.orderType,
             "limit": _number(order.lmtPrice) if order.orderType in LIMIT_TYPES else None,
             "stop": _number(order.auxPrice) if order.orderType in STOP_TYPES else None,

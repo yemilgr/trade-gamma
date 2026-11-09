@@ -441,6 +441,7 @@ function order(
     stop,
     tif: "DAY",
     status: "Submitted",
+    modifiable: true,
   };
 }
 
