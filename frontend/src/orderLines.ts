@@ -5,6 +5,7 @@
 
 import { formatPrice } from './account.ts'
 import type { ContractTarget } from './contractChart.ts'
+import { INDICES } from './launcher.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
@@ -19,7 +20,6 @@ export type OrderLine = {
   id: number
   price: number
   role: OrderRole
-  label: string
   // The label's role text and the quantity still to fill, which make it
   prefix: string
   quantity: number
@@ -34,9 +34,12 @@ export type OrderLine = {
   index: boolean
 }
 
-// Index options the backend knows (contracts.INDICES): a nickel from $3
-const INDICES = new Set(['SPX', 'NDX', 'RUT'])
 const MIN_PRICE = 0.01
+
+// The tick rules mirror the backend's (options.option_tick / on_tick, the
+// indices being contracts.INDICES, which launcher.ts's INDICES mirrors); the
+// backend snaps again and decides. The same sample prices are pinned on both
+// sides (test_order_price.py's SNAPS, orderLines.test.ts) so they can't drift.
 
 /** The option's tick at a price: a cent, or a nickel from $3 for an index's. */
 export function optionTick(price: number, index: boolean): number {
@@ -104,6 +107,25 @@ function lockReason(order: OrderRow, stale: boolean): string | null {
 function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow, index: boolean): PriceRange {
   const free: PriceRange = { min: MIN_PRICE, max: null }
   if (order.type !== 'LMT' && order.type !== 'STP') return free
+  // The entry of a Bracket: short of its take profit and beyond its stop loss
+  // (the other way round for a short), as closing._refuse_past_legs has it
+  const legs = orders.filter((row) => row.parent_id === order.order_id && order.order_id !== 0)
+  if (legs.length > 0) {
+    const range: PriceRange = { min: MIN_PRICE, max: null }
+    for (const leg of legs) {
+      const price = leg.type === 'LMT' ? leg.limit : leg.type === 'STP' ? leg.stop : null
+      if (price === null) continue
+      const up = leg.side === 'SELL'
+      if ((leg.type === 'LMT') === up) {
+        const max = strictlyBelow(price, index)
+        range.max = range.max === null ? max : Math.min(range.max, max)
+      } else {
+        const min = strictlyAbove(price, index)
+        range.min = Math.max(range.min ?? MIN_PRICE, min)
+      }
+    }
+    return range
+  }
   let reference: number | null = null
   const parent =
     order.parent_id === null ? undefined : orders.find((row) => row.order_id === order.parent_id)
@@ -136,7 +158,7 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
   if (!account?.available) return []
   const held = account.positions.find((position) => position.id === target.conId)
   if (!held) return []
-  const index = INDICES.has(held.symbol)
+  const index = held.symbol in INDICES
   return account.orders
     .filter((order) => sameInstrument(order, held) && (order.stop ?? order.limit) !== null)
     .sort((a, b) => b.id - a.id)
@@ -144,11 +166,10 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
       const price = (order.stop ?? order.limit)!
       const role = roleOf(order)
       const reason = lockReason(order, account.stale)
-      const line = {
+      return {
         id: order.id,
         price,
         role,
-        label: '',
         prefix: role === 'other' ? order.type : LABELS[role],
         quantity: order.remaining ?? order.qty,
         name: target.name,
@@ -158,7 +179,6 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
         tick: optionTick(price, index),
         index,
       }
-      return { ...line, label: lineLabel(line, price) }
     })
 }
 
@@ -235,9 +255,24 @@ export function rejectionNotice(line: OrderLine, reason: string): string {
 /** A move in flight: the line, at the price it was dropped on, until the account shows it. */
 export type PendingMove = { id: number; price: number }
 
-/** The move still waiting: none once its line is gone or already at the new price. */
-export function settle(pending: PendingMove | null, lines: readonly OrderLine[]): PendingMove | null {
-  if (pending === null) return null
-  const line = lines.find((l) => l.id === pending.id)
-  return line === undefined || line.price === pending.price ? null : pending
+/**
+ * The moves still waiting (one per line, each its own): those whose line is
+ * gone or already at the new price are over. The same array if none is.
+ */
+export function settle(pending: readonly PendingMove[], lines: readonly OrderLine[]): readonly PendingMove[] {
+  const waiting = pending.filter((move) => {
+    const line = lines.find((l) => l.id === move.id)
+    return line !== undefined && line.price !== move.price
+  })
+  return waiting.length === pending.length ? pending : waiting
+}
+
+/** The moves with this one of its line in place of that line's last, if any: other lines' are kept. */
+export function withMove(pending: readonly PendingMove[], move: PendingMove): PendingMove[] {
+  return [...pending.filter((m) => m.id !== move.id), move]
+}
+
+/** The moves without that line's. */
+export function withoutMove(pending: readonly PendingMove[], id: number): PendingMove[] {
+  return pending.filter((m) => m.id !== id)
 }

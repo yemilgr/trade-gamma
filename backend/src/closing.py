@@ -7,6 +7,7 @@ one the trader confirmed. The orders of this client are its Brackets' legs
 (`openTrades`), which a Close cancels and a Close Half shrinks.
 """
 
+import asyncio
 import copy
 import logging
 import math
@@ -20,6 +21,7 @@ from .contracts import INDICES
 from .models import multiplier
 from .options import on_tick, option_tick
 from .refused import Refused
+from .rejections import WARNING_CODES
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +79,9 @@ class Closer:
         # The holdings being closed: a second Close of one, while the first
         # checks it, cancels its legs and sends, would flip the position
         self._closing: set[int] = set()
+        # One price change at a time per order: two resent from the same stale
+        # copy would undo each other
+        self._changing: dict[int, asyncio.Lock] = {}
 
     async def close(self, con_id: int, quantity: float, half: bool) -> dict:
         """Close the holding (or half of it, rounded up) at market. `quantity`
@@ -232,6 +237,15 @@ class Closer:
         or IB doesn't take the change."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
+        lock = self._changing.setdefault(order_id, asyncio.Lock())
+        try:
+            async with lock:
+                return await self._change_price(order_id, price)
+        finally:
+            if not lock.locked() and self._changing.get(order_id) is lock:
+                del self._changing[order_id]
+
+    async def _change_price(self, order_id: int, price: float) -> dict:
         trades = await self._live_orders()
         target = next(
             (t for t in trades if (t.order.permId or t.order.orderId) == order_id), None
@@ -256,24 +270,66 @@ class Closer:
         snapped = on_tick(price, tick)
         if snapped <= 0:
             raise Refused("The price must be above zero")
+        if snapped == getattr(order, field):
+            return {"order_id": order.orderId, "price": snapped}
         self._refuse_wrong_side(target, trades, snapped, name)
 
-        new = copy.copy(order)
-        setattr(new, field, snapped)
-        new.transmit = True  # legs of a Bracket were placed untransmitted
-        trade = self.ib.placeOrder(routable(contract), new)
-        log.info(
-            "Changing %s [%s] on %s: %s %s -> %s",
-            order.orderType, order.orderId, name, field, getattr(order, field), snapped,
-        )
-        # IB confirms by updating the resting order, or by turning it down
-        if not await self._wait_until(
-            lambda: trade.isDone() or getattr(trade.order, field) == snapped,
-            CANCEL_ORDER_TIMEOUT_SECONDS,
-        ) or (trade.isDone() and getattr(trade.order, field) != snapped):
-            raise Refused(f"IB did not confirm the new price of the order on {name}")
-        if trade.isDone():
+        def same_order(t: Trade) -> bool:
+            return t.order.orderId == order.orderId and t.order.clientId == order.clientId
+
+        # IB confirms by sending the order back with the new price (an
+        # openOrder, which replaces `trade.order`: placeOrder's Trade may not be
+        # the one kept), or turns it down: a status that ends it, or an error
+        # for the order's id
+        seen = {"price": False, "done": False, "error": None}
+        placed: list[Trade] = []
+
+        def on_open(t: Trade):
+            if same_order(t) and getattr(t.order, field) == snapped:
+                seen["price"] = True
+
+        def on_status(t: Trade):
+            if same_order(t) and t.isDone():
+                seen["done"] = True
+
+        def on_error(req_id: int, code: int, text: str, _contract=None):
+            if req_id == order.orderId and code not in WARNING_CODES:
+                seen["error"] = text
+
+        def known() -> list[Trade]:
+            return [*placed, *(t for t in self.ib.trades() if same_order(t))]
+
+        def settled() -> bool:
+            return (
+                seen["error"] is not None
+                or seen["done"]
+                or seen["price"]
+                or any(t.isDone() or getattr(t.order, field) == snapped for t in known())
+            )
+
+        self.ib.openOrderEvent += on_open
+        self.ib.orderStatusEvent += on_status
+        self.ib.errorEvent += on_error
+        try:
+            new = copy.copy(order)
+            setattr(new, field, snapped)
+            new.transmit = True  # legs of a Bracket were placed untransmitted
+            placed.append(self.ib.placeOrder(routable(contract), new))
+            log.info(
+                "Changing %s [%s] on %s: %s %s -> %s",
+                order.orderType, order.orderId, name, field, getattr(order, field), snapped,
+            )
+            confirmed = await self._wait_until(settled, CANCEL_ORDER_TIMEOUT_SECONDS)
+        finally:
+            self.ib.openOrderEvent -= on_open
+            self.ib.orderStatusEvent -= on_status
+            self.ib.errorEvent -= on_error
+        if seen["error"] is not None:
+            raise Refused(f"IB rejected the new price of the order on {name}: {seen['error']}")
+        if seen["done"] or any(t.isDone() for t in known()):
             raise Refused(f"IB rejected the new price of the order on {name}")
+        if not confirmed:
+            raise Refused(f"IB did not confirm the new price of the order on {name}")
         return {"order_id": order.orderId, "price": snapped}
 
     def _refuse_wrong_side(self, target: Trade, trades: list[Trade], price: float, name: str):
@@ -282,6 +338,8 @@ class Closer:
         of the holding's average price when it closes it. Orders that protect
         nothing are free."""
         order = target.order
+        if not order.parentId:
+            self._refuse_past_legs(target, trades, price, name)
         reference = None
         parent = next(
             (
@@ -328,6 +386,32 @@ class Closer:
                 f"A stop loss on {name} must be {'below' if up else 'above'} "
                 f"{reference:,.2f}, where it was entered"
             )
+
+    @staticmethod
+    def _refuse_past_legs(target: Trade, trades: list[Trade], price: float, name: str):
+        """The entry of a Bracket still resting stays short of its take profit
+        and beyond its stop loss (a long entry, whose legs sell; the other way
+        round for a short), as its legs are judged against it."""
+        order = target.order
+        for leg in trades:
+            if leg.order.parentId != order.orderId or leg.order.clientId != order.clientId:
+                continue
+            up = leg.order.action == "SELL"
+            if leg.order.orderType == "LMT":
+                other = leg.order.lmtPrice
+                bad = price >= other if up else price <= other
+                what = "take profit"
+            elif leg.order.orderType == "STP":
+                other = leg.order.auxPrice
+                bad = price <= other if up else price >= other
+                what = "stop loss"
+            else:
+                continue
+            if bad:
+                raise Refused(
+                    f"The entry of {name} can't be moved to {price:,.2f}: its {what} at "
+                    f"{other:,.2f} would be on the wrong side of it"
+                )
 
     async def _live_orders(self) -> list[Trade]:
         """The live orders of the account of every application: this client's

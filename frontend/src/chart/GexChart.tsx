@@ -82,6 +82,8 @@ import type { Level } from './levels.ts'
 export type GexChartHandle = {
   /** Draw an update of the candle in progress, or a new one. */
   updateCandle: (candle: Candle) => void
+  // Moves the last-price label to a price without a render
+  updateSpot: (price: number) => void
   /** Back to the view as loaded, however it was scrolled, zoomed or scaled. */
   resetView: () => void
   /**
@@ -161,7 +163,7 @@ type Props = {
   // A contract chart's order lines (spec 32), none on a ticker's, and the move
   // waiting for the account to show it, which keeps its line where it was dropped
   orderLines: OrderLine[]
-  orderPending: PendingMove | null
+  orderPending: readonly PendingMove[]
   // Hear a line dropped on a new price, and one dropped where it can't go
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
@@ -1071,19 +1073,18 @@ export function GexChart({
     }
   }, [])
 
-  // The order lines go after the effect that makes the chart: effects run in
-  // the order they're written, and chartRef is null until that one has run
+  // After the effect that makes the chart (effects run in order), which they
+  // use: a chart that isn't there yet crashed the mount
   useEffect(() => {
-    const current = chartRef.current!
+    const current = chartRef.current
+    if (!current) return
     current.orderLines.setLines(orderLines)
     // The line is where it was dropped until the account shows the new price,
     // then where the account has it (what held it at the drop gives way)
-    current.orderLines.setPending(
-      orderPending && { id: orderPending.id, price: orderPending.price, outside: false },
-    )
+    current.orderLines.setPending(orderPending.map((move) => ({ ...move, outside: false })))
   }, [orderLines, orderPending])
   useEffect(() => {
-    if (!pressingOrderRef.current) chartRef.current!.orderLines.setDrag(null)
+    if (!pressingOrderRef.current) chartRef.current?.orderLines.setDrag(null)
   }, [orderPending])
 
   // Another theme: the colors read again and given to the chart as it is,
@@ -1206,6 +1207,9 @@ export function GexChart({
   useImperativeHandle(
     ref,
     () => ({
+      updateSpot: (price) => {
+        chartRef.current?.spotLine?.applyOptions({ price })
+      },
       updateCandle: (candle) => {
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
       },

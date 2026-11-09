@@ -129,6 +129,7 @@ export type ChartViewHandle = {
 const CALCULATED_MS = 5000
 
 const NO_ORDER_LINES: OrderLine[] = []
+const NO_MOVES: readonly PendingMove[] = []
 const NO_CANDLES: Candle[] = []
 const NO_BUTTONS: LoadButton[] = []
 const NO_BARS: ProfileBar[] = []
@@ -200,7 +201,7 @@ type Props = {
   // waiting for the account to show it, and what hears a line dropped on a
   // new price or where it can't go
   orderLines: OrderLine[]
-  orderPending: PendingMove | null
+  orderPending: readonly PendingMove[]
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
   // Whether it takes the whole layout, and what maximizes or restores it;
@@ -376,7 +377,15 @@ export function ChartView({
   // The contract's live price, folded into its last candle: there is no
   // candle stream for it
   const foldedRef = useRef<readonly Candle[]>(NO_CANDLES)
-  const [livePrice, setLivePrice] = useState<{ conId: number; price: number } | null>(null)
+  // The last-price label follows each tick through the chart's handle, not
+  // state: a render per tick would redraw the whole chart. The ref is what a
+  // render of the label reads (`contractPrice`), and is dropped with the contract
+  const livePrice = useRef<{ conId: number; price: number } | null>(null)
+  useEffect(() => {
+    return () => {
+      livePrice.current = null
+    }
+  }, [contractId])
   useEffect(() => {
     foldedRef.current = contractCandles?.candles ?? NO_CANDLES
   }, [contractCandles])
@@ -384,7 +393,8 @@ export function ChartView({
     if (contractId === null || contractCandles === null) return
     const interval = contractCandles.interval
     return candleListeners.listenContract(contractId, (price, ts) => {
-      setLivePrice({ conId: contractId, price })
+      livePrice.current = { conId: contractId, price }
+      chartRef.current?.updateSpot(price)
       const before = foldedRef.current
       const after = foldSpot(before, price, ts, interval)
       if (after === before) return
@@ -862,7 +872,7 @@ export function ChartView({
             ? candlesThrough
             : null
         }
-        spot={inContract ? contractPrice(livePrice, contractId, contractCandles?.candles ?? NO_CANDLES) : shown ? spot : null}
+        spot={inContract ? contractPrice(null, contractId, contractCandles?.candles ?? NO_CANDLES) : shown ? spot : null}
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
@@ -896,7 +906,7 @@ export function ChartView({
         }}
         onNeedEarlier={needEarlier}
         orderLines={inContract ? orderLines : NO_ORDER_LINES}
-        orderPending={inContract ? orderPending : null}
+        orderPending={inContract ? orderPending : NO_MOVES}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
         onCrosshair={(at) => {
