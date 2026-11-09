@@ -2960,3 +2960,23 @@ tr:hover .account-close button,
 .account-bracket-leg td:first-child {
   padding-left: 18px;
 }
+
+.account-leg-tree {
+  margin-right: 4px;
+  color: var(--text-dim, var(--text));
+}
+
+.account-leg-flag {
+  width: 16px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+
+.account-leg-flag-profit {
+  fill: var(--positive);
+}
+
+.account-leg-flag-stop {
+  fill: var(--negative);
+}

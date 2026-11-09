@@ -19,6 +19,7 @@ import {
   formatQty,
   bracketSummary,
   groupOrders,
+  legKind,
   instrumentName,
   netTone,
   orderPrice,
@@ -368,6 +369,7 @@ function InstrumentRow({
   target,
   onLoadContract,
   className,
+  icon,
   children,
 }: {
   instrument: Instrument;
@@ -376,6 +378,8 @@ function InstrumentRow({
   target?: RowTarget | null;
   onLoadContract?: (contract: ContractTarget) => void;
   className?: string;
+  // Shown before the symbol, outside its button
+  icon?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const ticker = rowTicker(instrument);
@@ -395,6 +399,7 @@ function InstrumentRow({
       onClick={loads ? load : undefined}
     >
       <td>
+        {icon}
         <button
           type="button"
           className="account-row-button"
@@ -682,12 +687,37 @@ function OrdersTable({
     );
   };
 
+  // TWS's tree connector and flag in front of a Bracket leg's symbol
+  const legIcon = (row: OrderRow, group: OrderRow[]) => {
+    const kind = legKind(row);
+    if (kind === null) return null;
+    const last = group[group.length - 1] === row;
+    const title = kind === "profit" ? "Profit taker" : "Stop loss";
+    return (
+      <>
+        <span className="account-leg-tree" aria-hidden="true">
+          {last ? "└" : "├"}
+        </span>
+        <svg
+          className={`account-leg-flag account-leg-flag-${kind}`}
+          viewBox="0 0 16 10"
+          role="img"
+          aria-label={title}
+        >
+          <title>{title}</title>
+          <path d="M0 5 L5 0 H16 V10 H5 Z" />
+        </svg>
+      </>
+    );
+  };
+
   const orderRow = (row: OrderRow, group: OrderRow[], inBracket: boolean) => (
     <InstrumentRow
       key={row.id}
       instrument={row}
       onLoad={onLoad}
       className={inBracket ? "account-bracket-leg" : undefined}
+      icon={legIcon(row, group)}
     >
       <td>
         <span className={`account-tag account-tag-${sideTone(row.side)}`}>

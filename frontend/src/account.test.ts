@@ -27,6 +27,7 @@ import {
   saveDrawer,
   sortOrders,
   groupOrders,
+  legKind,
   bracketSummary,
   sortPositions,
   closeOrder,
@@ -687,5 +688,21 @@ describe("trading limits", () => {
     expect(limitParts(0.5, 10000)).toEqual({ amount: "$50", percent: "(0.5%)" });
     expect(limitParts(null, 2576)).toEqual({ amount: "off", percent: null });
     expect(limitParts(2, null)).toEqual({ amount: "2%", percent: null });
+  });
+});
+
+describe("legKind", () => {
+  const leg = (type: string, parent: number | null) => ({
+    ...order(1, type, type === "LMT" ? 660 : null, type === "STP" ? 640 : null),
+    parent_id: parent,
+  });
+
+  test("a Bracket's LMT leg is the profit taker and its STP leg the stop loss", () => {
+    expect(legKind(leg("LMT", 100))).toBe("profit");
+    expect(legKind(leg("STP", 100))).toBe("stop");
+  });
+  test("a parent or a plain order has none", () => {
+    expect(legKind(leg("LMT", null))).toBeNull();
+    expect(legKind(leg("STP", null))).toBeNull();
   });
 });

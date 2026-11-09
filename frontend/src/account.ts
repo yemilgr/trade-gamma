@@ -268,6 +268,16 @@ export function groupOrders(orders: OrderRow[]): OrderItem[] {
   return items.sort((a, b) => newest(b) - newest(a));
 }
 
+export type LegKind = "profit" | "stop";
+
+/** A Bracket leg's icon, as TWS shows its Profit Taker and Stop Loss: a take profit (`LMT`) or a stop loss (`STP`) with a parent; none for any other order. */
+export function legKind(row: OrderRow): LegKind | null {
+  if (row.parent_id === null) return null;
+  if (row.type === "LMT") return "profit";
+  if (row.type === "STP") return "stop";
+  return null;
+}
+
 /** A Bracket's header: its take profit and stop loss (`TP 650.00 · SL 640.00`). */
 export function bracketSummary(rows: OrderRow[]): string {
   const parts: string[] = [];
