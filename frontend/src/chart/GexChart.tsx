@@ -988,8 +988,8 @@ export function GexChart({
       wickUpColor: cssColor('--candle-up-wick'),
       wickDownColor: cssColor('--candle-down-wick'),
     })
-    // Each bar holds its own color
-    current.volume.setData(candles.map((c) => volumeBar(c)))
+    // Each bar holds its own color; the chart's own candles, live ones included
+    current.volume.setData(current.allCandles.map((c) => volumeBar(c)))
     current.gammaZones.setColors(cssColor('--positive-zone'), cssColor('--negative-zone'))
     current.premarket.setColor(cssColor('--premarket-bg'))
     current.heatmap.setRamp(themeOf(theme).ramp)
@@ -1000,7 +1000,7 @@ export function GexChart({
     current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- candles are the data effect's; only a new theme redoes the volume
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the chart's own candles are read; only a new theme redoes the volume
   }, [theme])
 
   useEffect(() => {

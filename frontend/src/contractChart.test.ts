@@ -48,8 +48,14 @@ describe("foldSpot", () => {
       high: 4.8,
       low: 4.8,
       close: 4.8,
-      volume: null,
+      volume: 0,
     });
+  });
+
+  test("opens a candle with no volume counted (0) where the history has volume, none where it has none", () => {
+    expect(foldSpot([candle(OPEN, 4)], 4.8, OPEN + 330, "5m")[1].volume).toBe(0);
+    const midpoint = { ...candle(OPEN, 4), volume: null };
+    expect(foldSpot([midpoint], 4.8, OPEN + 330, "5m")[1].volume).toBeNull();
   });
 
   test("skips empty candles to the one the price falls in", () => {
@@ -57,17 +63,28 @@ describe("foldSpot", () => {
     expect(folded.at(-1)?.time).toBe(OPEN + 900);
   });
 
-  test("ignores a price after the close, or on another day", () => {
+  test("ignores a price after the close", () => {
     const last = candle(OPEN + 6 * 3600 + 25 * 60, 4); // 15:55
     const candles = [last];
     expect(foldSpot(candles, 5, last.time + 300, "5m")).toBe(candles);
-    expect(foldSpot(candles, 5, last.time + 86_400, "5m")).toBe(candles);
+    expect(foldSpot(candles, 5, last.time + 86_400 + 300, "5m")).toBe(candles);
   });
 
   test("ignores a price after the close even where the last candle is long enough to hold it", () => {
     const candles = [candle(OPEN + 3600 * 5, 4)]; // 14:30, a 1h candle
     expect(foldSpot(candles, 5, OPEN + 6.5 * 3600 + 60, "1h")).toBe(candles);
     expect(foldSpot(candles, 5, OPEN + 6 * 3600, "1h")).not.toBe(candles);
+  });
+
+  test("opens a candle in the regular session of a later day", () => {
+    const candles = [candle(OPEN, 4)]; // Monday 09:30
+    const nextOpen = OPEN + 86_400; // Tuesday 09:30
+    const folded = foldSpot(candles, 5, nextOpen + 60, "5m");
+    expect(folded).toHaveLength(2);
+    expect(folded[1]).toMatchObject({ time: nextOpen, open: 5, close: 5, volume: 0 });
+    // pre-market of that day, or after its close: nothing
+    expect(foldSpot(candles, 5, nextOpen - 3600, "5m")).toBe(candles);
+    expect(foldSpot(candles, 5, nextOpen + 7 * 3600, "5m")).toBe(candles);
   });
 
   test("ignores a price before the last candle, and does nothing with no candles", () => {
@@ -99,7 +116,11 @@ describe("positionClosed", () => {
 
   test("is true once the account no longer lists it", () => {
     expect(positionClosed(TARGET, accountWith([1]))).toBe(true);
-    expect(positionClosed(TARGET, accountWith([], true))).toBe(true);
+  });
+
+  test("is false while the account is stale: its positions are being reloaded", () => {
+    expect(positionClosed(TARGET, accountWith([1], true))).toBe(false);
+    expect(positionClosed(TARGET, accountWith([], true))).toBe(false);
   });
 
   test("is false while nothing is known of the account", () => {

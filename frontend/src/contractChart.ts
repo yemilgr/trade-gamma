@@ -30,11 +30,13 @@ export function entryLevel(avgPrice: number): Level {
 
 // The regular session's close, in minutes since midnight ET
 const CLOSE_MINUTE = 16 * 60
+const OPEN_MINUTE = 9 * 60 + 30
 
 /**
  * Candles with price (heard at ts, Unix seconds) folded into the last one: its
  * close moves, and its range widens. A price past the last candle opens the
- * one it falls in, if that is still the regular session of the same day; one
+ * one it falls in (volume 0 if the history has volume, else none), if that is still regular hours (of a later day too: a chart
+ * opened before the session's first bar, or on a weekend, still goes live); one
  * before the last candle, or after the close, changes nothing (the same
  * array). There is no candle stream for a contract: the live price is all
  * there is.
@@ -47,8 +49,19 @@ export function foldSpot(
 ): readonly Candle[] {
   const last = candles.at(-1)
   if (last === undefined || ts < last.time) return candles
-  if (dayET(ts) !== dayET(last.time) || minuteET(ts) >= CLOSE_MINUTE) return candles
+  if (minuteET(ts) >= CLOSE_MINUTE) return candles
   const step = intervalSeconds(interval)
+  // A TRADES history has volume: the new candle has none counted yet (a bar
+  // of 0, not a hole). A MIDPOINT one has none, and stays so
+  const volume = last.volume === null ? null : 0
+  if (dayET(ts) !== dayET(last.time)) {
+    // A later day: its first candle, if the price is within its regular hours
+    const sinceOpen = (minuteET(ts) - OPEN_MINUTE) * 60 + (ts % 60)
+    if (sinceOpen < 0) return candles
+    const open = ts - sinceOpen
+    const time = open + Math.floor(sinceOpen / step) * step
+    return [...candles, { time, open: price, high: price, low: price, close: price, volume }]
+  }
   const index = Math.floor((ts - last.time) / step)
   if (index === 0) {
     return [
@@ -58,12 +71,13 @@ export function foldSpot(
   }
   const time = last.time + index * step
   if (dayET(time) !== dayET(last.time) || minuteET(time) >= CLOSE_MINUTE) return candles
-  return [...candles, { time, open: price, high: price, low: price, close: price, volume: null }]
+  return [...candles, { time, open: price, high: price, low: price, close: price, volume }]
 }
 
-/** Whether the account, as last heard, no longer holds the position shown. */
+/** Whether the account, as last heard and up to date, no longer holds the position shown. */
 export function positionClosed(target: ContractTarget, account: AccountMessage | null): boolean {
-  if (!account?.available) return false
+  // Stale: IB dropped and the positions are reloaded on its return
+  if (!account?.available || account.stale) return false
   return !account.positions.some((position) => position.id === target.conId)
 }
 
