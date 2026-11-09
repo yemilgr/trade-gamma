@@ -38,6 +38,7 @@ import {
 import {
   moveQuestion,
   orderLines as orderLinesOf,
+  shownLinesOf,
   stockLinesBySymbol,
   rejectionNotice,
   settle,
@@ -392,6 +393,7 @@ function App() {
     profileLabel: '',
     dtes: NO_NUMBERS,
     indicatorStatuses: NOTHING_DRAWN,
+    linesShown: true,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
@@ -417,7 +419,6 @@ function App() {
   if (drawingsFailed.some((symbol) => !tickerSymbols.includes(symbol))) {
     setDrawingsFailed(drawingsFailed.filter((symbol) => tickerSymbols.includes(symbol)))
   }
-  // The orders on each ticker chart's stock (spec 34), as lines
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
   // The chart showing a contract (spec 31) watches its price instead of its ticker
@@ -441,7 +442,14 @@ function App() {
     contractShown?.index === index
       ? contractLines
       : (stockLinesOf.get(layout.charts[index]?.symbol ?? '') ?? NO_LINES)
-  const shownLines = layout.charts.slice(0, shownCount).flatMap((_, index) => linesOfChart(index))
+  // Only those a chart draws (not on a past session, which ChartView reports),
+  // each order once even when its ticker is on several charts
+  const shownLines = shownLinesOf(
+    layout.charts.slice(0, shownCount).map((_, index) => ({
+      lines: linesOfChart(index),
+      drawn: reports[index]?.linesShown ?? true,
+    })),
+  )
   const waitingMove = settle(orderPending, shownLines)
   if (waitingMove !== orderPending) setOrderPending(waitingMove)
   // The question is about a line of a chart: not once that chart shows

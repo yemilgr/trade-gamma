@@ -9,6 +9,8 @@ import {
   priceDrag,
   rejectionNotice,
   settle,
+  linesDrawn,
+  shownLinesOf,
   snapToTick,
   withMove,
   withoutMove,
@@ -339,8 +341,9 @@ describe("texts", () => {
   });
 });
 
+const SHARES = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
+
 describe("stockLines: a ticker chart's lines", () => {
-  const SHARES = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
   const held = position({ ...SHARES, id: 756733, qty: 100, avg_price: 150 });
   const stock = (over: Partial<OrderRow> = {}) => order({ ...SHARES, qty: 100, ...over });
 
@@ -385,6 +388,26 @@ describe("stockLines: a ticker chart's lines", () => {
     expect(tp.role).toBe("tp");
     expect(tp.range.min).toBe(150.01);
     expect(lines.find((l) => l.id === entry.id)!.range.max).toBe(154.99);
+  });
+
+  test("closing a short: the BUY limit stays below the average price, the BUY stop above", () => {
+    const short = position({ ...SHARES, id: 756733, qty: -100, avg_price: 150 });
+    const [tp] = stockLines("SPY", account([stock({ side: "BUY", limit: 148 })], [short]));
+    const [sl] = stockLines("SPY", account([stock({ side: "BUY", type: "STP", limit: null, stop: 152 })], [short]));
+    expect(tp.range).toEqual({ min: 0.01, max: 149.99 });
+    expect(sl.range).toEqual({ min: 150.01, max: null });
+  });
+
+  test("a Bracket's child whose parent has filled has the holding as its reference", () => {
+    const [tp] = stockLines("SPY", account([stock({ limit: 155, parent_id: 999 })], [held]));
+    const [sl] = stockLines("SPY", account([stock({ type: "STP", limit: null, stop: 145, parent_id: 999 })], [held]));
+    expect(tp.range).toEqual({ min: 150.01, max: null });
+    expect(sl.range).toEqual({ min: 0.01, max: 149.99 });
+  });
+
+  test("with no holding a non-bracket SELL limit is free above a cent", () => {
+    const [line] = stockLines("SPY", account([stock({ side: "SELL", limit: 160 })], []));
+    expect(line.range).toEqual({ min: 0.01, max: null });
   });
 
   test("another application's order is locked, and so is everything with the account stale", () => {
@@ -433,11 +456,32 @@ describe("settle", () => {
 
 describe("stockLinesBySymbol: one entry per chart's symbol", () => {
   test("repeated and empty symbols give a single entry or none", () => {
-    const SHARES = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
     const limit = order({ ...SHARES, qty: 100, limit: 152 });
     const by = stockLinesBySymbol(["SPY", "QQQ", "SPY", ""], account([limit], []));
     expect([...by.keys()]).toEqual(["SPY", "QQQ"]);
     expect(by.get("SPY")?.map((line) => line.id)).toEqual([limit.id]);
     expect(by.get("QQQ")).toEqual([]);
+  });
+});
+
+describe("linesDrawn: whether a chart draws its order lines", () => {
+  test("on a contract, or on a ticker's latest session, never on a past one nor while loading", () => {
+    expect(linesDrawn(true, null)).toBe(true);
+    expect(linesDrawn(false, { session: null })).toBe(true);
+    expect(linesDrawn(false, { session: "2026-11-06" })).toBe(false);
+    expect(linesDrawn(false, null)).toBe(false);
+  });
+});
+
+describe("shownLinesOf: the lines on screen", () => {
+  const [a] = stockLines("SPY", account([order({ ...SHARES, qty: 100, limit: 152 })], []));
+  const [b] = stockLines("SPY", account([order({ ...SHARES, qty: 100, limit: 153 })], []));
+
+  test("charts that do not draw theirs contribute none", () => {
+    expect(shownLinesOf([{ lines: [a], drawn: false }, { lines: [b], drawn: true }])).toEqual([b]);
+  });
+
+  test("an order on several charts counts once, by line id", () => {
+    expect(shownLinesOf([{ lines: [a], drawn: true }, { lines: [a, b], drawn: true }])).toEqual([a, b]);
   });
 });

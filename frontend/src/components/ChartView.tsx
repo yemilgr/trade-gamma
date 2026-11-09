@@ -38,7 +38,7 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
-import type { OrderLine, PendingMove } from '../orderLines.ts'
+import { linesDrawn, type OrderLine, type PendingMove } from '../orderLines.ts'
 import { marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
@@ -109,6 +109,9 @@ export type ChartReport = {
   // The DTE of each expiration of the profile shown
   dtes: number[]
   indicatorStatuses: IndicatorStatuses
+  // Whether it draws its order lines (not on a past session): what App
+  // counts as the lines on screen
+  linesShown: boolean
 }
 
 // What the top bar and the shortcuts do to the chart
@@ -653,7 +656,7 @@ export function ChartView({
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
   // The order lines (spec 34): on a contract, or on a ticker's latest session
-  const linesShown = inContract || (shown !== null && shown.session === null)
+  const linesShown = linesDrawn(inContract, shown)
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
   const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
@@ -731,6 +734,7 @@ export function ChartView({
       profileLabel: profileLabel ?? '',
       dtes,
       indicatorStatuses,
+      linesShown,
     }),
     [
       requested.symbol,
@@ -747,6 +751,7 @@ export function ChartView({
       profileLabel,
       dtes,
       indicatorStatuses,
+      linesShown,
     ],
   )
   useEffect(() => onReport(index, report), [index, report, onReport])

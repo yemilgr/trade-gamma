@@ -1,6 +1,6 @@
-// Order lines (spec 32, ADR 0007): the account's live orders with a price on
-// the contract a contract chart shows, as lines that can be dragged to a new
-// price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
+// Order lines (spec 32, ADR 0007; spec 34): the account's live orders with a
+// price on the contract a contract chart shows, or on the stock of a ticker
+// chart, as lines that can be dragged to a new price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
 import { formatPrice } from './account.ts'
@@ -23,13 +23,13 @@ export type OrderLine = {
   // The label's role text and the quantity still to fill, which make it
   prefix: string
   quantity: number
-  // The contract's name, for texts
+  // What the texts call it: the contract's name, or a stock's symbol
   name: string
   // Whether this connection can move it, and if not, why (the tooltip)
   modifiable: boolean
   lockReason: string | null
   range: PriceRange
-  // The tick at its price, and whether the option is an index's
+  // The tick at its price, and whether the option is an index's (always false for a stock)
   tick: number
   index: boolean
 }
@@ -103,7 +103,9 @@ function lockReason(order: OrderRow, stale: boolean): string | null {
 
 // Where its price may go, as the backend's side rule has it: a limit is a
 // take profit and a stop a stop loss, against its resting parent's price or
-// else, if it closes the holding, the holding's average price per share
+// else, if it closes the holding, the holding's average price per share.
+// With no holding (held undefined: a stock with no position, say) nothing is
+// closed, so an order that protects nothing is free above a cent
 function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefined, index: boolean): PriceRange {
   const free: PriceRange = { min: MIN_PRICE, max: null }
   if (order.type !== 'LMT' && order.type !== 'STP') return free
@@ -176,6 +178,8 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
  */
 export function stockLines(symbol: string, account: AccountMessage | null): OrderLine[] {
   if (!account?.available) return []
+  // Found by sec_type and symbol because order rows carry no conId; two
+  // positions of the same symbol's stock are not told apart (the first wins)
   const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
   const orders = account.orders.filter((order) => order.sec_type === 'STK' && order.symbol === symbol)
   return build(orders, account, held, symbol, false)
@@ -291,6 +295,26 @@ export function stockLinesBySymbol(
     if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, stockLines(symbol, account))
   }
   return bySymbol
+}
+
+/** Whether a chart draws its order lines: on a contract, or on a ticker's latest session (null: nothing shown yet, or a past one). */
+export function linesDrawn(inContract: boolean, shown: { session: string | null } | null): boolean {
+  return inContract || (shown !== null && shown.session === null)
+}
+
+/** The lines on screen: those of the charts that draw theirs, an order on several charts once (by line id). */
+export function shownLinesOf(charts: readonly { lines: readonly OrderLine[]; drawn: boolean }[]): OrderLine[] {
+  const seen = new Set<number>()
+  const out: OrderLine[] = []
+  for (const { lines, drawn } of charts) {
+    if (!drawn) continue
+    for (const line of lines) {
+      if (seen.has(line.id)) continue
+      seen.add(line.id)
+      out.push(line)
+    }
+  }
+  return out
 }
 
 /** A move in flight: the line, at the price it was dropped on, until the account shows it. */
