@@ -14,6 +14,7 @@ import {
   withoutMove,
   stacked,
   stockLines,
+  stockLinesBySymbol,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
 
@@ -427,5 +428,16 @@ describe("settle", () => {
     expect(withMove([first], second)).toEqual([first, second]);
     expect(withMove([first, second], { id: 1, price: 4.6 })).toEqual([second, { id: 1, price: 4.6 }]);
     expect(withoutMove([first, second], 1)).toEqual([second]);
+  });
+});
+
+describe("stockLinesBySymbol: one entry per chart's symbol", () => {
+  test("repeated and empty symbols give a single entry or none", () => {
+    const SHARES = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
+    const limit = order({ ...SHARES, qty: 100, limit: 152 });
+    const by = stockLinesBySymbol(["SPY", "QQQ", "SPY", ""], account([limit], []));
+    expect([...by.keys()]).toEqual(["SPY", "QQQ"]);
+    expect(by.get("SPY")?.map((line) => line.id)).toEqual([limit.id]);
+    expect(by.get("QQQ")).toEqual([]);
   });
 });
