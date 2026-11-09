@@ -1,6 +1,6 @@
 # 34 · Líneas de orden en el gráfico de ticker (acciones)
 
-Status: ready-for-agent
+Status: done
 
 Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Línea de orden**, **Bracket**, **Marca de ejecución**, **Capas**). ADR: [0007](../../docs/adr/0007-modify-order-prices-from-the-chart.md) (sin ADR nuevo). Extiende el [spec 32](../32-lineas-de-orden/spec.md), que dejó fuera los gráficos de ticker. Todo el texto de la UI en inglés (ADR 0001).
 

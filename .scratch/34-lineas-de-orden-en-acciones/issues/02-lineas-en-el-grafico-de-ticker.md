@@ -1,6 +1,6 @@
 # 02 · Líneas de orden y arrastre en el gráfico de ticker
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 Spec: [../spec.md](../spec.md)
 
