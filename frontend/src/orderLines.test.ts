@@ -13,6 +13,7 @@ import {
   withMove,
   withoutMove,
   stacked,
+  stockLines,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
 
@@ -334,6 +335,69 @@ describe("texts", () => {
     expect(rejectionNotice(tp, "IB did not confirm the new price")).toBe(
       "Couldn't move the limit order on SPY 06 Nov 26 650 C: IB did not confirm the new price",
     );
+  });
+});
+
+describe("stockLines: a ticker chart's lines", () => {
+  const SHARES = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
+  const held = position({ ...SHARES, id: 756733, qty: 100, avg_price: 150 });
+  const stock = (over: Partial<OrderRow> = {}) => order({ ...SHARES, qty: 100, ...over });
+
+  test("only the stock orders on the symbol are drawn, not the options on it nor other symbols", () => {
+    const limit = stock({ limit: 152 });
+    const call = order({ limit: 4.2 });
+    const other = stock({ symbol: "QQQ", limit: 400 });
+    const market = stock({ type: "MKT", limit: null });
+    const lines = stockLines("SPY", account([limit, call, other, market], [held, position()]));
+    expect(lines.map((line) => line.id)).toEqual([limit.id]);
+    expect(stockLines("SPY", null)).toEqual([]);
+  });
+
+  test("a stock with no position still has its lines, free above a cent", () => {
+    const entry = stock({ side: "BUY", limit: 149 });
+    const [line] = stockLines("SPY", account([entry], []));
+    expect(line.range).toEqual({ min: 0.01, max: null });
+    expect(line.modifiable).toBe(true);
+  });
+
+  test("the tick is a cent and the label has the share quantity, the remainder if partly filled", () => {
+    const [line] = stockLines("SPY", account([stock({ limit: 152.2, remaining: 40 })], [held]));
+    expect(line.tick).toBe(0.01);
+    expect(line.index).toBe(false);
+    expect(lineLabel(line, 152.2)).toBe("LMT 152.20 · 40");
+    expect(priceDrag(line, 152.504).price).toBe(152.5);
+  });
+
+  test("selling a long: the limit stays above the average price, the stop below", () => {
+    const [tp] = stockLines("SPY", account([stock({ limit: 152 })], [held]));
+    const [sl] = stockLines("SPY", account([stock({ type: "STP", limit: null, stop: 148 })], [held]));
+    expect(tp.range).toEqual({ min: 150.01, max: null });
+    expect(sl.range).toEqual({ min: 0.01, max: 149.99 });
+    expect(dropOutcome(tp, 149.5).kind).toBe("rejected");
+  });
+
+  test("a Bracket's legs are held against their entry", () => {
+    const entry = stock({ side: "BUY", limit: 150 });
+    const leg = stock({ parent_id: entry.order_id, limit: 155 });
+    const lines = stockLines("SPY", account([entry, leg], []));
+    const tp = lines.find((l) => l.id === leg.id)!;
+    expect(tp.role).toBe("tp");
+    expect(tp.range.min).toBe(150.01);
+    expect(lines.find((l) => l.id === entry.id)!.range.max).toBe(154.99);
+  });
+
+  test("another application's order is locked, and so is everything with the account stale", () => {
+    const foreign = stock({ limit: 152, modifiable: false });
+    expect(stockLines("SPY", account([foreign], [held]))[0].lockReason).toMatch(/another application/);
+    expect(stockLines("SPY", account([stock({ limit: 152 })], [held], true))[0].lockReason).toBe(
+      "IB is not connected",
+    );
+  });
+
+  test("the LIVE question names the symbol, not a contract", () => {
+    const [tp] = stockLines("SPY", account([stock({ limit: 150.2, parent_id: 999 })], [held]));
+    expect(moveQuestion(tp, 150.5)).toBe("Move the take profit on SPY from 150.20 to 150.50?");
+    expect(rejectionNotice(tp, "no")).toBe("Couldn't move the take profit on SPY: no");
   });
 });
 

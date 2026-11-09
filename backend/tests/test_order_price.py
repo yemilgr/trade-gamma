@@ -301,3 +301,52 @@ def test_the_snap_the_frontend_mirrors(raw, index, snapped):
     from src.options import on_tick, option_tick
 
     assert on_tick(raw, option_tick(raw, index)) == snapped
+
+
+# Stock orders on the ticker chart (spec 34): the same path, a tick of 0.01
+SHARES = Stock("SPY", "SMART", "USD", conId=756733)
+
+
+@pytest.fixture
+def shares(ib):
+    """A long of 100 shares bought at 150.00 (a stock's average cost is per share)."""
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SHARES, 100, market_price=151.0, average_cost=150.0)
+
+
+def rest_shares(ib, kind: str, price: float, action: str = "SELL", perm_id: int = 1, **fields):
+    prices = {"lmtPrice": price} if kind == "LMT" else {"auxPrice": price}
+    return ib.rest(
+        SHARES,
+        Order(action=action, totalQuantity=100, orderType=kind, permId=perm_id, tif="GTC", **prices, **fields),
+    )
+
+
+def test_a_stock_take_profit_is_resent_with_its_price_snapped_to_a_cent(live, ib, shares):
+    target = rest_shares(ib, "LMT", 150.2)
+
+    response = change(live, target, 150.504)
+
+    assert response.status_code == 200
+    assert response.json() == {"order_id": target.order.orderId, "price": 150.5}
+    [(contract, sent)] = ib.placed
+    assert contract.conId == SHARES.conId
+    assert (sent.action, sent.totalQuantity, sent.orderType, sent.lmtPrice) == ("SELL", 100, "LMT", 150.5)
+
+
+def test_a_stock_stop_loss_changes_its_trigger(live, ib, shares):
+    stop = rest_shares(ib, "STP", 148.0)
+
+    assert change(live, stop, 148.55).status_code == 200
+    assert ib.placed[0][1].auxPrice == 148.55
+
+
+@pytest.mark.parametrize(("kind", "original", "price"), [("LMT", 152.0, 149.5), ("STP", 148.0, 150.5)])
+def test_a_stock_price_on_the_wrong_side_of_a_long_is_refused(live, ib, shares, kind, original, price):
+    order = rest_shares(ib, kind, original)
+
+    response = change(live, order, price)
+
+    assert response.status_code == 409
+    assert "take profit" in response.json()["error"] or "stop loss" in response.json()["error"]
+    assert ib.placed == []

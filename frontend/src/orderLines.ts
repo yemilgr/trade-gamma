@@ -104,7 +104,7 @@ function lockReason(order: OrderRow, stale: boolean): string | null {
 // Where its price may go, as the backend's side rule has it: a limit is a
 // take profit and a stop a stop loss, against its resting parent's price or
 // else, if it closes the holding, the holding's average price per share
-function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow, index: boolean): PriceRange {
+function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefined, index: boolean): PriceRange {
   const free: PriceRange = { min: MIN_PRICE, max: null }
   if (order.type !== 'LMT' && order.type !== 'STP') return free
   // The entry of a Bracket: short of its take profit and beyond its stop loss
@@ -132,7 +132,7 @@ function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow, index: 
   if (parent !== undefined) {
     reference = parent.type === 'LMT' ? parent.limit : parent.type === 'STP' ? parent.stop : null
   } else {
-    const closes = (held.qty > 0 && order.side === 'SELL') || (held.qty < 0 && order.side === 'BUY')
+    const closes = held !== undefined && ((held.qty > 0 && order.side === 'SELL') || (held.qty < 0 && order.side === 'BUY'))
     if (closes) reference = held.avg_price
   }
   if (reference === null) return free
@@ -158,9 +158,38 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
   if (!account?.available) return []
   const held = account.positions.find((position) => position.id === target.conId)
   if (!held) return []
-  const index = held.symbol in INDICES
-  return account.orders
-    .filter((order) => sameInstrument(order, held) && (order.stop ?? order.limit) !== null)
+  return build(
+    account.orders.filter((order) => sameInstrument(order, held)),
+    account,
+    held,
+    target.name,
+    held.symbol in INDICES,
+  )
+}
+
+/**
+ * The lines to draw on a ticker's chart (spec 34): the account's stock orders
+ * on the symbol that have a price, newest first, the options on it left out.
+ * The tick is a cent and the lines are named by the symbol. The holding, if
+ * any, is the reference of an order that closes it; with none every order
+ * that protects nothing is free above a cent.
+ */
+export function stockLines(symbol: string, account: AccountMessage | null): OrderLine[] {
+  if (!account?.available) return []
+  const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
+  const orders = account.orders.filter((order) => order.sec_type === 'STK' && order.symbol === symbol)
+  return build(orders, account, held, symbol, false)
+}
+
+function build(
+  orders: OrderRow[],
+  account: Extract<AccountMessage, { available: true }>,
+  held: PositionRow | undefined,
+  name: string,
+  index: boolean,
+): OrderLine[] {
+  return orders
+    .filter((order) => (order.stop ?? order.limit) !== null)
     .sort((a, b) => b.id - a.id)
     .map((order) => {
       const price = (order.stop ?? order.limit)!
@@ -172,7 +201,7 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
         role,
         prefix: role === 'other' ? order.type : LABELS[role],
         quantity: order.remaining ?? order.qty,
-        name: target.name,
+        name,
         modifiable: reason === null,
         lockReason: reason,
         range: rangeOf(order, account.orders, held, index),
