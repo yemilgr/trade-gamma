@@ -281,6 +281,18 @@ export function rejectionNotice(line: OrderLine, reason: string): string {
   return `Couldn't move the ${NAMES[line.role]} on ${line.name}: ${reason}`
 }
 
+/** The stock lines of each of the symbols (spec 34), one entry per distinct symbol. */
+export function stockLinesBySymbol(
+  symbols: readonly string[],
+  account: AccountMessage | null,
+): Map<string, OrderLine[]> {
+  const bySymbol = new Map<string, OrderLine[]>()
+  for (const symbol of symbols) {
+    if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, stockLines(symbol, account))
+  }
+  return bySymbol
+}
+
 /** A move in flight: the line, at the price it was dropped on, until the account shows it. */
 export type PendingMove = { id: number; price: number }
 

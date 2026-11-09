@@ -38,6 +38,7 @@ import {
 import {
   moveQuestion,
   orderLines as orderLinesOf,
+  stockLinesBySymbol,
   rejectionNotice,
   settle,
   withMove,
@@ -147,7 +148,6 @@ import {
 } from './ws.ts'
 
 const NO_LINES: OrderLine[] = []
-const NO_MOVES: readonly PendingMove[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
 
@@ -253,9 +253,7 @@ function App() {
   // take over the first's)
   const [orderPending, setOrderPending] = useState<readonly PendingMove[]>([])
   // The LIVE question, with the contract it was asked on
-  const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number; conId: number } | null>(
-    null,
-  )
+  const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
   // Whether the account drawer's Close dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -349,6 +347,15 @@ function App() {
   const activeConfig = layout.charts[active]
   const shownCount = chartCount(layout.kind)
   const shownCharts = Array.from({ length: shownCount }, (_, index) => index)
+  // The orders on each ticker chart's stock (spec 34), as lines
+  const stockLinesOf = useMemo(
+    () =>
+      stockLinesBySymbol(
+        layout.charts.slice(0, chartCount(layout.kind)).map((chart) => chart.symbol),
+        account,
+      ),
+    [layout.charts, layout.kind, account],
+  )
   const activeChart = useCallback(() => chartRefs.current[active] ?? null, [active])
   // A dialog open: the page's own keys wait for it to close
   const dialogOpen =
@@ -410,6 +417,7 @@ function App() {
   if (drawingsFailed.some((symbol) => !tickerSymbols.includes(symbol))) {
     setDrawingsFailed(drawingsFailed.filter((symbol) => tickerSymbols.includes(symbol)))
   }
+  // The orders on each ticker chart's stock (spec 34), as lines
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
   // The chart showing a contract (spec 31) watches its price instead of its ticker
@@ -427,12 +435,18 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [contractShown?.target, account],
   )
-  const waitingMove = settle(orderPending, contractLines)
+  // The orders on each ticker chart's stock (spec 34), as lines; the chart
+  // showing a contract has the contract's instead
+  const linesOfChart = (index: number): OrderLine[] =>
+    contractShown?.index === index
+      ? contractLines
+      : (stockLinesOf.get(layout.charts[index]?.symbol ?? '') ?? NO_LINES)
+  const shownLines = layout.charts.slice(0, shownCount).flatMap((_, index) => linesOfChart(index))
+  const waitingMove = settle(orderPending, shownLines)
   if (waitingMove !== orderPending) setOrderPending(waitingMove)
-  // The question is about a line of the contract chart it was asked on: not
-  // once that chart shows another contract or none
-  const shownConId = contractShown?.target.conId ?? null
-  if (orderAsk !== null && orderAsk.conId !== shownConId) setOrderAsk(null)
+  // The question is about a line of a chart: not once that chart shows
+  // another contract or ticker, or the order is gone
+  if (orderAsk !== null && !shownLines.some((line) => line.id === orderAsk.line.id)) setOrderAsk(null)
   // A notice on screen for a move that didn't go through: the line is back
   const noticeMove = useCallback((text: string) => {
     const serial = fillSerial.current++
@@ -459,14 +473,13 @@ function App() {
   const dropOrder = useCallback(
     (line: OrderLine, price: number) => {
       if (account?.available && account.mode === 'live') {
-        if (shownConId === null) return
         // The line stays where it was dropped while the question is open; a
         // drop on another line meanwhile leaves that one's alone
         setOrderPending((before) => withMove(before, { id: line.id, price }))
-        setOrderAsk({ line, price, conId: shownConId })
+        setOrderAsk({ line, price })
       } else void sendMove(line, price)
     },
-    [account, sendMove, shownConId],
+    [account, sendMove],
   )
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
@@ -1233,8 +1246,8 @@ function App() {
                 contractClosed={
                   contractShown?.index === index && positionClosed(contractShown.target, account)
                 }
-                orderLines={contractShown?.index === index ? contractLines : NO_LINES}
-                orderPending={contractShown?.index === index ? waitingMove : NO_MOVES}
+                orderLines={linesOfChart(index)}
+                orderPending={waitingMove}
                 fillMarks={fillMarks}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}

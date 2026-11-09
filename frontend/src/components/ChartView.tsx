@@ -652,6 +652,8 @@ export function ChartView({
   const currentKey = loaded ? `${loaded.symbol}|${loaded.interval}|${loaded.session}` : null
   // What the chart shows: nothing of the last ticker while the next loads
   const shown = loading ? null : loaded
+  // The order lines (spec 34): on a contract, or on a ticker's latest session
+  const linesShown = inContract || (shown !== null && shown.session === null)
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
   const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
@@ -920,8 +922,8 @@ export function ChartView({
           if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
         }}
         onNeedEarlier={needEarlier}
-        orderLines={inContract ? orderLines : NO_ORDER_LINES}
-        orderPending={inContract ? orderPending : NO_MOVES}
+        orderLines={linesShown ? orderLines : NO_ORDER_LINES}
+        orderPending={linesShown ? orderPending : NO_MOVES}
         fillMarks={placedMarks}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
