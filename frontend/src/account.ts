@@ -165,6 +165,30 @@ export function positionTarget(position: PositionRow): RowTarget | null {
   }
 }
 
+/**
+ * What a Summary row (today's trades) loads: as a position's, an option's own
+ * contract. Its entry price is the held position's, else today's average buy
+ * (or sell, for one opened short).
+ */
+export function tradeTarget(
+  trade: TradeSummaryRow,
+  positions: PositionRow[],
+): RowTarget | null {
+  const symbol = rowTicker(trade)
+  if (symbol === null) return null
+  if (trade.sec_type !== 'OPT') return { kind: 'ticker', symbol }
+  const held = positions.find((position) => position.id === trade.id)
+  return {
+    kind: 'contract',
+    contract: {
+      conId: trade.id,
+      name: instrumentName(trade),
+      avgPrice: held?.avg_price ?? trade.avg_buy ?? trade.avg_sell ?? 0,
+      symbol,
+    },
+  }
+}
+
 /** Holdings from the largest market value down, one with none last. */
 export function sortPositions(positions: PositionRow[]): PositionRow[] {
   const value = (row: PositionRow) => row.market_value ?? -Infinity;

@@ -25,6 +25,8 @@ import {
   pnlTone,
   rowTicker,
   positionTarget,
+  tradeTarget,
+  type RowTarget,
   sideTone,
   sortPositions,
   sortTrades,
@@ -200,6 +202,7 @@ export function AccountDrawer({
               tab={state.tab}
               onTab={onTab}
               onLoad={onLoad}
+              onLoadContract={onLoadContract}
               onClosing={onClosing}
             />
           </div>
@@ -362,22 +365,21 @@ function Pnl({
 function InstrumentRow({
   instrument,
   onLoad,
-  position,
+  target,
   onLoadContract,
   className,
   children,
 }: {
   instrument: Instrument;
   onLoad: (symbol: string) => void;
-  // A position row: an option's loads its own contract (spec 31)
-  position?: PositionRow;
+  // What a position or trade row loads: an option's own contract (spec 31)
+  target?: RowTarget | null;
   onLoadContract?: (contract: ContractTarget) => void;
   className?: string;
   children: React.ReactNode;
 }) {
   const ticker = rowTicker(instrument);
-  const target = position && onLoadContract ? positionTarget(position) : null;
-  const contract = target?.kind === "contract" ? target.contract : null;
+  const contract = target && onLoadContract && target.kind === "contract" ? target.contract : null;
   const loads = ticker !== null;
   const load = () => {
     if (contract && onLoadContract) onLoadContract(contract);
@@ -449,7 +451,7 @@ function PositionsTable({
               key={row.id}
               instrument={row}
               onLoad={onLoad}
-              position={row}
+              target={positionTarget(row)}
               onLoadContract={onLoadContract}
             >
               <td className="num">{formatQty(row.qty)}</td>
@@ -501,12 +503,14 @@ function ActivityPanel({
   tab,
   onTab,
   onLoad,
+  onLoadContract,
   onClosing,
 }: {
   account: Extract<AccountMessage, { available: true }>;
   tab: ActivityTab;
   onTab: (tab: ActivityTab) => void;
   onLoad: (symbol: string) => void;
+  onLoadContract: (contract: ContractTarget) => void;
   onClosing: (open: boolean) => void;
 }) {
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -570,7 +574,12 @@ function ActivityPanel({
             onClosing={onClosing}
           />
         ) : (
-          <TradesSummaryTable trades={account.trades} onLoad={onLoad} />
+          <TradesSummaryTable
+            trades={account.trades}
+            positions={account.positions}
+            onLoad={onLoad}
+            onLoadContract={onLoadContract}
+          />
         )}
       </div>
     </div>
@@ -579,10 +588,14 @@ function ActivityPanel({
 
 function TradesSummaryTable({
   trades,
+  positions,
   onLoad,
+  onLoadContract,
 }: {
   trades: TradeSummaryRow[];
+  positions: PositionRow[];
   onLoad: (symbol: string) => void;
+  onLoadContract: (contract: ContractTarget) => void;
 }) {
   return (
     <div
@@ -605,7 +618,13 @@ function TradesSummaryTable({
         </thead>
         <tbody>
           {sortTrades(trades).map((row) => (
-            <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
+            <InstrumentRow
+              key={row.id}
+              instrument={row}
+              onLoad={onLoad}
+              target={tradeTarget(row, positions)}
+              onLoadContract={onLoadContract}
+            >
               <td className="num account-cell-buy">{formatQty(row.buys)}</td>
               <td className="num account-cell-sell">{formatQty(row.sells)}</td>
               <td className={`num account-cell-net-${netTone(row.net)}`}>

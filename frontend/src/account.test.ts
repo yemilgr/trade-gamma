@@ -23,6 +23,7 @@ import {
   pnlTone,
   rowTicker,
   positionTarget,
+  tradeTarget,
   saveDrawer,
   sortOrders,
   groupOrders,
@@ -370,6 +371,43 @@ describe("positionTarget", () => {
 
   test("is none for an option with no underlying to go back to", () => {
     expect(positionTarget(held({ ...CALL, underlying: null }))).toBeNull();
+  });
+});
+
+describe("tradeTarget", () => {
+  const trade = (instrument: Instrument, over: Partial<TradeSummaryRow> = {}): TradeSummaryRow => ({
+    ...instrument,
+    id: 712345,
+    buys: 1,
+    sells: 0,
+    net: 1,
+    avg_buy: 3.1,
+    avg_sell: null,
+    realized: null,
+    ...over,
+  });
+  const held = { ...position("SPY", 100), ...CALL, id: 712345, avg_price: 4.2 };
+
+  test("is the option's contract, at the held position's entry price", () => {
+    expect(tradeTarget(trade(CALL), [held])).toEqual({
+      kind: "contract",
+      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", avgPrice: 4.2, symbol: "SPY" },
+    });
+  });
+
+  test("falls back to today's average buy, or sell for one opened short", () => {
+    const price = (t: TradeSummaryRow) => {
+      const target = tradeTarget(t, []);
+      return target?.kind === "contract" ? target.contract.avgPrice : null;
+    };
+    expect(price(trade(CALL))).toBe(3.1);
+    expect(price(trade(CALL, { avg_buy: null, avg_sell: 2.5 }))).toBe(2.5);
+  });
+
+  test("is the ticker of a stock, none for a future or an option with no underlying", () => {
+    expect(tradeTarget(trade(STOCK), [])).toEqual({ kind: "ticker", symbol: "SPY" });
+    expect(tradeTarget(trade(FUTURE), [])).toBeNull();
+    expect(tradeTarget(trade({ ...CALL, underlying: null }), [])).toBeNull();
   });
 });
 
