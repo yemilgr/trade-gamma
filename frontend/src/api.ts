@@ -7,6 +7,7 @@ import type {
   SearchMatch,
 } from './types.ts'
 import type { Drawing } from './drawings.ts'
+import type { FillMark } from './fillMarks.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
@@ -151,6 +152,12 @@ export function fetchProfiles(symbol: string, session: string): Promise<ProfileC
 /** The latest session (YYYY-MM-DD) to have opened: the one in progress, or the last one. */
 export function fetchSession(symbol: string): Promise<string> {
   return get(`/api/session/${encodeURIComponent(symbol)}`)
+}
+
+/** Today's session's executions, an order's together (spec 33). */
+export async function fetchFillMarks(): Promise<FillMark[]> {
+  const answer = await get<{ marks: FillMark[] }>('/api/fill-marks')
+  return answer.marks
 }
 
 /** The ticker's drawings, in the order they were made. */

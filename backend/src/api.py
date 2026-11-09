@@ -368,6 +368,7 @@ def create_app(
         notify_clients,
         now,
         sleep,
+        store,
     )
 
     resubscribing: set[asyncio.Task] = set()
@@ -494,6 +495,12 @@ def create_app(
         if message is None:
             return JSONResponse({"error": "no account data yet"}, status_code=503)
         return message
+
+    @app.get("/api/fill-marks")
+    async def get_fill_marks():
+        """The executions of today's session, an order's together (spec 33,
+        ADR 0008): what the charts mark."""
+        return {"marks": await store.fill_marks(now().astimezone(ET).date())}
 
     @app.post("/api/orders/preview")
     async def preview_order(request: OpenRequest):

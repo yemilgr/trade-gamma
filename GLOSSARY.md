@@ -105,6 +105,10 @@ _Evitar_: gráfico de opción, segundo gráfico
 La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato. Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado.
 _Evitar_: marcador, handle
 
+**Marca de ejecución (Fill Mark)**:
+El triángulo que un gráfico dibuja donde se ejecutó una orden de la cuenta, en la vela que contiene la hora de la ejecución y al precio de la ejecución: ▲ verde si fue una compra, ▼ rojo si fue una venta, con la cantidad al lado. Hay una por orden (las ejecuciones que llegan juntas se suman) y se dibuja en el gráfico del contrato ejecutado: las de acciones y ETF en los gráficos de ese ticker, las de opciones solo en su Gráfico de contrato. Cuenta todas las órdenes de la cuenta, también las de TWS y las patas de un Bracket. Dura la sesión en la que se ejecutó y se descarta en la siguiente; los gráficos de sesiones pasadas no las muestran.
+_Evitar_: marcador (que es la Línea de orden), operación (que es una ejecución de la cinta), entrada/salida (la forma depende de la compra o venta, no del papel)
+
 **Disposición**:
 Cómo se reparte la vista entre uno y cuatro gráficos, con el tamaño de cada uno.
 _Evitar_: layout (en la UI sí se llama así), multiventana, plantilla

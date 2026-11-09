@@ -65,6 +65,8 @@ import type {
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { DrawingsPrimitive } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
+import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
+import type { PlacedMark } from '../fillMarks.ts'
 import { dragStarted, dropOutcome, priceDrag, type OrderLine, type PendingMove } from '../orderLines.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { PremarketPrimitive } from './premarketPrimitive.ts'
@@ -75,7 +77,7 @@ import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
-import type { Level } from './levels.ts'
+import { hasAxisLabel, type Level } from './levels.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
 // batch two into one render and drop the first
@@ -164,6 +166,8 @@ type Props = {
   // waiting for the account to show it, which keeps its line where it was dropped
   orderLines: OrderLine[]
   orderPending: readonly PendingMove[]
+  // The fill marks (spec 33) drawn on its candles
+  fillMarks: readonly PlacedMark[]
   // Hear a line dropped on a new price, and one dropped where it can't go
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
@@ -194,6 +198,7 @@ type Chart = {
   snapshotLine: SnapshotLinePrimitive
   drawings: DrawingsPrimitive
   orderLines: OrderLinesPrimitive
+  fillMarks: FillMarksPrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
   // Whether the crosshair is another chart's, and whether its horizontal
@@ -324,6 +329,10 @@ function orderLineColors() {
     text: cssColor('--bg'),
     background: cssColor('--bg'),
   }
+}
+
+function fillMarkColors() {
+  return { buy: cssColor('--positive'), sell: cssColor('--negative'), outline: cssColor('--bg') }
 }
 
 function drawingColors() {
@@ -549,6 +558,7 @@ export function GexChart({
   onNeedEarlier,
   orderLines,
   orderPending,
+  fillMarks,
   onOrderMove,
   onOrderRejected,
   ref,
@@ -685,6 +695,9 @@ export function GexChart({
     // Over the drawings: an order is the more urgent thing to grab
     const orderPrimitive = new OrderLinesPrimitive(orderLineColors())
     series.attachPrimitive(orderPrimitive)
+    // Under the order lines' pills, over the rest
+    const fillMarksPrimitive = new FillMarksPrimitive(fillMarkColors())
+    series.attachPrimitive(fillMarksPrimitive)
     const current: Chart = {
       chart,
       series,
@@ -705,6 +718,7 @@ export function GexChart({
       snapshotLine,
       drawings: drawingsPrimitive,
       orderLines: orderPrimitive,
+      fillMarks: fillMarksPrimitive,
       spotLine: null,
       levelLines: [],
       synced: false,
@@ -1084,6 +1098,9 @@ export function GexChart({
     current.orderLines.setPending(orderPending.map((move) => ({ ...move, outside: false })))
   }, [orderLines, orderPending])
   useEffect(() => {
+    chartRef.current?.fillMarks.setMarks(fillMarks)
+  }, [fillMarks])
+  useEffect(() => {
     if (!pressingOrderRef.current) chartRef.current?.orderLines.setDrag(null)
   }, [orderPending])
 
@@ -1121,6 +1138,7 @@ export function GexChart({
     current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
     current.orderLines.setColors(orderLineColors())
+    current.fillMarks.setColors(fillMarkColors())
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
   }, [theme])
 
@@ -1279,8 +1297,8 @@ export function GexChart({
         color: cssColor(level.color),
         lineWidth: 1,
         lineStyle: LEVEL_LINE_STYLES[level.style],
-        // The major levels' labels are in their pills, not again on the axis
-        axisLabelVisible: level.kind !== 'major',
+        // The major levels' labels are in their pills, not again on the axis; the entry's isn't wanted
+        axisLabelVisible: hasAxisLabel(level),
         title: level.title,
       }),
     )

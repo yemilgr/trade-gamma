@@ -12,6 +12,16 @@ import {
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
+// The menu's sample of a fill mark: the purchase's triangle over the sale's
+function FillMarkSample() {
+  return (
+    <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
+      <path d="M5 1 L1 6.5 H9 Z" fill="var(--positive)" />
+      <path d="M13 13 L9 7.5 H17 Z" fill="var(--negative)" />
+    </svg>
+  )
+}
+
 // What each button says of its mode
 const RVOL_MODE_LABELS: Record<RvolMode, string> = {
   volume: 'RVOL on the volume bars',
@@ -34,6 +44,9 @@ type Props = {
   // The percents of the ATR the ATR levels draw
   atrPercents: readonly AtrPercent[]
   onAtrPercents: (percents: readonly AtrPercent[]) => void
+  // Whether the fill marks (spec 33) are drawn
+  fillMarks: boolean
+  onFillMarks: (on: boolean) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
@@ -47,6 +60,8 @@ export function IndicatorsMenu({
   onOrMinutes,
   atrPercents,
   onAtrPercents,
+  fillMarks,
+  onFillMarks,
 }: Props) {
   return (
     <Menu
@@ -172,6 +187,10 @@ export function IndicatorsMenu({
             </div>
           )
         })}
+        <MenuSwitch checked={fillMarks} onChange={onFillMarks} sample={<FillMarkSample />}>
+          Trades
+          <span className="menu-note">your buys and sells</span>
+        </MenuSwitch>
       </fieldset>
     </Menu>
   )

@@ -1,4 +1,5 @@
 import type { LoadedMessage } from './loaded.ts'
+import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
@@ -255,6 +256,7 @@ export type SettingsMessage = { type: 'settings' }
 export type ServerMessage =
   | LoadedMessage
   | OrderRejectedMessage
+  | FillMarkMessage
   | StatusMessage
   | SettingsMessage
   | AccountMessage

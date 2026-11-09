@@ -89,3 +89,50 @@ def test_a_replayed_old_or_foreign_fill_is_not_told(api, ib):
 
     assert first["shares"] == 1
     assert second["shares"] == 3
+
+
+def next_mark(ws):
+    while (message := ws.receive_json())["type"] != "fill_mark":
+        pass
+    return message["mark"]
+
+
+def test_a_fill_is_marked_for_the_chart(api, ib):
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        fill(api, ib, SPY, side="SLD", shares=4, price=598.5, perm_id=900)
+
+        mark = next_mark(ws)
+
+    assert mark["action"] == "SELL"
+    assert (mark["symbol"], mark["con_id"], mark["shares"], mark["price"]) == ("SPY", 756733, 4, 598.5)
+    assert mark["time"] == int(NOW.timestamp())
+    assert api.get("/api/fill-marks").json()["marks"] == [mark]
+
+
+def test_the_pieces_of_one_order_are_one_mark_that_grows(api, ib):
+    trade = ib.rest(SPY, Order(action="BUY", totalQuantity=10, orderType="MKT", orderId=7, permId=700))
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(SPY, shares=4, price=10.0))
+        assert next_mark(ws)["shares"] == 4
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(SPY, shares=6, price=11.0))
+        grown = next_mark(ws)
+
+    assert grown["shares"] == 10
+    assert grown["price"] == pytest.approx(10.6)
+    assert api.get("/api/fill-marks").json()["marks"] == [grown]
+
+
+def test_a_replayed_fill_is_marked_once_and_an_old_session_or_foreign_account_not_at_all(api, ib):
+    trade = ib.rest(SPY, Order(action="BUY", totalQuantity=1, orderType="MKT", orderId=8, permId=800))
+    seen = make_fill(SPY, exec_id="x.1")
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(SPY, account="DU999"))
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(SPY, time=NOW - timedelta(days=1)))
+        api.portal.call(ib.execDetailsEvent.emit, trade, seen)
+        api.portal.call(ib.execDetailsEvent.emit, trade, seen)
+        next_mark(ws)
+
+    assert [m["shares"] for m in api.get("/api/fill-marks").json()["marks"]] == [1]

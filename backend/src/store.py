@@ -93,6 +93,24 @@ CREATE TABLE IF NOT EXISTS book_sample (
 );
 CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
 
+-- The executions of the current session (ADR 0008), for the charts' fill marks
+CREATE TABLE IF NOT EXISTS fill (
+  exec_id      TEXT PRIMARY KEY,
+  order_key    TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  con_id       INTEGER NOT NULL,
+  symbol       TEXT NOT NULL,
+  sec_type     TEXT NOT NULL,
+  expiry       TEXT,
+  strike       REAL,
+  opt_right    TEXT,
+  action       TEXT NOT NULL,
+  shares       REAL NOT NULL,
+  price        REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fill_order ON fill (session_date, order_key, con_id);
+
 CREATE TABLE IF NOT EXISTS drawing (
   symbol TEXT NOT NULL,
   id     TEXT NOT NULL,
@@ -164,6 +182,18 @@ class Store:
         """The groups of trades recorded for symbol in a session, in the
         order they were saved."""
         return await asyncio.to_thread(self._trade_groups, symbol, session)
+
+    async def save_fill(self, session: date, fill: dict) -> bool:
+        """Record an execution (ADR 0008) of session, and whether it was new:
+        one already recorded, by its exec_id, changes nothing."""
+        return await asyncio.to_thread(self._save_fill, session, fill)
+
+    async def fill_marks(self, session: date, order_key: str | None = None) -> list[dict]:
+        """The executions of session, an order's together (its shares added,
+        its price their weighted mean, its time the first's), in time order;
+        only one order's if order_key is given. What is of an earlier session
+        is dropped first."""
+        return await asyncio.to_thread(self._fill_marks, session, order_key)
 
     async def save_book_samples(self, symbol: str, session: date, samples: list[dict]):
         """Record samples of the book (book.py) of symbol in a session."""
@@ -433,6 +463,56 @@ class Store:
         return [
             {"time": t, "side": side, "venue": venue, "price": p, "volume": v, "prints": n}
             for t, side, venue, p, v, n in found
+        ]
+
+    def _save_fill(self, session: date, fill: dict) -> bool:
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM fill WHERE session_date < ?", (session.isoformat(),))
+            added = db.execute(
+                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    fill["exec_id"],
+                    fill["order_key"],
+                    session.isoformat(),
+                    fill["time"],
+                    fill["con_id"],
+                    fill["symbol"],
+                    fill["sec_type"],
+                    fill["expiry"],
+                    fill["strike"],
+                    fill["right"],
+                    fill["action"],
+                    fill["shares"],
+                    fill["price"],
+                ),
+            )
+        return added.rowcount > 0
+
+    def _fill_marks(self, session: date, order_key: str | None) -> list[dict]:
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM fill WHERE session_date < ?", (session.isoformat(),))
+            found = db.execute(
+                "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
+                " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time)"
+                " FROM fill WHERE session_date = ? AND (? IS NULL OR order_key = ?)"
+                " GROUP BY order_key, con_id, action HAVING SUM(shares) > 0 ORDER BY MIN(time), order_key",
+                (session.isoformat(), order_key, order_key),
+            ).fetchall()
+        return [
+            {
+                "id": f"{key}:{con_id}",
+                "con_id": con_id,
+                "symbol": symbol,
+                "sec_type": sec_type,
+                "expiry": expiry,
+                "strike": strike,
+                "right": right,
+                "action": action,
+                "shares": shares,
+                "price": price,
+                "time": time,
+            }
+            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time in found
         ]
 
     def _save_book_samples(self, symbol: str, session: date, samples: list[dict]):

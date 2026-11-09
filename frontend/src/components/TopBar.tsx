@@ -55,6 +55,8 @@ type Props = {
   rvolMode: RvolMode
   orMinutes: OrMinutes
   atrPercents: readonly AtrPercent[]
+  // Whether the fill marks are drawn
+  fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
   // The page's theme
   theme: ThemeId
@@ -83,6 +85,7 @@ type Props = {
   onRvolMode: (mode: RvolMode) => void
   onOrMinutes: (minutes: OrMinutes) => void
   onAtrPercents: (percents: readonly AtrPercent[]) => void
+  onFillMarks: (on: boolean) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -106,6 +109,7 @@ export function TopBar({
   rvolMode,
   orMinutes,
   atrPercents,
+  fillMarks,
   indicatorStatuses,
   theme,
   drawingsUnsaved,
@@ -128,6 +132,7 @@ export function TopBar({
   onRvolMode,
   onOrMinutes,
   onAtrPercents,
+  onFillMarks,
   onTheme,
 }: Props) {
   return (
@@ -178,6 +183,8 @@ export function TopBar({
         onOrMinutes={onOrMinutes}
         atrPercents={atrPercents}
         onAtrPercents={onAtrPercents}
+        fillMarks={fillMarks}
+        onFillMarks={onFillMarks}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
@@ -123,7 +124,8 @@ export function useBackendSocket(
       | ContractSpotMessage
       | SettingsMessage
       | LoadedMessage
-      | OrderRejectedMessage,
+      | OrderRejectedMessage
+      | FillMarkMessage,
   ) => void,
   watchlist = false,
   entryWatch: EntryWatch | null = null,

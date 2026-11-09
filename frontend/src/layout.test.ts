@@ -86,6 +86,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     rvolMode: 'volume',
     orMinutes: 15,
     atrPercents: [25, 50, 75, 100],
+    fillMarks: true,
   }
 }
 
@@ -234,6 +235,13 @@ describe('syncChange', () => {
       }),
     )
     expect(loadLayout().charts.map((c) => c.orMinutes)).toEqual([30, 15, 15])
+  })
+
+  test('reads whether the fill marks are drawn, on for a layout kept from before them, and spreads it with the indicators', () => {
+    stubStorage(kept({ kind: '2-cols', charts: [{ symbol: 'SPY', fillMarks: false }, { symbol: 'QQQ' }] }))
+    expect(loadLayout().charts.map((c) => c.fillMarks)).toEqual([false, true])
+    const changed = syncChange(three({ indicators: true }), 1, { fillMarks: false })
+    expect(changed.charts.map((c) => c.fillMarks)).toEqual([false, false, false])
   })
 
   test('reads kept ATR percents, all four for ones it cannot read, and spreads them with the indicators', () => {

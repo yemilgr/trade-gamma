@@ -4,6 +4,7 @@ import { positionClosed, shownContract, type ContractHeld, type ContractTarget }
 import {
   changeOrderPrice,
   fetchDrawings,
+  fetchFillMarks,
   fetchLiquidity,
   fetchSettings,
   fetchWatchlist,
@@ -78,6 +79,7 @@ import {
   type Sizes,
 } from './layout.ts'
 import { loadRecents, saveRecents } from './recents.ts'
+import { withMark, type FillMark } from './fillMarks.ts'
 import {
   fillToast,
   isOrderFilled,
@@ -283,6 +285,8 @@ function App() {
   const [drawingsUnsaved, setDrawingsUnsaved] = useState(false)
   // The account as last heard, and whether its drawer is open and how tall
   const [account, setAccount] = useState<AccountMessage | null>(null)
+  // Today's session's executions, which the charts mark (spec 33)
+  const [fillMarks, setFillMarks] = useState<FillMark[]>([])
   const [drawer, setDrawer] = useState(loadDrawer)
   // The option a chart shows instead of its ticker (spec 31), by the chart's
   // index: temporary, never saved, replaced by loading any ticker in it
@@ -775,6 +779,21 @@ function App() {
     setSelectedDrawing(id)
   }, [])
 
+  // The executions of the session, asked for at the start and when the
+  // backend or IB is back (the page may have missed some); laid under the ones heard since
+  useEffect(() => {
+    let current = true
+    fetchFillMarks().then(
+      (marks) => {
+        if (current) setFillMarks((before) => marks.reduce(withMark, before))
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [backendBacks, comebacks])
+
   // The backend back, or IB: what waits is sent again
   useEffect(() => {
     if (drawingsQueue.waiting.length > 0) void drawingsQueue.flush().then(flushed)
@@ -837,6 +856,7 @@ function App() {
       const serial = fillSerial.current++
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
+    else if (message.type === 'fill_mark') setFillMarks((before) => withMark(before, message.mark))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
@@ -1025,6 +1045,7 @@ function App() {
           rvolMode={activeConfig.rvolMode}
           orMinutes={activeConfig.orMinutes}
           atrPercents={activeConfig.atrPercents}
+          fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
@@ -1055,6 +1076,7 @@ function App() {
           onRvolMode={(rvolMode) => changeActive({ rvolMode })}
           onOrMinutes={(orMinutes) => changeActive({ orMinutes })}
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
+          onFillMarks={(fillMarks) => changeActive({ fillMarks })}
           onTheme={chooseTheme}
         />
       </PopupReport>
@@ -1213,6 +1235,7 @@ function App() {
                 }
                 orderLines={contractShown?.index === index ? contractLines : NO_LINES}
                 orderPending={contractShown?.index === index ? waitingMove : NO_MOVES}
+                fillMarks={fillMarks}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
                 maximize={

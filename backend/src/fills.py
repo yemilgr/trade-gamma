@@ -1,4 +1,5 @@
-"""Every fill of the account, told to the page (spec 25: the popups' info notices).
+"""Every fill of the account, told to the page (spec 25: the popups' info notices)
+and recorded for the session's fill marks (spec 33, ADR 0008).
 
 IB sends each execution as it happens (`execDetailsEvent`), whoever sent the
 order: this app, TWS by hand or a bracket's leg. Fills of one order that come
@@ -14,6 +15,8 @@ from datetime import datetime
 from ib_async import IB
 
 from .account import _contract_fields
+from .models import ET
+from .store import Store
 
 log = logging.getLogger(__name__)
 
@@ -33,12 +36,16 @@ class Fills:
         notify: Callable[[dict], None],
         now: Callable[[], datetime],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        store: Store | None = None,
     ):
         self.ib = ib
         self.account = account
         self.notify = notify
         self.now = now
         self.sleep = sleep
+        self.store = store
+        # One execution is recorded and told at a time, so an order's marks go out in order
+        self._recording = asyncio.Lock()
         self._heard: OrderedDict[str, None] = OrderedDict()
         # The fills of each order waiting to go out, and the tasks that send them
         self._waiting: dict[object, list] = {}
@@ -58,6 +65,10 @@ class Fills:
         execution = fill.execution
         if execution.acctNumber and execution.acctNumber != self.account():
             return
+        if self.store is not None:
+            task = asyncio.create_task(self._record(trade, fill))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
         if execution.execId in self._heard:
             return
         if (self.now() - fill.time).total_seconds() > MAX_AGE_SECONDS:
@@ -73,6 +84,40 @@ class Fills:
             task = asyncio.create_task(self._send_later(key))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+
+    async def _record(self, trade, fill):
+        """Keep an execution of today for the fill marks, and tell the page the
+        mark of its order as it now is. A replay (an execution already kept)
+        tells nothing; the ones from before today are not kept."""
+        execution = fill.execution
+        session = fill.time.astimezone(ET).date()
+        if session != self.now().astimezone(ET).date():
+            return
+        order = trade.order if trade is not None else None
+        key = execution.permId or (order.permId or order.orderId if order else 0) or execution.orderId
+        try:
+            async with self._recording:
+                added = await self.store.save_fill(
+                    session,
+                    {
+                        "exec_id": execution.execId,
+                        "order_key": str(key or execution.execId),
+                        "time": int(fill.time.timestamp()),
+                        "con_id": fill.contract.conId,
+                        **_contract_fields(fill.contract),
+                        "action": "BUY" if execution.side == "BOT" else "SELL",
+                        "shares": execution.shares,
+                        "price": execution.price,
+                    },
+                )
+                if not added:
+                    return
+                marks = await self.store.fill_marks(session, str(key or execution.execId))
+        except Exception:
+            log.exception("The fill %s could not be kept for the chart", execution.execId)
+            return
+        for mark in marks:
+            self.notify({"type": "fill_mark", "mark": mark})
 
     async def _send_later(self, key):
         await self.sleep(COALESCE_SECONDS)

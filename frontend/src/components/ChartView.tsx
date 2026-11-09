@@ -39,6 +39,7 @@ import type {
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import type { OrderLine, PendingMove } from '../orderLines.ts'
+import { marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
@@ -130,6 +131,7 @@ const CALCULATED_MS = 5000
 
 const NO_ORDER_LINES: OrderLine[] = []
 const NO_MOVES: readonly PendingMove[] = []
+const NO_PLACED_MARKS: readonly PlacedMark[] = []
 const NO_CANDLES: Candle[] = []
 const NO_BUTTONS: LoadButton[] = []
 const NO_BARS: ProfileBar[] = []
@@ -202,6 +204,8 @@ type Props = {
   // new price or where it can't go
   orderLines: OrderLine[]
   orderPending: readonly PendingMove[]
+  // Every execution of today's session (spec 33), of which it marks those of what it shows
+  fillMarks: readonly FillMark[]
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
   // Whether it takes the whole layout, and what maximizes or restores it;
@@ -252,6 +256,7 @@ export function ChartView({
   contractClosed,
   orderLines,
   orderPending,
+  fillMarks,
   onOrderMove,
   onOrderRejected,
   maximize,
@@ -860,13 +865,23 @@ export function ChartView({
     },
   }))
 
+  // The fill marks (spec 33) on the candles drawn: of the option it shows, else
+  // of its ticker's shares, live only (a past session shows none)
+  const drawnCandles = contractCandles ? contractCandles.candles : shown ? candles : NO_CANDLES
+  const markTicker = shown && shown.session === null ? shown.symbol : null
+  const placedMarks = useMemo(() => {
+    if (!config.fillMarks) return NO_PLACED_MARKS
+    if (contractId === null && markTicker === null) return NO_PLACED_MARKS
+    const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
+    return placeMarks(marksOf(fillMarks, target), drawnCandles)
+  }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles])
   return (
     <div className="chart-view">
       <GexChart
         ref={chartRef}
         symbol={contractName ?? shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
-        candles={contractCandles ? contractCandles.candles : shown ? candles : NO_CANDLES}
+        candles={drawnCandles}
         candleStart={
           market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
             ? candlesThrough
@@ -907,6 +922,7 @@ export function ChartView({
         onNeedEarlier={needEarlier}
         orderLines={inContract ? orderLines : NO_ORDER_LINES}
         orderPending={inContract ? orderPending : NO_MOVES}
+        fillMarks={placedMarks}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
         onCrosshair={(at) => {

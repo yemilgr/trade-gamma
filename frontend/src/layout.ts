@@ -228,6 +228,8 @@ export type ChartConfig = {
   orMinutes: OrMinutes
   // The percents of the ATR the ATR levels draw, when they're on
   atrPercents: readonly AtrPercent[]
+  // Whether the fill marks (spec 33) are drawn
+  fillMarks: boolean
 }
 
 // The most charts a layout has
@@ -252,7 +254,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents'],
+  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'fillMarks'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -468,6 +470,7 @@ function chartOfBefore(): ChartConfig {
     rvolMode: DEFAULT_RVOL_MODE,
     orMinutes: DEFAULT_OR_MINUTES,
     atrPercents: DEFAULT_ATR_PERCENTS,
+    fillMarks: true,
   }
 }
 
@@ -489,6 +492,7 @@ function chartOf(value: unknown): ChartConfig | null {
     rvolMode: rvolModeOf(value.rvolMode),
     orMinutes: orMinutesOf(value.orMinutes),
     atrPercents: atrPercentsOf(value.atrPercents),
+    fillMarks: value.fillMarks !== false,
   }
 }
 

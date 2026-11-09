@@ -17,6 +17,15 @@ export type Level = {
   style: 'dashed' | 'dotted' | 'sparse-dotted'
 }
 
+/**
+ * Whether a line has its label on the price axis. A major level's is in its
+ * pill, and the average entry's isn't wanted: the fill marks show where the
+ * entries were (spec 33), and the legend still says the price.
+ */
+export function hasAxisLabel(level: Level): boolean {
+  return level.kind !== 'major' && level.kind !== 'entry'
+}
+
 // The CSS variables with each metric's colors for its major levels: OI's
 // apart from VOL's
 const MAJOR_COLORS: Record<Metric, { positive: string; negative: string }> = {
