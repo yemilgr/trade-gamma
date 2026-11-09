@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { limitsOf, loadDrawer, saveDrawer, type TradingLimits } from './account.ts'
-import { positionClosed, type ContractTarget } from './contractChart.ts'
+import { positionClosed, shownContract, type ContractHeld, type ContractTarget } from './contractChart.ts'
 import {
   fetchDrawings,
   fetchLiquidity,
@@ -264,7 +264,7 @@ function App() {
   const [drawer, setDrawer] = useState(loadDrawer)
   // The option a chart shows instead of its ticker (spec 31), by the chart's
   // index: temporary, never saved, replaced by loading any ticker in it
-  const [contract, setContract] = useState<{ index: number; target: ContractTarget } | null>(null)
+  const [contract, setContract] = useState<ContractHeld | null>(null)
   // Reconnecting to IB (the top bar's button and its shortcut), whose
   // function is set once the status is known
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
@@ -386,7 +386,13 @@ function App() {
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
   // The chart showing a contract (spec 31) watches its price instead of its ticker
-  const contractShown = contract !== null && contract.index < shownCount ? contract : null
+  const contractShown = shownContract(
+    contract,
+    layout.charts.slice(0, shownCount).map((chart) => chart.symbol),
+  )
+  // Gone for good once its chart changed ticker or left the layout: it doesn't
+  // come back with the layout's growth or the ticker's return
+  if (contract !== null && contractShown === null) setContract(null)
   const loadedCharts = shownCharts.flatMap((index) =>
     index === contractShown?.index ? [] : (reports[index]?.loaded ?? []),
   )
@@ -914,7 +920,7 @@ function App() {
   // the drawing tool put away since a contract has no drawings
   const loadContract = (target: ContractTarget) => {
     putDrawingToolAway()
-    setContract({ index: active, target })
+    setContract({ index: active, symbol: layout.charts[active].symbol, target })
   }
 
   // The active chart's contract, if it shows one: its name is the top bar's

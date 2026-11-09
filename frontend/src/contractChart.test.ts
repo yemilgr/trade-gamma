@@ -4,6 +4,7 @@ import {
   entryLevel,
   foldSpot,
   positionClosed,
+  shownContract,
   type ContractTarget,
 } from "./contractChart.ts";
 import type { AccountMessage, Candle, PositionRow } from "./types.ts";
@@ -137,5 +138,25 @@ describe("contractNotices", () => {
 
   test("says nothing while it is open", () => {
     expect(contractNotices({ closed: false })).toEqual([]);
+  });
+});
+
+describe("shownContract", () => {
+  const held = { index: 1, symbol: "SPY", target: TARGET };
+
+  test("is kept while its chart still shows the ticker it was opened over", () => {
+    expect(shownContract(held, ["QQQ", "SPY"])).toBe(held);
+  });
+
+  test("is dropped once its chart's ticker changed, however it changed", () => {
+    expect(shownContract(held, ["QQQ", "IWM"])).toBeNull();
+  });
+
+  test("is dropped once its chart leaves the layout", () => {
+    expect(shownContract(held, ["QQQ"])).toBeNull();
+  });
+
+  test("is none when there is none", () => {
+    expect(shownContract(null, ["SPY"])).toBeNull();
   });
 });

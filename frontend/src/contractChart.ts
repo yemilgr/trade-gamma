@@ -85,3 +85,20 @@ export function positionClosed(target: ContractTarget, account: AccountMessage |
 export function contractNotices({ closed }: { closed: boolean }): string[] {
   return closed ? ['Position closed'] : []
 }
+
+// The contract a chart shows: the chart's index, the ticker the chart showed
+// when it was opened, and the contract
+export type ContractHeld = { index: number; symbol: string; target: ContractTarget }
+
+/**
+ * The contract held, if its chart is still in the layout and still shows the
+ * ticker it was opened over (symbols: those of the shown charts, in order).
+ * Any other change of that chart's ticker, or its removal, ends it.
+ */
+export function shownContract(
+  held: ContractHeld | null,
+  symbols: readonly string[],
+): ContractHeld | null {
+  if (held === null || symbols[held.index] !== held.symbol) return null
+  return held
+}
