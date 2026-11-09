@@ -101,6 +101,10 @@ _Evitar_: ventana (que es la de strikes, el lanzador o la de la app), panel, pan
 Un gráfico que muestra las velas de un contrato de opción de una posición abierta en vez de las de un ticker. Es temporal (no se guarda en la disposición ni en los tickers recientes) y no lleva GEX, liquidez, indicadores ni dibujos.
 _Evitar_: gráfico de opción, segundo gráfico
 
+**Línea de orden**:
+La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato. Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado.
+_Evitar_: marcador, handle
+
 **Disposición**:
 Cómo se reparte la vista entre uno y cuatro gráficos, con el tamaño de cada uno.
 _Evitar_: layout (en la UI sí se llama así), multiventana, plantilla
