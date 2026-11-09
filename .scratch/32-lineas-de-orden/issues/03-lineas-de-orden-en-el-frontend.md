@@ -1,6 +1,6 @@
 # 03 · Líneas de orden y arrastre en el gráfico de contrato
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02
 Spec: [../spec.md](../spec.md) (seam 2) · ADR 0007
 
