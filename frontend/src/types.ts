@@ -60,6 +60,10 @@ export type PositionRow = Instrument & {
 export type OrderRow = Instrument & {
   // IB's permanent id: grows with time
   id: number
+  // The id its client gave it (0 for an order placed in TWS)
+  order_id: number
+  // The order a Bracket's leg hangs from; null for any other order
+  parent_id: number | null
   side: string
   qty: number
   type: string

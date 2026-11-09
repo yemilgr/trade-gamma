@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 
 # How long IB has to confirm a cancel or a shrunk leg
 CANCEL_TIMEOUT_SECONDS = 5.0
+# The same for an order cancelled from the orders list: IB has taken 20 s to
+# confirm a resting limit, which a Close can't wait for (it holds the position)
+CANCEL_ORDER_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.1
 
 
@@ -148,13 +151,85 @@ class Closer:
             if t.contract.conId == contract.conId and self._manageable(t)
         ]
 
-    async def _wait_until(self, condition: Callable[[], bool]) -> bool:
-        deadline = self.now().timestamp() + CANCEL_TIMEOUT_SECONDS
+    async def _wait_until(
+        self, condition: Callable[[], bool], seconds: float | None = None
+    ) -> bool:
+        deadline = self.now().timestamp() + (seconds or CANCEL_TIMEOUT_SECONDS)
         while not condition():
             if self.now().timestamp() >= deadline:
                 return False
             await self.sleep(POLL_SECONDS)
         return True
+
+    async def cancel(self, order_id: int) -> dict:
+        """Cancel a live order of the account, whichever application placed it,
+        with its Bracket: a leg takes its sibling and a parent still resting
+        with it, a parent its legs. `order_id` is the one the orders list
+        shows (the permanent id, else the client's). Refused when IB doesn't
+        confirm every cancel."""
+        trades = await self._live_orders()
+        target = next(
+            (t for t in trades if (t.order.permId or t.order.orderId) == order_id), None
+        )
+        if target is None:
+            raise Refused("That order is no longer open")
+        group = self._bracket_of(target, trades)
+        name = target.contract.symbol
+        # IB cancels an order by its client's id: another client's, only for the
+        # master client (ID 0), and a TWS order has none until that client binds it
+        outside = [t for t in group if not self._manageable(t)]
+        if any(t.order.orderId == 0 for t in outside) and self.client_id() != 0:
+            raise Refused(
+                f"The order on {name} was placed in TWS: IB only lets the master API "
+                "client (client ID 0) cancel those; set IB_CLIENT_ID=0 or cancel it in TWS"
+            )
+        for trade in group:
+            self.ib.cancelOrder(trade.order)
+            log.info(
+                "Cancelling %s [%s] of client %s on %s",
+                trade.order.orderType,
+                trade.order.orderId or trade.order.permId,
+                trade.order.clientId,
+                name,
+            )
+        if not await self._wait_until(
+            lambda: all(t.isDone() for t in group), CANCEL_ORDER_TIMEOUT_SECONDS
+        ):
+            hint = (
+                "; IB only lets the master API client (client ID 0) cancel the orders "
+                "of other applications"
+                if outside and self.client_id() != 0
+                else ""
+            )
+            raise Refused(f"IB did not confirm cancelling the order on {name}{hint}")
+        return {"cancelled": [t.order.permId or t.order.orderId for t in group]}
+
+    async def _live_orders(self) -> list[Trade]:
+        """The live orders of the account of every application: this client's
+        (`openTrades`) and the rest IB lists, one each."""
+        accounts = self.ib.managedAccounts()
+        seen: dict[tuple, Trade] = {}
+        for trade in [*self.ib.openTrades(), *await all_open_orders(self.ib)]:
+            order = trade.order
+            if trade.isDone() or (order.account and accounts and order.account not in accounts):
+                continue
+            key = (order.clientId, order.orderId) if order.orderId else (order.permId,)
+            seen.setdefault(key, trade)
+        return list(seen.values())
+
+    @staticmethod
+    def _bracket_of(target: Trade, trades: list[Trade]) -> list[Trade]:
+        """The order with the Bracket it belongs to: those of its client that
+        share the parent (or are it or its legs)."""
+        order = target.order
+        root = order.parentId or order.orderId
+        if not root:
+            return [target]
+        return [
+            t
+            for t in trades
+            if t.order.clientId == order.clientId and root in (t.order.orderId, t.order.parentId)
+        ]
 
     async def _cancel_bracket(self, contract, name: str):
         """Cancel the holding's resting legs first: a stop left behind would

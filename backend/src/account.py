@@ -255,6 +255,13 @@ class AccountStream:
         self._orders = [self._order_row(trade) for trade in trades if self._is_live(trade)]
         await self._poll_trades_once()
 
+    async def refresh_orders(self):
+        """Ask IB for the orders now (after one was cancelled) and send them."""
+        before = (self._orders, self._trades)
+        await self._poll_orders_once()
+        if (self._orders, self._trades) != before:
+            self._changed()
+
     async def _poll_trades_once(self):
         try:
             await answered(self.ib.reqExecutionsAsync(), "the executions")
@@ -284,6 +291,9 @@ class AccountStream:
         return {
             **_contract_fields(trade.contract),
             "id": order.permId or order.orderId,
+            "order_id": order.orderId,
+            # The legs of a Bracket share their parent's id
+            "parent_id": order.parentId or None,
             "side": order.action,
             "qty": order.totalQuantity,
             "type": order.orderType,

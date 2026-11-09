@@ -446,6 +446,18 @@ def create_app(
         the signed holding the trader confirmed. A 409 `{"error"}` when refused."""
         return await closer.close(con_id, body.quantity, body.half)
 
+    @app.delete("/api/orders/{order_id}")
+    async def cancel_order(order_id: int):
+        """Cancel a live order of the account, whichever application placed it,
+        with the rest of its Bracket (`order_id` is the row's `id`); a 409
+        `{"error"}` when refused or IB doesn't confirm."""
+        require_ib()
+        try:
+            return await closer.cancel(order_id)
+        finally:
+            # Also when IB was slow to confirm: the order may be gone by now
+            await account.refresh_orders()
+
     @app.get("/api/account")
     def get_account():
         """The account as last heard of IB; a 503 while nothing is known."""

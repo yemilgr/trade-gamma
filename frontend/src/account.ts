@@ -173,6 +173,71 @@ export function sortOrders(orders: OrderRow[]): OrderRow[] {
   return [...orders].sort((a, b) => b.id - a.id);
 }
 
+/** What the orders panel lists: an order on its own, or a Bracket's orders together. */
+export type OrderItem =
+  | { kind: "single"; row: OrderRow }
+  | {
+      kind: "bracket";
+      // The Bracket's parent id, which names the group
+      key: number;
+      // The parent, while it still rests; its legs follow it
+      rows: OrderRow[];
+    };
+
+/**
+ * The orders with the legs of a Bracket (its stop loss and take profit, which
+ * share their parent's id) grouped, with the parent if it still rests. A leg
+ * left alone, its parent filled and its sibling gone, is a plain order. Newest
+ * first by each group's newest order.
+ */
+export function groupOrders(orders: OrderRow[]): OrderItem[] {
+  const legs = new Map<number, OrderRow[]>();
+  for (const row of orders) {
+    if (row.parent_id === null) continue;
+    legs.set(row.parent_id, [...(legs.get(row.parent_id) ?? []), row]);
+  }
+  const items: OrderItem[] = [];
+  for (const row of orders) {
+    if (row.parent_id !== null) continue;
+    const children = legs.get(row.order_id);
+    if (row.order_id !== 0 && children) {
+      items.push({ kind: "bracket", key: row.order_id, rows: [row, ...sortOrders(children).reverse()] });
+      legs.delete(row.order_id);
+    } else {
+      items.push({ kind: "single", row });
+    }
+  }
+  // The parents that are gone (filled)
+  for (const [key, children] of legs) {
+    if (children.length > 1) {
+      items.push({ kind: "bracket", key, rows: sortOrders(children).reverse() });
+    } else {
+      items.push({ kind: "single", row: children[0] });
+    }
+  }
+  const newest = (item: OrderItem) =>
+    item.kind === "single" ? item.row.id : Math.max(...item.rows.map((row) => row.id));
+  return items.sort((a, b) => newest(b) - newest(a));
+}
+
+/** A Bracket's header: its take profit and stop loss (`TP 650.00 · SL 640.00`). */
+export function bracketSummary(rows: OrderRow[]): string {
+  const parts: string[] = [];
+  const target = rows.find((row) => row.parent_id !== null && row.limit !== null);
+  const stop = rows.find((row) => row.parent_id !== null && row.stop !== null);
+  if (target?.limit != null) parts.push(`TP ${formatPrice(target.limit)}`);
+  if (stop?.stop != null) parts.push(`SL ${formatPrice(stop.stop)}`);
+  return parts.join(" · ");
+}
+
+/** The cancel dialog's question. */
+export function cancelQuestion(rows: OrderRow[]): string {
+  const name = instrumentName(rows[0]);
+  return rows.length > 1
+    ? `Cancel the Bracket on ${name}?`
+    : `Cancel the ${rows[0].type} ${rows[0].side.toLowerCase()} order on ${name}?`;
+}
+
 /** An average price per share, two decimals; `--` for a side with no trades. */
 export function formatAvgPrice(price: number | null): string {
   return price === null ? "--" : formatPrice(price);

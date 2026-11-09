@@ -2941,3 +2941,22 @@ tr:hover .account-close button,
 .open-dialog-stale {
   color: var(--text-muted);
 }
+
+.account-bracket-head th {
+  padding-top: 6px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-dim, var(--text));
+}
+
+.account-bracket-prices {
+  margin-left: 8px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-bracket-leg td:first-child {
+  padding-left: 18px;
+}

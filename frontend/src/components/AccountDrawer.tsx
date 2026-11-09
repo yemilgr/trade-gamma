@@ -16,12 +16,13 @@ import {
   formatPnlParts,
   formatAvgPrice,
   formatQty,
+  bracketSummary,
+  groupOrders,
   instrumentName,
   netTone,
   orderPrice,
   pnlTone,
   rowTicker,
-  sortOrders,
   sideTone,
   sortPositions,
   sortTrades,
@@ -41,6 +42,7 @@ import type {
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
 import { CloseDialog } from "./CloseDialog.tsx";
+import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
 
 type Props = {
   // As last heard; null before the backend has any
@@ -192,6 +194,7 @@ export function AccountDrawer({
               tab={state.tab}
               onTab={onTab}
               onLoad={onLoad}
+              onClosing={onClosing}
             />
           </div>
         )}
@@ -353,16 +356,22 @@ function Pnl({
 function InstrumentRow({
   instrument,
   onLoad,
+  className,
   children,
 }: {
   instrument: Instrument;
   onLoad: (symbol: string) => void;
+  className?: string;
   children: React.ReactNode;
 }) {
   const ticker = rowTicker(instrument);
   return (
     <tr
-      className={ticker === null ? undefined : "account-row-loads"}
+      className={
+        [ticker === null ? null : "account-row-loads", className]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       onClick={ticker === null ? undefined : () => onLoad(ticker)}
     >
       <td>
@@ -466,11 +475,13 @@ function ActivityPanel({
   tab,
   onTab,
   onLoad,
+  onClosing,
 }: {
   account: Extract<AccountMessage, { available: true }>;
   tab: ActivityTab;
   onTab: (tab: ActivityTab) => void;
   onLoad: (symbol: string) => void;
+  onClosing: (open: boolean) => void;
 }) {
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const step =
@@ -527,7 +538,11 @@ function ActivityPanel({
         className="account-activity-body"
       >
         {tab === "orders" ? (
-          <OrdersTable orders={account.orders} onLoad={onLoad} />
+          <OrdersTable
+            orders={account.orders}
+            onLoad={onLoad}
+            onClosing={onClosing}
+          />
         ) : (
           <TradesSummaryTable trades={account.trades} onLoad={onLoad} />
         )}
@@ -589,10 +604,64 @@ function TradesSummaryTable({
 function OrdersTable({
   orders,
   onLoad,
+  onClosing,
 }: {
   orders: OrderRow[];
   onLoad: (symbol: string) => void;
+  onClosing: (open: boolean) => void;
 }) {
+  // The orders being cancelled (a leg's Bracket together) until the dialog is answered
+  const [cancelling, setCancelling] = useState<OrderRow[] | null>(null);
+  const isCancelling = cancelling !== null;
+  useEffect(() => {
+    onClosing(isCancelling);
+    return () => onClosing(false);
+  }, [isCancelling, onClosing]);
+
+  const cancelButton = (rows: OrderRow[]) => {
+    const label = rows.length > 1 ? "Cancel Bracket" : "Cancel";
+    return (
+      <td className="account-close">
+        <button
+          type="button"
+          title={`${label} ${instrumentName(rows[0])}`}
+          aria-label={`${label} ${instrumentName(rows[0])}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setCancelling(rows);
+          }}
+        >
+          {label}
+        </button>
+      </td>
+    );
+  };
+
+  const orderRow = (row: OrderRow, group: OrderRow[], inBracket: boolean) => (
+    <InstrumentRow
+      key={row.id}
+      instrument={row}
+      onLoad={onLoad}
+      className={inBracket ? "account-bracket-leg" : undefined}
+    >
+      <td>
+        <span className={`account-tag account-tag-${sideTone(row.side)}`}>
+          {row.side}
+        </span>
+      </td>
+      <td className="num">{formatQty(row.qty)}</td>
+      <td>
+        <span className={`account-tag account-tag-${typeTone(row.type)}`}>
+          {row.type}
+        </span>
+      </td>
+      <td className="num">{orderPrice(row)}</td>
+      <td>{row.tif}</td>
+      <td>{row.status}</td>
+      {cancelButton(group)}
+    </InstrumentRow>
+  );
+
   return (
     <div
       className="account-table-scroll"
@@ -610,33 +679,38 @@ function OrdersTable({
             <th className="num">Price</th>
             <th>TIF</th>
             <th>Status</th>
+            <th aria-label="Cancel"></th>
           </tr>
         </thead>
         <tbody>
-          {sortOrders(orders).map((row) => (
-            <InstrumentRow key={row.id} instrument={row} onLoad={onLoad}>
-              <td>
-                <span
-                  className={`account-tag account-tag-${sideTone(row.side)}`}
-                >
-                  {row.side}
-                </span>
-              </td>
-              <td className="num">{formatQty(row.qty)}</td>
-              <td>
-                <span
-                  className={`account-tag account-tag-${typeTone(row.type)}`}
-                >
-                  {row.type}
-                </span>
-              </td>
-              <td className="num">{orderPrice(row)}</td>
-              <td>{row.tif}</td>
-              <td>{row.status}</td>
-            </InstrumentRow>
-          ))}
+          {groupOrders(orders).flatMap((item) =>
+            item.kind === "single"
+              ? [orderRow(item.row, [item.row], false)]
+              : [
+                  <tr
+                    key={`bracket-${item.key}`}
+                    className="account-bracket-head"
+                  >
+                    <th scope="rowgroup" colSpan={7}>
+                      Bracket · {instrumentName(item.rows[0])}
+                      <span className="account-bracket-prices">
+                        {bracketSummary(item.rows)}
+                      </span>
+                    </th>
+                    {cancelButton(item.rows)}
+                  </tr>,
+                  ...item.rows.map((row) => orderRow(row, item.rows, true)),
+                ],
+          )}
         </tbody>
       </table>
+      {cancelling && (
+        <CancelOrderDialog
+          rows={cancelling}
+          onDone={() => setCancelling(null)}
+          onCancel={() => setCancelling(null)}
+        />
+      )}
     </div>
   );
 }

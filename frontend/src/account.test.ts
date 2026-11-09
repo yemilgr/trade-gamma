@@ -24,6 +24,8 @@ import {
   rowTicker,
   saveDrawer,
   sortOrders,
+  groupOrders,
+  bracketSummary,
   sortPositions,
   closeOrder,
   closeQuestion,
@@ -396,6 +398,8 @@ function order(
   return {
     ...STOCK,
     id,
+    order_id: id,
+    parent_id: null,
     side: "SELL",
     qty: 10,
     type,
@@ -430,6 +434,57 @@ describe("sortOrders", () => {
     ]);
 
     expect(sorted.map((row) => row.id)).toEqual([30, 20, 10]);
+  });
+});
+
+describe("groupOrders", () => {
+  const leg = (id: number, type: string, parent: number, price: number) => ({
+    ...order(id, type, type === "LMT" ? price : null, type === "STP" ? price : null),
+    parent_id: parent,
+  });
+
+  test("groups the legs of a Bracket under their resting parent", () => {
+    const parent = order(100, "LMT", 650, null);
+    const items = groupOrders([
+      leg(102, "LMT", 100, 660),
+      parent,
+      leg(101, "STP", 100, 640),
+      order(50, "LMT", 1, null),
+    ]);
+
+    expect(items.map((item) => item.kind)).toEqual(["bracket", "single"]);
+    const bracket = items[0];
+    expect(bracket.kind === "bracket" && bracket.rows.map((row) => row.id)).toEqual([
+      100, 101, 102,
+    ]);
+  });
+
+  test("groups two legs whose parent has filled, and leaves a lone leg plain", () => {
+    const pair = groupOrders([leg(11, "STP", 10, 640), leg(12, "LMT", 10, 660)]);
+    expect(pair).toHaveLength(1);
+    expect(pair[0].kind).toBe("bracket");
+
+    const lone = groupOrders([leg(11, "STP", 10, 640)]);
+    expect(lone[0].kind).toBe("single");
+  });
+
+  test("lists the newest group or order first", () => {
+    const items = groupOrders([
+      order(5, "LMT", 1, null),
+      leg(21, "STP", 20, 640),
+      leg(22, "LMT", 20, 660),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["bracket", "single"]);
+  });
+});
+
+describe("bracketSummary", () => {
+  test("says the take profit and the stop loss", () => {
+    const rows = [
+      { ...order(2, "STP", null, 640), parent_id: 1 },
+      { ...order(3, "LMT", 660, null), parent_id: 1 },
+    ];
+    expect(bracketSummary(rows)).toBe("TP 660.00 · SL 640.00");
   });
 });
 

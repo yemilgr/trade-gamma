@@ -190,6 +190,16 @@ export async function closeHolding(
   return post(`/api/close/${id}`, { quantity, half })
 }
 
+/**
+ * Cancel a live order of the account (the row's `id`), whichever application
+ * placed it, with the rest of its Bracket if it has one. The backend refuses
+ * (a 409 with its reason) one IB doesn't confirm cancelling. Resolves with the
+ * ids cancelled.
+ */
+export async function cancelOrder(orderId: number): Promise<{ cancelled: number[] }> {
+  return post(`/api/orders/${orderId}`, undefined, 'DELETE')
+}
+
 /** The settings: the environment's values and the ones in effect. */
 export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
   return get('/api/settings')
@@ -212,12 +222,12 @@ export function saveWatchlistChange(change: WatchlistChange): Promise<void> {
   return write(change.type === 'add' ? 'PUT' : 'DELETE', path)
 }
 
-// A POST that answers JSON; a refusal is an ApiError with the reason
-async function post<T>(path: string, body: unknown): Promise<T> {
+// A POST (or DELETE, with no body) that answers JSON; a refusal is an ApiError with the reason
+async function post<T>(path: string, body: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<T> {
   const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
     const answer = await response.json().catch(() => null)

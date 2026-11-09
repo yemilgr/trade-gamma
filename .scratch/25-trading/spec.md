@@ -5,7 +5,7 @@ Abrir y cerrar desde la app, replicando lo que ya hace trade-kit (`../trade-kit`
 ## Alcance
 
 - Aperturas de acciones (largas y cortas) y de opciones (solo compras: call = larga, put = corta; nunca se venden opciones al descubierto), Cierre y Cierre de la mitad, Bracket con SL/TP opcionales, tipo de orden `MKT` / `LMT`.
-- **Fuera**: señales de Telegram, vender opciones al descubierto, grabar órdenes o la cuenta en SQLite (0003 sigue ahí), historial de P&L, modificar o cancelar órdenes a mano.
+- **Fuera**: señales de Telegram, vender opciones al descubierto, grabar órdenes o la cuenta en SQLite (0003 sigue ahí), historial de P&L, modificar órdenes a mano. Cancelar sí (pestaña Orders): cualquier orden viva de la cuenta, o un Bracket entero desde cualquiera de sus patas; las de otras aplicaciones (y las de TWS) solo las cancela IB al cliente maestro (`IB_CLIENT_ID=0`).
 
 ## Atajos
 

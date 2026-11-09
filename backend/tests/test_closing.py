@@ -273,3 +273,97 @@ def test_an_unanswered_open_orders_request_does_not_leave_the_holding_locked(api
     ib.open_orders_unanswered = False
     assert close(api, SPY, 10, half=True).status_code == 200
     assert sent(ib) == [("SPY", "SELL", 5)]
+
+
+@pytest.fixture
+def live(serve, ports, ib):
+    """A client of the app connected to IB, which cancelling needs."""
+    ib.accounts = ["DU815011"]
+    with serve(ports.listen()) as client:
+        yield client
+
+
+def cancel(client, trade):
+    """Cancel from the orders list, which names an order by its permanent id."""
+    order = trade.order
+    return client.delete(f"/api/orders/{order.permId or order.orderId}")
+
+
+def bracket(ib, contract):
+    parent = ib.rest(contract, Order(action="BUY", totalQuantity=10, orderType="LMT", permId=1))
+    stop = ib.rest(
+        contract,
+        Order(action="SELL", totalQuantity=10, orderType="STP", permId=2, parentId=parent.order.orderId),
+    )
+    target = ib.rest(
+        contract,
+        Order(action="SELL", totalQuantity=10, orderType="LMT", permId=3, parentId=parent.order.orderId),
+    )
+    return parent, stop, target
+
+
+def test_cancelling_a_standalone_order_cancels_only_it(live, ib):
+    one = leg(ib, SPY, "LMT", 5, perm_id=1, oca="")
+    other = leg(ib, SPY, "LMT", 5, perm_id=2, oca="")
+
+    response = cancel(live, one)
+
+    assert response.status_code == 200
+    assert one.isDone() and not other.isDone()
+
+
+def test_cancelling_a_leg_cancels_its_whole_bracket(live, ib):
+    parent, stop, target = bracket(ib, SPY)
+    parent.orderStatus.status = "Filled"  # filled: only its two legs rest
+
+    response = cancel(live, target)
+
+    assert response.status_code == 200
+    assert stop.isDone() and target.isDone()
+
+
+def test_cancelling_a_resting_parent_takes_its_legs(live, ib):
+    parent, stop, target = bracket(ib, SPY)
+
+    assert cancel(live, parent).status_code == 200
+    assert parent.isDone() and stop.isDone() and target.isDone()
+
+
+def test_an_order_of_another_application_is_cancelled_too(live, ib):
+    other = ib.rest(SPY, Order(action="BUY", totalQuantity=1, orderType="LMT", permId=9))
+    other.order.clientId = 99
+    ib.open_orders = [other]
+
+    assert cancel(live, other).status_code == 200
+    assert other.isDone()
+
+
+def test_a_tws_order_needs_the_master_client_to_be_cancelled(live, ib):
+    tws = ib.rest(SPY, Order(action="BUY", totalQuantity=1, orderType="LMT", permId=9))
+    tws.order.clientId = 0
+    tws.order.orderId = 0
+    ib.open_orders = [tws]
+
+    response = cancel(live, tws)
+
+    assert response.status_code == 409
+    assert "client ID 0" in response.json()["error"]
+    assert ib.cancelled == []
+
+
+def test_an_order_that_is_gone_is_refused(live, ib):
+    gone = ib.rest(SPY, Order(action="BUY", totalQuantity=1, orderType="LMT", permId=9))
+    gone.orderStatus.status = "Cancelled"
+
+    assert cancel(live, gone).status_code == 409
+
+
+def test_cancel_is_refused_when_ib_does_not_confirm(live, ib, monkeypatch):
+    monkeypatch.setattr("src.closing.CANCEL_ORDER_TIMEOUT_SECONDS", 0.2)
+    ib.ignores_cancels = True
+    resting = leg(ib, SPY, "LMT", 5)
+
+    response = cancel(live, resting)
+
+    assert response.status_code == 409
+    assert "did not confirm" in response.json()["error"]
