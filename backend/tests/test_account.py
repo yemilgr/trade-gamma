@@ -432,6 +432,8 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "type": "LMT",
         "limit": 4.2,
         "stop": None,
+        "trail_amount": None,
+        "trail_percent": None,
         "tif": "GTC",
         "status": "PreSubmitted",
         "modifiable": False,  # no client id: placed in TWS
@@ -499,6 +501,22 @@ async def test_the_master_client_may_change_the_orders_of_others(ib, clock, mess
     await stream.start()
 
     assert messages[-1]["orders"][0]["modifiable"] is True
+
+
+async def test_a_trailing_stop_has_its_current_stop_and_how_far_it_trails(ib, stream, messages):
+    by_amount = make_trade(CALL, "SELL", 1, "TRAIL", stop=0.25, perm_id=5)
+    by_amount.order.trailStopPrice = 1.74
+    by_percent = make_trade(CALL, "SELL", 1, "TRAIL", perm_id=4, status="PreSubmitted")
+    by_percent.order.trailingPercent = 2.0
+    ib.open_orders = [by_amount, by_percent]
+
+    await stream.start()
+
+    amount, percent = messages[-1]["orders"]
+    assert (amount["stop"], amount["limit"]) == (1.74, None)
+    assert (amount["trail_amount"], amount["trail_percent"]) == (0.25, None)
+    # No stop price yet (IB hasn't worked one out), and a percent for the distance
+    assert (percent["stop"], percent["trail_amount"], percent["trail_percent"]) == (None, None, 2.0)
 
 
 async def test_the_children_of_a_bracket_are_orders_like_the_rest(ib, stream, messages):
