@@ -102,7 +102,7 @@ Un gráfico que muestra las velas de un contrato de opción de una posición abi
 _Evitar_: gráfico de opción, segundo gráfico
 
 **Línea de orden**:
-La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato. Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado.
+La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato (las de opciones) o en el gráfico de su ticker (las de acciones, nunca en una sesión pasada). Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado.
 _Evitar_: marcador, handle
 
 **Marca de ejecución (Fill Mark)**:
