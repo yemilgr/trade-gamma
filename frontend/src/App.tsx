@@ -92,6 +92,7 @@ import {
   activatedChart,
   BUBBLES,
   HIDE_DRAWINGS,
+  HIDE_OVERLAYS,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
@@ -294,6 +295,8 @@ function App() {
   const [tool, setTool] = useState<Tool>('cursor')
   // Every drawing hidden, in memory only: choosing a tool shows them again
   const [drawingsHidden, setDrawingsHidden] = useState(false)
+  // GEX, liquidity and indicators hidden on every chart, in memory only
+  const [overlaysHidden, setOverlaysHidden] = useState(false)
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null)
   // The changes waiting to be saved, sent in order, and the drawings loaded
   // with them laid over
@@ -577,6 +580,9 @@ function App() {
         // Nor does a Mac type ∫ in the field focused
         event.preventDefault()
         if (!dialogOpen) toggle('bubbles')
+      } else if (HIDE_OVERLAYS.matches(event)) {
+        event.preventDefault()
+        if (!dialogOpen) setOverlaysHidden((before) => !before)
       } else if (PREMARKET.matches(event)) {
         // Nor does a Mac type ´ in the field focused
         event.preventDefault()
@@ -1073,6 +1079,7 @@ function App() {
                 drawingsOf={keptDrawings}
                 drawingsFailed={drawingsFailed}
                 drawingsHidden={drawingsHidden}
+                overlaysHidden={overlaysHidden}
                 status={status}
                 market={market}
                 comebacks={comebacks}

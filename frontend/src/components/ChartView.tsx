@@ -16,7 +16,7 @@ import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
-import { NOTHING_DRAWN, atrVsExpectedMove, type IndicatorStatuses } from '../indicators.ts'
+import { NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import type { ChartConfig } from '../layout.ts'
@@ -131,6 +131,7 @@ const NO_GROUPS: Group[] = []
 const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
 const NO_SAMPLES: BookSample[] = []
 const NO_DRAWINGS: Drawing[] = []
+const NO_INDICATORS = perIndicator(() => false)
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -180,6 +181,8 @@ type Props = {
   selectedDrawing: string | null
   // Every drawing hidden (kept, only not shown nor touched)
   drawingsHidden: boolean
+  // The GEX, liquidity and indicators hidden (their settings kept, only not drawn)
+  overlaysHidden: boolean
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -221,6 +224,7 @@ export function ChartView({
   market,
   comebacks,
   drawingsHidden,
+  overlaysHidden,
   tool,
   selectedDrawing,
   maximize,
@@ -440,19 +444,19 @@ export function ChartView({
   const { metric, gex: gexLayers, liquidity: layers, indicators: indicatorLayers, rvolMode, orMinutes, atrPercents } = config
   // The ATR against the 1st expiration's expected move, while the ATR levels are on and draw
   const atrChip =
-    indicatorLayers.atr && indicatorStatuses.atr.drawable
+    !overlaysHidden && indicatorLayers.atr && indicatorStatuses.atr.drawable
       ? atrVsExpectedMove(indicatorStatuses.atr.value ?? null, shownProfile?.expirations[0]?.expected_move ?? null)
       : null
   // A past profile has its own SPOT
   const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
   const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
-  const bars = shownProfile ? shownProfile.metrics[metric].bars : NO_BARS
-  const strikes = shownProfile ? shownProfile.strikes : NO_STRIKES
+  const bars = shownProfile && !overlaysHidden ? shownProfile.metrics[metric].bars : NO_BARS
+  const strikes = shownProfile && !overlaysHidden ? shownProfile.strikes : NO_STRIKES
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
   const levels = useMemo(
-    () => (shownProfile ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
-    [shownProfile, metric, gexLayers],
+    () => (shownProfile && !overlaysHidden ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
+    [shownProfile, metric, gexLayers, overlaysHidden],
   )
   const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
   // Named in the GEX menu's switches
@@ -540,7 +544,7 @@ export function ChartView({
     () => mergeSamples(recordedSamples, liveSamples),
     [recordedSamples, liveSamples],
   )
-  const samples = layers.map ? mergedSamples : NO_SAMPLES
+  const samples = layers.map && !overlaysHidden ? mergedSamples : NO_SAMPLES
   const liveGroups = liveOfShown?.groups ?? NO_GROUPS
   // Switched off they aren't drawn, but the groups go on being kept
   const merged = useMemo(
@@ -550,8 +554,8 @@ export function ChartView({
   const { bubbles: bubblesOn, bubblePercentile, kinds } = layers
   const bubbles = useMemo(
     () =>
-      bubblesOn ? visibleBubbles(merged, { percentile: bubblePercentile, kinds }) : NO_BUBBLES,
-    [merged, bubblesOn, bubblePercentile, kinds],
+      bubblesOn && !overlaysHidden ? visibleBubbles(merged, { percentile: bubblePercentile, kinds }) : NO_BUBBLES,
+    [merged, bubblesOn, overlaysHidden, bubblePercentile, kinds],
   )
   // The drawings of the ticker shown: none while it loads, nor until they
   // have loaded, when the tools can't be used
@@ -575,6 +579,7 @@ export function ChartView({
     loadingEarlier !== null && loadingEarlier === currentKey && 'loading earlier candles…',
     earlier?.failed && loadingEarlier === null && "couldn't load earlier candles",
     drawingsHidden && drawingsReady && 'drawings hidden',
+    overlaysHidden && 'overlays hidden',
   ].filter((notice): notice is string => typeof notice === 'string')
 
   // What the top bar shows of it, and the app needs: told on each change
@@ -749,7 +754,7 @@ export function ChartView({
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
-        barsShown={gexLayers.bars}
+        barsShown={gexLayers.bars && !overlaysHidden}
         strikes={strikes}
         levels={levels}
         bubbles={bubbles}
@@ -759,7 +764,7 @@ export function ChartView({
         mapFloor={layers.mapFloor}
         wallFloor={layers.wallFloor}
         wallSeconds={layers.wallSeconds}
-        indicatorLayers={indicatorLayers}
+        indicatorLayers={overlaysHidden ? NO_INDICATORS : indicatorLayers}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}

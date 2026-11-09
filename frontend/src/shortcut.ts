@@ -167,6 +167,16 @@ export const HIDE_DRAWINGS: Shortcut = {
     event.altKey && !event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
 }
 
+// Hides or shows the GEX, liquidity and indicators on every chart, keeping
+// their settings. ⌘⌥⇧H on a Mac; by the key's place. ⌘⌥H alone is HIDE_DRAWINGS
+export const HIDE_OVERLAYS: Shortcut = {
+  hint: IS_MAC ? '⌘⌥⇧H' : 'Ctrl Alt Shift H',
+  keys: IS_MAC ? 'Meta+Alt+Shift+H' : 'Control+Alt+Shift+H',
+  description: 'Show or hide GEX, liquidity and indicators',
+  matches: (event, mac = IS_MAC) =>
+    event.altKey && event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
+}
+
 // The active chart taking the whole layout, or back to it. By the key, the
 // keypad's Enter too
 export const MAXIMIZE_CHART: Shortcut = {
@@ -289,6 +299,7 @@ export const SHORTCUTS: Shortcut[] = [
   TREND_TOOL,
   RECT_TOOL,
   HIDE_DRAWINGS,
+  HIDE_OVERLAYS,
   PREMARKET,
   OPEN_LONG,
   OPEN_SHORT,

@@ -8,6 +8,7 @@ import {
   BUBBLES,
   chartStep,
   HIDE_DRAWINGS,
+  HIDE_OVERLAYS,
   HLINE_TOOL,
   LAUNCHER,
   LIQUIDITY_MAP,
@@ -526,6 +527,20 @@ describe('isDuplicateDrag', () => {
     expect(isDuplicateDrag({ ...base, metaKey: true, altKey: true }, true)).toBe(false)
     expect(isDuplicateDrag({ ...base, metaKey: true, button: 2 }, true)).toBe(false)
     expect(isDuplicateDrag(base, true)).toBe(false)
+  })
+})
+
+describe('HIDE_OVERLAYS', () => {
+  test('is ⌘⌥⇧H on a Mac and Ctrl+Alt+Shift+H elsewhere, by the key', () => {
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(true)
+    expect(HIDE_OVERLAYS.matches(press('H', 'KeyH', { altKey: true, ctrlKey: true, shiftKey: true }), false)).toBe(true)
+  })
+
+  test('needs all three modifiers, and is not ⌘⌥H nor ⌥⇧H', () => {
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, shiftKey: true }), true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(press('H', 'KeyH', { metaKey: true, shiftKey: true }), true)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
   })
 })
 
