@@ -683,7 +683,7 @@ export function GexChart({
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
     // Over the candles and the levels, under the bubbles
-    const indicators = new IndicatorsPrimitive(cssColor('--bg'), (statuses) =>
+    const indicators = new IndicatorsPrimitive((statuses) =>
       onIndicatorStatusesRef.current(statuses),
     )
     series.attachPrimitive(indicators)
@@ -1135,7 +1135,6 @@ export function GexChart({
     current.sessionLines.setColor(cssColor('--session-line'))
     current.levelLabels.setLabelText(background)
     current.snapshotLine.setColor(muted)
-    current.indicators.setLabelText(background)
     current.drawings.setLabelText(background)
     current.orderLines.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())

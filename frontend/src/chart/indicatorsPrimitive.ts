@@ -4,7 +4,6 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
-  ISeriesPrimitiveAxisView,
   SeriesAttachedParameter,
   SeriesType,
   Time,
@@ -30,8 +29,6 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 // An indicator on, with its color and its stretches over the candles
 type Line = {
   indicator: Indicator
-  // On the price axis, before the last value: the opening range's two are apart
-  title: string
   color: string
   segments: Segment[]
   lower: Segment[]
@@ -103,8 +100,7 @@ export function strokePoints(
 
 /**
  * The indicators on, as thin lines over the candles and the bars' strip
- * and under the bubbles, each stretch apart; and each one's last value
- * on the price axis, with its title, in its color. They follow the chart's
+ * and under the bubbles, each stretch apart; They follow the chart's
  * zoom and scroll, and give the price scale nothing (no autoscaleInfo): a
  * moving average far from the price doesn't squash the candles. Whoever
  * made it hears, on each change, what each indicator draws over the candles
@@ -121,20 +117,16 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private lines: Line[] = []
   // The relative volume at each candle's time, while RVOL is on
   private rvol = new Map<number, number>()
-  private axisViews: ISeriesPrimitiveAxisView[] = []
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
-  // The labels' text color, over each indicator's own
-  private labelText: string
   // Hears what each indicator draws over the candles, when that changes
   private readonly onStatuses: (statuses: IndicatorStatuses) => void
   // The last it heard, to tell it only changes
   private statusesHeard: string | null = null
 
-  constructor(labelText: string, onStatuses: (statuses: IndicatorStatuses) => void) {
-    this.labelText = labelText
+  constructor(onStatuses: (statuses: IndicatorStatuses) => void) {
     this.onStatuses = onStatuses
     this.views = [{ renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
@@ -155,12 +147,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   /** The relative volume of the candle at this time; none with RVOL off or no value there. */
   rvolAt(time: number): number | undefined {
     return this.rvol.get(time)
-  }
-
-  /** The labels' text color, from the theme. */
-  setLabelText(labelText: string) {
-    this.labelText = labelText
-    this.requestUpdate?.()
   }
 
   /** Which indicators to draw, and in which colors. */
@@ -195,10 +181,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
 
   paneViews() {
     return this.views
-  }
-
-  priceAxisViews() {
-    return this.axisViews
   }
 
   // The x of an instant: a candle's, or between two candles' by how far it is
@@ -242,7 +224,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         if (indicator.levels) {
           return indicator.levels(candles, context).map((level) => ({
             indicator,
-            title: level.label,
             label: `${indicator.title} ${level.label}`,
             color,
             segments: level.segments,
@@ -255,11 +236,9 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         }
         // The opening range is two lines, its high and its low, each with its own label
         if (indicator.id === 'openingRange') {
-          const title = `${indicator.title}H ${settings.orMinutes}`
           return [
             {
               indicator,
-              title,
               label: `${indicator.title}H`,
               color,
               segments: lines[indicator.id].segments,
@@ -268,7 +247,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
             },
             {
               indicator,
-              title: `${indicator.title}L ${settings.orMinutes}`,
               label: `${indicator.title}L`,
               color,
               segments: indicator.lower?.(candles, context) ?? [],
@@ -280,7 +258,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         return [
           {
             indicator,
-            title: indicator.title,
             label: indicator.id === 'pdh' || indicator.id === 'pdl' ? indicator.title : undefined,
             color,
             segments: lines[indicator.id].segments,
@@ -299,27 +276,12 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         .flatMap((line) => line.segments.flat().map((p): [number, number] => [p.time, p.value])),
     )
     this.lines = this.lines.filter((line) => !line.indicator.bars)
-    this.axisViews = this.lines
-      .filter((line) => line.lower.length === 0)
-      .map((line) => this.axisView(line))
     this.requestUpdate?.()
     const statuses = indicatorStatuses(lines)
     const heard = JSON.stringify(statuses)
     if (heard !== this.statusesHeard) {
       this.statusesHeard = heard
       this.onStatuses(statuses)
-    }
-  }
-
-  // The last value of the last stretch, titled: `20 763.53`
-  private axisView({ title, color, segments }: Line): ISeriesPrimitiveAxisView {
-    const value = segments.at(-1)!.at(-1)!.value
-    return {
-      coordinate: () => this.series?.priceToCoordinate(value) ?? -1,
-      text: () => `${title} ${this.series?.priceFormatter().format(value) ?? value}`,
-      textColor: () => this.labelText,
-      backColor: () => color,
-      visible: () => this.series?.priceToCoordinate(value) != null,
     }
   }
 
