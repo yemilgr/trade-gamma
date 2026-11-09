@@ -1,6 +1,6 @@
 # 02 · Gráfico de contrato en el frontend
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01
 Spec: [../spec.md](../spec.md) (seam 2: vitest sobre modelos puros)
 
