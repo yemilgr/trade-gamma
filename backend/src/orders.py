@@ -258,7 +258,7 @@ class Orders:
         self._daily_loss(config, message)
         # A call bets on the underlying rising, a put on it falling
         way = 1 if request.option == "call" else -1
-        self._opposite(symbol, way, f"a {request.option}", message)
+        self._opposite(symbol, way, f"a {request.option}", message, long_options_ok=True)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         budget = None if request.quantity is not None else self._budget(config, message)
@@ -469,14 +469,18 @@ class Orders:
             raise Refused(f"Daily Loss Limit reached (day P&L {pnl:.2f} of {-limit:.2f})")
 
     @staticmethod
-    def _opposite(symbol: str, way: int, what: str, message: dict):
+    def _opposite(symbol: str, way: int, what: str, message: dict, *, long_options_ok: bool = False):
         """Refuse an Open against a holding of the same underlying the other
         way, which would reduce or flip it: that's a Close. `way` is 1 for
         a bet on the underlying rising (shares long, a call bought or a put
         sold) and -1 for one on it falling (shares short, a put bought or a
-        call sold); `what` names the Open."""
+        call sold); `what` names the Open. With `long_options_ok` (a Buy Call /
+        Buy Put) the options held long don't count: a call and a put of one
+        underlying, or at other strikes, may be held together."""
         for row in message["positions"]:
             if row["symbol"] != symbol or row["sec_type"] not in ("STK", "OPT"):
+                continue
+            if long_options_ok and row["sec_type"] == "OPT" and row["qty"] > 0:
                 continue
             held = 1 if row["qty"] > 0 else -1
             held_way = held if row["sec_type"] == "STK" or row["right"] == "C" else -held

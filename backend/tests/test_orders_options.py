@@ -4,7 +4,7 @@ of trade-kit (spec 25, ticket 04)."""
 from conftest import option_chain, option_key
 from ib_async import Option, OptionComputation
 from test_orders import TRADING as SHARES_TRADING
-from test_orders import paper_account, with_trading
+from test_orders import account_of, paper_account, wait_for, with_trading
 
 from src.options import Criteria, Opt, rank, reject_reason, tally
 
@@ -147,6 +147,28 @@ def test_confirming_places_the_contract_as_a_bracket_at_the_mid(serve, ports, ib
         1.45,
     )
     assert [o.transmit for o in (parent, stop, target)] == [False, False, True]
+
+
+def test_a_call_is_bought_with_a_put_held_long_on_the_same_underlying(serve, ports, ib):
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        put = Option("SPY", TOMORROW, 99, "P", "SMART", "100", "USD", conId=7)
+        client.portal.call(ib.set_holding, put, 1, 1.0, 1.0)
+        wait_for(lambda: account_of(client)["positions"])
+
+        assert buy(client).status_code == 200
+
+
+def test_a_call_is_refused_with_a_call_sold_on_the_same_underlying(serve, ports, ib):
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        put = Option("SPY", TOMORROW, 99, "C", "SMART", "100", "USD", conId=7)
+        client.portal.call(ib.set_holding, put, -1, 1.0, 1.0)
+        wait_for(lambda: account_of(client)["positions"])
+
+        assert "close it before opening a call" in refusal(buy(client))
 
 
 def refusal(response) -> str:
