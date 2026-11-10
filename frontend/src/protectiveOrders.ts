@@ -7,7 +7,7 @@
 import { formatPrice } from './account.ts'
 import { INDICES } from './launcher.ts'
 import { optionTick, snapToTick } from './orderLines.ts'
-import type { PositionRow } from './types.ts'
+import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
 
 export type ProtectKind = 'stop' | 'take_profit' | 'trail'
 
@@ -143,4 +143,48 @@ export function armedHint(kind: ProtectKind): string {
 /** Whether pressing the same kind's shortcut again cancels it (else it switches kind). */
 export function nextArmed(current: ProtectKind | null, pressed: ProtectKind): ProtectKind | null {
   return current === pressed ? null : pressed
+}
+
+/**
+ * The holding a chart can protect: the contract's when it shows one, else the
+ * shares of its ticker (found by sec_type and symbol, as stockLines does).
+ */
+export function holdingOf(
+  account: AccountMessage | null,
+  contract: { conId: number } | null,
+  symbol: string,
+): PositionRow | undefined {
+  if (!account?.available) return undefined
+  if (contract !== null) return account.positions.find((p) => p.id === contract.conId)
+  return account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
+}
+
+/** The LIVE confirmation's question. */
+export function protectQuestion(request: ProtectRequest, protection: Protection): string {
+  return `Place a ${NAMES[request.kind]} on ${protection.name} at ${formatPrice(request.price)}?`
+}
+
+/** The confirm button's text. */
+export function protectConfirm(kind: ProtectKind): string {
+  return `Place ${NAMES[kind]}`
+}
+
+/** What the order will do with the holding's other orders, from the preview. */
+export function protectDetail(preview: ProtectPreview, kind: ProtectKind): string {
+  const all = 'for the whole holding'
+  if (kind === 'trail') {
+    const behind = preview.distance === null ? '' : `, ${formatPrice(preview.distance)} behind`
+    const replaces = preview.action === 'replace' ? ' and replace its stop or trailing stop' : ''
+    return `Trails from ${formatPrice(preview.price)}${behind} ${all}${replaces}`
+  }
+  if (preview.action === 'move') return `Moves the ${NAMES[kind]} to ${formatPrice(preview.price)}`
+  if (preview.action === 'replace') {
+    return `Replaces its ${preview.replaces === 'trail' ? 'trailing stop' : 'stop'} with a stop at ${formatPrice(preview.price)}`
+  }
+  return `Creates a ${NAMES[kind]} at ${formatPrice(preview.price)} ${all}`
+}
+
+/** The notice for an order the backend (or IB) refused. */
+export function failureNotice(kind: ProtectKind, protection: Protection, reason: string): string {
+  return `Couldn't place the ${NAMES[kind]} on ${protection.name}: ${reason}`
 }

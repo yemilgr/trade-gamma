@@ -4,10 +4,10 @@
 
 **Blocked by:** 01, 02
 
-**Status:** todo
+**Status:** done
 
-- [ ] The three shortcuts arm the right kind and appear in the help
-- [ ] They don't clash with Ctrl+L/S/C/P, the Alt shortcuts already taken, or the typed ticker and interval
-- [ ] PAPER sends on the click; LIVE confirms with a second step; Escape or a click outside cancels without sending
-- [ ] Refusals and IB rejections are shown; the order lines refresh after the call
-- [ ] vitest for the shortcuts' matching
+- [x] The three shortcuts arm the right kind and appear in the help
+- [x] They don't clash with Ctrl+L/S/C/P, the Alt shortcuts already taken, or the typed ticker and interval
+- [x] PAPER sends on the click; LIVE confirms with a second step; Escape or a click outside cancels without sending
+- [x] Refusals and IB rejections are shown; the order lines refresh after the call
+- [x] vitest for the shortcuts' matching

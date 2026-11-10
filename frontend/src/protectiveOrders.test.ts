@@ -2,14 +2,19 @@ import { describe, expect, test } from "vitest";
 import {
   armRefusal,
   barAt,
+  failureNotice,
+  holdingOf,
   nextArmed,
+  protectConfirm,
+  protectDetail,
+  protectQuestion,
   protectionOf,
   refusalNotice,
   requestOf,
   trailDistance,
   type Protection,
 } from "./protectiveOrders.ts";
-import type { PositionRow } from "./types.ts";
+import type { AccountMessage, PositionRow, ProtectPreview } from "./types.ts";
 
 const SPY: PositionRow = {
   id: 756733,
@@ -196,5 +201,69 @@ describe("nextArmed", () => {
     expect(nextArmed(null, "stop")).toBe("stop");
     expect(nextArmed("stop", "stop")).toBeNull();
     expect(nextArmed("stop", "trail")).toBe("trail");
+  });
+});
+
+describe("holdingOf", () => {
+  const account = { available: true, positions: [SPY, CALL], orders: [] } as unknown as AccountMessage;
+
+  test("a contract chart's holding is the contract's", () => {
+    expect(holdingOf(account, { conId: CALL.id }, "SPY")).toBe(CALL);
+  });
+
+  test("a ticker chart's is the shares of its symbol, not an option on it", () => {
+    expect(holdingOf(account, null, "SPY")).toBe(SPY);
+    expect(holdingOf(account, null, "QQQ")).toBeUndefined();
+  });
+
+  test("none without the account", () => {
+    expect(holdingOf(null, null, "SPY")).toBeUndefined();
+    expect(holdingOf({ available: false } as AccountMessage, null, "SPY")).toBeUndefined();
+  });
+});
+
+describe("the LIVE confirmation", () => {
+  const preview = (over: Partial<ProtectPreview>): ProtectPreview => ({
+    eligible: true,
+    reason: null,
+    price: 99,
+    quantity: 10,
+    last: 101.5,
+    action: "create",
+    distance: null,
+    replaces: null,
+    ...over,
+  });
+
+  test("asks about the order, its price and the holding", () => {
+    expect(protectQuestion({ kind: "stop", price: 99, quantity: 10 }, long())).toBe(
+      "Place a stop on SPY at 99.00?",
+    );
+    expect(protectConfirm("trail")).toBe("Place trailing stop");
+  });
+
+  test("says what a stop or a take profit will do", () => {
+    expect(protectDetail(preview({}), "stop")).toBe("Creates a stop at 99.00 for the whole holding");
+    expect(protectDetail(preview({ price: 105, action: "move" }), "take_profit")).toBe(
+      "Moves the take profit to 105.00",
+    );
+    expect(protectDetail(preview({ action: "replace", replaces: "trail" }), "stop")).toBe(
+      "Replaces its trailing stop with a stop at 99.00",
+    );
+  });
+
+  test("says what a trail will do, and that it replaces a stop", () => {
+    expect(protectDetail(preview({ price: 99.5, distance: 2 }), "trail")).toBe(
+      "Trails from 99.50, 2.00 behind for the whole holding",
+    );
+    expect(protectDetail(preview({ price: 99.5, distance: 2, action: "replace", replaces: "stop" }), "trail")).toBe(
+      "Trails from 99.50, 2.00 behind for the whole holding and replace its stop or trailing stop",
+    );
+  });
+
+  test("the notice of a refusal names the order, the holding and the reason", () => {
+    expect(failureNotice("take_profit", long(), "IB is disconnected")).toBe(
+      "Couldn't place the take profit on SPY: IB is disconnected",
+    );
   });
 });

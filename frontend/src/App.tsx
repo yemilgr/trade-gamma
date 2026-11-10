@@ -4,10 +4,12 @@ import { positionClosed, shownContract, type ContractHeld, type ContractTarget }
 import {
   changeOrderPrice,
   fetchDrawings,
+  fetchProtect,
   fetchFillMarks,
   fetchLiquidity,
   fetchSettings,
   fetchWatchlist,
+  protect as protectOrder,
   putSettings,
   reasonOf,
   reconnectIb,
@@ -117,6 +119,9 @@ import {
   OPEN_LONG,
   OPEN_PUT,
   OPEN_SHORT,
+  PLACE_STOP,
+  PLACE_TAKE_PROFIT,
+  PLACE_TRAIL,
   PREMARKET,
   RECT_TOOL,
   RESET_VIEW,
@@ -126,6 +131,19 @@ import {
   TYPED_INTERVAL,
   TYPED_TICKER,
 } from './shortcut.ts'
+import {
+  armRefusal,
+  failureNotice,
+  holdingOf,
+  nextArmed,
+  protectConfirm,
+  protectDetail,
+  protectionOf,
+  protectQuestion,
+  type ProtectKind,
+  type ProtectRequest,
+  type Protection,
+} from './protectiveOrders.ts'
 import {
   CandleListeners,
   keepTickers,
@@ -255,6 +273,14 @@ function App() {
   const [orderPending, setOrderPending] = useState<readonly PendingMove[]>([])
   // The LIVE question, with the contract it was asked on
   const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
+  // A protective order's shortcut armed on a chart (spec 37), by the chart's
+  // index; and, in LIVE, the one asked about first, with what it would do
+  const [armed, setArmed] = useState<{ kind: ProtectKind; index: number } | null>(null)
+  const [protectAsk, setProtectAsk] = useState<{
+    request: ProtectRequest
+    protection: Protection
+    detail: string
+  } | null>(null)
   // Whether the account drawer's Close dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -368,6 +394,7 @@ function App() {
     confirmRemoveAll ||
     openOrder !== null ||
     orderAsk !== null ||
+    protectAsk !== null ||
     closeDialogOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
@@ -489,7 +516,82 @@ function App() {
     },
     [account, sendMove],
   )
-  const noProtect = useCallback(() => {}, [])
+  // The holding the active chart can protect (spec 37): the contract's, else
+  // its ticker's shares. Armed, the chart shows the order bar; not once it is
+  // another chart that is active, a past session, a dialog, or nothing left to
+  // protect
+  const activeContract = contractShown?.index === active ? contractShown.target : null
+  const activeProtection = protectionOf(
+    holdingOf(account, activeContract, activeConfig.symbol),
+    activeContract?.name ?? activeConfig.symbol,
+  )
+  const armedOnActive = useMemo(
+    () =>
+      armed !== null &&
+      armed.index === active &&
+      !dialogOpen &&
+      view.linesShown &&
+      activeProtection?.last != null
+        ? { kind: armed.kind, protection: activeProtection }
+        : null,
+    [armed, active, dialogOpen, view.linesShown, activeProtection],
+  )
+  if (armed !== null && armedOnActive === null) setArmed(null)
+  const noticeInfo = useCallback((text: string) => {
+    const serial = fillSerial.current++
+    setToasts((shown) => toastsAfter(shown, { key: `protect:${serial}`, kind: 'info', text }))
+  }, [])
+  const sendProtect = useCallback(
+    async (request: ProtectRequest, protection: Protection) => {
+      try {
+        const done = await protectOrder(protection.id, request)
+        noticeInfo(done.notice)
+      } catch (failure) {
+        noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
+      }
+    },
+    [noticeInfo, noticeMove],
+  )
+  // PAPER sends on the click; LIVE asks first, saying what it will do
+  const placeProtect = useCallback(
+    async (request: ProtectRequest) => {
+      if (armedOnActive === null) return
+      const { protection } = armedOnActive
+      setArmed(null)
+      if (account?.available && account.mode === 'live') {
+        try {
+          const preview = await fetchProtect(protection.id, request.kind, request.price)
+          if (!preview.eligible) {
+            noticeMove(failureNotice(request.kind, protection, preview.reason ?? 'not possible'))
+            return
+          }
+          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind) })
+        } catch (failure) {
+          noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
+        }
+      } else void sendProtect(request, protection)
+    },
+    [armedOnActive, account, noticeMove, sendProtect],
+  )
+  // The shortcuts arm the active chart: the same one again cancels, another
+  // switches. Not where it can't be placed, which says why
+  const armRef = useRef<(kind: ProtectKind) => void>(() => {})
+  useEffect(() => {
+    armRef.current = (kind) => {
+      const next = nextArmed(armedOnActive?.kind ?? null, kind)
+      if (next === null) return setArmed(null)
+      const refusal = armRefusal(next, view.linesShown, activeProtection)
+      if (refusal !== null) {
+        setArmed(null)
+        noticeMove(refusal)
+        return
+      }
+      // The drawing tool goes back to the cursor, as for another chart
+      setTool('cursor')
+      setSelectedDrawing(null)
+      setArmed({ kind: next, index: active })
+    }
+  })
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
     [noticeMove],
@@ -672,6 +774,11 @@ function App() {
               ? 'call'
               : 'put'
         setOpenOrder({ kind, symbol: activeSymbol })
+      } else if (PLACE_STOP.matches(event) || PLACE_TAKE_PROFIT.matches(event) || PLACE_TRAIL.matches(event)) {
+        // Nor does a Mac type ß, π or Í in the field focused
+        event.preventDefault()
+        if (dialogOpen || inTextField(event.target)) return
+        armRef.current(PLACE_STOP.matches(event) ? 'stop' : PLACE_TAKE_PROFIT.matches(event) ? 'take_profit' : 'trail')
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
         if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
@@ -1040,8 +1147,7 @@ function App() {
     setContract({ index: active, symbol: layout.charts[active].symbol, target })
   }
 
-  // The active chart's contract, if it shows one: its name is the top bar's
-  const activeContract = contractShown?.index === active ? contractShown.target : null
+  // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
 
   return (
     <div className="app">
@@ -1178,6 +1284,23 @@ function App() {
           }}
         />
       )}
+      {protectAsk !== null && (
+        <ConfirmDialog
+          question={protectQuestion(protectAsk.request, protectAsk.protection)}
+          confirm={protectConfirm(protectAsk.request.kind)}
+          detail={
+            <p className="close-detail">
+              <span className="account-mode account-mode-live">LIVE</span> {protectAsk.detail}
+            </p>
+          }
+          onCancel={() => setProtectAsk(null)}
+          onConfirm={() => {
+            const { request, protection } = protectAsk
+            setProtectAsk(null)
+            void sendProtect(request, protection)
+          }}
+        />
+      )}
       {confirmRemoveAll && shownSymbol !== null && (
         <ConfirmDialog
           question={`Remove all drawings of ${shownSymbol}?`}
@@ -1262,10 +1385,10 @@ function App() {
                 fillMarks={fillMarks}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
-                protect={null}
-                onProtect={noProtect}
+                protect={isActive ? armedOnActive : null}
+                onProtect={placeProtect}
                 onProtectRefused={noticeMove}
-                onProtectCancel={noProtect}
+                onProtectCancel={() => setArmed(null)}
                 maximize={
                   shownCount > 1
                     ? {

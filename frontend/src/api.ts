@@ -6,7 +6,10 @@ import type {
   Profile,
   ProfileChoice,
   SearchMatch,
+  ProtectPreview,
+  ProtectResult,
 } from './types.ts'
+import type { ProtectRequest } from './protectiveOrders.ts'
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
 import type { Change } from './drawingsSync.ts'
@@ -307,4 +310,20 @@ export function breakEven(
   quantity: number,
 ): Promise<{ action: string; quantity: number; notice: string }> {
   return post(`/api/break-even-${kind}/${id}`, { quantity })
+}
+
+/** What a protective order would do to a holding now; sends nothing (spec 37). */
+export function fetchProtect(id: number, kind: string, price: number): Promise<ProtectPreview> {
+  return get(`/api/protect/${id}?kind=${kind}&price=${price}`)
+}
+
+/**
+ * Place a stop, a take profit or a trailing stop for the whole holding `id`
+ * (spec 37, ADR 0010). `quantity` is the signed holding the chart showed; the
+ * backend refuses (a 409 with its reason) if it has changed, the price is on
+ * the wrong side of the market, or IB doesn't take it. Resolves with what was
+ * done, its `notice` included.
+ */
+export function protect(id: number, request: ProtectRequest): Promise<ProtectResult> {
+  return post(`/api/protect/${id}`, request)
 }

@@ -284,6 +284,30 @@ export const OPEN_PUT: Shortcut = {
   matches: (event) => ctrlOnly(event) && event.code === 'KeyP',
 }
 
+// Arms a protective order for the holding of the active chart (spec 37): the
+// order bar follows the pointer and a click places it. By the key's place
+// (on a Mac ⌥S types ß, ⌥P π, ⌥⇧S Í). App also asks for a free focus and no dialog
+export const PLACE_STOP: Shortcut = {
+  hint: IS_MAC ? '⌥S' : 'Alt S',
+  keys: 'Alt+S',
+  description: 'Place a stop on the chart (click)',
+  matches: (event) => altOnly(event) && event.code === 'KeyS',
+}
+
+export const PLACE_TAKE_PROFIT: Shortcut = {
+  hint: IS_MAC ? '⌥P' : 'Alt P',
+  keys: 'Alt+P',
+  description: 'Place a take profit on the chart (click)',
+  matches: (event) => altOnly(event) && event.code === 'KeyP',
+}
+
+export const PLACE_TRAIL: Shortcut = {
+  hint: IS_MAC ? '⌥⇧S' : 'Alt Shift S',
+  keys: 'Alt+Shift+S',
+  description: 'Place a trailing stop on the chart (click)',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyS',
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -306,6 +330,9 @@ export const SHORTCUTS: Shortcut[] = [
   OPEN_SHORT,
   OPEN_CALL,
   OPEN_PUT,
+  PLACE_STOP,
+  PLACE_TAKE_PROFIT,
+  PLACE_TRAIL,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
   DUPLICATE_DRAG,

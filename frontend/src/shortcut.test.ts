@@ -17,6 +17,9 @@ import {
   OPEN_CALL,
   OPEN_LONG,
   OPEN_PUT,
+  PLACE_STOP,
+  PLACE_TAKE_PROFIT,
+  PLACE_TRAIL,
   PREMARKET,
   OPEN_SHORT,
   RECONNECT,
@@ -588,5 +591,51 @@ describe('PREMARKET', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(PREMARKET)
+  })
+})
+
+describe('PLACE_STOP, PLACE_TAKE_PROFIT and PLACE_TRAIL', () => {
+  test('are ⌥S, ⌥P and ⌥⇧S, by the key where a Mac types ß, π and Í', () => {
+    expect(PLACE_STOP.matches(press('ß', 'KeyS', { altKey: true }))).toBe(true)
+    expect(PLACE_TAKE_PROFIT.matches(press('π', 'KeyP', { altKey: true }))).toBe(true)
+    expect(PLACE_TRAIL.matches(press('Í', 'KeyS', { altKey: true, shiftKey: true }))).toBe(true)
+  })
+
+  test('each is only its own: ⌥S is not ⌥⇧S', () => {
+    const stop = press('ß', 'KeyS', { altKey: true })
+    const trail = press('Í', 'KeyS', { altKey: true, shiftKey: true })
+    expect(PLACE_TRAIL.matches(stop)).toBe(false)
+    expect(PLACE_STOP.matches(trail)).toBe(false)
+    expect(PLACE_TAKE_PROFIT.matches(stop)).toBe(false)
+  })
+
+  test('not without Alt, nor with ⌘ or Ctrl: Ctrl+S and Ctrl+P open orders', () => {
+    for (const shortcut of [PLACE_STOP, PLACE_TAKE_PROFIT, PLACE_TRAIL]) {
+      expect(shortcut.matches(press('s', 'KeyS'))).toBe(false)
+      expect(shortcut.matches(press('p', 'KeyP', { ctrlKey: true }))).toBe(false)
+      expect(shortcut.matches(press('s', 'KeyS', { metaKey: true, altKey: true }))).toBe(false)
+    }
+    expect(OPEN_SHORT.matches(press('s', 'KeyS', { ctrlKey: true }))).toBe(true)
+    expect(PLACE_STOP.matches(press('s', 'KeyS', { ctrlKey: true }))).toBe(false)
+  })
+
+  test('are in the help', () => {
+    for (const shortcut of [PLACE_STOP, PLACE_TAKE_PROFIT, PLACE_TRAIL]) {
+      expect(SHORTCUTS).toContain(shortcut)
+    }
+  })
+
+  test('clash with no other shortcut', () => {
+    const events = [
+      press('ß', 'KeyS', { altKey: true }),
+      press('π', 'KeyP', { altKey: true }),
+      press('Í', 'KeyS', { altKey: true, shiftKey: true }),
+    ]
+    const placing = [PLACE_STOP, PLACE_TAKE_PROFIT, PLACE_TRAIL]
+    for (const event of events) {
+      const taken = SHORTCUTS.filter((s) => s.matches(event))
+      expect(taken.every((s) => placing.includes(s))).toBe(true)
+      expect(taken).toHaveLength(1)
+    }
   })
 })

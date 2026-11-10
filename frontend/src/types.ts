@@ -74,6 +74,34 @@ export type BreakEvenPreview = {
   take_profit_kept?: boolean
 }
 
+// What a protective order would do to a holding now, from the backend (spec
+// 37); it sends nothing. price: as snapped to the tick. action: move the
+// orders of that kind it has, replace the other kind of stop, or create one.
+// reason: why not, when eligible is false
+export type ProtectPreview = {
+  eligible: boolean
+  reason: string | null
+  price: number
+  quantity: number
+  last: number
+  action: 'move' | 'replace' | 'create'
+  distance: number | null
+  replaces: 'stop' | 'trail' | null
+}
+
+// What a protective order did: the same fields as the preview that matter
+// after, the ids of the orders it left and the notice to show
+export type ProtectResult = {
+  action: 'move' | 'replace' | 'create'
+  kind: 'stop' | 'take_profit' | 'trail'
+  price: number
+  quantity: number
+  order_ids: number[]
+  uncovered: number
+  distance: number | null
+  notice: string
+}
+
 // An order alive on the account, from any application. limit and stop: the
 // prices its type has, null otherwise (a trailing stop's stop is the one IB
 // works out, null until it has; trail_amount or trail_percent is how far it
