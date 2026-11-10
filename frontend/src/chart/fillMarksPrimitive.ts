@@ -16,9 +16,9 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 export type FillMarkColors = { buy: string; sell: string; outline: string }
 
 // A triangle's size, the gap between stacked ones, and its label's
-const SIZE = 10
-const GAP = 2
-const FONT = "600 10px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+const SIZE = 20
+const GAP = 4
+const FONT = "600 14px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 /**
  * The corners of a mark's triangle with its apex at (x, y), the price: a
@@ -100,7 +100,7 @@ export class FillMarksPrimitive implements ISeriesPrimitive<Time> {
         context.fillStyle = color
         context.fill()
         context.strokeStyle = this.colors.outline
-        context.lineWidth = 1
+        context.lineWidth = 1.5
         context.stroke()
         context.fillStyle = color
         context.fillText(mark.text, x + SIZE / 2 + 3, (corners[0][1] + corners[1][1]) / 2)
