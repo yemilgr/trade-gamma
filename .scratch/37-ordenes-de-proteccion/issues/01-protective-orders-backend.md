@@ -8,14 +8,14 @@ Never refused for risk. Refused when the price is on the wrong side of the marke
 
 **Blocked by:** none
 
-**Status:** todo
+**Status:** done
 
-- [ ] Long and short shares, and long options: stop below / take profit above the market (reversed for a short), snapped to the tick
-- [ ] Existing stop legs or loose `STP` are moved; with none, a `STP` GTC is created for the whole holding
-- [ ] Same for take profit with `LMT`
-- [ ] A loose stop or trail and a loose take profit end up in one OCA group (`ocaType` 1); Bracket legs are not regrouped
-- [ ] Trail replaces the stops, Stop replaces a `TRAIL`; a failure restores the old orders in their old groups and shows an IB rejection
-- [ ] Several stops moved, one rejected: the ones already moved go back to their old price
-- [ ] Wrong side of the market, distance under a tick, foreign order, changed holding, concurrent action: refused with its reason, nothing sent
-- [ ] The Daily Loss Limit and the Budget never block it
-- [ ] pytest with the fake IB (`tests/conftest.py`)
+- [x] Long and short shares, and long options: stop below / take profit above the market (reversed for a short), snapped to the tick
+- [x] Existing stop legs or loose `STP` are moved; with none, a `STP` GTC is created for the whole holding
+- [x] Same for take profit with `LMT`
+- [x] A loose stop or trail and a loose take profit end up in one OCA group (`ocaType` 1); Bracket legs are not regrouped
+- [x] Trail replaces the stops, Stop replaces a `TRAIL`; a failure restores the old orders in their old groups and shows an IB rejection
+- [x] Several stops moved, one rejected: the ones already moved go back to their old price
+- [x] Wrong side of the market, distance under a tick, foreign order, changed holding, concurrent action: refused with its reason, nothing sent
+- [x] The Daily Loss Limit and the Budget never block it
+- [x] pytest with the fake IB (`tests/conftest.py`)

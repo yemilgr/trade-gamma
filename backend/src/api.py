@@ -24,7 +24,14 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import BreakEvenRequest, CloseRequest, OpenRequest, Orders, PriceRequest
+from .orders import (
+    BreakEvenRequest,
+    CloseRequest,
+    OpenRequest,
+    Orders,
+    PriceRequest,
+    ProtectRequest,
+)
 from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
@@ -502,6 +509,24 @@ def create_app(
         trader confirmed. A 409 `{"error"}` when refused."""
         try:
             return await closer.break_even_trail(con_id, body.quantity)
+        finally:
+            await account.refresh_orders()
+
+    @app.get("/api/protect/{con_id}")
+    async def protect_preview(con_id: int, kind: str, price: float):
+        """What a `kind` ('stop', 'take_profit' or 'trail') at `price` would do
+        to the holding now (spec 37): the snapped `price`, `action` (`move`,
+        `replace` or `create`), the trail `distance`, and whether it is
+        `eligible`, else the `reason`. Sends nothing."""
+        return await closer.protect_preview(con_id, kind, price)
+
+    @app.post("/api/protect/{con_id}")
+    async def protect(con_id: int, body: ProtectRequest):
+        """Place a stop, a take profit or a trailing stop for the whole holding
+        (spec 37, ADR 0010); `quantity` is the signed holding the trader
+        confirmed. A 409 `{"error"}` when refused."""
+        try:
+            return await closer.protect(con_id, body.kind, body.price, body.quantity)
         finally:
             await account.refresh_orders()
 

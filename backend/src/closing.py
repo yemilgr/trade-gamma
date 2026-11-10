@@ -1,5 +1,6 @@
 """Close and Close Half of a holding (spec 25, ADR 0006), after trade-kit's
-`close_position` and `close_half_position`.
+`close_position` and `close_half_position`; and its protective orders, a stop,
+a take profit or a trailing stop placed from the chart (spec 37, ADR 0010).
 
 Neither is ever refused for risk: only while orders of other applications
 that this client can't manage rest on the holding, or the holding isn't the
@@ -12,7 +13,7 @@ import copy
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from ib_async import IB, MarketOrder, Order, Trade
@@ -238,65 +239,89 @@ class Closer:
     async def _move_stops(self, stops: list[Trade], price: float, name: str) -> list[int]:
         """Resend each stop with its trigger at `price`; the take profit is
         not touched. Waits for IB to show the new trigger."""
+        return await self._move_orders(stops, price, name)
+
+    async def _move_orders(
+        self,
+        orders: list[Trade],
+        price: float,
+        name: str,
+        field: str = "auxPrice",
+        what: str = "stop",
+        label: str = "BE Stop",
+    ) -> list[int]:
+        """Resend each order with its price (`field`: a stop's trigger or a
+        limit's price) at `price`. Waits for IB to show it; if one is turned
+        down, the ones already moved go back."""
         errors: list[str] = []
-        old = {t.order.orderId: t.order.auxPrice for t in stops}
+        old = {t.order.orderId: getattr(t.order, field) for t in orders}
         sent: list[Trade] = []
 
         def on_error(req_id: int, code: int, text: str, _contract=None):
-            if code not in WARNING_CODES and any(t.order.orderId == req_id for t in stops):
+            if code not in WARNING_CODES and any(t.order.orderId == req_id for t in orders):
                 errors.append(text)
 
         def rejected() -> bool:
             return bool(errors) or any(
-                t.isDone() or t.orderStatus.status == "Inactive" for t in stops
+                t.isDone() or t.orderStatus.status == "Inactive" for t in orders
             )
 
         self.ib.errorEvent += on_error
         try:
-            for trade in stops:
-                if trade.order.auxPrice == price:
+            for trade in orders:
+                if getattr(trade.order, field) == price:
                     continue
                 sent.append(trade)
                 moved = copy.copy(trade.order)
-                moved.auxPrice = price
+                setattr(moved, field, price)
                 moved.transmit = True  # legs of a Bracket were placed untransmitted
                 self.ib.placeOrder(routable(trade.contract), moved)
                 log.info(
-                    "BE Stop: %s [%s] on %s: %s -> %s",
-                    moved.orderType, moved.orderId, name, trade.order.auxPrice, price,
+                    "%s: %s [%s] on %s: %s -> %s",
+                    label, moved.orderType, moved.orderId, name, getattr(trade.order, field), price,
                 )
             await self._wait_until(
-                lambda: rejected() or all(t.order.auxPrice == price for t in stops)
+                lambda: rejected() or all(getattr(t.order, field) == price for t in orders)
             )
         finally:
             self.ib.errorEvent -= on_error
         failure = None
         if errors:
-            failure = f"IB rejected the stop on {name}: {errors[0]}"
+            failure = f"IB rejected the {what} on {name}: {errors[0]}"
         elif rejected():
-            failure = f"IB rejected the stop on {name}"
-        elif not all(t.order.auxPrice == price for t in stops):
-            failure = f"IB did not confirm moving the stop on {name}"
+            failure = f"IB rejected the {what} on {name}"
+        elif not all(getattr(t.order, field) == price for t in orders):
+            failure = f"IB did not confirm moving the {what} on {name}"
         if failure:
-            raise Refused(failure + self._unmove(sent, old, name))
-        return [_ident(t.order) for t in stops]
+            raise Refused(failure + self._unmove(sent, old, name, field, what, label))
+        return [_ident(t.order) for t in orders]
 
-    def _unmove(self, sent: list[Trade], old: dict, name: str) -> str:
-        """Send the stops this call moved back to the trigger they had; returns
+    def _unmove(
+        self,
+        sent: list[Trade],
+        old: dict,
+        name: str,
+        field: str = "auxPrice",
+        what: str = "stop",
+        label: str = "BE Stop",
+    ) -> str:
+        """Send the orders this call moved back to the price they had; returns
         what to add to the refusal ('' when none had been sent)."""
         back = [t for t in sent if not t.isDone()]
         for trade in back:
             restored = copy.copy(trade.order)
-            restored.auxPrice = old[trade.order.orderId]
+            setattr(restored, field, old[trade.order.orderId])
             restored.transmit = True
             self.ib.placeOrder(routable(trade.contract), restored)
             log.info(
-                "BE Stop: %s [%s] on %s put back to %s",
-                restored.orderType, restored.orderId, name, restored.auxPrice,
+                "%s: %s [%s] on %s put back to %s",
+                label, restored.orderType, restored.orderId, name, getattr(restored, field),
             )
         if not back:
             return ""
-        return "; the stops already moved were put back" if len(sent) > 1 else "; it was put back"
+        if len(sent) > 1:
+            return f"; the {what}s already moved were put back"
+        return "; it was put back"
 
     async def _create_stop(self, contract, plan: "BreakEven", name: str) -> int:
         order = Order(
@@ -461,7 +486,9 @@ class Closer:
             if t.order.orderType == "LMT"
         ]
 
-    async def _regroup(self, targets: list[Trade], group: str, name: str) -> dict:
+    async def _regroup(
+        self, targets: list[Trade], group: str, name: str, what: str = "take profit"
+    ) -> dict:
         """Resend the take profits in the OCA group, and return the groups they
         left. If IB turns any down, the ones already moved go back to their
         group and everything is refused."""
@@ -499,10 +526,10 @@ class Closer:
         self._ungroup(targets, before)
         rest = "; nothing else was touched"
         if errors:
-            raise Refused(f"IB rejected the take profit change on {name}: {errors[0]}{rest}")
+            raise Refused(f"IB rejected the {what} change on {name}: {errors[0]}{rest}")
         if rejected():
-            raise Refused(f"IB rejected the take profit change on {name}{rest}")
-        raise Refused(f"IB did not confirm the take profit change on {name}{rest}")
+            raise Refused(f"IB rejected the {what} change on {name}{rest}")
+        raise Refused(f"IB did not confirm the {what} change on {name}{rest}")
 
     def _ungroup(self, targets: list[Trade], before: dict):
         """Send the take profits back to the OCA groups they were in."""
@@ -559,13 +586,15 @@ class Closer:
             order = Order(
                 action=old.order.action,
                 totalQuantity=old.order.totalQuantity,
-                orderType="STP",
+                orderType=old.order.orderType,
                 auxPrice=old.order.auxPrice,
                 tif="GTC",
                 outsideRth=old.order.outsideRth,
                 ocaGroup=old.order.ocaGroup if group is None else group,
                 ocaType=old.order.ocaType if group is None else (1 if group else 0),
             )
+            if old.order.orderType == "TRAIL":
+                order.trailStopPrice = old.order.trailStopPrice
             try:
                 await self._send(contract, order, name, "the restored stop")
             except OrderFailed as failed:
@@ -576,6 +605,217 @@ class Closer:
                 problems.append(str(failed))
                 log.error("BE Trail: could not restore the stop on %s: %s", name, failed)
         return "; " + "; ".join(problems) if problems else ""
+
+    # --- Protective orders from the chart (spec 37, ADR 0010) -----------------
+
+    async def protect_preview(self, con_id: int, kind: str, price: float) -> dict:
+        """What placing a `kind` ('stop', 'take_profit' or 'trail') at `price`
+        would do to the holding now, for the dialog: nothing is sent. A holding
+        no longer held is refused; any other reason it can't run is returned
+        with `eligible` false."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        _check_kind(kind)
+        item = self._holding(con_id, None)
+        plan = self._plan_at(item, price)
+        try:
+            self._check_free(con_id)
+            await self._check_protect(item, plan, kind)
+            reason = None
+        except Refused as refused:
+            reason = str(refused)
+        stops, trails, targets = self._protective(item.contract, plan)
+        return {
+            "eligible": reason is None,
+            "reason": reason,
+            "price": plan.price,
+            "quantity": item.position,
+            "last": item.marketPrice,
+            "action": _protect_action(kind, stops, trails, targets),
+            "distance": plan.distance(item.marketPrice) if kind == "trail" and not reason else None,
+            "replaces": "trail" if trails and kind == "stop" else (
+                "stop" if stops and kind == "trail" else None
+            ),
+        }
+
+    async def protect(self, con_id: int, kind: str, price: float, quantity: float) -> dict:
+        """Place a stop, a take profit or a trailing stop for the whole holding
+        at `price` (spec 37, ADR 0010): the orders of that kind it already has
+        are moved, else one is created; a stop and a trailing stop replace each
+        other. `quantity` is the signed holding the trader confirmed. Never
+        refused for risk. One action at a time per holding."""
+        _check_kind(kind)
+        self._check_free(con_id)
+        self._closing.add(con_id)
+        try:
+            return await self._protect(con_id, kind, price, quantity)
+        finally:
+            self._closing.discard(con_id)
+
+    async def _protect(self, con_id: int, kind: str, price: float, quantity: float) -> dict:
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, quantity)
+        plan = self._plan_at(item, price)
+        await self._check_protect(item, plan, kind)
+        contract = routable(item.contract)
+        name = contract.localSymbol or contract.symbol
+        stops, trails, targets = self._protective(contract, plan)
+        action = _protect_action(kind, stops, trails, targets)
+        uncovered = 0
+        distance = None
+        if kind == "take_profit":
+            if targets:
+                ids = await self._move_orders(
+                    targets, plan.price, name, "lmtPrice", "take profit", "Take profit"
+                )
+                uncovered = max(0, plan.size - sum(int(t.order.totalQuantity) for t in targets))
+            else:
+                order = Order(
+                    action=plan.action,
+                    totalQuantity=plan.size,
+                    orderType="LMT",
+                    lmtPrice=plan.price,
+                    tif="GTC",
+                    outsideRth=False,
+                )
+                ids = [await self._swap(contract, name, [], stops + trails, order, "the take profit", "stop")]
+            notice = f"Take profit at {plan.price:,.2f}"
+        elif kind == "stop":
+            if action == "move":
+                ids = await self._move_orders(stops, plan.price, name, label="Stop")
+                uncovered = max(0, plan.size - sum(int(t.order.totalQuantity) for t in stops))
+            else:
+                order = Order(
+                    action=plan.action,
+                    totalQuantity=plan.size,
+                    orderType="STP",
+                    auxPrice=plan.price,
+                    tif="GTC",
+                    outsideRth=False,
+                )
+                ids = [await self._swap(contract, name, stops + trails, targets, order, "the stop")]
+            notice = f"Stop at {plan.price:,.2f}"
+        else:
+            distance = plan.distance(item.marketPrice)
+            order = Order(
+                action=plan.action,
+                totalQuantity=plan.size,
+                orderType="TRAIL",
+                auxPrice=distance,
+                trailStopPrice=plan.price,
+                tif="GTC",
+                outsideRth=False,
+            )
+            ids = [await self._swap(contract, name, stops + trails, targets, order, "the trailing stop")]
+            notice = f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
+        if uncovered:
+            notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        return {
+            "action": action,
+            "kind": kind,
+            "price": plan.price,
+            "quantity": item.position,
+            "order_ids": ids,
+            "uncovered": uncovered,
+            "distance": distance,
+            "notice": notice,
+        }
+
+    def _plan_at(self, item, price: float) -> "BreakEven":
+        """The holding's side, size and tick, with `price` snapped to the tick
+        of that price (an option's tick changes with its price)."""
+        plan = BreakEven.of(item)
+        tick = option_tick(price, plan.index) if plan.option else plan.tick
+        return replace(plan, price=on_tick(price, tick), tick=tick)
+
+    def _protective(self, contract, plan: "BreakEven") -> tuple[list[Trade], list[Trade], list[Trade]]:
+        """This client's resting stops, trailing stops and take profits that
+        protect the holding."""
+        active = _active_legs(self._resting(contract), plan.action)
+        return (
+            [t for t in active if t.order.orderType == "STP"],
+            [t for t in active if t.order.orderType == "TRAIL"],
+            [t for t in active if t.order.orderType == "LMT"],
+        )
+
+    async def _check_protect(self, item, plan: "BreakEven", kind: str):
+        contract = item.contract
+        name = contract.localSymbol or contract.symbol
+        if item.position < 0 and contract.secType == "OPT":
+            raise Refused(f"{name} is a short option: only long options are protected")
+        if item.position != int(item.position):
+            raise Refused(
+                f"{name}: the holding is {item.position:,} and only whole shares or "
+                "contracts can be protected here; use TWS"
+            )
+        await self._refuse_if_outside_legs(contract, plan.action, name)
+        last = item.marketPrice
+        if not last or last <= 0:
+            raise Refused(f"No market price for {name} yet")
+        # A stop (and the start of a trail) is on the loss side of the market
+        # and a take profit on the profit side, at least a tick away
+        below = plan.long == (kind != "take_profit")
+        gap = round((plan.price - last) / plan.tick, 6)
+        if below and gap > -1:
+            raise Refused(f"A {_LABELS[kind]} must be below the market ({last:,.2f})")
+        if not below and gap < 1:
+            raise Refused(f"A {_LABELS[kind]} must be above the market ({last:,.2f})")
+        if kind == "trail" and plan.distance(last) < plan.tick:
+            raise Refused("The trailing distance is under a tick")
+
+    async def _swap(
+        self,
+        contract,
+        name: str,
+        old: list[Trade],
+        partners: list[Trade],
+        order: Order,
+        what: str,
+        partner_what: str = "take profit",
+    ) -> int:
+        """Send `order`, replacing the `old` orders, in one OCA group with the
+        `partners` (the other side of the holding's protection: only one of
+        them may close it, or an option is left short). Same order of
+        operations as BE Trail (ADR 0009): regroup the partners, cancel `old`
+        and wait for IB, send; if the new order fails, put everything back."""
+        group = self._new_group(contract) if partners else ""
+        before = {}
+        if partners:
+            before = await self._regroup(partners, group, name, partner_what)
+        if old:
+            await self._cancel_old(old, contract, partners, before, name, what)
+        order.ocaGroup = group
+        order.ocaType = 1 if group else 0
+        try:
+            sent = await self._send(contract, order, name, what)
+        except OrderFailed as failed:
+            await self._drop_failed(failed, name)
+            self._ungroup(partners, before)
+            problems = await self._restore(old, None, contract, name)
+            if not old:
+                raise
+            if problems:
+                raise Refused(f"{failed}; the holding has NO stop now{problems}")
+            raise Refused(f"{failed}; the previous order was put back")
+        return _ident(sent.order)
+
+    async def _cancel_old(self, old: list[Trade], contract, partners, before, name: str, what: str):
+        for trade in old:
+            self.ib.cancelOrder(trade.order)
+            log.info(
+                "Protect: cancelling %s [%s] on %s", trade.order.orderType, trade.order.orderId, name
+            )
+        if await self._wait_until(lambda: all(t.isDone() for t in old)):
+            return
+        # The partners go back beside what they were tied to; an order IB did
+        # cancel is put back, one it didn't still protects
+        self._ungroup(partners, before)
+        problems = await self._restore([t for t in old if t.isDone()], None, contract, name)
+        raise Refused(
+            f"IB did not confirm cancelling the previous order on {name}; {what} was "
+            f"not sent and it may still protect the holding{problems}"
+        )
 
     def _holding(self, con_id: int, quantity: float | None):
         accounts = self.ib.managedAccounts()
@@ -1027,6 +1267,24 @@ class BreakEven:
             return False
         gap = round((last - self.price) / self.tick, 6)
         return gap >= 1 if self.long else gap <= -1
+
+
+_LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
+
+
+def _check_kind(kind: str):
+    if kind not in _LABELS:
+        raise Refused(f"Unknown protective order: {kind}")
+
+
+def _protect_action(kind: str, stops: list, trails: list, targets: list) -> str:
+    """What placing `kind` does with what the holding already has: `move` the
+    orders of that kind, `replace` the other kind of stop, or `create`."""
+    if kind == "take_profit":
+        return "move" if targets else "create"
+    if kind == "stop" and stops and not trails:
+        return "move"
+    return "replace" if stops or trails else "create"
 
 
 def _ident(order: Order) -> int:

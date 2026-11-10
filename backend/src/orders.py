@@ -75,6 +75,15 @@ class BreakEvenRequest(BaseModel):
     quantity: FiniteFloat
 
 
+class ProtectRequest(BaseModel):
+    """A protective order placed on the chart (spec 37): the `kind` ('stop',
+    'take_profit' or 'trail'), its `price` and the holding as shown (signed)."""
+
+    kind: str
+    price: FiniteFloat
+    quantity: FiniteFloat
+
+
 class PriceRequest(BaseModel):
     """The new price of a live order, dragged on the contract chart (spec 32)."""
 
