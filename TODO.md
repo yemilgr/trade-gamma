@@ -24,6 +24,8 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [ ] **Enviar la orden desde un dibujo Long/Short position:** botón "Place this" que cree el bracket con su entry, stop y target.
 - [ ] **Tamaño por riesgo:** cantidad calculada desde la distancia al stop (p. ej. arriesgar el 0,5 % de la cuenta), no solo por presupuesto.
 - [x] **Stop a break-even y trailing stop** con un clic.
+- [ ] **Órdenes de protección desde el gráfico:** stop, take profit limit o trail con un atajo y un clic (spec 37). Hecho; falta comprobarlo en PAPER (ticket 04).
+- [ ] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
 - [ ] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary.
 
 ## Contexto de mercado

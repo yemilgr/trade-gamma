@@ -4,10 +4,10 @@
 
 **Blocked by:** 01, 02, 03
 
-**Status:** todo
+**Status:** docs done; the PAPER checks need TWS and are still open
 
-- [ ] `ARCHITECTURE.md` and `CLAUDE.md` describe the new modules and shortcuts
-- [ ] `TODO.md` has the feature ticked and the × to cancel as a new item
+- [x] `ARCHITECTURE.md` and `CLAUDE.md` describe the new modules and shortcuts
+- [x] `TODO.md` has the feature (to be ticked once PAPER is checked) and the × to cancel as a new item
 - [ ] PAPER: IB accepts a `TRAIL` on options
 - [ ] PAPER: a loose `STP` and `LMT` in one OCA group cancel each other
 - [ ] PAPER: replacing a stop by a trail, and back, never leaves two live
