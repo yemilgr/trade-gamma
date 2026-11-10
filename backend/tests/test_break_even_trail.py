@@ -506,3 +506,22 @@ def test_the_distance_is_on_the_tick_of_the_price_the_trail_moves_at(api, ib):
     assert body["distance"] == 1.3
     assert be_trail(api, spx, 2).status_code == 200
     assert new_orders(ib, "TRAIL")[0].auxPrice == 1.3
+
+
+def test_after_a_be_stop_the_trail_reuses_the_take_profits_group_ib_refuses_to_revise_it(api, ib):
+    """Two Brackets, BE Stop already moved: the take profits sit in the BE
+    group, and IB rejects moving them to another one."""
+    ib.rejects_oca_revision = True
+    ib.set_holding(SPY, 10, market_price=101.5, average_cost=100.0)
+    group = f"BE-{SPY.conId}-1"
+    stop = leg(ib, SPY, "STP", 10, price=100.0, perm_id=1, oca=group)
+    a = leg(ib, SPY, "LMT", 5, price=110.0, perm_id=2, oca=group)
+    b = leg(ib, SPY, "LMT", 5, price=112.0, perm_id=3, oca=group)
+
+    response = be_trail(api, SPY, 10)
+
+    assert response.status_code == 200, response.text
+    assert stop.isDone()
+    assert a.order.ocaGroup == b.order.ocaGroup == group
+    (trail,) = new_orders(ib, "TRAIL")
+    assert trail.ocaGroup == group

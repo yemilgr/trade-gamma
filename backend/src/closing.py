@@ -337,7 +337,7 @@ class Closer:
         if targets:
             # One OCA group with the take profit, or both could fill and leave
             # an option short
-            group = self._new_group(contract)
+            group = self._group_for(contract, targets)
             before = await self._regroup(targets, group, name)
             order.ocaGroup, order.ocaType = group, 1
         try:
@@ -350,6 +350,17 @@ class Closer:
 
     def _new_group(self, contract) -> str:
         return f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}"
+
+    def _group_for(self, contract, targets: list[Trade]) -> str:
+        """The OCA group the take profits go into: the one they already share
+        when it is ours (an earlier BE Stop made it, and IB refuses to revise
+        the group of an order that has one), else a new one; '' with none."""
+        if not targets:
+            return ""
+        shared = {t.order.ocaGroup for t in targets}
+        if len(shared) == 1 and (g := shared.pop()).startswith(f"BE-{contract.conId}-"):
+            return g
+        return self._new_group(contract)
 
     async def _drop_failed(self, failed: "OrderFailed", name: str):
         """Cancel an order IB did not accept (it may still take it late) and
@@ -445,7 +456,7 @@ class Closer:
             raise Refused("Not in profit yet")
         targets = self._take_profits(contract, plan)
         stops = self._stop_legs(contract, plan.action)
-        group = self._new_group(contract) if targets else ""
+        group = self._group_for(contract, targets)
 
         before = {}
         if targets:
@@ -493,6 +504,7 @@ class Closer:
         left. If IB turns any down, the ones already moved go back to their
         group and everything is refused."""
         before = {t.order.orderId: (t.order.ocaGroup, t.order.ocaType) for t in targets}
+        moving = [t for t in targets if t.order.ocaGroup != group]
         errors: list[str] = []
 
         def on_error(req_id: int, code: int, text: str, _contract=None):
@@ -506,7 +518,7 @@ class Closer:
 
         self.ib.errorEvent += on_error
         try:
-            for trade in targets:
+            for trade in moving:
                 moved = copy.copy(trade.order)
                 moved.ocaGroup = group
                 moved.ocaType = 1
@@ -779,7 +791,7 @@ class Closer:
         them may close it, or an option is left short). Same order of
         operations as BE Trail (ADR 0009): regroup the partners, cancel `old`
         and wait for IB, send; if the new order fails, put everything back."""
-        group = self._new_group(contract) if partners else ""
+        group = self._group_for(contract, partners)
         before = {}
         if partners:
             before = await self._regroup(partners, group, name, partner_what)
