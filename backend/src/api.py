@@ -374,6 +374,7 @@ def create_app(
         connection.ib,
         lambda: connection.config.ib_client_id,
         notify_clients,
+        holds=closer.holds_rejection,
     )
 
     fills = Fills(

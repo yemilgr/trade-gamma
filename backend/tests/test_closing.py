@@ -9,6 +9,7 @@ from ib_async import Option, Order, Stock
 
 from src.closing import Closer
 from src.refused import Refused
+from src.rejections import Rejections
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
@@ -367,3 +368,94 @@ def test_cancel_is_refused_when_ib_does_not_confirm(live, ib, monkeypatch):
 
     assert response.status_code == 409
     assert "did not confirm" in response.json()["error"]
+
+
+SHORT_SALE = "YOUR ORDER IS NOT ACCEPTED. MINIMUM OF 2000 EUR IS REQUIRED IN ORDER TO SELL SHORT"
+
+
+def reject_markets_with_201(ib, times: int):
+    """IB turns the next `times` market orders down with 201, a moment after
+    they are sent, as it does while its risk check has the old legs."""
+    place = ib.placeOrder
+
+    def placeOrder(contract, order):
+        trade = place(contract, order)
+        nonlocal times
+        if order.orderType == "MKT" and times > 0:
+            times -= 1
+            trade.orderStatus.status = "Inactive"
+            asyncio.get_running_loop().call_soon(
+                ib.errorEvent.emit, order.orderId, 201, SHORT_SALE, contract
+            )
+        return trade
+
+    ib.placeOrder = placeOrder
+
+
+async def half(ib, rejections):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10)
+    leg(ib, SPY, "STP", 10)
+    notices = []
+    rejector = Rejections(
+        ib, lambda: 11, notices.append, holds=lambda *a: closer.holds_rejection(*a)
+    )
+    rejector.start()
+
+    async def sleep(_):
+        await asyncio.sleep(0)
+
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=sleep, reject=rejector.report)
+    await closer.close(SPY.conId, 10, True)
+    await asyncio.gather(*closer._watchers)
+    return notices
+
+
+async def test_close_half_waits_after_shrinking_before_sending(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10)
+    leg(ib, SPY, "STP", 10)
+    pauses = []
+
+    async def sleep(seconds):
+        pauses.append(len(sent(ib)))
+        await asyncio.sleep(0)
+
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=sleep)
+    await closer.close(SPY.conId, 10, True)
+
+    assert 0 in pauses  # slept with the market not yet sent
+
+
+async def test_a_short_sale_rejection_of_a_close_half_is_resent_quietly(ib):
+    reject_markets_with_201(ib, 1)
+
+    notices = await half(ib, None)
+
+    assert sent(ib) == [("SPY", "SELL", 5), ("SPY", "SELL", 5)]
+    assert notices == []
+
+
+async def test_a_close_half_is_resent_twice_at_most_and_then_reported(ib):
+    reject_markets_with_201(ib, 5)
+
+    notices = await half(ib, None)
+
+    assert len(sent(ib)) == 3
+    assert [n["code"] for n in notices] == [201]
+
+
+async def test_a_close_half_with_no_shrink_is_not_resent(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10)
+    reject_markets_with_201(ib, 1)
+    notices = []
+    rejector = Rejections(ib, lambda: 11, notices.append)
+    rejector.start()
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=asyncio.sleep)
+
+    await closer.close(SPY.conId, 10, True)
+    await asyncio.sleep(0.05)
+
+    assert len(sent(ib)) == 1
+    assert [n["code"] for n in notices] == [201]

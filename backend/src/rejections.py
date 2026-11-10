@@ -28,10 +28,14 @@ class Rejections:
         ib: IB,
         client_id: Callable[[], int],
         notify: Callable[[dict], None],
+        holds: Callable[[int, int], bool] = lambda order_id, code: False,
     ):
         self.ib = ib
         self.client_id = client_id
         self.notify = notify
+        # (order id, code) of a rejection that is being dealt with (a Close
+        # Half's market being resent) and shouldn't reach the pages
+        self.holds = holds
 
     def start(self):
         self.ib.errorEvent += self._on_error
@@ -41,6 +45,8 @@ class Rejections:
 
     def _on_error(self, req_id: int, code: int, text: str, contract=None):
         if code == CANCELLED or code in WARNING_CODES or req_id <= 0:
+            return
+        if self.holds(req_id, code):
             return
         for trade in self.ib.trades():
             order = trade.order

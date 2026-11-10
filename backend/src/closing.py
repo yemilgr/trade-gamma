@@ -33,6 +33,18 @@ CANCEL_TIMEOUT_SECONDS = 5.0
 # confirm a resting limit, which a Close can't wait for (it holds the position)
 CANCEL_ORDER_TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 0.1
+# IB echoes a shrunk leg (`openOrder`) before its risk check counts the new
+# size: a market sent at once is judged against the old legs, as a short sale
+# (error 201). A Close Half waits this long after the shrink, and if IB still
+# answers 201 resends the market up to `HALF_RETRIES` times, each after the
+# same pause, watching each one for `HALF_WATCH_SECONDS`.
+SHRINK_SETTLE_SECONDS = 0.7
+HALF_RETRIES = 2
+HALF_WATCH_SECONDS = 5.0
+SHORT_SALE_REJECTION = 201
+# A Close Half's market in one of these states was not turned down (`Inactive`,
+# which `Trade.isDone` counts as done, is how IB shows a rejection)
+ACCEPTED = {"Filled", "Cancelled", "ApiCancelled"}
 
 
 # The order types whose price can be changed from the chart, and the order
@@ -90,6 +102,10 @@ class Closer:
         # The holdings being closed: a second Close of one, while the first
         # checks it, cancels its legs and sends, would flip the position
         self._closing: set[int] = set()
+        # The market orders of a Close Half that shrank its Bracket, by order
+        # id, with the resends left: their 201 is the race above, not news
+        self._half_retries: dict[int, int] = {}
+        self._watchers: set[asyncio.Task] = set()
         # One price change at a time per order: two resent from the same stale
         # copy would undo each other
         self._changing: dict[int, asyncio.Lock] = {}
@@ -122,11 +138,14 @@ class Closer:
         await self._refuse_if_outside_legs(contract, action, name)
 
         amount = math.ceil(size / 2) if half else size
+        shrunk = False
         if amount == size:
             # Closing everything (a single share or contract has no half)
             await self._cancel_bracket(contract, name)
         else:
-            await self._shrink_for_half(contract, action, name, size - amount)
+            shrunk = await self._shrink_for_half(contract, action, name, size - amount)
+            if shrunk:
+                await self.sleep(SHRINK_SETTLE_SECONDS)
 
         order = MarketOrder(action, amount)
         # Said outright: with no TIF, TWS applies its order preset and cancels
@@ -141,7 +160,74 @@ class Closer:
             name,
             trade.order.orderId,
         )
+        if shrunk:
+            self._watch_half(contract, trade, quantity, name)
         return {"action": action, "quantity": amount, "order_id": trade.order.orderId}
+
+    def holds_rejection(self, order_id: int, code: int) -> bool:
+        """Whether `Rejections` should keep quiet about this error: a Close
+        Half's market, turned down as a short sale while it has resends left."""
+        return code == SHORT_SALE_REJECTION and self._half_retries.get(order_id, 0) > 0
+
+    def _watch_half(self, contract, trade: Trade, quantity: float, name: str):
+        self._half_retries[trade.order.orderId] = HALF_RETRIES
+        # Listening from now on, not from when the task first runs
+        refused: list[tuple[int, str]] = []
+        current = [trade.order.orderId]
+
+        def on_error(req_id: int, code: int, text: str, _contract=None):
+            if req_id == current[0] and code == SHORT_SALE_REJECTION:
+                refused.append((code, text))
+
+        self.ib.errorEvent += on_error
+        task = asyncio.ensure_future(
+            self._resend_half(contract, trade, quantity, name, refused, current, on_error)
+        )
+        self._watchers.add(task)
+        task.add_done_callback(self._watchers.discard)
+
+    async def _resend_half(
+        self, contract, trade: Trade, quantity: float, name: str, refused, current, on_error
+    ):
+        """Resend the market of a Close Half that IB turned down with 201 (the
+        race with the shrunk legs), up to `HALF_RETRIES` times; the one left
+        is reported as any rejection."""
+        order = trade.order
+        try:
+            while True:
+                if not await self._wait_until(
+                    lambda: bool(refused) or trade.orderStatus.status in ACCEPTED or trade.orderStatus.filled > 0,
+                    HALF_WATCH_SECONDS,
+                ):
+                    return  # IB took it, or said nothing within the window
+                if not refused:
+                    return
+                code, text = refused.pop()
+                left = self._half_retries.get(order.orderId, 0)
+                if left <= 0:
+                    return  # Rejections reported this one
+                log.warning("%s: Close Half rejected (%s: %s); resending (%s left)", name, code, text, left - 1)
+                await self.sleep(SHRINK_SETTLE_SECONDS)
+                try:
+                    self._holding(contract.conId, quantity)
+                    again = MarketOrder(order.action, order.totalQuantity)
+                    again.tif = "DAY"
+                    new = self.ib.placeOrder(contract, again)
+                except Exception as error:
+                    log.warning("%s: Close Half not resent: %s", name, error)
+                    self._report(trade, code, text)
+                    return
+                self._half_retries[new.order.orderId] = left - 1
+                self._half_retries.pop(order.orderId, None)
+                trade, order = new, new.order
+                current[0] = order.orderId
+        finally:
+            self.ib.errorEvent -= on_error
+            self._half_retries.pop(order.orderId, None)
+
+    def _report(self, trade: Trade, code: int, text: str):
+        if self.reject is not None:
+            self.reject(trade, code, text)
 
     async def break_even_preview(self, con_id: int) -> dict:
         """What BE Stop would do now, for the dialog: nothing is sent. A holding
@@ -1167,7 +1253,8 @@ class Closer:
                 "not sent and the stop still protects it"
             )
 
-    async def _shrink_for_half(self, contract, action: str, name: str, remaining: int):
+    async def _shrink_for_half(self, contract, action: str, name: str, remaining: int) -> bool:
+        """Shrink the legs for a Close Half; whether any was shrunk or cancelled."""
         resting = self._resting(contract)
         # A partly filled Open's legs protect its filled part, but can't be
         # told apart from the unfilled part's
@@ -1177,7 +1264,7 @@ class Closer:
             )
         legs = _active_legs(resting, action)
         filled_before = [leg.orderStatus.filled for leg in legs]
-        confirmed = await self._shrink_bracket_legs(legs, remaining, name)
+        confirmed, touched = await self._shrink_bracket_legs(legs, remaining, name)
         if any(leg.orderStatus.filled > before for leg, before in zip(legs, filled_before)):
             raise Refused(
                 f"An SL/TP on {name} filled while its Bracket shrank; Close Half was "
@@ -1188,11 +1275,15 @@ class Closer:
                 f"IB did not confirm shrinking the SL/TP on {name}; Close Half was not "
                 "sent, its SL/TP may now cover less than the position"
             )
+        return touched
 
-    async def _shrink_bracket_legs(self, legs: list[Trade], remaining: int, name: str) -> bool:
+    async def _shrink_bracket_legs(
+        self, legs: list[Trade], remaining: int, name: str
+    ) -> tuple[bool, bool]:
         """Shrink the legs to cover at most `remaining`. A Bracket (grouped by
         its parent, else its OCA group) covers its largest leg; the excess
-        comes off the newest first and one shrunk to nothing is cancelled."""
+        comes off the newest first and one shrunk to nothing is cancelled.
+        Returns whether IB confirmed it and whether any leg was touched."""
         brackets: dict[int | str, list[Trade]] = {}
         for leg in legs:
             order = leg.order
@@ -1231,10 +1322,11 @@ class Closer:
                 self.ib.placeOrder(routable(leg.contract), smaller)
                 changes.append((leg, size))
                 log.info("Shrinking %s [%s] on %s to %s", smaller.orderType, smaller.orderId, name, size)
-        return await self._wait_until(
+        confirmed = await self._wait_until(
             lambda: all(leg.isDone() for leg in cancels)
             and all(leg.order.totalQuantity == size for leg, size in changes)
         )
+        return confirmed, bool(cancels or changes)
 
 
 class OrderFailed(Refused):
