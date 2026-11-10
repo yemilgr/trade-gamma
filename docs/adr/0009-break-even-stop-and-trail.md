@@ -26,4 +26,7 @@ ADR 0007 let a live order's price be dragged and nothing else: no new type, no n
 - The app now changes an order's type and creates stops outside an Open.
 - That IB accepts a changed `ocaGroup` on a live order, and a `TRAIL` on options, is a guess until checked in PAPER (like the error codes in 0006). If it doesn't, the first step refuses before touching anything.
 - Between cancelling the stop and the `TRAIL` being accepted the holding has no stop for a moment; the restore step covers a failure, not a crash.
+- Between regrouping the take profit and IB confirming the stop's cancel, the stop and the take profit are in different OCA groups and could both fill. The order in the spec cannot close that window: cancelling the stop first would leave the holding without one.
+- BE Trail also sets `trailStopPrice` (the break-even, as the starting stop) and `ocaType` 1 on the take profit and the `TRAIL`; both are guesses until checked in PAPER.
+- LIVE asks a second confirm click (`Yes, BE Stop on LIVE`), as 0007.
 - A trailing stop with a distance smaller than the cushion would stop out sooner, which is why the distance is not asked.

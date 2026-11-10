@@ -23,7 +23,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 - [ ] **Enviar la orden desde un dibujo Long/Short position:** botón "Place this" que cree el bracket con su entry, stop y target.
 - [ ] **Tamaño por riesgo:** cantidad calculada desde la distancia al stop (p. ej. arriesgar el 0,5 % de la cuenta), no solo por presupuesto.
-- [ ] **Stop a break-even y trailing stop** con un clic.
+- [x] **Stop a break-even y trailing stop** con un clic.
 - [ ] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary.
 
 ## Contexto de mercado
