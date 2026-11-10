@@ -24,7 +24,7 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import CloseRequest, OpenRequest, Orders, PriceRequest
+from .orders import BreakEvenRequest, CloseRequest,OpenRequest, Orders, PriceRequest
 from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
@@ -463,6 +463,23 @@ def create_app(
         """Close the holding, or half of it (spec 25, ticket 06); `quantity` is
         the signed holding the trader confirmed. A 409 `{"error"}` when refused."""
         return await closer.close(con_id, body.quantity, body.half)
+
+    @app.get("/api/break-even-stop/{con_id}")
+    async def break_even_preview(con_id: int):
+        """What BE Stop would do to the holding now (spec 35): its break-even,
+        quantity, `action` (`move` the stops or `create` one), `uncovered` and
+        whether it is `eligible`, else the `reason`. Sends nothing."""
+        return await closer.break_even_preview(con_id)
+
+    @app.post("/api/break-even-stop/{con_id}")
+    async def break_even_stop(con_id: int, body: BreakEvenRequest):
+        """Move the holding's stop to its break-even, or create one (spec 35,
+        ADR 0009); `quantity` is the signed holding the trader confirmed. A 409
+        `{"error"}` when refused."""
+        try:
+            return await closer.break_even_stop(con_id, body.quantity)
+        finally:
+            await account.refresh_orders()
 
     @app.delete("/api/orders/{order_id}")
     async def cancel_order(order_id: int):

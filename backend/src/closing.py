@@ -12,9 +12,10 @@ import copy
 import logging
 import math
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 
-from ib_async import IB, MarketOrder, Trade
+from ib_async import IB, MarketOrder, Order, Trade
 
 from .answers import all_open_orders
 from .contracts import INDICES
@@ -132,13 +133,182 @@ class Closer:
         )
         return {"action": action, "quantity": amount, "order_id": trade.order.orderId}
 
-    def _holding(self, con_id: int, quantity: float):
+    async def break_even_preview(self, con_id: int) -> dict:
+        """What BE Stop would do now, for the dialog: nothing is sent. A holding
+        no longer held is refused; any other reason it can't run is returned
+        with `eligible` false."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, None)
+        plan = BreakEven.of(item)
+        try:
+            await self._check_break_even(item, plan)
+            reason = None
+        except Refused as refused:
+            reason = str(refused)
+        stops = [] if reason else self._stop_legs(item.contract, plan.action)
+        covered = sum(int(t.order.totalQuantity) for t in stops)
+        return {
+            "eligible": reason is None,
+            "reason": reason,
+            "break_even": plan.price,
+            "quantity": item.position,
+            "last": item.marketPrice,
+            "action": "move" if stops else "create",
+            "uncovered": max(0, plan.size - covered) if stops else 0,
+        }
+
+    async def break_even_stop(self, con_id: int, quantity: float) -> dict:
+        """Protect the holding at its break-even (spec 35, ADR 0009): the stop
+        legs of this client's Brackets are moved to it, else a GTC `STP` for the
+        whole holding is created. `quantity` is the signed holding the trader
+        confirmed. Never refused for risk. One action at a time per holding."""
+        if con_id in self._closing:
+            raise Refused("This holding is already being worked on: wait for IB to answer")
+        self._closing.add(con_id)
+        try:
+            return await self._break_even_stop(con_id, quantity)
+        finally:
+            self._closing.discard(con_id)
+
+    async def _break_even_stop(self, con_id: int, quantity: float) -> dict:
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, quantity)
+        plan = BreakEven.of(item)
+        await self._check_break_even(item, plan)
+        contract = routable(item.contract)
+        name = contract.localSymbol or contract.symbol
+        stops = self._stop_legs(contract, plan.action)
+        if stops:
+            ids = await self._move_stops(stops, plan.price, name)
+            covered = sum(int(t.order.totalQuantity) for t in stops)
+            uncovered = max(0, plan.size - covered)
+            done = "move"
+        else:
+            ids = [await self._create_stop(contract, plan, name)]
+            uncovered = 0
+            done = "create"
+        notice = f"Stop at {plan.price:,.2f}"
+        if uncovered:
+            notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        return {
+            "action": done,
+            "break_even": plan.price,
+            "quantity": item.position,
+            "order_ids": ids,
+            "uncovered": uncovered,
+            "notice": notice,
+        }
+
+    async def _check_break_even(self, item, plan: "BreakEven"):
+        contract = item.contract
+        name = contract.localSymbol or contract.symbol
+        if item.position < 0 and contract.secType == "OPT":
+            raise Refused(f"{name} is a short option: BE Stop only protects long options")
+        if item.position != int(item.position):
+            raise Refused(
+                f"{name}: the holding is {item.position:,} and only whole shares or "
+                "contracts can be protected here; use TWS"
+            )
+        await self._refuse_if_outside_legs(contract, plan.action, name)
+        if any(
+            t.order.orderType == "TRAIL" and t.order.action == plan.action
+            for t in self._resting(contract)
+        ):
+            raise Refused("Already trailing")
+        if not plan.in_profit(item.marketPrice):
+            raise Refused("Not in profit yet")
+
+    def _stop_legs(self, contract, action: str) -> list[Trade]:
+        """This client's resting stops on the closing side that protect what is
+        held (a stop under an Open that hasn't filled does not)."""
+        return [
+            t for t in _active_legs(self._resting(contract), action) if t.order.orderType == "STP"
+        ]
+
+    async def _move_stops(self, stops: list[Trade], price: float, name: str) -> list[int]:
+        """Resend each stop with its trigger at `price`; the take profit is
+        not touched. Waits for IB to show the new trigger."""
+        errors: list[str] = []
+
+        def on_error(req_id: int, code: int, text: str, _contract=None):
+            if code not in WARNING_CODES and any(t.order.orderId == req_id for t in stops):
+                errors.append(text)
+
+        def rejected() -> bool:
+            return bool(errors) or any(
+                t.isDone() or t.orderStatus.status == "Inactive" for t in stops
+            )
+
+        self.ib.errorEvent += on_error
+        try:
+            for trade in stops:
+                if trade.order.auxPrice == price:
+                    continue
+                moved = copy.copy(trade.order)
+                moved.auxPrice = price
+                moved.transmit = True  # legs of a Bracket were placed untransmitted
+                self.ib.placeOrder(routable(trade.contract), moved)
+                log.info(
+                    "BE Stop: %s [%s] on %s: %s -> %s",
+                    moved.orderType, moved.orderId, name, trade.order.auxPrice, price,
+                )
+            await self._wait_until(
+                lambda: rejected() or all(t.order.auxPrice == price for t in stops)
+            )
+        finally:
+            self.ib.errorEvent -= on_error
+        if errors:
+            raise Refused(f"IB rejected the stop on {name}: {errors[0]}")
+        if rejected():
+            raise Refused(f"IB rejected the stop on {name}")
+        if not all(t.order.auxPrice == price for t in stops):
+            raise Refused(f"IB did not confirm moving the stop on {name}")
+        return [t.order.permId or t.order.orderId for t in stops]
+
+    async def _create_stop(self, contract, plan: "BreakEven", name: str) -> int:
+        order = Order(
+            action=plan.action,
+            totalQuantity=plan.size,
+            orderType="STP",
+            auxPrice=plan.price,
+            tif="GTC",
+            outsideRth=False,
+        )
+        errors: list[str] = []
+
+        def on_error(req_id: int, code: int, text: str, _contract=None):
+            if req_id == order.orderId and code not in WARNING_CODES:
+                errors.append(text)
+
+        self.ib.errorEvent += on_error
+        try:
+            trade = self.ib.placeOrder(contract, order)
+            log.info("BE Stop: STP %s %s %s @ %s (ID: %s)", plan.action, plan.size, name,
+                     plan.price, trade.order.orderId)
+            settled = await self._wait_until(
+                lambda: bool(errors)
+                or trade.orderStatus.status in ("Submitted", "PreSubmitted", "Filled")
+                or trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled")
+            )
+        finally:
+            self.ib.errorEvent -= on_error
+        if errors:
+            raise Refused(f"IB rejected the stop on {name}: {errors[0]}")
+        if trade.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled"):
+            raise Refused(f"IB rejected the stop on {name}")
+        if not settled:
+            raise Refused(f"IB did not confirm the stop on {name}")
+        return trade.order.orderId
+
+    def _holding(self, con_id: int, quantity: float | None):
         accounts = self.ib.managedAccounts()
         items = self.ib.portfolio(accounts[0] if accounts else "")
         item = next((i for i in items if i.contract.conId == con_id), None)
         if item is None or item.position == 0:
             raise Refused("The holding is no longer held; nothing was sent")
-        if item.position != quantity:
+        if quantity is not None and item.position != quantity:
             raise Refused(
                 f"The holding is now {item.position:,.0f}, not {quantity:,.0f}; nothing was sent"
             )
@@ -521,6 +691,39 @@ class Closer:
             lambda: all(leg.isDone() for leg in cancels)
             and all(leg.order.totalQuantity == size for leg, size in changes)
         )
+
+
+@dataclass(frozen=True)
+class BreakEven:
+    """Where a holding's stop goes: its average price per share or contract,
+    on the tick of the instrument, rounded to the profit side."""
+
+    price: float
+    tick: float
+    long: bool
+    size: int
+
+    @classmethod
+    def of(cls, item) -> "BreakEven":
+        contract = item.contract
+        average = item.averageCost / multiplier(contract)
+        long = item.position > 0
+        tick = option_tick(average, contract.symbol in INDICES) if contract.secType == "OPT" else 0.01
+        steps = round(average / tick, 6)  # floats: 100.0 / 0.01 may be 10000.000000000002
+        steps = math.ceil(steps) if long else math.floor(steps)
+        return cls(round(steps * tick, 2), tick, long, abs(int(item.position)))
+
+    @property
+    def action(self) -> str:
+        """The side of the order that closes the holding."""
+        return "SELL" if self.long else "BUY"
+
+    def in_profit(self, last: float) -> bool:
+        """Whether the market is at least a tick on the profit side."""
+        if not last or last <= 0:
+            return False
+        gap = round((last - self.price) / self.tick, 6)
+        return gap >= 1 if self.long else gap <= -1
 
 
 def _active_legs(resting: list[Trade], action: str) -> list[Trade]:

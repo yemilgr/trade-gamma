@@ -1,0 +1,307 @@
+"""BE Stop of a holding (spec 35, ticket 01, ADR 0009), through the API."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+from conftest import make_trade
+from ib_async import Option, Order, Stock
+
+from src.closing import Closer
+from src.refused import Refused
+
+SPY = Stock("SPY", "SMART", "USD", conId=756733)
+CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
+PORT = 7497
+
+
+@pytest.fixture
+def api(serve, ib):
+    ib.accounts = ["DU815011"]
+    with serve(PORT) as client:
+        yield client
+
+
+def leg(ib, contract, kind, quantity, action="SELL", perm_id=1, price=0.0, oca="a"):
+    order = Order(
+        action=action,
+        totalQuantity=quantity,
+        orderType=kind,
+        permId=perm_id,
+        ocaGroup=oca,
+        lmtPrice=price if kind == "LMT" else 0.0,
+        auxPrice=price if kind in ("STP", "TRAIL") else 0.0,
+    )
+    return ib.rest(contract, order)
+
+
+def be_stop(api, contract, quantity):
+    return api.post(f"/api/break-even-stop/{contract.conId}", json={"quantity": quantity})
+
+
+def preview(api, contract):
+    return api.get(f"/api/break-even-stop/{contract.conId}")
+
+
+def test_a_long_gets_the_stop_above_its_average_on_the_tick(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.004)
+    stop = leg(ib, SPY, "STP", 10, price=95.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 200
+    assert response.json()["break_even"] == 100.01
+    assert response.json()["action"] == "move"
+    assert stop.order.auxPrice == 100.01
+    assert target.order.lmtPrice == 110.0
+    assert [o.orderType for _, o in ib.placed] == ["STP"]
+    assert ib.placed[0][1].transmit is True
+
+
+def test_a_short_gets_the_stop_below_its_average_on_the_tick(api, ib):
+    ib.set_holding(SPY, -10, market_price=99.0, average_cost=100.006)
+    stop = leg(ib, SPY, "STP", 10, action="BUY", price=105.0)
+
+    response = be_stop(api, SPY, -10)
+
+    assert response.status_code == 200
+    assert response.json()["break_even"] == 100.0
+    assert stop.order.auxPrice == 100.0
+
+
+def test_a_long_option_uses_the_average_per_contract(api, ib):
+    ib.set_holding(CALL, 3, market_price=3.0, average_cost=250.4)
+    stop = leg(ib, CALL, "STP", 3, price=1.5)
+
+    response = be_stop(api, CALL, 3)
+
+    assert response.status_code == 200
+    assert response.json()["break_even"] == 2.51
+    assert stop.order.auxPrice == 2.51
+
+
+def test_a_short_option_is_refused(api, ib):
+    ib.set_holding(CALL, -3, market_price=2.0, average_cost=250.0)
+
+    response = be_stop(api, CALL, -3)
+
+    assert response.status_code == 409
+    assert "short option" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_with_no_stop_leg_a_gtc_stop_covers_the_whole_holding(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 200
+    assert response.json()["action"] == "create"
+    ((contract, order),) = ib.placed
+    assert (order.orderType, order.action, order.totalQuantity) == ("STP", "SELL", 10)
+    assert order.auxPrice == 100.0
+    assert order.tif == "GTC"
+    assert order.outsideRth is False
+    assert contract.exchange == "SMART"
+    assert target.order.lmtPrice == 110.0
+
+
+def test_a_short_with_no_stop_leg_buys_to_cover(api, ib):
+    ib.set_holding(SPY, -4, market_price=99.0, average_cost=100.0)
+
+    assert be_stop(api, SPY, -4).status_code == 200
+    ((_, order),) = ib.placed
+    assert (order.action, order.totalQuantity, order.auxPrice) == ("BUY", 4, 100.0)
+
+
+def test_legs_covering_less_than_the_holding_say_how_much_is_uncovered(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 6, price=95.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 200
+    assert response.json()["uncovered"] == 4
+    assert "4" in response.json()["notice"]
+    assert [o.orderType for _, o in ib.placed] == ["STP"]
+
+
+def test_a_market_less_than_a_tick_in_profit_is_refused(api, ib):
+    ib.set_holding(SPY, 10, market_price=100.0, average_cost=100.0)
+    stop = leg(ib, SPY, "STP", 10, price=95.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "Not in profit yet"
+    assert ib.placed == []
+    assert stop.order.auxPrice == 95.0
+
+
+def test_exactly_one_tick_in_profit_is_enough(api, ib):
+    ib.set_holding(SPY, 10, market_price=100.01, average_cost=100.0)
+
+    assert be_stop(api, SPY, 10).status_code == 200
+
+
+def test_a_short_needs_the_market_below_its_average(api, ib):
+    ib.set_holding(SPY, -10, market_price=100.0, average_cost=100.0)
+
+    assert be_stop(api, SPY, -10).json()["error"] == "Not in profit yet"
+
+
+def test_an_own_trailing_stop_refuses(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "TRAIL", 10, price=0.5)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "Already trailing"
+    assert ib.placed == []
+
+
+def test_a_foreign_order_on_the_holding_refuses_with_its_reason(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    ib.open_orders = [make_trade(SPY, "SELL", 10, "STP", stop=90.0, perm_id=77)]
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "STP [77]" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_a_holding_that_changed_since_the_dialog_is_refused(api, ib):
+    ib.set_holding(SPY, 8, market_price=101.0, average_cost=100.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "now 8" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_a_holding_no_longer_held_is_refused(api, ib):
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "no longer held" in response.json()["error"]
+
+
+def test_the_daily_loss_limit_never_blocks_it(api, ib):
+    ib.set_daily_pnl(-100000)
+    ib.set_holding(SPY, 2, market_price=101.0, average_cost=100.0)
+
+    assert be_stop(api, SPY, 2).status_code == 200
+
+
+def test_it_needs_ib(api, ib):
+    ib.set_holding(SPY, 2, market_price=101.0, average_cost=100.0)
+    ib.connected = False
+
+    assert be_stop(api, SPY, 2).status_code == 503
+
+
+def test_a_modification_ib_does_not_confirm_is_refused(api, ib, monkeypatch):
+    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    ib.ignores_modifications = True
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "did not confirm" in response.json()["error"]
+
+
+def test_a_modification_ib_rejects_says_why(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    ib.modification_error = (201, "Order rejected")
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "Order rejected" in response.json()["error"]
+
+
+def test_a_created_stop_ib_rejects_is_refused(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    ib.rejects_orders = True
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "rejected" in response.json()["error"]
+
+
+def test_the_preview_tells_what_it_will_do(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.004)
+    leg(ib, SPY, "STP", 6, price=95.0)
+
+    body = preview(api, SPY).json()
+
+    assert body["eligible"] is True
+    assert body["reason"] is None
+    assert body["break_even"] == 100.01
+    assert body["quantity"] == 10
+    assert body["action"] == "move"
+    assert body["uncovered"] == 4
+    assert body["last"] == 101.0
+    assert ib.placed == []
+
+
+def test_the_preview_of_a_holding_with_no_stop_creates_one(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+
+    body = preview(api, SPY).json()
+
+    assert body["action"] == "create"
+    assert body["uncovered"] == 0
+
+
+def test_the_preview_says_why_it_is_not_eligible(api, ib):
+    ib.set_holding(SPY, 10, market_price=100.0, average_cost=100.0)
+
+    body = preview(api, SPY).json()
+
+    assert body["eligible"] is False
+    assert body["reason"] == "Not in profit yet"
+
+
+def test_the_preview_of_an_own_trail_is_not_eligible(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "TRAIL", 10, price=0.5)
+
+    body = preview(api, SPY).json()
+
+    assert body["eligible"] is False
+    assert body["reason"] == "Already trailing"
+
+
+def test_the_preview_of_a_holding_no_longer_held_is_refused(api, ib):
+    assert preview(api, SPY).status_code == 409
+
+
+async def test_a_second_action_on_the_same_holding_while_one_runs_is_refused(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    ib.ignores_modifications = True
+    gate = asyncio.Event()
+
+    async def sleep(_):
+        await gate.wait()
+
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=sleep)
+    first = asyncio.create_task(closer.break_even_stop(SPY.conId, 10))
+    await asyncio.sleep(0.01)
+
+    with pytest.raises(Refused, match="already being"):
+        await closer.break_even_stop(SPY.conId, 10)
+    with pytest.raises(Refused, match="already being"):
+        await closer.close(SPY.conId, 10, False)
+    first.cancel()

@@ -69,6 +69,12 @@ class CloseRequest(BaseModel):
     half: bool = False
 
 
+class BreakEvenRequest(BaseModel):
+    """What the BE Stop dialog confirms: the holding as shown (signed)."""
+
+    quantity: FiniteFloat
+
+
 class PriceRequest(BaseModel):
     """The new price of a live order, dragged on the contract chart (spec 32)."""
 

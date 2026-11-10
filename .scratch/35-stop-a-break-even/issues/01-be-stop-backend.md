@@ -4,14 +4,14 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Long and short shares, and long options, get the break-even on the right side of the tick
-- [ ] Stop legs of the Bracket are modified, the take profit is left alone
-- [ ] No stop leg: a `STP` GTC for the whole holding, not `outsideRth`
-- [ ] Legs covering less than the holding: done, with a notice saying how much is uncovered
-- [ ] Market less than a tick in profit: refused with `Not in profit yet`, nothing sent
-- [ ] Existing own `TRAIL`: refused with `Already trailing`
-- [ ] Foreign order on the holding, changed holding, concurrent action: refused with its reason
-- [ ] The Daily Loss Limit and the Budget never block it
-- [ ] pytest with the fake IB (`tests/conftest.py`)
+- [x] Long and short shares, and long options, get the break-even on the right side of the tick
+- [x] Stop legs of the Bracket are modified, the take profit is left alone
+- [x] No stop leg: a `STP` GTC for the whole holding, not `outsideRth`
+- [x] Legs covering less than the holding: done, with a notice saying how much is uncovered
+- [x] Market less than a tick in profit: refused with `Not in profit yet`, nothing sent
+- [x] Existing own `TRAIL`: refused with `Already trailing`
+- [x] Foreign order on the holding, changed holding, concurrent action: refused with its reason
+- [x] The Daily Loss Limit and the Budget never block it
+- [x] pytest with the fake IB (`tests/conftest.py`)
