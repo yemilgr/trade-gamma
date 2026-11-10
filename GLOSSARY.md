@@ -273,6 +273,14 @@ _Evitar_: vender, salida
 Cerrar la mitad de una tenencia, redondeada hacia arriba, tras reducir sus Brackets al tamaño que queda. Con una sola acción o contrato equivale a un Cierre.
 _Evitar_: cierre parcial, escalar
 
+**Stop de break-even (Break-Even Stop)**:
+Poner el stop de una tenencia entera en su precio medio, cuando el mercado ya está del lado del beneficio: sube el stop loss de su Bracket o, si no lo tiene, lo crea. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
+_Evitar_: stop a cero, breakeven
+
+**Trailing de break-even (Break-Even Trail)**:
+Cambiar el stop de una tenencia entera por un trailing stop que arranca en su precio medio y sigue al precio a la distancia que había entre el mercado y ese precio al pedirlo. El take profit de su Bracket se mantiene, y cuando uno de los dos se ejecuta el otro se cancela. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
+_Evitar_: trailing a cero
+
 **Presupuesto (Budget)**:
 El dinero que cada Apertura puede gastar: un porcentaje fijo del cash de la cuenta, recalculado en cada Apertura. No hay una bolsa para el día. Sin cash conocido no hay Presupuesto y se rechaza la Apertura que lo necesite.
 _Evitar_: presupuesto diario, bolsa, asignación
