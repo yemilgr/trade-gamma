@@ -99,7 +99,8 @@ def test_with_no_stop_leg_a_gtc_stop_covers_the_whole_holding(api, ib):
 
     assert response.status_code == 200
     assert response.json()["action"] == "create"
-    ((contract, order),) = ib.placed
+    contract, order = ib.placed[-1]
+    assert [o.orderType for _, o in ib.placed] == ["LMT", "STP"]
     assert (order.orderType, order.action, order.totalQuantity) == ("STP", "SELL", 10)
     assert order.auxPrice == 100.0
     assert order.tif == "GTC"
@@ -304,4 +305,97 @@ async def test_a_second_action_on_the_same_holding_while_one_runs_is_refused(ib)
         await closer.break_even_stop(SPY.conId, 10)
     with pytest.raises(Refused, match="already being"):
         await closer.close(SPY.conId, 10, False)
+    first.cancel()
+
+
+def test_a_created_stop_shares_an_oca_group_with_the_take_profit(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 200
+    (stop,) = [o for _, o in ib.placed if o.orderType == "STP"]
+    assert stop.ocaGroup and stop.ocaGroup != "a"
+    assert stop.ocaType == 1
+    assert target.order.ocaGroup == stop.ocaGroup
+    assert response.json()["order_ids"] == [stop.orderId]
+
+
+def test_a_created_stop_with_no_take_profit_is_alone(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+
+    assert be_stop(api, SPY, 10).status_code == 200
+    ((_, stop),) = ib.placed
+    assert stop.ocaGroup == ""
+
+
+def test_a_created_stop_ib_rejects_sends_the_take_profit_back_to_its_group(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    ib.rejects_types = {"STP"}
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert target.order.ocaGroup == "a"
+
+
+def test_the_moved_stops_report_the_permanent_id(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0, perm_id=41)
+
+    assert be_stop(api, SPY, 10).json()["order_ids"] == [41]
+
+
+def test_when_a_later_stop_is_rejected_the_ones_already_moved_go_back(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    first = leg(ib, SPY, "STP", 6, price=95.0, perm_id=1)
+    second = leg(ib, SPY, "STP", 4, price=96.0, perm_id=2, oca="b")
+    place = ib.placeOrder
+
+    def placing(contract, order):
+        if order.orderId == second.order.orderId and order.auxPrice == 100.0:
+            ib.errorEvent.emit(order.orderId, 201, "Order rejected", contract)
+            return second
+        return place(contract, order)
+
+    ib.placeOrder = placing
+
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "Order rejected" in response.json()["error"]
+    assert "put back" in response.json()["error"]
+    assert (first.order.auxPrice, second.order.auxPrice) == (95.0, 96.0)
+
+
+def test_the_preview_of_an_ineligible_holding_still_says_what_it_would_do(api, ib):
+    ib.set_holding(SPY, 10, market_price=100.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 6, price=95.0)
+
+    body = preview(api, SPY).json()
+
+    assert body["eligible"] is False
+    assert (body["action"], body["uncovered"]) == ("move", 4)
+
+
+async def test_the_preview_of_a_holding_being_worked_on_is_not_eligible(ib):
+    ib.accounts = ["DU815011"]
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    ib.ignores_modifications = True
+    gate = asyncio.Event()
+
+    async def sleep(_):
+        await gate.wait()
+
+    closer = Closer(ib, lambda: 11, now=lambda: datetime.now(UTC), sleep=sleep)
+    first = asyncio.create_task(closer.break_even_stop(SPY.conId, 10))
+    await asyncio.sleep(0.01)
+
+    body = await closer.break_even_preview(SPY.conId)
+
+    assert body["eligible"] is False
+    assert "already being" in body["reason"]
     first.cancel()

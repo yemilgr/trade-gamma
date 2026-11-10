@@ -717,6 +717,9 @@ describe("break-even buttons and dialog", () => {
     expect(breakEvenPlan("stop", stop)).toEqual({ lines: ["Break-even 12.34", "Move stop to 12.34"], refusal: null });
     expect(breakEvenPlan("stop", { ...stop, action: "create" })?.lines).toContain("Create stop at 12.34");
     expect(breakEvenPlan("stop", { ...stop, uncovered: 4 })?.lines).toContain("4 of 10 stay without a stop");
+    expect(breakEvenPlan("stop", { ...stop, quantity: -10, uncovered: 4 })?.lines).toContain(
+      "4 of 10 stay without a stop",
+    );
     const trailing = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, distance: 0.4, take_profit_kept: true };
     expect(breakEvenPlan("trail", trailing)?.lines).toEqual([
       "Break-even 12.34",

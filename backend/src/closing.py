@@ -146,11 +146,12 @@ class Closer:
         item = self._holding(con_id, None)
         plan = BreakEven.of(item)
         try:
+            self._check_free(con_id)
             await self._check_break_even(item, plan)
             reason = None
         except Refused as refused:
             reason = str(refused)
-        stops = [] if reason else self._stop_legs(item.contract, plan.action)
+        stops = self._stop_legs(item.contract, plan.action)
         covered = sum(int(t.order.totalQuantity) for t in stops)
         return {
             "eligible": reason is None,
@@ -162,13 +163,16 @@ class Closer:
             "uncovered": max(0, plan.size - covered) if stops else 0,
         }
 
+    def _check_free(self, con_id: int):
+        if con_id in self._closing:
+            raise Refused("This holding is already being worked on: wait for IB to answer")
+
     async def break_even_stop(self, con_id: int, quantity: float) -> dict:
         """Protect the holding at its break-even (spec 35, ADR 0009): the stop
         legs of this client's Brackets are moved to it, else a GTC `STP` for the
         whole holding is created. `quantity` is the signed holding the trader
         confirmed. Never refused for risk. One action at a time per holding."""
-        if con_id in self._closing:
-            raise Refused("This holding is already being worked on: wait for IB to answer")
+        self._check_free(con_id)
         self._closing.add(con_id)
         try:
             return await self._break_even_stop(con_id, quantity)
@@ -235,6 +239,8 @@ class Closer:
         """Resend each stop with its trigger at `price`; the take profit is
         not touched. Waits for IB to show the new trigger."""
         errors: list[str] = []
+        old = {t.order.orderId: t.order.auxPrice for t in stops}
+        sent: list[Trade] = []
 
         def on_error(req_id: int, code: int, text: str, _contract=None):
             if code not in WARNING_CODES and any(t.order.orderId == req_id for t in stops):
@@ -250,6 +256,7 @@ class Closer:
             for trade in stops:
                 if trade.order.auxPrice == price:
                     continue
+                sent.append(trade)
                 moved = copy.copy(trade.order)
                 moved.auxPrice = price
                 moved.transmit = True  # legs of a Bracket were placed untransmitted
@@ -263,13 +270,33 @@ class Closer:
             )
         finally:
             self.ib.errorEvent -= on_error
+        failure = None
         if errors:
-            raise Refused(f"IB rejected the stop on {name}: {errors[0]}")
-        if rejected():
-            raise Refused(f"IB rejected the stop on {name}")
-        if not all(t.order.auxPrice == price for t in stops):
-            raise Refused(f"IB did not confirm moving the stop on {name}")
-        return [t.order.permId or t.order.orderId for t in stops]
+            failure = f"IB rejected the stop on {name}: {errors[0]}"
+        elif rejected():
+            failure = f"IB rejected the stop on {name}"
+        elif not all(t.order.auxPrice == price for t in stops):
+            failure = f"IB did not confirm moving the stop on {name}"
+        if failure:
+            raise Refused(failure + self._unmove(sent, old, name))
+        return [_ident(t.order) for t in stops]
+
+    def _unmove(self, sent: list[Trade], old: dict, name: str) -> str:
+        """Send the stops this call moved back to the trigger they had; returns
+        what to add to the refusal ('' when none had been sent)."""
+        back = [t for t in sent if not t.isDone()]
+        for trade in back:
+            restored = copy.copy(trade.order)
+            restored.auxPrice = old[trade.order.orderId]
+            restored.transmit = True
+            self.ib.placeOrder(routable(trade.contract), restored)
+            log.info(
+                "BE Stop: %s [%s] on %s put back to %s",
+                restored.orderType, restored.orderId, name, restored.auxPrice,
+            )
+        if not back:
+            return ""
+        return "; the stops already moved were put back" if len(sent) > 1 else "; it was put back"
 
     async def _create_stop(self, contract, plan: "BreakEven", name: str) -> int:
         order = Order(
@@ -280,8 +307,34 @@ class Closer:
             tif="GTC",
             outsideRth=False,
         )
-        trade = await self._send(contract, order, name, "the stop")
-        return trade.order.orderId
+        targets = self._take_profits(contract, plan)
+        before = {}
+        if targets:
+            # One OCA group with the take profit, or both could fill and leave
+            # an option short
+            group = self._new_group(contract)
+            before = await self._regroup(targets, group, name)
+            order.ocaGroup, order.ocaType = group, 1
+        try:
+            trade = await self._send(contract, order, name, "the stop")
+        except OrderFailed as failed:
+            await self._drop_failed(failed, name)
+            self._ungroup(targets, before)
+            raise
+        return _ident(trade.order)
+
+    def _new_group(self, contract) -> str:
+        return f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}"
+
+    async def _drop_failed(self, failed: "OrderFailed", name: str):
+        """Cancel an order IB did not accept (it may still take it late) and
+        tell the page when IB gave no reason."""
+        trade = failed.trade
+        if not trade.isDone():
+            self.ib.cancelOrder(trade.order)
+            await self._wait_until(trade.isDone)
+        if self.reject and not failed.reported:
+            self.reject(trade, 0, failed.text or f"IB did not accept the {trade.order.orderType} order on {name}")
 
     async def _send(self, contract, order: Order, name: str, what: str) -> Trade:
         """Place a new order and wait until IB accepts it. Refused (`OrderFailed`)
@@ -324,6 +377,7 @@ class Closer:
         item = self._holding(con_id, None)
         plan = BreakEven.of(item)
         try:
+            self._check_free(con_id)
             await self._check_break_even(item, plan, "BE Trail")
             reason = None
         except Refused as refused:
@@ -346,8 +400,7 @@ class Closer:
         cancelled and confirmed, then the `TRAIL` is sent; if it fails the stops
         are put back. `quantity` is the signed holding the trader confirmed.
         One action at a time per holding."""
-        if con_id in self._closing:
-            raise Refused("This holding is already being worked on: wait for IB to answer")
+        self._check_free(con_id)
         self._closing.add(con_id)
         try:
             return await self._break_even_trail(con_id, quantity)
@@ -367,7 +420,7 @@ class Closer:
             raise Refused("Not in profit yet")
         targets = self._take_profits(contract, plan)
         stops = self._stop_legs(contract, plan.action)
-        group = f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}" if targets else ""
+        group = self._new_group(contract) if targets else ""
 
         before = {}
         if targets:
@@ -389,13 +442,13 @@ class Closer:
         try:
             sent = await self._send(contract, trail, name, "the trailing stop")
         except OrderFailed as failed:
-            await self._give_up_trail(failed, stops, group, contract, name)
+            await self._give_up_trail(failed, stops, targets, before, contract, name)
             raise
         return {
             "action": "trail",
             "break_even": plan.price,
             "quantity": item.position,
-            "order_ids": [sent.order.orderId],
+            "order_ids": [_ident(sent.order)],
             "distance": distance,
             "take_profit_kept": bool(targets),
             "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind",
@@ -483,16 +536,14 @@ class Closer:
             f"not sent and the stop may still protect it{problems}"
         )
 
-    async def _give_up_trail(self, failed: "OrderFailed", stops, group, contract, name):
+    async def _give_up_trail(self, failed: "OrderFailed", stops, targets, before, contract, name):
         """The `TRAIL` did not go through: cancel it (IB may still accept it
-        late), put each cancelled stop back and say so."""
-        trade = failed.trade
-        if not trade.isDone():
-            self.ib.cancelOrder(trade.order)
-            await self._wait_until(trade.isDone)
-        if self.reject and not failed.reported:
-            self.reject(trade, 0, failed.text or f"IB did not accept the TRAIL order on {name}")
-        problems = await self._restore(stops, group, contract, name)
+        late), send the take profits back to the OCA group they were in, put
+        each cancelled stop back in that same group (its Bracket parent, long
+        filled, is not restored) and say so."""
+        await self._drop_failed(failed, name)
+        self._ungroup(targets, before)
+        problems = await self._restore(stops, None, contract, name)
         if not stops:
             raise Refused(f"{failed}; the holding has no trailing stop")
         if problems:
@@ -620,7 +671,7 @@ class Closer:
                 else ""
             )
             raise Refused(f"IB did not confirm cancelling the order on {name}{hint}")
-        return {"cancelled": [t.order.permId or t.order.orderId for t in group]}
+        return {"cancelled": [_ident(t.order) for t in group]}
 
     async def change_price(self, order_id: int, price: float) -> dict:
         """Resend a live order with only its price changed (spec 32, ADR 0007):
@@ -937,6 +988,8 @@ class BreakEven:
     tick: float
     long: bool
     size: int
+    option: bool = False
+    index: bool = False
 
     @classmethod
     def of(cls, item) -> "BreakEven":
@@ -946,7 +999,14 @@ class BreakEven:
         tick = option_tick(average, contract.symbol in INDICES) if contract.secType == "OPT" else 0.01
         steps = round(average / tick, 6)  # floats: 100.0 / 0.01 may be 10000.000000000002
         steps = math.ceil(steps) if long else math.floor(steps)
-        return cls(round(steps * tick, 2), tick, long, abs(int(item.position)))
+        return cls(
+            round(steps * tick, 2),
+            tick,
+            long,
+            abs(int(item.position)),
+            contract.secType == "OPT",
+            contract.symbol in INDICES,
+        )
 
     @property
     def action(self) -> str:
@@ -955,8 +1015,11 @@ class BreakEven:
 
     def distance(self, last: float) -> float:
         """How far the market is from the break-even, on the tick: what a
-        trailing stop trails by to start there."""
-        return on_tick(abs(last - self.price), self.tick)
+        trailing stop trails by to start there. On the coarser tick of the
+        break-even and of the last: an option's tick changes with its price
+        and the trailing stop moves at the last's."""
+        tick = max(self.tick, option_tick(last, self.index)) if self.option else self.tick
+        return on_tick(abs(last - self.price), tick)
 
     def in_profit(self, last: float) -> bool:
         """Whether the market is at least a tick on the profit side."""
@@ -964,6 +1027,12 @@ class BreakEven:
             return False
         gap = round((last - self.price) / self.tick, 6)
         return gap >= 1 if self.long else gap <= -1
+
+
+def _ident(order: Order) -> int:
+    """The id the orders list shows for an order: the permanent one, else the
+    client's."""
+    return order.permId or order.orderId
 
 
 def _active_legs(resting: list[Trade], action: str) -> list[Trade]:

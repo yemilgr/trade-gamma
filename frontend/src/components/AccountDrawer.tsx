@@ -11,6 +11,8 @@ import {
   limitParts,
   type TradingLimits,
   accountSummary,
+  breakEvenDisabled,
+  type BreakEvenKind,
   clampDrawerHeight,
   formatAmount,
   formatMoney,
@@ -30,8 +32,6 @@ import {
   type RowTarget,
   sideTone,
   sortPositions,
-  breakEvenDisabled,
-  type BreakEvenKind,
   sortTrades,
   typeTone,
   ACTIVITY_TABS,
@@ -48,9 +48,9 @@ import type {
   TradeSummaryRow,
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
-import { CloseDialog } from "./CloseDialog.tsx";
 import { BreakEvenDialog } from "./BreakEvenDialog.tsx";
 import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
+import { CloseDialog } from "./CloseDialog.tsx";
 
 type Props = {
   // As last heard; null before the backend has any

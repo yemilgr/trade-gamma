@@ -264,7 +264,7 @@ export function breakEvenPlan(
   if (kind === "stop") {
     lines.push(`${preview.action === "move" ? "Move stop to" : "Create stop at"} ${price}`);
     if (preview.uncovered)
-      lines.push(`${preview.uncovered} of ${preview.quantity} stay without a stop`);
+      lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a stop`);
   } else {
     lines.push(`Trail from ${price}, ${CENTS.format(preview.distance ?? 0)} behind`);
     if (preview.take_profit_kept) lines.push("The take profit stays");

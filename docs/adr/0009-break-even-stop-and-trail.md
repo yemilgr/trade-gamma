@@ -10,8 +10,8 @@ ADR 0007 let a live order's price be dragged and nothing else: no new type, no n
 
 - Both actions live on the Account drawer's holdings rows, next to Close and Close Half, and run through the backend path of `closing.py`. They are never refused for risk (they only reduce it), only while orders of other applications that this client can't manage rest on the holding, or while the holding already has a `TRAIL` of this client.
 - The break-even is the holding's average price, with no commissions, snapped to the tick on the profit side. Both need the market at least one tick on the profit side; otherwise the button is disabled and the backend refuses.
-- **Break-Even Stop**: the Bracket's stop legs are modified to the break-even (as 0007). With no stop leg, a GTC `STP` is created for the whole holding; if the legs cover less than the holding, the notice says so.
-- **Break-Even Trail**: the take profit and the new `TRAIL` share an OCA group, so only one can close the holding (options are never sold short, 0006). Order: regroup the take profit; cancel the stop leg and wait for IB; send the `TRAIL`, GTC, trailing by `last − break-even`; if it fails, put a `STP` back at the cancelled leg's price and show an IB rejection.
+- **Break-Even Stop**: the Bracket's stop legs are modified to the break-even (as 0007). With no stop leg, a GTC `STP` is created for the whole holding, in an OCA group with the take profit if there is one (else both could fill and leave an option short); if the legs cover less than the holding, the notice says so.
+- **Break-Even Trail**: the take profit and the new `TRAIL` share an OCA group, so only one can close the holding (options are never sold short, 0006). Order: regroup the take profit; cancel the stop leg and wait for IB; send the `TRAIL`, GTC, trailing by `last − break-even`; if it fails, put the take profit and a `STP` back in the groups they had, at the cancelled leg's price, and show an IB rejection.
 - Long and short shares, and long options; PAPER sends on click, LIVE asks first (0007).
 
 ## Considered options
@@ -30,3 +30,5 @@ ADR 0007 let a live order's price be dragged and nothing else: no new type, no n
 - BE Trail also sets `trailStopPrice` (the break-even, as the starting stop) and `ocaType` 1 on the take profit and the `TRAIL`; both are guesses until checked in PAPER.
 - LIVE asks a second confirm click (`Yes, BE Stop on LIVE`), as 0007.
 - A trailing stop with a distance smaller than the cushion would stop out sooner, which is why the distance is not asked.
+- If one of several stops is rejected while moving them to the break-even, the ones already moved are sent back to their old trigger.
+- The trail distance is snapped to the coarser of the ticks at the break-even and at the last price.

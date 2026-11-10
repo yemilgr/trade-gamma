@@ -24,7 +24,7 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .models import ET
-from .orders import BreakEvenRequest, CloseRequest,OpenRequest, Orders, PriceRequest
+from .orders import BreakEvenRequest, CloseRequest, OpenRequest, Orders, PriceRequest
 from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections

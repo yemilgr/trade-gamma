@@ -335,7 +335,8 @@ def test_a_trail_ib_rejects_with_an_error_restores_the_stop_and_reaches_the_page
     assert (restored.order.action, restored.order.totalQuantity) == ("SELL", 10)
     assert restored.order.auxPrice == 95.0
     assert restored.order.tif == "GTC"
-    assert restored.order.ocaGroup == target.order.ocaGroup != "a"
+    # the stop and the take profit are back in the group they shared
+    assert restored.order.ocaGroup == target.order.ocaGroup == "a"
     assert exposure(ib) == 10
 
 
@@ -384,6 +385,7 @@ def test_a_trail_ib_does_not_confirm_is_cancelled_before_the_stop_comes_back(
         ("cancel", "STP"),
         ("place", "TRAIL"),
         ("cancel", "TRAIL"),
+        ("place", "LMT"),  # the take profit back to its group, then the stop
         ("place", "STP"),
     ]
     assert [t.order.orderType for t in ib.openTrades() if t.order.orderType != "LMT"] == ["STP"]
@@ -398,7 +400,7 @@ def test_with_no_take_profit_a_failed_trail_puts_the_stop_back_alone(api, ib):
 
     (restored,) = ib.openTrades()
     assert (restored.order.orderType, restored.order.auxPrice) == ("STP", 95.0)
-    assert restored.order.ocaGroup == ""
+    assert restored.order.ocaGroup == "a"  # the group it had
 
 
 def test_a_failed_trail_with_no_stop_leg_has_nothing_to_restore(api, ib):
@@ -492,3 +494,15 @@ async def test_a_second_action_on_the_same_holding_while_one_runs_is_refused(ib)
     with pytest.raises(Refused, match="already being"):
         await closer.break_even_stop(SPY.conId, 10)
     first.cancel()
+
+
+def test_the_distance_is_on_the_tick_of_the_price_the_trail_moves_at(api, ib):
+    spx = Option("SPX", "20261106", 6500, "C", "SMART", "100", "USD", conId=800651)
+    # break-even 2.00 trades on a cent, the last 3.28 on a nickel
+    ib.set_holding(spx, 2, market_price=3.28, average_cost=200.0)
+
+    body = preview(api, spx).json()
+
+    assert body["distance"] == 1.3
+    assert be_trail(api, spx, 2).status_code == 200
+    assert new_orders(ib, "TRAIL")[0].auxPrice == 1.3
