@@ -157,24 +157,25 @@ export const PREMARKET: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyE',
 }
 
-// Hides or shows every drawing, keeping them. ⌘⌥H on a Mac (Ctrl+Alt+H
+// Hides or shows every drawing, keeping them. ⌘⌥⇧H on a Mac (Ctrl+Alt+Shift+H
 // elsewhere); by the key's place, since ⌥H types ˙. ⌥H alone is the line tool
+// and ⌘⌥H alone is HIDE_OVERLAYS
 export const HIDE_DRAWINGS: Shortcut = {
-  hint: IS_MAC ? '⌘⌥H' : 'Ctrl Alt H',
-  keys: IS_MAC ? 'Meta+Alt+H' : 'Control+Alt+H',
+  hint: IS_MAC ? '⌘⌥⇧H' : 'Ctrl Alt Shift H',
+  keys: IS_MAC ? 'Meta+Alt+Shift+H' : 'Control+Alt+Shift+H',
   description: 'Show or hide drawings',
   matches: (event, mac = IS_MAC) =>
-    event.altKey && !event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
+    event.altKey && event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
 }
 
 // Hides or shows the GEX, liquidity and indicators on every chart, keeping
-// their settings. ⌘⌥⇧H on a Mac; by the key's place. ⌘⌥H alone is HIDE_DRAWINGS
+// their settings. ⌘⌥H on a Mac; by the key's place. ⌘⌥⇧H is HIDE_DRAWINGS
 export const HIDE_OVERLAYS: Shortcut = {
-  hint: IS_MAC ? '⌘⌥⇧H' : 'Ctrl Alt Shift H',
-  keys: IS_MAC ? 'Meta+Alt+Shift+H' : 'Control+Alt+Shift+H',
+  hint: IS_MAC ? '⌘⌥H' : 'Ctrl Alt H',
+  keys: IS_MAC ? 'Meta+Alt+H' : 'Control+Alt+H',
   description: 'Show or hide GEX, liquidity and indicators',
   matches: (event, mac = IS_MAC) =>
-    event.altKey && event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
+    event.altKey && !event.shiftKey && modifier(event, mac) && event.code === 'KeyH',
 }
 
 // The active chart taking the whole layout, or back to it. By the key, the

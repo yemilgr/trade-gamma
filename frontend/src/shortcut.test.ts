@@ -531,34 +531,33 @@ describe('isDuplicateDrag', () => {
 })
 
 describe('HIDE_OVERLAYS', () => {
-  test('is ⌘⌥⇧H on a Mac and Ctrl+Alt+Shift+H elsewhere, by the key', () => {
-    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(true)
-    expect(HIDE_OVERLAYS.matches(press('H', 'KeyH', { altKey: true, ctrlKey: true, shiftKey: true }), false)).toBe(true)
-  })
-
-  test('needs all three modifiers, and is not ⌘⌥H nor ⌥⇧H', () => {
-    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(false)
-    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, shiftKey: true }), true)).toBe(false)
-    expect(HIDE_OVERLAYS.matches(press('H', 'KeyH', { metaKey: true, shiftKey: true }), true)).toBe(false)
-    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
-  })
-})
-
-describe('HIDE_DRAWINGS', () => {
   test('is ⌘⌥H on a Mac and Ctrl+Alt+H elsewhere, by the key', () => {
-    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(true)
-    expect(HIDE_DRAWINGS.matches(press('h', 'KeyH', { altKey: true, ctrlKey: true }), false)).toBe(true)
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(true)
+    expect(HIDE_OVERLAYS.matches(press('h', 'KeyH', { altKey: true, ctrlKey: true }), false)).toBe(true)
   })
 
   test('needs both modifiers, so ⌥H alone stays the line tool', () => {
     const alone = press('˙', 'KeyH', { altKey: true })
-    expect(HIDE_DRAWINGS.matches(alone, true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(alone, true)).toBe(false)
     expect(HLINE_TOOL.matches(alone)).toBe(true)
     const both = press('˙', 'KeyH', { altKey: true, metaKey: true })
     expect(HLINE_TOOL.matches(both)).toBe(false)
-    expect(HIDE_DRAWINGS.matches(press('h', 'KeyH', { metaKey: true }), true)).toBe(false)
-    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
-    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, ctrlKey: true }), true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(press('h', 'KeyH', { metaKey: true }), true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
+    expect(HIDE_OVERLAYS.matches(press('˙', 'KeyH', { altKey: true, ctrlKey: true }), true)).toBe(false)
+  })
+})
+
+describe('HIDE_DRAWINGS', () => {
+  test('is ⌘⌥⇧H on a Mac and Ctrl+Alt+Shift+H elsewhere, by the key', () => {
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true, shiftKey: true }), true)).toBe(true)
+    expect(HIDE_DRAWINGS.matches(press('H', 'KeyH', { altKey: true, ctrlKey: true, shiftKey: true }), false)).toBe(true)
+  })
+
+  test('needs all three modifiers, and is not ⌘⌥H nor ⌥⇧H', () => {
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, metaKey: true }), true)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('˙', 'KeyH', { altKey: true, shiftKey: true }), true)).toBe(false)
+    expect(HIDE_DRAWINGS.matches(press('H', 'KeyH', { metaKey: true, shiftKey: true }), true)).toBe(false)
   })
 
   test('is in the help, after the rectangle', () => {
