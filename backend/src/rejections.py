@@ -48,11 +48,17 @@ class Rejections:
                 break
         else:
             return
-        log.warning("IB rejected order %s (%s): %s", req_id, code, text)
+        self.report(trade, code, text)
+
+    def report(self, trade, code: int, text: str):
+        """Tell the pages an order of this client was turned down: for the
+        rejections IB answers without an error (an order that goes `Inactive`)."""
+        order = trade.order
+        log.warning("IB rejected order %s (%s): %s", order.orderId, code, text)
         self.notify(
             {
                 "type": "order_rejected",
-                "order_id": req_id,
+                "order_id": order.orderId,
                 "symbol": trade.contract.symbol,
                 "action": order.action,
                 "code": code,

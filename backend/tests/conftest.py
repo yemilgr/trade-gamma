@@ -197,6 +197,10 @@ class FakeIB:
         # another Trade object than the one placeOrder returns
         self.modifies_by_event = False
         self.rejects_orders = False
+        # New orders of these types are turned down (Inactive), some with IB's
+        # error (type -> (code, text)) for the order's id
+        self.rejects_types: set[str] = set()
+        self.placement_errors: dict[str, tuple[int, str]] = {}
         self._order_ids = itertools.count(100)
         self.updatePortfolioEvent = Event("updatePortfolioEvent")
         self.pnlSingleEvent = Event("pnlSingleEvent")
@@ -338,12 +342,18 @@ class FakeIB:
                     trade.order.totalQuantity = order.totalQuantity
                     trade.order.lmtPrice = order.lmtPrice
                     trade.order.auxPrice = order.auxPrice
+                    trade.order.ocaGroup = order.ocaGroup
+                    trade.order.ocaType = order.ocaType
                 if self.rejects_modifications:
                     trade.orderStatus.status = "Inactive"
                 return trade
-        return self.rest(
-            contract, order, "Inactive" if self.rejects_orders else self.order_status
-        )
+        rejected = self.rejects_orders or order.orderType in self.rejects_types
+        trade = self.rest(contract, order, "Inactive" if rejected else self.order_status)
+        if order.orderType in self.placement_errors:
+            code, text = self.placement_errors[order.orderType]
+            trade.orderStatus.status = "Inactive"
+            self.errorEvent.emit(order.orderId, code, text, contract)
+        return trade
 
     def cancelOrder(self, order: Order):
         self.cancelled.append(order)

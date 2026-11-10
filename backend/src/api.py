@@ -287,7 +287,13 @@ def create_app(
     account = AccountStream(
         connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
     )
-    closer = Closer(connection.ib, lambda: connection.config.ib_client_id, now=now, sleep=sleep)
+    closer = Closer(
+        connection.ib,
+        lambda: connection.config.ib_client_id,
+        now=now,
+        sleep=sleep,
+        reject=lambda trade, code, text: rejections.report(trade, code, text),
+    )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
@@ -478,6 +484,24 @@ def create_app(
         `{"error"}` when refused."""
         try:
             return await closer.break_even_stop(con_id, body.quantity)
+        finally:
+            await account.refresh_orders()
+
+    @app.get("/api/break-even-trail/{con_id}")
+    async def break_even_trail_preview(con_id: int):
+        """What BE Trail would do to the holding now (spec 35): its break-even,
+        quantity, the trail `distance` and whether the take profit is kept
+        (`take_profit_kept`), and whether it is `eligible`, else the `reason`.
+        Sends nothing."""
+        return await closer.break_even_trail_preview(con_id)
+
+    @app.post("/api/break-even-trail/{con_id}")
+    async def break_even_trail(con_id: int, body: BreakEvenRequest):
+        """Replace the holding's stop with a trailing stop that starts at its
+        break-even (spec 35, ADR 0009); `quantity` is the signed holding the
+        trader confirmed. A 409 `{"error"}` when refused."""
+        try:
+            return await closer.break_even_trail(con_id, body.quantity)
         finally:
             await account.refresh_orders()
 

@@ -4,12 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Take profit and `TRAIL` share an `ocaGroup`; the cancelled stop and the `TRAIL` are never both live
-- [ ] A rejected `ocaGroup` change leaves everything as it was
-- [ ] A failed `TRAIL` restores the `STP` and reaches the page as an `order_rejected` message
-- [ ] No take profit: the `TRAIL` goes alone; no stop leg: it just covers the holding
-- [ ] Cushion under a tick: refused with its reason, nothing sent
-- [ ] Options are never left short in any path (a test per failure step)
-- [ ] pytest with the fake IB
+- [x] Take profit and `TRAIL` share an `ocaGroup`; the cancelled stop and the `TRAIL` are never both live
+- [x] A rejected `ocaGroup` change leaves everything as it was
+- [x] A failed `TRAIL` restores the `STP` and reaches the page as an `order_rejected` message
+- [x] No take profit: the `TRAIL` goes alone; no stop leg: it just covers the holding
+- [x] Cushion under a tick: refused with its reason, nothing sent
+- [x] Options are never left short in any path (a test per failure step)
+- [x] pytest with the fake IB
