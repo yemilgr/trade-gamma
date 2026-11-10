@@ -4,11 +4,11 @@
 
 **Blocked by:** none (the callback is wired in 03)
 
-**Status:** todo
+**Status:** done
 
-- [ ] The side rule, tick snapping and trail distance are covered by vitest, for long and short
-- [ ] The bar follows the cursor, snapped to the tick, with the pill text of each kind
-- [ ] Red and inert on the wrong side of the market
-- [ ] One click on a valid price calls `onProtect` once and disarms; Escape disarms without calling
-- [ ] It doesn't fight the order-line drag, the drawing tools or Alt+click
-- [ ] Not armable on other charts, past sessions, or without a holding
+- [x] The side rule, tick snapping and trail distance are covered by vitest, for long and short
+- [x] The bar follows the cursor, snapped to the tick, with the pill text of each kind
+- [x] Red and inert on the wrong side of the market
+- [x] One click on a valid price calls `onProtect` once and disarms; Escape disarms without calling
+- [x] It doesn't fight the order-line drag, the drawing tools or Alt+click
+- [x] Not armable on other charts, past sessions, or without a holding

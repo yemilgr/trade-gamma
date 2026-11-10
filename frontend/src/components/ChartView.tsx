@@ -39,6 +39,7 @@ import type {
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import { linesDrawn, type OrderLine, type PendingMove } from '../orderLines.ts'
+import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import { marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
@@ -211,6 +212,13 @@ type Props = {
   fillMarks: readonly FillMark[]
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
+  // The protective order armed on this chart (spec 37), if any: only where it
+  // draws its order lines. What hears the click that places it, a click where
+  // it can't be placed, and Escape
+  protect: { kind: ProtectKind; protection: Protection } | null
+  onProtect: (request: ProtectRequest) => void
+  onProtectRefused: (text: string) => void
+  onProtectCancel: () => void
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -262,6 +270,10 @@ export function ChartView({
   fillMarks,
   onOrderMove,
   onOrderRejected,
+  protect,
+  onProtect,
+  onProtectRefused,
+  onProtectCancel,
   maximize,
   onReport,
   onLoaded,
@@ -956,6 +968,10 @@ export function ChartView({
         fillMarks={placedMarks}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
+        protect={linesShown ? protect : null}
+        onProtect={onProtect}
+        onProtectRefused={onProtectRefused}
+        onProtectCancel={onProtectCancel}
         onCrosshair={(at) => {
           crosshairs.publish(index, at && crosshairName !== null ? { ...at, symbol: crosshairName } : null)
         }}

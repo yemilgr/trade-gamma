@@ -489,6 +489,7 @@ function App() {
     },
     [account, sendMove],
   )
+  const noProtect = useCallback(() => {}, [])
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
     [noticeMove],
@@ -1261,6 +1262,10 @@ function App() {
                 fillMarks={fillMarks}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
+                protect={null}
+                onProtect={noProtect}
+                onProtectRefused={noticeMove}
+                onProtectCancel={noProtect}
                 maximize={
                   shownCount > 1
                     ? {

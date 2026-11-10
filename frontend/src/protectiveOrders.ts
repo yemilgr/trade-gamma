@@ -1,0 +1,146 @@
+// Protective orders from the chart (spec 37, ADR 0010): a stop, a take profit
+// or a trailing stop for a whole holding, placed with a shortcut and a click.
+// Pure: the bar that follows the cursor is chart/orderBarPrimitive.ts and the
+// pointer is GexChart's. The backend decides (closing.py's `_check_protect`);
+// this mirrors its side rule so the bar shows a refusal before the click.
+
+import { formatPrice } from './account.ts'
+import { INDICES } from './launcher.ts'
+import { optionTick, snapToTick } from './orderLines.ts'
+import type { PositionRow } from './types.ts'
+
+export type ProtectKind = 'stop' | 'take_profit' | 'trail'
+
+/** The three kinds, one shortcut each. */
+export const KINDS: readonly ProtectKind[] = ['stop', 'take_profit', 'trail']
+
+// What each kind is called in a sentence, and its pill's prefix
+const NAMES: Record<ProtectKind, string> = {
+  stop: 'stop',
+  take_profit: 'take profit',
+  trail: 'trailing stop',
+}
+const PREFIXES: Record<ProtectKind, string> = { stop: 'STOP', take_profit: 'TP', trail: 'TRAIL' }
+
+/** A holding that can be protected, as the bar needs it. */
+export type Protection = {
+  // The holding's id (its conId), which the backend is addressed with
+  id: number
+  // What the texts call it: the symbol, or the option's name
+  name: string
+  // The signed quantity as shown: what the backend checks hasn't changed
+  quantity: number
+  long: boolean
+  option: boolean
+  index: boolean
+  // The market price per share or contract, null while unknown
+  last: number | null
+}
+
+/**
+ * The holding as the bar needs it: null when there is nothing to protect
+ * (no holding, a short option, a fractional quantity). The market price is the
+ * holding's market value per share or contract, as IB's portfolio has it.
+ */
+export function protectionOf(held: PositionRow | undefined, name: string): Protection | null {
+  if (held === undefined || held.qty === 0) return null
+  const option = held.sec_type === 'OPT'
+  if (option && held.qty < 0) return null
+  if (!Number.isInteger(held.qty)) return null
+  const multiplier = option ? 100 : 1
+  const last =
+    held.market_value === null ? null : Math.abs(held.market_value / (held.qty * multiplier))
+  return {
+    id: held.id,
+    name,
+    quantity: held.qty,
+    long: held.qty > 0,
+    option,
+    index: option && held.symbol in INDICES,
+    last: last !== null && Number.isFinite(last) && last > 0 ? last : null,
+  }
+}
+
+/** Why the shortcut can't arm, or null when it can. */
+export function armRefusal(
+  kind: ProtectKind,
+  drawn: boolean,
+  protection: Protection | null,
+): string | null {
+  if (!drawn) return `Open a contract chart or a ticker's latest session to place a ${NAMES[kind]}`
+  if (protection === null) return `There is no holding here to place a ${NAMES[kind]} on`
+  if (protection.last === null) return `${protection.name} has no market price yet`
+  return null
+}
+
+// The tick at a price: an option's rules, a cent for a share
+function tickAt(price: number, protection: Protection): number {
+  return protection.option ? optionTick(price, protection.index) : 0.01
+}
+
+/** The trailing distance a trail started at `price` trails by: on the coarser tick of that price and the market. */
+export function trailDistance(price: number, protection: Protection): number {
+  const last = protection.last ?? price
+  const tick = Math.max(tickAt(price, protection), tickAt(last, protection))
+  return Math.round(Math.round(Math.abs(last - price) / tick) * tick * 100) / 100
+}
+
+/** The bar at a raw price: snapped to the tick, whether it may be placed, and why not. */
+export type Bar = {
+  kind: ProtectKind
+  price: number
+  valid: boolean
+  reason: string | null
+  // The pill's text (`STOP 4.10`, `TRAIL 4.10 · 0.40`)
+  label: string
+}
+
+/**
+ * Where the bar is for a raw price. A stop (and where a trail starts) is on the
+ * loss side of the market and a take profit on the profit side, a tick away at
+ * least: below for a long's stop and above for its take profit, the other way
+ * round for a short. A stop above the average price but below the market is
+ * valid: it locks profit.
+ */
+export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
+  const price = Math.max(snapToTick(raw, protection.index), 0.01)
+  const label =
+    kind === 'trail'
+      ? `${PREFIXES[kind]} ${formatPrice(price)} · ${formatPrice(trailDistance(price, protection))}`
+      : `${PREFIXES[kind]} ${formatPrice(price)}`
+  const last = protection.last
+  if (last === null) return { kind, price, valid: false, reason: `${protection.name} has no market price yet`, label }
+  const below = protection.long === (kind !== 'take_profit')
+  // Rounded as the backend does: 100.0 / 0.01 is not whole in floats
+  const gap = Math.round(((price - last) / tickAt(price, protection)) * 1e6) / 1e6
+  const reason =
+    below && gap > -1
+      ? `A ${NAMES[kind]} must be below the market (${formatPrice(last)})`
+      : !below && gap < 1
+        ? `A ${NAMES[kind]} must be above the market (${formatPrice(last)})`
+        : null
+  return { kind, price, valid: reason === null, reason, label }
+}
+
+/** What the backend is sent. */
+export type ProtectRequest = { kind: ProtectKind; price: number; quantity: number }
+
+/** The request a click at a bar makes, or null if the bar can't be placed. */
+export function requestOf(bar: Bar, protection: Protection): ProtectRequest | null {
+  return bar.valid ? { kind: bar.kind, price: bar.price, quantity: protection.quantity } : null
+}
+
+/** The notice for a click the model refuses. */
+export function refusalNotice(bar: Bar, protection: Protection): string {
+  return `Couldn't place the ${NAMES[bar.kind]} on ${protection.name}: ${bar.reason ?? 'not valid'}`
+}
+
+/** What the one-shot bar says it is doing, for the arming notice. */
+export function armedHint(kind: ProtectKind): string {
+  return `Click to place a ${NAMES[kind]}: Esc cancels`
+}
+
+/** Whether pressing the same kind's shortcut again cancels it (else it switches kind). */
+export function nextArmed(current: ProtectKind | null, pressed: ProtectKind): ProtectKind | null {
+  return current === pressed ? null : pressed
+}

@@ -1,0 +1,200 @@
+import { describe, expect, test } from "vitest";
+import {
+  armRefusal,
+  barAt,
+  nextArmed,
+  protectionOf,
+  refusalNotice,
+  requestOf,
+  trailDistance,
+  type Protection,
+} from "./protectiveOrders.ts";
+import type { PositionRow } from "./types.ts";
+
+const SPY: PositionRow = {
+  id: 756733,
+  symbol: "SPY",
+  sec_type: "STK",
+  underlying: null,
+  expiry: null,
+  strike: null,
+  right: null,
+  qty: 10,
+  avg_price: 100,
+  cost: 1000,
+  market_value: 1015,
+  unrealized: 15,
+  unrealized_pct: 1.5,
+  realized: null,
+  realized_pct: null,
+};
+const CALL: PositionRow = {
+  ...SPY,
+  id: 800650,
+  sec_type: "OPT",
+  underlying: "SPY",
+  expiry: "20261106",
+  strike: 650,
+  right: "C",
+  qty: 2,
+  avg_price: 2.5,
+  market_value: 800,
+};
+
+function long(over: Partial<Protection> = {}): Protection {
+  return { ...protectionOf(SPY, "SPY")!, ...over };
+}
+function short(over: Partial<Protection> = {}): Protection {
+  return { ...protectionOf({ ...SPY, qty: -10, market_value: -990 }, "SPY")!, ...over };
+}
+
+describe("protectionOf", () => {
+  test("a long share holding: the market price is its market value per share", () => {
+    expect(protectionOf(SPY, "SPY")).toEqual({
+      id: 756733,
+      name: "SPY",
+      quantity: 10,
+      long: true,
+      option: false,
+      index: false,
+      last: 101.5,
+    });
+  });
+
+  test("a short holds the same positive price", () => {
+    const p = protectionOf({ ...SPY, qty: -10, market_value: -990 }, "SPY")!;
+    expect(p.long).toBe(false);
+    expect(p.last).toBe(99);
+  });
+
+  test("an option's market value is per contract, its multiplier left out", () => {
+    const p = protectionOf(CALL, "SPY 06 Nov 26 650 C")!;
+    expect(p.option).toBe(true);
+    expect(p.last).toBe(4);
+  });
+
+  test("an index option is flagged for its nickel tick", () => {
+    expect(protectionOf({ ...CALL, symbol: "SPX" }, "SPX")!.index).toBe(true);
+  });
+
+  test("nothing to protect: no holding, a short option, a fractional quantity", () => {
+    expect(protectionOf(undefined, "SPY")).toBeNull();
+    expect(protectionOf({ ...CALL, qty: -1, market_value: -400 }, "x")).toBeNull();
+    expect(protectionOf({ ...SPY, qty: 1.5 }, "SPY")).toBeNull();
+  });
+
+  test("no market value, no market price", () => {
+    expect(protectionOf({ ...SPY, market_value: null }, "SPY")!.last).toBeNull();
+  });
+});
+
+describe("armRefusal", () => {
+  test("arms where lines are drawn with a holding that has a price", () => {
+    expect(armRefusal("stop", true, long())).toBeNull();
+  });
+
+  test("says why not: another chart, no holding, no price", () => {
+    expect(armRefusal("stop", false, long())).toMatch(/latest session/);
+    expect(armRefusal("take_profit", true, null)).toBe("There is no holding here to place a take profit on");
+    expect(armRefusal("trail", true, long({ last: null }))).toBe("SPY has no market price yet");
+  });
+});
+
+describe("barAt: the side rule against the market", () => {
+  test("a long's stop is below the market, a tick away at least", () => {
+    expect(barAt("stop", 99, long()).valid).toBe(true);
+    expect(barAt("stop", 101.49, long()).valid).toBe(true);
+    expect(barAt("stop", 101.5, long()).valid).toBe(false);
+    expect(barAt("stop", 102, long()).reason).toBe("A stop must be below the market (101.50)");
+  });
+
+  test("a long's take profit is above the market", () => {
+    expect(barAt("take_profit", 105, long()).valid).toBe(true);
+    expect(barAt("take_profit", 101.51, long()).valid).toBe(true);
+    expect(barAt("take_profit", 101.5, long()).valid).toBe(false);
+    expect(barAt("take_profit", 100, long()).reason).toBe("A take profit must be above the market (101.50)");
+  });
+
+  test("a short is the other way round", () => {
+    expect(barAt("stop", 101, short()).valid).toBe(true);
+    expect(barAt("stop", 98, short()).valid).toBe(false);
+    expect(barAt("take_profit", 97, short()).valid).toBe(true);
+    expect(barAt("take_profit", 99.5, short()).valid).toBe(false);
+  });
+
+  test("a stop above the average price but below the market locks profit and is valid", () => {
+    const p = long({ last: 105 });
+    expect(barAt("stop", 103, p).valid).toBe(true);
+  });
+
+  test("a trail starts on the loss side too", () => {
+    expect(barAt("trail", 99.5, long()).valid).toBe(true);
+    expect(barAt("trail", 102, long()).reason).toBe("A trailing stop must be below the market (101.50)");
+  });
+
+  test("with no market price nothing is valid", () => {
+    const bar = barAt("stop", 99, long({ last: null }));
+    expect(bar.valid).toBe(false);
+    expect(bar.reason).toBe("SPY has no market price yet");
+  });
+});
+
+describe("barAt: tick and label", () => {
+  test("a share's price is snapped to the cent", () => {
+    expect(barAt("stop", 99.004, long()).price).toBe(99);
+    expect(barAt("stop", 99.006, long()).price).toBe(99.01);
+  });
+
+  test("an option's to the cent, an index option's over $3 to the nickel", () => {
+    const call = protectionOf(CALL, "c")!;
+    expect(barAt("stop", 3.524, call).price).toBe(3.52);
+    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000 }, "spx")!;
+    expect(barAt("stop", 7.52, spx).price).toBe(7.5);
+    expect(barAt("stop", 2.52, spx).price).toBe(2.52);
+  });
+
+  test("never below a cent", () => {
+    expect(barAt("stop", -3, long()).price).toBe(0.01);
+  });
+
+  test("the label has the kind and the price, a trail also its distance", () => {
+    expect(barAt("stop", 99, long()).label).toBe("STOP 99.00");
+    expect(barAt("take_profit", 105, long()).label).toBe("TP 105.00");
+    expect(barAt("trail", 99.5, long()).label).toBe("TRAIL 99.50 · 2.00");
+  });
+});
+
+describe("trailDistance", () => {
+  test("last minus the start, for a long or a short", () => {
+    expect(trailDistance(99.5, long())).toBe(2);
+    expect(trailDistance(100.5, short())).toBe(1.5);
+  });
+
+  test("an index option's on the coarser tick of the start and the market", () => {
+    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000 }, "spx")!;
+    // last 5.00, start 2.97: the nickel of the market, not the cent
+    expect(trailDistance(2.97, spx)).toBe(2.05);
+  });
+});
+
+describe("requestOf and refusalNotice", () => {
+  test("a valid bar makes the request with the quantity as shown", () => {
+    expect(requestOf(barAt("stop", 99, long()), long())).toEqual({ kind: "stop", price: 99, quantity: 10 });
+  });
+
+  test("an invalid one makes none, and says why", () => {
+    const bar = barAt("stop", 102, long());
+    expect(requestOf(bar, long())).toBeNull();
+    expect(refusalNotice(bar, long())).toBe(
+      "Couldn't place the stop on SPY: A stop must be below the market (101.50)",
+    );
+  });
+});
+
+describe("nextArmed", () => {
+  test("a shortcut arms its kind, the same one again cancels, another switches", () => {
+    expect(nextArmed(null, "stop")).toBe("stop");
+    expect(nextArmed("stop", "stop")).toBeNull();
+    expect(nextArmed("stop", "trail")).toBe("trail");
+  });
+});

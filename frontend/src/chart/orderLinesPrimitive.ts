@@ -21,18 +21,18 @@ export type OrderDrag = { id: number; price: number; outside: boolean }
 
 // A pill's height, the space either side of its text, the gap to the pane's
 // right edge and between stacked pills, and how near a line the pointer is on it
-const HEIGHT = 18
-const PADDING = 7
-const MARGIN = 8
+export const HEIGHT = 18
+export const PADDING = 7
+export const MARGIN = 8
 const GAP = 2
 const NEAR = 4
 const LOCK = 10
-const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+export const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 type Box = { left: number; top: number; width: number }
 
 let measuring: CanvasRenderingContext2D | null = null
-function textWidth(text: string): number {
+export function textWidth(text: string): number {
   measuring ??= document.createElement('canvas').getContext('2d')
   if (!measuring) return text.length * 7
   measuring.font = FONT

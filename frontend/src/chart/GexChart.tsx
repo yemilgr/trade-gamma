@@ -65,9 +65,18 @@ import type {
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { DrawingsPrimitive } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
+import { OrderBarPrimitive } from './orderBarPrimitive.ts'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
 import type { PlacedMark } from '../fillMarks.ts'
 import { dragStarted, dropOutcome, priceDrag, type OrderLine, type PendingMove } from '../orderLines.ts'
+import {
+  barAt,
+  refusalNotice,
+  requestOf,
+  type ProtectKind,
+  type ProtectRequest,
+  type Protection,
+} from '../protectiveOrders.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { PremarketPrimitive } from './premarketPrimitive.ts'
 import { premarketBands } from '../premarket.ts'
@@ -174,6 +183,13 @@ type Props = {
   // Hear a line dropped on a new price, and one dropped where it can't go
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
+  // A protective order's shortcut is armed (spec 37): the order bar follows
+  // the pointer, and a click on a price it may be placed at sends the request.
+  // A click where it may not says why; Escape cancels
+  protect: { kind: ProtectKind; protection: Protection } | null
+  onProtect: (request: ProtectRequest) => void
+  onProtectRefused: (text: string) => void
+  onProtectCancel: () => void
   ref?: Ref<GexChartHandle>
 }
 
@@ -201,6 +217,7 @@ type Chart = {
   snapshotLine: SnapshotLinePrimitive
   drawings: DrawingsPrimitive
   orderLines: OrderLinesPrimitive
+  orderBar: OrderBarPrimitive
   fillMarks: FillMarksPrimitive
   spotLine: IPriceLine | null
   levelLines: IPriceLine[]
@@ -566,6 +583,10 @@ export function GexChart({
   fillMarks,
   onOrderMove,
   onOrderRejected,
+  protect,
+  onProtect,
+  onProtectRefused,
+  onProtectCancel,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -608,6 +629,11 @@ export function GexChart({
   const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected })
   useEffect(() => {
     orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected }
+  })
+  // The armed protective order, which the pointer's handlers go by too
+  const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
+  useEffect(() => {
+    protectRef.current = { protect, onProtect, onProtectRefused, onProtectCancel }
   })
   useEffect(() => {
     drawingPropsRef.current = {
@@ -700,6 +726,9 @@ export function GexChart({
     // Over the drawings: an order is the more urgent thing to grab
     const orderPrimitive = new OrderLinesPrimitive(orderLineColors())
     series.attachPrimitive(orderPrimitive)
+    // The order bar of an armed protective order, over the order lines
+    const orderBarPrimitive = new OrderBarPrimitive(orderLineColors())
+    series.attachPrimitive(orderBarPrimitive)
     // Under the order lines' pills, over the rest
     const fillMarksPrimitive = new FillMarksPrimitive(fillMarkColors())
     series.attachPrimitive(fillMarksPrimitive)
@@ -723,6 +752,7 @@ export function GexChart({
       snapshotLine,
       drawings: drawingsPrimitive,
       orderLines: orderPrimitive,
+      orderBar: orderBarPrimitive,
       fillMarks: fillMarksPrimitive,
       spotLine: null,
       levelLines: [],
@@ -846,6 +876,16 @@ export function GexChart({
     // A press with a tool on, or on nothing with the cursor, to tell a
     // click from a pan once let go
     let pressed: { x: number; y: number; tool: Tool } | null = null
+    // A press with a protective order armed, to tell a click (which places it)
+    // from a pan (which doesn't)
+    let armedPress: { x: number; y: number } | null = null
+    // The order bar at the pointer's height, on the pane; none off it
+    const showBar = (point: { x: number; y: number } | null) => {
+      const { protect: armed } = protectRef.current
+      const raw = armed && point ? series.coordinateToPrice(point.y) : null
+      orderBarPrimitive.setBar(armed && raw !== null ? barAt(armed.kind, raw, armed.protection) : null)
+      container.style.cursor = armed ? 'crosshair' : ''
+    }
     const showDragged = (now: Drawing, copyId: string | null) => {
       const { drawings, selectedDrawing } = drawingPropsRef.current
       // A copy leaves the original where it was
@@ -884,6 +924,12 @@ export function GexChart({
       if (event.button !== 0) return
       const point = onPane(event)
       if (!point) return
+      // Armed, a press is the order's, before any line or drawing
+      if (protectRef.current.protect) {
+        holdChart(true)
+        armedPress = point
+        return
+      }
       const { tool: chosen, onDrawingSelect } = drawingPropsRef.current
       // With the cursor, Shift and a press measure, as in TradingView, with
       // the tool unchanged; so does the press that ends a measure begun so.
@@ -933,6 +979,10 @@ export function GexChart({
     }
     const onPointerMove = (event: PointerEvent) => {
       const point = onPane(event)
+      if (protectRef.current.protect) {
+        showBar(point)
+        return
+      }
       if (orderPress) {
         // Held by the pointer even when it leaves the pane: its height only
         const box = container.getBoundingClientRect()
@@ -984,6 +1034,21 @@ export function GexChart({
     }
     const onPointerUp = (event: PointerEvent) => {
       const point = onPane(event)
+      if (armedPress) {
+        const from = armedPress
+        armedPress = null
+        holdChart(false)
+        const { protect: armed, onProtect, onProtectRefused } = protectRef.current
+        // A pan does nothing; so does a click once it was cancelled meanwhile
+        if (!armed || !point || Math.hypot(point.x - from.x, point.y - from.y) > CLICK_PIXELS) return
+        const raw = series.coordinateToPrice(point.y)
+        if (raw === null) return
+        const bar = barAt(armed.kind, raw, armed.protection)
+        const request = requestOf(bar, armed.protection)
+        if (request) onProtect(request)
+        else onProtectRefused(refusalNotice(bar, armed.protection))
+        return
+      }
       if (orderPress) {
         const { line, started, raw } = orderPress
         stopOrderDrag()
@@ -1055,6 +1120,11 @@ export function GexChart({
     }
     // Escape drops a measure begun with Shift, which the tool doesn't hold
     const onKeyDown = (event: KeyboardEvent) => {
+      // Escape disarms a protective order
+      if (event.key === 'Escape' && protectRef.current.protect) {
+        protectRef.current.onProtectCancel()
+        return
+      }
       // Escape lets go of an order line, which stays where it was
       if (event.key === 'Escape' && orderPress) {
         stopOrderDrag()
@@ -1105,6 +1175,14 @@ export function GexChart({
   useEffect(() => {
     chartRef.current?.fillMarks.setMarks(fillMarks)
   }, [fillMarks])
+  // Disarmed (a click placed it, Escape, another chart): the bar goes, and
+  // the cursor is the pane's again. Armed anew, it waits for the pointer
+  useEffect(() => {
+    const current = chartRef.current
+    if (!current) return
+    current.orderBar.setBar(null)
+    if (containerRef.current) containerRef.current.style.cursor = protect ? 'crosshair' : ''
+  }, [protect])
   useEffect(() => {
     if (!pressingOrderRef.current) chartRef.current?.orderLines.setDrag(null)
   }, [orderPending])
@@ -1142,6 +1220,7 @@ export function GexChart({
     current.snapshotLine.setColor(muted)
     current.drawings.setLabelText(background)
     current.orderLines.setColors(orderLineColors())
+    current.orderBar.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
   }, [theme])
