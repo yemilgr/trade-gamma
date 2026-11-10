@@ -26,6 +26,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [x] **Stop a break-even y trailing stop** con un clic.
 - [ ] **Órdenes de protección desde el gráfico:** stop, take profit limit o trail con un atajo y un clic (spec 37). Hecho; falta comprobarlo en PAPER (ticket 04).
 - [ ] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
+- [ ] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
 - [ ] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary.
 
 ## Contexto de mercado
@@ -46,10 +47,8 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
   Comprobar primero con IB qué suscripciones entregan estos índices (si no, calcular una aproximación desde el watchlist). Relacionado con la "Franja de internals" de Contexto de mercado: la franja sería el resumen y este indicador el detalle sobre el tiempo.
 - [x] **ATR visual (niveles de ATR sobre el cierre anterior).** (spec 29)
   Línea del cierre del día anterior como ancla y, a partir de ella, niveles por porcentaje del ATR (p. ej. 25 %, 50 %, 75 %, 100 %) hacia arriba y hacia abajo, hasta +1 ATR y −1 ATR. Sirve para ver cuánto del rango diario típico lleva recorrido el precio y dónde se agota. Puntos a decidir: ATR de 14 sesiones diarias (necesita velas diarias, no solo las 20 sesiones del caché intradía); línea del cierre y niveles con etiqueta en el eje (`PC`, `+50%`, `−1 ATR`); porcentajes configurables; compararlo con el expected move de las opciones, que ya se dibuja.
-- [ ] **Opening Range y premarket** como indicadores (ver Prioridad alta).
 - [ ] **VWAP anclado y perfil de volumen (POC, VAH, VAL)** como indicadores (ver Otras ideas).
 
 ## Otras ideas
 
-- [ ] **Perfil de volumen de la sesión (POC, VAH, VAL) y VWAP anclado.**
 - [ ] **Replay de sesión:** reproducir una sesión grabada (velas, GEX, burbujas y libro) para practicar.
