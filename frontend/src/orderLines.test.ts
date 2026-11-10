@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { ContractTarget } from "./contractChart.ts";
 import {
+  cancelNeedsAsk,
+  cancelRowsOf,
+  cancellable,
   dragStarted,
   dropOutcome,
   lineLabel,
@@ -483,5 +486,43 @@ describe("shownLinesOf: the lines on screen", () => {
 
   test("an order on several charts counts once, by line id", () => {
     expect(shownLinesOf([{ lines: [a], drawn: true }, { lines: [a, b], drawn: true }])).toEqual([a, b]);
+  });
+});
+
+describe("orderLines: cancelling from the pill's cross", () => {
+  test("a plain order cancels alone, whichever application placed it", () => {
+    const plain = order({ type: "STP", limit: null, stop: 3 });
+    const foreign = order({ order_id: 0, limit: 5, modifiable: false });
+    const acc = account([plain, foreign]);
+    const [line] = orderLines(TARGET, acc).filter((l) => l.id === foreign.id);
+    expect(cancelRowsOf(line, acc).map((r) => r.id)).toEqual([foreign.id]);
+  });
+
+  test("a Bracket's leg cancels the whole Bracket, its own row first", () => {
+    const parent = order({ type: "LMT", limit: 4, side: "BUY" });
+    const tp = order({ parent_id: parent.order_id, limit: 6 });
+    const sl = order({ parent_id: parent.order_id, type: "STP", limit: null, stop: 3 });
+    const acc = account([parent, tp, sl]);
+    const line = orderLines(TARGET, acc).find((l) => l.id === sl.id)!;
+    const rows = cancelRowsOf(line, acc);
+    expect(rows[0].id).toBe(sl.id);
+    expect(rows.map((r) => r.id).sort()).toEqual([parent.id, tp.id, sl.id].sort());
+  });
+
+  test("nothing to cancel once the order is gone", () => {
+    const gone = order();
+    const [line] = orderLines(TARGET, account([gone]));
+    expect(cancelRowsOf(line, account([]))).toEqual([]);
+    expect(cancelRowsOf(line, null)).toEqual([]);
+  });
+
+  test("the cross works unless IB is out; a Bracket always asks, a single order only in LIVE", () => {
+    expect(cancellable(account([]))).toBe(true);
+    expect(cancellable(account([], [], true))).toBe(false);
+    expect(cancellable(null)).toBe(false);
+    const a = order();
+    expect(cancelNeedsAsk([a], false)).toBe(false);
+    expect(cancelNeedsAsk([a], true)).toBe(true);
+    expect(cancelNeedsAsk([a, order()], false)).toBe(true);
   });
 });

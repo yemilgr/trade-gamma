@@ -212,6 +212,8 @@ type Props = {
   fillMarks: readonly FillMark[]
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
+  onOrderCancel: (line: OrderLine) => void
+  orderCancellable: boolean
   // The protective order armed on this chart (spec 37), if any: only where it
   // draws its order lines. What hears the click that places it, a click where
   // it can't be placed, and Escape
@@ -270,6 +272,8 @@ export function ChartView({
   fillMarks,
   onOrderMove,
   onOrderRejected,
+  onOrderCancel,
+  orderCancellable,
   protect,
   onProtect,
   onProtectRefused,
@@ -968,6 +972,8 @@ export function ChartView({
         fillMarks={placedMarks}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
+        onOrderCancel={onOrderCancel}
+        orderCancellable={linesShown && orderCancellable}
         protect={linesShown ? protect : null}
         onProtect={onProtect}
         onProtectRefused={onProtectRefused}

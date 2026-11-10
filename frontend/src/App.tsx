@@ -5,6 +5,7 @@ import {
   changeOrderPrice,
   fetchDrawings,
   fetchProtect,
+  cancelOrder,
   fetchFillMarks,
   fetchLiquidity,
   fetchSettings,
@@ -40,6 +41,9 @@ import {
 import {
   moveQuestion,
   orderLines as orderLinesOf,
+  cancelNeedsAsk,
+  cancelRowsOf,
+  cancellable,
   shownLinesOf,
   stockLinesBySymbol,
   rejectionNotice,
@@ -50,6 +54,7 @@ import {
   type PendingMove,
 } from './orderLines.ts'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
+import { CancelOrderDialog } from './components/CancelOrderDialog.tsx'
 import { OpenDialog } from './components/OpenDialog.tsx'
 import { opensFromKey, type EntryQuote, type OpenKind } from './openOrder.ts'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
@@ -156,7 +161,7 @@ import {
 } from './tickerData.ts'
 import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { AccountMessage, Profile } from './types.ts'
+import type { AccountMessage, OrderRow, Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
 import {
   hear,
@@ -272,6 +277,8 @@ function App() {
   // take over the first's)
   const [orderPending, setOrderPending] = useState<readonly PendingMove[]>([])
   // The LIVE question, with the contract it was asked on
+  // The orders a click on a pill's cross waits to cancel (a Bracket's together)
+  const [cancelAsk, setCancelAsk] = useState<{ rows: OrderRow[]; lineId: number } | null>(null)
   const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
   // index; and, in LIVE, the one asked about first, with what it would do
@@ -394,6 +401,7 @@ function App() {
     confirmRemoveAll ||
     openOrder !== null ||
     orderAsk !== null ||
+    cancelAsk !== null ||
     protectAsk !== null ||
     closeDialogOpen
 
@@ -482,6 +490,7 @@ function App() {
   // The question is about a line of a chart: not once that chart shows
   // another contract or ticker, or the order is gone
   if (orderAsk !== null && !shownLines.some((line) => line.id === orderAsk.line.id)) setOrderAsk(null)
+  if (cancelAsk !== null && !shownLines.some((line) => line.id === cancelAsk.lineId)) setCancelAsk(null)
   // A notice on screen for a move that didn't go through: the line is back
   const noticeMove = useCallback((text: string) => {
     const serial = fillSerial.current++
@@ -592,6 +601,22 @@ function App() {
       setArmed({ kind: next, index: active })
     }
   })
+  // The cross on a pill: a single order is cancelled at once in PAPER, else
+  // (LIVE, or a Bracket) the dialog asks
+  const cancelOrderLine = useCallback(
+    (line: OrderLine) => {
+      const rows = cancelRowsOf(line, account)
+      if (rows.length === 0) return
+      if (cancelNeedsAsk(rows, account?.available === true && account.mode === 'live')) {
+        setCancelAsk({ rows, lineId: line.id })
+        return
+      }
+      cancelOrder(rows[0].id).catch((failure) =>
+        noticeMove(`Couldn't cancel the ${line.prefix} on ${line.name}: ${reasonOf(failure)}`),
+      )
+    },
+    [account, noticeMove],
+  )
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
     [noticeMove],
@@ -1284,6 +1309,13 @@ function App() {
           }}
         />
       )}
+      {cancelAsk !== null && (
+        <CancelOrderDialog
+          rows={cancelAsk.rows}
+          onDone={() => setCancelAsk(null)}
+          onCancel={() => setCancelAsk(null)}
+        />
+      )}
       {protectAsk !== null && (
         <ConfirmDialog
           question={protectQuestion(protectAsk.request, protectAsk.protection)}
@@ -1385,6 +1417,8 @@ function App() {
                 fillMarks={fillMarks}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
+                onOrderCancel={cancelOrderLine}
+                orderCancellable={cancellable(account)}
                 protect={isActive ? armedOnActive : null}
                 onProtect={placeProtect}
                 onProtectRefused={noticeMove}

@@ -3,7 +3,7 @@
 // chart, as lines that can be dragged to a new price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
-import { formatPrice } from './account.ts'
+import { formatPrice, groupOrders } from './account.ts'
 import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
@@ -340,4 +340,31 @@ export function withMove(pending: readonly PendingMove[], move: PendingMove): Pe
 /** The moves without that line's. */
 export function withoutMove(pending: readonly PendingMove[], id: number): PendingMove[] {
   return pending.filter((m) => m.id !== id)
+}
+
+/**
+ * The orders cancelling this line cancels (the X on its pill): the order
+ * itself, or all of its Bracket's (IB cancels them together). Empty when the
+ * order is gone.
+ */
+export function cancelRowsOf(line: OrderLine, account: AccountMessage | null): OrderRow[] {
+  const orders = account?.available ? account.orders : []
+  for (const item of groupOrders(orders)) {
+    const rows = item.kind === 'single' ? [item.row] : item.rows
+    if (rows.some((row) => row.id === line.id)) {
+      // The row the line stands for first: the backend is addressed by it
+      return [...rows].sort((a, b) => Number(b.id === line.id) - Number(a.id === line.id))
+    }
+  }
+  return []
+}
+
+/** Whether the X may be used: any order of the account but not while IB is out. */
+export function cancellable(account: AccountMessage | null): boolean {
+  return account !== null && account.available && !account.stale
+}
+
+/** A Bracket is always asked about; a single order only in LIVE. */
+export function cancelNeedsAsk(rows: readonly OrderRow[], live: boolean): boolean {
+  return rows.length > 1 || live
 }

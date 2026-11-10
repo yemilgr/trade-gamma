@@ -27,6 +27,9 @@ export const MARGIN = 8
 const GAP = 2
 const NEAR = 4
 const LOCK = 10
+// The cancel cross at a pill's right end: its glyph size and the space before it
+export const CROSS = 7
+const CROSS_GAP = 6
 export const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 type Box = { left: number; top: number; width: number }
@@ -51,6 +54,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   private lines: OrderLine[] = []
   private drag: OrderDrag | null = null
   private pending: readonly OrderDrag[] = []
+  private cancellable = false
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
   private chart: IChartApi | null = null
@@ -71,6 +75,12 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   /** Draw these lines instead of the last ones. */
   setLines(lines: OrderLine[]) {
     this.lines = lines
+    this.requestUpdate?.()
+  }
+
+  /** Show the cancel cross on each pill (not while IB is out), or none. */
+  setCancellable(cancellable: boolean) {
+    this.cancellable = cancellable
     this.requestUpdate?.()
   }
 
@@ -119,7 +129,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
       const price = this.priceOf(line)
       const y = series.priceToCoordinate(price)
       if (y === null) continue
-      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4)
+      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4) + this.crossWidth()
       // A line held elsewhere leaves the stack it was in
       const above = this.drag?.id === line.id ? 0 : depth
       const top = Math.round(y - HEIGHT / 2) - above * (HEIGHT + GAP)
@@ -139,6 +149,21 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     if (onPill) return onPill.line
     // Stacked at one price, the first listed is on top
     return placed.find((p) => Math.abs(p.y - y) <= NEAR)?.line ?? null
+  }
+
+  private crossWidth(): number {
+    return this.cancellable ? CROSS + CROSS_GAP : 0
+  }
+
+  /** The line whose cancel cross the pointer is on, at a point of the pane in CSS pixels. */
+  crossAt(x: number, y: number): OrderLine | null {
+    if (!this.cancellable) return null
+    const zone = CROSS + CROSS_GAP + PADDING / 2
+    return (
+      this.place().find(
+        ({ box }) => x >= box.left + box.width - zone && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT,
+      )?.line ?? null
+    )
   }
 
   private colorOf(role: OrderRole): string {
@@ -183,6 +208,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
         }
         const textLeft = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4)
         context.fillText(lineLabel(line, this.priceOf(line)), textLeft, box.top + HEIGHT / 2 + 1)
+        if (this.cancellable) drawCross(context, box.left + box.width - PADDING - CROSS + 1, box.top + HEIGHT / 2, line.modifiable ? this.colors.text : color)
         if (!line.modifiable) drawLock(context, box.left + PADDING, box.top + HEIGHT / 2, color)
       }
     })
@@ -197,4 +223,17 @@ function drawLock(context: CanvasRenderingContext2D, x: number, y: number, color
   context.arc(x + LOCK / 2, y - 1, 2.5, Math.PI, 0)
   context.stroke()
   context.fillRect(x + 1, y - 1, LOCK - 2, 6)
+}
+
+// A small cross centred vertically on y, its left edge at x
+function drawCross(context: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  context.strokeStyle = color
+  context.lineWidth = 1.5
+  context.beginPath()
+  context.moveTo(x, y - CROSS / 2 + 0.5)
+  context.lineTo(x + CROSS - 1, y + CROSS / 2 - 0.5)
+  context.moveTo(x + CROSS - 1, y - CROSS / 2 + 0.5)
+  context.lineTo(x, y + CROSS / 2 - 0.5)
+  context.stroke()
+  context.lineWidth = 1
 }

@@ -183,6 +183,9 @@ type Props = {
   // Hear a line dropped on a new price, and one dropped where it can't go
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
+  // The cross on a line's pill was clicked; `orderCancellable` shows it
+  onOrderCancel: (line: OrderLine) => void
+  orderCancellable: boolean
   // A protective order's shortcut is armed (spec 37): the order bar follows
   // the pointer, and a click on a price it may be placed at sends the request.
   // A click where it may not says why; Escape cancels
@@ -583,6 +586,8 @@ export function GexChart({
   fillMarks,
   onOrderMove,
   onOrderRejected,
+  onOrderCancel,
+  orderCancellable,
   protect,
   onProtect,
   onProtectRefused,
@@ -626,9 +631,9 @@ export function GexChart({
   // Whether the pointer holds an order line right now
   const pressingOrderRef = useRef(false)
   // The order lines' handlers go by the latest of them too
-  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected })
+  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected, onOrderCancel })
   useEffect(() => {
-    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected }
+    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected, onOrderCancel }
   })
   // The armed protective order, which the pointer's handlers go by too
   const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
@@ -785,6 +790,8 @@ export function GexChart({
     // A drawing being dragged: the part grabbed, where, and as it is now
     // An order line pressed, where, and the raw price under the pointer once
     // it has moved far enough to be dragged
+    // The cross on an order line's pill pressed, and where
+    let crossPress: { line: OrderLine; from: { x: number; y: number } } | null = null
     let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null } | null =
       null
     const stopOrderDrag = () => {
@@ -952,6 +959,14 @@ export function GexChart({
         }
         return
       }
+      // A pill's cross is pressed before its line: it never starts a drag
+      const crossHit = orderPrimitive.crossAt(point.x, point.y)
+      if (crossHit) {
+        holdChart(true)
+        crossPress = { line: crossHit, from: point }
+        setHover(null)
+        return
+      }
       // An order line, if one is there, is pressed before any drawing; a
       // locked one is only looked at
       const orderHit = orderPrimitive.lineAt(point.x, point.y)
@@ -1019,10 +1034,13 @@ export function GexChart({
       const measuring = draftRef.current?.tool === 'measure'
       // An order line: a movable one resizes, a locked one says why
       const orderHit = tool === 'cursor' && !measuring && point ? orderPrimitive.lineAt(point.x, point.y) : null
-      container.title = orderHit?.lockReason ?? ''
+      const crossHit = tool === 'cursor' && !measuring && point ? orderPrimitive.crossAt(point.x, point.y) : null
+      container.title = crossHit ? 'Cancel order' : (orderHit?.lockReason ?? '')
       const hit =
         tool === 'cursor' && !measuring && !orderHit && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
-      container.style.cursor = orderHit
+      container.style.cursor = crossHit
+        ? 'pointer'
+        : orderHit
         ? orderHit.modifiable
           ? 'ns-resize'
           : ''
@@ -1047,6 +1065,17 @@ export function GexChart({
         const request = requestOf(bar, armed.protection)
         if (request) onProtect(request)
         else onProtectRefused(refusalNotice(bar, armed.protection))
+        return
+      }
+      if (crossPress) {
+        const { line, from } = crossPress
+        crossPress = null
+        holdChart(false)
+        // A click that ends on the same cross
+        const still = point && orderPrimitive.crossAt(point.x, point.y)?.id === line.id
+        if (still && point && Math.hypot(point.x - from.x, point.y - from.y) <= CLICK_PIXELS) {
+          orderPropsRef.current.onOrderCancel(line)
+        }
         return
       }
       if (orderPress) {
@@ -1168,10 +1197,11 @@ export function GexChart({
     const current = chartRef.current
     if (!current) return
     current.orderLines.setLines(orderLines)
+    current.orderLines.setCancellable(orderCancellable)
     // The line is where it was dropped until the account shows the new price,
     // then where the account has it (what held it at the drop gives way)
     current.orderLines.setPending(orderPending.map((move) => ({ ...move, outside: false })))
-  }, [orderLines, orderPending])
+  }, [orderLines, orderPending, orderCancellable])
   useEffect(() => {
     chartRef.current?.fillMarks.setMarks(fillMarks)
   }, [fillMarks])
