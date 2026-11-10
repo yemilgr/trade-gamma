@@ -251,6 +251,11 @@ function ctrlOnly(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
 }
 
+// Ctrl and Shift only, on a Mac too (never ⌘), by the key's place
+function ctrlShiftOnly(event: KeyboardEvent): boolean {
+  return event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey
+}
+
 // Opens the Open dialog for shares of the active chart's ticker, long
 // (App also asks for a free focus, no selection and no dialog)
 export const OPEN_LONG: Shortcut = {
@@ -282,6 +287,36 @@ export const OPEN_PUT: Shortcut = {
   keys: 'Control+P',
   description: 'Buy Put',
   matches: (event) => ctrlOnly(event) && event.code === 'KeyP',
+}
+
+// The same four Opens with no Confirm: the dialog shows its calculations and
+// sends the order as soon as the preview is ready, Cancel being all it keeps
+export const OPEN_LONG_AUTO: Shortcut = {
+  hint: 'Ctrl ⇧ L',
+  keys: 'Control+Shift+L',
+  description: 'Open Long (shares), no confirmation',
+  matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyL',
+}
+
+export const OPEN_SHORT_AUTO: Shortcut = {
+  hint: 'Ctrl ⇧ S',
+  keys: 'Control+Shift+S',
+  description: 'Open Short (shares), no confirmation',
+  matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyS',
+}
+
+export const OPEN_CALL_AUTO: Shortcut = {
+  hint: 'Ctrl ⇧ C',
+  keys: 'Control+Shift+C',
+  description: 'Buy Call, no confirmation',
+  matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyC',
+}
+
+export const OPEN_PUT_AUTO: Shortcut = {
+  hint: 'Ctrl ⇧ P',
+  keys: 'Control+Shift+P',
+  description: 'Buy Put, no confirmation',
+  matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyP',
 }
 
 // Arms a protective order for the holding of the active chart (spec 37): the
@@ -330,6 +365,10 @@ export const SHORTCUTS: Shortcut[] = [
   OPEN_SHORT,
   OPEN_CALL,
   OPEN_PUT,
+  OPEN_LONG_AUTO,
+  OPEN_SHORT_AUTO,
+  OPEN_CALL_AUTO,
+  OPEN_PUT_AUTO,
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,

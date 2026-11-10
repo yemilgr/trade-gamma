@@ -121,9 +121,13 @@ import {
   LIQUIDITY_MAP,
   MAXIMIZE_CHART,
   OPEN_CALL,
+  OPEN_CALL_AUTO,
   OPEN_LONG,
+  OPEN_LONG_AUTO,
   OPEN_PUT,
+  OPEN_PUT_AUTO,
   OPEN_SHORT,
+  OPEN_SHORT_AUTO,
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
@@ -135,6 +139,7 @@ import {
   TREND_TOOL,
   TYPED_INTERVAL,
   TYPED_TICKER,
+  type Shortcut,
 } from './shortcut.ts'
 import {
   armRefusal,
@@ -270,7 +275,7 @@ function App() {
   // Whether removing all of the ticker's drawings is being asked to confirm
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
   // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
-  const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string } | null>(null)
+  const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string; auto: boolean } | null>(null)
   // A line of a contract chart dropped on a new price (spec 32): the move
   // waiting for the account to show it, and, in LIVE, the one asked about first
   // The moves waiting for the account, one per line (a second drop doesn't
@@ -780,7 +785,11 @@ function App() {
         OPEN_LONG.matches(event) ||
         OPEN_SHORT.matches(event) ||
         OPEN_CALL.matches(event) ||
-        OPEN_PUT.matches(event)
+        OPEN_PUT.matches(event) ||
+        OPEN_LONG_AUTO.matches(event) ||
+        OPEN_SHORT_AUTO.matches(event) ||
+        OPEN_CALL_AUTO.matches(event) ||
+        OPEN_PUT_AUTO.matches(event)
       ) {
         // Elsewhere they're the browser's: copy, print, save. With a text field
         // focused, a selection or a dialog open they stay so
@@ -791,14 +800,15 @@ function App() {
         })
         if (!free) return
         event.preventDefault()
-        const kind: OpenKind = OPEN_LONG.matches(event)
-          ? 'long'
-          : OPEN_SHORT.matches(event)
-            ? 'short'
-            : OPEN_CALL.matches(event)
-              ? 'call'
-              : 'put'
-        setOpenOrder({ kind, symbol: activeSymbol })
+        const opens: [Shortcut, Shortcut, OpenKind][] = [
+          [OPEN_LONG, OPEN_LONG_AUTO, 'long'],
+          [OPEN_SHORT, OPEN_SHORT_AUTO, 'short'],
+          [OPEN_CALL, OPEN_CALL_AUTO, 'call'],
+          [OPEN_PUT, OPEN_PUT_AUTO, 'put'],
+        ]
+        const [, auto, kind] = opens.find(([manual, auto]) => manual.matches(event) || auto.matches(event))!
+        const isAuto = auto.matches(event)
+        setOpenOrder({ kind, symbol: activeSymbol, auto: isAuto })
       } else if (PLACE_STOP.matches(event) || PLACE_TAKE_PROFIT.matches(event) || PLACE_TRAIL.matches(event)) {
         // Nor does a Mac type ß, π or Í in the field focused
         event.preventDefault()
@@ -1283,6 +1293,7 @@ function App() {
         <OpenDialog
           symbol={openOrder.symbol}
           kind={openOrder.kind}
+          auto={openOrder.auto}
           mode={account?.available ? account.mode : null}
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}

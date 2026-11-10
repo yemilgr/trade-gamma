@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  autoConfirms,
   canConfirm,
   describeContract,
   describeCost,
@@ -129,6 +130,31 @@ test("describeCost of an option counts the 100 shares of each contract", () => {
     option: OPTION,
   };
   expect(describeCost(option)).toBe("3 × $1.42 × 100 = $426.00");
+});
+
+describe("autoConfirms", () => {
+  const ready = {
+    auto: true,
+    fired: false,
+    refusal: null,
+    preview: PREVIEW,
+    quantity: { type: "blank" } as const,
+    sending: false,
+    mode: "paper",
+  } as const;
+
+  test("sends once the preview is valid", () => {
+    expect(autoConfirms(ready)).toBe(true);
+  });
+
+  test("not when manual, already sent, refused, without a preview, sending or without a mode", () => {
+    expect(autoConfirms({ ...ready, auto: false })).toBe(false);
+    expect(autoConfirms({ ...ready, fired: true })).toBe(false);
+    expect(autoConfirms({ ...ready, refusal: "Daily Loss Limit reached" })).toBe(false);
+    expect(autoConfirms({ ...ready, preview: null })).toBe(false);
+    expect(autoConfirms({ ...ready, sending: true })).toBe(false);
+    expect(autoConfirms({ ...ready, mode: null })).toBe(false);
+  });
 });
 
 describe("canConfirm", () => {

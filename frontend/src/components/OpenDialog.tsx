@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { fetchChain, placeOpen, previewOpen, reasonOf } from '../api.ts'
 import {
+  autoConfirms,
   canConfirm,
   describeCost,
   livePrice,
@@ -30,6 +31,8 @@ import { DialogBackdrop } from './DialogBackdrop.tsx'
 type Props = {
   symbol: string
   kind: OpenKind
+  // Sends as soon as the preview is ready, Cancel being all the dialog keeps
+  auto?: boolean
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
   onClose: () => void
@@ -52,7 +55,7 @@ const PREVIEW_DELAY_MS = 250
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
  */
-export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Props) {
+export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, onWatch }: Props) {
   const side = sideOf(kind)
   const action = openAction(kind)
   const isOption = kind === 'call' || kind === 'put'
@@ -67,6 +70,7 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
   })
   const [pick, setPick] = useState<Pick | null>(null)
   const sendingRef = useRef(false)
+  const firedRef = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const quantity = parseQuantity(text)
@@ -74,8 +78,11 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
 
   useEffect(() => input.current?.focus(), [])
 
+  // An auto Open takes the backend's contract, not a manual pick
+  const asked = isOption && !auto
+
   useEffect(() => {
-    if (!isOption) return
+    if (!asked) return
     let current = true
     fetchChain(requestOf(kind, symbol, null)).then(
       (answer) => {
@@ -88,11 +95,11 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
     return () => {
       current = false
     }
-  }, [symbol, kind, isOption])
+  }, [symbol, kind, asked])
 
-  const manual = chain.chain?.selection === 'manual' ? chain.chain : null
+  const manual = !auto && chain.chain?.selection === 'manual' ? chain.chain : null
   // Nothing is previewed until the chain says what's to be bought
-  const ready = !isOption || chain.chain !== null
+  const ready = !asked || chain.chain !== null
   const conId = manual ? pick?.conId : undefined
 
   // The preview of the quantity typed, a moment after the last key; one
@@ -161,6 +168,15 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
     )
   }
 
+  // Sends once the preview is valid; a refusal stays, with Cancel
+  useEffect(() => {
+    if (!autoConfirms({ auto, fired: firedRef.current, refusal, preview, quantity, sending, mode })) return
+    firedRef.current = true
+    confirm()
+    // confirm reads the same state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, refusal, preview, sending, mode])
+
   return (
     <DialogBackdrop onClose={close} field={input}>
       <form
@@ -196,6 +212,7 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
         {manual && pick && (
           <ChainTable chain={manual} pick={pick} disabled={sending} onPick={setPick} />
         )}
+        {!auto && (
         <label className="open-dialog-field" htmlFor={`${id}-quantity`}>
           Quantity
           <input
@@ -211,6 +228,7 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+        )}
         <dl className="open-dialog-preview" aria-live="polite">
           {isOption && (
             <>
@@ -245,13 +263,15 @@ export function OpenDialog({ symbol, kind, mode, onClose, quote, onWatch }: Prop
           <button type="button" className="confirm-cancel" onClick={close} disabled={sending}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className={`confirm-go open-${side}`}
-            disabled={!canConfirm({ preview, quantity, sending, mode })}
-          >
-            {sending ? 'Sending…' : 'Confirm'}
-          </button>
+          {!auto && (
+            <button
+              type="submit"
+              className={`confirm-go open-${side}`}
+              disabled={!canConfirm({ preview, quantity, sending, mode })}
+            >
+              {sending ? 'Sending…' : 'Confirm'}
+            </button>
+          )}
         </div>
       </form>
     </DialogBackdrop>

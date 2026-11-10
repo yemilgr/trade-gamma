@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import {
+  OPEN_CALL_AUTO,
+  OPEN_LONG_AUTO,
+  OPEN_PUT_AUTO,
+  OPEN_SHORT_AUTO,
   isDuplicateDrag,
   isMaximizeClick,
   ACCOUNT,
@@ -469,6 +473,41 @@ describe('OPEN_CALL and OPEN_PUT', () => {
   test('are listed in the help', () => {
     expect(SHORTCUTS).toContain(OPEN_CALL)
     expect(SHORTCUTS).toContain(OPEN_PUT)
+  })
+})
+
+describe('the auto Opens', () => {
+  const autos = [
+    [OPEN_LONG_AUTO, 'KeyL', 'Ctrl ⇧ L'],
+    [OPEN_SHORT_AUTO, 'KeyS', 'Ctrl ⇧ S'],
+    [OPEN_CALL_AUTO, 'KeyC', 'Ctrl ⇧ C'],
+    [OPEN_PUT_AUTO, 'KeyP', 'Ctrl ⇧ P'],
+  ] as const
+
+  test('are Ctrl+Shift+L, S, C and P, on a Mac too', () => {
+    for (const [shortcut, code] of autos) {
+      for (const mac of [true, false]) {
+        expect(shortcut.matches(press(code.slice(3), code, { ctrlKey: true, shiftKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not with Ctrl alone, ⌘, Alt, nor each other', () => {
+    for (const [shortcut, code] of autos) {
+      expect(shortcut.matches(press('x', code, { ctrlKey: true }))).toBe(false)
+      expect(shortcut.matches(press('x', code, { metaKey: true, shiftKey: true }), true)).toBe(false)
+      expect(shortcut.matches(press('x', code, { ctrlKey: true, metaKey: true, shiftKey: true }), true)).toBe(false)
+      expect(shortcut.matches(press('x', code, { ctrlKey: true, shiftKey: true, altKey: true }))).toBe(false)
+      expect(shortcut.matches(press('x', code, { shiftKey: true }))).toBe(false)
+    }
+    expect(OPEN_LONG_AUTO.matches(press('S', 'KeyS', { ctrlKey: true, shiftKey: true }))).toBe(false)
+  })
+
+  test('are listed in the help', () => {
+    for (const [shortcut, , hint] of autos) {
+      expect(SHORTCUTS).toContain(shortcut)
+      expect(SHORTCUTS.map((s) => s.hint)).toContain(hint)
+    }
   })
 })
 

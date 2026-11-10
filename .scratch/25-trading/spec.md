@@ -20,6 +20,7 @@ Abrir y cerrar desde la app, replicando lo que ya hace trade-kit (`../trade-kit`
 - Solo con el foco **fuera** de un campo de texto, sin texto seleccionado y sin otro diálogo abierto (`dialogOpen`); en los demás casos siguen siendo copiar, imprimir, guardar y la barra de direcciones. Con efecto, `preventDefault`.
 - Abren el diálogo de la Apertura sobre el ticker del **gráfico activo**. Ctrl+L / Ctrl+S sobre un índice (`INDICES`) se rechazan con su motivo; Ctrl+C / Ctrl+P valen para índices.
 - Cerrar no tiene atajo.
+- **Sin confirmación** (ADR 0011): Ctrl+Shift+L / S / C / P hacen lo mismo pero el diálogo envía la orden en cuanto el preview es válido (cantidad del Budget, contrato elegido por el backend); solo conserva Cancelar.
 
 ## Diálogo de Apertura
 

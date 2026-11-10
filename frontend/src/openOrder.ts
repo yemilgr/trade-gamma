@@ -151,6 +151,22 @@ export function canConfirm(state: {
   )
 }
 
+/**
+ * Whether an auto Open sends now: the same as Confirm being enabled, once
+ * only (`fired`), and not after a refusal, which stays on screen.
+ */
+export function autoConfirms(state: {
+  auto: boolean
+  fired: boolean
+  refusal: string | null
+  preview: OpenPreview | null
+  quantity: ParsedQuantity
+  sending: boolean
+  mode: 'paper' | 'live' | null
+}): boolean {
+  return state.auto && !state.fired && state.refusal === null && canConfirm(state)
+}
+
 /** One contract of the chain the manual selection lists. */
 export type ChainContract = {
   con_id: number
