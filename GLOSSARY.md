@@ -281,6 +281,14 @@ _Evitar_: stop a cero, breakeven
 Cambiar el stop de una tenencia entera por un trailing stop que arranca en su precio medio y sigue al precio a la distancia que había entre el mercado y ese precio al pedirlo. El take profit de su Bracket se mantiene, y cuando uno de los dos se ejecuta el otro se cancela. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
 _Evitar_: trailing a cero
 
+**Orden de protección**:
+Un stop, un take profit o un trailing stop sobre una tenencia entera, puesto con un clic en el gráfico a un precio elegido a mano. Si la tenencia ya tiene una del mismo tipo, la mueve en vez de crear otra; un stop y un trailing se sustituyen entre sí. Nunca añade riesgo y el Límite de pérdida diaria nunca la bloquea.
+_Evitar_: orden condicionada, orden de salida
+
+**Barra de orden**:
+La línea horizontal con el precio que sigue al cursor mientras está armado el atajo de una Orden de protección; roja donde la orden sería rechazada por quedar del lado equivocado del mercado. Un clic la coloca y la desarma.
+_Evitar_: cursor de orden, línea fantasma
+
 **Presupuesto (Budget)**:
 El dinero que cada Apertura puede gastar: un porcentaje fijo del cash de la cuenta, recalculado en cada Apertura. No hay una bolsa para el día. Sin cash conocido no hay Presupuesto y se rechaza la Apertura que lo necesite.
 _Evitar_: presupuesto diario, bolsa, asignación
