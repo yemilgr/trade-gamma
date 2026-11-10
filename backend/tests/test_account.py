@@ -440,6 +440,30 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
     }
 
 
+async def test_an_order_ib_repeats_in_its_answer_is_shown_once(ib, stream, messages):
+    # ib_async appends a trade each time IB sends its openOrder while the request waits
+    take = make_trade(SPY, "SELL", 2, "LMT", limit=65.59, perm_id=11, tif="GTC")
+    stop = make_trade(SPY, "SELL", 2, "STP", stop=53.67, perm_id=12, status="PreSubmitted")
+    ib.open_orders = [take, stop, take, stop, take, take]
+
+    await stream.start()
+
+    assert [row["id"] for row in messages[-1]["orders"]] == [12, 11]
+
+
+async def test_of_two_trades_of_one_order_the_one_that_hears_its_status_is_kept(ib, stream, messages):
+    # ib_async keeps one under the permId (orderId 0, never updated) and one under (client, orderId)
+    stale = make_trade(SPY, "SELL", 2, "STP", stop=53.67, perm_id=12, status="PreSubmitted")
+    live = make_trade(SPY, "SELL", 2, "STP", stop=53.67, perm_id=12, status="Cancelled")
+    stale.order.orderId = 0
+    live.order.orderId = 7
+    ib.open_orders = [stale, live]
+
+    await stream.start()
+
+    assert messages[-1]["orders"] == []
+
+
 async def test_a_partly_filled_order_carries_what_remains(ib, stream, messages):
     trade = make_trade(CALL, "SELL", 10, "LMT", limit=4.2, perm_id=5)
     trade.orderStatus.filled = 6

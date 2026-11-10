@@ -34,10 +34,31 @@ async def all_open_orders(ib):
     ib_async keeps one future for `reqAllOpenOrdersAsync` (the key
     "openOrders"): a second request while one waits replaces it, and the
     first is never answered. The account's poll and a Close both ask, so
-    they take turns, and neither waits longer than ANSWER_SECONDS."""
+    they take turns, and neither waits longer than ANSWER_SECONDS.
+
+    Each order once: ib_async appends a trade to the answer every time IB
+    sends its `openOrder` while the request waits, so one order (a Bracket's
+    legs, say) can come back several times."""
     try:
         lock = _open_orders_locks[ib]
     except KeyError:
         lock = _open_orders_locks[ib] = asyncio.Lock()
     async with lock:
-        return await answered(ib.reqAllOpenOrdersAsync(), "the open orders")
+        trades = await answered(ib.reqAllOpenOrdersAsync(), "the open orders")
+    return _each_once(trades)
+
+
+def _each_once(trades):
+    """The trades without repeats, in the order of their first sighting. An
+    order is told by its permId (IB's, once it has one) or else by its client
+    and order id. ib_async can keep two trades for one order, one under its
+    permId (orderId 0) that no status update ever reaches and one under
+    (client, orderId) that does: the second is the one kept, else the stale
+    one would show an order long cancelled."""
+    kept: dict = {}
+    for trade in trades:
+        order = trade.order
+        key = order.permId or (order.clientId, order.orderId)
+        if key not in kept or (not kept[key].order.orderId and order.orderId):
+            kept[key] = trade
+    return list(kept.values())
