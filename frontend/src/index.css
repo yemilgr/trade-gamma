@@ -2983,6 +2983,10 @@ tr:hover .account-close button,
   padding-left: 18px;
 }
 
+.account-bracket-end td {
+  border-bottom: 1px solid var(--border);
+}
+
 .account-leg-tree {
   margin-right: 4px;
   color: var(--text-dim, var(--text));

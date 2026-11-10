@@ -753,7 +753,13 @@ function OrdersTable({
       key={row.id}
       instrument={row}
       onLoad={onLoad}
-      className={inBracket ? "account-bracket-leg" : undefined}
+      className={
+        inBracket
+          ? row === group[group.length - 1]
+            ? "account-bracket-leg account-bracket-end"
+            : "account-bracket-leg"
+          : undefined
+      }
       icon={legIcon(row, group)}
     >
       <td>
