@@ -185,6 +185,16 @@ export function stockLines(symbol: string, account: AccountMessage | null): Orde
   return build(orders, account, held, symbol, false)
 }
 
+/**
+ * The average entry price of the stock held on a ticker (the line on its
+ * chart), or null when the account holds none of it (or is unavailable).
+ */
+export function stockEntryPrice(symbol: string, account: AccountMessage | null): number | null {
+  if (!account?.available) return null
+  const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
+  return held && held.qty !== 0 ? held.avg_price : null
+}
+
 function build(
   orders: OrderRow[],
   account: Extract<AccountMessage, { available: true }>,

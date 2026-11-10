@@ -45,6 +45,7 @@ import {
   cancelRowsOf,
   cancellable,
   shownLinesOf,
+  stockEntryPrice,
   stockLinesBySymbol,
   rejectionNotice,
   settle,
@@ -1424,6 +1425,7 @@ function App() {
                   contractShown?.index === index && positionClosed(contractShown.target, account)
                 }
                 orderLines={linesOfChart(index)}
+                entryPrice={stockEntryPrice(layout.charts[index]?.symbol ?? '', account)}
                 orderPending={waitingMove}
                 fillMarks={fillMarks}
                 onOrderMove={dropOrder}

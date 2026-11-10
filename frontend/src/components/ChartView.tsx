@@ -207,6 +207,8 @@ type Props = {
   // waiting for the account to show it, and what hears a line dropped on a
   // new price or where it can't go
   orderLines: OrderLine[]
+  // The average entry price of the stock held on this ticker, drawn as a line
+  entryPrice: number | null
   orderPending: readonly PendingMove[]
   // Every execution of today's session (spec 33), of which it marks those of what it shows
   fillMarks: readonly FillMark[]
@@ -268,6 +270,7 @@ export function ChartView({
   contract,
   contractClosed,
   orderLines,
+  entryPrice,
   orderPending,
   fillMarks,
   onOrderMove,
@@ -695,6 +698,12 @@ export function ChartView({
   const shown = loading ? null : loaded
   // The order lines (spec 34): on a contract, or on a ticker's latest session
   const linesShown = linesDrawn(inContract, shown)
+  // A ticker chart's line at the held stock's average entry, on its latest session only
+  const stockEntry = !inContract && linesShown ? entryPrice : null
+  const tickerLevels = useMemo(
+    () => (stockEntry === null ? levels : [...levels, entryLevel(stockEntry)]),
+    [levels, stockEntry],
+  )
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
   const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
@@ -938,7 +947,7 @@ export function ChartView({
         metric={metric}
         barsShown={gexLayers.bars && !overlaysHidden && !inContract}
         strikes={strikes}
-        levels={entryLevels ?? levels}
+        levels={entryLevels ?? tickerLevels}
         bubbles={bubbles}
         samples={samples}
         theme={theme}

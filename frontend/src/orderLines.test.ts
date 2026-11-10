@@ -19,6 +19,7 @@ import {
   withoutMove,
   stacked,
   stockLines,
+  stockEntryPrice,
   stockLinesBySymbol,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
@@ -524,5 +525,22 @@ describe("orderLines: cancelling from the pill's cross", () => {
     expect(cancelNeedsAsk([a], false)).toBe(false);
     expect(cancelNeedsAsk([a], true)).toBe(true);
     expect(cancelNeedsAsk([a, order()], false)).toBe(true);
+  });
+});
+
+describe("stockEntryPrice: the average entry of the stock held", () => {
+  const held = position({ ...SHARES, id: 756733, qty: 100, avg_price: 150 });
+
+  test("is the holding's average price, long or short", () => {
+    expect(stockEntryPrice("SPY", account([], [held]))).toBe(150);
+    expect(stockEntryPrice("SPY", account([], [{ ...held, qty: -100 }]))).toBe(150);
+  });
+
+  test("is null with no position, a flat one, the option, another symbol or no account", () => {
+    expect(stockEntryPrice("SPY", account([], []))).toBeNull();
+    expect(stockEntryPrice("SPY", account([], [{ ...held, qty: 0 }]))).toBeNull();
+    expect(stockEntryPrice("SPY", account([], [position()]))).toBeNull();
+    expect(stockEntryPrice("QQQ", account([], [held]))).toBeNull();
+    expect(stockEntryPrice("SPY", null)).toBeNull();
   });
 });
