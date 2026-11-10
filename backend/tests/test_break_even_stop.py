@@ -399,3 +399,21 @@ async def test_the_preview_of_a_holding_being_worked_on_is_not_eligible(ib):
     assert body["eligible"] is False
     assert "already being" in body["reason"]
     first.cancel()
+
+
+def test_a_stale_portfolio_price_does_not_refuse_a_holding_the_live_pnl_shows_in_profit(api, ib):
+    # The portfolio still says 1.80 (the average); IB's live P&L says +$12.95
+    ib.set_holding(CALL, 1, market_price=1.80, average_cost=180.0)
+    ib.set_pnl_single(CALL.conId, 12.95, 0.0)
+
+    body = preview(api, CALL).json()
+
+    assert body["eligible"] is True
+    assert body["last"] == pytest.approx(1.9295)
+
+
+def test_a_live_pnl_in_loss_refuses_even_if_the_portfolio_price_is_stale(api, ib):
+    ib.set_holding(CALL, 1, market_price=2.50, average_cost=180.0)
+    ib.set_pnl_single(CALL.conId, -10.0, 0.0)
+
+    assert preview(api, CALL).json()["reason"] == "Not in profit yet"

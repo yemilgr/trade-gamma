@@ -73,8 +73,13 @@ class Closer:
         now: Callable[[], datetime],
         sleep: Callable[[float], Awaitable],
         reject: Callable[[Trade, int, str], None] | None = None,
+        live_unrealized: Callable[[int], float | None] | None = None,
     ):
         self.ib = ib
+        # IB's live P&L of a holding (`AccountStream.live_unrealized`): the
+        # portfolio's `marketPrice` updates slowly, so the last price is
+        # worked back from it when there is one
+        self.live_unrealized = live_unrealized
         # Tells the pages an order of ours IB turned down without an error
         # (`Rejections.report`)
         self.reject = reject
@@ -159,7 +164,7 @@ class Closer:
             "reason": reason,
             "break_even": plan.price,
             "quantity": item.position,
-            "last": item.marketPrice,
+            "last": self._last(item),
             "action": "move" if stops else "create",
             "uncovered": max(0, plan.size - covered) if stops else 0,
         }
@@ -226,7 +231,7 @@ class Closer:
             for t in self._resting(contract)
         ):
             raise Refused("Already trailing")
-        if not plan.in_profit(item.marketPrice):
+        if not plan.in_profit(self._last(item)):
             raise Refused("Not in profit yet")
 
     def _stop_legs(self, contract, action: str) -> list[Trade]:
@@ -423,8 +428,8 @@ class Closer:
             "reason": reason,
             "break_even": plan.price,
             "quantity": item.position,
-            "last": item.marketPrice,
-            "distance": None if reason else plan.distance(item.marketPrice),
+            "last": self._last(item),
+            "distance": None if reason else plan.distance(self._last(item)),
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
         }
 
@@ -451,7 +456,7 @@ class Closer:
         await self._check_break_even(item, plan, "BE Trail")
         contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
-        distance = plan.distance(item.marketPrice)
+        distance = plan.distance(self._last(item))
         if distance < plan.tick:
             raise Refused("Not in profit yet")
         targets = self._take_profits(contract, plan)
@@ -642,9 +647,9 @@ class Closer:
             "reason": reason,
             "price": plan.price,
             "quantity": item.position,
-            "last": item.marketPrice,
+            "last": self._last(item),
             "action": _protect_action(kind, stops, trails, targets),
-            "distance": plan.distance(item.marketPrice) if kind == "trail" and not reason else None,
+            "distance": plan.distance(self._last(item)) if kind == "trail" and not reason else None,
             "replaces": "trail" if trails and kind == "stop" else (
                 "stop" if stops and kind == "trail" else None
             ),
@@ -709,7 +714,7 @@ class Closer:
                 ids = [await self._swap(contract, name, stops + trails, targets, order, "the stop")]
             notice = f"Stop at {plan.price:,.2f}"
         else:
-            distance = plan.distance(item.marketPrice)
+            distance = plan.distance(self._last(item))
             order = Order(
                 action=plan.action,
                 totalQuantity=plan.size,
@@ -762,7 +767,7 @@ class Closer:
                 "contracts can be protected here; use TWS"
             )
         await self._refuse_if_outside_legs(contract, plan.action, name)
-        last = item.marketPrice
+        last = self._last(item)
         if not last or last <= 0:
             raise Refused(f"No market price for {name} yet")
         # A stop (and the start of a trail) is on the loss side of the market
@@ -828,6 +833,18 @@ class Closer:
             f"IB did not confirm cancelling the previous order on {name}; {what} was "
             f"not sent and it may still protect the holding{problems}"
         )
+
+    def _last(self, item) -> float:
+        """The holding's last price per share or contract. From IB's live P&L
+        (what the page shows) when known: (cost + P&L) / (size x multiplier);
+        else the portfolio's `marketPrice`, which IB refreshes slowly."""
+        live = self.live_unrealized(item.contract.conId) if self.live_unrealized else None
+        size = item.position * multiplier(item.contract)
+        if live is not None and size:
+            last = round((item.averageCost * item.position + live) / size, 4)
+            if last > 0:
+                return last
+        return item.marketPrice
 
     def _holding(self, con_id: int, quantity: float | None):
         accounts = self.ib.managedAccounts()

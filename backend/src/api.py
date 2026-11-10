@@ -300,6 +300,7 @@ def create_app(
         now=now,
         sleep=sleep,
         reject=lambda trade, code, text: rejections.report(trade, code, text),
+        live_unrealized=account.live_unrealized,
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)

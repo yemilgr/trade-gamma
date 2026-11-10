@@ -324,6 +324,10 @@ class AccountStream:
             self._single_pnl.pop(con_id, None)
         self._singles = held
 
+    def live_unrealized(self, con_id: int) -> float | None:
+        """IB's live unrealized P&L of a holding, None until it has sent one."""
+        return self._single_pnl.get(con_id, {}).get("unrealized")
+
     def _on_portfolio(self, item: PortfolioItem):
         if item.account == self._account:
             self._sync_singles()
