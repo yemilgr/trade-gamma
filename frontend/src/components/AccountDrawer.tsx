@@ -30,6 +30,8 @@ import {
   type RowTarget,
   sideTone,
   sortPositions,
+  breakEvenDisabled,
+  type BreakEvenKind,
   sortTrades,
   typeTone,
   ACTIVITY_TABS,
@@ -47,6 +49,7 @@ import type {
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
 import { CloseDialog } from "./CloseDialog.tsx";
+import { BreakEvenDialog } from "./BreakEvenDialog.tsx";
 import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
 
 type Props = {
@@ -193,6 +196,7 @@ export function AccountDrawer({
           <div className="account-tables">
             <PositionsTable
               positions={account.positions}
+              orders={account.orders}
               mode={account.mode}
               onLoad={onLoad}
               onLoadContract={onLoadContract}
@@ -416,12 +420,14 @@ function InstrumentRow({
 
 function PositionsTable({
   positions,
+  orders,
   mode,
   onLoad,
   onLoadContract,
   onClosing,
 }: {
   positions: PositionRow[];
+  orders: OrderRow[];
   mode: "paper" | "live";
   onLoad: (symbol: string) => void;
   onLoadContract: (contract: ContractTarget) => void;
@@ -429,7 +435,11 @@ function PositionsTable({
 }) {
   // The holding being closed, whole or half, until the dialog is answered
   const [closing, setClosing] = useState<{ row: PositionRow; half: boolean } | null>(null);
-  const isClosing = closing !== null;
+  // The holding being protected at its break-even (spec 35), until answered
+  const [protecting, setProtecting] = useState<{ row: PositionRow; kind: BreakEvenKind } | null>(
+    null,
+  );
+  const isClosing = closing !== null || protecting !== null;
   useEffect(() => {
     onClosing(isClosing);
     return () => onClosing(false);
@@ -479,6 +489,24 @@ function PositionsTable({
                     {label}
                   </button>
                 ))}
+                {(["stop", "trail"] as const).map((kind) => {
+                  const label = kind === "stop" ? "BE Stop" : "BE Trail";
+                  const reason = breakEvenDisabled(row, orders);
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={reason !== null}
+                      title={reason ?? `${label} ${instrumentName(row)}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setProtecting({ row, kind });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </td>
             </InstrumentRow>
           ))}
@@ -491,6 +519,15 @@ function PositionsTable({
           mode={mode}
           onDone={() => setClosing(null)}
           onCancel={() => setClosing(null)}
+        />
+      )}
+      {protecting && (
+        <BreakEvenDialog
+          kind={protecting.kind}
+          position={protecting.row}
+          mode={mode}
+          onDone={() => setProtecting(null)}
+          onCancel={() => setProtecting(null)}
         />
       )}
     </div>

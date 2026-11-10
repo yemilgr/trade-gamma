@@ -4,11 +4,11 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Both buttons on every holding row, disabled with their reason
-- [ ] The dialog shows the preview from the backend and sends nothing on cancel
-- [ ] Confirm is disabled while sending (no double send)
-- [ ] PAPER sends on confirm, LIVE asks first
-- [ ] vitest for the buttons' and the dialog's model (`src/account.ts`)
-- [ ] All text in English (ADR 0001)
+- [x] Both buttons on every holding row, disabled with their reason
+- [x] The dialog shows the preview from the backend and sends nothing on cancel
+- [x] Confirm is disabled while sending (no double send)
+- [x] PAPER sends on confirm, LIVE asks first
+- [x] vitest for the buttons' and the dialog's model (`src/account.ts`)
+- [x] All text in English (ADR 0001)

@@ -56,6 +56,24 @@ export type PositionRow = Instrument & {
   realized_pct: number | null
 }
 
+// What BE Stop or BE Trail would do to a holding now, from the backend (spec
+// 35); it sends nothing. reason: why not, when eligible is false
+export type BreakEvenPreview = {
+  eligible: boolean
+  reason: string | null
+  break_even: number
+  quantity: number
+  last: number
+  // BE Stop only: move the stop legs, or create one; uncovered is how much of
+  // the holding the legs leave without a stop
+  action?: 'move' | 'create'
+  uncovered?: number
+  // BE Trail only: how far behind the last price the stop starts, and whether
+  // a take profit stays
+  distance?: number | null
+  take_profit_kept?: boolean
+}
+
 // An order alive on the account, from any application. limit and stop: the
 // prices its type has, null otherwise (a trailing stop's stop is the one IB
 // works out, null until it has; trail_amount or trail_percent is how far it

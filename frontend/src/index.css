@@ -2934,6 +2934,15 @@ tr:hover .account-close button,
   outline-offset: 1px;
 }
 
+.account-close button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.break-even-line {
+  display: block;
+}
+
 .close-detail {
   margin: 0;
   font-size: 12px;

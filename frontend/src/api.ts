@@ -1,4 +1,5 @@
 import type {
+  BreakEvenPreview,
   BookSample,
   Candle,
   Group,
@@ -288,4 +289,22 @@ export function placeOpen(request: OpenRequest): Promise<OpenPreview & { order_i
 /** The tickers whose symbol or name matches what's typed, as IB finds them, that can be profiled. */
 export function fetchSearch(query: string): Promise<SearchMatch[]> {
   return get(`/api/search?q=${encodeURIComponent(query)}`)
+}
+
+/** What BE Stop or BE Trail would do to a holding now; sends nothing (spec 35). */
+export function fetchBreakEven(kind: 'stop' | 'trail', id: number): Promise<BreakEvenPreview> {
+  return get(`/api/break-even-${kind}/${id}`)
+}
+
+/**
+ * BE Stop or BE Trail a holding (spec 35, ADR 0009). `quantity` is the signed
+ * holding the dialog confirmed; the backend refuses (a 409 with its reason) if
+ * it has changed. Resolves with what was done, its `notice` included.
+ */
+export function breakEven(
+  kind: 'stop' | 'trail',
+  id: number,
+  quantity: number,
+): Promise<{ action: string; quantity: number; notice: string }> {
+  return post(`/api/break-even-${kind}/${id}`, { quantity })
 }

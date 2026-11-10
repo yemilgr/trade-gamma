@@ -32,6 +32,9 @@ import {
   sortPositions,
   closeOrder,
   closeQuestion,
+  breakEvenDisabled,
+  breakEvenQuestion,
+  breakEvenPlan,
 } from "./account.ts";
 import type {
   AccountMessage,
@@ -668,6 +671,64 @@ describe("closeQuestion", () => {
       right: "C",
     };
     expect(closeQuestion(call, true)).toBe("Close Half: sell 2 of 4 SPY 06 Nov 26 650 C at market?");
+  });
+});
+
+describe("break-even buttons and dialog", () => {
+  const held = (qty: number, unrealized: number | null): PositionRow => ({
+    ...position("SPY", 1),
+    qty,
+    unrealized,
+  });
+  const trail = (over: Partial<OrderRow> = {}): OrderRow => ({
+    ...order(1, "TRAIL", null, null),
+    ...over,
+  });
+
+  test("a holding in profit, or with no P&L known yet, enables both", () => {
+    expect(breakEvenDisabled(held(10, 5), [])).toBeNull();
+    expect(breakEvenDisabled(held(-10, 5), [])).toBeNull();
+    expect(breakEvenDisabled(held(10, null), [])).toBeNull();
+  });
+
+  test("a holding not in profit is disabled with its reason", () => {
+    expect(breakEvenDisabled(held(10, 0), [])).toBe("Not in profit yet");
+    expect(breakEvenDisabled(held(10, -3), [])).toBe("Not in profit yet");
+  });
+
+  test("a TRAIL of this connection on the holding disables it, first", () => {
+    expect(breakEvenDisabled(held(10, -3), [trail()])).toBe("Already trailing");
+    expect(breakEvenDisabled(held(10, 5), [trail()])).toBe("Already trailing");
+  });
+
+  test("a TRAIL of another application, another contract or another type does not", () => {
+    expect(breakEvenDisabled(held(10, 5), [trail({ modifiable: false })])).toBeNull();
+    expect(breakEvenDisabled(held(10, 5), [trail({ symbol: "QQQ", underlying: "QQQ" })])).toBeNull();
+    expect(breakEvenDisabled(held(10, 5), [trail({ type: "STP" })])).toBeNull();
+  });
+
+  test("the question names the action and the holding", () => {
+    expect(breakEvenQuestion("stop", held(10, 5))).toBe("BE Stop: protect 10 SPY at its break-even?");
+    expect(breakEvenQuestion("trail", held(-3, 5))).toBe("BE Trail: trail 3 SPY from its break-even?");
+  });
+
+  test("the plan says what will be done, from the backend's preview", () => {
+    const stop = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 13, action: "move" as const, uncovered: 0 };
+    expect(breakEvenPlan("stop", stop)).toEqual({ lines: ["Break-even 12.34", "Move stop to 12.34"], refusal: null });
+    expect(breakEvenPlan("stop", { ...stop, action: "create" })?.lines).toContain("Create stop at 12.34");
+    expect(breakEvenPlan("stop", { ...stop, uncovered: 4 })?.lines).toContain("4 of 10 stay without a stop");
+    const trailing = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, distance: 0.4, take_profit_kept: true };
+    expect(breakEvenPlan("trail", trailing)?.lines).toEqual([
+      "Break-even 12.34",
+      "Trail from 12.34, 0.40 behind",
+      "The take profit stays",
+    ]);
+    expect(breakEvenPlan("trail", { ...trailing, take_profit_kept: false })?.lines).not.toContain("The take profit stays");
+  });
+
+  test("a preview that is not eligible is a refusal with the backend's reason", () => {
+    const refused = { eligible: false, reason: "Not in profit yet", break_even: 12.34, quantity: 10, last: 12, action: "create" as const, uncovered: 0 };
+    expect(breakEvenPlan("stop", refused)).toEqual({ lines: [], refusal: "Not in profit yet" });
   });
 });
 

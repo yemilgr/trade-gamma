@@ -2,6 +2,7 @@
 
 import type {
   AccountMessage,
+  BreakEvenPreview,
   Instrument,
   OrderRow,
   PositionRow,
@@ -214,6 +215,61 @@ export function closeQuestion(position: PositionRow, half: boolean): string {
   const name = instrumentName(position);
   if (quantity === size) return `Close ${size} ${name} at market?`;
   return `Close Half: ${action.toLowerCase()} ${quantity} of ${size} ${name} at market?`;
+}
+
+export type BreakEvenKind = "stop" | "trail";
+
+/**
+ * Why BE Stop and BE Trail are disabled on a holding, null if they are not.
+ * Already trailing: the account has a TRAIL of this connection on its closing
+ * side. Not in profit yet: the P&L is not positive. The backend decides again
+ * (a tick past the break-even, with the last price) on the preview and the send.
+ */
+export function breakEvenDisabled(position: PositionRow, orders: OrderRow[]): string | null {
+  const closing = position.qty > 0 ? "SELL" : "BUY";
+  const same = (order: OrderRow) =>
+    order.sec_type === position.sec_type &&
+    order.symbol === position.symbol &&
+    order.expiry === position.expiry &&
+    order.strike === position.strike &&
+    order.right === position.right;
+  const trailing = orders.some(
+    (order) => order.type === "TRAIL" && order.modifiable && order.side === closing && same(order),
+  );
+  if (trailing) return "Already trailing";
+  if (position.unrealized !== null && position.unrealized <= 0) return "Not in profit yet";
+  return null;
+}
+
+/** The BE Stop / BE Trail dialog's question. */
+export function breakEvenQuestion(kind: BreakEvenKind, position: PositionRow): string {
+  const size = Math.abs(Math.round(position.qty));
+  const name = instrumentName(position);
+  return kind === "stop"
+    ? `BE Stop: protect ${size} ${name} at its break-even?`
+    : `BE Trail: trail ${size} ${name} from its break-even?`;
+}
+
+/**
+ * What the dialog shows of the backend's preview: the lines of what will be
+ * done, or the refusal (the preview's reason) with none.
+ */
+export function breakEvenPlan(
+  kind: BreakEvenKind,
+  preview: BreakEvenPreview,
+): { lines: string[]; refusal: string | null } {
+  if (!preview.eligible) return { lines: [], refusal: preview.reason ?? "Refused" };
+  const price = CENTS.format(preview.break_even);
+  const lines = [`Break-even ${price}`];
+  if (kind === "stop") {
+    lines.push(`${preview.action === "move" ? "Move stop to" : "Create stop at"} ${price}`);
+    if (preview.uncovered)
+      lines.push(`${preview.uncovered} of ${preview.quantity} stay without a stop`);
+  } else {
+    lines.push(`Trail from ${price}, ${CENTS.format(preview.distance ?? 0)} behind`);
+    if (preview.take_profit_kept) lines.push("The take profit stays");
+  }
+  return { lines, refusal: null };
 }
 
 /** Orders from the newest, IB's permanent ids growing with time. */
