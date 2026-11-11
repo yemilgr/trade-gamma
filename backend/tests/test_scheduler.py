@@ -37,7 +37,7 @@ def subscriptions(ib, contracts, candle_cache):
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path / "gex.sqlite")
+    return Store(tmp_path / "tradekit.sqlite")
 
 
 @pytest.fixture

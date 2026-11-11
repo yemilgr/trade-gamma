@@ -14,7 +14,7 @@ def test_the_watchlist_and_the_database_have_defaults(monkeypatch):
     loaded = Config.from_env()
 
     assert loaded.gex_watchlist == ("SPY", "QQQ")
-    assert loaded.gex_db_path == Path("data/gex.sqlite")
+    assert loaded.gex_db_path == Path("data/tradekit.sqlite")
 
 
 def test_the_strike_window_is_twice_the_expected_move_and_at_most_3_percent(monkeypatch):

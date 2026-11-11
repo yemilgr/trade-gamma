@@ -17,7 +17,7 @@ THROUGH = datetime(2026, 10, 22, 13, 30, tzinfo=UTC)
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path / "gex.sqlite")
+    return Store(tmp_path / "tradekit.sqlite")
 
 
 async def save_premarket(store, **kwargs):

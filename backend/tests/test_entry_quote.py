@@ -15,7 +15,7 @@ from src.subscriptions import Subscriptions
 @pytest.fixture
 def subscriptions(ib, tmp_path):
     contracts = Contracts(ib, strike_window_pct=3, em_multiple=2)
-    cache = CandleCache(ib, Store(tmp_path / "gex.sqlite"), contracts, history_sessions=20)
+    cache = CandleCache(ib, Store(tmp_path / "tradekit.sqlite"), contracts, history_sessions=20)
     return Subscriptions(ib, contracts, cache)
 
 

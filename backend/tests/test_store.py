@@ -14,7 +14,7 @@ from src.store import Cover, Store
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path / "data" / "gex.sqlite")
+    return Store(tmp_path / "data" / "tradekit.sqlite")
 
 
 def snapshot_of(
@@ -100,7 +100,7 @@ async def test_sessions_are_the_symbols_dates_with_recordings_oldest_first(store
 
 
 async def test_the_database_folder_is_created_if_it_does_not_exist(tmp_path):
-    path = tmp_path / "a" / "b" / "gex.sqlite"
+    path = tmp_path / "a" / "b" / "tradekit.sqlite"
 
     await Store(path).save(snapshot_of())
 

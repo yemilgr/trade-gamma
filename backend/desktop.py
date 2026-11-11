@@ -25,7 +25,7 @@ BUNDLE = getattr(sys, "_MEIPASS", None)
 
 LIBRARY = Path.home() / "Library"
 # What the app reads and writes: its .env and the recordings
-# (data/gex.sqlite, relative to here); its log is apart. The .app itself is
+# (data/tradekit.sqlite, relative to here); its log is apart. The .app itself is
 # read-only
 DATA = LIBRARY / "Application Support" / NAME
 LOG_FILE = LIBRARY / "Logs" / NAME / f"{NAME}.log"
