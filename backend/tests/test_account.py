@@ -418,6 +418,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
     assert [row["id"] for row in orders] == [30, 20, 10]
     assert orders[0] == {
         "id": 30,
+        "con_id": 800650,
         "order_id": 0,
         "parent_id": None,
         "symbol": "SPY",

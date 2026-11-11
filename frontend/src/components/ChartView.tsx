@@ -619,7 +619,7 @@ export function ChartView({
   )
   const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
   // A contract chart's one line, at the price paid; the same array until that changes
-  const avgPrice = contract?.avgPrice ?? null
+  const avgPrice = contract && contract.avgPrice > 0 ? contract.avgPrice : null
   const entryLevels = useMemo(
     () => (avgPrice === null ? null : [entryLevel(avgPrice)]),
     [avgPrice],

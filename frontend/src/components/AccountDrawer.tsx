@@ -27,6 +27,7 @@ import {
   orderPrice,
   pnlTone,
   rowTicker,
+  orderTarget,
   positionTarget,
   tradeTarget,
   type RowTarget,
@@ -612,7 +613,9 @@ function ActivityPanel({
         {tab === "orders" ? (
           <OrdersTable
             orders={account.orders}
+            positions={account.positions}
             onLoad={onLoad}
+            onLoadContract={onLoadContract}
             onClosing={onClosing}
           />
         ) : (
@@ -690,11 +693,15 @@ function TradesSummaryTable({
 
 function OrdersTable({
   orders,
+  positions,
   onLoad,
+  onLoadContract,
   onClosing,
 }: {
   orders: OrderRow[];
+  positions: PositionRow[];
   onLoad: (symbol: string) => void;
+  onLoadContract: (contract: ContractTarget) => void;
   onClosing: (open: boolean) => void;
 }) {
   // The orders being cancelled (a leg's Bracket together) until the dialog is answered
@@ -753,6 +760,8 @@ function OrdersTable({
       key={row.id}
       instrument={row}
       onLoad={onLoad}
+      target={orderTarget(row, positions)}
+      onLoadContract={onLoadContract}
       className={
         inBracket
           ? row === group[group.length - 1]

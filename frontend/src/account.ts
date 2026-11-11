@@ -190,6 +190,29 @@ export function tradeTarget(
   }
 }
 
+/**
+ * What an Orders row loads: as a position's, an option's own contract. Its
+ * entry price is the held position's, 0 with none held yet.
+ */
+export function orderTarget(
+  order: OrderRow,
+  positions: PositionRow[],
+): RowTarget | null {
+  const symbol = rowTicker(order)
+  if (symbol === null) return null
+  if (order.sec_type !== 'OPT') return { kind: 'ticker', symbol }
+  const held = positions.find((position) => position.id === order.con_id)
+  return {
+    kind: 'contract',
+    contract: {
+      conId: order.con_id,
+      name: instrumentName(order),
+      avgPrice: held?.avg_price ?? 0,
+      symbol,
+    },
+  }
+}
+
 /** Holdings from the largest market value down, one with none last. */
 export function sortPositions(positions: PositionRow[]): PositionRow[] {
   const value = (row: PositionRow) => row.market_value ?? -Infinity;

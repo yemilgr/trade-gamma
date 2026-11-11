@@ -107,6 +107,8 @@ export type ProtectResult = {
 // works out, null until it has; trail_amount or trail_percent is how far it
 // trails)
 export type OrderRow = Instrument & {
+  // IB's contract id of the instrument the order is on
+  con_id: number
   // IB's permanent id: grows with time
   id: number
   // The id its client gave it (0 for an order placed in TWS)

@@ -23,6 +23,7 @@ import {
   pnlTone,
   rowTicker,
   positionTarget,
+  orderTarget,
   tradeTarget,
   saveDrawer,
   sortOrders,
@@ -415,6 +416,34 @@ describe("tradeTarget", () => {
   });
 });
 
+describe("orderTarget", () => {
+  const held = { ...position("SPY", 100), ...CALL, id: 712345, avg_price: 4.2 };
+  const on = (instrument: Instrument, over: Partial<OrderRow> = {}): OrderRow => ({
+    ...order(5, "LMT", 4.5, null),
+    ...instrument,
+    con_id: 712345,
+    ...over,
+  });
+
+  test("is the option's contract, at the held position's entry price", () => {
+    expect(orderTarget(on(CALL), [held])).toEqual({
+      kind: "contract",
+      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", avgPrice: 4.2, symbol: "SPY" },
+    });
+  });
+
+  test("has no entry price for an option not held yet", () => {
+    const target = orderTarget(on(CALL), []);
+    expect(target?.kind === "contract" ? target.contract.avgPrice : null).toBe(0);
+  });
+
+  test("is the ticker of a stock, none for a future or an option with no underlying", () => {
+    expect(orderTarget(on(STOCK), [])).toEqual({ kind: "ticker", symbol: "SPY" });
+    expect(orderTarget(on(FUTURE), [])).toBeNull();
+    expect(orderTarget(on({ ...CALL, underlying: null }), [])).toBeNull();
+  });
+});
+
 describe("formatAmount and formatQty", () => {
   test("are dollars and cents, and none where IB sent none", () => {
     expect(formatAmount(6900)).toBe("$6,900.00");
@@ -473,6 +502,7 @@ function order(
 ): OrderRow {
   return {
     ...STOCK,
+    con_id: 756733,
     id,
     order_id: id,
     parent_id: null,

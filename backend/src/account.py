@@ -292,6 +292,7 @@ class AccountStream:
         order = trade.order
         return {
             **_contract_fields(trade.contract),
+            "con_id": trade.contract.conId,
             "id": order.permId or order.orderId,
             "order_id": order.orderId,
             # The legs of a Bracket share their parent's id
