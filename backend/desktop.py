@@ -150,7 +150,7 @@ def main():
     moved = move_old_folders()
     DATA.mkdir(parents=True, exist_ok=True)
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    # GEX_DB_PATH and any other relative path are relative to the data folder
+    # DB_PATH and any other relative path are relative to the data folder
     os.chdir(DATA)
     config = Config.from_env(DATA / ".env")
     if "API_PORT" not in os.environ:

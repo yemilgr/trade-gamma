@@ -17,5 +17,5 @@ The watchlist is one ordered list of symbols in the backend's SQLite (`Store`), 
 ## Consequences
 
 - A change made while the backend is down stays on screen with the notice "watchlist not saved" and is retried once it is back, as the drawings are.
-- The list backs up and moves with `GEX_DB_PATH`.
+- The list backs up and moves with `DB_PATH`.
 - Prices are not stored: the list is only symbols and their order.

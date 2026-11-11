@@ -34,7 +34,7 @@ class Field:
 
 
 # The settable fields, by Config's names: the 13 rows of spec 24's table (the
-# spec says 11, miscounting), not api_port nor gex_db_path
+# spec says 11, miscounting), not api_port nor db_path
 FIELDS: dict[str, Field] = {
     "ib_host": Field("text"),
     "ib_client_id": Field("int", 0, 999999),

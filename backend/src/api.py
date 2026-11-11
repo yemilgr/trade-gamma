@@ -267,7 +267,7 @@ def create_app(
     contracts = Contracts(
         connection.ib, config.gex_strike_window_pct, config.gex_em_multiple, now=now
     )
-    store = Store(config.gex_db_path)
+    store = Store(config.db_path)
     candle_cache = CandleCache(
         connection.ib,
         store,

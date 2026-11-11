@@ -4,7 +4,7 @@ Date: 2026-11-05 · Status: accepted; "the account is read-only" superseded by 0
 
 ## Context
 
-The Account drawer (see GLOSSARY.md, "Cuenta") shows the brokerage account's number, balances, daily P&L, holdings and open orders, as trade-kit does. trade-gamma already connects to IB with `readonly=True`, and everything it stores in SQLite (`GEX_DB_PATH`: snapshots, candles, trades, book samples, drawings) is market data or the user's own work on a chart, not account data.
+The Account drawer (see GLOSSARY.md, "Cuenta") shows the brokerage account's number, balances, daily P&L, holdings and open orders, as trade-kit does. trade-gamma already connects to IB with `readonly=True`, and everything it stores in SQLite (`DB_PATH`: snapshots, candles, trades, book samples, drawings) is market data or the user's own work on a chart, not account data.
 
 ## Decision
 
@@ -14,7 +14,7 @@ The Account drawer (see GLOSSARY.md, "Cuenta") shows the brokerage account's num
 
 ## Considered options
 
-- **Recording the account** (a history of balance, P&L, holdings). Would allow an equity curve, but it puts financial data in the file `GEX_DB_PATH` backs up and moves, and it is a feature nobody asked for.
+- **Recording the account** (a history of balance, P&L, holdings). Would allow an equity curve, but it puts financial data in the file `DB_PATH` backs up and moves, and it is a feature nobody asked for.
 - **Letting the drawer act** (close, cancel). trade-kit's job, with its own risk rules (Budget, Daily Loss Limit, Brackets) that trade-gamma doesn't have; `readonly=True` makes an accidental order impossible by construction.
 
 ## Consequences

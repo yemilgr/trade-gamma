@@ -17,5 +17,5 @@ Drawings are kept in the backend's SQLite (`Store`, the same database as the rec
 ## Consequences
 
 - A drawing made or changed while the backend is down stays on screen with the notice "drawings not saved", and is saved once the status is `active` again.
-- Drawings back up and move with `GEX_DB_PATH`, like the recordings.
+- Drawings back up and move with `DB_PATH`, like the recordings.
 - View preferences stay in `localStorage`: this decision is about the user's work, not settings.

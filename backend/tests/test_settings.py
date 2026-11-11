@@ -75,7 +75,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 def test_there_are_the_tables_29_settings_and_not_the_port_nor_the_database():
     assert len(FIELDS) == 29
-    for field in ("api_port", "gex_db_path", "nope"):
+    for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
         assert raised.value.field == field
@@ -133,7 +133,7 @@ def test_an_empty_watchlist_override_is_none_not_no_override(serve, ports):
     [
         ({"nope": 1}, "nope"),
         ({"api_port": 9000}, "api_port"),
-        ({"gex_db_path": "x"}, "gex_db_path"),
+        ({"db_path": "x"}, "db_path"),
         ({"gex_batch_size": 1000}, "gex_batch_size"),
     ],
 )

@@ -8,7 +8,7 @@ The backend reads its settings (`Config.from_env`) once, at startup, from `.env`
 
 ## Decision
 
-The overrides live in the page's `localStorage` (`trade-gamma.settings`), only the fields the user changed, so the rest inherits the environment's value, including later changes to it. The page sends the whole set to the backend with `PUT /api/settings` each time `/ws` connects and each time it saves (the set replaces the previous one, the last page to speak wins). The backend merges it over its `Config` in memory and writes nothing to disk. `GET /api/settings` returns `{env, effective}` so the window can show the environment's values and the reset target. `API_PORT` and `GEX_DB_PATH` are not settable: the page needs the first to reach the backend at all (and in TradeKit it is the origin `localStorage` belongs to), and the second would move the recordings underneath running streams.
+The overrides live in the page's `localStorage` (`trade-gamma.settings`), only the fields the user changed, so the rest inherits the environment's value, including later changes to it. The page sends the whole set to the backend with `PUT /api/settings` each time `/ws` connects and each time it saves (the set replaces the previous one, the last page to speak wins). The backend merges it over its `Config` in memory and writes nothing to disk. `GET /api/settings` returns `{env, effective}` so the window can show the environment's values and the reset target. `API_PORT` and `DB_PATH` are not settable: the page needs the first to reach the backend at all (and in TradeKit it is the origin `localStorage` belongs to), and the second would move the recordings underneath running streams.
 
 ## Considered options
 

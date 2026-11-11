@@ -85,7 +85,7 @@ class Config:
     gex_em_multiple: float = 2.0
     gex_strike_window_pct: float = 3.0
     # The recordings' SQLite file, relative to where the backend runs
-    gex_db_path: Path = Path("data/tradekit.sqlite")
+    db_path: Path = Path("data/tradekit.sqlite")
     # Sessions of candles each load brings, the last one included, at every
     # interval
     candle_history_sessions: int = 20
@@ -135,7 +135,7 @@ class Config:
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),
             gex_em_multiple=_env_number("GEX_EM_MULTIPLE", cls.gex_em_multiple),
             gex_strike_window_pct=_env_number("GEX_STRIKE_WINDOW_PCT", cls.gex_strike_window_pct),
-            gex_db_path=Path(os.getenv("GEX_DB_PATH", str(cls.gex_db_path))),
+            db_path=Path(os.getenv("DB_PATH", str(cls.db_path))),
             candle_history_sessions=_env_number(
                 "CANDLE_HISTORY_SESSIONS", cls.candle_history_sessions
             ),

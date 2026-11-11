@@ -957,7 +957,7 @@ def serve(connection_to, clock, db_path):
     serves that folder at / too."""
 
     def serve(*ports: int, frontend: Path | None = None, **config) -> TestClient:
-        config = {"gex_db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
+        config = {"db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
         return TestClient(
             create_app(
                 connection_to(*ports, **config),

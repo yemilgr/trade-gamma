@@ -43,7 +43,7 @@ function stubStorage(store: Record<string, string> | 'throws') {
 const KEY = 'trade-gamma.settings'
 
 describe('the table', () => {
-  it("has the spec's fields in order, never api_port nor gex_db_path", () => {
+  it("has the spec's fields in order, never api_port nor db_path", () => {
     expect(SETTINGS.map((s) => s.key)).toEqual([
       'ib_host',
       'ib_client_id',
@@ -305,7 +305,7 @@ describe('keeping the overrides', () => {
           liq_watchlist: [],
           log_level: 'TRACE',
           api_port: 1,
-          gex_db_path: 'x',
+          db_path: 'x',
           NOPE: 1,
         },
       }),
