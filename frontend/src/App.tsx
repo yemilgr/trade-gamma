@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { limitsOf, loadDrawer, saveDrawer, type TradingLimits } from './account.ts'
+import {
+  breakEvenDisabled,
+  heldPosition,
+  limitsOf,
+  loadDrawer,
+  saveDrawer,
+  type PositionAction,
+  type TradingLimits,
+} from './account.ts'
 import { positionClosed, shownContract, type ContractHeld, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
@@ -64,6 +72,8 @@ import { LayoutGrid } from './components/LayoutGrid.tsx'
 import type { ReconnectState } from './components/StatusBadge.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
+import { CloseDialog } from './components/CloseDialog.tsx'
+import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { PopupReport } from './components/useDismiss.ts'
@@ -132,6 +142,10 @@ import {
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
+  BREAK_EVEN_STOP,
+  CLOSE_HALF,
+  CLOSE_ALL,
+  isDoubleEscape,
   PREMARKET,
   RECT_TOOL,
   RESET_VIEW,
@@ -294,8 +308,12 @@ function App() {
     protection: Protection
     detail: string
   } | null>(null)
-  // Whether the account drawer's Close dialog is open (it keeps its own state)
+  // Whether the account drawer's Cancel dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
+  // The holding a Close, Close Half or BE button, or its shortcut, asks about
+  const [positionAction, setPositionAction] = useState<PositionAction | null>(null)
+  // When the last Escape that could be the first of Escape, Escape was pressed
+  const lastEscape = useRef<number | null>(null)
   // The ticker of the Open dialog, for the message handler: it shows IB's
   // rejection of its own Confirm, so the top bar doesn't
   const openSymbolRef = useRef<string | null>(null)
@@ -409,6 +427,7 @@ function App() {
     orderAsk !== null ||
     cancelAsk !== null ||
     protectAsk !== null ||
+    positionAction !== null ||
     closeDialogOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
@@ -815,6 +834,36 @@ function App() {
         event.preventDefault()
         if (dialogOpen || inTextField(event.target)) return
         armRef.current(PLACE_STOP.matches(event) ? 'stop' : PLACE_TAKE_PROFIT.matches(event) ? 'take_profit' : 'trail')
+      } else if (BREAK_EVEN_STOP.matches(event) || CLOSE_HALF.matches(event) || CLOSE_ALL.matches(event)) {
+        // A popup's Escape (marked handled) or a dialog's is not ours, and
+        // doesn't count as the first of two
+        if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented || inTextField(event.target)) {
+          lastEscape.current = null
+          return
+        }
+        let kind: PositionAction['kind']
+        if (CLOSE_ALL.matches(event)) {
+          const now = performance.now()
+          if (!isDoubleEscape(lastEscape.current, now)) {
+            lastEscape.current = now
+            return
+          }
+          lastEscape.current = null
+          kind = 'close'
+        } else {
+          lastEscape.current = null
+          kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : 'half'
+        }
+        event.preventDefault()
+        const target = contractShown !== null && contractShown.index === active ? contractShown.target : null
+        const row = heldPosition(account, target, activeSymbol)
+        if (row === null) {
+          noticeMove(`No ${target?.name ?? activeSymbol} position to ${kind === 'be-stop' ? 'BE Stop' : 'close'}`)
+          return
+        }
+        const reason = kind === 'be-stop' && account?.available ? breakEvenDisabled(row, account.orders) : null
+        if (reason !== null) noticeMove(`BE Stop: ${reason}`)
+        else setPositionAction({ row, kind })
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
         if (!dialogOpen && shownCount > 1) setMaximized((before) => !before)
@@ -884,6 +933,10 @@ function App() {
     activate,
     toggleDrawer,
     toggleSidebar,
+    contractShown,
+    active,
+    account,
+    noticeMove,
   ])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
@@ -1468,7 +1521,27 @@ function App() {
         onLoad={(symbol) => loadTicker(typedTicker(symbol))}
         onLoadContract={loadContract}
         onClosing={setCloseDialogOpen}
+        onPositionAction={setPositionAction}
       />
+      {positionAction !== null && account?.available && (
+        positionAction.kind === 'close' || positionAction.kind === 'half' ? (
+          <CloseDialog
+            position={positionAction.row}
+            half={positionAction.kind === 'half'}
+            mode={account.mode}
+            onDone={() => setPositionAction(null)}
+            onCancel={() => setPositionAction(null)}
+          />
+        ) : (
+          <BreakEvenDialog
+            kind={positionAction.kind === 'be-stop' ? 'stop' : 'trail'}
+            position={positionAction.row}
+            mode={account.mode}
+            onDone={() => setPositionAction(null)}
+            onCancel={() => setPositionAction(null)}
+          />
+        )
+      )}
       </div>
       {sidebar.open && (
         <WatchlistSidebar

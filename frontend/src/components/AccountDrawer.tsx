@@ -12,7 +12,7 @@ import {
   type TradingLimits,
   accountSummary,
   breakEvenDisabled,
-  type BreakEvenKind,
+  type PositionAction,
   clampDrawerHeight,
   formatAmount,
   formatMoney,
@@ -49,9 +49,7 @@ import type {
   TradeSummaryRow,
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
-import { BreakEvenDialog } from "./BreakEvenDialog.tsx";
 import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
-import { CloseDialog } from "./CloseDialog.tsx";
 
 type Props = {
   // As last heard; null before the backend has any
@@ -68,8 +66,10 @@ type Props = {
   onLoad: (symbol: string) => void;
   // A position row of an option clicked: its contract, to chart in the active chart
   onLoadContract: (contract: ContractTarget) => void;
-  // Whether a Close dialog is open, so the page's keys wait for it
+  // Whether a Cancel dialog is open, so the page's keys wait for it
   onClosing: (open: boolean) => void;
+  // A holding's Close, Close Half or BE button clicked: App opens its dialog
+  onPositionAction: (action: PositionAction) => void;
 };
 
 // Pixels a key press moves the drawer's edge
@@ -100,6 +100,7 @@ export function AccountDrawer({
   onLoad,
   onLoadContract,
   onClosing,
+  onPositionAction,
 }: Props) {
   const windowHeight = useWindowHeight();
   // The height while the edge is being dragged
@@ -198,10 +199,9 @@ export function AccountDrawer({
             <PositionsTable
               positions={account.positions}
               orders={account.orders}
-              mode={account.mode}
               onLoad={onLoad}
               onLoadContract={onLoadContract}
-              onClosing={onClosing}
+              onPositionAction={onPositionAction}
             />
             <ActivityPanel
               account={account}
@@ -422,29 +422,16 @@ function InstrumentRow({
 function PositionsTable({
   positions,
   orders,
-  mode,
   onLoad,
   onLoadContract,
-  onClosing,
+  onPositionAction,
 }: {
   positions: PositionRow[];
   orders: OrderRow[];
-  mode: "paper" | "live";
   onLoad: (symbol: string) => void;
   onLoadContract: (contract: ContractTarget) => void;
-  onClosing: (open: boolean) => void;
+  onPositionAction: (action: PositionAction) => void;
 }) {
-  // The holding being closed, whole or half, until the dialog is answered
-  const [closing, setClosing] = useState<{ row: PositionRow; half: boolean } | null>(null);
-  // The holding being protected at its break-even (spec 35), until answered
-  const [protecting, setProtecting] = useState<{ row: PositionRow; kind: BreakEvenKind } | null>(
-    null,
-  );
-  const isClosing = closing !== null || protecting !== null;
-  useEffect(() => {
-    onClosing(isClosing);
-    return () => onClosing(false);
-  }, [isClosing, onClosing]);
   return (
     <div className="account-table-scroll" role="region" aria-label="Positions">
       <table className="account-table">
@@ -484,7 +471,7 @@ function PositionsTable({
                     title={`${label} ${instrumentName(row)}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setClosing({ row, half: label === "Close Half" });
+                      onPositionAction({ row, kind: label === "Close Half" ? "half" : "close" });
                     }}
                   >
                     {label}
@@ -501,7 +488,7 @@ function PositionsTable({
                       title={reason ?? `${label} ${instrumentName(row)}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        setProtecting({ row, kind });
+                        onPositionAction({ row, kind: kind === "stop" ? "be-stop" : "be-trail" });
                       }}
                     >
                       {label}
@@ -513,24 +500,6 @@ function PositionsTable({
           ))}
         </tbody>
       </table>
-      {closing && (
-        <CloseDialog
-          position={closing.row}
-          half={closing.half}
-          mode={mode}
-          onDone={() => setClosing(null)}
-          onCancel={() => setClosing(null)}
-        />
-      )}
-      {protecting && (
-        <BreakEvenDialog
-          kind={protecting.kind}
-          position={protecting.row}
-          mode={mode}
-          onDone={() => setProtecting(null)}
-          onCancel={() => setProtecting(null)}
-        />
-      )}
     </div>
   );
 }

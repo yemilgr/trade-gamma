@@ -36,6 +36,7 @@ import {
   breakEvenDisabled,
   breakEvenQuestion,
   breakEvenPlan,
+  heldPosition,
 } from "./account.ts";
 import type {
   AccountMessage,
@@ -798,5 +799,32 @@ describe("legKind", () => {
   test("a parent or a plain order has none", () => {
     expect(legKind(leg("LMT", null))).toBeNull();
     expect(legKind(leg("STP", null))).toBeNull();
+  });
+});
+
+describe("heldPosition: the holding of the active chart", () => {
+  const shares = { ...position("SPY", 1000), id: 756733, qty: 100 };
+  const option = { ...position("SPY", 800), id: 712345, qty: 2, sec_type: "OPT" };
+  const message = (positions: PositionRow[], over: object = {}) =>
+    ({ type: "account", available: true, stale: false, positions, ...over }) as unknown as AccountMessage;
+
+  test("a ticker chart's is the shares of its symbol, long or short", () => {
+    expect(heldPosition(message([option, shares]), null, "SPY")).toBe(shares);
+    const short = { ...shares, qty: -100 };
+    expect(heldPosition(message([short]), null, "SPY")).toBe(short);
+  });
+
+  test("a contract chart's is the position of that contract", () => {
+    expect(heldPosition(message([shares, option]), { conId: 712345 }, "SPY")).toBe(option);
+  });
+
+  test("is null for another symbol, a flat or closed position, a stale or missing account", () => {
+    expect(heldPosition(message([shares]), null, "QQQ")).toBeNull();
+    expect(heldPosition(message([option]), null, "SPY")).toBeNull();
+    expect(heldPosition(message([{ ...shares, qty: 0 }]), null, "SPY")).toBeNull();
+    expect(heldPosition(message([shares]), { conId: 1 }, "SPY")).toBeNull();
+    expect(heldPosition(message([shares], { stale: true }), null, "SPY")).toBeNull();
+    expect(heldPosition(null, null, "SPY")).toBeNull();
+    expect(heldPosition({ type: "account", available: false, stale: false, account: null }, null, "SPY")).toBeNull();
   });
 });

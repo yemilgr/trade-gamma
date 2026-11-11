@@ -144,6 +144,24 @@ export function rowTicker(instrument: Instrument): string | null {
 }
 
 /**
+ * The holding of the active chart (the shortcuts' target): the position of
+ * the contract it shows, else the shares of its ticker. Null with no fresh
+ * account or nothing held.
+ */
+export function heldPosition(
+  account: AccountMessage | null,
+  contract: { conId: number } | null,
+  symbol: string,
+): PositionRow | null {
+  if (!account?.available || account.stale) return null;
+  const held =
+    contract !== null
+      ? account.positions.find((p) => p.id === contract.conId)
+      : account.positions.find((p) => p.sec_type === "STK" && p.symbol === symbol);
+  return held && held.qty !== 0 ? held : null;
+}
+
+/**
  * What a position row loads in the active chart (spec 31): an option's own
  * contract, any other row's ticker, none for what has no ticker (a future).
  */
@@ -241,6 +259,9 @@ export function closeQuestion(position: PositionRow, half: boolean): string {
 }
 
 export type BreakEvenKind = "stop" | "trail";
+
+/** What a holding's button, or a shortcut, asks: a dialog for the holding opens in App. */
+export type PositionAction = { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" };
 
 /**
  * Why BE Stop and BE Trail are disabled on a holding, null if they are not.

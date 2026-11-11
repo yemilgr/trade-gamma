@@ -343,6 +343,48 @@ export const PLACE_TRAIL: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyS',
 }
 
+// BE Stop of the active chart's holding, as the row's button: the dialog asks
+// first. By the key's place (a Mac types another character with ⌥⇧B)
+export const BREAK_EVEN_STOP: Shortcut = {
+  hint: IS_MAC ? '⌥⇧B' : 'Alt Shift B',
+  keys: 'Alt+Shift+B',
+  description: "BE Stop the active chart's holding",
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyB',
+}
+
+// Close Half of the active chart's holding, as the row's button: the dialog asks first
+export const CLOSE_HALF: Shortcut = {
+  hint: IS_MAC ? '⇧Esc' : 'Shift Esc',
+  keys: 'Shift+Escape',
+  description: "Close Half the active chart's holding",
+  matches: (event) =>
+    event.key === 'Escape' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey,
+}
+
+// Close of the active chart's holding: Escape twice, as the row's button (the
+// dialog asks first). A single Escape is every other Escape's; whether this
+// press is the second is isDoubleEscape's
+export const CLOSE_ALL: Shortcut = {
+  hint: 'Esc Esc',
+  keys: 'Escape Escape',
+  description: "Close the active chart's holding (press Escape twice)",
+  matches: (event) =>
+    event.key === 'Escape' &&
+    !event.repeat &&
+    !event.shiftKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey,
+}
+
+/** Milliseconds within which a second Escape makes the double. */
+export const DOUBLE_ESCAPE_MS = 500
+
+/** Whether an Escape at `now` is the second of CLOSE_ALL, the first having been at `last` (null: none). */
+export function isDoubleEscape(last: number | null, now: number, window = DOUBLE_ESCAPE_MS): boolean {
+  return last !== null && now - last >= 0 && now - last <= window
+}
+
 // As the help lists them
 export const SHORTCUTS: Shortcut[] = [
   LAUNCHER,
@@ -372,6 +414,9 @@ export const SHORTCUTS: Shortcut[] = [
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
+  BREAK_EVEN_STOP,
+  CLOSE_HALF,
+  CLOSE_ALL,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
   DUPLICATE_DRAG,

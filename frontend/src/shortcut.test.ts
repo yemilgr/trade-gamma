@@ -9,8 +9,12 @@ import {
   ACCOUNT,
   ACTIVATE_CHART,
   activatedChart,
+  BREAK_EVEN_STOP,
   BUBBLES,
   chartStep,
+  CLOSE_ALL,
+  CLOSE_HALF,
+  isDoubleEscape,
   HIDE_DRAWINGS,
   HIDE_OVERLAYS,
   HLINE_TOOL,
@@ -676,5 +680,55 @@ describe('PLACE_STOP, PLACE_TAKE_PROFIT and PLACE_TRAIL', () => {
       expect(taken.every((s) => placing.includes(s))).toBe(true)
       expect(taken).toHaveLength(1)
     }
+  })
+})
+
+describe('BREAK_EVEN_STOP', () => {
+  test('is ⌥⇧B, by the key, whatever it types', () => {
+    for (const key of ['B', 'Í', 'b']) {
+      expect(BREAK_EVEN_STOP.matches(press(key, 'KeyB', { altKey: true, shiftKey: true }))).toBe(true)
+    }
+  })
+
+  test('not without both modifiers, with ⌘ or Ctrl, nor another key; ⌥B alone is the bubbles', () => {
+    expect(BREAK_EVEN_STOP.matches(press('∫', 'KeyB', { altKey: true }))).toBe(false)
+    expect(BREAK_EVEN_STOP.matches(press('B', 'KeyB', { shiftKey: true }))).toBe(false)
+    expect(BREAK_EVEN_STOP.matches(press('Í', 'KeyB', { altKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+    expect(BREAK_EVEN_STOP.matches(press('Í', 'KeyB', { altKey: true, shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(BREAK_EVEN_STOP.matches(press('S', 'KeyS', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(BUBBLES.matches(press('B', 'KeyB', { altKey: true, shiftKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(BREAK_EVEN_STOP)
+  })
+})
+
+describe('CLOSE_HALF and CLOSE_ALL', () => {
+  test('Shift+Escape is Close Half, a bare Escape is not', () => {
+    expect(CLOSE_HALF.matches(press('Escape', 'Escape', { shiftKey: true }))).toBe(true)
+    expect(CLOSE_HALF.matches(press('Escape', 'Escape'))).toBe(false)
+    expect(CLOSE_HALF.matches(press('Escape', 'Escape', { shiftKey: true, altKey: true }))).toBe(false)
+    expect(CLOSE_HALF.matches(press('Enter', 'Enter', { shiftKey: true }))).toBe(false)
+  })
+
+  test('a bare Escape, not held down, is the press Close counts', () => {
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape'))).toBe(true)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { repeat: true }))).toBe(false)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { shiftKey: true }))).toBe(false)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { metaKey: true }))).toBe(false)
+  })
+
+  test('the second Escape within the window is the double, a first or a late one is not', () => {
+    expect(isDoubleEscape(null, 1000)).toBe(false)
+    expect(isDoubleEscape(1000, 1300)).toBe(true)
+    expect(isDoubleEscape(1000, 1500)).toBe(true)
+    expect(isDoubleEscape(1000, 1501)).toBe(false)
+    expect(isDoubleEscape(1000, 900)).toBe(false)
+  })
+
+  test('are in the help', () => {
+    expect(SHORTCUTS).toContain(CLOSE_HALF)
+    expect(SHORTCUTS).toContain(CLOSE_ALL)
   })
 })
