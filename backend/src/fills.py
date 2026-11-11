@@ -1,5 +1,6 @@
 """Every fill of the account, told to the page (spec 25: the popups' info notices)
-and recorded for the session's fill marks (spec 33, ADR 0008).
+and recorded for the fill marks (spec 33, ADR 0008; kept while the position is
+held, ADR 0012).
 
 IB sends each execution as it happens (`execDetailsEvent`), whoever sent the
 order: this app, TWS by hand or a bracket's leg. Fills of one order that come
@@ -37,6 +38,7 @@ class Fills:
         now: Callable[[], datetime],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         store: Store | None = None,
+        held: Callable[[], set[int] | None] = lambda: None,
     ):
         self.ib = ib
         self.account = account
@@ -44,6 +46,8 @@ class Fills:
         self.now = now
         self.sleep = sleep
         self.store = store
+        # The conIds the account holds now; None while that isn't known
+        self.held = held
         # One execution is recorded and told at a time, so an order's marks go out in order
         self._recording = asyncio.Lock()
         self._heard: OrderedDict[str, None] = OrderedDict()
@@ -91,7 +95,9 @@ class Fills:
         tells nothing; the ones from before today are not kept."""
         execution = fill.execution
         session = fill.time.astimezone(ET).date()
-        if session != self.now().astimezone(ET).date():
+        today = self.now().astimezone(ET).date()
+        # An earlier session's execution is kept only for a contract still held (ADR 0012)
+        if session > today or (session < today and fill.contract.conId not in (self.held() or ())):
             return
         order = trade.order if trade is not None else None
         key = execution.permId or (order.permId or order.orderId if order else 0) or execution.orderId
@@ -112,12 +118,26 @@ class Fills:
                 )
                 if not added:
                     return
-                marks = await self.store.fill_marks(session, str(key or execution.execId))
+                marks = await self.store.fill_marks(today, str(key or execution.execId))
         except Exception:
             log.exception("The fill %s could not be kept for the chart", execution.execId)
             return
         for mark in marks:
             self.notify({"type": "fill_mark", "mark": mark})
+
+    async def prune(self):
+        """Drop the earlier sessions' executions of what is no longer held
+        (ADR 0012); nothing while what is held isn't known."""
+        if self.store is None:
+            return
+        try:
+            # Under the lock, so what is held is read as the executions are recorded
+            async with self._recording:
+                held = self.held()
+                if held is not None:
+                    await self.store.prune_fills(self.now().astimezone(ET).date(), held)
+        except Exception:
+            log.exception("The old fills could not be pruned")
 
     async def _send_later(self, key):
         await self.sleep(COALESCE_SECONDS)

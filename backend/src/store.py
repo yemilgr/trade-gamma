@@ -189,11 +189,16 @@ class Store:
         return await asyncio.to_thread(self._save_fill, session, fill)
 
     async def fill_marks(self, session: date, order_key: str | None = None) -> list[dict]:
-        """The executions of session, an order's together (its shares added,
+        """The executions up to session, an order's together (its shares added,
         its price their weighted mean, its time the first's), in time order;
-        only one order's if order_key is given. What is of an earlier session
-        is dropped first."""
+        only one order's if order_key is given. Those of earlier sessions are
+        the ones of contracts still held (ADR 0012, see prune_fills)."""
         return await asyncio.to_thread(self._fill_marks, session, order_key)
+
+    async def prune_fills(self, session: date, held: set[int]):
+        """Drop the executions of sessions before `session` whose contract is
+        not among the held conIds (ADR 0012)."""
+        await asyncio.to_thread(self._prune_fills, session, held)
 
     async def save_book_samples(self, symbol: str, session: date, samples: list[dict]):
         """Record samples of the book (book.py) of symbol in a session."""
@@ -467,7 +472,6 @@ class Store:
 
     def _save_fill(self, session: date, fill: dict) -> bool:
         with closing(self._connect()) as db, db:
-            db.execute("DELETE FROM fill WHERE session_date < ?", (session.isoformat(),))
             added = db.execute(
                 "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -488,13 +492,20 @@ class Store:
             )
         return added.rowcount > 0
 
+    def _prune_fills(self, session: date, held: set[int]):
+        marks = ",".join("?" * len(held))
+        with closing(self._connect()) as db, db:
+            db.execute(
+                f"DELETE FROM fill WHERE session_date < ? AND con_id NOT IN ({marks})",
+                (session.isoformat(), *held),
+            )
+
     def _fill_marks(self, session: date, order_key: str | None) -> list[dict]:
         with closing(self._connect()) as db, db:
-            db.execute("DELETE FROM fill WHERE session_date < ?", (session.isoformat(),))
             found = db.execute(
                 "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
                 " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time)"
-                " FROM fill WHERE session_date = ? AND (? IS NULL OR order_key = ?)"
+                " FROM fill WHERE session_date <= ? AND (? IS NULL OR order_key = ?)"
                 " GROUP BY order_key, con_id, action HAVING SUM(shares) > 0 ORDER BY MIN(time), order_key",
                 (session.isoformat(), order_key, order_key),
             ).fetchall()

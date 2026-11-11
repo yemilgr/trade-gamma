@@ -106,7 +106,7 @@ La línea horizontal de una orden viva con precio (el take profit y el stop loss
 _Evitar_: marcador, handle
 
 **Marca de ejecución (Fill Mark)**:
-El triángulo que un gráfico dibuja donde se ejecutó una orden de la cuenta, en la vela que contiene la hora de la ejecución y al precio de la ejecución: ▲ verde si fue una compra, ▼ rojo si fue una venta, con la cantidad al lado. Hay una por orden (las ejecuciones que llegan juntas se suman) y se dibuja en el gráfico del contrato ejecutado: las de acciones y ETF en los gráficos de ese ticker, las de opciones solo en su Gráfico de contrato. Cuenta todas las órdenes de la cuenta, también las de TWS y las patas de un Bracket. Dura la sesión en la que se ejecutó y se descarta en la siguiente; los gráficos de sesiones pasadas no las muestran.
+El triángulo que un gráfico dibuja donde se ejecutó una orden de la cuenta, en la vela que contiene la hora de la ejecución y al precio de la ejecución: ▲ verde si fue una compra, ▼ rojo si fue una venta, con la cantidad al lado. Hay una por orden (las ejecuciones que llegan juntas se suman) y se dibuja en el gráfico del contrato ejecutado: las de acciones y ETF en los gráficos de ese ticker, las de opciones solo en su Gráfico de contrato. Cuenta todas las órdenes de la cuenta, también las de TWS y las patas de un Bracket. Dura la sesión en la que se ejecutó y, si la posición de ese contrato sigue abierta, también las siguientes, hasta que se cierre (ADR 0012); los gráficos de sesiones pasadas no las muestran.
 _Evitar_: marcador (que es la Línea de orden), operación (que es una ejecución de la cinta), entrada/salida (la forma depende de la compra o venta, no del papel)
 
 **Disposición**:

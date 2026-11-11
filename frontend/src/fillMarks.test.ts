@@ -59,6 +59,15 @@ describe('markText', () => {
 })
 
 describe('placeMarks', () => {
+  test('a mark of an earlier day, whose position is still open, lands on that day among the days drawn', () => {
+    const DAY = 24 * 3600
+    const days = [0, 1].flatMap((d) => [0, 1, 2, 3].map((n) => candle(OPEN + d * DAY + n * 300)))
+    expect(placeMarks([mark(), mark({ id: 'b', time: OPEN + DAY + 10 })], days).map((m) => m.time)).toEqual([
+      OPEN + 300,
+      OPEN + DAY,
+    ])
+  })
+
   test('puts a mark on the candle that holds its instant, at its price', () => {
     expect(placeMarks([mark()], CANDLES)).toEqual([
       { id: '900:756733', time: OPEN + 300, price: 598.5, action: 'BUY', text: '+100', depth: 0 },

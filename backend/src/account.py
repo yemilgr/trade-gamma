@@ -158,6 +158,13 @@ class AccountStream:
         """The last account message; None while nothing is known."""
         return self._message
 
+    def held(self) -> set[int] | None:
+        """The conIds of what the account holds; None while that isn't known
+        (nothing heard yet, or IB dropped), so nothing is judged closed."""
+        if self._message is None or not self._message["available"] or self._stale:
+            return None
+        return {row["id"] for row in self._message["positions"] if row["qty"]}
+
     def catch_up(self) -> list[dict]:
         """The messages that bring a new listener up to date."""
         return [self._message] if self._message else []

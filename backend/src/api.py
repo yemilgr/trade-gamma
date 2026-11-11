@@ -384,7 +384,21 @@ def create_app(
         now,
         sleep,
         store,
+        account.held,
     )
+    pruning: set[asyncio.Task] = set()
+
+    # Each account message may show a position closed: its old marks go
+    def prune_fills(message: dict):
+        if message.get("type") == "account":
+            try:
+                task = asyncio.get_running_loop().create_task(fills.prune())
+            except RuntimeError:  # not on the loop: the next message will do
+                return
+            pruning.add(task)
+            task.add_done_callback(pruning.discard)
+
+    account.listeners.add(prune_fills)
 
     resubscribing: set[asyncio.Task] = set()
     starting_account: set[asyncio.Task] = set()

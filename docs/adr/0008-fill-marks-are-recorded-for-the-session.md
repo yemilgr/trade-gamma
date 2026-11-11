@@ -1,6 +1,6 @@
 # 8. Fill marks are recorded for the session
 
-Date: 2026-11-09 · Status: accepted; narrows 0003's "account data is never written to SQLite" for executions only
+Date: 2026-11-09 · Status: accepted; narrows 0003's "account data is never written to SQLite" for executions only; the retention rules are superseded by 0012
 
 ## Context
 

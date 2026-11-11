@@ -1,5 +1,6 @@
 """Every fill of the account reaches the page as one notice per order."""
 
+import time
 from datetime import timedelta
 
 import pytest
@@ -136,3 +137,42 @@ def test_a_replayed_fill_is_marked_once_and_an_old_session_or_foreign_account_no
         next_mark(ws)
 
     assert [m["shares"] for m in api.get("/api/fill-marks").json()["marks"]] == [1]
+
+
+def wait_for(condition, timeout=2.0):
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.01)
+
+
+def marks(api):
+    return api.get("/api/fill-marks").json()["marks"]
+
+
+def test_an_earlier_sessions_fill_is_marked_while_its_contract_is_held_and_dropped_once_closed(api, ib):
+    api.portal.call(lambda: ib.set_holding(SPY, 10, market_price=600, average_cost=598))
+    wait_for(lambda: (r := api.get("/api/account")).status_code == 200 and r.json()["positions"])
+    yesterday = NOW - timedelta(days=1)
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        fill(api, ib, SPY, shares=10, price=598.5, perm_id=900, time=yesterday)
+        mark = next_mark(ws)
+        assert mark["time"] == int(yesterday.timestamp())
+        assert marks(api) == [mark]
+
+        api.portal.call(lambda: ib.set_holding(SPY, 0))
+        wait_for(lambda: marks(api) == [])
+
+
+def test_nothing_is_dropped_while_the_holdings_are_unknown(api, ib):
+    api.portal.call(lambda: ib.set_holding(SPY, 10, market_price=600, average_cost=598))
+    wait_for(lambda: (r := api.get("/api/account")).status_code == 200 and r.json()["positions"])
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        fill(api, ib, SPY, shares=10, perm_id=900, time=NOW - timedelta(days=1))
+        next_mark(ws)
+        api.portal.call(ib.drop)
+        time.sleep(0.2)
+
+    assert len(marks(api)) == 1
