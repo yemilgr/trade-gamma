@@ -427,7 +427,7 @@ def create_app(
         for task in resubscribing | starting_account:
             task.cancel()
 
-    app = FastAPI(title="trade-gamma", lifespan=lifespan)
+    app = FastAPI(title="TradeKit", lifespan=lifespan)
     app.state.settings = settings
     app.state.loaded = loaded
     # A day of liquidity is several MB of JSON

@@ -1,4 +1,4 @@
-# trade-gamma — Spec v1
+# TradeKit — Spec v1
 
 Fecha: 2026-10-22 · Estado: aprobado en sesión de diseño
 
@@ -52,7 +52,7 @@ Un solo bucle asyncio, el de uvicorn. La conexión a IB se abre en el `lifespan`
 ## 4. Estructura del repo
 
 ```
-trade-gamma/
+TradeKit/
 ├── backend/
 │   ├── pyproject.toml        # uv, Python ≥ 3.12
 │   ├── .env.example

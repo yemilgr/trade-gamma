@@ -774,7 +774,7 @@ wheels = [
 ]
 
 [[package]]
-name = "trade-gamma"
+name = "tradekit"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

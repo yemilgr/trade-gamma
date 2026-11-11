@@ -46,10 +46,10 @@ def test_health_reports_the_market_open_during_spys_regular_hours(serve, ports, 
 
 def test_with_a_frontend_the_page_is_served_beside_the_api(serve, ports, tmp_path):
     (tmp_path / "assets").mkdir()
-    (tmp_path / "index.html").write_text("<title>trade-gamma</title>")
+    (tmp_path / "index.html").write_text("<title>TradeKit</title>")
     (tmp_path / "assets" / "app.js").write_text("console.log(1)")
     with serve(ports.free(), frontend=tmp_path) as client:
-        assert client.get("/").text == "<title>trade-gamma</title>"
+        assert client.get("/").text == "<title>TradeKit</title>"
         assert client.get("/assets/app.js").text == "console.log(1)"
         assert client.get("/api/health").json()["ib"] == "disconnected"
         with client.websocket_connect("/ws") as ws:
