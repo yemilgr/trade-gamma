@@ -452,9 +452,9 @@ function PositionsTable({
         <thead>
           <tr>
             <th>Symbol</th>
-            <th className="num">Qty</th>
+            <th className="num account-col-shaded">Qty</th>
             <th className="num">Avg Price</th>
-            <th className="num">Cost</th>
+            <th className="num account-col-shaded">Cost</th>
             <th className="num">Mkt Value</th>
             <th className="num">Unrealized (%)</th>
             <th className="num">Realized (%)</th>
@@ -470,9 +470,9 @@ function PositionsTable({
               target={positionTarget(row)}
               onLoadContract={onLoadContract}
             >
-              <td className="num">{formatQty(row.qty)}</td>
+              <td className="num account-col-shaded">{formatQty(row.qty)}</td>
               <td className="num">{formatAmount(row.avg_price)}</td>
-              <td className="num">{formatAmount(row.cost)}</td>
+              <td className="num account-col-shaded">{formatAmount(row.cost)}</td>
               <td className="num">{formatAmount(row.market_value)}</td>
               <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
               <Pnl amount={row.realized} percent={row.realized_pct} />

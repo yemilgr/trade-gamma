@@ -2567,6 +2567,16 @@ kbd {
   text-align: right;
 }
 
+/* Qty and Cost of the positions table, shaded gray to stand out */
+.account-table .account-col-shaded {
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+}
+
+/* The sticky header stays opaque so rows don't show through it */
+.account-table th.account-col-shaded {
+  background: color-mix(in srgb, var(--text-muted) 18%, var(--panel));
+}
+
 .account-row-loads {
   cursor: pointer;
 }
