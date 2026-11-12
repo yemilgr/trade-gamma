@@ -1,6 +1,5 @@
-// A Gráfico de contrato (spec 31): the active chart showing an option the
-// account holds rather than a ticker. Temporary state of the app, never in the
-// layout, the recents or the settings. Pure.
+// A Gráfico de contrato (spec 31): a chart showing an option the account
+// holds rather than a ticker. Kept with the chart in the layout. Pure.
 
 import type { Level } from './chart/levels.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
@@ -101,19 +100,24 @@ export function contractNotices({ closed }: { closed: boolean }): string[] {
   return closed ? ['Position closed'] : []
 }
 
-// The contract a chart shows: the chart's index, the ticker the chart showed
-// when it was opened, and the contract
-export type ContractHeld = { index: number; symbol: string; target: ContractTarget }
+/** The contract target value is, if it is a valid one; else null. */
+export function contractTargetOf(value: unknown): ContractTarget | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const { conId, name, avgPrice, symbol } = value as Record<string, unknown>
+  if (typeof conId !== 'number' || !Number.isInteger(conId)) return null
+  if (typeof name !== 'string' || !name.trim()) return null
+  if (typeof symbol !== 'string' || !symbol.trim()) return null
+  if (typeof avgPrice !== 'number' || !Number.isFinite(avgPrice)) return null
+  return { conId, name, avgPrice, symbol }
+}
 
 /**
- * The contract held, if its chart is still in the layout and still shows the
- * ticker it was opened over (symbols: those of the shown charts, in order).
- * Any other change of that chart's ticker, or its removal, ends it.
+ * The contract a chart shows: the one kept with it, if the chart still shows
+ * the ticker it was opened over. Any other change of the chart's ticker ends it.
  */
-export function shownContract(
-  held: ContractHeld | null,
-  symbols: readonly string[],
-): ContractHeld | null {
-  if (held === null || symbols[held.index] !== held.symbol) return null
-  return held
+export function contractOfChart(chart: {
+  symbol: string
+  contract: ContractTarget | null
+}): ContractTarget | null {
+  return chart.contract !== null && chart.contract.symbol === chart.symbol ? chart.contract : null
 }

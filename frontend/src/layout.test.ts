@@ -88,6 +88,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     atrPercents: [25, 50, 75, 100],
     maSources: { ema9: 'current', ema21: 'current', emaCloud: 'current', sma20: 'current', sma50: 'current', sma200: 'current' },
     fillMarks: true,
+    contract: null,
   }
 }
 
@@ -460,6 +461,25 @@ describe('the layout kept in the browser', () => {
     saveLayout(four)
 
     expect(loadLayout()).toEqual(four)
+  })
+
+  test('keeps the option contract of each chart, and drops an invalid one', () => {
+    const store = {}
+    stubStorage(store)
+    const a = { conId: 11, name: 'SPY 06 Nov 26 650 C', avgPrice: 4.2, symbol: 'SPY' }
+    const b = { conId: 12, name: 'SPY 06 Nov 26 640 P', avgPrice: 3.1, symbol: 'SPY' }
+    const two = layout('2-cols', [{ ...chart('SPY'), contract: a }, { ...chart('SPY'), contract: b }], 1)
+    saveLayout(two)
+    expect(loadLayout().charts.map((c) => c.contract)).toEqual([a, b])
+
+    stubStorage(kept({ kind: '1', charts: [{ symbol: 'SPY', contract: { conId: 'x' } }], active: 0, sizes: {}, sync: {} }))
+    expect(loadLayout().charts[0].contract).toBeNull()
+  })
+
+  test('a new slot copied from the active chart has no contract', () => {
+    const target = { conId: 11, name: 'SPY C', avgPrice: 1, symbol: 'SPY' }
+    const grown = setKind(layout('1', [{ ...chart('SPY'), contract: target }]), '2-cols')
+    expect(grown.charts.map((c) => c.contract)).toEqual([target, null])
   })
 
   test('keeps the sync switches, each as off if it is missing or not a boolean', () => {

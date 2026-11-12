@@ -8,7 +8,7 @@ import {
   type PositionAction,
   type TradingLimits,
 } from './account.ts'
-import { positionClosed, shownContract, type ContractHeld, type ContractTarget } from './contractChart.ts'
+import { contractOfChart, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
   fetchDrawings,
@@ -347,7 +347,6 @@ function App() {
   const [drawer, setDrawer] = useState(loadDrawer)
   // The option a chart shows instead of its ticker (spec 31), by the chart's
   // index: temporary, never saved, replaced by loading any ticker in it
-  const [contract, setContract] = useState<ContractHeld | null>(null)
   // Reconnecting to IB (the top bar's button and its shortcut), whose
   // function is set once the status is known
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
@@ -484,25 +483,21 @@ function App() {
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
   // The chart showing a contract (spec 31) watches its price instead of its ticker
-  const contractShown = shownContract(
-    contract,
-    layout.charts.slice(0, shownCount).map((chart) => chart.symbol),
-  )
-  // Gone for good once its chart changed ticker or left the layout: it doesn't
-  // come back with the layout's growth or the ticker's return
-  if (contract !== null && contractShown === null) setContract(null)
-  // The orders on the contract shown, as lines; the move waiting for the
-  // account is over once the account shows it
+  // Each chart of the layout may show its own contract, kept with it
+  const contractTargets = layout.charts.slice(0, shownCount).map(contractOfChart)
+  // The orders on the contracts shown, as lines, per chart; the move waiting
+  // for the account is over once the account shows it
+  const contractKey = contractTargets.map((target) => target?.conId ?? 0).join(',')
   const contractLines = useMemo(
-    () => (contractShown ? orderLinesOf(contractShown.target, account) : NO_LINES),
+    () => contractTargets.map((target) => (target ? orderLinesOf(target, account) : NO_LINES)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [contractShown?.target, account],
+    [contractKey, account],
   )
   // The orders on each ticker chart's stock (spec 34), as lines; the chart
   // showing a contract has the contract's instead
   const linesOfChart = (index: number): OrderLine[] =>
-    contractShown?.index === index
-      ? contractLines
+    contractTargets[index]
+      ? (contractLines[index] ?? NO_LINES)
       : (stockLinesOf.get(layout.charts[index]?.symbol ?? '') ?? NO_LINES)
   // Only those a chart draws (not on a past session, which ChartView reports),
   // each order once even when its ticker is on several charts
@@ -556,7 +551,7 @@ function App() {
   // its ticker's shares. Armed, the chart shows the order bar; not once it is
   // another chart that is active, a past session, a dialog, or nothing left to
   // protect
-  const activeContract = contractShown?.index === active ? contractShown.target : null
+  const activeContract = contractOfChart(layout.charts[active])
   const activeProtection = protectionOf(
     holdingOf(account, activeContract, activeConfig.symbol),
     activeContract?.name ?? activeConfig.symbol,
@@ -649,11 +644,11 @@ function App() {
     [noticeMove],
   )
   const loadedCharts = shownCharts.flatMap((index) =>
-    index === contractShown?.index ? [] : (reports[index]?.loaded ?? []),
+    contractTargets[index] ? [] : (reports[index]?.loaded ?? []),
   )
   const subscriptions: WatchSubscription[] = [
     ...loadedCharts.map(({ symbol, interval }) => ({ symbol, interval })),
-    ...(contractShown ? [{ con_id: contractShown.target.conId }] : []),
+    ...contractTargets.flatMap((target) => (target ? [{ con_id: target.conId }] : [])),
   ]
   const recordedKeys = loadedCharts.map(({ symbol, session }) => sessionKey(symbol, session))
   const keptRecorded = only(recorded, recordedKeys)
@@ -857,7 +852,7 @@ function App() {
           kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : 'half'
         }
         event.preventDefault()
-        const target = contractShown !== null && contractShown.index === active ? contractShown.target : null
+        const target = contractTargets[active] ?? null
         const row = heldPosition(account, target, activeSymbol)
         if (row === null) {
           noticeMove(`No ${target?.name ?? activeSymbol} position to ${kind === 'be-stop' ? 'BE Stop' : 'close'}`)
@@ -941,7 +936,7 @@ function App() {
     activate,
     toggleDrawer,
     toggleSidebar,
-    contractShown,
+    contractTargets,
     active,
     account,
     noticeMove,
@@ -1233,7 +1228,7 @@ function App() {
   const loadTicker = (ticker: Ticker) => {
     const symbol = ticker.symbol
     // A ticker replaces the contract the active chart shows
-    setContract((before) => (before?.index === active ? null : before))
+    setLayout((before) => updateChart(before, active, { contract: null }))
     // Another ticker's drawings: none selected, nothing being drawn,
     // and asked for again: none of one seen before (they may have
     // changed since) until they come, the tools disabled meanwhile.
@@ -1256,7 +1251,7 @@ function App() {
   // the drawing tool put away since a contract has no drawings
   const loadContract = (target: ContractTarget) => {
     putDrawingToolAway()
-    setContract({ index: active, symbol: layout.charts[active].symbol, target })
+    setLayout((before) => updateChart(before, active, { contract: target }))
   }
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
@@ -1496,9 +1491,9 @@ function App() {
                 comebacks={comebacks}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
-                contract={contractShown?.index === index ? contractShown.target : null}
+                contract={contractTargets[index] ?? null}
                 contractClosed={
-                  contractShown?.index === index && positionClosed(contractShown.target, account)
+                  contractTargets[index] != null && positionClosed(contractTargets[index], account)
                 }
                 orderLines={linesOfChart(index)}
                 entryPrice={stockEntryPrice(layout.charts[index]?.symbol ?? '', account)}

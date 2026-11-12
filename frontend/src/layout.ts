@@ -16,6 +16,7 @@ import {
 import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
+import { contractTargetOf, type ContractTarget } from './contractChart.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
 import { layersOf, loadLayers, type Layers } from './layers.ts'
 import { loadRecents } from './recents.ts'
@@ -242,6 +243,8 @@ export type ChartConfig = {
   maSources: MaSources
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
+  // The option contract the chart shows instead of its ticker's candles (spec 31), kept with it
+  contract: ContractTarget | null
 }
 
 // The most charts a layout has
@@ -292,7 +295,7 @@ function groupFields(source: Partial<ChartConfig>, group: SyncGroup): Partial<Ch
 export function setKind(layout: Layout, kind: LayoutKind): Layout {
   const count = chartCount(kind)
   const charts = [...layout.charts]
-  while (charts.length < count) charts.push(structuredClone(layout.charts[layout.active]))
+  while (charts.length < count) charts.push({ ...structuredClone(layout.charts[layout.active]), contract: null })
   return { ...layout, kind, charts, active: layout.active < count ? layout.active : 0 }
 }
 
@@ -484,6 +487,7 @@ function chartOfBefore(): ChartConfig {
     atrPercents: DEFAULT_ATR_PERCENTS,
     maSources: DEFAULT_MA_SOURCES,
     fillMarks: true,
+    contract: null,
   }
 }
 
@@ -507,6 +511,7 @@ function chartOf(value: unknown): ChartConfig | null {
     atrPercents: atrPercentsOf(value.atrPercents),
     maSources: maSourcesOf(value.maSources),
     fillMarks: value.fillMarks !== false,
+    contract: contractTargetOf(value.contract),
   }
 }
 

@@ -5,7 +5,8 @@ import {
   entryLevel,
   foldSpot,
   positionClosed,
-  shownContract,
+  contractOfChart,
+  contractTargetOf,
   type ContractTarget,
 } from "./contractChart.ts";
 import type { AccountMessage, Candle, PositionRow } from "./types.ts";
@@ -142,23 +143,32 @@ describe("contractNotices", () => {
   });
 });
 
-describe("shownContract", () => {
-  const held = { index: 1, symbol: "SPY", target: TARGET };
-
-  test("is kept while its chart still shows the ticker it was opened over", () => {
-    expect(shownContract(held, ["QQQ", "SPY"])).toBe(held);
+describe("contractOfChart", () => {
+  test("is the chart's contract while it still shows the ticker it was opened over", () => {
+    expect(contractOfChart({ symbol: "SPY", contract: TARGET })).toBe(TARGET);
   });
 
-  test("is dropped once its chart's ticker changed, however it changed", () => {
-    expect(shownContract(held, ["QQQ", "IWM"])).toBeNull();
-  });
-
-  test("is dropped once its chart leaves the layout", () => {
-    expect(shownContract(held, ["QQQ"])).toBeNull();
+  test("is dropped once the chart's ticker changed, however it changed", () => {
+    expect(contractOfChart({ symbol: "IWM", contract: TARGET })).toBeNull();
   });
 
   test("is none when there is none", () => {
-    expect(shownContract(null, ["SPY"])).toBeNull();
+    expect(contractOfChart({ symbol: "SPY", contract: null })).toBeNull();
+  });
+});
+
+describe("contractTargetOf", () => {
+  test("reads a valid target back", () => {
+    expect(contractTargetOf(JSON.parse(JSON.stringify(TARGET)))).toEqual(TARGET);
+  });
+
+  test("is null for anything else", () => {
+    expect(contractTargetOf(null)).toBeNull();
+    expect(contractTargetOf("x")).toBeNull();
+    expect(contractTargetOf({ ...TARGET, conId: 1.5 })).toBeNull();
+    expect(contractTargetOf({ ...TARGET, name: "" })).toBeNull();
+    expect(contractTargetOf({ ...TARGET, avgPrice: Number.NaN })).toBeNull();
+    expect(contractTargetOf({ ...TARGET, symbol: 3 })).toBeNull();
   });
 });
 
