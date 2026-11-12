@@ -1999,13 +1999,12 @@ kbd {
 }
 
 /* The chart's legend, at its top left: its ticker and interval, when its
-   profile was taken and its notices, and under them its major levels. Clear
-   of the candle countdown, at the top right */
+   profile was taken and its notices, and under them its major levels */
 .legend {
   position: absolute;
   top: 8px;
   left: 8px;
-  right: 120px;
+  right: 8px;
   z-index: 3;
   display: flex;
   flex-direction: column;
@@ -2130,7 +2129,7 @@ kbd {
   }
 }
 
-/* Many notices are cut short rather than running into the countdown */
+/* Many notices are cut short rather than running past the chart */
 .legend-notice {
   min-width: 0;
   overflow: hidden;
@@ -2185,21 +2184,6 @@ kbd {
   border: 0;
   border-radius: 2px;
   background: currentColor;
-}
-
-.candle-countdown {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 3;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
 }
 
 /* The empty chart's notice while the next ticker's candles load */

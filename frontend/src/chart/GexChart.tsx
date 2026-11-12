@@ -20,7 +20,7 @@ import {
 import { edgeRequest, prependedCount, shiftRange } from '../earlier.ts'
 import { containerResized, type Size } from './viewport'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { CandleCountdown } from '../components/CandleCountdown.tsx'
+import { useCandleCountdown } from '../components/CandleCountdown.tsx'
 import { candleAt, type CrosshairPoint } from '../crosshair.ts'
 import { BubbleTooltip, Tooltip, VolumeTooltip, type Placement } from '../components/Tooltip.tsx'
 import {
@@ -84,6 +84,7 @@ import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
+import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
 import { hasAxisLabel, type Level } from './levels.ts'
@@ -212,6 +213,7 @@ type Chart = {
   // The candles as given, the pre-market flag included (the series' data lose it), for the band
   allCandles: Candle[]
   sessionLines: SessionLinesPrimitive
+  countdown: CountdownPrimitive
   profile: GexProfilePrimitive
   levelLabels: LevelLabelsPrimitive
   bubbles: BubblesPrimitive
@@ -713,6 +715,9 @@ export function GexChart({
     series.attachPrimitive(heatmap)
     const sessionLines = new SessionLinesPrimitive(cssColor('--session-line'))
     series.attachPrimitive(sessionLines)
+    // In the price axis, under the SPOT label
+    const countdown = new CountdownPrimitive(cssColor('--spot'))
+    series.attachPrimitive(countdown)
     series.attachPrimitive(profile)
     const levelLabels = new LevelLabelsPrimitive(cssColor('--bg'))
     series.attachPrimitive(levelLabels)
@@ -749,6 +754,7 @@ export function GexChart({
       premarket,
       allCandles: [],
       sessionLines,
+      countdown,
       profile,
       levelLabels,
       bubbles,
@@ -1253,6 +1259,7 @@ export function GexChart({
     current.orderBar.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     current.spotLine?.applyOptions({ color: cssColor('--spot') })
+    current.countdown.setColor(cssColor('--spot'))
   }, [theme])
 
   useEffect(() => {
@@ -1344,6 +1351,7 @@ export function GexChart({
     () => ({
       updateSpot: (price) => {
         chartRef.current?.spotLine?.applyOptions({ price })
+        chartRef.current?.countdown.setPrice(price)
       },
       updateCandle: (candle) => {
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
@@ -1376,6 +1384,13 @@ export function GexChart({
       })
     }
   }, [spot, symbol])
+
+  // The candle's countdown, `03:12`, under the SPOT label
+  const countdown = useCandleCountdown(candleStart, interval)
+  useEffect(() => {
+    chartRef.current!.countdown.setText(spot === null ? null : countdown)
+    chartRef.current!.countdown.setPrice(spot)
+  }, [countdown, spot])
 
   useEffect(() => {
     // The candle the snapshot falls in: the last that started at or before it
@@ -1459,7 +1474,6 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
-      {candleStart !== null && <CandleCountdown start={candleStart} interval={interval} />}
       {loading && (
         <div className="chart-loading" role="status">
           loading {symbol}…
