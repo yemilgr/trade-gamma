@@ -984,6 +984,43 @@ kbd {
   background: var(--selected);
 }
 
+/* Bid in a soft green and ask in a soft red, whatever the theme (its --positive and --negative) */
+.chain td.chain-bid {
+  background-color: color-mix(in srgb, var(--positive) 10%, transparent);
+}
+
+.chain td.chain-ask {
+  background-color: color-mix(in srgb, var(--negative) 10%, transparent);
+}
+
+/* The header is opaque, so rows scrolling under it don't show through the tint */
+.chain th.chain-bid {
+  background: linear-gradient(
+      color-mix(in srgb, var(--positive) 10%, transparent),
+      color-mix(in srgb, var(--positive) 10%, transparent)
+    ),
+    var(--panel);
+}
+
+.chain th.chain-ask {
+  background: linear-gradient(
+      color-mix(in srgb, var(--negative) 10%, transparent),
+      color-mix(in srgb, var(--negative) 10%, transparent)
+    ),
+    var(--panel);
+}
+
+/* The selected row shows over the tint, not instead of it */
+.chain tr[aria-selected='true'] td.chain-bid {
+  background: linear-gradient(var(--selected), var(--selected)),
+    color-mix(in srgb, var(--positive) 10%, transparent);
+}
+
+.chain tr[aria-selected='true'] td.chain-ask {
+  background: linear-gradient(var(--selected), var(--selected)),
+    color-mix(in srgb, var(--negative) 10%, transparent);
+}
+
 .chain-weak td {
   color: var(--text-muted);
 }

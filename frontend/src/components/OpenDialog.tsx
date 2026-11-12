@@ -383,8 +383,8 @@ function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps)
           <thead>
             <tr>
               <th>Strike</th>
-              <th>Bid</th>
-              <th>Ask</th>
+              <th className="chain-bid">Bid</th>
+              <th className="chain-ask">Ask</th>
               <th>Spread</th>
               <th>Delta</th>
               <th>Volume</th>
@@ -406,8 +406,8 @@ function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps)
                     {c.strike}
                     {c.con_id === chain.auto_con_id && <span className="chain-auto"> auto</span>}
                   </td>
-                  <td><span key={c.bid} className="chain-flash">{formatQuote(c.bid)}</span></td>
-                  <td><span key={c.ask} className="chain-flash">{formatQuote(c.ask)}</span></td>
+                  <td className="chain-bid"><span key={c.bid} className="chain-flash">{formatQuote(c.bid)}</span></td>
+                  <td className="chain-ask"><span key={c.ask} className="chain-flash">{formatQuote(c.ask)}</span></td>
                   <td><span key={c.spread} className="chain-flash">{formatQuote(c.spread)}</span></td>
                   <td><span key={c.delta} className="chain-flash">{c.delta.toFixed(2)}</span></td>
                   <td><span key={c.volume} className="chain-flash">{c.volume.toLocaleString('en-US')}</span></td>
