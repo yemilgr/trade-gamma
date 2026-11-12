@@ -182,12 +182,13 @@ import {
 } from './tickerData.ts'
 import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { AccountMessage, OrderRow, Profile } from './types.ts'
+import type { AccountMessage, ChainQuotesMessage, OrderRow, Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
 import {
   hear,
   useBackendSocket,
   type ConnectionStatus,
+  type ChainWatch,
   type EntryWatch,
   type WatchSubscription,
 } from './ws.ts'
@@ -326,6 +327,14 @@ function App() {
     setEntryWatch(target)
     // A quote of another instrument isn't this one's
     setEntryQuote(null)
+  }, [])
+  // The chain the Open dialog lists (manual selection) streamed live, and the last message heard of it
+  const [chainWatch, setChainWatch] = useState<ChainWatch | null>(null)
+  const [chainQuotes, setChainQuotes] = useState<ChainQuotesMessage | null>(null)
+  const watchChain = useCallback((target: ChainWatch | null) => {
+    setChainWatch(target)
+    // Quotes of another chain aren't this one's
+    setChainQuotes(null)
   }, [])
   useEffect(() => {
     openSymbolRef.current = openSymbol
@@ -1096,6 +1105,7 @@ function App() {
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
+    else if (message.type === 'chain_quotes') setChainQuotes(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
@@ -1103,7 +1113,7 @@ function App() {
       setQuotesStale(message.stale)
     }
     else setTickers((before) => receive(before, message))
-  }, sidebar.open, entryWatch)
+  }, sidebar.open, entryWatch, chainWatch)
   // Each time /ws connects (even with no overrides) the kept set is sent; what waits is retried then too
   const previousStatus = useRef(status)
   useEffect(() => {
@@ -1370,6 +1380,8 @@ function App() {
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}
           onWatch={watchEntry}
+          chainQuotes={chainQuotes}
+          onWatchChain={watchChain}
         />
       )}
       {orderAsk !== null && (

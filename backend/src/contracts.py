@@ -196,6 +196,13 @@ class Contracts:
         self._underlyings[symbol] = contract
         return contract
 
+    def remember(self, contracts: list[Contract]):
+        """Keep contracts IB has qualified already (a chain's) by their
+        conId, so `by_con_id` needn't ask IB for each."""
+        for contract in contracts:
+            if contract.conId:
+                self._by_con_id.setdefault(contract.conId, contract)
+
     async def by_con_id(self, con_id: int) -> Contract:
         """The contract IB knows by its conId (an option position's id),
         asked of IB the first time only. Raises UnknownTicker if IB doesn't

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { fetchChain, placeOpen, previewOpen, reasonOf } from '../api.ts'
 import {
   autoConfirms,
@@ -16,16 +16,23 @@ import {
   formatQuote,
   initialPick,
   movePick,
+  strikesTopDown,
   parseQuantity,
   requestOf,
   sideOf,
   openAction,
   describeLeg,
   type Chain,
+  chainConIds,
+  chainDelta,
+  spotSlot,
+  withLiveQuotes,
   type OpenKind,
   type OpenPreview,
   type Pick,
 } from '../openOrder.ts'
+import type { ChainQuotesMessage } from '../types.ts'
+import type { ChainWatch } from '../ws.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
@@ -40,6 +47,10 @@ type Props = {
   quote: EntryQuote | null
   // What the dialog needs quoted now, null for nothing
   onWatch: (target: { symbol: string; con_id: number | null } | null) => void
+  // The live spot and quotes of the manual selection's chain, as asked through onWatchChain
+  chainQuotes: ChainQuotesMessage | null
+  // The chain to stream now, null for none
+  onWatchChain: (target: ChainWatch | null) => void
 }
 
 // What the backend answered for the quantity typed (its text, trimmed)
@@ -55,7 +66,17 @@ const PREVIEW_DELAY_MS = 250
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
  */
-export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, onWatch }: Props) {
+export function OpenDialog({
+  symbol,
+  kind,
+  auto = false,
+  mode,
+  onClose,
+  quote,
+  onWatch,
+  chainQuotes,
+  onWatchChain,
+}: Props) {
   const side = sideOf(kind)
   const action = openAction(kind)
   const isOption = kind === 'call' || kind === 'put'
@@ -76,7 +97,9 @@ export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, o
   const quantity = parseQuantity(text)
   const key = text.trim()
 
-  useEffect(() => input.current?.focus(), [])
+  useEffect(() => {
+    input.current?.focus()
+  }, [])
 
   // An auto Open takes the backend's contract, not a manual pick
   const asked = isOption && !auto
@@ -101,6 +124,16 @@ export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, o
   // Nothing is previewed until the chain says what's to be bought
   const ready = !asked || chain.chain !== null
   const conId = manual ? pick?.conId : undefined
+
+  // Every contract of the chain is streamed, so its prices, volume and delta move as IB sends them
+  const streamed = manual ? chainConIds(manual) : null
+  const streamedKey = streamed?.join(',') ?? null
+  useEffect(() => {
+    onWatchChain(streamedKey === null ? null : { symbol, con_ids: streamedKey.split(',').map(Number) })
+  }, [symbol, streamedKey, onWatchChain])
+  useEffect(() => () => onWatchChain(null), [onWatchChain])
+  // A message heard for another underlying isn't this chain's
+  const liveChain = chainQuotes?.symbol === symbol.trim().toUpperCase() ? chainQuotes : null
 
   // The preview of the quantity typed, a moment after the last key; one
   // that comes late for another quantity isn't shown
@@ -137,6 +170,14 @@ export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, o
   const live = quoteIsOf(quote, target) ? quote : null
   const price = recorded && live ? livePrice(kind, live) : null
   const preview = recorded ? withLivePrice(recorded, price) : null
+  // The contract's delta is the one the chain's table shows, streamed with it
+  const option =
+    preview?.option && manual
+      ? {
+          ...preview.option,
+          delta: chainDelta(manual, liveChain?.quotes ?? null, preview.option.con_id) ?? preview.option.delta,
+        }
+      : preview?.option
   const stale = price !== null && live?.stale === true
   const problem =
     quantity.type === 'invalid'
@@ -210,7 +251,14 @@ export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, o
           )}
         </div>
         {manual && pick && (
-          <ChainTable chain={manual} pick={pick} disabled={sending} onPick={setPick} />
+          <ChainTable
+            chain={manual}
+            pick={pick}
+            disabled={sending}
+            onPick={setPick}
+            live={liveChain}
+            symbol={symbol}
+          />
         )}
         {!auto && (
         <label className="open-dialog-field" htmlFor={`${id}-quantity`}>
@@ -233,7 +281,7 @@ export function OpenDialog({ symbol, kind, auto = false, mode, onClose, quote, o
           {isOption && (
             <>
               <dt>Contract</dt>
-              <dd>{preview?.option ? describeContract(preview.option) : '--'}</dd>
+              <dd>{option ? describeContract(option) : '--'}</dd>
             </>
           )}
           <dt>{isOption ? 'Price' : 'Entry'}</dt>
@@ -283,13 +331,30 @@ type TableProps = {
   pick: Pick
   disabled: boolean
   onPick: (pick: Pick) => void
+  // What IB streams of the chain, null before it has sent any
+  live: ChainQuotesMessage | null
+  symbol: string
 }
 
-/** The contracts of the manual selection: a tab per expiration, a row per strike (↑ ↓ rows, Page Up / Down expirations). */
-function ChainTable({ chain, pick, disabled, onPick }: TableProps) {
-  const rows = chain.expirations[pick.expiration]?.contracts ?? []
+/** The contracts of the manual selection: a tab per expiration, a row per strike, the highest on top (↑ ↓ rows, Page Up / Down expirations). */
+function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps) {
+  const rows = withLiveQuotes(
+    strikesTopDown(chain.expirations[pick.expiration]?.contracts ?? []),
+    live?.quotes ?? null,
+  )
+  // The spot the chain was asked at, then the one streamed: a line among the strikes shows where it is
+  const spot = live?.spot ?? chain.spot
+  const slot = spotSlot(rows, spot)
+  // The spot's line comes into view with each expiration, not with each tick
+  const spotRow = useRef<HTMLTableRowElement>(null)
+  useEffect(() => {
+    spotRow.current?.scrollIntoView({ block: 'center' })
+  }, [pick.expiration])
   const selected = useRef<HTMLTableRowElement>(null)
-  useEffect(() => selected.current?.scrollIntoView({ block: 'nearest' }), [pick.conId])
+  // In braces: scrollIntoView returns a Promise in newer browsers, which React would take for a clean-up
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest' })
+  }, [pick.conId])
   return (
     <div className="chain">
       <div className="chain-tabs" role="tablist" aria-label="Expiration">
@@ -327,27 +392,30 @@ function ChainTable({ chain, pick, disabled, onPick }: TableProps) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((c) => (
-              <tr
-                key={c.con_id}
-                ref={c.con_id === pick.conId ? selected : undefined}
-                aria-selected={c.con_id === pick.conId}
-                className={c.reject ? 'chain-weak' : undefined}
-                title={c.reject ? `Fails a filter: ${c.reject}` : undefined}
-                onClick={() => !disabled && onPick({ ...pick, conId: c.con_id })}
-              >
-                <td>
-                  {c.strike}
-                  {c.con_id === chain.auto_con_id && <span className="chain-auto"> auto</span>}
-                </td>
-                <td>{formatQuote(c.bid)}</td>
-                <td>{formatQuote(c.ask)}</td>
-                <td>{formatQuote(c.spread)}</td>
-                <td>{c.delta.toFixed(2)}</td>
-                <td>{c.volume.toLocaleString('en-US')}</td>
-                <td>{c.open_interest.toLocaleString('en-US')}</td>
-              </tr>
+            {rows.map((c, index) => (
+              <Fragment key={c.con_id}>
+                {index === slot.before && <SpotRow rowRef={spotRow} symbol={symbol} spot={spot} stale={live?.stale === true} />}
+                <tr
+                  ref={c.con_id === pick.conId ? selected : undefined}
+                  aria-selected={c.con_id === pick.conId}
+                  className={[c.reject ? 'chain-weak' : '', index === slot.nearest ? 'chain-nearest' : ''].join(' ').trim() || undefined}
+                  title={c.reject ? `Fails a filter: ${c.reject}` : undefined}
+                  onClick={() => !disabled && onPick({ ...pick, conId: c.con_id })}
+                >
+                  <td>
+                    {c.strike}
+                    {c.con_id === chain.auto_con_id && <span className="chain-auto"> auto</span>}
+                  </td>
+                  <td><span key={c.bid} className="chain-flash">{formatQuote(c.bid)}</span></td>
+                  <td><span key={c.ask} className="chain-flash">{formatQuote(c.ask)}</span></td>
+                  <td><span key={c.spread} className="chain-flash">{formatQuote(c.spread)}</span></td>
+                  <td><span key={c.delta} className="chain-flash">{c.delta.toFixed(2)}</span></td>
+                  <td><span key={c.volume} className="chain-flash">{c.volume.toLocaleString('en-US')}</span></td>
+                  <td>{c.open_interest.toLocaleString('en-US')}</td>
+                </tr>
+              </Fragment>
             ))}
+            {slot.before === rows.length && <SpotRow rowRef={spotRow} symbol={symbol} spot={spot} stale={live?.stale === true} />}
           </tbody>
         </table>
       </div>
@@ -355,5 +423,31 @@ function ChainTable({ chain, pick, disabled, onPick }: TableProps) {
         {rows.find((c) => c.con_id === pick.conId)?.reject ?? ''}
       </div>
     </div>
+  )
+}
+
+/** The underlying's price among the strikes: a line across the table, where the spot falls. */
+function SpotRow({
+  rowRef,
+  symbol,
+  spot,
+  stale,
+}: {
+  rowRef: RefObject<HTMLTableRowElement | null>
+  symbol: string
+  spot: number
+  stale: boolean
+}) {
+  return (
+    <tr
+      ref={rowRef}
+      className={stale ? 'chain-spot chain-spot-stale' : 'chain-spot'} aria-label="Spot price">
+      <td colSpan={7}>
+        <span>
+          {symbol.trim().toUpperCase()} {spot.toFixed(2)}
+          {stale ? ' (stale)' : ''}
+        </span>
+      </td>
+    </tr>
   )
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   distinctSubscriptions,
+  chainWatchMessage,
   entryWatchMessage,
   hear,
   subscribeMessage,
@@ -161,6 +162,19 @@ describe("entryWatchMessage", () => {
     );
     expect(JSON.parse(entryWatchMessage(null))).toEqual({
       type: "unwatch_entry_quote",
+    });
+  });
+});
+
+describe("chainWatchMessage", () => {
+  test("watches a chain's contracts, or stops", () => {
+    expect(JSON.parse(chainWatchMessage({ symbol: "SPY", con_ids: [7, 8] }))).toEqual({
+      type: "watch_chain_quotes",
+      symbol: "SPY",
+      con_ids: [7, 8],
+    });
+    expect(JSON.parse(chainWatchMessage(null))).toEqual({
+      type: "unwatch_chain_quotes",
     });
   });
 });

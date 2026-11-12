@@ -290,6 +290,22 @@ export type EntryQuoteMessage = {
   stale: boolean
 }
 
+// The live spot and contracts of the chain the Open dialog lists (manual selection)
+export type ChainQuotesMessage = {
+  type: 'chain_quotes'
+  symbol: string
+  spot: number | null
+  quotes: {
+    con_id: number
+    bid: number | null
+    ask: number | null
+    spread: number | null
+    delta: number | null
+    volume: number | null
+  }[]
+  stale: boolean
+}
+
 export type LiveMessage =
   | SpotMessage
   | CandleMessage
@@ -310,5 +326,6 @@ export type ServerMessage =
   | AccountMessage
   | WatchlistMessage
   | EntryQuoteMessage
+  | ChainQuotesMessage
   | ContractSpotMessage
   | LiveMessage

@@ -988,6 +988,56 @@ kbd {
   color: var(--text-muted);
 }
 
+.chain-nearest td:first-child {
+  font-weight: 600;
+}
+
+/* The spot among the strikes: a line across the table with its price over it */
+.chain tr.chain-spot td {
+  position: relative;
+  height: 22px;
+  padding: 0;
+  border-top: 2px solid var(--spot);
+  background: transparent;
+  cursor: default;
+}
+
+.chain-spot td span {
+  position: absolute;
+  right: 8px;
+  top: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--spot);
+  color: var(--panel);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.chain-spot-stale td {
+  border-top-style: dashed;
+  opacity: 0.6;
+}
+
+/* A price, volume or delta that has just changed */
+.chain-flash {
+  animation: chain-flash 0.7s ease-out;
+}
+
+@keyframes chain-flash {
+  from {
+    background: var(--spot);
+    color: var(--panel);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chain-flash {
+    animation: none;
+  }
+}
+
 .chain-auto {
   color: var(--spot);
   font-size: 11px;

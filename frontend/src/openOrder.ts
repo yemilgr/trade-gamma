@@ -209,6 +209,68 @@ export function initialPick(chain: ManualChain): Pick {
   return { expiration: 0, conId: nearest?.con_id ?? 0 }
 }
 
+/** The rows as the table lists them: the highest strike on top, like the chart's price axis. */
+export function strikesTopDown(contracts: ChainContract[]): ChainContract[] {
+  return [...contracts].sort((a, b) => b.strike - a.strike)
+}
+
+/** What `/ws` streams of one contract of the chain: null for what IB hasn't sent. */
+export type ChainQuote = {
+  con_id: number
+  bid: number | null
+  ask: number | null
+  spread: number | null
+  delta: number | null
+  volume: number | null
+}
+
+/** The contracts with what the live quotes say laid over them (what isn't streamed yet stays as the chain gave it). */
+export function withLiveQuotes(contracts: ChainContract[], live: ChainQuote[] | null): ChainContract[] {
+  if (live === null || live.length === 0) return contracts
+  const byId = new Map(live.map((quote) => [quote.con_id, quote]))
+  return contracts.map((contract) => {
+    const quote = byId.get(contract.con_id)
+    if (!quote) return contract
+    return {
+      ...contract,
+      bid: quote.bid ?? contract.bid,
+      ask: quote.ask ?? contract.ask,
+      spread: quote.spread ?? contract.spread,
+      delta: quote.delta ?? contract.delta,
+      volume: quote.volume ?? contract.volume,
+    }
+  })
+}
+
+/** The delta the chain's table shows for a contract (the streamed one, else the chain's), null if it isn't in the chain. */
+export function chainDelta(chain: ManualChain, live: ChainQuote[] | null, conId: number): number | null {
+  for (const expiration of chain.expirations) {
+    const found = expiration.contracts.find((c) => c.con_id === conId)
+    if (found) return withLiveQuotes([found], live)[0].delta
+  }
+  return null
+}
+
+/** The contract ids of every expiration of the chain: what the live quotes are asked for. */
+export function chainConIds(chain: ManualChain): number[] {
+  return chain.expirations.flatMap((e) => e.contracts.map((c) => c.con_id))
+}
+
+/**
+ * Where the spot falls among rows listed highest strike first: `before` is
+ * the index of the row the spot's line is drawn above (rows.length: under
+ * all of them) and `nearest` the index of the strike closest to it (-1 with
+ * no rows).
+ */
+export function spotSlot(rows: ChainContract[], spot: number): { before: number; nearest: number } {
+  const below = rows.findIndex((row) => row.strike < spot)
+  let nearest = -1
+  rows.forEach((row, index) => {
+    if (nearest < 0 || Math.abs(row.strike - spot) < Math.abs(rows[nearest].strike - spot)) nearest = index
+  })
+  return { before: below < 0 ? rows.length : below, nearest }
+}
+
 export type ChainMove = { type: 'row' | 'expiration'; step: 1 | -1 }
 
 /** The move a key makes: arrows go through the rows, Page Up / Down through the expirations. */
@@ -227,11 +289,11 @@ export function chainKey(key: string): ChainMove | null {
   }
 }
 
-/** The pick after a move: a row stops at the ends; another expiration keeps the strike, or the nearest one. */
+/** The pick after a move: a row (↓ the next lower strike) stops at the ends; another expiration keeps the strike, or the nearest one. */
 export function movePick(chain: ManualChain, pick: Pick, move: ChainMove): Pick {
   const expirations = chain.expirations
   if (move.type === 'row') {
-    const rows = expirations[pick.expiration]?.contracts ?? []
+    const rows = strikesTopDown(expirations[pick.expiration]?.contracts ?? [])
     const at = rows.findIndex((c) => c.con_id === pick.conId)
     const next = rows[Math.min(Math.max(at + move.step, 0), rows.length - 1)]
     return next ? { ...pick, conId: next.con_id } : pick

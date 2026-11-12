@@ -12,11 +12,17 @@ import {
   parseQuantity,
   initialPick,
   movePick,
+  strikesTopDown,
+  withLiveQuotes,
+  chainConIds,
+  chainDelta,
+  spotSlot,
   chainKey,
   pickedContract,
   formatQuote,
   expirationLabel,
   type Chain,
+  type ChainQuote,
   type ChainContract,
   type OpenPreview,
   type EntryQuote,
@@ -229,17 +235,25 @@ describe("the chain the manual selection shows", () => {
     });
   });
 
-  test("arrows move the row within the expiration without wrapping", () => {
+  test("the rows list the highest strike on top", () => {
+    expect(strikesTopDown(CHAIN.expirations[0].contracts).map((c) => c.con_id)).toEqual([13, 12, 11]);
+  });
+
+  test("arrows move the row (down: the next lower strike) within the expiration without wrapping", () => {
+    expect(
+      movePick(CHAIN, { expiration: 0, conId: 12 }, { type: "row", step: -1 })
+        .conId,
+    ).toBe(13);
+    expect(
+      movePick(CHAIN, { expiration: 0, conId: 13 }, { type: "row", step: -1 })
+        .conId,
+    ).toBe(13);
     expect(
       movePick(CHAIN, { expiration: 0, conId: 12 }, { type: "row", step: 1 })
         .conId,
-    ).toBe(13);
+    ).toBe(11);
     expect(
-      movePick(CHAIN, { expiration: 0, conId: 13 }, { type: "row", step: 1 })
-        .conId,
-    ).toBe(13);
-    expect(
-      movePick(CHAIN, { expiration: 0, conId: 11 }, { type: "row", step: -1 })
+      movePick(CHAIN, { expiration: 0, conId: 11 }, { type: "row", step: 1 })
         .conId,
     ).toBe(11);
   });
@@ -423,4 +437,66 @@ test("describeLeg shows the price with the config's percent", () => {
   expect(describeLeg(9.5, 12.5, "stop")).toBe("$9.50 · −12.5%");
   expect(describeLeg(null, 20, "stop")).toBe("--");
   expect(describeLeg(1, null, "target")).toBe("$1.00");
+});
+
+describe("the chain's live quotes", () => {
+  const live = (con_id: number, quote: Partial<ChainQuote>): ChainQuote => ({
+    con_id,
+    bid: null,
+    ask: null,
+    spread: null,
+    delta: null,
+    volume: null,
+    ...quote,
+  });
+
+  test("lay what is streamed over the contracts, keeping what isn't", () => {
+    const rows = CHAIN.expirations[0].contracts;
+    const merged = withLiveQuotes(rows, [
+      live(12, { bid: 2, ask: 2.2, spread: 0.2, delta: 0.45, volume: 1500 }),
+      live(13, { bid: 3 }),
+    ]);
+    expect(merged[0]).toBe(rows[0]);
+    expect(merged[1]).toMatchObject({ bid: 2, ask: 2.2, spread: 0.2, delta: 0.45, volume: 1500, open_interest: 5000 });
+    expect(merged[2]).toMatchObject({ bid: 3, ask: 1.1, delta: 0.4, volume: 1000 });
+  });
+
+  test("with none streamed the contracts are the chain's", () => {
+    const rows = CHAIN.expirations[0].contracts;
+    expect(withLiveQuotes(rows, null)).toBe(rows);
+    expect(withLiveQuotes(rows, [])).toBe(rows);
+  });
+
+  test("the delta of a contract is the streamed one, else the chain's, none outside it", () => {
+    expect(chainDelta(CHAIN, null, 12)).toBe(0.4);
+    expect(chainDelta(CHAIN, [live(12, { delta: 0.47 })], 12)).toBe(0.47);
+    expect(chainDelta(CHAIN, [live(12, { bid: 2 })], 12)).toBe(0.4);
+    expect(chainDelta(CHAIN, null, 99)).toBeNull();
+  });
+
+  test("ask for every contract of every expiration", () => {
+    expect(chainConIds(CHAIN)).toEqual([11, 12, 13, 21, 22]);
+  });
+});
+
+describe("where the spot falls among the strikes", () => {
+  const rows = strikesTopDown(CHAIN.expirations[0].contracts); // 101, 100, 99
+
+  test("the line goes above the first strike under the spot", () => {
+    expect(spotSlot(rows, 100.4)).toEqual({ before: 1, nearest: 1 });
+    expect(spotSlot(rows, 99.6)).toEqual({ before: 2, nearest: 1 });
+  });
+
+  test("on a strike the line goes under it", () => {
+    expect(spotSlot(rows, 100)).toEqual({ before: 2, nearest: 1 });
+  });
+
+  test("above every strike it is on top, under every strike at the bottom", () => {
+    expect(spotSlot(rows, 120)).toEqual({ before: 0, nearest: 0 });
+    expect(spotSlot(rows, 50)).toEqual({ before: 3, nearest: 2 });
+  });
+
+  test("with no rows there is nothing near", () => {
+    expect(spotSlot([], 100)).toEqual({ before: 0, nearest: -1 });
+  });
 });

@@ -391,6 +391,7 @@ class Orders:
         spot, candidates = await self._candidates(contract, request.option, config)
         if not candidates:
             raise Refused(f"No {symbol} {request.option}s to choose from")
+        self.contracts.remember(candidates)
         options = await self._quotes(candidates)
         ranked = rank(options, budget, criteria)
         expirations: dict[str, list[dict]] = {}

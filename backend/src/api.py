@@ -43,6 +43,7 @@ from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
 from .settings import SettingError, Settings
+from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
 from .watchlist import WatchlistQuotes
 
@@ -171,6 +172,7 @@ async def receive_requests(
     account: AccountStream,
     quotes: WatchlistQuotes,
     entry_quotes: EntryQuotes,
+    chain_quotes: ChainQuotes,
     loaded_message: Callable[[], dict],
 ):
     """Serve what client asks for until it closes: the list each of its
@@ -201,6 +203,18 @@ async def receive_requests(
                 continue
             if kind == "unwatch_entry_quote":
                 entry_quotes.unwatch(client)
+                continue
+            if kind == "watch_chain_quotes":
+                symbol, con_ids = message.get("symbol"), message.get("con_ids")
+                if (
+                    isinstance(symbol, str)
+                    and isinstance(con_ids, list)
+                    and all(isinstance(c, int) and not isinstance(c, bool) for c in con_ids)
+                ):
+                    await chain_quotes.watch(client, symbol, con_ids)
+                continue
+            if kind == "unwatch_chain_quotes":
+                chain_quotes.unwatch(client)
                 continue
             if kind != "subscribe":
                 continue
@@ -304,6 +318,7 @@ def create_app(
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
+    chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
     orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(
@@ -412,6 +427,7 @@ def create_app(
             account.interrupt()
             quotes.interrupt()
             entry_quotes.interrupt()
+            chain_quotes.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
@@ -434,6 +450,7 @@ def create_app(
         account.stop()
         quotes.stop()
         entry_quotes.stop()
+        chain_quotes.stop()
         await connection.stop()
         rejections.stop()
         fills.stop()
@@ -813,7 +830,14 @@ def create_app(
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
             receive_requests(
-                websocket, subscriptions, send, account, quotes, entry_quotes, loaded.message
+                websocket,
+                subscriptions,
+                send,
+                account,
+                quotes,
+                entry_quotes,
+                chain_quotes,
+                loaded.message
             )
         )
         try:
@@ -834,6 +858,7 @@ def create_app(
             account.remove(send)
             quotes.unwatch(send)
             entry_quotes.unwatch(send)
+            chain_quotes.unwatch(send)
             subscriptions.unsubscribe(send)
 
     # Last, so /api and /ws are matched first
