@@ -7,15 +7,16 @@ import {
   positionClosed,
   contractOfChart,
   contractTargetOf,
-  type ContractTarget,
+  type ChartContract,
 } from "./contractChart.ts";
 import type { AccountMessage, Candle, PositionRow } from "./types.ts";
 
-const TARGET: ContractTarget = {
+const TARGET: ChartContract = {
   conId: 712345,
   name: "SPY 06 Nov 26 650 C",
   avgPrice: 4.2,
   symbol: "SPY",
+  over: "SPY",
 };
 
 // 2026-11-09 09:30 ET (14:30 UTC), 5-minute candles
@@ -144,6 +145,12 @@ describe("contractNotices", () => {
 });
 
 describe("contractOfChart", () => {
+  test("opened over a chart showing another ticker than its underlying", () => {
+    const over = { ...TARGET, over: "QQQ" };
+    expect(contractOfChart({ symbol: "QQQ", contract: over })).toBe(over);
+    expect(contractOfChart({ symbol: "SPY", contract: over })).toBeNull();
+  });
+
   test("is the chart's contract while it still shows the ticker it was opened over", () => {
     expect(contractOfChart({ symbol: "SPY", contract: TARGET })).toBe(TARGET);
   });
@@ -169,6 +176,7 @@ describe("contractTargetOf", () => {
     expect(contractTargetOf({ ...TARGET, name: "" })).toBeNull();
     expect(contractTargetOf({ ...TARGET, avgPrice: Number.NaN })).toBeNull();
     expect(contractTargetOf({ ...TARGET, symbol: 3 })).toBeNull();
+    expect(contractTargetOf({ ...TARGET, over: "" })).toBeNull();
   });
 });
 

@@ -466,8 +466,8 @@ describe('the layout kept in the browser', () => {
   test('keeps the option contract of each chart, and drops an invalid one', () => {
     const store = {}
     stubStorage(store)
-    const a = { conId: 11, name: 'SPY 06 Nov 26 650 C', avgPrice: 4.2, symbol: 'SPY' }
-    const b = { conId: 12, name: 'SPY 06 Nov 26 640 P', avgPrice: 3.1, symbol: 'SPY' }
+    const a = { conId: 11, name: 'SPY 06 Nov 26 650 C', avgPrice: 4.2, symbol: 'SPY', over: 'QQQ' }
+    const b = { conId: 12, name: 'SPY 06 Nov 26 640 P', avgPrice: 3.1, symbol: 'SPY', over: 'SPY' }
     const two = layout('2-cols', [{ ...chart('SPY'), contract: a }, { ...chart('SPY'), contract: b }], 1)
     saveLayout(two)
     expect(loadLayout().charts.map((c) => c.contract)).toEqual([a, b])
@@ -477,7 +477,7 @@ describe('the layout kept in the browser', () => {
   })
 
   test('a new slot copied from the active chart has no contract', () => {
-    const target = { conId: 11, name: 'SPY C', avgPrice: 1, symbol: 'SPY' }
+    const target = { conId: 11, name: 'SPY C', avgPrice: 1, symbol: 'SPY', over: 'SPY' }
     const grown = setKind(layout('1', [{ ...chart('SPY'), contract: target }]), '2-cols')
     expect(grown.charts.map((c) => c.contract)).toEqual([target, null])
   })

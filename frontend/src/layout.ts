@@ -16,7 +16,7 @@ import {
 import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
-import { contractTargetOf, type ContractTarget } from './contractChart.ts'
+import { contractTargetOf, type ChartContract } from './contractChart.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
 import { layersOf, loadLayers, type Layers } from './layers.ts'
 import { loadRecents } from './recents.ts'
@@ -244,7 +244,7 @@ export type ChartConfig = {
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
   // The option contract the chart shows instead of its ticker's candles (spec 31), kept with it
-  contract: ContractTarget | null
+  contract: ChartContract | null
 }
 
 // The most charts a layout has

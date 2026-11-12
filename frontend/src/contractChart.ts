@@ -100,15 +100,20 @@ export function contractNotices({ closed }: { closed: boolean }): string[] {
   return closed ? ['Position closed'] : []
 }
 
-/** The contract target value is, if it is a valid one; else null. */
-export function contractTargetOf(value: unknown): ContractTarget | null {
+// A contract kept with its chart: `over` is the ticker the chart showed when
+// it was opened (not the contract's underlying, which may differ)
+export type ChartContract = ContractTarget & { over: string }
+
+/** The chart contract value is, if it is a valid one; else null. */
+export function contractTargetOf(value: unknown): ChartContract | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const { conId, name, avgPrice, symbol } = value as Record<string, unknown>
+  const { conId, name, avgPrice, symbol, over } = value as Record<string, unknown>
   if (typeof conId !== 'number' || !Number.isInteger(conId)) return null
   if (typeof name !== 'string' || !name.trim()) return null
   if (typeof symbol !== 'string' || !symbol.trim()) return null
   if (typeof avgPrice !== 'number' || !Number.isFinite(avgPrice)) return null
-  return { conId, name, avgPrice, symbol }
+  if (typeof over !== 'string' || !over.trim()) return null
+  return { conId, name, avgPrice, symbol, over }
 }
 
 /**
@@ -117,7 +122,7 @@ export function contractTargetOf(value: unknown): ContractTarget | null {
  */
 export function contractOfChart(chart: {
   symbol: string
-  contract: ContractTarget | null
+  contract: ChartContract | null
 }): ContractTarget | null {
-  return chart.contract !== null && chart.contract.symbol === chart.symbol ? chart.contract : null
+  return chart.contract !== null && chart.contract.over === chart.symbol ? chart.contract : null
 }

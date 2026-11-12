@@ -1251,7 +1251,7 @@ function App() {
   // the drawing tool put away since a contract has no drawings
   const loadContract = (target: ContractTarget) => {
     putDrawingToolAway()
-    setLayout((before) => updateChart(before, active, { contract: target }))
+    setLayout((before) => updateChart(before, active, { contract: { ...target, over: before.charts[active].symbol } }))
   }
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
