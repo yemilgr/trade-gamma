@@ -34,6 +34,7 @@ import {
   RESET_VIEW,
   SETTINGS,
   WATCHLIST,
+  WATCHLIST_ADD,
   SHORTCUTS,
   SHORTCUTS_HELP,
   TYPED_INTERVAL,
@@ -242,25 +243,46 @@ describe('ACCOUNT', () => {
 })
 
 describe('WATCHLIST', () => {
-  test('is ⌥W on a Mac and Alt+W elsewhere, by the key, whatever it types', () => {
+  test('is ⌥⇧W on a Mac and Alt+Shift+W elsewhere, by the key', () => {
     for (const mac of [true, false]) {
-      // ⌥W types ∑ on a Mac
-      for (const key of ['∑', 'w']) {
-        expect(WATCHLIST.matches(press(key, 'KeyW', { altKey: true }), mac)).toBe(true)
+      for (const key of ['∑', 'W', 'Á']) {
+        expect(WATCHLIST.matches(press(key, 'KeyW', { altKey: true, shiftKey: true }), mac)).toBe(true)
       }
     }
   })
 
-  test('not without Alt, nor with ⌘, Ctrl or Shift, nor another key', () => {
-    expect(WATCHLIST.matches(press('w', 'KeyW'))).toBe(false)
-    expect(WATCHLIST.matches(press('∑', 'KeyW', { altKey: true, metaKey: true }))).toBe(false)
-    expect(WATCHLIST.matches(press('∑', 'KeyW', { altKey: true, ctrlKey: true }))).toBe(false)
-    expect(WATCHLIST.matches(press('W', 'KeyW', { altKey: true, shiftKey: true }))).toBe(false)
-    expect(WATCHLIST.matches(press('å', 'KeyA', { altKey: true }))).toBe(false)
+  test('not without Shift, nor with ⌘ or Ctrl, nor another key', () => {
+    expect(WATCHLIST.matches(press('∑', 'KeyW', { altKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('W', 'KeyW', { shiftKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('W', 'KeyW', { altKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('W', 'KeyW', { altKey: true, shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(WATCHLIST.matches(press('Å', 'KeyA', { altKey: true, shiftKey: true }))).toBe(false)
   })
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(WATCHLIST)
+  })
+})
+
+describe('WATCHLIST_ADD', () => {
+  test('is ⌥W on a Mac and Alt+W elsewhere, by the key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      for (const key of ['∑', 'w']) {
+        expect(WATCHLIST_ADD.matches(press(key, 'KeyW', { altKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('not without Alt, nor with Shift, ⌘ or Ctrl, nor another key', () => {
+    expect(WATCHLIST_ADD.matches(press('w', 'KeyW'))).toBe(false)
+    expect(WATCHLIST_ADD.matches(press('W', 'KeyW', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(WATCHLIST_ADD.matches(press('∑', 'KeyW', { altKey: true, metaKey: true }))).toBe(false)
+    expect(WATCHLIST_ADD.matches(press('∑', 'KeyW', { altKey: true, ctrlKey: true }))).toBe(false)
+    expect(WATCHLIST_ADD.matches(press('å', 'KeyA', { altKey: true }))).toBe(false)
+  })
+
+  test('is in the help', () => {
+    expect(SHORTCUTS).toContain(WATCHLIST_ADD)
   })
 })
 

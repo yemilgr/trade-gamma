@@ -109,11 +109,19 @@ export const ACCOUNT: Shortcut = {
   matches: (event) => altOnly(event) && event.code === 'KeyA',
 }
 
-// Shows or hides the watchlist sidebar. By the key's place: on a Mac, ⌥W types ∑
+// Shows or hides the watchlist sidebar. By the key's place: on a Mac, ⌥⇧W types a symbol
 export const WATCHLIST: Shortcut = {
+  hint: IS_MAC ? '⌥⇧W' : 'Alt Shift W',
+  keys: 'Alt+Shift+W',
+  description: 'Show or hide watchlist',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyW',
+}
+
+// Adds the active chart's ticker to the watchlist. By the key's place: on a Mac, ⌥W types ∑
+export const WATCHLIST_ADD: Shortcut = {
   hint: IS_MAC ? '⌥W' : 'Alt W',
   keys: 'Alt+W',
-  description: 'Show or hide watchlist',
+  description: 'Add chart to watchlist',
   matches: (event) => altOnly(event) && event.code === 'KeyW',
 }
 
@@ -396,6 +404,7 @@ export const SHORTCUTS: Shortcut[] = [
   BUBBLES,
   ACCOUNT,
   WATCHLIST,
+  WATCHLIST_ADD,
   RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,

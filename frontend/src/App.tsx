@@ -121,6 +121,7 @@ import { loadSettings, reloadsCharts, saveSettings, toggledPremarket, type Overr
 import {
   ACCOUNT,
   WATCHLIST,
+  WATCHLIST_ADD,
   RECONNECT,
   ACTIVATE_CHART,
   activatedChart,
@@ -351,6 +352,7 @@ function App() {
   // function is set once the status is known
   const [reconnecting, setReconnecting] = useState<ReconnectState>('idle')
   const reconnectRef = useRef<() => void>(() => {})
+  const addActiveRef = useRef<() => void>(() => {})
   // Flips the pre-market setting as the dialog would: saved, sent and the charts reloaded (spec 30)
   const premarketRef = useRef<() => void>(() => {})
   const toggleDrawer = useCallback(() => setDrawer((before) => ({ ...before, open: !before.open })), [])
@@ -902,6 +904,12 @@ function App() {
         // Nor does a Mac type ∑ in the field focused
         event.preventDefault()
         if (!dialogOpen) toggleSidebar()
+      } else if (WATCHLIST_ADD.matches(event)) {
+        // Nor does a Mac type ∑ in the field focused
+        event.preventDefault()
+        if (!dialogOpen) {
+          addActiveRef.current()
+        }
       } else if (RECONNECT.matches(event)) {
         // Nor does a Mac type ç in the field focused
         event.preventDefault()
@@ -1046,6 +1054,21 @@ function App() {
     },
     [watchlist, changeWatchlist],
   )
+
+  // The active chart's ticker added by its shortcut, with a toast of the outcome
+  useEffect(() => {
+    addActiveRef.current = () => {
+      const outcome = addOutcome(watchlist, activeSymbol)
+      addToWatchlist(activeSymbol)
+      noticeMove(
+        outcome === 'add'
+          ? `Added ${activeSymbol} to watchlist`
+          : outcome === 'full'
+            ? 'Watchlist full'
+            : `${activeSymbol} is already in the watchlist`,
+      )
+    }
+  }, [watchlist, activeSymbol, addToWatchlist, noticeMove])
 
   // The list, asked for at the start and when the backend is back or a
   // change was refused, with what waits laid over; what waits is sent again
