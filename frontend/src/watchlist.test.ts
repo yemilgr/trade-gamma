@@ -26,8 +26,8 @@ const remove = (symbol: string): WatchlistChange => ({ type: 'remove', symbol })
 const move = (symbol: string, position: number): WatchlistChange => ({ type: 'move', symbol, position })
 
 describe('clampSidebarWidth', () => {
-  test('whole pixels, at least 180 and at most 40 % of the window', () => {
-    expect(clampSidebarWidth(250.4, 1000)).toBe(250)
+  test('whole pixels, at least 260 and at most 40 % of the window', () => {
+    expect(clampSidebarWidth(300.4, 1000)).toBe(300)
     expect(clampSidebarWidth(100, 1000)).toBe(MIN_SIDEBAR_WIDTH)
     expect(clampSidebarWidth(900, 1000)).toBe(400)
     expect(clampSidebarWidth(500, 1001)).toBe(400)

@@ -5,7 +5,7 @@
 import { reasonOf, refusedForGood } from './api.ts'
 
 // The least the sidebar is wide, and the most of the window
-export const MIN_SIDEBAR_WIDTH = 180
+export const MIN_SIDEBAR_WIDTH = 260
 const MAX_SIDEBAR_SHARE = 0.4
 
 /** The sidebar's state: whether it's open and how wide it is when it is. */
