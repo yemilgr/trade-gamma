@@ -9,6 +9,7 @@ import type {
   BookSample,
   Candle,
   CandleMessage,
+  ContractGreeks,
   ContractSpotMessage,
   Group,
   LiquidityMessage,
@@ -137,8 +138,26 @@ export class CandleListeners {
     }
   }
 
+  private readonly greeksListeners = new Map<number, Set<(greeks: ContractGreeks) => void>>()
+
+  /** Hear each greeks update of the contract; returns what stops hearing them. */
+  listenContractGreeks(conId: number, listener: (greeks: ContractGreeks) => void): () => void {
+    const those = this.greeksListeners.get(conId) ?? new Set()
+    those.add(listener)
+    this.greeksListeners.set(conId, those)
+    return () => {
+      those.delete(listener)
+      if (those.size === 0 && this.greeksListeners.get(conId) === those) {
+        this.greeksListeners.delete(conId)
+      }
+    }
+  }
+
   /** Hand message's price to those hearing its contract. */
   sendContract(message: ContractSpotMessage) {
+    if (message.greeks) {
+      for (const listener of this.greeksListeners.get(message.con_id) ?? []) listener(message.greeks)
+    }
     const ts = Date.parse(message.ts) / 1000
     for (const listener of this.contractListeners.get(message.con_id) ?? []) {
       listener(message.price, ts)

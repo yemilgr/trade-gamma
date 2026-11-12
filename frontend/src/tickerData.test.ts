@@ -162,7 +162,7 @@ describe('CandleListeners', () => {
 })
 
 describe('CandleListeners, a contract\'s price', () => {
-  const message = { type: 'contract_spot' as const, con_id: 7, price: 4.5, ts: '2026-11-09T15:00:00Z' }
+  const message = { type: 'contract_spot' as const, con_id: 7, price: 4.5, greeks: null, ts: '2026-11-09T15:00:00Z' }
 
   test('hands the price to each chart of its contract alone, with its time in Unix seconds', () => {
     const listeners = new CandleListeners()
@@ -199,5 +199,29 @@ describe('sessionKey', () => {
     expect(sessionKey('SPY', null)).not.toBe(sessionKey('SPY', '2026-10-29'))
     expect(ofSessionKey(sessionKey('SPY', '2026-10-29'))).toEqual({ symbol: 'SPY', session: '2026-10-29' })
     expect(ofSessionKey(sessionKey('SPY', null))).toEqual({ symbol: 'SPY', session: null })
+  })
+})
+
+describe('CandleListeners, a contract\'s greeks', () => {
+  const greeks = { delta: 0.45, gamma: 0.01, theta: -0.08, vega: 0.14, iv: 0.2 }
+  const message = { type: 'contract_spot' as const, con_id: 7, price: 4.5, greeks, ts: '2026-11-09T15:00:00Z' }
+
+  test('hands the greeks to the charts of its contract alone', () => {
+    const listeners = new CandleListeners()
+    const heard: string[] = []
+    listeners.listenContractGreeks(7, (g) => heard.push(`7: ${g.delta}`))
+    listeners.listenContractGreeks(8, () => heard.push('8'))
+    listeners.sendContract(message)
+    expect(heard).toEqual(['7: 0.45'])
+  })
+
+  test('hands nothing when the message has none, or to one that stopped', () => {
+    const listeners = new CandleListeners()
+    const heard: number[] = []
+    const stop = listeners.listenContractGreeks(7, (g) => heard.push(g.delta ?? 0))
+    listeners.sendContract({ ...message, greeks: null })
+    stop()
+    listeners.sendContract(message)
+    expect(heard).toEqual([])
   })
 })

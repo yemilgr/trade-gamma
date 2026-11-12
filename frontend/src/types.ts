@@ -168,7 +168,22 @@ export type AccountMessage =
 export type SpotMessage = { type: 'spot'; symbol: string; price: number; ts: string }
 
 // An option contract's last price (spec 31): there is no candle stream for it
-export type ContractSpotMessage = { type: 'contract_spot'; con_id: number; price: number; ts: string }
+// An option's model greeks; null for what IB hasn't sent
+export type ContractGreeks = {
+  delta: number | null
+  gamma: number | null
+  theta: number | null
+  vega: number | null
+  iv: number | null
+}
+
+export type ContractSpotMessage = {
+  type: 'contract_spot'
+  con_id: number
+  price: number
+  greeks: ContractGreeks | null
+  ts: string
+}
 
 // The candle in progress, each time it changes
 export type CandleMessage = { type: 'candle'; symbol: string; interval: Interval; bar: Candle }

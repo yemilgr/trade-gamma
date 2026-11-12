@@ -5,6 +5,8 @@ import { typedTicker } from '../launcher.ts'
 import { TickerIcon } from './TickerIcon.tsx'
 import { dayTimeET } from '../time.ts'
 import type { LoadButton } from '../loaded.ts'
+import type { ContractGreeks } from '../types.ts'
+import { GreeksPanel } from './GreeksPanel.tsx'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
 export type Maximize = { maximized: boolean; onToggle: () => void }
@@ -31,6 +33,8 @@ type Props = {
   // Whether the chart takes the whole layout, and what maximizes or
   // restores it; none with one chart
   maximize: Maximize | null
+  // The Greeks panel of a contract chart: shown with a value (null while waiting for them); `undefined` on a ticker's chart
+  greeks?: ContractGreeks | null
 }
 
 /**
@@ -38,7 +42,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, levels, maximize }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, levels, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -89,6 +93,7 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           notices.length > 0 && <span className="legend-notice">{notices.join(' · ')}</span>
         )}
       </div>
+      {greeks !== undefined && <GreeksPanel greeks={greeks} />}
       {levels.length > 0 && (
         <ul className="legend-levels">
           {levels.map((level) => (

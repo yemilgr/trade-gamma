@@ -7,7 +7,6 @@ message, at most one a second."""
 
 import asyncio
 import logging
-import math
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
@@ -15,6 +14,7 @@ from ib_async import Contract, Ticker
 
 from .answers import NoAnswer
 from .contracts import UnknownTicker
+from .options import greeks_of
 from .spot import spot_price
 from .streams import Listener
 from .subscriptions import Subscriptions
@@ -37,9 +37,7 @@ def _volume(value: float | None) -> float | None:
 
 
 def _delta(ticker: Ticker) -> float | None:
-    greeks = ticker.modelGreeks
-    delta = greeks.delta if greeks is not None else None
-    return round(delta, 4) if delta is not None and not math.isnan(delta) else None
+    return greeks_of(ticker)["delta"]
 
 
 class _Held:

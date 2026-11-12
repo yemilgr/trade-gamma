@@ -8,6 +8,7 @@ from ib_async import IB, Contract, Ticker
 from .answers import answered
 from .level1 import Level1Lines, line_key
 from .models import iso_utc
+from .options import greeks_of
 from .streams import Stream
 
 # IB's errors refusing market data the account has no subscription for:
@@ -96,7 +97,11 @@ class SpotStream(Stream):
 
     def _on_update(self, ticker: Ticker):
         price = spot_price(ticker)
-        if price is None or (self._message and price == self._message["price"]):
+        if price is None:
+            return
+        greeks = greeks_of(ticker) if self.con_id is not None else None
+        last = self._message
+        if last and price == last["price"] and greeks == last.get("greeks"):
             return
         ts = iso_utc(ticker.time or datetime.now(UTC))
         if self.con_id is not None:
@@ -104,6 +109,7 @@ class SpotStream(Stream):
                 "type": "contract_spot",
                 "con_id": self.con_id,
                 "price": price,
+                "greeks": greeks,
                 "ts": ts,
             }
         else:

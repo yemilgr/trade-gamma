@@ -175,6 +175,24 @@ def rank(
     return sorted(((op, score(op)) for op in eligible), key=lambda pair: pair[1], reverse=True)
 
 
+def greeks_of(ticker: Ticker) -> dict[str, float | None]:
+    """The model greeks of an option's ticker (delta, gamma, theta, vega and
+    implied volatility), each None when IB hasn't sent it or it is NaN."""
+    greeks = ticker.modelGreeks
+
+    def get(name: str, digits: int) -> float | None:
+        value = getattr(greeks, name, None) if greeks is not None else None
+        return round(value, digits) if value is not None and not isnan(value) else None
+
+    return {
+        "delta": get("delta", 4),
+        "gamma": get("gamma", 4),
+        "theta": get("theta", 4),
+        "vega": get("vega", 4),
+        "iv": get("impliedVol", 4),
+    }
+
+
 def option_tick(mid: float, index: bool) -> float:
     """The option's tick: a cent, or a nickel over $3 for an index's."""
     return 0.05 if index and mid >= 3 else 0.01

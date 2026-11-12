@@ -153,6 +153,36 @@ def test_ws_streams_the_price_of_a_contract_subscribed_to_by_con_id(serve, ports
         assert ib.bar_streams == []
 
 
+def test_ws_contract_price_carries_the_greeks_and_a_greeks_only_change_is_sent(
+    serve, ports, ib, option
+):
+    from ib_async import OptionComputation
+
+    def model(delta, iv=0.2):
+        return OptionComputation(
+            tickAttrib=0, impliedVol=iv, delta=delta, gamma=0.0123, theta=-0.087, vega=float("nan")
+        )
+
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        subscribe(ws, {"con_id": CON_ID})
+        client.portal.call(until, lambda: ib.market_data)
+        client.portal.call(lambda: ib.tick(LOCAL, last=4.2))
+        assert ws.receive_json()["greeks"] == dict.fromkeys(
+            ("delta", "gamma", "theta", "vega", "iv")
+        )
+
+        # Same price, new greeks: still sent; a NaN is null
+        client.portal.call(lambda: ib.tick(LOCAL, last=4.2, modelGreeks=model(0.45)))
+        assert ws.receive_json()["greeks"] == {
+            "delta": 0.45,
+            "gamma": 0.0123,
+            "theta": -0.087,
+            "vega": None,
+            "iv": 0.2,
+        }
+
+
 def test_the_line_of_a_contract_is_shared_and_cancelled_with_its_last_client(
     serve, ports, ib, option
 ):

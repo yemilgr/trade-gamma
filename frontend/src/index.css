@@ -3082,3 +3082,64 @@ tr:hover .account-close button,
 .account-leg-flag-stop {
   fill: var(--negative);
 }
+
+/* The Greeks of a contract chart, in the legend's column: one compact row,
+   each greek a symbol and its value; letting the pointer through like the legend */
+.greeks-panel {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.greeks-item {
+  position: relative;
+  /* The legend lets the pointer through; a greek needs it to show its tooltip */
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.greeks-icon,
+.greeks-empty {
+  color: var(--text);
+  opacity: 0.7;
+}
+
+.greeks-icon {
+  font-weight: 600;
+}
+
+.greeks-value {
+  color: var(--text);
+}
+
+.greeks-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 5;
+  width: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.greeks-item:hover .greeks-tip,
+.greeks-item:focus-visible .greeks-tip {
+  display: block;
+}

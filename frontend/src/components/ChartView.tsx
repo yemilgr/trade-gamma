@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { sameGreeks } from '../contractGreeks.ts'
 import {
   ApiError,
   fetchCandles,
@@ -30,6 +31,7 @@ import { candlesEndET, guessLatestSession } from '../time.ts'
 import type {
   BookSample,
   Candle,
+  ContractGreeks,
   Group,
   Market,
   Profile,
@@ -435,6 +437,15 @@ export function ChartView({
       livePrice.current = null
     }
   }, [contractId])
+  // The contract's greeks, for the legend's panel; those of another contract aren't shown
+  const [greeksOf, setGreeksOf] = useState<{ conId: number; greeks: ContractGreeks } | null>(null)
+  useEffect(() => {
+    if (contractId === null) return
+    return candleListeners.listenContractGreeks(contractId, (greeks) => {
+      setGreeksOf((was) => (was?.conId === contractId && sameGreeks(was.greeks, greeks) ? was : { conId: contractId, greeks }))
+    })
+  }, [candleListeners, contractId])
+  const contractGreeks = greeksOf !== null && greeksOf.conId === contractId ? greeksOf.greeks : null
   useEffect(() => {
     foldedRef.current = contractCandles?.candles ?? NO_CANDLES
   }, [contractCandles])
@@ -1003,6 +1014,7 @@ export function ChartView({
         atrChip={inContract ? null : atrChip}
         levels={majors}
         maximize={maximize}
+        greeks={inContract ? contractGreeks : undefined}
       />
     </div>
   )
