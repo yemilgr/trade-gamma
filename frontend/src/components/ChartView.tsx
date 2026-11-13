@@ -14,7 +14,7 @@ import {
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
 import { contractNotices, contractPrice, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
-import { prepend } from '../earlier.ts'
+import { prepend, sameView, viewOf } from '../earlier.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
@@ -65,6 +65,8 @@ type Earlier = {
   symbol: string
   interval: Interval
   session: string | null
+  // Whether the pre-market was on when they were loaded: turning it off must not keep its candles
+  premarket: boolean
   candles: Candle[]
   // IB has no more history before them
   exhausted: boolean
@@ -690,11 +692,7 @@ export function ChartView({
   ]
   // Earlier candles only count for the view they were loaded for
   const earlier =
-    earlierState &&
-    loaded &&
-    earlierState.symbol === loaded.symbol &&
-    earlierState.interval === loaded.interval &&
-    earlierState.session === loaded.session
+    earlierState && loaded && sameView(earlierState, viewOf(loaded, loaded.candles))
       ? earlierState
       : null
   const loadedCandles = loaded?.candles
@@ -826,6 +824,8 @@ export function ChartView({
   const needEarlier = (entering: boolean) => {
     if (loading || !loaded) return
     const { symbol, interval, session } = loaded
+    const view = viewOf(loaded, loaded.candles)
+    const { premarket } = view
     const key = `${symbol}|${interval}|${session}`
     if (earlierRequest.current === key) return
     if (earlier?.exhausted) return
@@ -838,7 +838,7 @@ export function ChartView({
     const stillShown = () => viewKey.current === key
     // What of this view was kept already
     const kept = (last: Earlier | null) =>
-      last && last.symbol === symbol && last.interval === interval && last.session === session
+      last && sameView(last, view)
         ? last.candles
         : []
     const settle = (change: (last: Earlier | null) => Earlier) => {
@@ -853,6 +853,7 @@ export function ChartView({
           symbol,
           interval,
           session,
+          premarket,
           candles: prepend(kept(last), answer.candles),
           exhausted: answer.end,
           // Nothing and no end: IB couldn't be asked (down, or no cache cover)
@@ -863,6 +864,7 @@ export function ChartView({
           symbol,
           interval,
           session,
+          premarket,
           candles: kept(last),
           exhausted: false,
           failed: true,

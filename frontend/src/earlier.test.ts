@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeRequest, needsEarlier, prepend, prependedCount, shiftRange } from './earlier.ts'
+import { edgeRequest, needsEarlier, prepend, prependedCount, sameView, shiftRange, viewOf } from './earlier.ts'
 import type { Candle } from './types.ts'
 
 const candle = (time: number): Candle => ({ time, open: 1, high: 2, low: 0, close: 1, volume: 1 })
@@ -84,5 +84,31 @@ describe('edgeRequest', () => {
   it('asks nothing away from the edge', () => {
     expect(edgeRequest({ from: 90, to: 140 }, 100, 0).ask).toBe(false)
     expect(edgeRequest(null, 100, 0).ask).toBe(false)
+  })
+})
+
+describe('viewOf and sameView', () => {
+  const loaded = { symbol: 'SPY', interval: '5m', session: null }
+  const regular = { time: 1, open: 1, high: 1, low: 1, close: 1, volume: 1 }
+  const premarket = { ...regular, time: 0, premarket: true }
+
+  it('marks the pre-market on when a loaded candle is of it', () => {
+    expect(viewOf(loaded, [regular]).premarket).toBe(false)
+    expect(viewOf(loaded, [premarket, regular]).premarket).toBe(true)
+  })
+
+  it('does not keep earlier candles loaded with the pre-market once it is off, nor the reverse', () => {
+    const on = viewOf(loaded, [premarket, regular])
+    const off = viewOf(loaded, [regular])
+    expect(sameView(on, off)).toBe(false)
+    expect(sameView(off, on)).toBe(false)
+    expect(sameView(on, viewOf(loaded, [premarket, regular]))).toBe(true)
+  })
+
+  it('still tells a ticker, interval or session apart', () => {
+    const base = viewOf(loaded, [regular])
+    expect(sameView(base, viewOf({ ...loaded, symbol: 'QQQ' }, [regular]))).toBe(false)
+    expect(sameView(base, viewOf({ ...loaded, interval: '1m' }, [regular]))).toBe(false)
+    expect(sameView(base, viewOf({ ...loaded, session: '2026-11-12' }, [regular]))).toBe(false)
   })
 })

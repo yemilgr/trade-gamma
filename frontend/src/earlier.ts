@@ -1,4 +1,24 @@
+import { isPremarket } from './premarket.ts'
 import type { Candle } from './types.ts'
+
+/**
+ * What earlier candles belong to: a ticker, interval and session, and whether the pre-market was loaded with
+ * them (a candle marked premarket among the loaded ones), which turning the setting on or off changes.
+ */
+export type EarlierView = { symbol: string; interval: string; session: string | null; premarket: boolean }
+
+/** The view of the loaded candles: the pre-market is on when any of them is of it. */
+export function viewOf(
+  loaded: { symbol: string; interval: string; session: string | null },
+  candles: readonly Candle[],
+): EarlierView {
+  return { symbol: loaded.symbol, interval: loaded.interval, session: loaded.session, premarket: candles.some(isPremarket) }
+}
+
+/** Whether earlier candles kept for one view still hold for another: all the same, the pre-market too. */
+export function sameView(a: EarlierView, b: EarlierView): boolean {
+  return a.symbol === b.symbol && a.interval === b.interval && a.session === b.session && a.premarket === b.premarket
+}
 
 /** A chart's visible range, in logical bar indexes. */
 export type Range = { from: number; to: number }
