@@ -118,7 +118,7 @@ describe('importLocalStorage', () => {
 })
 
 describe('MOVED', () => {
-  it('holds every key whose module reads the kept state: all but the settings, until their window moves', () => {
-    expect([...MOVED].sort()).toEqual(KEPT_KEYS.filter((key) => key !== 'settings').sort())
+  it('holds every key: each module reads the kept state, the settings window too', () => {
+    expect([...MOVED].sort()).toEqual([...KEPT_KEYS].sort())
   })
 })

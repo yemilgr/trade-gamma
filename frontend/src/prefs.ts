@@ -93,6 +93,22 @@ export class KeptState {
     this.changed(key)
   }
 
+  /**
+   * Lays in the cache a value the backend holds already (it took it by a
+   * route of its own, as the settings' PUT): nothing is sent, and what
+   * waited for the key is dropped, the value replacing it.
+   */
+  adopt(key: KeptKey, value: unknown) {
+    this.cache.set(key, value)
+    this.dirty.delete(key)
+    const timer = this.timers.get(key)
+    if (timer !== undefined) this.deps.clearTimer(timer)
+    this.timers.delete(key)
+    this.versions.set(key, (this.versions.get(key) ?? 0) + 1)
+    if (this.dirty.size === 0) this.failing = false
+    this.notify()
+  }
+
   /** Forgets the key. */
   remove(key: KeptKey) {
     if (!this.cache.has(key)) return
@@ -119,6 +135,11 @@ export class KeptState {
   /** Whether a change waits to be saved because the backend didn't take it. */
   get unsaved(): boolean {
     return this.failing
+  }
+
+  /** Whether a change of this key waits to be sent. */
+  isWaiting(key: KeptKey): boolean {
+    return this.dirty.has(key)
   }
 
   /** Whether any change waits to be sent. */
@@ -260,4 +281,6 @@ export const prefs = new KeptState(realDeps)
 // For useSyncExternalStore: the same function on each render, or it subscribes again each time
 export const subscribePrefs = (listener: () => void) => prefs.subscribe(listener)
 export const isPrefsUnsaved = () => prefs.unsaved
+// Whether the settings' set waits to be taken by the backend
+export const areSettingsUnapplied = () => prefs.unsaved && prefs.isWaiting('settings')
 export const subscribeRemotePrefs = (listener: (key: KeptKey) => void) => prefs.subscribeRemote(listener)

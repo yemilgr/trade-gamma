@@ -108,7 +108,7 @@ import {
   shownByDialog,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
-import { isPrefsUnsaved, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
+import { CLIENT_ID, areSettingsUnapplied, isPrefsUnsaved, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
 import {
   dismissToast as dismissToastOf,
@@ -118,7 +118,7 @@ import {
   type Toast,
   type ToastPrefs,
 } from './toasts.ts'
-import { loadSettings, reloadsCharts, saveSettings, toggledPremarket, type Overrides, type Values } from './settings.ts'
+import { adoptSettings, loadSettings, reloadsCharts, saveSettings, toggledPremarket, type Overrides, type Values } from './settings.ts'
 import {
   ACCOUNT,
   WATCHLIST,
@@ -245,13 +245,13 @@ function App() {
   // Why the backend last refused to add a ticker, until the next add
   const [watchlistNotice, setWatchlistNotice] = useState<string | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  // Whether the settings dialog is open, and the overrides this browser keeps
-  // (the ones the backend is to be sent)
+  // Whether the settings dialog is open, and the overrides kept (the backend applies them, ADR 0013)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState<Overrides>(loadSettings)
-  // The settings' queue to the backend, and whether the set still waits
-  const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
-  const [settingsUnsaved, setSettingsUnsaved] = useState(false)
+  // The settings' queue to the backend; a set it can't take waits in the kept state (prefs), which sends it
+  // again when the backend is back, and says so while it waits
+  const [settingsQueue] = useState(() => new SettingsQueue((overrides) => putSettings(overrides, CLIENT_ID)))
+  const settingsUnsaved = useSyncExternalStore(subscribePrefs, areSettingsUnapplied)
   // A change to the kept state (the theme, the layout…) the backend hasn't taken
   const prefsUnsaved = useSyncExternalStore(subscribePrefs, isPrefsUnsaved)
   // The trading limits in effect, as the backend last said; a failed ask keeps the last
@@ -281,10 +281,11 @@ function App() {
     async (overrides: Overrides) => {
       const result = await settingsQueue.submit(overrides)
       if (result.refusal) return result.refusal
-      setSettingsUnsaved(result.unsaved)
+      // The backend took it (applied and kept it), or is down and prefs sends it when it is back
+      if (result.unsaved) saveSettings(overrides)
+      else adoptSettings(overrides)
       refreshLimits()
       setSettings(overrides)
-      saveSettings(overrides)
       setSettingsOpen(false)
       return null
     },
@@ -468,6 +469,7 @@ function App() {
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'watchlist') setSidebar(loadSidebar())
+        else if (key === 'settings') setSettings(loadSettings())
       }),
     [],
   )
@@ -1115,7 +1117,11 @@ function App() {
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
   const { status, market } = useBackendSocket(subscriptions, (message) => {
-    if (reloadsCharts(message)) setComebacks((n) => n + 1)
+    if (reloadsCharts(message)) {
+      // The settings in force changed (by this page, another or a retry): the charts load again
+      setComebacks((n) => n + 1)
+      refreshLimits()
+    }
     else if (isOrderRejected(message)) {
       if (!shownByDialog(message, openSymbolRef.current))
         setToasts((shown) => toastsAfter(shown, rejectionToast(message)))
@@ -1136,17 +1142,14 @@ function App() {
     }
     else setTickers((before) => receive(before, message))
   }, sidebar.open, entryWatch, chainWatch)
-  // Each time /ws connects (even with no overrides) the kept set is sent; what waits is retried then too
+  // The trading limits in effect are asked again each time /ws connects: the backend applies the
+  // settings kept, with or without a page, so what was in force may have changed
   const previousStatus = useRef(status)
   useEffect(() => {
     const connected = previousStatus.current === 'no-backend' && status !== 'no-backend'
     previousStatus.current = status
-    if (!connected) return
-    void settingsQueue.submit(settings).then((result) => {
-      setSettingsUnsaved(result.unsaved)
-      refreshLimits()
-    })
-  }, [status, settings, settingsQueue, refreshLimits])
+    if (connected) refreshLimits()
+  }, [status, refreshLimits])
   useEffect(() => {
     premarketRef.current = () => {
       // The environment's value is the base when nothing overrides it; without an answer, off

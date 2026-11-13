@@ -295,3 +295,52 @@ describe('subscribeRemote', () => {
     expect(heard).toEqual([])
   })
 })
+
+describe('adopt', () => {
+  it('lays in the cache a value the backend has already, and sends nothing', async () => {
+    const { state, writes, advance } = setup()
+    const listener = vi.fn()
+    state.subscribe(listener)
+    state.adopt('settings', { version: 1, overrides: { ib_host: 'h' } })
+    await advance(WRITE_DELAY_MS * 2)
+    expect(state.get('settings')).toEqual({ version: 1, overrides: { ib_host: 'h' } })
+    expect(writes).toEqual([])
+    expect(state.waiting).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops what waited for that key, which the adopted value replaces', async () => {
+    const { state, writes, backend, advance } = setup()
+    backend.failWith = new ApiError(502, 'Bad Gateway')
+    state.set('settings', { version: 1, overrides: { a: 1 } })
+    await advance(WRITE_DELAY_MS)
+    expect(state.isWaiting('settings')).toBe(true)
+
+    backend.failWith = null
+    state.adopt('settings', { version: 1, overrides: {} })
+    expect(state.isWaiting('settings')).toBe(false)
+    expect(state.unsaved).toBe(false)
+    await advance(WRITE_DELAY_MS * 2)
+    expect(writes).toEqual([])
+  })
+
+  it('does not tell the remote subscribers: it is this page that chose it', () => {
+    const { state } = setup()
+    const heard: string[] = []
+    state.subscribeRemote((key) => heard.push(key))
+    state.adopt('settings', { version: 1, overrides: {} })
+    expect(heard).toEqual([])
+  })
+})
+
+describe('isWaiting', () => {
+  it('tells whether this key waits to be sent', async () => {
+    const { state, advance } = setup()
+    expect(state.isWaiting('theme')).toBe(false)
+    state.set('theme', 'dark')
+    expect(state.isWaiting('theme')).toBe(true)
+    expect(state.isWaiting('layout')).toBe(false)
+    await advance(WRITE_DELAY_MS)
+    expect(state.isWaiting('theme')).toBe(false)
+  })
+})

@@ -19,26 +19,15 @@ import {
   tabsOf,
   tabsWithErrors,
   sections,
+  adoptSettings,
   saveSettings,
   SETTINGS,
   type SettingKey,
 } from './settings.ts'
+import { prefs } from './prefs.ts'
+import { stubStorage } from './prefsTestStorage.ts'
 
 afterEach(() => vi.unstubAllGlobals())
-
-// A localStorage that keeps what it's given, or throws as a private window's may
-function stubStorage(store: Record<string, string> | 'throws') {
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => {
-      if (store === 'throws') throw new Error('denied')
-      return store[key] ?? null
-    },
-    setItem: (key: string, value: string) => {
-      if (store === 'throws') throw new Error('denied')
-      store[key] = value
-    },
-  })
-}
 
 const KEY = 'trade-gamma.settings'
 
@@ -269,12 +258,21 @@ describe('keeping the overrides', () => {
     expect(loadSettings()).toEqual(overrides)
   })
 
+  it('adopts what the backend took by its own route, with nothing left to send', () => {
+    const store: Record<string, string> = {}
+    stubStorage(store)
+    adoptSettings({ ib_host: 'h' })
+    expect(JSON.parse(store[KEY])).toEqual({ version: 1, overrides: { ib_host: 'h' } })
+    expect(loadSettings()).toEqual({ ib_host: 'h' })
+    expect(prefs.isWaiting('settings')).toBe(false)
+  })
+
   it('has none with nothing kept', () => {
     stubStorage({})
     expect(loadSettings()).toEqual({})
   })
 
-  it('has none when storage throws, and saving does not', () => {
+  it('has none for a page that keeps nothing, and saving breaks nothing', () => {
     stubStorage('throws')
     expect(loadSettings()).toEqual({})
     expect(() => saveSettings({ ib_host: 'h' })).not.toThrow()

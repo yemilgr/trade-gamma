@@ -9,9 +9,10 @@ import { KEPT_KEYS, type KeptKey } from './prefs.ts'
 const PREFIX = 'trade-gamma.'
 
 // The keys whose module reads the kept state, not localStorage: only these are
-// imported, so a module still on localStorage keeps what it kept. The settings
-// join when their window moves (issue 09).
+// imported, so a module still on localStorage keeps what it kept. All of them
+// now (the settings' window was the last).
 export const MOVED: readonly KeptKey[] = [
+  'settings',
   'theme',
   'layout',
   'liquidity-layers',

@@ -1,7 +1,8 @@
-// The settings' model (spec 24, ADR 0005): the fields the backend lets the page override, their ranges, and the
-// overrides this browser keeps. Pure but for keeping them.
+// The settings' model (spec 24, ADR 0013): the fields the backend lets the page override, their ranges, and the
+// overrides kept in the kept state. Pure but for keeping them.
 
 import { premarketHint } from './premarket.ts'
+import { prefs } from './prefs.ts'
 import type { SettingsMessage } from './types.ts'
 
 export type SettingKey =
@@ -439,34 +440,35 @@ function validValue(key: string, raw: unknown): SettingValue | undefined {
   return setting.kind === 'choice' && parsed.value !== raw ? undefined : parsed.value
 }
 
-// Where this browser keeps the overrides
-const KEY = 'trade-gamma.settings'
+// The kept state's key (ADR 0013): `{version: 1, overrides}`, which the backend reads at startup too
+const KEY = 'settings'
 
-/** The overrides this browser kept, field by field: an unreadable or out-of-range field is dropped, none if nothing reads. */
+/** The overrides kept, field by field: an unreadable or out-of-range field is dropped, none if nothing reads. */
 export function loadSettings(): Overrides {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (typeof kept !== 'object' || kept === null || (kept as { version?: unknown }).version !== 1) return {}
-    const stored = (kept as { overrides?: unknown }).overrides
-    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
-    const overrides: Record<string, SettingValue> = {}
-    for (const [key, raw] of Object.entries(stored)) {
-      const value = validValue(key, raw)
-      if (value !== undefined) overrides[key] = value
-    }
-    return overrides
-  } catch {
-    return {}
+  const kept = prefs.get(KEY)
+  if (typeof kept !== 'object' || kept === null || (kept as { version?: unknown }).version !== 1) return {}
+  const stored = (kept as { overrides?: unknown }).overrides
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
+  const overrides: Record<string, SettingValue> = {}
+  for (const [key, raw] of Object.entries(stored)) {
+    const value = validValue(key, raw)
+    if (value !== undefined) overrides[key] = value
   }
+  return overrides
 }
 
-/** Keeps the overrides in this browser, if it lets them be kept. */
+/**
+ * Keeps the overrides to be sent to the backend, which applies them (the
+ * kept state's route): for when its settings route could not take them, the
+ * backend down. Sent again when it is back.
+ */
 export function saveSettings(overrides: Overrides) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ version: 1, overrides }))
-  } catch {
-    // Not kept: the next page load starts with none
-  }
+  prefs.set(KEY, { version: 1, overrides })
+}
+
+/** Lays in the overrides the backend took by the settings route: nothing is left to send. */
+export function adoptSettings(overrides: Overrides) {
+  prefs.adopt(KEY, { version: 1, overrides })
 }
 
 // The dialog's model: what its controls hold is text, resolved into overrides on Save

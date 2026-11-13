@@ -29,11 +29,11 @@ import {
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
-  // The overrides kept in this browser
+  // The overrides kept (ADR 0013)
   overrides: Overrides
   // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
   onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
-  // Where the popups show and for how long: kept in this browser, no backend
+  // Where the popups show and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
   onClose: () => void
@@ -335,7 +335,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
             </span>
           ) : (
             <span className="settings-saved">
-              Saved in this browser. The backend uses it while this page is connected.
+              Saved in the backend, which uses it from startup, with no page open.
             </span>
           )}
           <button type="button" className="confirm-cancel" onClick={onClose}>

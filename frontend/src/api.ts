@@ -258,8 +258,8 @@ export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
 }
 
 /** Replace the backend's whole set of overrides (spec 24); a 422 names the field. */
-export function putSettings(overrides: Overrides): Promise<void> {
-  return write('PUT', '/api/settings', overrides)
+export function putSettings(overrides: Overrides, clientId: string): Promise<void> {
+  return write('PUT', `/api/settings?client_id=${encodeURIComponent(clientId)}`, overrides)
 }
 
 /** The watchlist's symbols, in order. */
