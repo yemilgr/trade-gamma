@@ -2,9 +2,14 @@
 backend's SQLite by key, whole, and read back with no IB."""
 
 import asyncio
+import json
 import sqlite3
+import time
 
-from src.api import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES
+from conftest import warnings
+
+from src import kept_state
+from src.kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES
 from src.store import Store
 
 
@@ -152,3 +157,81 @@ def test_a_refused_write_tells_no_one(serve, ports):
         put(client, "theme", "dark", client_id="x")
 
         assert [m["key"] for m in kept_messages(a, 1)] == ["theme"]
+
+
+def backup_of(db_path):
+    return db_path.with_name("kept-state.json")
+
+
+def test_the_state_is_written_to_a_json_file_next_to_the_database(serve, ports, db_path):
+    with serve(ports.free()) as client:
+        put(client, "theme", "dark")
+        put(client, "layout", {"version": 1})
+    # Written at the clean shutdown, if the writes hadn't paused yet
+
+    assert json.loads(backup_of(db_path).read_text()) == {
+        "layout": {"version": 1},
+        "theme": "dark",
+    }
+
+
+def test_the_file_is_written_once_the_writes_pause(serve, ports, db_path, monkeypatch):
+    monkeypatch.setattr(kept_state, "BACKUP_DELAY_SECONDS", 0.05)
+    with serve(ports.free()) as client:
+        put(client, "theme", "dark")
+        for _ in range(100):
+            if backup_of(db_path).exists():
+                break
+            time.sleep(0.02)
+        assert json.loads(backup_of(db_path).read_text()) == {"theme": "dark"}
+
+
+def test_forgetting_the_last_key_empties_the_file_too(serve, ports, db_path):
+    with serve(ports.free()) as client:
+        put(client, "theme", "dark")
+        client.delete("/api/kept-state/theme")
+
+    assert json.loads(backup_of(db_path).read_text()) == {}
+
+
+def test_the_state_comes_back_after_the_database_is_deleted(serve, ports, db_path):
+    with serve(ports.free()) as client:
+        put(client, "theme", "dark")
+        put(client, "recents", ["SPY"])
+    for suffix in ("", "-wal", "-shm"):
+        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+
+    with serve(ports.free()) as client:
+        assert client.get("/api/kept-state").json() == {"theme": "dark", "recents": ["SPY"]}
+
+
+def test_a_table_with_state_is_not_overwritten_by_the_file(serve, ports, db_path):
+    backup_of(db_path).parent.mkdir(parents=True, exist_ok=True)
+    backup_of(db_path).write_text('{"theme": "light", "layout": {}}')
+    with serve(ports.free()) as client:
+        # restored, as the table was empty
+        assert client.get("/api/kept-state").json() == {"theme": "light", "layout": {}}
+        put(client, "theme", "dark")
+    backup_of(db_path).write_text('{"theme": "light"}')
+
+    with serve(ports.free()) as client:
+        assert client.get("/api/kept-state").json()["theme"] == "dark"
+
+
+def test_a_corrupt_file_is_ignored_with_a_warning_and_the_backend_starts(
+    serve, ports, db_path, caplog
+):
+    backup_of(db_path).parent.mkdir(parents=True, exist_ok=True)
+    backup_of(db_path).write_text("{not json")
+    with serve(ports.free()) as client:
+        assert client.get("/api/kept-state").json() == {}
+        assert client.get("/api/health").status_code == 200
+
+    assert any("unreadable" in w for w in warnings(caplog))
+
+
+def test_only_known_keys_are_restored(serve, ports, db_path):
+    backup_of(db_path).parent.mkdir(parents=True, exist_ok=True)
+    backup_of(db_path).write_text('{"theme": "dark", "nonsense": 1}')
+    with serve(ports.free()) as client:
+        assert client.get("/api/kept-state").json() == {"theme": "dark"}

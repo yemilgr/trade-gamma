@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A write produces the file with every key
 - [ ] Deleting the DB and restarting restores the keys

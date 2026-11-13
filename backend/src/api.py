@@ -24,6 +24,7 @@ from .closing import Closer
 from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
+from .kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
 from .models import ET
 from .orders import (
     BreakEvenRequest,
@@ -117,24 +118,6 @@ def drawing_key(drawing_id: str) -> str:
 MAX_SUBSCRIPTIONS = 4
 # Symbols the watchlist holds (spec 23)
 MAX_WATCHLIST = 30
-# The keys the kept state holds (ADR 0013, spec 40) and the most a value's JSON
-# takes, in bytes
-KEPT_STATE_KEYS = frozenset(
-    {
-        "settings",
-        "theme",
-        "layout",
-        "liquidity-layers",
-        "gex-layers",
-        "indicators",
-        "interval",
-        "recents",
-        "toasts",
-        "account",
-        "watchlist",
-    }
-)
-MAX_KEPT_STATE_BYTES = 256 * 1024
 
 
 class KeptStateWrite(BaseModel):
@@ -143,6 +126,7 @@ class KeptStateWrite(BaseModel):
 
     value: Any
     client_id: str | None = None
+
 
 # Latest `before` taken (Unix seconds, 9999-12-31): more overflows a date
 MAX_BEFORE = 253402300799
@@ -309,6 +293,7 @@ def create_app(
         connection.ib, config.gex_strike_window_pct, config.gex_em_multiple, now=now
     )
     store = Store(config.db_path)
+    kept_state_backup = KeptStateBackup(store, config.db_path.with_name("kept-state.json"))
     candle_cache = CandleCache(
         connection.ib,
         store,
@@ -475,6 +460,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        await kept_state_backup.restore()
         connection.on_status.append(on_ib_status)
         rejections.start()
         fills.start()
@@ -494,6 +480,7 @@ def create_app(
         connection.on_status.remove(on_ib_status)
         for task in resubscribing | starting_account:
             task.cancel()
+        await kept_state_backup.flush()
 
     app = FastAPI(title="TradeKit", lifespan=lifespan)
     app.state.settings = settings
@@ -811,6 +798,7 @@ def create_app(
             return JSONResponse({"error": "Value too large"}, status_code=413)
         await store.save_kept_state(key, body.value)
         notify_kept_state(key, body.value, body.client_id)
+        kept_state_backup.changed()
 
     @app.delete("/api/kept-state/{key}", status_code=204, response_model=None)
     async def forget_state(key: str, client_id: str | None = None):
@@ -819,6 +807,7 @@ def create_app(
             return JSONResponse({"error": "Unknown key"}, status_code=404)
         await store.delete_kept_state(key)
         notify_kept_state(key, None, client_id)
+        kept_state_backup.changed()
 
     @app.get("/api/watchlist")
     async def watchlist():
