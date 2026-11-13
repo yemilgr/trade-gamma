@@ -254,6 +254,19 @@ def test_clearing_returns_the_streams_to_the_environments_depth(serve, ports, ib
 # The page
 
 
+def settings_heard(ws, kept=3):
+    """The "settings" messages among the next messages heard: with the three
+    puts before it, the kept state's rows (one for each applied change) come
+    too."""
+    heard = []
+    for _ in range(kept + 1):
+        message = ws.receive_json()
+        if message["type"] == "settings":
+            heard.append(message)
+            break
+    return heard
+
+
 def test_every_connected_page_hears_of_an_applied_change_and_of_no_other(serve, ports, ib):
     with serve(ports.listen()) as client:
         with client.websocket_connect("/ws") as first, client.websocket_connect("/ws") as second:
@@ -264,10 +277,11 @@ def test_every_connected_page_hears_of_an_applied_change_and_of_no_other(serve, 
             put(client, gex_batch_size=client.get("/api/settings").json()["effective"]["gex_batch_size"])
             put(client, candle_history_sessions=5)
 
-            assert first.receive_json() == {"type": "settings"}
-            assert second.receive_json() == {"type": "settings"}
+            # (each put also tells the pages the kept state's row, which isn't of interest here)
+            assert settings_heard(first) == [{"type": "settings"}]
+            assert settings_heard(second) == [{"type": "settings"}]
             put(client)
-            assert first.receive_json() == {"type": "settings"}
+            assert settings_heard(first) == [{"type": "settings"}]
 
 
 # Logging

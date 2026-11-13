@@ -1,5 +1,6 @@
-"""The settings the page overrides the environment's with (spec 24, ADR 0005):
-validated here and nowhere else, kept in memory only."""
+"""The settings the page overrides the environment's with (spec 24, ADR 0013):
+validated here and nowhere else. They are kept in the kept state's `settings`
+row, `{"version": 1, "overrides": {...}}`, which the backend reads at startup."""
 
 import logging
 import math
@@ -128,6 +129,26 @@ def validate(overrides: Mapping[str, Any]) -> dict[str, Any]:
             raise SettingError(name, f"{name} is not a setting")
         valid[name] = _valid(name, field, value)
     return valid
+
+
+def usable(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """The overrides that are valid one by one, the others dropped with a
+    warning: what a stored set (written by an older version, or by hand) gives."""
+    kept = {}
+    for name, value in overrides.items():
+        try:
+            kept.update(validate({name: value}))
+        except SettingError as error:
+            logger.warning("Stored setting dropped: %s", error)
+    return kept
+
+
+def overrides_of(row: Any) -> dict[str, Any] | None:
+    """The overrides in a `settings` row of the kept state, None if it isn't one."""
+    if not isinstance(row, dict) or row.get("version") != 1:
+        return None
+    overrides = row.get("overrides")
+    return overrides if isinstance(overrides, dict) else None
 
 
 def values(config: Config) -> dict[str, Any]:

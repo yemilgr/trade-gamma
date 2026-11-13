@@ -44,7 +44,7 @@ from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
-from .settings import SettingError, Settings
+from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
 from .watchlist import WatchlistQuotes
@@ -458,9 +458,21 @@ def create_app(
             starting_account.add(task)
             task.add_done_callback(starting_account.discard)
 
+    async def load_settings():
+        """Apply the overrides kept in the kept state, before anything starts:
+        no page needs to be open for them to be in force."""
+        try:
+            overrides = overrides_of((await store.kept_state()).get("settings"))
+        except Exception as error:
+            log.warning("Stored settings not read, the environment's apply: %s", error)
+            return
+        if overrides:
+            settings.replace(usable(overrides))
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await kept_state_backup.restore()
+        await load_settings()
         connection.on_status.append(on_ib_status)
         rejections.start()
         fills.start()
@@ -767,21 +779,31 @@ def create_app(
         overrides laid over them (spec 24); needs no IB."""
         return settings.told()
 
-    @app.put("/api/settings", status_code=204, response_model=None)
-    async def put_settings(request: Request):
-        """Replace the whole set of overrides, in memory only: a 422
+    async def apply_overrides(overrides: dict, client_id: str | None):
+        """Make these the whole set of overrides: validated, kept in the kept
+        state, applied at once and told to the other pages. A 422
         {"error", "field"} keeps the previous set."""
+        try:
+            changed = settings.replace(overrides)
+        except SettingError as error:
+            return JSONResponse({"error": str(error), "field": error.field}, status_code=422)
+        row = {"version": 1, "overrides": settings.overrides}
+        await store.save_kept_state("settings", row)
+        notify_kept_state("settings", row, client_id)
+        kept_state_backup.changed()
+        await refresh(changed)
+
+    @app.put("/api/settings", status_code=204, response_model=None)
+    async def put_settings(request: Request, client_id: str | None = None):
+        """Replace the whole set of overrides (an empty one clears it); they
+        are kept and applied at startup too."""
         try:
             body = await request.json()
         except ValueError:
             body = None
         if not isinstance(body, dict):
             return JSONResponse({"error": "Expected an object", "field": None}, status_code=422)
-        try:
-            changed = settings.replace(body)
-        except SettingError as error:
-            return JSONResponse({"error": str(error), "field": error.field}, status_code=422)
-        await refresh(changed)
+        return await apply_overrides(body, client_id)
 
     @app.get("/api/kept-state")
     async def kept_state():
@@ -796,6 +818,12 @@ def create_app(
             return JSONResponse({"error": "Unknown key"}, status_code=404)
         if len(json.dumps(body.value).encode()) > MAX_KEPT_STATE_BYTES:
             return JSONResponse({"error": "Value too large"}, status_code=413)
+        if key == "settings":
+            # The settings are applied, not just kept
+            overrides = overrides_of(body.value)
+            if overrides is None:
+                return JSONResponse({"error": "Expected overrides", "field": None}, status_code=422)
+            return await apply_overrides(overrides, body.client_id)
         await store.save_kept_state(key, body.value)
         notify_kept_state(key, body.value, body.client_id)
         kept_state_backup.changed()
@@ -805,6 +833,12 @@ def create_app(
         """Forget the key, if it's kept; the other clients are told."""
         if key not in KEPT_STATE_KEYS:
             return JSONResponse({"error": "Unknown key"}, status_code=404)
+        if key == "settings":
+            # No overrides: the environment's values again
+            await apply_overrides({}, client_id)
+            await store.delete_kept_state(key)
+            notify_kept_state(key, None, client_id)
+            return
         await store.delete_kept_state(key)
         notify_kept_state(key, None, client_id)
         kept_state_backup.changed()

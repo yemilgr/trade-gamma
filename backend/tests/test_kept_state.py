@@ -58,7 +58,8 @@ def test_every_key_of_the_spec_is_accepted(serve, ports):
     assert len(KEPT_STATE_KEYS) == 11
     with serve(ports.free()) as client:
         for key in KEPT_STATE_KEYS:
-            assert put(client, key, 1).status_code == 204
+            value = {"version": 1, "overrides": {}} if key == "settings" else 1
+            assert put(client, key, value).status_code == 204
         assert set(client.get("/api/kept-state").json()) == KEPT_STATE_KEYS
 
 

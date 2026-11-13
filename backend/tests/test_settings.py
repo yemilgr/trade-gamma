@@ -290,3 +290,98 @@ def test_the_option_selection_filters_are_in_range_and_the_0dte_flag_is_a_boolea
         with pytest.raises(SettingError) as raised:
             validate({field: bad})
         assert raised.value.field == field
+
+
+# Kept in the kept state (ADR 0013, spec 40)
+
+
+def kept(client):
+    return client.get("/api/kept-state").json().get("settings")
+
+
+def test_an_override_put_is_kept_and_in_force_after_a_restart_with_no_page(serve, ports):
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        client.put("/api/settings", json={"gex_cycle_seconds": 45})
+        assert kept(client) == {"version": 1, "overrides": {"gex_cycle_seconds": 45}}
+
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        answer = client.get("/api/settings").json()
+        assert answer["env"]["gex_cycle_seconds"] == 30
+        assert answer["effective"]["gex_cycle_seconds"] == 45
+
+
+def test_resetting_the_overrides_updates_the_row_and_the_environment_comes_back(serve, ports):
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        client.put("/api/settings", json={"gex_cycle_seconds": 45, "gex_batch_size": 10})
+        client.put("/api/settings", json={"gex_batch_size": 10})
+        assert kept(client)["overrides"] == {"gex_batch_size": 10}
+        client.put("/api/settings", json={})
+        assert kept(client) == {"version": 1, "overrides": {}}
+
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        assert client.get("/api/settings").json()["effective"] == client.get("/api/settings").json()["env"]
+
+
+def test_a_refused_set_is_not_kept(serve, ports):
+    with serve(ports.free()) as client:
+        client.put("/api/settings", json={"gex_cycle_seconds": 45})
+        assert client.put("/api/settings", json={"gex_cycle_seconds": 1}).status_code == 422
+        assert kept(client)["overrides"] == {"gex_cycle_seconds": 45}
+
+
+def test_the_row_put_through_the_kept_state_is_validated_and_applied_too(serve, ports):
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        row = {"version": 1, "overrides": {"gex_cycle_seconds": 45}}
+        assert client.put("/api/kept-state/settings", json={"value": row}).status_code == 204
+        assert client.get("/api/settings").json()["effective"]["gex_cycle_seconds"] == 45
+
+        bad = {"version": 1, "overrides": {"gex_cycle_seconds": 1}}
+        refused = client.put("/api/kept-state/settings", json={"value": bad})
+        assert (refused.status_code, refused.json()["field"]) == (422, "gex_cycle_seconds")
+        assert client.put("/api/kept-state/settings", json={"value": 3}).status_code == 422
+        assert kept(client) == row
+
+
+def test_forgetting_the_row_goes_back_to_the_environment(serve, ports):
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        client.put("/api/settings", json={"gex_cycle_seconds": 45})
+        assert client.delete("/api/kept-state/settings").status_code == 204
+        assert kept(client) is None
+        assert client.get("/api/settings").json()["effective"]["gex_cycle_seconds"] == 30
+
+
+def test_a_stored_field_that_is_no_longer_valid_is_dropped_and_the_rest_applies(
+    serve, ports, db_path, caplog
+):
+    with serve(ports.free()) as client:
+        client.put("/api/kept-state/settings", json={"value": {"version": 1, "overrides": {}}})
+    # What an older version, or a hand, left: one field out of range, one unknown
+    import json
+    import sqlite3
+
+    stored = {"version": 1, "overrides": {"gex_cycle_seconds": 1, "ib_host": "h", "nope": 1}}
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE kept_state SET value = ?", (json.dumps(stored),))
+
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        effective = client.get("/api/settings").json()["effective"]
+        assert (effective["gex_cycle_seconds"], effective["ib_host"]) == (30, "h")
+
+
+def test_a_stored_row_of_another_shape_is_ignored(serve, ports, db_path):
+    with serve(ports.free()) as client:
+        client.put("/api/kept-state/settings", json={"value": {"version": 1, "overrides": {}}})
+    import sqlite3
+
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE kept_state SET value = '[1]'")
+
+    with serve(ports.free(), gex_cycle_seconds=30) as client:
+        assert client.get("/api/settings").json()["effective"]["gex_cycle_seconds"] == 30
+
+
+def test_the_port_and_the_database_stay_unsettable_through_the_row(serve, ports):
+    with serve(ports.free()) as client:
+        row = {"version": 1, "overrides": {"api_port": 1234}}
+        refused = client.put("/api/kept-state/settings", json={"value": row})
+        assert (refused.status_code, refused.json()["field"]) == (422, "api_port")

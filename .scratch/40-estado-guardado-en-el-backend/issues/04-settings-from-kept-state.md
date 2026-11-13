@@ -4,10 +4,14 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Backend started with a stored override uses it with no page connected
 - [ ] `PUT /api/settings` persists across a restart
 - [ ] Resetting a field or all of them updates the row and returns to the environment value
 - [ ] `API_PORT` and `DB_PATH` still refused
 - [ ] Existing settings tests (`test_config.py` and friends) updated and green
+
+## Notes
+
+The `settings` row is `{version: 1, overrides}`, the shape `settings.ts` keeps today. `PUT /api/settings` (the overrides, as before; optional `?client_id=`) and `PUT/DELETE /api/kept-state/settings` both validate, keep and apply it (422 `{error, field}` on a bad one), and every other `/ws` client hears a `kept_state` message for it along with `{type: "settings"}`. At startup the row is read after the backup restore: valid fields apply, invalid ones are dropped with a warning.
