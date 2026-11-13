@@ -4,9 +4,13 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Two sockets: a PUT from A's `client_id` reaches B, not A
 - [ ] DELETE sends `value: null`
 - [ ] A PUT with no `client_id` reaches every client
 - [ ] pytest
+
+## Notes
+
+The sender is identified by the `?client_id=` of its `/ws` URL; a DELETE takes `client_id` as a query parameter. The page (issue 05) must open `/ws?client_id=<id>` with the same id it sends in its writes.

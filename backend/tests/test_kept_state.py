@@ -88,3 +88,67 @@ def test_the_table_is_added_to_an_existing_database(tmp_path):
 
     assert asyncio.run(store.kept_state()) == {"theme": "dark"}
     assert asyncio.run(store.watchlist()) == ["SPY"]
+
+
+def kept_messages(ws, count):
+    """The next count kept_state messages heard, whatever else comes between."""
+    found = []
+    for _ in range(50):
+        message = ws.receive_json()
+        if message["type"] == "kept_state":
+            found.append(message)
+            if len(found) == count:
+                return found
+    raise AssertionError(f"only {found} heard")
+
+
+def test_a_write_reaches_every_client_but_the_one_that_made_it(serve, ports):
+    with (
+        serve(ports.free()) as client,
+        client.websocket_connect("/ws?client_id=a") as a,
+        client.websocket_connect("/ws?client_id=b") as b,
+    ):
+        put(client, "theme", "dark", client_id="a")
+        put(client, "interval", "5m", client_id="other")
+
+        # b hears both; a only the second, its own never came back
+        assert kept_messages(b, 2) == [
+            {"type": "kept_state", "key": "theme", "value": "dark"},
+            {"type": "kept_state", "key": "interval", "value": "5m"},
+        ]
+        assert kept_messages(a, 1) == [{"type": "kept_state", "key": "interval", "value": "5m"}]
+
+
+def test_a_write_with_no_client_id_reaches_every_client(serve, ports):
+    with (
+        serve(ports.free()) as client,
+        client.websocket_connect("/ws?client_id=a") as a,
+        client.websocket_connect("/ws") as anonymous,
+    ):
+        put(client, "layout", {"version": 1})
+
+        expected = [{"type": "kept_state", "key": "layout", "value": {"version": 1}}]
+        assert kept_messages(a, 1) == expected
+        assert kept_messages(anonymous, 1) == expected
+
+
+def test_forgetting_a_key_tells_the_others_it_is_gone(serve, ports):
+    with (
+        serve(ports.free()) as client,
+        client.websocket_connect("/ws?client_id=a") as a,
+        client.websocket_connect("/ws?client_id=b") as b,
+    ):
+        put(client, "theme", "dark", client_id="a")
+        client.delete("/api/kept-state/theme", params={"client_id": "a"})
+        put(client, "interval", "5m", client_id="other")
+
+        assert [m["value"] for m in kept_messages(b, 3)] == ["dark", None, "5m"]
+        assert [m["value"] for m in kept_messages(a, 1)] == ["5m"]
+
+
+def test_a_refused_write_tells_no_one(serve, ports):
+    with serve(ports.free()) as client, client.websocket_connect("/ws?client_id=a") as a:
+        put(client, "nonsense", 1, client_id="x")
+        put(client, "theme", "dark", client_id="x")
+
+        assert [m["key"] for m in kept_messages(a, 1)] == ["theme"]

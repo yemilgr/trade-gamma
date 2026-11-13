@@ -400,6 +400,16 @@ def create_app(
         for send in list(clients):
             send(message)
 
+    # The id each /ws client gave (?client_id=): a write of the kept state is
+    # not told back to the client that made it
+    client_ids: dict[Callable[[dict], None], str] = {}
+
+    def notify_kept_state(key: str, value: Any, writer: str | None):
+        message = {"type": "kept_state", "key": key, "value": value}
+        for send in list(clients):
+            if writer is None or client_ids.get(send) != writer:
+                send(message)
+
     def on_loaded(symbol: str, kind: str, on: bool):
         """A ticker was loaded or let go of (spec 26): its GEX or liquidity
         starts or stops, and every page is told."""
@@ -800,13 +810,15 @@ def create_app(
         if len(json.dumps(body.value).encode()) > MAX_KEPT_STATE_BYTES:
             return JSONResponse({"error": "Value too large"}, status_code=413)
         await store.save_kept_state(key, body.value)
+        notify_kept_state(key, body.value, body.client_id)
 
     @app.delete("/api/kept-state/{key}", status_code=204, response_model=None)
-    async def forget_state(key: str):
-        """Forget the key, if it's kept."""
+    async def forget_state(key: str, client_id: str | None = None):
+        """Forget the key, if it's kept; the other clients are told."""
         if key not in KEPT_STATE_KEYS:
             return JSONResponse({"error": "Unknown key"}, status_code=404)
         await store.delete_kept_state(key)
+        notify_kept_state(key, None, client_id)
 
     @app.get("/api/watchlist")
     async def watchlist():
@@ -862,7 +874,7 @@ def create_app(
         await store.delete_drawings(symbol.strip().upper())
 
     @app.websocket("/ws")
-    async def ws(websocket: WebSocket):
+    async def ws(websocket: WebSocket, client_id: str | None = None):
         await websocket.accept()
         # Every message for this client: status changes, spot and candles
         outbox: asyncio.Queue[dict] = asyncio.Queue()
@@ -875,6 +887,8 @@ def create_app(
         connection.on_status.append(on_status)
         scheduler.on_market.append(on_status)
         clients.add(send)
+        if client_id:
+            client_ids[send] = client_id
         on_status(connection.status)
         # Reading is also how a closed client is noticed while nothing is sent
         closed = asyncio.create_task(
@@ -903,6 +917,7 @@ def create_app(
             connection.on_status.remove(on_status)
             scheduler.on_market.remove(on_status)
             clients.discard(send)
+            client_ids.pop(send, None)
             closed.cancel()
             account.remove(send)
             quotes.unwatch(send)
