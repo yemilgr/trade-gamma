@@ -231,8 +231,8 @@ function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
     title: high ? 'PDH' : 'PDL',
     color: `--indicator-${id}`,
     dash: [6, 4],
-    segments: (candles) => previousDayLevels(candles)[id],
-    notice: () => ({ text: 'no previous session', disables: true }),
+    segments: (candles, { interval }) => (interval === '1d' ? [] : previousDayLevels(candles)[id]),
+    notice: (interval) => intradayOnly(interval) ?? { text: 'no previous session', disables: true },
   }
 }
 
@@ -268,10 +268,13 @@ const ATR_LEVELS: Indicator = {
   title: 'ATR',
   color: '--indicator-atr',
   dash: [6, 4],
-  segments: (candles, { atrPercents }) =>
-    atrLevels(candles, atrPercents).levels.find((level) => level.label === 'PC')?.segments ?? [],
-  levels: (candles, { atrPercents }) => atrLevels(candles, atrPercents).levels,
-  notice: () => ({ text: 'needs 15 sessions', disables: true }),
+  segments: (candles, { atrPercents, interval }) =>
+    interval === '1d'
+      ? []
+      : (atrLevels(candles, atrPercents).levels.find((level) => level.label === 'PC')?.segments ?? []),
+  levels: (candles, { atrPercents, interval }) =>
+    interval === '1d' ? [] : atrLevels(candles, atrPercents).levels,
+  notice: (interval) => intradayOnly(interval) ?? { text: 'needs 15 sessions', disables: true },
 }
 
 // In the dropdown's order, and its summary's
@@ -331,7 +334,7 @@ export function indicatorLines(
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
     // The ATR levels' headline number, for what's compared with it
-    const value = indicator.id === 'atr' ? atr(candles) : null
+    const value = indicator.id === 'atr' && interval !== '1d' ? atr(candles) : null
     return {
       segments,
       notice: drawsNothing ? indicator.notice(interval, candles, settings) : null,

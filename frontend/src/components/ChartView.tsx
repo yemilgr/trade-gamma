@@ -620,13 +620,15 @@ export function ChartView({
   // A past profile has its own SPOT
   const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
   const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
-  const bars = shownProfile && !overlaysHidden ? shownProfile.metrics[metric].bars : NO_BARS
-  const strikes = shownProfile && !overlaysHidden ? shownProfile.strikes : NO_STRIKES
+  // The GEX profile is of the day's levels: not drawn on daily candles
+  const gexHidden = overlaysHidden || (loaded?.interval ?? requested.interval) === '1d'
+  const bars = shownProfile && !gexHidden ? shownProfile.metrics[metric].bars : NO_BARS
+  const strikes = shownProfile && !gexHidden ? shownProfile.strikes : NO_STRIKES
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
   const levels = useMemo(
-    () => (shownProfile && !overlaysHidden ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
-    [shownProfile, metric, gexLayers, overlaysHidden],
+    () => (shownProfile && !gexHidden ? gexLevels(shownProfile, metric, gexLayers) : NO_LEVELS),
+    [shownProfile, metric, gexLayers, gexHidden],
   )
   const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
   // A contract chart's one line, at the price paid; the same array until that changes
@@ -682,7 +684,7 @@ export function ChartView({
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'close',
     shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
-    shownProfile && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
+    shownProfile && !gexHidden && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
   ]
   // Earlier candles only count for the view they were loaded for
   const earlier =
@@ -956,7 +958,7 @@ export function ChartView({
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
-        barsShown={gexLayers.bars && !overlaysHidden && !inContract}
+        barsShown={gexLayers.bars && !gexHidden && !inContract}
         strikes={strikes}
         levels={entryLevels ?? tickerLevels}
         bubbles={bubbles}

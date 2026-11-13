@@ -851,6 +851,15 @@ describe('a moving average on the daily source', () => {
     expect(indicatorLines(daily, '1d', base).sma20).toEqual(lines.sma20)
   })
 
+  test('draws no PDH, PDL or ATR levels on a 1d chart, with the "not on 1d" notice', () => {
+    const lines = indicatorLines(daily, '1d', base, daily)
+    for (const id of ['pdh', 'pdl', 'atr'] as const) {
+      expect(lines[id].segments).toEqual([])
+      expect(lines[id].notice).toEqual({ text: 'not on 1d', disables: true })
+    }
+    expect(lines.atr.value).toBeUndefined()
+  })
+
   test('colors the EMA cloud per session by which EMA is higher', () => {
     const candles = intraday('2026-09-30')
     const lines = indicatorLines(candles, '5m', { ...base, maSources: allDaily }, dailies(60))
