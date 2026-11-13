@@ -231,3 +231,67 @@ describe('seed', () => {
     expect(writes).toEqual([])
   })
 })
+
+describe('set with the value the cache already has', () => {
+  it('does nothing: nothing is sent, nobody is told', async () => {
+    const { state, writes, advance } = setup({ layout: { n: 1, list: [1, 2] } })
+    await state.load()
+    const listener = vi.fn()
+    state.subscribe(listener)
+    // The same value, as a new object, as a page lays what another sent in its state and saves it back
+    state.set('layout', { n: 1, list: [1, 2] })
+    await advance(WRITE_DELAY_MS * 2)
+    expect(writes).toEqual([])
+    expect(state.waiting).toBe(false)
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('does nothing for a key already forgotten', async () => {
+    const { state, writes, advance } = setup()
+    state.remove('theme')
+    await advance(WRITE_DELAY_MS * 2)
+    expect(writes).toEqual([])
+  })
+})
+
+describe('subscribeRemote', () => {
+  it('tells the key of a change another page made, not of this page\'s own', () => {
+    const { state } = setup()
+    const heard: string[] = []
+    state.subscribeRemote((key) => heard.push(key))
+    state.set('theme', 'dark')
+    state.hear('layout', { n: 1 })
+    state.hear('layout', null)
+    expect(heard).toEqual(['layout', 'layout'])
+  })
+
+  it('does not tell of a change heard for a key that waits here, or one that changes nothing', () => {
+    const { state } = setup()
+    const heard: string[] = []
+    state.subscribeRemote((key) => heard.push(key))
+    state.set('theme', 'light')
+    state.hear('theme', 'dark')
+    state.hear('interval', '5m')
+    state.hear('interval', '5m')
+    expect(heard).toEqual(['interval'])
+  })
+
+  it('tells of the keys a refresh changed, and only those', async () => {
+    const { state, backend } = setup({ theme: 'dark', interval: '1m' })
+    await state.load()
+    const heard: string[] = []
+    state.subscribeRemote((key) => heard.push(key))
+    backend.kept = { theme: 'dark', interval: '15m', recents: ['QQQ'] }
+    await state.refresh()
+    expect(heard.sort()).toEqual(['interval', 'recents'])
+  })
+
+  it('stops when told to', () => {
+    const { state } = setup()
+    const heard: string[] = []
+    const stop = state.subscribeRemote((key) => heard.push(key))
+    stop()
+    state.hear('theme', 'dark')
+    expect(heard).toEqual([])
+  })
+})

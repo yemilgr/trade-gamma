@@ -19,6 +19,7 @@ import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './
 import { contractTargetOf, type ChartContract } from './contractChart.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
 import { layersOf, loadLayers, type Layers } from './layers.ts'
+import { prefs } from './prefs.ts'
 import { loadRecents } from './recents.ts'
 import type { Metric } from './types.ts'
 
@@ -467,7 +468,7 @@ export function equalize(layout: Layout, path: Path): Layout {
 }
 
 // Where this browser keeps the layout, and the version of what it keeps
-const KEY = 'trade-gamma.layout'
+const KEY = 'layout'
 const VERSION = 1
 
 /**
@@ -554,12 +555,7 @@ function syncOf(value: unknown): Sync {
  * private window, or before layouts), the chart of before, alone.
  */
 export function loadLayout(): Layout {
-  let kept: unknown = null
-  try {
-    kept = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Unreadable: the chart of before
-  }
+  const kept = prefs.get(KEY)
   const charts =
     isKept(kept) && kept.version === VERSION && Array.isArray(kept.charts)
       ? kept.charts.flatMap((chart) => chartOf(chart) ?? []).slice(0, MAX_CHARTS)
@@ -577,9 +573,5 @@ export function loadLayout(): Layout {
 
 /** Keeps the layout in this browser, if it lets it be kept. */
 export function saveLayout(layout: Layout) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ version: VERSION, ...layout }))
-  } catch {
-    // Not kept: the next page load starts as this one did
-  }
+  prefs.set(KEY, { version: VERSION, ...layout })
 }

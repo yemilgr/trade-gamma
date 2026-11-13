@@ -47,8 +47,13 @@ export const realDeps: Deps = {
   fetchAll: fetchKeptState,
   write: (key, value) =>
     value === undefined ? forgetKeptState(key, CLIENT_ID) : keepState(key, value, CLIENT_ID),
-  setTimer: (run, ms) => window.setTimeout(run, ms),
-  clearTimer: (timer) => window.clearTimeout(timer as number),
+  setTimer: (run, ms) => setTimeout(run, ms),
+  clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+}
+
+/** Whether two kept values are the same JSON: what the backend would hold either way. */
+function same(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b)
 }
 
 export class KeptState {
@@ -59,6 +64,7 @@ export class KeptState {
   // How many times each key changed here: a write that finds it moved on sent an old value
   private versions = new Map<KeptKey, number>()
   private listeners = new Set<() => void>()
+  private remoteListeners = new Set<(key: KeptKey) => void>()
   private sending: Promise<void> | null = null
   private failing = false
   private offline = false
@@ -81,12 +87,15 @@ export class KeptState {
   /** Keeps the value under the key: seen at once, sent once the key's changes pause. */
   set(key: KeptKey, value: unknown) {
     if (value === undefined) return this.remove(key)
+    // The value held already (a page saving back what another sent): nothing to keep, and no echo between pages
+    if (this.cache.has(key) && same(this.cache.get(key), value)) return
     this.cache.set(key, value)
     this.changed(key)
   }
 
   /** Forgets the key. */
   remove(key: KeptKey) {
+    if (!this.cache.has(key)) return
     this.cache.delete(key)
     this.changed(key)
   }
@@ -123,6 +132,20 @@ export class KeptState {
     return () => this.listeners.delete(listener)
   }
 
+  /**
+   * Calls the listener with the key of each change that didn't come from this
+   * page (another page's, or what a refresh read); returns how to stop. Where
+   * a module's state is laid again from what's kept.
+   */
+  subscribeRemote(listener: (key: KeptKey) => void): () => void {
+    this.remoteListeners.add(listener)
+    return () => this.remoteListeners.delete(listener)
+  }
+
+  private notifyRemote(keys: KeptKey[]) {
+    for (const key of keys) for (const listener of [...this.remoteListeners]) listener(key)
+  }
+
   private notify() {
     for (const listener of [...this.listeners]) listener()
   }
@@ -136,20 +159,31 @@ export class KeptState {
   }
 
   private merge(kept: Record<string, unknown>) {
+    const changed: KeptKey[] = []
     for (const key of KEPT_KEYS) {
       if (this.dirty.has(key)) continue
-      if (key in kept) this.cache.set(key, kept[key])
-      else this.cache.delete(key)
+      if (key in kept) {
+        if (!this.cache.has(key) || !same(this.cache.get(key), kept[key])) changed.push(key)
+        this.cache.set(key, kept[key])
+      } else if (this.cache.delete(key)) {
+        changed.push(key)
+      }
     }
     this.notify()
+    this.notifyRemote(changed)
   }
 
   /** Another page's change, heard over /ws: laid in the cache unless this page has a newer one waiting. */
   hear(key: string, value: unknown) {
     if (!isKeptKey(key) || this.dirty.has(key)) return
-    if (value === null || value === undefined) this.cache.delete(key)
-    else this.cache.set(key, value)
+    if (value === null || value === undefined) {
+      if (!this.cache.delete(key)) return
+    } else {
+      if (this.cache.has(key) && same(this.cache.get(key), value)) return
+      this.cache.set(key, value)
+    }
     this.notify()
+    this.notifyRemote([key])
   }
 
   /**
@@ -226,3 +260,4 @@ export const prefs = new KeptState(realDeps)
 // For useSyncExternalStore: the same function on each render, or it subscribes again each time
 export const subscribePrefs = (listener: () => void) => prefs.subscribe(listener)
 export const isPrefsUnsaved = () => prefs.unsaved
+export const subscribeRemotePrefs = (listener: (key: KeptKey) => void) => prefs.subscribeRemote(listener)

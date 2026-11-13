@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import html from "../index.html?raw";
+import { stubStorage } from "./prefsTestStorage.ts";
 import {
   DEFAULT_THEME,
   loadTheme,
@@ -10,20 +11,20 @@ import {
   THEMES,
 } from "./theme.ts";
 
-// A localStorage that keeps what it's given, or throws as a private window's may
-function stubStorage(throws = false) {
-  const kept = new Map<string, string>();
+// A localStorage for the page start's copy of the theme, which may throw as a private window's does
+function stubCopy(throws = false) {
+  const copy = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => {
       if (throws) throw new Error("blocked");
-      return kept.get(key) ?? null;
+      return copy.get(key) ?? null;
     },
     setItem: (key: string, value: string) => {
       if (throws) throw new Error("blocked");
-      kept.set(key, value);
+      copy.set(key, value);
     },
   });
-  return kept;
+  return copy;
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -41,27 +42,38 @@ describe("themeOf", () => {
 });
 
 describe("loadTheme / saveTheme", () => {
-  test("what is saved is read", () => {
-    const kept = stubStorage();
+  test("what is saved is read, and copied for the page start", () => {
+    const copy = stubCopy();
+    const kept: Record<string, string> = {};
+    stubStorage(kept);
     saveTheme("midnight");
-    expect(kept.get("trade-gamma.theme")).toBe("midnight");
+    expect(kept["trade-gamma.theme"]).toBe("midnight");
+    expect(copy.get("trade-gamma.theme")).toBe("midnight");
     expect(loadTheme()).toBe("midnight");
     saveTheme("slate");
-    expect(kept.get("trade-gamma.theme")).toBe("slate");
+    expect(kept["trade-gamma.theme"]).toBe("slate");
+    expect(copy.get("trade-gamma.theme")).toBe("slate");
     expect(loadTheme()).toBe("slate");
   });
 
   test("nothing kept, or a value that is no theme, is Midnight", () => {
-    const kept = stubStorage();
+    stubStorage({});
     expect(loadTheme()).toBe("midnight");
-    kept.set("trade-gamma.theme", "gone");
+    stubStorage({ "trade-gamma.theme": "gone" });
     expect(loadTheme()).toBe("midnight");
   });
 
-  test("a storage that throws gives Midnight and breaks nothing", () => {
-    stubStorage(true);
+  test("a copy that cannot be written breaks nothing: the theme is still kept", () => {
+    stubCopy(true);
+    const kept: Record<string, string> = {};
+    stubStorage(kept);
+    expect(() => saveTheme("slate")).not.toThrow();
+    expect(loadTheme()).toBe("slate");
+  });
+
+  test("a page that keeps nothing gives Midnight", () => {
+    stubStorage("throws");
     expect(loadTheme()).toBe("midnight");
-    expect(() => saveTheme("midnight")).not.toThrow();
   });
 });
 

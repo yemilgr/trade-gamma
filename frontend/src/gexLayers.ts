@@ -1,3 +1,5 @@
+import { prefs } from './prefs.ts'
+
 // What the GEX profile draws over the chart, each on or off: its bars, each
 // expiration's major levels, the zero gamma (with its zones) and the 1st
 // expiration's expected move
@@ -10,21 +12,16 @@ export type GexLayers = {
   expectedMove: boolean
 }
 
-// Where this browser keeps them
-const KEY = 'trade-gamma.gex-layers'
+// The kept state's key (ADR 0013)
+// The kept state's key (ADR 0013)
+const KEY = 'gex-layers'
 
 /**
- * The layers this browser kept: all on if it keeps nothing (a private window)
+ * The layers kept: all on if it keeps nothing (a private window)
  * or what it kept isn't layers. A layer it kept no value for is on.
  */
 export function loadGexLayers(): GexLayers {
-  let parsed: unknown = null
-  try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Unreadable: start with all on
-  }
-  return gexLayersOf(parsed)
+  return gexLayersOf(prefs.get(KEY))
 }
 
 /** Value read as GEX layers, as loadGexLayers reads what's kept. */
@@ -40,11 +37,7 @@ export function gexLayersOf(value: unknown): GexLayers {
   }
 }
 
-/** Keeps the layers in this browser, if it lets them be kept. */
+/** Keeps the layers. */
 export function saveGexLayers(layers: GexLayers) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(layers))
-  } catch {
-    // Not kept: the next page load starts with all on
-  }
+  prefs.set(KEY, layers)
 }

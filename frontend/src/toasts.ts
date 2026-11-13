@@ -1,4 +1,6 @@
-// The popups' preferences (IB's rejections shown as toasts), kept in this browser only
+// The popups' preferences (IB's rejections shown as toasts), part of the kept state (ADR 0013)
+
+import { prefs } from './prefs.ts'
 
 export type ToastPlace = 'top-right' | 'top-center' | 'bottom'
 
@@ -19,7 +21,7 @@ export const MAX_TOAST_SECONDS = 120
 // The popups on screen at once: the newest ones
 export const MAX_TOASTS = 5
 
-const KEY = 'trade-gamma.toasts'
+const KEY = 'toasts'
 
 const isPlace = (value: unknown): value is ToastPlace =>
   TOAST_PLACES.some((p) => p.id === value)
@@ -64,19 +66,10 @@ export function shownToasts<T>(all: readonly T[]): T[] {
 }
 
 export function loadToastPrefs(): ToastPrefs {
-  try {
-    const raw = localStorage.getItem(KEY)
-    return toastPrefsOf(raw === null ? null : JSON.parse(raw))
-  } catch {
-    return DEFAULT_TOAST_PREFS
-  }
+  return toastPrefsOf(prefs.get(KEY))
 }
 
-/** Keeps them in this browser, if it lets them be kept. */
-export function saveToastPrefs(prefs: ToastPrefs) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ version: 1, ...prefs }))
-  } catch {
-    // Not kept: the next load starts with the defaults
-  }
+/** Keeps them. */
+export function saveToastPrefs(toastPrefs: ToastPrefs) {
+  prefs.set(KEY, { version: 1, ...toastPrefs })
 }

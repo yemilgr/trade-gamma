@@ -1,21 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { loadLayers, saveLayers, type Layers } from './layers.ts'
+import { stubStorage } from './prefsTestStorage.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
-// A localStorage that keeps what it's given, or throws as a private window's may
-function stubStorage(store: Record<string, string> | 'throws') {
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => {
-      if (store === 'throws') throw new Error('denied')
-      return store[key] ?? null
-    },
-    setItem: (key: string, value: string) => {
-      if (store === 'throws') throw new Error('denied')
-      store[key] = value
-    },
-  })
-}
 
 const AT_FIRST: Layers = {
   map: true,

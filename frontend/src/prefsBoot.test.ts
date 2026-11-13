@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prefs } from './prefs.ts'
 import { loadPrefs } from './prefsBoot.ts'
+
+afterEach(() => vi.unstubAllGlobals())
 
 const into = () => ({ textContent: '', className: '' }) as HTMLElement
 
@@ -53,6 +55,39 @@ describe('the page start', () => {
     expect(root.textContent).toBe('')
     // The notice's style must not stay on the element React mounts into
     expect(root.className).toBe('')
+    load.mockRestore()
+  })
+})
+
+describe('the theme copy for the page start', () => {
+  function stubStorage() {
+    const copy = new Map<string, string>()
+    vi.stubGlobal('localStorage', { setItem: (k: string, v: string) => void copy.set(k, v) })
+    return copy
+  }
+
+  it('is made from the backend\'s theme, which wins over what the browser had', async () => {
+    const copy = stubStorage()
+    copy.set('trade-gamma.theme', 'slate')
+    const load = vi.spyOn(prefs, 'load').mockImplementation(async () => prefs.seed({ theme: 'daylight' }))
+    await loadPrefs(into(), async () => {}, async () => ({}))
+    expect(copy.get('trade-gamma.theme')).toBe('daylight')
+    load.mockRestore()
+  })
+
+  it('is made from the theme just imported', async () => {
+    const copy = stubStorage()
+    const load = vi.spyOn(prefs, 'load').mockImplementation(async () => prefs.seed({}))
+    await loadPrefs(into(), async () => {}, async () => ({ theme: 'mono' }))
+    expect(copy.get('trade-gamma.theme')).toBe('mono')
+    load.mockRestore()
+  })
+
+  it('is left as it is when no theme is kept anywhere', async () => {
+    const copy = stubStorage()
+    const load = vi.spyOn(prefs, 'load').mockImplementation(async () => prefs.seed({}))
+    await loadPrefs(into(), async () => {}, async () => ({}))
+    expect(copy.size).toBe(0)
     load.mockRestore()
   })
 })

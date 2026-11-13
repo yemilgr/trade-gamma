@@ -1,8 +1,9 @@
 // The watchlist's model (spec 23, ADR 0004): the sidebar's width and state
-// kept in this browser, and what of the list is still to be saved in the
+// kept (ADR 0013), and what of the list is still to be saved in the
 // backend, which keeps the list itself
 
 import { reasonOf, refusedForGood } from './api.ts'
+import { prefs } from './prefs.ts'
 
 // The least the sidebar is wide, and the most of the window
 export const MIN_SIDEBAR_WIDTH = 260
@@ -22,8 +23,8 @@ export function clampSidebarWidth(width: number, windowWidth: number): number {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(Math.round(width), most))
 }
 
-// Where this browser keeps it
-const KEY = 'trade-gamma.watchlist'
+// The kept state's key (ADR 0013)
+const KEY = 'watchlist'
 
 /** Value read as the sidebar's state, a field it hasn't a valid value for as at first. */
 export function sidebarOf(value: unknown): SidebarState {
@@ -36,24 +37,14 @@ export function sidebarOf(value: unknown): SidebarState {
   }
 }
 
-/** The state this browser kept: closed at its default width if it keeps nothing. */
+/** The state kept: closed at its default width if it keeps nothing. */
 export function loadSidebar(): SidebarState {
-  let parsed: unknown = null
-  try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Unreadable: start as at first
-  }
-  return sidebarOf(parsed)
+  return sidebarOf(prefs.get(KEY))
 }
 
-/** Keeps the state in this browser, if it lets it be kept. */
+/** Keeps the state. */
 export function saveSidebar(state: SidebarState) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state))
-  } catch {
-    // Not kept: the next page load starts as at first
-  }
+  prefs.set(KEY, state)
 }
 
 /** Symbols the watchlist holds at most (the backend's too). */

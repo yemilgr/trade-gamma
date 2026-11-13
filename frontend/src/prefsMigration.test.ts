@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from './api.ts'
-import { importLocalStorage } from './prefsMigration.ts'
+import { KEPT_KEYS } from './prefs.ts'
+import { MOVED, importLocalStorage } from './prefsMigration.ts'
 
 // A Storage with what the page kept before the kept state, and a backend that records what it was sent
 function setup(local: Record<string, string>, kept: Record<string, unknown> = {}) {
@@ -113,5 +114,11 @@ describe('importLocalStorage', () => {
       },
     }
     expect(await importLocalStorage(broken, s.kept, s.put)).toEqual({})
+  })
+})
+
+describe('MOVED', () => {
+  it('holds every key whose module reads the kept state: all but the settings, until their window moves', () => {
+    expect([...MOVED].sort()).toEqual(KEPT_KEYS.filter((key) => key !== 'settings').sort())
   })
 })

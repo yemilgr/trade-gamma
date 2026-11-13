@@ -1,6 +1,8 @@
 // The candles' intervals: IB's bar sizes of minutes and hours but 8 hours,
 // longer than a session, and a day (a session's regular hours, 6.5 h). What the API and /ws take (docs/SPEC.md §7.7)
 
+import { prefs } from './prefs.ts'
+
 const SECONDS = {
   '1m': 60,
   '2m': 120,
@@ -73,27 +75,19 @@ export function parseInterval(text: string): ParsedInterval {
 }
 
 // Where this browser keeps the interval last chosen
-const KEY = 'trade-gamma.interval'
+// The kept state's key (ADR 0013)
+const KEY = 'interval'
 
 /**
  * The interval this browser kept: 5m if it keeps nothing (a private window)
  * or what it kept isn't an interval.
  */
 export function loadInterval(): Interval {
-  try {
-    const kept = localStorage.getItem(KEY)
-    if (INTERVALS.includes(kept as Interval)) return kept as Interval
-  } catch {
-    // Unreadable: start at 5m
-  }
-  return '5m'
+  const kept = prefs.get(KEY)
+  return INTERVALS.includes(kept as Interval) ? (kept as Interval) : '5m'
 }
 
 /** Keeps the interval in this browser, if it lets it be kept. */
 export function saveInterval(interval: Interval) {
-  try {
-    localStorage.setItem(KEY, interval)
-  } catch {
-    // Not kept: the next page load starts at 5m
-  }
+  prefs.set(KEY, interval)
 }

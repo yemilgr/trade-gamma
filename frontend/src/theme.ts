@@ -1,6 +1,7 @@
 // The themes: the look of the whole app, one for all the charts
 
 import type { Ramp } from './liquidity.ts'
+import { prefs } from './prefs.ts'
 
 export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora' | 'pastel'
 
@@ -72,28 +73,33 @@ export const THEMES: readonly Theme[] = [
 export const DEFAULT_THEME: ThemeId = 'midnight'
 
 // Where this browser keeps it
-const KEY = 'trade-gamma.theme'
+const KEY = 'theme'
+// Where the page start (index.html) reads it before the first paint, a copy of
+// the kept state's: the kept state is authoritative and rewrites it on load
+const CACHE_KEY = 'trade-gamma.theme'
 
 /** The theme a value read names, Midnight if it names none. */
 export function themeOf(value: unknown): Theme {
   return THEMES.find(({ id }) => id === value) ?? THEMES.find(({ id }) => id === DEFAULT_THEME)!
 }
 
-/** The theme this browser kept, Midnight if it can't be read. */
+/** The theme kept, Midnight if none is. */
 export function loadTheme(): ThemeId {
-  try {
-    return themeOf(localStorage.getItem(KEY)).id
-  } catch {
-    return DEFAULT_THEME
-  }
+  return themeOf(prefs.get(KEY)).id
 }
 
-/** Keeps it in this browser, if it lets it be kept. */
+/** Keeps it, and its copy for the page start. */
 export function saveTheme(id: ThemeId) {
+  prefs.set(KEY, id)
+  cacheTheme(id)
+}
+
+/** Writes the copy the page start reads, if localStorage lets it be written. */
+export function cacheTheme(id: ThemeId) {
   try {
-    localStorage.setItem(KEY, id)
+    localStorage.setItem(CACHE_KEY, id)
   } catch {
-    // Not kept: the next load starts with Midnight
+    // Not cached: the next load shows the default theme until the backend answers
   }
 }
 

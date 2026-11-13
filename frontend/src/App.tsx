@@ -108,7 +108,7 @@ import {
   shownByDialog,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
-import { isPrefsUnsaved, subscribePrefs } from './prefs.ts'
+import { isPrefsUnsaved, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
 import {
   dismissToast as dismissToastOf,
@@ -181,7 +181,7 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
-import { applyTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
+import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage, ChainQuotesMessage, OrderRow, Profile } from './types.ts'
 import { useAskEach } from './useAskEach.ts'
@@ -217,9 +217,9 @@ function App() {
     saveTheme(id)
     setTheme(id)
   }, [])
-  // The tickers last loaded, kept in the browser
+  // The tickers last loaded, kept (ADR 0013)
   const [recents, setRecents] = useState(loadRecents)
-  // The charts, their tickers, intervals and layers, kept in the browser
+  // The charts, their tickers, intervals and layers, kept
   const [layout, setLayout] = useState(loadLayout)
   // What each chart shows, as it last said, by its index
   const [reports, setReports] = useState<(ChartReport | undefined)[]>([])
@@ -265,7 +265,7 @@ function App() {
   // IB's rejections of orders we sent and the fills of the account, as popups
   const [toasts, setToasts] = useState<Toast[]>([])
   const fillSerial = useRef(0)
-  // Where they pop up and for how long, kept in this browser
+  // Where they pop up and for how long, kept
   const [toastPrefs, setToastPrefs] = useState<ToastPrefs>(loadToastPrefs)
   const dismissToast = useCallback(
     (key: string) => setToasts((shown) => dismissToastOf(shown, key)),
@@ -452,6 +452,23 @@ function App() {
   useEffect(() => saveLayout(layout), [layout])
   useEffect(() => saveDrawer(drawer), [drawer])
   useEffect(() => saveSidebar(sidebar), [sidebar])
+  // What another page kept (or this one read again once the backend was back) is laid in the state
+  // here; saving it back keeps nothing new, so the pages don't echo each other (prefs.set)
+  useEffect(
+    () =>
+      subscribeRemotePrefs((key) => {
+        if (key === 'theme') {
+          const id = loadTheme()
+          cacheTheme(id)
+          setTheme(id)
+        } else if (key === 'layout') setLayout(loadLayout())
+        else if (key === 'recents') setRecents(loadRecents())
+        else if (key === 'toasts') setToastPrefs(loadToastPrefs())
+        else if (key === 'account') setDrawer(loadDrawer())
+        else if (key === 'watchlist') setSidebar(loadSidebar())
+      }),
+    [],
+  )
 
   // The active chart as it last said, else as it opens
   const view: ChartReport = reports[active] ?? {

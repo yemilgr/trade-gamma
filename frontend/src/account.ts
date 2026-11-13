@@ -8,6 +8,7 @@ import type {
   PositionRow,
   TradeSummaryRow,
 } from "./types.ts";
+import { prefs } from "./prefs.ts";
 import type { Values } from "./settings.ts";
 import type { ContractTarget } from "./contractChart.ts";
 
@@ -531,8 +532,8 @@ export function clampDrawerHeight(
   return Math.max(MIN_DRAWER_HEIGHT, Math.min(Math.round(height), most));
 }
 
-// Where this browser keeps it
-const KEY = "trade-gamma.account";
+// The kept state's key (ADR 0013)
+const KEY = "account";
 
 /** Value read as a drawer's state, a field it hasn't a valid value for as at first. */
 export function drawerOf(value: unknown): DrawerState {
@@ -551,22 +552,12 @@ export function drawerOf(value: unknown): DrawerState {
   };
 }
 
-/** The state this browser kept: closed at its default height if it keeps nothing. */
+/** The state kept: closed at its default height if it keeps nothing. */
 export function loadDrawer(): DrawerState {
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? "null");
-  } catch {
-    // Unreadable: start as at first
-  }
-  return drawerOf(parsed);
+  return drawerOf(prefs.get(KEY));
 }
 
-/** Keeps the state in this browser, if it lets it be kept. */
+/** Keeps the state. */
 export function saveDrawer(state: DrawerState) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  } catch {
-    // Not kept: the next page load starts as at first
-  }
+  prefs.set(KEY, state);
 }

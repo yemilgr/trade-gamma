@@ -1,7 +1,8 @@
+import { prefs } from './prefs.ts'
 import { MAX_RECENTS, type Ticker } from './launcher.ts'
 
-// Where this browser keeps the recent tickers
-const KEY = 'trade-gamma.recents'
+// The kept state's key (ADR 0013)
+const KEY = 'recents'
 
 // What was kept may be from another version, or edited by hand
 function isTicker(value: unknown): value is Ticker {
@@ -18,19 +19,11 @@ function isTicker(value: unknown): value is Ticker {
 
 /** The recent tickers this browser kept: none if it keeps nothing (a private window) or what it kept isn't a list of them. */
 export function loadRecents(): Ticker[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    return Array.isArray(kept) ? kept.filter(isTicker).slice(0, MAX_RECENTS) : []
-  } catch {
-    return []
-  }
+  const kept = prefs.get(KEY)
+  return Array.isArray(kept) ? kept.filter(isTicker).slice(0, MAX_RECENTS) : []
 }
 
 /** Keeps the recent tickers in this browser, if it lets them be kept. */
 export function saveRecents(recents: Ticker[]) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(recents))
-  } catch {
-    // Not kept: the next page load starts with none
-  }
+  prefs.set(KEY, recents)
 }

@@ -3,6 +3,7 @@
 // which kinds of bubble; and from where each shows
 
 import { MIN_INTENSITY, THRESHOLD_PERCENTILE, WALL_OPTIONS, type BubbleKind } from './liquidity.ts'
+import { prefs } from './prefs.ts'
 
 export type Layers = {
   map: boolean
@@ -29,23 +30,18 @@ export const MAP_MODES: Record<MapMode, string> = { walls: 'walls', points: 'poi
 export const WALL_FLOORS = [0.4, 0.6, 0.8]
 export const WALL_SECONDS = [15, 30, 60, 120, 300]
 
-// Where this browser keeps them
-const KEY = 'trade-gamma.liquidity-layers'
+// The kept state's key (ADR 0013)
+// The kept state's key (ADR 0013)
+const KEY = 'liquidity-layers'
 
 /**
- * The layers this browser kept. Anything it keeps no valid value for (all
+ * The layers kept. Anything it keeps no valid value for (all
  * of it in a private window, or what it kept from before that setting
  * existed) is as at first: on, the 99th percentile, the map as walls of
  * 0.6 held a minute, and as points from 0.1.
  */
 export function loadLayers(): Layers {
-  let parsed: unknown = null
-  try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Unreadable: start as at first
-  }
-  return layersOf(parsed)
+  return layersOf(prefs.get(KEY))
 }
 
 /** Value read as liquidity layers, as loadLayers reads what's kept. */
@@ -67,11 +63,7 @@ export function layersOf(value: unknown): Layers {
   }
 }
 
-/** Keeps the layers in this browser, if it lets them be kept. */
+/** Keeps the layers. */
 export function saveLayers(layers: Layers) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(layers))
-  } catch {
-    // Not kept: the next page load starts as at first
-  }
+  prefs.set(KEY, layers)
 }

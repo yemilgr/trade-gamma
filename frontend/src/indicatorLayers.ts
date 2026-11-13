@@ -1,24 +1,20 @@
 // Which indicators are drawn over the candles, each on or off
 
 import { perIndicator, type PerIndicator } from './indicators.ts'
+import { prefs } from './prefs.ts'
 
 export type IndicatorLayers = PerIndicator<boolean>
 
 // Where this browser keeps them
-const KEY = 'trade-gamma.indicators'
+// The kept state's key (ADR 0013)
+const KEY = 'indicators'
 
 /**
  * The indicators this browser kept on. Any it keeps no valid value for (all
  * of them in a private window, or at first) is off.
  */
 export function loadIndicatorLayers(): IndicatorLayers {
-  let parsed: unknown = null
-  try {
-    parsed = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-  } catch {
-    // Unreadable: start with all off
-  }
-  return indicatorLayersOf(parsed)
+  return indicatorLayersOf(prefs.get(KEY))
 }
 
 /** Value read as the indicators on, as loadIndicatorLayers reads what's kept. */
@@ -29,9 +25,5 @@ export function indicatorLayersOf(value: unknown): IndicatorLayers {
 
 /** Keeps them in this browser, if it lets them be kept. */
 export function saveIndicatorLayers(layers: IndicatorLayers) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(layers))
-  } catch {
-    // Not kept: the next page load starts with all off
-  }
+  prefs.set(KEY, layers)
 }

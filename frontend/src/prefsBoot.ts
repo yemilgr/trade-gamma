@@ -5,6 +5,7 @@
 import { keepState } from './api.ts'
 import { CLIENT_ID, prefs, type KeptKey } from './prefs.ts'
 import { MOVED, importLocalStorage } from './prefsMigration.ts'
+import { cacheTheme, loadTheme } from './theme.ts'
 
 // Milliseconds between attempts
 const RETRY_MS = 2000
@@ -46,4 +47,6 @@ export async function loadPrefs(
   into.textContent = ''
   into.className = ''
   for (const [key, value] of Object.entries(await migrate())) prefs.hear(key, value)
+  // The copy index.html reads before the first paint follows the backend's theme
+  if (prefs.get('theme') !== undefined) cacheTheme(loadTheme())
 }

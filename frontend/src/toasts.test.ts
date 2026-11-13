@@ -10,6 +10,7 @@ import {
   toastsAfter,
   toastPrefsOf,
 } from './toasts.ts'
+import { stubStorage } from './prefsTestStorage.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -63,25 +64,22 @@ describe('toastsAfter', () => {
 })
 
 describe('keeping', () => {
-  it('round-trips and survives storage that throws', () => {
-    const data = new Map<string, string>()
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => data.get(k) ?? null,
-      setItem: (k: string, v: string) => void data.set(k, v),
-    })
+  it('round-trips, and a page that keeps nothing gives the defaults', () => {
+    const data: Record<string, string> = {}
+    stubStorage(data)
     expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
     saveToastPrefs({ place: 'bottom', seconds: 0 })
     expect(loadToastPrefs()).toEqual({ place: 'bottom', seconds: 0 })
+    expect(JSON.parse(data['trade-gamma.toasts'])).toEqual({ version: 1, place: 'bottom', seconds: 0 })
 
-    vi.stubGlobal('localStorage', {
-      getItem: () => {
-        throw new Error('blocked')
-      },
-      setItem: () => {
-        throw new Error('blocked')
-      },
-    })
+    stubStorage('throws')
     expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
-    expect(() => saveToastPrefs(DEFAULT_TOAST_PREFS)).not.toThrow()
+  })
+
+  it('reads what an old page kept, and nothing of what is no preferences', () => {
+    stubStorage({ 'trade-gamma.toasts': '{"version":1,"place":"top-center","seconds":20}' })
+    expect(loadToastPrefs()).toEqual({ place: 'top-center', seconds: 20 })
+    stubStorage({ 'trade-gamma.toasts': '[1' })
+    expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
   })
 })

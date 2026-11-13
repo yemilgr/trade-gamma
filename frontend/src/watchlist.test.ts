@@ -20,6 +20,7 @@ import {
   withoutRefusedAdds,
   type WatchlistChange,
 } from './watchlist.ts'
+import { stubStorage } from './prefsTestStorage.ts'
 
 const add = (symbol: string): WatchlistChange => ({ type: 'add', symbol })
 const remove = (symbol: string): WatchlistChange => ({ type: 'remove', symbol })
@@ -52,15 +53,6 @@ describe('sidebarOf', () => {
   })
 })
 
-// A localStorage that keeps what it's given
-function stubStorage(store: Record<string, string>) {
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => store[key] ?? null,
-    setItem: (key: string, value: string) => {
-      store[key] = value
-    },
-  })
-}
 
 describe('keeping the sidebar', () => {
   afterEach(() => vi.unstubAllGlobals())
