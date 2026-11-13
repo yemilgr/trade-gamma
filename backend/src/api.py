@@ -1,12 +1,13 @@
 """The HTTP and WebSocket API the frontend talks to."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -116,6 +117,32 @@ def drawing_key(drawing_id: str) -> str:
 MAX_SUBSCRIPTIONS = 4
 # Symbols the watchlist holds (spec 23)
 MAX_WATCHLIST = 30
+# The keys the kept state holds (ADR 0013, spec 40) and the most a value's JSON
+# takes, in bytes
+KEPT_STATE_KEYS = frozenset(
+    {
+        "settings",
+        "theme",
+        "layout",
+        "liquidity-layers",
+        "gex-layers",
+        "indicators",
+        "interval",
+        "recents",
+        "toasts",
+        "account",
+        "watchlist",
+    }
+)
+MAX_KEPT_STATE_BYTES = 256 * 1024
+
+
+class KeptStateWrite(BaseModel):
+    """What a client keeps under a key: the JSON value, and who it is, so the
+    other clients can be told and not it."""
+
+    value: Any
+    client_id: str | None = None
 
 # Latest `before` taken (Unix seconds, 9999-12-31): more overflows a date
 MAX_BEFORE = 253402300799
@@ -758,6 +785,28 @@ def create_app(
         except SettingError as error:
             return JSONResponse({"error": str(error), "field": error.field}, status_code=422)
         await refresh(changed)
+
+    @app.get("/api/kept-state")
+    async def kept_state():
+        """Every key of the kept state that is held, with its value (ADR 0013)."""
+        return await store.kept_state()
+
+    @app.put("/api/kept-state/{key}", status_code=204, response_model=None)
+    async def keep_state(key: str, body: KeptStateWrite):
+        """Keep the value under the key, whole. 404 for a key the kept state
+        doesn't hold, 413 for a value over MAX_KEPT_STATE_BYTES of JSON."""
+        if key not in KEPT_STATE_KEYS:
+            return JSONResponse({"error": "Unknown key"}, status_code=404)
+        if len(json.dumps(body.value).encode()) > MAX_KEPT_STATE_BYTES:
+            return JSONResponse({"error": "Value too large"}, status_code=413)
+        await store.save_kept_state(key, body.value)
+
+    @app.delete("/api/kept-state/{key}", status_code=204, response_model=None)
+    async def forget_state(key: str):
+        """Forget the key, if it's kept."""
+        if key not in KEPT_STATE_KEYS:
+            return JSONResponse({"error": "Unknown key"}, status_code=404)
+        await store.delete_kept_state(key)
 
     @app.get("/api/watchlist")
     async def watchlist():

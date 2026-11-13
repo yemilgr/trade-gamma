@@ -4,7 +4,7 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] PUT then GET returns the value; a second PUT replaces it whole
 - [ ] DELETE removes it; GET omits it; deleting an absent key is fine

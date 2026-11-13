@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import zlib
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -123,6 +123,12 @@ CREATE TABLE IF NOT EXISTS watchlist (
   symbol   TEXT PRIMARY KEY,
   position INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS kept_state (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
 
 
@@ -222,6 +228,18 @@ class Store:
     async def delete_drawing(self, symbol: str, drawing_id: str):
         """Delete a drawing of symbol, if there is one with this id."""
         await asyncio.to_thread(self._delete_drawings, symbol, drawing_id)
+
+    async def kept_state(self) -> dict[str, object]:
+        """The kept state (ADR 0013): every key held, with its JSON value."""
+        return await asyncio.to_thread(self._kept_state)
+
+    async def save_kept_state(self, key: str, value: object):
+        """Keep the value under the key, whole, replacing what was there."""
+        await asyncio.to_thread(self._save_kept_state, key, json.dumps(value))
+
+    async def delete_kept_state(self, key: str):
+        """Forget the key, if it's kept."""
+        await asyncio.to_thread(self._delete_kept_state, key)
 
     async def watchlist(self) -> list[str]:
         """The user's watchlist (spec 23), its symbols in order."""
@@ -573,6 +591,24 @@ class Store:
                 db.execute(
                     "DELETE FROM drawing WHERE symbol = ? AND id = ?", (symbol, drawing_id)
                 )
+
+    def _kept_state(self) -> dict[str, object]:
+        with closing(self._connect()) as db:
+            found = db.execute("SELECT key, value FROM kept_state").fetchall()
+        return {key: json.loads(value) for key, value in found}
+
+    def _save_kept_state(self, key: str, value: str):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "INSERT INTO kept_state (key, value, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (key) DO UPDATE SET"
+                " value = excluded.value, updated_at = excluded.updated_at",
+                (key, value, iso_utc(datetime.now(UTC))),
+            )
+
+    def _delete_kept_state(self, key: str):
+        with closing(self._connect()) as db, db:
+            db.execute("DELETE FROM kept_state WHERE key = ?", (key,))
 
     def _watchlist(self) -> list[str]:
         with closing(self._connect()) as db:
