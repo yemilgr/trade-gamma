@@ -459,6 +459,8 @@ function App() {
       subscribeRemotePrefs((key) => {
         if (key === 'theme') {
           const id = loadTheme()
+          // Applied now, as chooseTheme does, so the charts read its colors as they get it
+          applyTheme(id)
           cacheTheme(id)
           setTheme(id)
         } else if (key === 'layout') setLayout(loadLayout())

@@ -593,3 +593,26 @@ describe('syncHiddenInterval', () => {
     expect(syncHiddenInterval(before, '15m')).toBe(before)
   })
 })
+
+describe('what two pages keep of each other', () => {
+  test('is stable: a layout read and kept again is the one read, so pages never echo it for ever', () => {
+    for (const kind of ['1', '2-cols', '2-rows', '3-rows', '4'] as const) {
+      const old = {
+        version: 3,
+        kind,
+        charts: [{ symbol: 'SPY' }, { symbol: 'QQQ', interval: '15m' }, { symbol: 'IWM' }, { symbol: 'DIA' }],
+        active: 1,
+        sizes: {},
+        sync: { interval: true },
+      }
+      const store: Record<string, string> = { 'trade-gamma.layout': JSON.stringify(old) }
+      stubStorage(store)
+      const first = loadLayout()
+      saveLayout(first)
+      const kept = store['trade-gamma.layout']
+      expect(loadLayout()).toEqual(first)
+      saveLayout(loadLayout())
+      expect(store['trade-gamma.layout']).toBe(kept)
+    }
+  })
+})
