@@ -2,6 +2,8 @@
 
 Date: 2026-10-30 · Status: accepted
 
+> Amended by 0013: view preferences now live in the backend too.
+
 ## Context
 
 Everything else the browser remembers lives in `localStorage`: the recent tickers, the interval, the GEX's and the liquidity's layers, the indicators on. Those are view preferences: losing them costs a few clicks. Drawings (spec 15: horizontal lines, trend lines, long and short positions) are the user's own work on a ticker's chart, kept for days or weeks.

@@ -1,6 +1,6 @@
 # 5. Settings are kept in the browser and applied by the backend in memory
 
-Date: 2026-11-06 · Status: accepted
+Date: 2026-11-06 · Status: superseded by 0013
 
 ## Context
 

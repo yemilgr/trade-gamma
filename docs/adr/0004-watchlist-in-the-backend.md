@@ -2,6 +2,8 @@
 
 Date: 2026-11-05 · Status: accepted
 
+> Amended by 0013: view preferences now live in the backend too.
+
 ## Context
 
 Everything the browser remembers lives in `localStorage` (ADR 0002): view preferences, whose loss costs a few clicks. The watchlist (spec 23) is the user's own list of tickers, built over time, and the desktop app (TradeKit) keeps `localStorage` apart from the browser's, by bundle id and origin.

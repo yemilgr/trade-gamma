@@ -248,7 +248,7 @@ _Evitar_: ticker activo (que es el que muestra el gráfico activo), suscrito
 ### Ajustes
 
 **Ajustes (Settings)**:
-La ventana, abierta con ⌘,, y el conjunto de valores del sistema que el usuario puede cambiar desde ella: la conexión con IB, lo que se graba, el libro de liquidez, la historia de velas y el nivel del log. Se guardan en el navegador o la app de escritorio donde se cambian.
+La ventana, abierta con ⌘,, y el conjunto de valores del sistema que el usuario puede cambiar desde ella: la conexión con IB, lo que se graba, el libro de liquidez, la historia de velas y el nivel del log. Forman parte del Estado guardado: viven en el backend y las comparten todos los clientes.
 _Evitar_: preferencias (que son las del tema, el layout y las capas, con sus propios menús), configuración
 
 **Valor del entorno (environment value)**:
@@ -258,6 +258,10 @@ _Evitar_: valor por defecto (el del entorno puede no ser el de fábrica)
 **Anulación (override)**:
 El valor de un ajuste que el usuario fijó en Ajustes y que prevalece sobre el valor del entorno hasta que lo restablece. Un ajuste sin anulación hereda el valor del entorno.
 _Evitar_: sobrescritura, configuración del usuario
+
+**Estado guardado (kept state)**:
+Todo lo que la interfaz recuerda del usuario entre sesiones: los Ajustes (sus anulaciones) y las preferencias de vista (tema, layout, capas, indicadores, intervalo, tickers recientes, avisos, el cajón de la cuenta y el panel de la watchlist). Es uno solo, el mismo para todos los clientes (el navegador y la app de escritorio), y vive en el backend. Cada elemento se guarda entero y gana la última escritura. Los dibujos y la lista de la Watchlist son datos aparte y no forman parte de él.
+_Evitar_: configuración, localStorage, perfil
 
 ### Trading
 
