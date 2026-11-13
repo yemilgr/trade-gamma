@@ -182,6 +182,21 @@ async function write(method: 'PUT' | 'DELETE', path: string, body?: unknown): Pr
   }
 }
 
+/** Everything the backend keeps for the page (ADR 0013): the kept state's keys and their values. */
+export function fetchKeptState(): Promise<Record<string, unknown>> {
+  return get('/api/kept-state')
+}
+
+/** Keeps the value under the key, whole; `clientId` is this page, so the backend doesn't echo it back over /ws. */
+export function keepState(key: string, value: unknown, clientId: string): Promise<void> {
+  return write('PUT', `/api/kept-state/${encodeURIComponent(key)}`, { value, client_id: clientId })
+}
+
+/** Forgets the key. */
+export function forgetKeptState(key: string, clientId: string): Promise<void> {
+  return write('DELETE', `/api/kept-state/${encodeURIComponent(key)}?client_id=${encodeURIComponent(clientId)}`)
+}
+
 /** Load (or let go of) a ticker's GEX or liquidity: the backend asks IB for it from now on, or stops (spec 26). */
 export function setLoaded(symbol: string, kind: LoadKind, on: boolean): Promise<void> {
   return write(on ? 'PUT' : 'DELETE', `/api/loaded/${encodeURIComponent(symbol)}/${kind}`)

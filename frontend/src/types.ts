@@ -332,12 +332,16 @@ export type LiveMessage =
 // The backend applied a change of settings that shows (spec 24): load again
 export type SettingsMessage = { type: 'settings' }
 
+// Another page changed a key of the kept state (ADR 0013); value null: forgotten
+export type KeptStateMessage = { type: 'kept_state'; key: string; value: unknown }
+
 export type ServerMessage =
   | LoadedMessage
   | OrderRejectedMessage
   | FillMarkMessage
   | StatusMessage
   | SettingsMessage
+  | KeptStateMessage
   | AccountMessage
   | WatchlistMessage
   | EntryQuoteMessage

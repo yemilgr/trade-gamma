@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   breakEvenDisabled,
   heldPosition,
@@ -108,6 +108,7 @@ import {
   shownByDialog,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
+import { prefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
 import {
   dismissToast as dismissToastOf,
@@ -251,6 +252,8 @@ function App() {
   // The settings' queue to the backend, and whether the set still waits
   const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
+  // A change to the kept state (the theme, the layout…) the backend hasn't taken
+  const prefsUnsaved = useSyncExternalStore(prefs.subscribe.bind(prefs), () => prefs.unsaved)
   // The trading limits in effect, as the backend last said; a failed ask keeps the last
   const [limits, setLimits] = useState<TradingLimits | null>(null)
   const refreshLimits = useCallback(() => {
@@ -1299,6 +1302,7 @@ function App() {
           onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
           settingsUnsaved={settingsUnsaved}
+          prefsUnsaved={prefsUnsaved}
           onSettings={() => {
             setLauncher(null)
             setAdding(false)

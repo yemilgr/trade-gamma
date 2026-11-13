@@ -3143,3 +3143,10 @@ tr:hover .account-close button,
 .greeks-item:focus-visible .greeks-tip {
   display: block;
 }
+
+/* The page's start, while the backend can't be reached (prefsBoot.ts) */
+.boot-notice {
+  padding: 24px 16px;
+  color: var(--text-muted, #888);
+  font: 14px system-ui, sans-serif;
+}

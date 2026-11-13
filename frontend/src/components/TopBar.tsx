@@ -69,6 +69,8 @@ type Props = {
   watchlistUnsaved: boolean
   // The settings the backend hasn't been sent
   settingsUnsaved: boolean
+  // Whether a change to the kept state (theme, layout…) waits to be saved
+  prefsUnsaved: boolean
   // Opens the settings dialog
   onSettings: () => void
   status: ConnectionStatus
@@ -120,6 +122,7 @@ export function TopBar({
   onWatchlist,
   watchlistUnsaved,
   settingsUnsaved,
+  prefsUnsaved,
   onSettings,
   status,
   reconnecting,
@@ -196,6 +199,7 @@ export function TopBar({
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}
       {settingsUnsaved && <span className="top-bar-notice">settings not applied</span>}
+      {prefsUnsaved && <span className="top-bar-notice">preferences not saved</span>}
       <div className="top-bar-end">
         <button
           type="button"

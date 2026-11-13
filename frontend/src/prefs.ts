@@ -1,0 +1,219 @@
+// The kept state (ADR 0013, spec 40): what the page remembers of the user,
+// kept in the backend and held here in memory. The modules read and write it
+// synchronously (`prefs.get`, `prefs.set`), as they did `localStorage`; a
+// write is on screen at once and goes to the backend once the changes of its
+// key pause, and the other pages' changes are heard over /ws.
+
+import { fetchKeptState, forgetKeptState, keepState, refusedForGood } from './api.ts'
+
+// The keys the backend keeps, with the module that owns each
+export const KEPT_KEYS = [
+  'settings', // settings.ts: the overrides
+  'theme', // theme.ts
+  'layout', // layout.ts
+  'liquidity-layers', // layers.ts
+  'gex-layers', // gexLayers.ts
+  'indicators', // indicatorLayers.ts
+  'interval', // interval.ts
+  'recents', // recents.ts
+  'toasts', // toasts.ts
+  'account', // account.ts: the drawer
+  'watchlist', // watchlist.ts: the sidebar
+] as const
+
+export type KeptKey = (typeof KEPT_KEYS)[number]
+
+/** Whether the key is one the backend keeps. */
+export function isKeptKey(key: string): key is KeptKey {
+  return (KEPT_KEYS as readonly string[]).includes(key)
+}
+
+// Milliseconds a key's writes wait for the next one before they're sent
+export const WRITE_DELAY_MS = 500
+
+/** This page among the ones open: the backend doesn't tell it of its own writes. */
+export const CLIENT_ID = crypto.randomUUID()
+
+// What the backend does for the kept state, and the clock the writes wait on
+export type Deps = {
+  fetchAll: () => Promise<Record<string, unknown>>
+  // value undefined: forget the key
+  write: (key: KeptKey, value: unknown) => Promise<void>
+  setTimer: (run: () => void, ms: number) => unknown
+  clearTimer: (timer: unknown) => void
+}
+
+export const realDeps: Deps = {
+  fetchAll: fetchKeptState,
+  write: (key, value) =>
+    value === undefined ? forgetKeptState(key, CLIENT_ID) : keepState(key, value, CLIENT_ID),
+  setTimer: (run, ms) => window.setTimeout(run, ms),
+  clearTimer: (timer) => window.clearTimeout(timer as number),
+}
+
+export class KeptState {
+  private cache = new Map<KeptKey, unknown>()
+  // The keys whose value the backend hasn't been sent, in the order they changed
+  private dirty = new Set<KeptKey>()
+  private timers = new Map<KeptKey, unknown>()
+  // How many times each key changed here: a write that finds it moved on sent an old value
+  private versions = new Map<KeptKey, number>()
+  private listeners = new Set<() => void>()
+  private sending: Promise<void> | null = null
+  private failing = false
+  private offline = false
+  private readonly deps: Deps
+
+  constructor(deps: Deps) {
+    this.deps = deps
+  }
+
+  /** The value kept under the key, undefined if none. */
+  get(key: KeptKey): unknown {
+    return this.cache.get(key)
+  }
+
+  /** Keeps the value under the key: seen at once, sent once the key's changes pause. */
+  set(key: KeptKey, value: unknown) {
+    if (value === undefined) return this.remove(key)
+    this.cache.set(key, value)
+    this.changed(key)
+  }
+
+  /** Forgets the key. */
+  remove(key: KeptKey) {
+    this.cache.delete(key)
+    this.changed(key)
+  }
+
+  private changed(key: KeptKey) {
+    this.notify()
+    if (this.offline) return
+    this.dirty.add(key)
+    this.versions.set(key, (this.versions.get(key) ?? 0) + 1)
+    const timer = this.timers.get(key)
+    if (timer !== undefined) this.deps.clearTimer(timer)
+    this.timers.set(
+      key,
+      this.deps.setTimer(() => {
+        this.timers.delete(key)
+        void this.flush()
+      }, WRITE_DELAY_MS),
+    )
+  }
+
+  /** Whether a change waits to be saved because the backend didn't take it. */
+  get unsaved(): boolean {
+    return this.failing
+  }
+
+  /** Whether any change waits to be sent. */
+  get waiting(): boolean {
+    return this.dirty.size > 0
+  }
+
+  /** Calls the listener after each change of the kept state or of `unsaved`; returns how to stop. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private notify() {
+    for (const listener of [...this.listeners]) listener()
+  }
+
+  /**
+   * Fills the cache with everything the backend keeps. Throws if it can't be
+   * asked. What waits to be sent isn't overwritten: it is newer.
+   */
+  async load() {
+    this.merge(await this.deps.fetchAll())
+  }
+
+  private merge(kept: Record<string, unknown>) {
+    for (const key of KEPT_KEYS) {
+      if (this.dirty.has(key)) continue
+      if (key in kept) this.cache.set(key, kept[key])
+      else this.cache.delete(key)
+    }
+    this.notify()
+  }
+
+  /** Another page's change, heard over /ws: laid in the cache unless this page has a newer one waiting. */
+  hear(key: string, value: unknown) {
+    if (!isKeptKey(key) || this.dirty.has(key)) return
+    if (value === null || value === undefined) this.cache.delete(key)
+    else this.cache.set(key, value)
+    this.notify()
+  }
+
+  /**
+   * Sends what waits, a key at a time, in the order it changed; a change made
+   * meanwhile goes after. A key the backend refuses for good is dropped; any
+   * other failure leaves it waiting, until flushed again (`unsaved`).
+   */
+  flush(): Promise<void> {
+    this.sending ??= this.run().finally(() => {
+      this.sending = null
+    })
+    return this.sending
+  }
+
+  private async run() {
+    let failing = false
+    try {
+      while (this.dirty.size > 0) {
+        const [key] = this.dirty
+        const timer = this.timers.get(key)
+        if (timer !== undefined) {
+          this.deps.clearTimer(timer)
+          this.timers.delete(key)
+        }
+        // Sent as it is now, and not marked sent if it changes meanwhile
+        const version = this.versions.get(key)
+        const sent = this.cache.get(key)
+        try {
+          await this.deps.write(key, sent)
+        } catch (error) {
+          if (!refusedForGood(error)) {
+            failing = true
+            return
+          }
+        }
+        if (this.versions.get(key) === version) this.dirty.delete(key)
+        // else it changed while sending: it's still dirty, and its timer sends it
+      }
+    } finally {
+      if (this.failing !== failing) {
+        this.failing = failing
+        this.notify()
+      }
+    }
+  }
+
+  /**
+   * The backend is back (the socket reopened): what it kept in the meantime
+   * is read again, except what waits here, and what waits is sent.
+   */
+  async refresh() {
+    try {
+      await this.load()
+    } catch {
+      return
+    }
+    if (this.dirty.size > 0) await this.flush()
+  }
+
+  /** For tests: the cache is this, and nothing is ever sent. */
+  seed(kept: Partial<Record<KeptKey, unknown>>) {
+    this.offline = true
+    this.cache = new Map(Object.entries(kept) as [KeptKey, unknown][])
+    this.dirty.clear()
+    this.versions.clear()
+    for (const timer of this.timers.values()) this.deps.clearTimer(timer)
+    this.timers.clear()
+    this.failing = false
+  }
+}
+
+export const prefs = new KeptState(realDeps)

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The app does not mount until the cache is filled
 - [ ] `set` is visible to `get` at once; the backend gets one PUT per key per debounce window
@@ -12,3 +12,7 @@
 - [ ] With the backend down: change stays, notice shows, retried on reconnect
 - [ ] vitest for the cache, the debounce, the retry queue and the ws handling
 - [ ] Nothing else reads `localStorage` yet (issues 06–08 migrate the keys)
+
+## Notes
+
+`src/prefs.ts` (`KeptState`, the `prefs` singleton, `CLIENT_ID`, `prefs.seed(...)` for tests, which also stops it sending), `src/prefsBoot.ts` (`loadPrefs`, called by `main.tsx` before mount, retrying every 2 s with a notice), `ws.ts` (opens `/ws?client_id=`, hands `kept_state` to `prefs.hear`, `prefs.refresh()` on each open), `api.ts` (`fetchKeptState`, `keepState`, `forgetKeptState`), top bar notice `preferences not saved`. Not browser-tested against a live IB session; vitest + typecheck + lint green.

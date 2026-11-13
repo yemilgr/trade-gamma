@@ -3,6 +3,7 @@ import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
+import { CLIENT_ID, prefs } from './prefs.ts'
 import { WATCH_LOADED_MESSAGE, type LoadedMessage } from './loaded.ts'
 import type {
   AccountMessage,
@@ -32,7 +33,7 @@ const MAX_RETRY_MS = 30_000
 
 function wsUrl(): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${location.host}/ws`
+  return `${scheme}://${location.host}/ws?client_id=${encodeURIComponent(CLIENT_ID)}`
 }
 
 // What's been heard of the backend: its status (null before it first
@@ -168,6 +169,8 @@ export function useBackendSocket(
       socket = opened
       socketRef.current = opened
       opened.onopen = () => {
+        // What the other pages kept while this one wasn't listening, and what waits here
+        void prefs.refresh()
         opened.send(WATCH_ACCOUNT_MESSAGE)
         opened.send(WATCH_LOADED_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
@@ -182,6 +185,8 @@ export function useBackendSocket(
           wait = FIRST_RETRY_MS
           setStatus(message.ib === 'connected' ? 'active' : 'ib-disconnected')
           setMarket(message.market)
+        } else if (message.type === 'kept_state') {
+          prefs.hear(message.key, message.value)
         } else {
           onLiveRef.current(message)
         }
