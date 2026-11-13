@@ -226,17 +226,17 @@ export const DUPLICATE_DRAG: Shortcut = {
   matches: () => false,
 }
 
-/** The chart, from 0, that ⌥1–⌥4 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
+/** The chart, from 0, that ⌥1–⌥6 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
 export function activatedChart(event: KeyboardEvent): number | null {
-  const digit = /^Digit([1-4])$/.exec(event.code)
+  const digit = /^Digit([1-6])$/.exec(event.code)
   return altOnly(event) && digit ? Number(digit[1]) - 1 : null
 }
 
 // Its keys are a range: no button has it
 export const ACTIVATE_CHART: Shortcut = {
-  hint: IS_MAC ? '⌥1–⌥4' : 'Alt 1–4',
-  keys: 'Alt+1 Alt+2 Alt+3 Alt+4',
-  description: 'Activate chart 1 to 4',
+  hint: IS_MAC ? '⌥1–⌥6' : 'Alt 1–6',
+  keys: 'Alt+1 Alt+2 Alt+3 Alt+4 Alt+5 Alt+6',
+  description: 'Activate chart 1 to 6',
   matches: (event) => activatedChart(event) !== null,
 }
 

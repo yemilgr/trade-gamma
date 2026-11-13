@@ -97,7 +97,7 @@ export function LayoutGrid({ layout, maximized, labels, onActivate, onToggleMaxi
   const several = rects.length > 1 && !maximized
   const lines = maximized ? [] : dividers(layout.kind, sizes)
 
-  // The focus on a chart, another one active (Tab, ⌥1–⌥4): to it
+  // The focus on a chart, another one active (Tab, ⌥1–⌥6): to it
   useEffect(() => {
     const focused = document.activeElement
     const active = cells.current[layout.active]

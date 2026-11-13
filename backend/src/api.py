@@ -115,7 +115,7 @@ def drawing_key(drawing_id: str) -> str:
 
 # The most (ticker, interval)s a client is subscribed to: a layout's charts
 # (MAX_CHARTS in frontend/src/layout.ts)
-MAX_SUBSCRIPTIONS = 4
+MAX_SUBSCRIPTIONS = 6
 # Symbols the watchlist holds (spec 23)
 MAX_WATCHLIST = 30
 

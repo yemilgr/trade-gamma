@@ -699,9 +699,9 @@ def test_ws_ignores_a_subscribe_message_with_no_list_and_keeps_what_it_had(
     assert streams == ["SPY"] and ib.market_data_requests == ["SPY"]
 
 
-def test_ws_takes_the_first_four_subscriptions_of_a_longer_list(serve, ports, ib, caplog):
+def test_ws_takes_the_first_six_subscriptions_of_a_longer_list(serve, ports, ib, caplog):
     # spy is SPY again: it counts once
-    symbols = ["SPY", "spy", "QQQ", "AAPL", "MSFT", "NVDA"]
+    symbols = ["SPY", "spy", "QQQ", "AAPL", "MSFT", "NVDA", "AMD", "TSLA", "META"]
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
 
@@ -711,10 +711,10 @@ def test_ws_takes_the_first_four_subscriptions_of_a_longer_list(serve, ports, ib
                 "subscriptions": [{"symbol": s, "interval": "5m"} for s in symbols],
             }
         )
-        client.portal.call(until, lambda: len(ib.bar_streams) == 4)
+        client.portal.call(until, lambda: len(ib.bar_streams) == 6)
 
-    assert ib.market_data_requests == ["SPY", "QQQ", "AAPL", "MSFT"]
-    assert any("only the first 4" in w for w in warnings(caplog))
+    assert ib.market_data_requests == ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMD"]
+    assert any("only the first 6" in w for w in warnings(caplog))
 
 
 def test_profile_is_the_gex_per_strike_of_the_first_expiration_for_both_metrics(

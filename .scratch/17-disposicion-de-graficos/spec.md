@@ -10,7 +10,7 @@ La app enseña un solo gráfico: un ticker a un intervalo. Un trader que hace sc
 
 ## Solución
 
-Un desplegable **layout** en la barra superior elige la disposición: de 1 a 4 gráficos, en las variantes del catálogo (lado a lado, apilados, uno grande y los demás pequeños, cuadrícula). Cada **gráfico** tiene su ticker, su intervalo, su vista (en vivo, una sesión pasada o un perfil pasado) y sus **capas**. Siempre hay un **gráfico activo**, con el borde resaltado, y la barra superior, la de dibujo y los atajos actúan sobre él. Los divisores se arrastran, la cruz del cursor se ve en todos los gráficos, ⌥Enter maximiza el activo, y ⌥1–⌥4 o Tab cambian de activo. La disposición se recuerda en el navegador. El backend acepta en un solo `/ws` todas las suscripciones de la página.
+Un desplegable **layout** en la barra superior elige la disposición: de 1 a 6 gráficos, en las variantes del catálogo (lado a lado, apilados, uno grande y los demás pequeños, cuadrícula). Cada **gráfico** tiene su ticker, su intervalo, su vista (en vivo, una sesión pasada o un perfil pasado) y sus **capas**. Siempre hay un **gráfico activo**, con el borde resaltado, y la barra superior, la de dibujo y los atajos actúan sobre él. Los divisores se arrastran, la cruz del cursor se ve en todos los gráficos, ⌥Enter maximiza el activo, y ⌥1–⌥4 o Tab cambian de activo. La disposición se recuerda en el navegador. El backend acepta en un solo `/ws` todas las suscripciones de la página.
 
 ## Historias de usuario
 
@@ -37,7 +37,7 @@ Un desplegable **layout** en la barra superior elige la disposición: de 1 a 4 g
 | Decisión | Alternativa descartada | Motivo |
 | --- | --- | --- |
 | Varios gráficos en una sola ventana | Varias ventanas del navegador o de la app | Un socket, un estado, un sitio donde guardar; otra pestaña ya da varias ventanas |
-| De 1 a 4 gráficos | Hasta 16, como TradingView | En un portátil, y con los límites de IB, más de 4 no sirve |
+| De 1 a 4 gráficos | Hasta 16, como TradingView | En un portátil, y con los límites de IB, más de 4 no sirve (ampliado a 6, spec de 5 y 6 gráficos: 5 y 6 layouts, ⌥1–⌥6, `MAX_SUBSCRIPTIONS` 6) |
 | Gráfico activo y una sola barra superior | Una barra por gráfico | Menos ruido, y los atajos ya existentes valen tal cual |
 | Capas por gráfico; uno nuevo copia las del activo | Capas globales | Cada intervalo pide capas distintas (burbujas a 1m, SMA 200 a 15m) |
 | Una sola disposición, sin nombre | Disposiciones con nombre ("SCALP") | Primero la base; las disposiciones con nombre son otra spec |
@@ -65,7 +65,7 @@ Cada disposición (`LayoutKind`) es un árbol de divisiones: una `Split` tiene u
 ### Estado de la disposición (`layout.ts`)
 
 - `ChartConfig`: lo que se guarda de un gráfico: `symbol`, `interval`, y sus capas, `metric` (`VOL` / `OI`, que hoy no se guarda), `gex` (`GexLayers`), `liquidity` (`LiquidityLayers`) e `indicators` (`IndicatorLayers`).
-- `Layout`: `kind`, `charts` (de 1 a 4 `ChartConfig`, al menos tantos como huecos tenga `kind`; los que sobran son los recordados), `active` (el índice del activo, siempre un hueco visible) y `sizes` (por `LayoutKind` usado, las fracciones de cada `Split` en el orden del árbol; una disposición que no tiene entrada va a partes iguales).
+- `Layout`: `kind`, `charts` (de 1 a 6 `ChartConfig`, al menos tantos como huecos tenga `kind`; los que sobran son los recordados), `active` (el índice del activo, siempre un hueco visible) y `sizes` (por `LayoutKind` usado, las fracciones de cada `Split` en el orden del árbol; una disposición que no tiene entrada va a partes iguales).
 - Funciones puras, cada una devuelve un `Layout` nuevo:
   - `setKind(layout, kind)`: cambia la disposición. Se quedan los primeros N gráficos; los demás se recuerdan en `charts`. Si hacen falta más, primero vuelven los recordados y luego nacen copias del activo. Si el activo queda fuera, pasa a serlo el 1.º;
   - `setActive(layout, index)`, `nextActive(layout, step)` (Tab y Shift+Tab, dando la vuelta);

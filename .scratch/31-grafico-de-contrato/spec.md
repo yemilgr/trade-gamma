@@ -26,7 +26,7 @@ Al hacer clic en una fila de **posición** que sea una opción, el **gráfico ac
 10. As a trader, I want the contract chart to hide GEX, liquidity and indicators, so that levels computed for the underlying aren't read against option prices.
 11. As a trader, I want my layers settings left untouched, so that going back to an underlying shows them as I had them.
 12. As a trader, I want drawing tools disabled on the contract chart, so that drawings (saved per ticker) don't mix option prices with the underlying's.
-13. As a trader, I want the layout (1 to 4 charts) not to change when I click, so that the click always does one predictable thing.
+13. As a trader, I want the layout (1 to 6 charts) not to change when I click, so that the click always does one predictable thing.
 14. As a trader, I want to go back to the underlying with the launcher (⌘K) or by clicking another row, so that no new control is needed.
 15. As a trader, I want the contract chart not to be saved in the layout or in recent tickers, so that a reload brings back my usual underlying.
 16. As a trader, I want clicking a stock or future row to behave as today, so that nothing changes for what isn't an option.

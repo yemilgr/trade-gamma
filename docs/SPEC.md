@@ -461,7 +461,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 
 ### 8.1 Layout (ver `reference.png`)
 
-- **Disposición** (spec 17): la vista se divide en 1 a 4 **gráficos**, cada uno con su ticker, su intervalo, su vista (en vivo, una sesión o un perfil pasados) y sus **capas** (la métrica, **gex**, **liquidez** e **indicadores**). Siempre hay un **gráfico activo**, sobre el que actúan la barra superior, la de dibujo y los atajos (§8.6).
+- **Disposición** (spec 17): la vista se divide en 1 a 6 **gráficos**, cada uno con su ticker, su intervalo, su vista (en vivo, una sesión o un perfil pasados) y sus **capas** (la métrica, **gex**, **liquidez** e **indicadores**). Siempre hay un **gráfico activo**, sobre el que actúan la barra superior, la de dibujo y los atajos (§8.6).
   - **Selector:** el desplegable **layout**, el primero de la barra superior; su botón, el icono de la disposición actual, y su panel, una fila por número de gráficos (1, 2, 3 y 4, con el número a la izquierda) con los iconos de su catálogo (`CATALOG` en `layout.ts`: `1`; `2-cols`, `2-rows`; `3-cols`, `3-rows`, `1-left-2-right`, `2-left-1-right`, `1-top-2-bottom`, `2-top-1-bottom`; `2x2`, `4-cols`, `4-rows`, `1-left-3-right`, `3-left-1-right`, `1-top-3-bottom`, `3-top-1-bottom`), dibujados en SVG de 18 × 14 px a partir de su árbol, la actual marcada y cada uno con su nombre de tooltip (`2 charts side by side`, `1 left, 2 right`, `2 × 2 grid`…). Elegir una la aplica y cierra el panel: se quedan los primeros gráficos, los que sobran se recuerdan, y si faltan vuelven primero los recordados y luego nacen copias del activo; si el activo queda fuera, pasa a serlo el 1.º.
   - **Sync charts** (spec 22): al pie del panel de **layout**, solo con más de un gráfico en pantalla, cuatro interruptores independientes, apagados por defecto: **Interval** (`interval`), **Indicators** (`indicators`), **GEX** (`metric` y `gex`) y **Liquidity** (`liquidity`). Con uno encendido, un cambio del usuario en el gráfico activo (los desplegables, el diálogo de intervalo, ⌥L y ⌥B) se aplica a todos los gráficos, también los recordados que no se ven; encenderlo copia al instante los valores del activo, apagarlo deja cada gráfico como está. Las cargas no propagan. Los interruptores se guardan en el layout (`sync`, `trade-gamma.layout`).
   - **Cuadrícula** (`LayoutGrid.tsx`): cada gráfico donde lo pone el árbol de su disposición, a sus tamaños; los gráficos son hermanos con la `key` de su índice, así que uno que sigue en otra disposición no se vuelve a crear ni recarga. Un gráfico estrecho recorta lo que no le cabe (la leyenda).
@@ -596,7 +596,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Línea horizontal | ⌥H | Alt+H | Elige la herramienta de línea horizontal (§8.2). |
 | Línea de tendencia | ⌥T | Alt+T | Elige la herramienta de línea de tendencia (§8.2). |
 | Maximizar el gráfico | ⌥Enter | Alt+Enter | Maximiza el gráfico activo, o vuelve a la disposición (§8.1). |
-| Activar un gráfico | ⌥1–⌥4 | Alt+1–Alt+4 | Activa ese gráfico, si la disposición lo enseña; con uno maximizado, maximiza el pedido. |
+| Activar un gráfico | ⌥1–⌥6 | Alt+1–Alt+6 | Activa ese gráfico, si la disposición lo enseña; con uno maximizado, maximiza el pedido. |
 | Gráfico siguiente | Tab · ⇧Tab | Tab · Shift+Tab | Con el foco en un gráfico y más de uno a la vista, activa y enfoca el siguiente (o el anterior), dando la vuelta. |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
@@ -616,10 +616,10 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - Supr o Retroceso borran el dibujo seleccionado, fuera de un campo de texto y sin diálogo abierto;
   - con un desplegable de la barra de arriba (o el calendario de la sesión) abierto, Escape solo lo cierra, y ni Escape ni Supr tocan la herramienta ni la selección.
 - **Gráficos** (spec 17):
-  - ⌥Enter y ⌥1–⌥4 no hacen nada con un diálogo abierto (⌥1–⌥4 escriben en él: en un Mac con teclado español, ⌥2 y ⌥3 son `@` y `#`); ⌥1–⌥4 van por la tecla (`Digit1`…), porque en Mac ⌥1 escribe `¡` (`|` en un teclado español); ⌥Enter vale también con el Enter del teclado numérico;
+  - ⌥Enter y ⌥1–⌥6 no hacen nada con un diálogo abierto (⌥1–⌥6 escriben en él: en un Mac con teclado español, ⌥2 y ⌥3 son `@` y `#`); ⌥1–⌥6 van por la tecla (`Digit1`…), porque en Mac ⌥1 escribe `¡` (`|` en un teclado español); ⌥Enter vale también con el Enter del teclado numérico;
   - ⌥Enter no hace nada con un solo gráfico; ⌥4 en una disposición de 3, tampoco;
   - Tab solo cambia de gráfico con el foco en el propio gráfico (no en un botón de su leyenda) y más de uno a la vista; si no, mueve el foco como siempre, y la barra superior y la de dibujo siguen alcanzables;
-  - con el foco en un gráfico, el foco sigue al gráfico activo, también con ⌥1–⌥4.
+  - con el foco en un gráfico, el foco sigue al gráfico activo, también con ⌥1–⌥6.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
   - se cierra con el mismo atajo, con Esc o con un clic fuera;

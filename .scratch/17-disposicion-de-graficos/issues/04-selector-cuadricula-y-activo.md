@@ -9,7 +9,7 @@ Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md) (**disposición**, **gráfico a
 
 Varios gráficos de verdad.
 
-- **`LayoutMenu.tsx`**: el desplegable **layout** a la izquierda del ticker, con los iconos SVG del catálogo en cuatro filas, la actual marcada; elegir aplica `setKind` y cierra.
+- **`LayoutMenu.tsx`**: el desplegable **layout** a la izquierda del ticker, con los iconos SVG del catálogo en seis filas, la actual marcada; elegir aplica `setKind` y cierra.
 - **`LayoutGrid.tsx`**: el árbol en flex, a partes iguales (o con los tamaños guardados), un `ChartView` por hueco con `key` por índice de gráfico, para que un gráfico que se queda no recargue.
 - **Gráfico activo**: borde `--selected` (sin borde con un solo gráfico); un `pointerdown` lo activa sin quitar el clic a Lightweight Charts ni a los dibujos; `tabIndex={0}` y `aria-label` (`Chart 2: QQQ 5m`).
 - La barra superior, la de dibujo y los atajos de hoy actúan sobre el activo, con sus capas. Cambiar de activo: herramienta al cursor, sin dibujo a medias, sin selección.

@@ -53,16 +53,29 @@ describe('the catalog', () => {
     '3-left-1-right': [r(60, 0, 60, 120), r(0, 0, 60, 40), r(0, 40, 60, 40), r(0, 80, 60, 40)],
     '1-top-3-bottom': [r(0, 0, 120, 60), r(0, 60, 40, 60), r(40, 60, 40, 60), r(80, 60, 40, 60)],
     '3-top-1-bottom': [r(0, 60, 120, 60), r(0, 0, 40, 60), r(40, 0, 40, 60), r(80, 0, 40, 60)],
+    '5-cols': [r(0, 0, 24, 120), r(24, 0, 24, 120), r(48, 0, 24, 120), r(72, 0, 24, 120), r(96, 0, 24, 120)],
+    '5-rows': [r(0, 0, 120, 24), r(0, 24, 120, 24), r(0, 48, 120, 24), r(0, 72, 120, 24), r(0, 96, 120, 24)],
+    '2-top-3-bottom': [r(0, 0, 60, 60), r(60, 0, 60, 60), r(0, 60, 40, 60), r(40, 60, 40, 60), r(80, 60, 40, 60)],
+    '3-top-2-bottom': [r(0, 0, 40, 60), r(40, 0, 40, 60), r(80, 0, 40, 60), r(0, 60, 60, 60), r(60, 60, 60, 60)],
+    '1-left-4-right': [r(0, 0, 60, 120), r(60, 0, 60, 30), r(60, 30, 60, 30), r(60, 60, 60, 30), r(60, 90, 60, 30)],
+    '6-cols': [r(0, 0, 20, 120), r(20, 0, 20, 120), r(40, 0, 20, 120), r(60, 0, 20, 120), r(80, 0, 20, 120), r(100, 0, 20, 120)],
+    '6-rows': [r(0, 0, 120, 20), r(0, 20, 120, 20), r(0, 40, 120, 20), r(0, 60, 120, 20), r(0, 80, 120, 20), r(0, 100, 120, 20)],
+    '3x2': [r(0, 0, 40, 60), r(40, 0, 40, 60), r(80, 0, 40, 60), r(0, 60, 40, 60), r(40, 60, 40, 60), r(80, 60, 40, 60)],
+    '2x3': [r(0, 0, 60, 40), r(60, 0, 60, 40), r(0, 40, 60, 40), r(60, 40, 60, 40), r(0, 80, 60, 40), r(60, 80, 60, 40)],
   }
 
-  test('has 1, 2, 6 and 7 layouts of 1 to 4 charts', () => {
-    const counts = [1, 2, 3, 4].map((n) => LAYOUT_KINDS.filter((kind) => chartCount(kind) === n).length)
-    expect(counts).toEqual([1, 2, 6, 7])
+  test('has 1, 2, 6, 7, 5 and 4 layouts of 1 to 6 charts', () => {
+    const counts = [1, 2, 3, 4, 5, 6].map((n) => LAYOUT_KINDS.filter((kind) => chartCount(kind) === n).length)
+    expect(counts).toEqual([1, 2, 6, 7, 5, 4])
   })
 
   test.each(Object.entries(RECTS))('%s places its charts in reading order, the large one first', (kind, rects) => {
     expect(chartCount(kind as LayoutKind)).toBe(rects.length)
-    expect(chartRects(kind as LayoutKind, {}, 120, 120)).toEqual(rects)
+    const got = chartRects(kind as LayoutKind, {}, 120, 120)
+    // Thirds of 120 and fifths are not exact in floating point
+    for (const [i, rect] of rects.entries()) {
+      for (const key of ['x', 'y', 'width', 'height'] as const) expect(got[i][key]).toBeCloseTo(rect[key], 6)
+    }
   })
 })
 
@@ -112,6 +125,14 @@ describe('setKind', () => {
     expect(symbols(two)).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
 
     expect(symbols(setKind(two, '1-left-3-right'))).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
+  })
+
+  test('from 6 charts to 2 keeps the other four, and back to 6 brings them back', () => {
+    const names = ['SPY', 'QQQ', 'SPX', 'IWM', 'DIA', 'TLT']
+    const six = layout('3x2', names.map((s) => chart(s, '1m')))
+
+    const two = setKind(six, '2-cols')
+    expect(symbols(setKind(two, '2x3'))).toEqual(names.map((s) => `${s} 1m`))
   })
 
   test('from 1 chart to 3 with none kept makes two copies of the active one', () => {
@@ -554,7 +575,7 @@ describe('the layout kept in the browser', () => {
   })
 
   test('an unknown layout is 1 chart, and an active one out of range the 1st', () => {
-    stubStorage(kept({ kind: '5-cols', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
+    stubStorage(kept({ kind: '7-cols', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
     expect(loadLayout()).toEqual(layout('1', [chart('SPY'), chart('QQQ')]))
     stubStorage(kept({ kind: 'toString', charts: [chart('SPY')], active: 0, sizes: {} }))
     expect(loadLayout().kind).toBe('1')

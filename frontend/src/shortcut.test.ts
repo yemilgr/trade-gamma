@@ -354,7 +354,7 @@ describe('MAXIMIZE_CHART', () => {
 })
 
 describe('ACTIVATE_CHART', () => {
-  test('is ⌥1–⌥4 on a Mac and Alt+1–Alt+4 elsewhere, by the key, whatever it types', () => {
+  test('is ⌥1–⌥6 on a Mac and Alt+1–Alt+6 elsewhere, by the key, whatever it types', () => {
     // ⌥1 types ¡ on a US Mac keyboard, | on a Spanish one; ⌥4 types ¢ and ~
     for (const [event, chart] of [
       [press('¡', 'Digit1', { altKey: true }), 0],
@@ -363,16 +363,18 @@ describe('ACTIVATE_CHART', () => {
       [press('#', 'Digit3', { altKey: true }), 2],
       [press('¢', 'Digit4', { altKey: true }), 3],
       [press('~', 'Digit4', { altKey: true }), 3],
+      [press('∞', 'Digit5', { altKey: true }), 4],
+      [press('§', 'Digit6', { altKey: true }), 5],
     ] as const) {
       for (const mac of [true, false]) expect(ACTIVATE_CHART.matches(event, mac)).toBe(true)
       expect(activatedChart(event)).toBe(chart)
     }
   })
 
-  test('not ⌥0 or ⌥5, a digit alone (the interval), nor with ⌘, Ctrl or Shift', () => {
+  test('not ⌥0 or ⌥7, a digit alone (the interval), nor with ⌘, Ctrl or Shift', () => {
     for (const event of [
       press('º', 'Digit0', { altKey: true }),
-      press('∞', 'Digit5', { altKey: true }),
+      press('‡', 'Digit7', { altKey: true }),
       press('1', 'Digit1'),
       press('¡', 'Digit1', { altKey: true, metaKey: true }),
       press('¡', 'Digit1', { altKey: true, ctrlKey: true }),

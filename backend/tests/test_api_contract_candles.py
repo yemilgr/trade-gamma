@@ -232,18 +232,18 @@ def test_an_unknown_or_invalid_contract_is_left_out_and_the_rest_subscribed(
     assert sum("Ignoring an invalid subscription" in w for w in warnings(caplog)) == 2
 
 
-def test_the_total_of_subscriptions_is_still_four(serve, ports, ib, option):
+def test_the_total_of_subscriptions_is_six(serve, ports, ib, option):
     with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
         ws.receive_json()
 
         subscribe(
             ws,
-            *[{"symbol": s, "interval": "5m"} for s in ("SPY", "QQQ", "IWM")],
+            *[{"symbol": s, "interval": "5m"} for s in ("SPY", "QQQ", "IWM", "AAPL", "MSFT")],
             {"con_id": CON_ID},
             {"symbol": "DIA", "interval": "5m"},
         )
-        client.portal.call(until, lambda: len(ib.bar_streams) == 3)
-        assert len(ib.market_data) == 4
+        client.portal.call(until, lambda: len(ib.bar_streams) == 5)
+        assert len(ib.market_data) == 6
         assert "DIA" not in ib.market_data
 
 

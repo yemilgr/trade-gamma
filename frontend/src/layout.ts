@@ -1,4 +1,4 @@
-// The layout: the page split into 1 to 4 charts (spec 17), each with its
+// The layout: the page split into 1 to 6 charts (spec 17), each with its
 // ticker, interval and layers, one of them active. Pure but for loadLayout
 // and saveLayout, which keep it in the browser.
 
@@ -57,6 +57,15 @@ export const CATALOG = {
   '3-left-1-right': row(column(...slots(1, 2, 3)), { chart: 0 }),
   '1-top-3-bottom': column({ chart: 0 }, row(...slots(1, 2, 3))),
   '3-top-1-bottom': column(row(...slots(1, 2, 3)), { chart: 0 }),
+  '5-cols': row(...slots(0, 1, 2, 3, 4)),
+  '5-rows': column(...slots(0, 1, 2, 3, 4)),
+  '2-top-3-bottom': column(row(...slots(0, 1)), row(...slots(2, 3, 4))),
+  '3-top-2-bottom': column(row(...slots(0, 1, 2)), row(...slots(3, 4))),
+  '1-left-4-right': row({ chart: 0 }, column(...slots(1, 2, 3, 4))),
+  '6-cols': row(...slots(0, 1, 2, 3, 4, 5)),
+  '6-rows': column(...slots(0, 1, 2, 3, 4, 5)),
+  '3x2': column(row(...slots(0, 1, 2)), row(...slots(3, 4, 5))),
+  '2x3': column(row(...slots(0, 1)), row(...slots(2, 3)), row(...slots(4, 5))),
 } satisfies Record<string, Node>
 
 export type LayoutKind = keyof typeof CATALOG
@@ -81,6 +90,15 @@ export const LAYOUT_NAMES: Record<LayoutKind, string> = {
   '3-left-1-right': '3 left, 1 right',
   '1-top-3-bottom': '1 top, 3 bottom',
   '3-top-1-bottom': '3 top, 1 bottom',
+  '5-cols': '5 charts side by side',
+  '5-rows': '5 charts stacked',
+  '2-top-3-bottom': '2 top, 3 bottom',
+  '3-top-2-bottom': '3 top, 2 bottom',
+  '1-left-4-right': '1 left, 4 right',
+  '6-cols': '6 charts side by side',
+  '6-rows': '6 charts stacked',
+  '3x2': '3 × 2 grid',
+  '2x3': '2 × 3 grid',
 }
 
 export function isSplit(node: Node): node is Split {
@@ -249,7 +267,7 @@ export type ChartConfig = {
 }
 
 // The most charts a layout has
-export const MAX_CHARTS = 4 // MAX_SUBSCRIPTIONS in backend/src/api.py
+export const MAX_CHARTS = 6 // MAX_SUBSCRIPTIONS in backend/src/api.py
 
 export type Layout = {
   kind: LayoutKind
