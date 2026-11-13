@@ -19,6 +19,7 @@ import {
   loadLayout,
   nextActive,
   setActive,
+  isEmptyChart,
   setKind,
   updateChart,
   type ChartConfig,
@@ -135,17 +136,27 @@ describe('setKind', () => {
     expect(symbols(setKind(two, '2x3'))).toEqual(names.map((s) => `${s} 1m`))
   })
 
-  test('from 1 chart to 3 with none kept makes two copies of the active one', () => {
+  test('from 1 chart to 3 with none kept makes two empty ones', () => {
     const three = setKind(layout('1', [chart('QQQ', '1m')]), '3-cols')
 
-    expect(symbols(three)).toEqual(['QQQ 1m', 'QQQ 1m', 'QQQ 1m'])
+    expect(symbols(three)).toEqual(['QQQ 1m', ' 1m', ' 1m'])
+    expect(three.charts.slice(1).every(isEmptyChart)).toBe(true)
     expect(three.active).toBe(0)
   })
 
-  test('brings back the charts kept before copying the active one', () => {
+  test('brings back the charts kept before adding an empty one', () => {
     const two = layout('2-cols', [chart('SPY'), chart('QQQ'), chart('SPX')], 1)
 
-    expect(symbols(setKind(two, '2x2'))).toEqual(['SPY 5m', 'QQQ 5m', 'SPX 5m', 'QQQ 5m'])
+    expect(symbols(setKind(two, '2x2'))).toEqual(['SPY 5m', 'QQQ 5m', 'SPX 5m', ' 5m'])
+  })
+
+  test('SPY, QQQ in a layout of four leaves the 3rd and 4th empty, with the active one\'s settings', () => {
+    const two = layout('2-cols', [chart('SPY', '1m'), chart('QQQ', '15m')], 1)
+    const four = setKind(two, '2x2')
+
+    expect(four.charts.map((c) => c.symbol)).toEqual(['SPY', 'QQQ', '', ''])
+    expect(four.charts[2].interval).toBe('15m')
+    expect(four.charts[2].contract).toBeNull()
   })
 
   test('a copy is a chart of its own', () => {
@@ -584,10 +595,16 @@ describe('the layout kept in the browser', () => {
     expect(loadLayout().active).toBe(0)
   })
 
-  test('fills a layout short of charts with copies of the active one', () => {
+  test('fills a layout short of charts with empty ones', () => {
     stubStorage(kept({ kind: '3-rows', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
 
-    expect(symbols(loadLayout())).toEqual(['SPY 5m', 'QQQ 5m', 'QQQ 5m'])
+    expect(symbols(loadLayout())).toEqual(['SPY 5m', 'QQQ 5m', ' 5m'])
+  })
+
+  test('keeps an empty chart empty, instead of making it SPY', () => {
+    stubStorage(kept({ kind: '2-cols', charts: [chart('QQQ'), chart('')], active: 0, sizes: {} }))
+
+    expect(loadLayout().charts.map((c) => c.symbol)).toEqual(['QQQ', ''])
   })
 
   test('is the chart of SPY at 5m if the browser keeps nothing, and is not kept', () => {

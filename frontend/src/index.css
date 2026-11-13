@@ -2200,6 +2200,11 @@ kbd {
   animation: chart-loading-pulse 1.4s ease-in-out infinite;
 }
 
+/* A chart with no ticker yet: the same notice, still */
+.chart-idle {
+  animation: none;
+}
+
 @keyframes chart-loading-pulse {
   50% {
     opacity: 0.4;

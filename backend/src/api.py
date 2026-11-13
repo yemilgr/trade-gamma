@@ -158,7 +158,8 @@ def wanted_subscriptions(message: dict) -> tuple[list[tuple[str, Interval]], lis
             continue
         symbol = entry.get("symbol") if isinstance(entry, dict) else None
         interval = entry.get("interval") if isinstance(entry, dict) else None
-        if not isinstance(symbol, str) or interval not in INTERVALS:
+        # A blank one is a chart with no ticker yet (the page never sends it)
+        if not isinstance(symbol, str) or not symbol.strip() or interval not in INTERVALS:
             log.warning("Ignoring an invalid subscription: %s", entry)
             continue
         # As Contracts.underlying reads it, so spy and SPY count once

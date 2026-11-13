@@ -22,7 +22,7 @@ import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
-import type { ChartConfig } from '../layout.ts'
+import { isEmptyChart, type ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
 import { liquidityNotices } from '../liquidityStatus.ts'
 import type { ThemeId } from '../theme.ts'
@@ -309,6 +309,8 @@ export function ChartView({
   const contractId = contract?.conId ?? null
   const contractName = contract?.name ?? null
   const inContract = contract !== null
+  // No ticker yet (a chart a bigger layout added): nothing is asked for until one is opened
+  const idle = !inContract && isEmptyChart(requested)
   const contractCandles =
     contractId !== null &&
     contractLoaded?.conId === contractId &&
@@ -355,7 +357,7 @@ export function ChartView({
   const chosen = useRef<Ticker>(initialTicker)
 
   useEffect(() => {
-    if (inContract) return
+    if (inContract || idle) return
     let current = true
     fetchCandles(requested.symbol, requested.interval, session ?? undefined).then(
       ({ candles, premarketError }) => {
@@ -376,10 +378,10 @@ export function ChartView({
     return () => {
       current = false
     }
-  }, [requested, session, comebacks, index, onLoaded, inContract])
+  }, [requested, session, comebacks, index, onLoaded, inContract, idle])
 
   // The daily candles the moving averages on the daily source need; not on a 1d chart or a contract's
-  const needsDaily = MA_IDS.some((id) => config.maSources[id] === 'daily') && requested.interval !== '1d' && !inContract
+  const needsDaily = MA_IDS.some((id) => config.maSources[id] === 'daily') && requested.interval !== '1d' && !inContract && !idle
   useEffect(() => {
     if (!needsDaily) return
     let current = true
@@ -465,7 +467,7 @@ export function ChartView({
   }, [candleListeners, contractId, contractCandles])
 
   useEffect(() => {
-    if (inContract) return
+    if (inContract || isEmptyChart(profileRequest)) return
     let current = true
     fetchProfile(profileRequest.symbol).then(
       (answer) => {
@@ -490,7 +492,7 @@ export function ChartView({
   // cleared rather than showing the last one's
   const loading = inContract
     ? error === null && contractCandles === null
-    : error === null && loaded?.symbol !== requested.symbol
+    : !idle && error === null && loaded?.symbol !== requested.symbol
   const symbol = loaded?.symbol
   const ofTicker = symbol === undefined ? undefined : tickers[symbol]
   // Each cycle's profile message means a new recording to list
@@ -976,6 +978,7 @@ export function ChartView({
         dailyCandles={dailyShown}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
+        idle={idle}
         drawings={drawingsHidden ? NO_DRAWINGS : (shownDrawings ?? NO_DRAWINGS)}
         selectedDrawing={drawingsHidden ? null : selectedDrawing}
         tool={drawingsReady ? tool : 'cursor'}

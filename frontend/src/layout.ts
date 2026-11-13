@@ -266,6 +266,9 @@ export type ChartConfig = {
   contract: ChartContract | null
 }
 
+/** A chart with no ticker yet, as the ones a bigger layout adds. */
+export const isEmptyChart = (chart: { symbol: string }): boolean => chart.symbol === ''
+
 // The most charts a layout has
 export const MAX_CHARTS = 6 // MAX_SUBSCRIPTIONS in backend/src/api.py
 
@@ -308,13 +311,14 @@ function groupFields(source: Partial<ChartConfig>, group: SyncGroup): Partial<Ch
 
 /**
  * Layout as kind: its first charts stay, the rest are kept for later. If it
- * needs more, those kept come back first, then copies of the active one.
+ * needs more, those kept come back first, then empty charts (no ticker, the
+ * active one's settings).
  * The active one left out makes the 1st active.
  */
 export function setKind(layout: Layout, kind: LayoutKind): Layout {
   const count = chartCount(kind)
   const charts = [...layout.charts]
-  while (charts.length < count) charts.push({ ...structuredClone(layout.charts[layout.active]), contract: null })
+  while (charts.length < count) charts.push({ ...structuredClone(layout.charts[layout.active]), symbol: '', contract: null })
   return { ...layout, kind, charts, active: layout.active < count ? layout.active : 0 }
 }
 
@@ -519,7 +523,8 @@ function chartOf(value: unknown): ChartConfig | null {
   if (!isKept(value) || Array.isArray(value)) return null
   const { symbol, interval, metric } = value
   return {
-    symbol: typeof symbol === 'string' && symbol.trim() ? symbol.trim().toUpperCase() : 'SPY',
+    // An empty chart (no ticker) stays empty; only a non-string is SPY
+    symbol: typeof symbol === 'string' ? symbol.trim().toUpperCase() : 'SPY',
     interval: INTERVALS.includes(interval as Interval) ? (interval as Interval) : '5m',
     metric: metric === 'OI' ? 'OI' : 'VOL',
     gex: gexLayersOf(value.gex),

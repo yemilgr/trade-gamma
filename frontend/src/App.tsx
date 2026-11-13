@@ -505,7 +505,7 @@ function App() {
         return [report.requested.symbol, ...(report.loaded ? [report.loaded.symbol] : [])]
       }),
     ),
-  ]
+  ].filter((symbol) => symbol !== '')
   const keptTickers = keepTickers(tickers, tickerSymbols)
   if (keptTickers !== tickers) setTickers(keptTickers)
   const keptDrawings = only(drawingsOf, tickerSymbols)
@@ -858,6 +858,10 @@ function App() {
         ]
         const [, auto, kind] = opens.find(([manual, auto]) => manual.matches(event) || auto.matches(event))!
         const isAuto = auto.matches(event)
+        if (activeSymbol === '') {
+          noticeMove('Open a ticker in this chart first')
+          return
+        }
         setOpenOrder({ kind, symbol: activeSymbol, auto: isAuto })
       } else if (PLACE_STOP.matches(event) || PLACE_TAKE_PROFIT.matches(event) || PLACE_TRAIL.matches(event)) {
         // Nor does a Mac type ß, π or Í in the field focused
@@ -888,7 +892,7 @@ function App() {
         const target = contractTargets[active] ?? null
         const row = heldPosition(account, target, activeSymbol)
         if (row === null) {
-          noticeMove(`No ${target?.name ?? activeSymbol} position to ${kind === 'be-stop' ? 'BE Stop' : 'close'}`)
+          noticeMove(`No ${target?.name ?? (activeSymbol || 'ticker')} position to ${kind === 'be-stop' ? 'BE Stop' : 'close'}`)
           return
         }
         const reason = kind === 'be-stop' && account?.available ? breakEvenDisabled(row, account.orders) : null
@@ -1086,6 +1090,10 @@ function App() {
   // The active chart's ticker added by its shortcut, with a toast of the outcome
   useEffect(() => {
     addActiveRef.current = () => {
+      if (activeSymbol === '') {
+        noticeMove('Open a ticker in this chart first')
+        return
+      }
       const outcome = addOutcome(watchlist, activeSymbol)
       addToWatchlist(activeSymbol)
       noticeMove(
@@ -1493,7 +1501,7 @@ function App() {
           maximized={maximized}
           labels={shownCharts.map((index) => {
             const asked = reports[index]?.requested ?? layout.charts[index]
-            return `Chart ${index + 1}: ${asked.symbol} ${asked.interval}`
+            return `Chart ${index + 1}: ${asked.symbol === '' ? 'empty' : `${asked.symbol} ${asked.interval}`}`
           })}
           onActivate={activate}
           onToggleMaximize={toggleMaximize}

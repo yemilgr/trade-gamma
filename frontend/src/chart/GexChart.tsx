@@ -158,6 +158,8 @@ type Props = {
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
   // The ticker's candles are on their way: the chart, empty, says so
   loading: boolean
+  // The chart has no ticker yet: it says how to open one
+  idle?: boolean
   // The user's drawings of the ticker, in the order they were made, and the
   // one selected
   drawings: Drawing[]
@@ -575,6 +577,7 @@ export function GexChart({
   dailyCandles,
   onIndicatorStatuses,
   loading,
+  idle = false,
   drawings,
   selectedDrawing,
   tool,
@@ -1400,9 +1403,9 @@ export function GexChart({
 
   // None while loading, so only the notice is in the middle
   useEffect(() => {
-    const lines = loading ? [] : [watermarkLine(`${symbol} ${interval}`)]
+    const lines = loading || idle ? [] : [watermarkLine(`${symbol} ${interval}`)]
     chartRef.current!.watermark.applyOptions({ lines })
-  }, [symbol, interval, loading, theme])
+  }, [symbol, interval, loading, idle, theme])
 
   useEffect(() => {
     const colors = BAR_COLORS[metric]
@@ -1474,6 +1477,11 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
+      {idle && (
+        <div className="chart-loading chart-idle" role="status">
+          No ticker — press / to open one
+        </div>
+      )}
       {loading && (
         <div className="chart-loading" role="status">
           loading {symbol}…

@@ -667,6 +667,7 @@ def test_ws_ignores_an_invalid_subscription_and_subscribes_the_others(
                     {"symbol": "SPY", "interval": "1m"},
                     {"symbol": "SPY", "interval": "1m"},
                     {"symbol": "QQQ", "interval": "5m"},
+                    {"symbol": "  ", "interval": "5m"},
                 ],
             }
         )
@@ -674,7 +675,7 @@ def test_ws_ignores_an_invalid_subscription_and_subscribes_the_others(
         streams = sorted((s.contract.symbol, s.barSizeSetting) for s in ib.bar_streams)
 
     assert streams == [("QQQ", "5 mins"), ("SPY", "1 min")]
-    assert sum("Ignoring an invalid subscription" in w for w in warnings(caplog)) == 3
+    assert sum("Ignoring an invalid subscription" in w for w in warnings(caplog)) == 4
 
 
 def test_ws_ignores_a_subscribe_message_with_no_list_and_keeps_what_it_had(
