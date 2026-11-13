@@ -662,7 +662,7 @@ export function ChartView({
       : null
   const profileLoading = frozen
     ? shownProfile === null && profileFailure === null
-    : profileShown && !profileAnswered
+    : !idle && profileShown && !profileAnswered
   // The last candle on the chart: loaded, or live since
   const lastCandle = loaded?.candles.at(-1)?.time
   const lastLive =
@@ -1014,7 +1014,7 @@ export function ChartView({
         error={inContract ? error : (error ?? profileFailure)}
         notices={shownNotices}
         calculated={calculated ? cycles : null}
-        loadButtons={inContract ? NO_BUTTONS : loadButtons}
+        loadButtons={inContract || idle ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
         levels={majors}

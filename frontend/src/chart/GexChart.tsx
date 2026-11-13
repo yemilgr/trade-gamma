@@ -1479,7 +1479,7 @@ export function GexChart({
       <div className="gex-chart-canvas" ref={containerRef} />
       {idle && (
         <div className="chart-loading chart-idle" role="status">
-          No ticker — press / to open one
+          No ticker — type a symbol to open one
         </div>
       )}
       {loading && (

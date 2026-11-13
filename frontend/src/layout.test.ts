@@ -118,22 +118,22 @@ const layout = (kind: LayoutKind, charts: ChartConfig[], active = 0): Layout => 
 const symbols = (l: Layout) => l.charts.map((c) => `${c.symbol} ${c.interval}`)
 
 describe('setKind', () => {
-  test('from 4 charts to 2 keeps the 3rd and 4th, and back to 4 brings them back', () => {
+  test('from 4 charts to 2 lets go of the 3rd and 4th, and back to 4 makes two empty ones', () => {
     const four = layout('2x2', [chart('SPY', '1m'), chart('SPY'), chart('QQQ'), chart('SPX')])
 
     const two = setKind(four, '2-cols')
     expect(two.kind).toBe('2-cols')
-    expect(symbols(two)).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
+    expect(symbols(two)).toEqual(['SPY 1m', 'SPY 5m'])
 
-    expect(symbols(setKind(two, '1-left-3-right'))).toEqual(['SPY 1m', 'SPY 5m', 'QQQ 5m', 'SPX 5m'])
+    expect(symbols(setKind(two, '1-left-3-right'))).toEqual(['SPY 1m', 'SPY 5m', ' 1m', ' 1m'])
   })
 
-  test('from 6 charts to 2 keeps the other four, and back to 6 brings them back', () => {
+  test('from 6 charts to 2 and back to 6 the four new places are empty', () => {
     const names = ['SPY', 'QQQ', 'SPX', 'IWM', 'DIA', 'TLT']
     const six = layout('3x2', names.map((s) => chart(s, '1m')))
 
-    const two = setKind(six, '2-cols')
-    expect(symbols(setKind(two, '2x3'))).toEqual(names.map((s) => `${s} 1m`))
+    const back = setKind(setKind(six, '2-cols'), '2x3')
+    expect(back.charts.map((c) => c.symbol)).toEqual(['SPY', 'QQQ', '', '', '', ''])
   })
 
   test('from 1 chart to 3 with none kept makes two empty ones', () => {
@@ -142,12 +142,6 @@ describe('setKind', () => {
     expect(symbols(three)).toEqual(['QQQ 1m', ' 1m', ' 1m'])
     expect(three.charts.slice(1).every(isEmptyChart)).toBe(true)
     expect(three.active).toBe(0)
-  })
-
-  test('brings back the charts kept before adding an empty one', () => {
-    const two = layout('2-cols', [chart('SPY'), chart('QQQ'), chart('SPX')], 1)
-
-    expect(symbols(setKind(two, '2x2'))).toEqual(['SPY 5m', 'QQQ 5m', 'SPX 5m', ' 5m'])
   })
 
   test('SPY, QQQ in a layout of four leaves the 3rd and 4th empty, with the active one\'s settings', () => {
@@ -261,7 +255,7 @@ describe('syncChange', () => {
   test('reads a kept opening range duration, 15 for one it cannot read', () => {
     stubStorage(
       kept({
-        kind: '2-cols',
+        kind: '3-cols',
         charts: [
           { symbol: 'SPY', orMinutes: 30 },
           { symbol: 'QQQ', orMinutes: 7 },
@@ -282,7 +276,7 @@ describe('syncChange', () => {
   test('reads kept ATR percents, all four for ones it cannot read, and spreads them with the indicators', () => {
     stubStorage(
       kept({
-        kind: '2-cols',
+        kind: '3-cols',
         charts: [
           { symbol: 'SPY', atrPercents: [100, 50] },
           { symbol: 'QQQ', atrPercents: 'x' },
@@ -587,7 +581,7 @@ describe('the layout kept in the browser', () => {
 
   test('an unknown layout is 1 chart, and an active one out of range the 1st', () => {
     stubStorage(kept({ kind: '7-cols', charts: [chart('SPY'), chart('QQQ')], active: 1, sizes: {} }))
-    expect(loadLayout()).toEqual(layout('1', [chart('SPY'), chart('QQQ')]))
+    expect(loadLayout()).toEqual(layout('1', [chart('SPY')]))
     stubStorage(kept({ kind: 'toString', charts: [chart('SPY')], active: 0, sizes: {} }))
     expect(loadLayout().kind).toBe('1')
 

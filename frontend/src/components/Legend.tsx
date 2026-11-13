@@ -47,9 +47,9 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
   return (
     <div className="legend">
       <div className="legend-head">
-        <TickerIcon ticker={typedTicker(symbol)} size="small" />
+        {symbol !== '' && <TickerIcon ticker={typedTicker(symbol)} size="small" />}
         <span className="legend-title">
-          {symbol} · {interval}
+          {symbol === '' ? 'No ticker' : `${symbol} · ${interval}`}
         </span>
         {maximize && (
           <button

@@ -274,8 +274,7 @@ export const MAX_CHARTS = 6 // MAX_SUBSCRIPTIONS in backend/src/api.py
 
 export type Layout = {
   kind: LayoutKind
-  // At least as many as kind shows, in its order: those past them are kept
-  // for when a layout of more charts brings them back
+  // As many as kind shows, in its order
   charts: ChartConfig[]
   // The index of the active chart, always one shown
   active: number
@@ -310,14 +309,15 @@ function groupFields(source: Partial<ChartConfig>, group: SyncGroup): Partial<Ch
 }
 
 /**
- * Layout as kind: its first charts stay, the rest are kept for later. If it
- * needs more, those kept come back first, then empty charts (no ticker, the
- * active one's settings).
+ * Layout as kind: the charts it shows stay (the first ones, if it shows fewer)
+ * and the new places are empty charts (no ticker, the active one's settings).
  * The active one left out makes the 1st active.
  */
 export function setKind(layout: Layout, kind: LayoutKind): Layout {
   const count = chartCount(kind)
-  const charts = [...layout.charts]
+  // Only the charts the layout shows stay: those a smaller layout hid are let go of,
+  // and each new place is an empty chart, never a chart from before
+  const charts = layout.charts.slice(0, Math.min(count, chartCount(layout.kind)))
   while (charts.length < count) charts.push({ ...structuredClone(layout.charts[layout.active]), symbol: '', contract: null })
   return { ...layout, kind, charts, active: layout.active < count ? layout.active : 0 }
 }
