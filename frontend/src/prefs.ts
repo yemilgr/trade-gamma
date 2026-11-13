@@ -73,6 +73,11 @@ export class KeptState {
     return this.cache.get(key)
   }
 
+  /** Everything held, by key. */
+  entries(): Record<string, unknown> {
+    return Object.fromEntries(this.cache)
+  }
+
   /** Keeps the value under the key: seen at once, sent once the key's changes pause. */
   set(key: KeptKey, value: unknown) {
     if (value === undefined) return this.remove(key)

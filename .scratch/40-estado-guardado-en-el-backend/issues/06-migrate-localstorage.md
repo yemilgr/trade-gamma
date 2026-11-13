@@ -4,10 +4,14 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Fresh backend + a populated `localStorage`: every key lands in the backend and is removed locally
 - [ ] Backend already holds a key: local copy is dropped, backend value kept
 - [ ] An unparsable local value is dropped, not imported
 - [ ] The import happens before the modules read their state, so nothing flashes
 - [ ] vitest
+
+## Notes
+
+`prefsMigration.ts` (`importLocalStorage`, pure, tested with a fake Storage) runs from `loadPrefs` after `prefs.load()` and before mount; the values sent are laid in the cache. It imports only the keys in `MOVED`, which is empty: issues 07, 08 and 09 each add their keys to it in the commit that moves their module, so a module still on `localStorage` never loses its data. `theme` and `interval` were kept as plain strings, the rest as JSON; `trade-gamma.theme` is never removed.

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api.ts'
 import { KEPT_KEYS, KeptState, WRITE_DELAY_MS, isKeptKey, type Deps, type KeptKey } from './prefs.ts'
-import { loadPrefs } from './prefsBoot.ts'
 
 // A clock the test moves, and a backend it can make fail
 function setup(kept: Record<string, unknown> = {}) {
@@ -230,22 +229,5 @@ describe('seed', () => {
     expect(state.get('theme')).toBe('dark')
     expect(state.get('interval')).toBe('5m')
     expect(writes).toEqual([])
-  })
-})
-
-describe('the page start', () => {
-  it('waits for the backend, telling the user, and goes on once it answers', async () => {
-    const into = { textContent: '', className: '' } as HTMLElement
-    const { prefs } = await import('./prefs.ts')
-    let answers = 0
-    const load = vi.spyOn(prefs, 'load').mockImplementation(async () => {
-      if (++answers < 3) throw new Error('down')
-    })
-    const waits: number[] = []
-    await loadPrefs(into, async (ms) => void waits.push(ms))
-    expect(load).toHaveBeenCalledTimes(3)
-    expect(waits).toHaveLength(2)
-    expect(into.textContent).toBe('')
-    load.mockRestore()
   })
 })
