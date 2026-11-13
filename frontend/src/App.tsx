@@ -108,7 +108,7 @@ import {
   shownByDialog,
 } from './orderNotices.ts'
 import { SettingsQueue } from './settingsSync.ts'
-import { prefs } from './prefs.ts'
+import { isPrefsUnsaved, subscribePrefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
 import {
   dismissToast as dismissToastOf,
@@ -253,7 +253,7 @@ function App() {
   const [settingsQueue] = useState(() => new SettingsQueue(putSettings))
   const [settingsUnsaved, setSettingsUnsaved] = useState(false)
   // A change to the kept state (the theme, the layout…) the backend hasn't taken
-  const prefsUnsaved = useSyncExternalStore(prefs.subscribe.bind(prefs), () => prefs.unsaved)
+  const prefsUnsaved = useSyncExternalStore(subscribePrefs, isPrefsUnsaved)
   // The trading limits in effect, as the backend last said; a failed ask keeps the last
   const [limits, setLimits] = useState<TradingLimits | null>(null)
   const refreshLimits = useCallback(() => {

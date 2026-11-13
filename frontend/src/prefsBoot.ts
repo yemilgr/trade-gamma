@@ -44,5 +44,6 @@ export async function loadPrefs(
     }
   }
   into.textContent = ''
+  into.className = ''
   for (const [key, value] of Object.entries(await migrate())) prefs.hear(key, value)
 }

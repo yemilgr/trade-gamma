@@ -222,3 +222,7 @@ export class KeptState {
 }
 
 export const prefs = new KeptState(realDeps)
+
+// For useSyncExternalStore: the same function on each render, or it subscribes again each time
+export const subscribePrefs = (listener: () => void) => prefs.subscribe(listener)
+export const isPrefsUnsaved = () => prefs.unsaved

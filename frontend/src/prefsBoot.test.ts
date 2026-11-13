@@ -51,6 +51,8 @@ describe('the page start', () => {
     )
     expect(seen).toEqual(["Can't reach the backend — trying again…"])
     expect(root.textContent).toBe('')
+    // The notice's style must not stay on the element React mounts into
+    expect(root.className).toBe('')
     load.mockRestore()
   })
 })
