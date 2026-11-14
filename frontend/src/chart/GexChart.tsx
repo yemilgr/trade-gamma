@@ -4,6 +4,7 @@ import {
   createTextWatermark,
   CrosshairMode,
   HistogramSeries,
+  LineSeries,
   LineStyle,
   TickMarkType,
   type HistogramData,
@@ -208,6 +209,8 @@ type Chart = {
   volume: ISeriesApi<'Histogram'>
   // RVOL's own histogram, in a pane below the volume, while it is shown so
   rvolSeries: ISeriesApi<'Histogram'> | null
+  // The CVD's line, in a pane of its own under RVOL's (or the volume's), while it is shown
+  cvdSeries: ISeriesApi<'Line'> | null
   // How RVOL is shown; whether the candles hold its colors
   rvolMode: RvolMode
   candlesTinted: boolean
@@ -441,6 +444,8 @@ function rvolBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData 
 /** The histogram's series, in a pane of its own below the volume, made if there is none. */
 function rvolHistogram(current: Chart): ISeriesApi<'Histogram'> {
   if (current.rvolSeries) return current.rvolSeries
+  // RVOL's pane is the one under the volume: CVD's, if there, is remade under it
+  dropCvd(current)
   const series = current.chart.addSeries(
     HistogramSeries,
     {
@@ -461,6 +466,64 @@ function rvolHistogram(current: Chart): ISeriesApi<'Histogram'> {
   current.chart.panes()[1]?.setStretchFactor(0.25)
   current.rvolSeries = series
   return series
+}
+
+/** CVD's value on its axis: 1.2K, -35, 3.4M. */
+function compactDelta(value: number): string {
+  const abs = Math.abs(value)
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`
+  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`
+  return value.toFixed(0)
+}
+
+function dropCvd(current: Chart) {
+  if (!current.cvdSeries) return
+  current.chart.removeSeries(current.cvdSeries)
+  current.cvdSeries = null
+}
+
+/** CVD's line, in a pane of its own under RVOL's if it is shown, else under the volume. */
+function cvdLine(current: Chart, color: string): ISeriesApi<'Line'> {
+  if (current.cvdSeries) {
+    current.cvdSeries.applyOptions({ color })
+    return current.cvdSeries
+  }
+  const pane = current.rvolSeries ? 2 : 1
+  const series = current.chart.addSeries(
+    LineSeries,
+    {
+      color,
+      lineWidth: 1,
+      title: 'CVD',
+      priceFormat: { type: 'custom', formatter: compactDelta },
+      lastValueVisible: true,
+      priceLineVisible: false,
+      crosshairMarkerVisible: false,
+    },
+    pane,
+  )
+  series.createPriceLine({
+    price: 0,
+    color: cssColor('--text-muted'),
+    lineWidth: 1,
+    lineStyle: LineStyle.Dashed,
+    axisLabelVisible: false,
+    title: '',
+  })
+  current.chart.panes()[pane]?.setStretchFactor(0.25)
+  current.cvdSeries = series
+  return series
+}
+
+/** Draw CVD's line as the indicators work it out, or take its pane away while it's off or has no points. */
+function paintCvd(current: Chart) {
+  const line = current.indicators.paneIndicators().find(({ indicator }) => indicator.id === 'cvd')
+  const points = line?.segments[0]
+  if (!line || !points || points.length === 0) {
+    dropCvd(current)
+    return
+  }
+  cvdLine(current, line.color).setData(points.map(({ time, value }) => ({ time: time as UTCTimestamp, value })))
 }
 
 /**
@@ -535,6 +598,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   current.series.update(candleBar(candle, mode === 'candles' ? rvol : undefined))
   current.volume.update(volumeBar(candle, mode === 'volume' ? rvol : undefined))
   current.rvolSeries?.update(rvolBar(candle, rvol))
+  paintCvd(current)
   if (last === undefined || candle.time > last) placeCandleTimes(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
@@ -755,6 +819,7 @@ export function GexChart({
       series,
       volume,
       rvolSeries: null,
+      cvdSeries: null,
       rvolMode: 'volume',
       candlesTinted: false,
       watermark,
@@ -1361,6 +1426,7 @@ export function GexChart({
   // their candles and layers, which work it out
   useEffect(() => {
     paintRvol(chartRef.current!, candles, rvolMode)
+    paintCvd(chartRef.current!)
   }, [candles, interval, indicatorLayers, theme, rvolMode])
 
   // Another ticker's prices: fit them again, even if the axis was dragged

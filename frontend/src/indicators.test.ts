@@ -3,6 +3,7 @@ import {
   INDICATORS,
   INDICATOR_GROUPS,
   atr,
+  cvd,
   atrLevels,
   atrVsExpectedMove,
   atrPercentsOf,
@@ -85,6 +86,87 @@ function bar(
 ): Candle {
   return { time, open: close, high, low, close, volume }
 }
+
+describe("the session's estimated CVD", () => {
+  // A candle with a range of 10 to 20, closing at `close`; volume 100
+  const at = (time: number, close: number, volume: number | null = 100, open = 15): Candle => ({
+    time,
+    open,
+    high: 20,
+    low: 10,
+    close,
+    volume,
+  })
+
+  test('adds each candle\'s delta: all volume at the high, none in the middle, minus all of it at the low', () => {
+    const candles = [at(THU_OPEN, 20), at(THU_OPEN + 300, 15), at(THU_OPEN + 600, 10)]
+    expect(cvd(candles)).toEqual([
+      [
+        { time: THU_OPEN, value: 100 },
+        { time: THU_OPEN + 300, value: 100 },
+        { time: THU_OPEN + 600, value: 0 },
+      ],
+    ])
+  })
+
+  test('takes the share of the volume from where the candle closes in its range', () => {
+    expect(cvd([at(THU_OPEN, 17.5, 200)])[0][0].value).toBeCloseTo(100)
+  })
+
+  test('a candle with no range counts by its close against its open', () => {
+    const flat = (time: number, open: number, close: number): Candle => ({
+      time,
+      open,
+      high: 10,
+      low: 10,
+      close,
+      volume: 50,
+    })
+    const [points] = cvd([flat(THU_OPEN, 9, 10), flat(THU_OPEN + 300, 10, 10), flat(THU_OPEN + 600, 11, 10)])
+    expect(points.map((p) => p.value)).toEqual([50, 50, 0])
+  })
+
+  test("is the last session's alone, starting from zero at its first candle", () => {
+    const candles = [at(THU_OPEN, 20), at(FRI_OPEN, 20), at(FRI_OPEN + 300, 10)]
+    expect(cvd(candles)).toEqual([
+      [
+        { time: FRI_OPEN, value: 100 },
+        { time: FRI_OPEN + 300, value: 0 },
+      ],
+    ])
+  })
+
+  test('has no points for candles with no volume, as an index\'s', () => {
+    expect(cvd([at(THU_OPEN, 20, null), at(THU_OPEN + 300, 10, null)])).toEqual([])
+    expect(cvd([])).toEqual([])
+  })
+
+  test('moves its last point with the live candle', () => {
+    const candles = [at(THU_OPEN, 20)]
+    const live = withLiveCandle(candles, at(THU_OPEN + 300, 10))
+    expect(cvd(live)[0].map((p) => p.value)).toEqual([100, 0])
+    const moved = withLiveCandle(live, at(THU_OPEN + 300, 20))
+    expect(cvd(moved)[0].map((p) => p.value)).toEqual([100, 200])
+  })
+
+  test('is an indicator of the Volume group after the VWAP, with its notices', () => {
+    expect(INDICATOR_GROUPS[0].ids).toEqual(['vwap', 'cvd', 'rvol'])
+    const index = [at(THU_OPEN, 20, null), at(THU_OPEN + 300, 10, null)]
+    expect(indicatorLines(index, '5m').cvd.notice).toEqual({ text: 'no volume', disables: true })
+    expect(indicatorLines([at(THU_OPEN, 20)], '1d').cvd).toEqual({
+      segments: [],
+      notice: { text: 'not on 1d', disables: true },
+    })
+    expect(indicatorLines([at(THU_OPEN, 20)], '5m').cvd.segments).toHaveLength(1)
+  })
+
+  test('starts at the first pre-market candle when they are there, as the VWAP does', () => {
+    const pre: Candle = { ...at(FRI_OPEN - 3600, 20), premarket: true }
+    const lines = indicatorLines([at(FRI_OPEN, 20), pre].sort((a, b) => a.time - b.time), '5m')
+    expect(lines.cvd.segments[0][0].time).toBe(FRI_OPEN - 3600)
+    expect(lines.cvd.segments[0].at(-1)?.value).toBe(200)
+  })
+})
 
 describe('the exponential moving average', () => {
   test('is seeded with the simple average and then follows the recurrence', () => {
@@ -271,7 +353,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, rvol: false,
+    vwapBand: false, cvd: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -292,7 +374,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, rvol: false,
+          vwapBand: false, cvd: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -315,7 +397,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, rvol: false,
+          vwapBand: false, cvd: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,

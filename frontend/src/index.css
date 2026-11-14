@@ -54,6 +54,7 @@
   /* The indicators' lines, apart from the GEX's levels: yellow, a blue
      deeper than OI's and away from the SPOT's cyan, a crimson red, purple */
   --indicator-vwap: #f2d544;
+  --indicator-cvd: #e879f9;
   --indicator-vwap-band: rgba(242, 213, 68, 0.15);
   --indicator-ema9: #22c55e;
   --indicator-ema21: #ef4444;
@@ -172,6 +173,7 @@
   --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-cvd: #a21caf;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -243,6 +245,7 @@
   --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-cvd: #a21caf;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -315,6 +318,7 @@
   --premarket-bg: rgba(255, 152, 0, 0.1);
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
+  --indicator-cvd: #a21caf;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;

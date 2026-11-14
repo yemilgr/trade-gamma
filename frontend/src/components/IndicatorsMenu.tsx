@@ -97,9 +97,13 @@ export function IndicatorsMenu({
                 <LineSample color={color} style={id === 'emaCloud' || id === 'rvol' ? 'band' : dash ? 'dashed' : 'solid'} />
               }
             >
-              <span className="menu-switch-text">
+              <span
+                className="menu-switch-text"
+                title={id === 'cvd' ? 'Cumulative volume delta, estimated from the candles' : undefined}
+              >
                 {name}
                 {notice && <span className="menu-note">{notice.text}</span>}
+                {id === 'cvd' && !notice && <span className="menu-note">estimated</span>}
               </span>
             </MenuSwitch>
           )

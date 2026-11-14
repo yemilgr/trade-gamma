@@ -14,7 +14,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
+  'vwap' | 'vwapBand' | 'cvd' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
 
 // The percents of the ATR the ATR levels can draw, each on or off
 export const ATR_PERCENTS = [25, 50, 75, 100] as const
@@ -89,6 +89,8 @@ export type Indicator = {
   dash?: readonly number[]
   // Not a line: it colors the volume bars (`segments` holds its value at each candle)
   bars?: true
+  // Not drawn over the candles: a line in a pane of its own under them (`segments` is its line)
+  pane?: true
   // A filled band instead of a line: its upper edge is `segments`, its lower this
   lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // Several lines, each with its own axis label, instead of one: `segments` is the main one
@@ -180,6 +182,17 @@ const VWAP_BAND: Indicator = {
   color: '--indicator-vwap-band',
   segments: (candles, { interval }) => (interval === '1d' ? [] : vwapBands(candles).upper),
   lower: (candles, { interval }) => (interval === '1d' ? [] : vwapBands(candles).lower),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no volume', disables: true },
+}
+
+// The running sum of the candles' estimated deltas, in a pane of its own; none for an index, whose candles have no volume
+const CUMULATIVE_DELTA: Indicator = {
+  id: 'cvd',
+  name: 'CVD',
+  title: 'CVD',
+  color: '--indicator-cvd',
+  pane: true,
+  segments: (candles, { interval }) => (interval === '1d' ? [] : cvd(candles)),
   notice: (interval) => intradayOnly(interval) ?? { text: 'no volume', disables: true },
 }
 
@@ -281,6 +294,7 @@ const ATR_LEVELS: Indicator = {
 export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
   VWAP_BAND,
+  CUMULATIVE_DELTA,
   RELATIVE_VOLUME,
   exponentialAverage(9),
   exponentialAverage(21),
@@ -296,7 +310,7 @@ export const INDICATORS: readonly Indicator[] = [
 
 // How the dropdown groups the indicators by likeness; the VWAP's band is shown on the VWAP's own line
 export const INDICATOR_GROUPS: readonly { title: string; ids: readonly IndicatorId[] }[] = [
-  { title: 'Volume', ids: ['vwap', 'rvol'] },
+  { title: 'Volume', ids: ['vwap', 'cvd', 'rvol'] },
   { title: 'Moving averages', ids: ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] },
   { title: 'Levels', ids: ['pdh', 'pdl', 'openingRange', 'atr'] },
 ]
@@ -628,6 +642,32 @@ export function vwapBands(candles: readonly Candle[]): {
     upper: [stats.map(({ time, mean, sigma }) => ({ time, value: mean + sigma }))],
     lower: [stats.map(({ time, mean, sigma }) => ({ time, value: mean - sigma }))],
   }
+}
+
+/**
+ * The estimated cumulative volume delta of the last session: at each candle
+ * the running sum of its delta, its volume times where it closed in its range
+ * (+1 at the high, -1 at the low); with no range, by its close against its
+ * open. IB's candles don't say who was the aggressor, so this is an estimate.
+ * Starts from zero at the session's first candle (the pre-market's, if
+ * shown), as the VWAP; none until a candle with volume.
+ */
+export function cvd(candles: readonly Candle[]): Segment[] {
+  const points: Segment = []
+  let sum = 0
+  let volume = 0
+  for (const candle of lastSession(candles)) {
+    const shares = candle.volume ?? 0
+    const range = candle.high - candle.low
+    const share =
+      range > 0
+        ? (2 * (candle.close - candle.low)) / range - 1
+        : Math.sign(candle.close - candle.open)
+    sum += shares * share
+    volume += shares
+    if (volume > 0) points.push({ time: candle.time, value: sum })
+  }
+  return points.length > 0 ? [points] : []
 }
 
 // The VWAP and its deviation at each candle of the last session with volume so far

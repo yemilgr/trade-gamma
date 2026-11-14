@@ -119,6 +119,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private lines: Line[] = []
   // The relative volume at each candle's time, while RVOL is on
   private rvol = new Map<number, number>()
+  // The lines of the indicators that have a pane of their own, while they're on
+  private paneLines: Line[] = []
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
@@ -149,6 +151,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   /** The relative volume of the candle at this time; none with RVOL off or no value there. */
   rvolAt(time: number): number | undefined {
     return this.rvol.get(time)
+  }
+
+  /** The lines of the indicators with a pane of their own (CVD) that are on and have points. */
+  paneIndicators(): readonly { indicator: Indicator; color: string; segments: Segment[] }[] {
+    return this.paneLines
   }
 
   /** Which indicators to draw, and in which colors. */
@@ -283,7 +290,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         .filter((line) => line.indicator.bars)
         .flatMap((line) => line.segments.flat().map((p): [number, number] => [p.time, p.value])),
     )
-    this.lines = this.lines.filter((line) => !line.indicator.bars)
+    this.paneLines = this.lines.filter((line) => line.indicator.pane)
+    this.lines = this.lines.filter((line) => !line.indicator.bars && !line.indicator.pane)
     this.requestUpdate?.()
     const statuses = indicatorStatuses(lines)
     const heard = JSON.stringify(statuses)
