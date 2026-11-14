@@ -71,3 +71,4 @@ A new indicator, **CVD**, in the Indicators menu's **Volume** group next to the 
 
 - The estimate is only as good as the candle's shape: on a wide candle that closes mid-range it reads about zero even if both sides traded heavily. This is why the menu and tooltip call it estimated.
 - The ticket split, if wanted: (1) the model and tests in `indicators.ts`; (2) the sub-pane, the color tokens and the menu entry.
+- **Accuracy (2026-11-14)**: compared with TradingView on META's last session, the estimate is noisy and ended at 598K against TradingView's 1.49M, and misses the closing auction's jump. TradingView sums lower-timeframe (1m or 1s) candles, each counted up or down by its close against its open. Decision: keep it as it is and mark it in the UI as an approximate reference (menu note `approximate`, a tooltip saying it differs from tick-based CVDs). A later spec can compute it from 1m candles (the backend's cached ones) or from real ticks (`reqHistoricalTicks`).

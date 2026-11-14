@@ -99,11 +99,11 @@ export function IndicatorsMenu({
             >
               <span
                 className="menu-switch-text"
-                title={id === 'cvd' ? 'Cumulative volume delta, estimated from the candles' : undefined}
+                title={id === 'cvd' ? 'Cumulative volume delta, a rough estimate from the candles: a reference only, it differs from tick-based CVDs such as TradingView\'s' : undefined}
               >
                 {name}
                 {notice && <span className="menu-note">{notice.text}</span>}
-                {id === 'cvd' && !notice && <span className="menu-note">estimated</span>}
+                {id === 'cvd' && !notice && <span className="menu-note">approximate</span>}
               </span>
             </MenuSwitch>
           )
