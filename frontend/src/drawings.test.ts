@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
+  setColor,
+  isColorable,
   drag,
   drawingAt,
   drawingTime,
@@ -639,5 +641,20 @@ describe('an extended trend line', () => {
   test('a vertical one stays as it is', () => {
     const vertical = toggleExtended(newTrendLine('v', { time: 1000, price: 760 }, { time: 1000, price: 762 })) as TrendLine
     expect(trendLinePixels(vertical, coords)).toEqual(trendPixels(vertical, coords))
+  })
+})
+
+describe('setColor', () => {
+  test('gives a line, trend line or rectangle a color, and takes it away', () => {
+    const line = newHorizontalLine('a', 10)
+    const red = setColor(line, 'red')
+    expect(red).toEqual({ ...line, color: 'red' })
+    expect(setColor(red, undefined)).toEqual(line)
+    expect('color' in setColor(red, undefined)).toBe(false)
+  })
+
+  test('isColorable is every drawing but a position', () => {
+    expect(isColorable(newHorizontalLine('a', 10))).toBe(true)
+    expect(isColorable({ id: 'p', kind: 'long', entry: 1, stop: 0, target: 2, start: 0, end: 1 })).toBe(false)
   })
 })

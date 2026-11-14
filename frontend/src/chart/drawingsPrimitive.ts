@@ -29,6 +29,7 @@ import {
   type Measure,
   type Position,
 } from '../drawings.ts'
+import { fillColor, lineColor } from '../drawingPalette.ts'
 import type { TimeAxis } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -168,12 +169,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   // Its price, as the indicators' labels are: `763.53`
-  private axisView({ price }: HorizontalLine): ISeriesPrimitiveAxisView {
+  private axisView({ price, color }: HorizontalLine): ISeriesPrimitiveAxisView {
     return {
       coordinate: () => this.series?.priceToCoordinate(price) ?? -1,
       text: () => this.series?.priceFormatter().format(price) ?? String(price),
       textColor: () => this.labelText,
-      backColor: () => this.colors.line,
+      backColor: () => lineColor(color, this.colors.line),
       visible: () => this.series?.priceToCoordinate(price) != null,
     }
   }
@@ -189,14 +190,14 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const width = bitmapSize.width / horizontalPixelRatio
       const thickness = Math.max(1, Math.floor(verticalPixelRatio))
       // A selected drawing's handle, centred on a point in CSS pixels
-      const handle = (x: number, y: number) => {
+      const handle = (x: number, y: number, color: string) => {
         const side = Math.round(HANDLE_SIZE * horizontalPixelRatio)
         const left = Math.round(x * horizontalPixelRatio - side / 2)
         const top = Math.round(y * verticalPixelRatio - side / 2)
         context.fillStyle = this.labelText
         context.fillRect(left, top, side, side)
         context.lineWidth = thickness
-        context.strokeStyle = this.colors.line
+        context.strokeStyle = color
         context.strokeRect(left + thickness / 2, top + thickness / 2, side - thickness, side - thickness)
       }
       for (const drawing of order) {
@@ -206,10 +207,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             if (y === null) continue
             // A 1 px line on whole device pixels, so it stays sharp
             const top = Math.round(y * verticalPixelRatio - thickness / 2)
-            context.fillStyle = this.colors.line
+            const color = lineColor(drawing.color, this.colors.line)
+            context.fillStyle = color
             context.fillRect(0, top, bitmapSize.width, thickness)
             // Its handle, in the middle of the pane
-            if (drawing === selected) handle(width / 2, y)
+            if (drawing === selected) handle(width / 2, y, color)
             break
           }
           case 'trend': {
@@ -217,15 +219,16 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             if (!ends) continue
             const [first, second] = ends
             const [from, to] = trendLinePixels(drawing, coords) ?? ends
+            const color = lineColor(drawing.color, this.colors.line)
             context.lineWidth = thickness
-            context.strokeStyle = this.colors.line
+            context.strokeStyle = color
             context.beginPath()
             context.moveTo(from.x * horizontalPixelRatio, from.y * verticalPixelRatio)
             context.lineTo(to.x * horizontalPixelRatio, to.y * verticalPixelRatio)
             context.stroke()
             if (drawing === selected) {
-              handle(first.x, first.y)
-              handle(second.x, second.y)
+              handle(first.x, first.y, color)
+              handle(second.x, second.y, color)
             }
             break
           }
@@ -236,13 +239,14 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             const right = Math.round(pixels.right * horizontalPixelRatio)
             const top = Math.round(pixels.top * verticalPixelRatio)
             const bottom = Math.round(pixels.bottom * verticalPixelRatio)
-            context.fillStyle = this.colors.rect
+            const color = lineColor(drawing.color, this.colors.line)
+            context.fillStyle = fillColor(drawing.color, this.colors.rect)
             context.fillRect(left, top, right - left, bottom - top)
             // A 1 px border on whole device pixels, inside the fill's edge
             context.lineWidth = thickness
-            context.strokeStyle = this.colors.line
+            context.strokeStyle = color
             context.strokeRect(left + thickness / 2, top + thickness / 2, right - left - thickness, bottom - top - thickness)
-            if (drawing === selected) for (const [, at] of rectHandles(pixels, drawing.extended)) handle(at.x, at.y)
+            if (drawing === selected) for (const [, at] of rectHandles(pixels, drawing.extended)) handle(at.x, at.y, color)
             break
           }
           case 'long':
@@ -274,7 +278,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
                 width,
               })
               context.restore()
-              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y)
+              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y, this.colors.line)
             }
             break
           }

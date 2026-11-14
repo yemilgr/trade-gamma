@@ -52,11 +52,17 @@ from .watchlist import WatchlistQuotes
 log = logging.getLogger(__name__)
 
 
+# The colors a line, trend line or rectangle can be given (the frontend's
+# drawingPalette.ts); none is the theme's
+DrawingColor = Literal["blue", "cyan", "green", "yellow", "orange", "red", "purple", "gray"]
+
+
 # A drawing (spec 15) as the browser sends it, by its kind; its id is the
 # path's. Each kind of drawing is one more member of Drawing
 class HorizontalLine(BaseModel):
     kind: Literal["hline"]
     price: FiniteFloat
+    color: DrawingColor | None = None
 
 
 # A point of the chart: an instant (Unix seconds) and a price
@@ -70,6 +76,7 @@ class TrendLine(BaseModel):
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
     # Carried on to both edges of the pane (a double click), the points kept
     extended: bool = False
+    color: DrawingColor | None = None
 
 
 # A rectangle between two opposite corners, as drawn
@@ -78,6 +85,7 @@ class Rectangle(BaseModel):
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
     # Stretched across the whole pane (a double click), the points kept
     extended: bool = False
+    color: DrawingColor | None = None
 
 
 # A position, long or short, planned rather than an order: its entry, stop
@@ -883,7 +891,7 @@ def create_app(
     async def save_drawing(symbol: str, drawing_id: UUID, drawing: Drawing):
         """Make the drawing with this id, or replace it."""
         await store.save_drawing(
-            symbol.strip().upper(), {"id": str(drawing_id), **drawing.model_dump()}
+            symbol.strip().upper(), {"id": str(drawing_id), **drawing.model_dump(exclude_none=True)}
         )
 
     @app.delete("/api/drawings/{symbol}/{drawing_id}", status_code=204)

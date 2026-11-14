@@ -1203,6 +1203,17 @@ def test_drawings_are_saved_and_listed_with_ib_down(serve, ports):
     assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53}]
 
 
+def test_a_drawing_keeps_its_color_and_one_outside_the_palette_is_refused(serve, ports):
+    with serve(ports.free()) as client:
+        bad = client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 1, "color": "#ff0000"})
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 763.53, "color": "red"})
+        listed = client.get("/api/drawings/SPY")
+
+    assert bad.status_code == 422
+    assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53, "color": "red"}]
+
+
 def test_a_trend_line_is_saved_and_comes_back_the_same(serve, ports):
     # Its second point in the future, past the last candle
     trend = {

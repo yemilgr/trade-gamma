@@ -28,6 +28,8 @@ import {
   newHorizontalLine,
   newPosition,
   toggleExtended,
+  setColor,
+  isColorable,
   newRectangle,
   newTrendLine,
   type Anchor,
@@ -83,6 +85,7 @@ import { premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
+import { DrawingColorMenu } from '../components/DrawingColorMenu.tsx'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
@@ -604,6 +607,8 @@ export function GexChart({
   // The trend line being drawn, shown over the drawings, if any
   const draftRef = useRef<Draft | null>(null)
   const [hover, setHover] = useState<Hover | null>(null)
+  // The color menu, open on a drawing right clicked, at that point of the pane
+  const [colorMenu, setColorMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
   // The chart, made once, tells the latest listener
@@ -1181,7 +1186,21 @@ export function GexChart({
       if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
+    // A right click on a line, trend line or rectangle opens its color menu; anywhere else, the browser's
+    const onContextMenu = (event: MouseEvent) => {
+      const { tool, onDrawingSelect } = drawingPropsRef.current
+      if (tool !== 'cursor' || draftRef.current) return
+      const box = container.getBoundingClientRect()
+      const x = event.clientX - box.left
+      const y = event.clientY - box.top
+      const hit = drawingsPrimitive.drawingAt(x, y)
+      if (!hit || !isColorable(hit.drawing)) return
+      event.preventDefault()
+      onDrawingSelect(hit.drawing.id)
+      setColorMenu({ id: hit.drawing.id, x, y })
+    }
     container.addEventListener('dblclick', onDoubleClick)
+    container.addEventListener('contextmenu', onContextMenu)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
@@ -1189,6 +1208,7 @@ export function GexChart({
     return () => {
       container.removeEventListener('pointerdown', onPointerDown, { capture: true })
       container.removeEventListener('dblclick', onDoubleClick)
+      container.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('keydown', onKeyDown)
@@ -1477,6 +1497,22 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
+      {colorMenu && (() => {
+        const target = drawings.find((drawing) => drawing.id === colorMenu.id)
+        if (!target || !isColorable(target)) return null
+        return (
+          <DrawingColorMenu
+            x={colorMenu.x}
+            y={colorMenu.y}
+            current={target.color}
+            onPick={(color) => {
+              onDrawingChange(setColor(target, color))
+              setColorMenu(null)
+            }}
+            onClose={() => setColorMenu(null)}
+          />
+        )
+      })()}
       {idle && (
         <div className="chart-loading chart-idle" role="status">
           No ticker — type a symbol to open one

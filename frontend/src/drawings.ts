@@ -15,13 +15,14 @@ const TICKS_PER_UNIT = Math.round(1 / TICK)
 export type Point = { time: number; price: number }
 
 // A line at one price, across the whole chart
-export type HorizontalLine = { id: string; kind: 'hline'; price: number }
+// (color: an id of the palette, drawingPalette.ts; none is the theme's)
+export type HorizontalLine = { id: string; kind: 'hline'; price: number; color?: string }
 
 // A segment between two points, as drawn: the first where it was begun
-export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point]; extended?: boolean }
+export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point]; extended?: boolean; color?: string }
 
 // A rectangle between two opposite corners, as drawn: the first where it was begun
-export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; extended?: boolean }
+export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; extended?: boolean; color?: string }
 
 // A plan drawn, not an order: its entry, stop and target (prices) from
 // its start to its end (instants). A long one's target is above its entry,
@@ -338,6 +339,21 @@ export function rectPixels({ points, extended }: Rectangle, coords: DrawingCoord
 /** A rectangle or trend line double clicked: stretched across the pane, or back to its size; any other drawing as it is. */
 export function toggleExtended(drawing: Drawing): Drawing {
   return drawing.kind === 'rect' || drawing.kind === 'trend' ? { ...drawing, extended: !drawing.extended } : drawing
+}
+
+// A drawing that can be given a color: every one but a position
+export type Colorable = HorizontalLine | TrendLine | Rectangle
+
+export function isColorable(drawing: Drawing): drawing is Colorable {
+  return drawing.kind === 'hline' || drawing.kind === 'trend' || drawing.kind === 'rect'
+}
+
+/** A line, trend line or rectangle given a palette color (none: back to the theme's). */
+export function setColor<T extends Colorable>(drawing: T, color: string | undefined): T {
+  const next = { ...drawing }
+  if (color === undefined) delete next.color
+  else next.color = color
+  return next
 }
 
 /** A rectangle's handles, where they are: its four corners and the middle of its four sides. */
