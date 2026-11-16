@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import NamedTuple
@@ -23,6 +24,11 @@ from .streams import Listener, Stream
 
 
 log = logging.getLogger(__name__)
+
+# IB sends the candle in progress every few seconds: this long without one,
+# while the price moves, is a subscription that died. Checked this often
+CANDLE_SILENCE = 30.0
+CANDLE_CHECK = 10.0
 
 
 class Subscription(NamedTuple):
@@ -341,6 +347,38 @@ class Subscriptions:
         self._liq_watchlist = self._stocks_of(config.liq_watchlist)
         self._depth_rows = config.liq_depth_rows
         self._sample_seconds = config.liq_sample_seconds
+
+    def revive_stalled_candles(
+        self, now: float, silence: float = CANDLE_SILENCE
+    ) -> list[Subscription]:
+        """With the market open, request again each candle subscription that
+        IB stopped answering while its ticker's price goes on: more than
+        silence seconds (time.monotonic) since its last bar, and the spot
+        has changed since. One that died asleep or unseen doesn't come back
+        on its own. Returns the ones requested again."""
+        if not self.market_open:
+            return []
+        revived = []
+        for subscription, stream in self._candles.items():
+            spot = self._spots.get(subscription[0])
+            if spot is None or now - stream.heard < silence or spot.heard <= stream.heard:
+                continue
+            log.warning(
+                "No %s candles of %s for %.0f s, with the price moving: requesting them again",
+                subscription[1],
+                subscription[0],
+                now - stream.heard,
+            )
+            stream.restart()
+            revived.append(subscription)
+        return revived
+
+    async def watch_candles(self):
+        """Every few seconds, revive the candle subscriptions that went
+        quiet; runs until cancelled."""
+        while True:
+            await asyncio.sleep(CANDLE_CHECK)
+            self.revive_stalled_candles(time.monotonic())
 
     def reopen_candles(self):
         """After the pre-market setting changed: every candle stream asks IB

@@ -193,6 +193,7 @@ import {
   type EntryWatch,
   type WatchSubscription,
 } from './ws.ts'
+import { useWake } from './wake.ts'
 
 const NO_LINES: OrderLine[] = []
 const NO_STRINGS: string[] = []
@@ -1121,6 +1122,10 @@ function App() {
       current = false
     }
   }, [backendBacks, comebacks, watchlistReloads, watchlistQueue, watchlistFlushed])
+
+  // After the machine slept the charts missed candles: load them again
+  const onWake = useCallback(() => setComebacks((n) => n + 1), [])
+  useWake(onWake)
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval

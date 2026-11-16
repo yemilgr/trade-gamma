@@ -45,6 +45,7 @@ import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
+import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
 import { isDuplicateDrag } from '../shortcut.ts'
 import type { Bubbles } from '../liquidity.ts'
@@ -233,6 +234,8 @@ type Chart = {
   orderBar: OrderBarPrimitive
   fillMarks: FillMarksPrimitive
   spotLine: IPriceLine | null
+  // The color the spot label and its countdown have now: the candle in progress's
+  spotTint: string
   levelLines: IPriceLine[]
   // Whether the crosshair is another chart's, and whether its horizontal
   // line is hidden, being another ticker's
@@ -586,6 +589,22 @@ function placeCandleTimes({ series, bubbles, heatmap, drawings }: Chart, interva
   drawings.setCandles(times, intervalSeconds(interval))
 }
 
+/** The spot label's color: that of the candle in progress, up or down, as TradingView's last price. */
+function spotColor({ allCandles }: Chart): string {
+  const last = allCandles.at(-1)
+  if (!last) return cssColor('--spot')
+  return cssColor(last.close >= last.open ? '--candle-up-body' : '--candle-down-body')
+}
+
+/** Color the spot label and its countdown as the candle in progress; force: even if it hasn't changed (a new theme). */
+function tintSpot(current: Chart, force = false) {
+  const color = spotColor(current)
+  if (!force && color === current.spotTint) return
+  current.spotTint = color
+  current.spotLine?.applyOptions({ color })
+  current.countdown.setColor(color)
+}
+
 /** Draw candle on the chart, unless it's older than the last one there. */
 function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   const last = current.series.data().at(-1)?.time as number | undefined
@@ -599,6 +618,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   current.volume.update(volumeBar(candle, mode === 'volume' ? rvol : undefined))
   current.rvolSeries?.update(rvolBar(candle, rvol))
   paintCvd(current)
+  tintSpot(current)
   if (last === undefined || candle.time > last) placeCandleTimes(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
   // the view as it is: at the last candle, Lightweight Charts shifts it by
@@ -839,6 +859,7 @@ export function GexChart({
       orderBar: orderBarPrimitive,
       fillMarks: fillMarksPrimitive,
       spotLine: null,
+      spotTint: '',
       levelLines: [],
       synced: false,
       horizontalHidden: false,
@@ -1346,8 +1367,7 @@ export function GexChart({
     current.orderLines.setColors(orderLineColors())
     current.orderBar.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
-    current.spotLine?.applyOptions({ color: cssColor('--spot') })
-    current.countdown.setColor(cssColor('--spot'))
+    tintSpot(current, true)
   }, [theme])
 
   useEffect(() => {
@@ -1362,6 +1382,7 @@ export function GexChart({
     current.premarket.setBands(premarketBands(candles))
     markSessions(current)
     placeCandleTimes(current, intervalRef.current)
+    tintSpot(current)
     if (range) {
       // An earlier tramo: the same candles stay in view, nothing refitted
       current.chart.timeScale().setVisibleLogicalRange(shiftRange(range, added))
@@ -1466,13 +1487,27 @@ export function GexChart({
       // Only its label on the axis, titled with the ticker, as `SPY 763.53`
       current.spotLine = current.series.createPriceLine({
         price: spot,
-        color: cssColor('--spot'),
+        color: spotColor(current),
         lineVisible: false,
         axisLabelVisible: true,
         title: symbol,
       })
     }
   }, [spot, symbol])
+
+  // The candle in progress goes with the spot label: IB's candle stream
+  // only sends it every few seconds, and not at all if it died asleep
+  useEffect(() => {
+    const current = chartRef.current!
+    if (spot === null) return
+    const moved = followSpot(
+      current.allCandles.at(-1),
+      spot,
+      Date.now() / 1000,
+      intervalSeconds(intervalRef.current),
+    )
+    if (moved) updateCandle(current, moved, intervalRef.current)
+  }, [spot])
 
   // The candle's countdown, `03:12`, under the SPOT label
   const countdown = useCandleCountdown(candleStart, interval)

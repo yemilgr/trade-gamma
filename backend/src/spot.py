@@ -1,6 +1,7 @@
 """The spot: the underlying's price, streamed from IB."""
 
 import math
+import time
 from datetime import UTC, datetime
 
 from ib_async import IB, Contract, Ticker
@@ -76,6 +77,8 @@ class SpotStream(Stream):
         self.con_id = con_id
         # The last spot message sent
         self._message: dict | None = None
+        # When the line last changed price (time.monotonic), 0 if never
+        self.heard = 0.0
         self._ticker = lines.hold(contract)
         self._ticker.updateEvent += self._on_update
 
@@ -103,6 +106,7 @@ class SpotStream(Stream):
         last = self._message
         if last and price == last["price"] and greeks == last.get("greeks"):
             return
+        self.heard = time.monotonic()
         ts = iso_utc(ticker.time or datetime.now(UTC))
         if self.con_id is not None:
             self._message = {

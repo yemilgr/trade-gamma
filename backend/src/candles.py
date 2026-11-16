@@ -4,6 +4,7 @@ candles cache, and the session's kept up to date."""
 import asyncio
 import logging
 import sqlite3
+import time as clock
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, NamedTuple
@@ -665,6 +666,10 @@ class CandleStream(Stream):
         self._closed = False
         # The candles that closed being cached: a minute apart at least
         self._saving: set[asyncio.Task[None]] = set()
+        # When IB last sent a bar, or the subscription was last requested
+        # (clock.monotonic): a subscription that dies silently, as after the
+        # machine sleeps, is told by this staying behind the spot's
+        self.heard = clock.monotonic()
         self._opening = asyncio.create_task(self._open())
 
     async def _open(self):
@@ -711,6 +716,7 @@ class CandleStream(Stream):
         """Request the subscription again, dropping what's left of the one
         the ended connection held, and send the last two candles again."""
         self._opening.cancel()
+        self.heard = clock.monotonic()
         if self._bars is not None:
             self._bars.updateEvent -= self._on_update
             self._bars = None
@@ -753,6 +759,7 @@ class CandleStream(Stream):
         }
 
     def _on_update(self, bars: BarDataList, has_new_bar: bool):
+        self.heard = clock.monotonic()
         # The one before the new candle has closed: the one in progress
         # isn't cached, as it changes every few seconds
         if has_new_bar and len(bars) > 1 and (closed := self._candle(bars[-2])):

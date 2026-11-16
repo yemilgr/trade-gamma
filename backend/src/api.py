@@ -488,7 +488,9 @@ def create_app(
         await connection.start()
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
+        watching_candles = asyncio.create_task(subscriptions.watch_candles())
         yield
+        watching_candles.cancel()
         await scheduler.stop()
         scheduler.on_market.remove(subscriptions.on_market)
         account.stop()
