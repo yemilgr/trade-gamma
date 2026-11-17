@@ -1567,6 +1567,7 @@ function App() {
                 onDrawingChange={changeDrawings}
                 onDrawingCreated={drawingCreated}
                 onDrawingSelect={setSelectedDrawing}
+                onRemoveAllDrawings={() => setConfirmRemoveAll(true)}
               />
             )
           }}

@@ -89,6 +89,7 @@ import { premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
+import { ChartContextMenu } from '../components/ChartContextMenu.tsx'
 import { DrawingStyleBar } from '../components/DrawingStyleBar.tsx'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
@@ -180,6 +181,8 @@ type Props = {
   onDrawingChange: (drawing: Drawing) => void
   // Remove a drawing, by its id
   onDrawingRemove: (id: string) => void
+  // The right click menu's "Remove all drawings", asked of the ticker's
+  onRemoveAllDrawings: () => void
   // Hears where the user's pointer is on the chart, the instant and the
   // price, to show on the others; null once it leaves
   onCrosshair: (at: { time: number; price: number } | null) => void
@@ -676,6 +679,7 @@ export function GexChart({
   onDrawingSelect,
   onDrawingChange,
   onDrawingRemove,
+  onRemoveAllDrawings,
   onCrosshair,
   onNeedEarlier,
   orderLines,
@@ -699,6 +703,8 @@ export function GexChart({
   // The color menu, open on a drawing right clicked, at that point of the pane
   // The selected drawing's box on the pane, which its style bar sits by
   const [drawingBox, setDrawingBox] = useState<Box | null>(null)
+  // The right click menu, open at a point of the pane
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
   // The chart, made once, tells the latest listener
@@ -1283,14 +1289,23 @@ export function GexChart({
       if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
-    // A right click on a line, trend line or rectangle selects it, its style bar over it; anywhere else, the browser's
+    // A right click on a line, trend line or rectangle selects it, its style bar over it; anywhere else, the chart's menu
     const onContextMenu = (event: MouseEvent) => {
       const { tool, onDrawingSelect } = drawingPropsRef.current
       if (tool !== 'cursor' || draftRef.current) return
       const box = container.getBoundingClientRect()
       const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
-      if (!hit || !isStyleable(hit.drawing)) return
       event.preventDefault()
+      if (!hit || !isStyleable(hit.drawing)) {
+        setContextMenu({
+          x: event.clientX - box.left,
+          y: event.clientY - box.top,
+          width: box.width,
+          height: box.height,
+        })
+        return
+      }
+      setContextMenu(null)
       onDrawingSelect(hit.drawing.id)
     }
     container.addEventListener('dblclick', onDoubleClick)
@@ -1630,6 +1645,16 @@ export function GexChart({
           />
         )
       })()}
+      {contextMenu && (
+        <ChartContextMenu
+          at={contextMenu}
+          pane={contextMenu}
+          hasDrawings={drawings.length > 0}
+          onResetView={() => chartRef.current && resetView(chartRef.current)}
+          onRemoveAll={onRemoveAllDrawings}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
       {idle && (
         <div className="chart-loading chart-idle" role="status">
           No ticker — type a symbol to open one

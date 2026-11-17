@@ -244,6 +244,8 @@ type Props = {
   onDrawingChange: (change: Change) => void
   onDrawingCreated: (id: string) => void
   onDrawingSelect: (id: string | null) => void
+  // The right click menu's "Remove all drawings" (the page asks to confirm)
+  onRemoveAllDrawings: () => void
   ref?: Ref<ChartViewHandle>
 }
 
@@ -294,6 +296,7 @@ export function ChartView({
   onDrawingChange,
   onDrawingCreated,
   onDrawingSelect,
+  onRemoveAllDrawings,
   ref,
 }: Props) {
   // What was asked for, and what the chart shows: the last one that loaded
@@ -998,6 +1001,7 @@ export function ChartView({
           onDrawingChange({ type: 'delete', symbol: shown.symbol, id })
           onDrawingSelect(null)
         }}
+        onRemoveAllDrawings={onRemoveAllDrawings}
         onNeedEarlier={needEarlier}
         orderLines={linesShown ? orderLines : NO_ORDER_LINES}
         orderPending={linesShown ? orderPending : NO_MOVES}

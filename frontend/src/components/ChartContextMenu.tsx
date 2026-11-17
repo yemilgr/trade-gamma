@@ -1,0 +1,68 @@
+import { useCallback, useEffect, useRef } from 'react'
+import { menuPosition } from '../chartContextMenu.ts'
+import { RESET_VIEW } from '../shortcut.ts'
+import { useDismiss } from './useDismiss.ts'
+
+type Props = {
+  // Where it was opened, on the chart's pane, and the pane's size
+  at: { x: number; y: number }
+  pane: { width: number; height: number }
+  // Whether the ticker has drawings to remove
+  hasDrawings: boolean
+  onResetView: () => void
+  onRemoveAll: () => void
+  onClose: () => void
+}
+
+/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings. */
+export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onClose }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  const { left, top } = menuPosition(at, pane)
+  const close = useCallback(() => onClose(), [onClose])
+
+  useDismiss(true, root, close)
+  // A wheel or a resize leaves it behind
+  useEffect(() => {
+    window.addEventListener('wheel', close, { passive: true })
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('wheel', close)
+      window.removeEventListener('resize', close)
+    }
+  }, [close])
+
+  return (
+    <div
+      ref={root}
+      className="chart-context-menu"
+      role="menu"
+      aria-label="Chart"
+      style={{ left, top }}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        autoFocus
+        onClick={() => {
+          onClose()
+          onResetView()
+        }}
+      >
+        <span>Reset chart view</span>
+        <kbd>{RESET_VIEW.hint}</kbd>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!hasDrawings}
+        onClick={() => {
+          onClose()
+          onRemoveAll()
+        }}
+      >
+        <span>Remove all drawings</span>
+      </button>
+    </div>
+  )
+}
