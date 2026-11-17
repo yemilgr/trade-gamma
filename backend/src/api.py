@@ -38,7 +38,7 @@ from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
 from .loaded import KINDS, Loaded
-from .scheduler import Market, NotLoaded, Scheduler
+from .scheduler import MARKET_CLOCK, Market, NotLoaded, Scheduler
 from .search import Search
 from .spot import NotSubscribed
 from .store import Store
@@ -544,6 +544,24 @@ def create_app(
     @app.get("/api/health")
     def health():
         return {"ib": connection.status, "market": scheduler.market}
+
+    @app.get("/api/market-hours")
+    async def market_hours():
+        """SPY's regular and extended sessions, as IB lists them (Unix seconds
+        of each one's start and end): the US market's, whatever ticker is open.
+        The top bar's indicator tells pre-market, open and post-market by them."""
+        require_ib()
+        regular, extended = await contracts.market_hours(
+            await contracts.underlying(MARKET_CLOCK), now()
+        )
+
+        def spans(sessions):
+            return [
+                {"start": int(session.start.timestamp()), "end": int(session.end.timestamp())}
+                for session in sessions
+            ]
+
+        return {"regular": spans(regular), "extended": spans(extended)}
 
     @app.post("/api/ib/reconnect")
     async def reconnect_ib():

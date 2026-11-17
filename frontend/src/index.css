@@ -3202,3 +3202,48 @@ tr:hover .account-close button,
   font-size: 12px;
   cursor: pointer;
 }
+
+/* The market's session and the ET time, in the top bar: a dot, the session, a hairline, the time */
+.market-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-session {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.market-clock {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.market-open .status-dot {
+  background: var(--positive);
+}
+
+.market-pre .status-dot {
+  background: var(--warning);
+}
+
+.market-post .status-dot {
+  background: color-mix(in srgb, var(--negative) 55%, var(--warning));
+}
+
+.market-closed .status-dot {
+  background: var(--text-muted);
+}
+
+/* On a narrow window the top bar has no room for the time: the session stays, the time is in its tooltip */
+@media (max-width: 1400px) {
+  .market-clock {
+    display: none;
+  }
+}

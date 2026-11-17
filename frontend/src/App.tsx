@@ -1333,20 +1333,9 @@ function App() {
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
-          watchlistOpen={sidebar.open}
-          onWatchlist={toggleSidebar}
           watchlistUnsaved={watchlistUnsaved}
           settingsUnsaved={settingsUnsaved}
           prefsUnsaved={prefsUnsaved}
-          onSettings={() => {
-            setLauncher(null)
-            setAdding(false)
-            setShortcutsOpen(false)
-            setIntervalDialog(null)
-            setConfirmRemoveAll(false)
-            setOpenOrder(null)
-            setSettingsOpen(true)
-          }}
           status={status}
           reconnecting={reconnecting}
           onReconnect={() => reconnectRef.current()}

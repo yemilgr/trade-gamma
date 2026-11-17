@@ -4,18 +4,19 @@ import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indica
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
-import { LAUNCHER, SETTINGS, WATCHLIST } from '../shortcut.ts'
+import { LAUNCHER } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { GexMenu } from './GexMenu.tsx'
-import { SearchGlyph, SettingsGlyph, WatchlistGlyph } from './icons.tsx'
+import { SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
+import { MarketStatus } from './MarketStatus.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge, type ReconnectState } from './StatusBadge.tsx'
 import { ThemeMenu } from './ThemeMenu.tsx'
@@ -63,16 +64,12 @@ type Props = {
   theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
   drawingsUnsaved: boolean
-  // Whether the watchlist sidebar is open, toggling it, and whether a change to it waits to be saved
-  watchlistOpen: boolean
-  onWatchlist: () => void
+  // Whether a change to the watchlist waits to be saved
   watchlistUnsaved: boolean
   // The settings the backend hasn't been sent
   settingsUnsaved: boolean
   // Whether a change to the kept state (theme, layout…) waits to be saved
   prefsUnsaved: boolean
-  // Opens the settings dialog
-  onSettings: () => void
   status: ConnectionStatus
   reconnecting: ReconnectState
   onReconnect: () => void
@@ -118,12 +115,9 @@ export function TopBar({
   indicatorStatuses,
   theme,
   drawingsUnsaved,
-  watchlistOpen,
-  onWatchlist,
   watchlistUnsaved,
   settingsUnsaved,
   prefsUnsaved,
-  onSettings,
   status,
   reconnecting,
   onReconnect,
@@ -201,32 +195,7 @@ export function TopBar({
       {settingsUnsaved && <span className="top-bar-notice">settings not applied</span>}
       {prefsUnsaved && <span className="top-bar-notice">preferences not saved</span>}
       <div className="top-bar-end">
-        <button
-          type="button"
-          className="ticker-button"
-          aria-pressed={watchlistOpen}
-          aria-keyshortcuts={WATCHLIST.keys}
-          title={`Watchlist · ${WATCHLIST.hint}`}
-          onClick={onWatchlist}
-        >
-          <span className="field-icon">
-            <WatchlistGlyph />
-          </span>
-          <span className="visually-hidden">watchlist</span>
-        </button>
-        <button
-          type="button"
-          className="ticker-button"
-          aria-haspopup="dialog"
-          aria-keyshortcuts={SETTINGS.keys}
-          title={`Settings · ${SETTINGS.hint}`}
-          onClick={onSettings}
-        >
-          <span className="field-icon">
-            <SettingsGlyph />
-          </span>
-          <span className="visually-hidden">settings</span>
-        </button>
+        <MarketStatus connected={status === 'active'} />
         <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
       </div>
     </header>

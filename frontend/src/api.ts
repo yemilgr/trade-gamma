@@ -1,3 +1,4 @@
+import type { Hours } from './marketStatus.ts'
 import type {
   BreakEvenPreview,
   BookSample,
@@ -136,6 +137,11 @@ export async function reconnectIb(): Promise<'connected' | 'disconnected'> {
   const response = await fetch('/api/ib/reconnect', { method: 'POST' })
   if (!response.ok) throw new ApiError(response.status, response.statusText)
   return (await response.json()).ib
+}
+
+/** The US market's regular and extended sessions, as IB lists them (the top bar's indicator). */
+export function fetchMarketHours(): Promise<Hours> {
+  return get('/api/market-hours')
 }
 
 export function fetchProfile(symbol: string, snapshot?: number): Promise<Profile> {

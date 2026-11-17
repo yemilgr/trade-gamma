@@ -44,6 +44,33 @@ def test_health_reports_the_market_open_during_spys_regular_hours(serve, ports, 
         assert client.get("/api/health").json() == {"ib": "connected", "market": "open"}
 
 
+def test_market_hours_are_spys_regular_and_extended_sessions_as_ib_lists_them(serve, ports, ib):
+    # 21st is a half day in this fiction, the 23rd a holiday (listed CLOSED)
+    ib.liquid_hours["SPY"] = "20261021:0930-20261021:1300;20261022:0930-20261022:1600;20261023:CLOSED"
+    ib.trading_hours["SPY"] = (
+        "20261021:0400-20261021:1700;20261022:0400-20261022:2000;20261023:CLOSED"
+    )
+    with serve(ports.listen()) as client:
+        response = client.get("/api/market-hours")
+
+    # 2026-10-22 is in summer time: 04:00 ET is 08:00 UTC
+    assert response.json() == {
+        "regular": [
+            {"start": 1792589400, "end": 1792602000},
+            {"start": 1792675800, "end": 1792699200},
+        ],
+        "extended": [
+            {"start": 1792569600, "end": 1792616400},
+            {"start": 1792656000, "end": 1792713600},
+        ],
+    }
+
+
+def test_market_hours_are_not_available_while_ib_is_disconnected(serve, ports):
+    with serve(ports.free()) as client:
+        assert client.get("/api/market-hours").status_code == 503
+
+
 def test_with_a_frontend_the_page_is_served_beside_the_api(serve, ports, tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<title>TradeKit</title>")

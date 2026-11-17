@@ -176,6 +176,10 @@ class Contracts:
         # trading hours IB listed on that session's date
         self._bands: dict[int, _Band] = {}
         self._hours: dict[int, tuple[date, list[TradingSession]]] = {}
+        # The same underlying's regular and extended sessions, for the market's indicator
+        self._market_hours: dict[
+            int, tuple[date, list[TradingSession], list[TradingSession]]
+        ] = {}
 
     async def underlying(self, symbol: str) -> Contract:
         """The index (SPX, NDX or RUT), stock or ETF a ticker names, asked of
@@ -243,6 +247,26 @@ class Contracts:
         sessions = details[0].liquidSessions()
         self._hours[underlying.conId] = (session_date, sessions)
         return sessions
+
+    async def market_hours(
+        self, underlying: Contract, now: datetime
+    ) -> tuple[list[TradingSession], list[TradingSession]]:
+        """The regular (liquidHours) and the extended (tradingHours, pre-market
+        through post-market) sessions IB lists for the underlying, asked of IB
+        once per New York date. Raises NoHours if IB answers with an error,
+        and NoAnswer if it doesn't answer."""
+        session_date = now.astimezone(ET).date()
+        cached = self._market_hours.get(underlying.conId)
+        if cached is not None and cached[0] == session_date:
+            return cached[1], cached[2]
+        details = await answered(
+            self.ib.reqContractDetailsAsync(underlying), f"{underlying.symbol}'s trading hours"
+        )
+        if not details:
+            raise NoHours(f"IB sent no trading hours for {underlying.symbol}")
+        regular, extended = details[0].liquidSessions(), details[0].tradingSessions()
+        self._market_hours[underlying.conId] = (session_date, regular, extended)
+        return regular, extended
 
     async def in_regular_hours(self, underlying: Contract, now: datetime) -> bool:
         """Whether now is within the underlying's regular trading hours as IB

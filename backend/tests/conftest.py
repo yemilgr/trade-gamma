@@ -219,6 +219,7 @@ class FakeIB:
         # Each underlying's regular trading hours, as IB writes them in its
         # contract details (liquidHours), in New York time: none if not here
         self.liquid_hours: dict[str, str] = {}
+        self.trading_hours: dict[str, str] = {}
         # How many of the next contract details requests IB answers with an
         # error, which ib_async returns as no details
         self.contract_details_errors = 0
@@ -550,7 +551,12 @@ class FakeIB:
             return []
         if contract.secType != "OPT":
             hours = self.liquid_hours.get(contract.symbol, "")
-            return [ContractDetails(contract, timeZoneId="US/Eastern", liquidHours=hours)]
+            extended = self.trading_hours.get(contract.symbol, "")
+            return [
+                ContractDetails(
+                    contract, timeZoneId="US/Eastern", liquidHours=hours, tradingHours=extended
+                )
+            ]
         return [
             ContractDetails(contract=option)
             for option in self._options(contract.symbol)
