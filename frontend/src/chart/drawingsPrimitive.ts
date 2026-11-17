@@ -19,6 +19,7 @@ import {
   positionPixels,
   rectHandles,
   rectPixels,
+  strokeOf,
   trendLinePixels,
   trendPixels,
   type Anchor,
@@ -28,9 +29,13 @@ import {
   type Hit,
   type Measure,
   type Position,
+  type Styleable,
 } from '../drawings.ts'
 import { fillColor, lineColor } from '../drawingPalette.ts'
 import type { TimeAxis } from '../liquidity.ts'
+
+// A box on the pane, in CSS pixels, and the pane's width
+export type Box = { left: number; right: number; top: number; bottom: number; pane: number }
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -64,6 +69,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private selectedId: string | null = null
   private colors: DrawingColors = { line: '', rect: '', target: '', stop: '' }
   private measure: Measure | null = null
+  private boxListener: ((box: Box | null) => void) | null = null
+  private lastBox: Box | null = null
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private times: readonly number[] = []
   private interval = 0
@@ -162,6 +169,42 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return { time: axis && drawingTime(x, axis), price }
   }
 
+  // The context's stroke set for a drawing's width and dash, in device pixels
+  private stroke(
+    context: CanvasRenderingContext2D,
+    drawing: Styleable,
+    color: string,
+    ratio: number,
+    thickness: number,
+  ) {
+    const { width, dash } = strokeOf(drawing)
+    context.lineWidth = thickness * width
+    context.strokeStyle = color
+    context.setLineDash(dash.map((length) => length * ratio))
+  }
+
+  /** The selected drawing's box on the pane, in CSS pixels; null if none, a position, or off the scale. */
+  selectedBox(): Box | null {
+    const coords = this.coords()
+    const drawing = this.drawings.find((candidate) => candidate.id === this.selectedId)
+    if (!coords || !drawing) return null
+    if (drawing.kind === 'hline') {
+      const y = coords.priceY(drawing.price)
+      return y === null ? null : { left: 0, right: coords.width, top: y, bottom: y, pane: coords.width }
+    }
+    if (drawing.kind === 'rect') {
+      const pixels = rectPixels(drawing, coords)
+      return pixels && { ...pixels, pane: coords.width }
+    }
+    if (drawing.kind === 'trend') {
+      const ends = trendPixels(drawing, coords)
+      if (!ends) return null
+      const [a, b] = trendLinePixels(drawing, coords) ?? ends
+      return { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y), pane: coords.width }
+    }
+    return null
+  }
+
   /** The drawing at a point of the pane, in CSS pixels, and the part of it there. */
   drawingAt(x: number, y: number): Hit | null {
     const coords = this.coords()
@@ -179,7 +222,26 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     }
   }
 
+  /** Hears the selected drawing's box whenever it changes on screen (null: none). */
+  setBoxListener(listener: ((box: Box | null) => void) | null) {
+    this.boxListener = listener
+  }
+
+  // Told to the listener only when it moved, so the page can follow pans and zooms
+  private reportBox() {
+    if (!this.boxListener) return
+    const box = this.selectedBox()
+    const last = this.lastBox
+    const same =
+      box === last ||
+      (box !== null && last !== null && box.left === last.left && box.right === last.right && box.pane === last.pane && box.top === last.top && box.bottom === last.bottom)
+    if (same) return
+    this.lastBox = box
+    this.boxListener(box)
+  }
+
   private draw(target: Target) {
+    this.reportBox()
     const coords = this.coords()
     if (!coords || (this.drawings.length === 0 && !this.measure)) return
     // The one selected over the others
@@ -205,13 +267,25 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
           case 'hline': {
             const y = coords.priceY(drawing.price)
             if (y === null) continue
-            // A 1 px line on whole device pixels, so it stays sharp
-            const top = Math.round(y * verticalPixelRatio - thickness / 2)
             const color = lineColor(drawing.color, this.colors.line)
-            context.fillStyle = color
-            context.fillRect(0, top, bitmapSize.width, thickness)
+            const stroke = strokeOf(drawing)
+            if (stroke.dash.length === 0) {
+              // A solid line on whole device pixels, so it stays sharp
+              const size = thickness * stroke.width
+              const top = Math.round(y * verticalPixelRatio - size / 2)
+              context.fillStyle = color
+              context.fillRect(0, top, bitmapSize.width, size)
+            } else {
+              this.stroke(context, drawing, color, horizontalPixelRatio, thickness)
+              context.beginPath()
+              const lineY = Math.round(y * verticalPixelRatio) + 0.5
+              context.moveTo(0, lineY)
+              context.lineTo(bitmapSize.width, lineY)
+              context.stroke()
+              context.setLineDash([])
+            }
             // Its handle, in the middle of the pane
-            if (drawing === selected) handle(width / 2, y, color)
+            if (drawing === selected && !drawing.locked) handle(width / 2, y, color)
             break
           }
           case 'trend': {
@@ -220,13 +294,13 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             const [first, second] = ends
             const [from, to] = trendLinePixels(drawing, coords) ?? ends
             const color = lineColor(drawing.color, this.colors.line)
-            context.lineWidth = thickness
-            context.strokeStyle = color
+            this.stroke(context, drawing, color, horizontalPixelRatio, thickness)
             context.beginPath()
             context.moveTo(from.x * horizontalPixelRatio, from.y * verticalPixelRatio)
             context.lineTo(to.x * horizontalPixelRatio, to.y * verticalPixelRatio)
             context.stroke()
-            if (drawing === selected) {
+            context.setLineDash([])
+            if (drawing === selected && !drawing.locked) {
               handle(first.x, first.y, color)
               handle(second.x, second.y, color)
             }
@@ -243,10 +317,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
             context.fillStyle = fillColor(drawing.color, this.colors.rect)
             context.fillRect(left, top, right - left, bottom - top)
             // A 1 px border on whole device pixels, inside the fill's edge
-            context.lineWidth = thickness
-            context.strokeStyle = color
-            context.strokeRect(left + thickness / 2, top + thickness / 2, right - left - thickness, bottom - top - thickness)
-            if (drawing === selected) for (const [, at] of rectHandles(pixels, drawing.extended)) handle(at.x, at.y, color)
+            this.stroke(context, drawing, color, horizontalPixelRatio, thickness)
+            const border = context.lineWidth
+            context.strokeRect(left + border / 2, top + border / 2, right - left - border, bottom - top - border)
+            context.setLineDash([])
+            if (drawing === selected && !drawing.locked) for (const [, at] of rectHandles(pixels, drawing.extended)) handle(at.x, at.y, color)
             break
           }
           case 'long':

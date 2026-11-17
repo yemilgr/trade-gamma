@@ -3160,20 +3160,99 @@ tr:hover .account-close button,
   font: 14px system-ui, sans-serif;
 }
 
-.drawing-color-menu {
+.drawing-style-bar {
   position: absolute;
   z-index: 20;
   display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-popup);
+}
+
+.dsb-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dsb-button:hover:not(:disabled),
+.dsb-button[aria-expanded='true'],
+.dsb-button[aria-pressed='true'] {
+  background: var(--border);
+}
+
+.dsb-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dsb-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+
+.dsb-caret {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.dsb-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+.dsb-menu {
+  position: absolute;
+  top: 100%;
+  margin-top: 4px;
+  display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px;
+  gap: 2px;
+  min-width: 120px;
+  padding: 6px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow-popup);
 }
 
+.dsb-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsb-item:hover,
+.dsb-item[aria-checked='true'] {
+  background: var(--border);
+}
+
 .drawing-color-grid {
+  width: max-content;
   display: grid;
   grid-template-columns: repeat(4, 22px);
   gap: 6px;

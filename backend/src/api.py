@@ -57,12 +57,20 @@ log = logging.getLogger(__name__)
 DrawingColor = Literal["blue", "cyan", "green", "yellow", "orange", "red", "purple", "gray"]
 
 
+# What a line, trend line or rectangle shares: how it looks (none is the
+# default: the theme's color, 1 px, solid) and whether it is locked
+class LineStyle(BaseModel):
+    color: DrawingColor | None = None
+    width: Literal[1, 2, 3, 4] | None = None
+    style: Literal["solid", "dashed", "dotted"] | None = None
+    locked: bool | None = None
+
+
 # A drawing (spec 15) as the browser sends it, by its kind; its id is the
 # path's. Each kind of drawing is one more member of Drawing
-class HorizontalLine(BaseModel):
+class HorizontalLine(LineStyle):
     kind: Literal["hline"]
     price: FiniteFloat
-    color: DrawingColor | None = None
 
 
 # A point of the chart: an instant (Unix seconds) and a price
@@ -71,21 +79,19 @@ class DrawingPoint(BaseModel):
     price: FiniteFloat
 
 
-class TrendLine(BaseModel):
+class TrendLine(LineStyle):
     kind: Literal["trend"]
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
     # Carried on to both edges of the pane (a double click), the points kept
     extended: bool = False
-    color: DrawingColor | None = None
 
 
 # A rectangle between two opposite corners, as drawn
-class Rectangle(BaseModel):
+class Rectangle(LineStyle):
     kind: Literal["rect"]
     points: Annotated[list[DrawingPoint], Field(min_length=2, max_length=2)]
     # Stretched across the whole pane (a double click), the points kept
     extended: bool = False
-    color: DrawingColor | None = None
 
 
 # A position, long or short, planned rather than an order: its entry, stop

@@ -19,6 +19,7 @@ export const KEPT_KEYS = [
   'toasts', // toasts.ts
   'account', // account.ts: the drawer
   'watchlist', // watchlist.ts: the sidebar
+  'drawing-styles', // drawingStyles.ts: the last style of each kind of drawing
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

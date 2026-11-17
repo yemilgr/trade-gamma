@@ -23,6 +23,7 @@ export const MOVED: readonly KeptKey[] = [
   'toasts',
   'account',
   'watchlist',
+  'drawing-styles',
 ]
 
 // What of a Storage the import uses

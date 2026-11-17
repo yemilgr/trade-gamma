@@ -1241,6 +1241,19 @@ def test_a_drawing_keeps_its_color_and_one_outside_the_palette_is_refused(serve,
     assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53, "color": "red"}]
 
 
+def test_a_drawing_keeps_its_width_stroke_and_lock_and_refuses_others(serve, ports):
+    styled = {"kind": "hline", "price": 763.53, "width": 3, "style": "dashed", "locked": True}
+    with serve(ports.free()) as client:
+        bad_width = client.put(f"/api/drawings/SPY/{LINE}", json={**styled, "width": 9})
+        bad_style = client.put(f"/api/drawings/SPY/{LINE}", json={**styled, "style": "wavy"})
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json=styled)
+        listed = client.get("/api/drawings/SPY")
+
+    assert (bad_width.status_code, bad_style.status_code) == (422, 422)
+    assert saved.status_code == 204
+    assert listed.json() == [{"id": LINE, **styled}]
+
+
 def test_a_trend_line_is_saved_and_comes_back_the_same(serve, ports):
     # Its second point in the future, past the last candle
     trend = {

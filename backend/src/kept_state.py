@@ -26,6 +26,7 @@ KEPT_STATE_KEYS = frozenset(
         "toasts",
         "account",
         "watchlist",
+        "drawing-styles",
     }
 )
 # The most a value's JSON takes, in bytes

@@ -14,15 +14,24 @@ const TICKS_PER_UNIT = Math.round(1 / TICK)
 // price (to the tick)
 export type Point = { time: number; price: number }
 
+// How a line, trend line or rectangle looks and whether it can be moved: a
+// palette color (none is the theme's), a width in px (none is 1), a stroke
+// (none is solid) and whether it's locked (none is not)
+export type LineWidth = 1 | 2 | 3 | 4
+export type LineStyle = 'solid' | 'dashed' | 'dotted'
+export const LINE_WIDTHS: readonly LineWidth[] = [1, 2, 3, 4]
+export const LINE_STYLES: readonly LineStyle[] = ['solid', 'dashed', 'dotted']
+export type Style = { color?: string; width?: LineWidth; style?: LineStyle; locked?: boolean }
+
 // A line at one price, across the whole chart
 // (color: an id of the palette, drawingPalette.ts; none is the theme's)
-export type HorizontalLine = { id: string; kind: 'hline'; price: number; color?: string }
+export type HorizontalLine = { id: string; kind: 'hline'; price: number } & Style
 
 // A segment between two points, as drawn: the first where it was begun
-export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point]; extended?: boolean; color?: string }
+export type TrendLine = { id: string; kind: 'trend'; points: [Point, Point]; extended?: boolean } & Style
 
 // A rectangle between two opposite corners, as drawn: the first where it was begun
-export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; extended?: boolean; color?: string }
+export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; extended?: boolean } & Style
 
 // A plan drawn, not an order: its entry, stop and target (prices) from
 // its start to its end (instants). A long one's target is above its entry,
@@ -341,19 +350,71 @@ export function toggleExtended(drawing: Drawing): Drawing {
   return drawing.kind === 'rect' || drawing.kind === 'trend' ? { ...drawing, extended: !drawing.extended } : drawing
 }
 
-// A drawing that can be given a color: every one but a position
-export type Colorable = HorizontalLine | TrendLine | Rectangle
+// A drawing that can be styled: every one but a position
+export type Styleable = HorizontalLine | TrendLine | Rectangle
 
-export function isColorable(drawing: Drawing): drawing is Colorable {
+export function isStyleable(drawing: Drawing): drawing is Styleable {
   return drawing.kind === 'hline' || drawing.kind === 'trend' || drawing.kind === 'rect'
 }
 
-/** A line, trend line or rectangle given a palette color (none: back to the theme's). */
-export function setColor<T extends Colorable>(drawing: T, color: string | undefined): T {
+/** A drawing that is locked: it can be selected, but not moved nor removed. */
+export function isLocked(drawing: Drawing): boolean {
+  return isStyleable(drawing) && drawing.locked === true
+}
+
+// The value of a style's field set, or the field gone for its default
+function withField<T extends Styleable, K extends keyof Style>(drawing: T, key: K, value: Style[K] | undefined): T {
   const next = { ...drawing }
-  if (color === undefined) delete next.color
-  else next.color = color
+  if (value === undefined) delete next[key]
+  else next[key] = value as T[K]
   return next
+}
+
+/** A line, trend line or rectangle given a palette color (none: back to the theme's). */
+export function setColor<T extends Styleable>(drawing: T, color: string | undefined): T {
+  return withField(drawing, 'color', color)
+}
+
+/** Given a width (1, the default, is kept as none). */
+export function setWidth<T extends Styleable>(drawing: T, width: LineWidth): T {
+  return withField(drawing, 'width', width === 1 ? undefined : width)
+}
+
+/** Given a stroke (solid, the default, is kept as none). */
+export function setStyle<T extends Styleable>(drawing: T, style: LineStyle): T {
+  return withField(drawing, 'style', style === 'solid' ? undefined : style)
+}
+
+/** Locked, or unlocked if it was. */
+export function toggleLocked<T extends Styleable>(drawing: T): T {
+  return withField(drawing, 'locked', drawing.locked ? undefined : true)
+}
+
+/** A line's width in px, and its dash in px (empty: solid), by its width. */
+export function strokeOf(drawing: Styleable): { width: LineWidth; dash: number[] } {
+  const width = drawing.width ?? 1
+  const dash = drawing.style === 'dashed' ? [6 * width, 4 * width] : drawing.style === 'dotted' ? [width, 3 * width] : []
+  return { width, dash }
+}
+
+/**
+ * A copy of a drawing with a new id, a little way off so it can be told
+ * from it (prices by a fraction of a percent, at least a tick; instants by
+ * `later` seconds), and unlocked. Never a position's.
+ */
+export function duplicate(drawing: Styleable, id: string, later: number): Styleable {
+  const shift = (price: number) => roundPrice(price + Math.max(TICK, price * 0.003))
+  const copy = { ...drawing, id }
+  delete copy.locked
+  if (copy.kind === 'hline') return { ...copy, price: shift(copy.price) }
+  const [first, second] = copy.points
+  return {
+    ...copy,
+    points: [
+      roundPoint({ time: first.time + later, price: shift(first.price) }),
+      roundPoint({ time: second.time + later, price: shift(second.price) }),
+    ],
+  } as TrendLine | Rectangle
 }
 
 /** A rectangle's handles, where they are: its four corners and the middle of its four sides. */

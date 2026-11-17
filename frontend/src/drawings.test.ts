@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import {
   setColor,
-  isColorable,
+  isStyleable,
+  isLocked,
+  setWidth,
+  setStyle,
+  toggleLocked,
+  strokeOf,
+  duplicate,
   drag,
   drawingAt,
   drawingTime,
@@ -653,8 +659,37 @@ describe('setColor', () => {
     expect('color' in setColor(red, undefined)).toBe(false)
   })
 
-  test('isColorable is every drawing but a position', () => {
-    expect(isColorable(newHorizontalLine('a', 10))).toBe(true)
-    expect(isColorable({ id: 'p', kind: 'long', entry: 1, stop: 0, target: 2, start: 0, end: 1 })).toBe(false)
+  test('isStyleable is every drawing but a position', () => {
+    expect(isStyleable(newHorizontalLine('a', 10))).toBe(true)
+    expect(isStyleable({ id: 'p', kind: 'long', entry: 1, stop: 0, target: 2, start: 0, end: 1 })).toBe(false)
+  })
+})
+
+describe('width, stroke, lock and duplicate', () => {
+  const line = newHorizontalLine('a', 100)
+
+  test('a width and a stroke are kept, their defaults are not', () => {
+    const thick = setWidth(setStyle(line, 'dashed'), 3)
+    expect(thick).toMatchObject({ width: 3, style: 'dashed' })
+    expect(setWidth(thick, 1)).not.toHaveProperty('width')
+    expect(setStyle(thick, 'solid')).not.toHaveProperty('style')
+    expect(strokeOf(thick)).toEqual({ width: 3, dash: [18, 12] })
+    expect(strokeOf(line)).toEqual({ width: 1, dash: [] })
+  })
+
+  test('locking toggles, and only a styleable drawing can be locked', () => {
+    const locked = toggleLocked(line)
+    expect(isLocked(locked)).toBe(true)
+    expect(toggleLocked(locked)).toEqual(line)
+    expect(isLocked({ id: 'p', kind: 'long', entry: 1, stop: 0, target: 2, start: 0, end: 1 })).toBe(false)
+  })
+
+  test('a copy has a new id, a little way off, and is unlocked', () => {
+    const copy = duplicate(setColor(toggleLocked(line), 'red'), 'b', 300)
+    expect(copy).toMatchObject({ id: 'b', kind: 'hline', color: 'red' })
+    expect(copy).not.toHaveProperty('locked')
+    expect((copy as typeof line).price).toBeGreaterThan(100)
+    const trend = duplicate(newTrendLine('t', { time: 1000, price: 10 }, { time: 2000, price: 12 }), 'u', 300)
+    expect((trend as TrendLine).points.map((p) => p.time)).toEqual([1300, 2300])
   })
 })

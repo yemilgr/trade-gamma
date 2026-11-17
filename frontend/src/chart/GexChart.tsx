@@ -29,8 +29,9 @@ import {
   newHorizontalLine,
   newPosition,
   toggleExtended,
-  setColor,
-  isColorable,
+  isStyleable,
+  isLocked,
+  duplicate,
   newRectangle,
   newTrendLine,
   type Anchor,
@@ -67,7 +68,8 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
-import { DrawingsPrimitive } from './drawingsPrimitive.ts'
+import { loadDrawingStyles, rememberStyle, withLastStyle } from '../drawingStyles.ts'
+import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
@@ -87,7 +89,7 @@ import { premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
-import { DrawingColorMenu } from '../components/DrawingColorMenu.tsx'
+import { DrawingStyleBar } from '../components/DrawingStyleBar.tsx'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
@@ -176,6 +178,8 @@ type Props = {
   onDrawingCreate: (drawing: Drawing) => void
   onDrawingSelect: (id: string | null) => void
   onDrawingChange: (drawing: Drawing) => void
+  // Remove a drawing, by its id
+  onDrawingRemove: (id: string) => void
   // Hears where the user's pointer is on the chart, the instant and the
   // price, to show on the others; null once it leaves
   onCrosshair: (at: { time: number; price: number } | null) => void
@@ -320,8 +324,8 @@ type Draft = {
 
 /** What a draft is, as the primitive draws it: a drawing, or (a measure) none. */
 function draftDrawing({ tool, id, points: [first, second] }: Draft): Drawing | null {
-  if (tool === 'trend') return newTrendLine(id, first, second)
-  if (tool === 'rect') return newRectangle(id, first, second)
+  if (tool === 'trend') return withLastStyle(newTrendLine(id, first, second), loadDrawingStyles())
+  if (tool === 'rect') return withLastStyle(newRectangle(id, first, second), loadDrawingStyles())
   return null
 }
 
@@ -671,6 +675,7 @@ export function GexChart({
   onDrawingCreate,
   onDrawingSelect,
   onDrawingChange,
+  onDrawingRemove,
   onCrosshair,
   onNeedEarlier,
   orderLines,
@@ -692,7 +697,8 @@ export function GexChart({
   const draftRef = useRef<Draft | null>(null)
   const [hover, setHover] = useState<Hover | null>(null)
   // The color menu, open on a drawing right clicked, at that point of the pane
-  const [colorMenu, setColorMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  // The selected drawing's box on the pane, which its style bar sits by
+  const [drawingBox, setDrawingBox] = useState<Box | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
   // The chart, made once, tells the latest listener
@@ -1081,6 +1087,11 @@ export function GexChart({
       }
       const hit = drawingsPrimitive.drawingAt(point.x, point.y)
       const from = hit && drawingsPrimitive.anchorAt(point.x, point.y)
+      if (hit && from && isLocked(hit.drawing)) {
+        // A locked drawing is selected, not moved
+        onDrawingSelect(hit.drawing.id)
+        return
+      }
       if (hit && from) {
         holdChart(true)
         const copyId = isDuplicateDrag(event) ? crypto.randomUUID() : null
@@ -1245,7 +1256,7 @@ export function GexChart({
         return
       }
       const at = point && drawingsPrimitive.anchorAt(point.x, point.y)
-      if (at) onDrawingCreate(newHorizontalLine(crypto.randomUUID(), at.price))
+      if (at) onDrawingCreate(withLastStyle(newHorizontalLine(crypto.randomUUID(), at.price), loadDrawingStyles()))
     }
     // Escape drops a measure begun with Shift, which the tool doesn't hold
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1272,18 +1283,15 @@ export function GexChart({
       if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
-    // A right click on a line, trend line or rectangle opens its color menu; anywhere else, the browser's
+    // A right click on a line, trend line or rectangle selects it, its style bar over it; anywhere else, the browser's
     const onContextMenu = (event: MouseEvent) => {
       const { tool, onDrawingSelect } = drawingPropsRef.current
       if (tool !== 'cursor' || draftRef.current) return
       const box = container.getBoundingClientRect()
-      const x = event.clientX - box.left
-      const y = event.clientY - box.top
-      const hit = drawingsPrimitive.drawingAt(x, y)
-      if (!hit || !isColorable(hit.drawing)) return
+      const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
+      if (!hit || !isStyleable(hit.drawing)) return
       event.preventDefault()
       onDrawingSelect(hit.drawing.id)
-      setColorMenu({ id: hit.drawing.id, x, y })
     }
     container.addEventListener('dblclick', onDoubleClick)
     container.addEventListener('contextmenu', onContextMenu)
@@ -1577,6 +1585,13 @@ export function GexChart({
     showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)
   }, [drawings, selectedDrawing, theme])
 
+  // The selected drawing's box, followed as the chart pans and zooms
+  useEffect(() => {
+    const primitive = chartRef.current!.drawings
+    primitive.setBoxListener(setDrawingBox)
+    return () => primitive.setBoxListener(null)
+  }, [])
+
   // A cross over the chart while a tool is on. A line, rectangle or measure
   // half drawn, or a measure ended, goes with its tool: Escape, another tool
   // or another ticker leave nothing
@@ -1598,19 +1613,20 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
-      {colorMenu && (() => {
-        const target = drawings.find((drawing) => drawing.id === colorMenu.id)
-        if (!target || !isColorable(target)) return null
+      {(() => {
+        const target = drawings.find((drawing) => drawing.id === selectedDrawing)
+        if (!target || !isStyleable(target) || !drawingBox || tool !== 'cursor') return null
         return (
-          <DrawingColorMenu
-            x={colorMenu.x}
-            y={colorMenu.y}
-            current={target.color}
-            onPick={(color) => {
-              onDrawingChange(setColor(target, color))
-              setColorMenu(null)
+          <DrawingStyleBar
+            drawing={target}
+            box={drawingBox}
+            onChange={onDrawingChange}
+            onStyle={rememberStyle}
+            onDuplicate={() => {
+              const copy = duplicate(target, crypto.randomUUID(), intervalSeconds(interval))
+              onDrawingCreate(copy)
             }}
-            onClose={() => setColorMenu(null)}
+            onDelete={() => onDrawingRemove(target.id)}
           />
         )
       })()}

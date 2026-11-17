@@ -993,6 +993,11 @@ export function ChartView({
         onDrawingChange={(drawing) => {
           if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
         }}
+        onDrawingRemove={(id) => {
+          if (!shown) return
+          onDrawingChange({ type: 'delete', symbol: shown.symbol, id })
+          onDrawingSelect(null)
+        }}
         onNeedEarlier={needEarlier}
         orderLines={linesShown ? orderLines : NO_ORDER_LINES}
         orderPending={linesShown ? orderPending : NO_MOVES}

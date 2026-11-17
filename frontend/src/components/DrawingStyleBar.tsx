@@ -1,0 +1,167 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { PALETTE, paletteHex } from '../drawingPalette.ts'
+import {
+  LINE_STYLES,
+  LINE_WIDTHS,
+  setColor,
+  setStyle,
+  setWidth,
+  toggleLocked,
+  type Drawing,
+  type LineStyle,
+  type Styleable,
+} from '../drawings.ts'
+import type { Box } from '../chart/drawingsPrimitive.ts'
+import { useDismiss } from './useDismiss.ts'
+
+// The bar's size, in CSS pixels, which keeps it whole on the pane
+const BAR_HEIGHT = 36
+const BAR_WIDTH = 292
+const GAP = 10
+
+const STYLE_LABEL: Record<LineStyle, string> = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' }
+const DASH: Record<LineStyle, string | undefined> = { solid: undefined, dashed: '6 4', dotted: '1.5 3' }
+
+type Menu = 'color' | 'width' | 'style'
+
+// A line sample: its width and stroke, 28 px long
+function Sample({ width, style }: { width: number; style: LineStyle }) {
+  return (
+    <svg width="28" height="10" aria-hidden="true">
+      <line x1="1" x2="27" y1="5" y2="5" stroke="currentColor" strokeWidth={width} strokeDasharray={DASH[style]} />
+    </svg>
+  )
+}
+
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
+/**
+ * The bar over a selected line, trend line or rectangle: its color, width and
+ * stroke, then duplicate, lock and delete. It sits above the drawing's box
+ * (below if there's no room), kept whole on the pane. A locked drawing can
+ * only be unlocked or restyled.
+ */
+export function DrawingStyleBar({
+  drawing,
+  box,
+  onChange,
+  onStyle,
+  onDuplicate,
+  onDelete,
+}: {
+  drawing: Styleable
+  box: Box
+  onChange: (drawing: Drawing) => void
+  // Hears a color, width or stroke picked (not the lock): what the next drawing of its kind starts with
+  onStyle: (drawing: Styleable) => void
+  onDuplicate: () => void
+  onDelete: () => void
+}) {
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useDismiss(menu !== null, root, () => setMenu(null))
+  const locked = drawing.locked === true
+  const width = drawing.width ?? 1
+  const style = drawing.style ?? 'solid'
+  const left = Math.max(4, Math.min((box.left + box.right) / 2 - BAR_WIDTH / 2, box.pane - BAR_WIDTH - 4))
+  const top = box.top - BAR_HEIGHT - GAP >= 4 ? box.top - BAR_HEIGHT - GAP : box.bottom + GAP
+  const toggle = (which: Menu) => setMenu(menu === which ? null : which)
+  const pick = (next: Styleable) => {
+    onChange(next)
+    onStyle(next)
+    setMenu(null)
+  }
+  const swatch = paletteHex(drawing.color) ?? 'var(--text)'
+  return (
+    <div
+      ref={root}
+      className="drawing-style-bar"
+      role="toolbar"
+      aria-label="Drawing style"
+      style={{ left, top }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <button type="button" className="dsb-button" aria-label="Color" aria-expanded={menu === 'color'} onClick={() => toggle('color')}>
+        <span className="dsb-swatch" style={{ background: swatch }} />
+        <span className="dsb-caret" aria-hidden="true">▾</span>
+      </button>
+      <button type="button" className="dsb-button" aria-label="Width" aria-expanded={menu === 'width'} onClick={() => toggle('width')}>
+        <Sample width={width} style="solid" />
+        <span className="dsb-caret" aria-hidden="true">▾</span>
+      </button>
+      <button type="button" className="dsb-button" aria-label="Stroke" aria-expanded={menu === 'style'} onClick={() => toggle('style')}>
+        <Sample width={2} style={style} />
+        <span className="dsb-caret" aria-hidden="true">▾</span>
+      </button>
+      <span className="dsb-divider" aria-hidden="true" />
+      <button type="button" className="dsb-button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate}>
+        <Icon>
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+        </Icon>
+      </button>
+      <button
+        type="button"
+        className="dsb-button"
+        aria-label={locked ? 'Unlock' : 'Lock'}
+        aria-pressed={locked}
+        title={locked ? 'Unlock' : 'Lock'}
+        onClick={() => onChange(toggleLocked(drawing))}
+      >
+        <Icon>
+          <rect x="5" y="11" width="14" height="9" rx="2" />
+          <path d={locked ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V8a4 4 0 0 1 7.5-2'} />
+        </Icon>
+      </button>
+      <button type="button" className="dsb-button" aria-label="Delete" title={locked ? 'Unlock to delete' : 'Delete'} disabled={locked} onClick={onDelete}>
+        <Icon>
+          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+        </Icon>
+      </button>
+      {menu && (
+        <div className="dsb-menu" role="menu" style={{ left: menu === 'color' ? 0 : menu === 'width' ? 44 : 88 }}>
+          {menu === 'color' && (
+            <div className="drawing-color-grid">
+              {PALETTE.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className="drawing-color-swatch"
+                  style={{ background: entry.hex }}
+                  aria-label={entry.label}
+                  aria-pressed={drawing.color === entry.id}
+                  title={entry.label}
+                  onClick={() => pick(setColor(drawing, entry.id))}
+                />
+              ))}
+              <button type="button" className="drawing-color-default" onClick={() => pick(setColor(drawing, undefined))}>
+                Default
+              </button>
+            </div>
+          )}
+          {menu === 'width' &&
+            LINE_WIDTHS.map((option) => (
+              <button key={option} type="button" role="menuitemradio" aria-checked={option === width} className="dsb-item" onClick={() => pick(setWidth(drawing, option))}>
+                <Sample width={option} style="solid" />
+                {option} px
+              </button>
+            ))}
+          {menu === 'style' &&
+            LINE_STYLES.map((option) => (
+              <button key={option} type="button" role="menuitemradio" aria-checked={option === style} className="dsb-item" onClick={() => pick(setStyle(drawing, option))}>
+                <Sample width={2} style={option} />
+                {STYLE_LABEL[option]}
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  )
+}

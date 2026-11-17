@@ -77,7 +77,7 @@ import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { PopupReport } from './components/useDismiss.ts'
-import type { Drawing, Tool } from './drawings.ts'
+import { isLocked, type Drawing, type Tool } from './drawings.ts'
 import { CrosshairSync } from './crosshair.ts'
 import { DrawingsQueue, withPending, type Change, type FlushResult } from './drawingsSync.ts'
 import { NOTHING_DRAWN } from './indicators.ts'
@@ -1216,9 +1216,12 @@ function App() {
   const drawingsReady = shownDrawings !== undefined
   const removeSelectedDrawing = useCallback(() => {
     if (shownSymbol === null || selectedDrawing === null) return
+    // A locked drawing stays until it's unlocked
+    const locked = shownDrawings?.find((drawing) => drawing.id === selectedDrawing)
+    if (locked && isLocked(locked)) return
     changeDrawings({ type: 'delete', symbol: shownSymbol, id: selectedDrawing })
     setSelectedDrawing(null)
-  }, [shownSymbol, selectedDrawing, changeDrawings])
+  }, [shownSymbol, shownDrawings, selectedDrawing, changeDrawings])
 
   // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line,
   // ⌥T (Alt+T) the trend line; with no popup open either (Escape closes it
