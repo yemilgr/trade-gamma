@@ -162,3 +162,29 @@ export const RVOL_MODE_GLYPHS: Record<RvolMode, () => ReactNode> = {
   candles: RvolCandlesGlyph,
   histogram: RvolHistogramGlyph,
 }
+
+/** An internal's lane drawn as a line: a polyline through its closes. */
+export function LaneLineGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M2 14l4-5 4 3 4-7 4 4" {...stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
+/** An internal's lane drawn as candles: two candlesticks, one hollow and one filled. */
+export function LaneCandlesGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M6 3v14M14 4v12" {...stroke} strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="3.5" y="6" width="5" height="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="11.5" y="7" width="5" height="6" fill="currentColor" />
+    </Icon>
+  )
+}
+
+/** The glyph of each way an internal's lane is drawn. */
+export const LANE_STYLE_GLYPHS: Record<'line' | 'candles', () => ReactNode> = {
+  line: LaneLineGlyph,
+  candles: LaneCandlesGlyph,
+}

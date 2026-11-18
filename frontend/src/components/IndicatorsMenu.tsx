@@ -24,7 +24,7 @@ import {
   type InternalStyles,
 } from '../internals.ts'
 import type { Interval } from '../interval.ts'
-import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
+import { IndicatorsGlyph, LANE_STYLE_GLYPHS, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 // The menu's sample of a fill mark: the purchase's triangle over the sale's
@@ -167,19 +167,24 @@ export function IndicatorsMenu({
             return (
               <div key={id} className="menu-switch-pair">
                 {row}
-                <div className="menu-segmented menu-segmented-style" role="group" aria-label={`${name} lane drawn as`}>
-                  {INTERNAL_STYLES.map((style) => (
-                    <button
-                      type="button"
-                      key={style}
-                      title={style === 'line' ? 'Line of the closes' : 'Candles'}
-                      aria-pressed={style === internalStyles[internal]}
-                      disabled={off}
-                      onClick={() => onInternalStyle(internal, style)}
-                    >
-                      {style === 'line' ? 'Line' : 'Candles'}
-                    </button>
-                  ))}
+                <div className="menu-segmented menu-segmented-icons" role="group" aria-label={`${name} lane drawn as`}>
+                  {INTERNAL_STYLES.map((style) => {
+                    const Glyph = LANE_STYLE_GLYPHS[style]
+                    const label = style === 'line' ? 'Line of the closes' : 'Candles'
+                    return (
+                      <button
+                        type="button"
+                        key={style}
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={style === internalStyles[internal]}
+                        disabled={off}
+                        onClick={() => onInternalStyle(internal, style)}
+                      >
+                        <Glyph />
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             )

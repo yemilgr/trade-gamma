@@ -1483,14 +1483,6 @@ kbd {
   font-size: 11px;
 }
 
-/* Words, not letters (an internal's lane: Line, Candles) */
-.menu-segmented-style button {
-  width: auto;
-  padding: 0 6px;
-  height: 22px;
-  font-size: 11px;
-}
-
 .menu-segmented-compact button {
   width: 28px;
   height: 22px;
