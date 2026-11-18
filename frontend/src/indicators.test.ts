@@ -354,7 +354,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
+    vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -375,7 +375,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -398,7 +398,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -981,7 +981,7 @@ describe('the Internals group (spec 43)', () => {
 
   test('is its own group of the dropdown, with a TICK switch that is a pane of its own', () => {
     const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
-    expect(group?.ids).toEqual(['tick', 'trin', 'add'])
+    expect(group?.ids).toEqual(['tick', 'trin', 'add', 'vold'])
     const tick = INDICATORS.find(({ id }) => id === 'tick')!
     expect(tick).toMatchObject({ name: 'TICK', title: 'TICK', pane: true, internal: 'tick' })
     expect(tick.tooltip).toBe('NYSE TICK: stocks up-ticking minus down-ticking')
@@ -1009,6 +1009,24 @@ describe('the Internals group (spec 43)', () => {
     expect(lines.add.segments[0].map((p) => p.value)).toEqual([820, -40])
     expect(indicatorLines(candles, '5m').add.notice).toEqual({ text: 'no data from IB', disables: false })
     expect(indicatorLines(candles, '1d').add.notice).toEqual({ text: 'not on 1d', disables: true })
+  })
+
+  test('has a VOLD switch in the group, a lane that draws the recorded samples one per candle', () => {
+    const vold = INDICATORS.find(({ id }) => id === 'vold')!
+    expect(vold).toMatchObject({ name: 'VOLD', title: 'VOLD', pane: true, internal: 'vold' })
+    expect(vold.tooltip).toContain('NYSE VOLD: up volume minus down volume')
+    expect(indicatorLayersOf(undefined).vold).toBe(false)
+    const candles = candlesAt(THU_OPEN, [1, 2])
+    const feed = {
+      history: { vold: [tickAt(THU_OPEN + 4, 85_000_000), tickAt(THU_OPEN + 305, -20_000_000)] },
+      live: {},
+    }
+
+    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
+
+    expect(lines.vold.segments[0].map((p) => p.value)).toEqual([85_000_000, -20_000_000])
+    expect(indicatorLines(candles, '5m').vold.segments).toEqual([])
+    expect(indicatorLines(candles, '5m').vold.notice).toEqual({ text: 'no data from IB', disables: false })
   })
 
   test('is off until the switch is turned on', () => {

@@ -55,6 +55,8 @@ INTERNALS: dict[str, Internal] = {
     "tick": Internal("TICK-NYSE"),
     "trin": Internal("TRIN-NYSE"),
     "add": Internal("AD-NYSE", "bid_ask"),
+    # NYSE up volume in the bid, down volume in the ask (unchanged in bidSize), as IB documents it
+    "vold": Internal("VOL-NYSE", "bid_ask"),
 }
 
 # How often the recorder samples the internals IB has no history of (s)

@@ -127,7 +127,7 @@ async def test_the_line_opens_with_spy_or_qqq_loaded_and_closes_when_they_leave(
     await subscriptions.subscribe(client, [])
     await recorder.record()
 
-    assert ib.market_data_log[-1] == "-AD-NYSE"
+    assert {"-AD-NYSE", "-VOL-NYSE"} <= set(ib.market_data_log[-2:])
 
 
 async def test_nothing_is_recorded_outside_the_regular_session(
@@ -142,7 +142,7 @@ async def test_nothing_is_recorded_outside_the_regular_session(
     await recorder.record()
 
     assert await samples(store, clock) == []
-    assert ib.market_data_log[-1] == "-AD-NYSE"
+    assert {"-AD-NYSE", "-VOL-NYSE"} <= set(ib.market_data_log[-2:])
 
 
 async def test_a_drop_leaves_a_gap_not_a_sample(recorder, subscriptions, ib, store, clock):

@@ -15,7 +15,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'cvd' | 'tick' | 'trin' | 'add' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
+  'vwap' | 'vwapBand' | 'cvd' | 'tick' | 'trin' | 'add' | 'vold' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
 
 // The percents of the ATR the ATR levels can draw, each on or off
 export const ATR_PERCENTS = [25, 50, 75, 100] as const
@@ -250,6 +250,21 @@ const NYSE_ADD: Indicator = {
   notice: (interval) => intradayOnly(interval) ?? { text: 'no data from IB', disables: false },
 }
 
+// The NYSE's VOLD (up volume minus down volume), recorded like ADD: IB documents VOL-NYSE with the up volume
+// in the bid and the down volume in the ask, so with the subscription it may send neither: then it has no data
+const NYSE_VOLD: Indicator = {
+  id: 'vold',
+  name: 'VOLD',
+  title: 'VOLD',
+  color: '--indicator-vold',
+  pane: true,
+  internal: 'vold',
+  tooltip: 'NYSE VOLD: up volume minus down volume',
+  segments: (candles, { interval, internals }) =>
+    laneSegments(candles, interval, internals?.history.vold, internals?.live.vold),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no data from IB', disables: false },
+}
+
 // A candle's volume over the mean of the candles at its time of day in earlier sessions
 const RELATIVE_VOLUME: Indicator = {
   id: 'rvol',
@@ -352,6 +367,7 @@ export const INDICATORS: readonly Indicator[] = [
   NYSE_TICK,
   NYSE_TRIN,
   NYSE_ADD,
+  NYSE_VOLD,
   RELATIVE_VOLUME,
   exponentialAverage(9),
   exponentialAverage(21),
@@ -368,7 +384,7 @@ export const INDICATORS: readonly Indicator[] = [
 // How the dropdown groups the indicators by likeness; the VWAP's band is shown on the VWAP's own line
 export const INDICATOR_GROUPS: readonly { title: string; ids: readonly IndicatorId[] }[] = [
   { title: 'Volume', ids: ['vwap', 'cvd', 'rvol'] },
-  { title: 'Internals', ids: ['tick', 'trin', 'add'] },
+  { title: 'Internals', ids: ['tick', 'trin', 'add', 'vold'] },
   { title: 'Moving averages', ids: ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] },
   { title: 'Levels', ids: ['pdh', 'pdl', 'openingRange', 'atr'] },
 ]

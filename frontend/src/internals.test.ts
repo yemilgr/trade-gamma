@@ -250,8 +250,19 @@ describe('the lanes of the internals pane', () => {
     expect(trinSide(1)).toBe('even')
   })
 
-  test('TRIN is the second lane, ADD the third', () => {
-    expect(INTERNAL_IDS).toEqual(['tick', 'trin', 'add'])
+  test("VOLD's lane has a line at 0 and its value is read in millions, signed", () => {
+    expect(laneLevels('vold')).toEqual([{ price: 0, faint: false }])
+    expect(formatInternal('vold', 85_400_000)).toBe('+85M')
+    expect(formatInternal('vold', -120_000_000)).toBe('-120M')
+    expect(formatInternal('vold', 3_400_000)).toBe('+3.4M')
+    expect(formatInternal('vold', -1_250_000_000)).toBe('-1,250M')
+    expect(formatInternal('vold', 0)).toBe('0')
+    expect(formatInternal('vold', 12_000)).toBe('0')
+    expect(lanesOf({ vold: true, add: true })).toEqual(['add', 'vold'])
+  })
+
+  test('TRIN is the second lane, ADD the third, VOLD the fourth', () => {
+    expect(INTERNAL_IDS).toEqual(['tick', 'trin', 'add', 'vold'])
   })
 })
 

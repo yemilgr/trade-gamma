@@ -58,7 +58,7 @@ def test_a_client_of_a_watchlist_ticker_shares_its_flow_and_leaving_cancels_noth
             client.portal.call(until, lambda: "SPY" in ib.market_data)
             client.portal.call(asyncio.sleep, 0.2)
             assert ib.tick_by_tick_log == ["+SPY"]
-            assert [m for m in ib.market_data_log if "AD-NYSE" not in m] == ["+SPY"]
+            assert [m for m in ib.market_data_log if "-NYSE" not in m] == ["+SPY"]
 
             trade(client, ib, at(0.1), 763.50, 100)
             trade(client, ib, at(1.0), 763.50, 100)
@@ -66,7 +66,7 @@ def test_a_client_of_a_watchlist_ticker_shares_its_flow_and_leaving_cancels_noth
         client.portal.call(asyncio.sleep, 0.2)
 
         assert "SPY" in ib.tick_by_tick and "SPY" in ib.market_data
-        assert ib.tick_by_tick_log == ["+SPY"] and [m for m in ib.market_data_log if "AD-NYSE" not in m] == ["+SPY"]
+        assert ib.tick_by_tick_log == ["+SPY"] and [m for m in ib.market_data_log if "-NYSE" not in m] == ["+SPY"]
 
 
 def test_a_client_of_a_ticker_not_loaded_opens_no_flow_and_a_loaded_one_stays_until_let_go_of(

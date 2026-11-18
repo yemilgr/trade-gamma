@@ -1,7 +1,7 @@
-// The market internals (spec 43): the NYSE's TICK and TRIN, drawn as lanes in a pane
+// The market internals (spec 43): the NYSE's TICK, TRIN, ADD and VOLD, drawn as lanes in a pane
 // under the candles of SPY and QQQ. They come from IB through the backend,
 // not from the candles; this is their model, pure. A lane is one internal's
-// line, so each later internal (TRIN, ADD, VOLD) is one more entry of
+// line, so each later internal is one more entry of
 // INTERNAL_IDS and of the indicators with an `internal`, not new code here.
 
 import type { Notice, Segment } from './indicators.ts'
@@ -10,8 +10,8 @@ import { dateET, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
 // Each internal the backend serves, as its id on the wire; the order is the lanes' top to bottom
-export type InternalId = 'tick' | 'trin' | 'add'
-export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'trin', 'add']
+export type InternalId = 'tick' | 'trin' | 'add' | 'vold'
+export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'trin', 'add', 'vold']
 
 // The tickers whose charts offer them (the backend refuses the rest)
 export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
@@ -108,12 +108,21 @@ const TRIN_LEVELS: readonly LaneLevel[] = [
 
 /** The reference lines drawn across an internal's lane: TICK's 0 and its extremes, TRIN's 1 and faint 0.5 and 2. */
 export function laneLevels(id: InternalId): readonly LaneLevel[] {
-  if (id === 'add') return ADD_LEVELS
+  if (id === 'add' || id === 'vold') return ADD_LEVELS
   return id === 'trin' ? TRIN_LEVELS : TICK_LEVELS.map((price) => ({ price, faint: price !== 0 }))
 }
 
-/** An internal's value as its lane's axis reads it: TICK a whole number, TRIN two decimals. */
+/** A volume difference in millions, signed: +85M, -1,250M; under 10M one decimal (+3.4M), 0 when it rounds to nothing. */
+function formatMillions(value: number): string {
+  const millions = value / 1e6
+  const text = Math.abs(millions) < 10 ? Math.abs(millions).toFixed(1) : Math.round(Math.abs(millions)).toLocaleString('en-US')
+  if (Number(text.replace(/,/g, '')) === 0) return '0'
+  return `${millions < 0 ? '-' : '+'}${text}M`
+}
+
+/** An internal's value as its lane's axis (and any reading of it) shows it: TICK and ADD whole numbers, TRIN two decimals, VOLD in millions. */
 export function formatInternal(id: InternalId, value: number): string {
+  if (id === 'vold') return formatMillions(value)
   return id === 'trin' ? value.toFixed(2) : Math.round(value).toString()
 }
 
