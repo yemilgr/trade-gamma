@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS internal_sample (
   internal     TEXT NOT NULL,
   session_date TEXT NOT NULL,
   time         INTEGER NOT NULL,
-  value        REAL NOT NULL
+  value        REAL NOT NULL,
+  PRIMARY KEY (internal, time)
 );
 CREATE INDEX IF NOT EXISTS internal_sample_session ON internal_sample (internal, session_date, time);
 
@@ -157,6 +158,7 @@ class Store:
     def __init__(self, path: Path):
         self.path = path
         self._ready = False
+        self._internal_pruned: dict[str, date] = {}
         self._init = threading.Lock()
 
     async def save(self, snapshot: Snapshot) -> int:
@@ -228,6 +230,10 @@ class Store:
         """Record the value of a market internal at a Unix time of a session,
         dropping its samples of any other session: only the current one is kept."""
         await asyncio.to_thread(self._save_internal_sample, internal, session, time, value)
+
+    async def internal_session(self, internal: str) -> date | None:
+        """The session of the samples of a market internal the Store holds, None if none."""
+        return await asyncio.to_thread(self._internal_session, internal)
 
     async def internal_samples(self, internal: str, session: date) -> list[dict]:
         """The samples `{time, value}` of a market internal in a session, in time order."""
@@ -583,14 +589,24 @@ class Store:
 
     def _save_internal_sample(self, internal: str, session: date, time: int, value: float):
         with closing(self._connect()) as db, db:
+            # Pruned when the session changes (the first sample after a start included), not on each sample
+            if self._internal_pruned.get(internal) != session:
+                db.execute(
+                    "DELETE FROM internal_sample WHERE internal = ? AND session_date != ?",
+                    (internal, session.isoformat()),
+                )
+                self._internal_pruned[internal] = session
             db.execute(
-                "DELETE FROM internal_sample WHERE internal = ? AND session_date != ?",
-                (internal, session.isoformat()),
-            )
-            db.execute(
-                "INSERT INTO internal_sample VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO internal_sample VALUES (?, ?, ?, ?)",
                 (internal, session.isoformat(), time, value),
             )
+
+    def _internal_session(self, internal: str) -> date | None:
+        with closing(self._connect()) as db:
+            (latest,) = db.execute(
+                "SELECT MAX(session_date) FROM internal_sample WHERE internal = ?", (internal,)
+            ).fetchone()
+        return date.fromisoformat(latest) if latest else None
 
     def _internal_samples(self, internal: str, session: date) -> list[dict]:
         with closing(self._connect()) as db:
@@ -701,6 +717,21 @@ class Store:
                             "ALTER TABLE candle ADD COLUMN premarket INTEGER NOT NULL DEFAULT 0"
                         )
                         db.commit()
+                    # A database from before internal_sample had its key (spec 43)
+                    if not any(row[5] for row in db.execute("PRAGMA table_info(internal_sample)")):
+                        db.executescript(
+                            "ALTER TABLE internal_sample RENAME TO internal_sample_old;"
+                            "DROP INDEX IF EXISTS internal_sample_session;"
+                            "CREATE TABLE internal_sample (internal TEXT NOT NULL,"
+                            " session_date TEXT NOT NULL, time INTEGER NOT NULL,"
+                            " value REAL NOT NULL, PRIMARY KEY (internal, time));"
+                            "CREATE INDEX internal_sample_session"
+                            " ON internal_sample (internal, session_date, time);"
+                            "INSERT OR REPLACE INTO internal_sample"
+                            " SELECT internal, session_date, time, value FROM internal_sample_old"
+                            " ORDER BY rowid;"
+                            "DROP TABLE internal_sample_old;"
+                        )
                 self._ready = True
         return sqlite3.connect(self.path)
 

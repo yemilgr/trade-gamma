@@ -22,7 +22,7 @@ import {
   type Segment,
 } from '../indicators.ts'
 import { NO_INTERNALS, type InternalId, type InternalProblem, type InternalPoint, type InternalsFeed } from '../internals.ts'
-import type { Interval } from '../interval.ts'
+import { intervalSeconds, type Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -200,10 +200,30 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.recompute()
   }
 
-  /** The live value of an internal: the last candle's point. */
-  updateInternal(id: InternalId, point: InternalPoint) {
+  /**
+   * The live value of an internal: the last candle's point. Nothing for an
+   * internal that isn't on. While the last candle already has a point on the
+   * lane, only that point changes (returned, for the lane to update with
+   * it); otherwise everything is worked out again ('all': the lane is
+   * painted again) and a lane that has no point yet may get one.
+   */
+  updateInternal(id: InternalId, point: InternalPoint): { time: number; value: number } | 'all' | null {
+    const indicator = INDICATORS.find((one) => one.internal === id)
+    if (!indicator || !this.on?.[indicator.id]) return null
     this.internals = { ...this.internals, live: { ...this.internals.live, [id]: point } }
+    const last = this.candles[this.candles.length - 1]
+    const line = this.paneLines.find((one) => one.indicator.internal === id)
+    const tail = line?.segments.at(-1)
+    const end = tail?.at(-1)
+    if (last && end && end.time === last.time && this.interval !== null) {
+      // The point falls in the last candle, or it changes nothing there
+      const inside = point.time >= last.time && point.time < last.time + intervalSeconds(this.interval)
+      if (!inside) return null
+      end.value = point.value
+      return { time: end.time, value: end.value }
+    }
     this.recompute()
+    return 'all'
   }
 
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {

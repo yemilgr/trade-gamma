@@ -168,6 +168,10 @@ const NO_DRAWINGS: Drawing[] = []
 const NO_INDICATORS = perIndicator(() => false)
 const NO_SUMMARY: readonly SummaryItem[] = []
 const NO_INTERNAL_HISTORY: Partial<Record<InternalId, readonly InternalPoint[]>> = {}
+/** What the record has of the internals in ids alone: a lane turned off keeps nothing on the chart or in the summary. */
+function pickInternals<T>(record: Partial<Record<InternalId, T>>, ids: readonly InternalId[]) {
+  return Object.fromEntries(ids.filter((id) => id in record).map((id) => [id, record[id]])) as Partial<Record<InternalId, T>>
+}
 const NO_INTERNAL_PROBLEMS: Partial<Record<InternalId, InternalProblem>> = {}
 // The most sessions of an internal's history the backend serves
 const MAX_INTERNAL_SESSIONS = 20
@@ -995,58 +999,85 @@ export function ChartView({
     // Why an internal has none, where IB or the backend said so
     problems: Partial<Record<InternalId, InternalProblem>>
   } | null>(null)
-  useEffect(() => {
-    if (internalsKey === '' || internalSymbol === undefined || internalInterval === undefined || internalSession === undefined) return
-    let current = true
-    const ids = internalsKey.split(',') as InternalId[]
-    Promise.all(
-      ids.map((id) =>
-        fetchInternal(id, internalSymbol, internalInterval, internalSession, internalSessions).then(
-          (points): [InternalId, readonly InternalPoint[], InternalProblem | null] => [id, points, null],
-          // No data: the lane says why (a refused subscription, a silent IB, IB down)
-          (error: unknown): [InternalId, readonly InternalPoint[], InternalProblem | null] => [
-            id,
-            [],
-            error instanceof ApiError ? problemOfError(error.status, error.message) : 'unavailable',
-          ],
-        ),
-      ),
-    ).then((found) => {
-      if (!current) return
-      const problems: Partial<Record<InternalId, InternalProblem>> = {}
-      for (const [id, , problem] of found) if (problem) problems[id] = problem
-      setInternalsHistory({
-        view: internalView,
-        history: Object.fromEntries(found.map(([id, points]) => [id, points])),
-        problems,
-      })
-    })
-    return () => {
-      current = false
-    }
-  }, [internalsKey, internalSymbol, internalInterval, internalSession, internalSessions, internalView, comebacks])
-  const internalHistory =
-    internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.history : NO_INTERNAL_HISTORY
-  const internalProblems =
-    internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.problems : NO_INTERNAL_PROBLEMS
   // The latest live value of each internal, for the header's summary (works whatever the lanes show)
   const [internalValues, setInternalValues] = useState<Partial<Record<InternalId, InternalPoint>>>({})
+  // The ids asked for in this view (and this reconnection), so turning one lane on asks for that one alone:
+  // IB refuses a request identical to one made less than 15 s before
+  const internalsAsked = useRef<{ token: string; ids: Set<InternalId> }>({ token: '', ids: new Set() })
+  useEffect(() => {
+    if (internalsKey === '' || internalSymbol === undefined || internalInterval === undefined || internalSession === undefined) {
+      internalsAsked.current = { token: '', ids: new Set() }
+      return
+    }
+    const token = `${internalView}|${comebacks}`
+    const ids = internalsKey.split(',') as InternalId[]
+    const asked = internalsAsked.current.token === token ? internalsAsked.current.ids : new Set<InternalId>()
+    // A lane turned off forgets what it had: turned on again, it asks again
+    for (const id of [...asked]) if (!ids.includes(id)) asked.delete(id)
+    internalsAsked.current = { token, ids: asked }
+    for (const id of ids.filter((one) => !asked.has(one))) {
+      asked.add(id)
+      fetchInternal(id, internalSymbol, internalInterval, internalSession, internalSessions).then(
+        (points): [readonly InternalPoint[], InternalProblem | null] => [points, null],
+        // No data: the lane says why (a refused subscription, a silent IB, IB down)
+        (error: unknown): [readonly InternalPoint[], InternalProblem | null] => [
+          [],
+          error instanceof ApiError ? problemOfError(error.status, error.message) : 'unavailable',
+        ],
+      ).then(([points, problem]) => {
+        // Not if the view changed or the lane was turned off meanwhile
+        if (internalsAsked.current.token !== token || !internalsAsked.current.ids.has(id)) return
+        setInternalsHistory((old) => {
+          const base = old && old.view === internalView ? old : { view: internalView, history: {}, problems: {} }
+          const problems = { ...base.problems }
+          if (problem) problems[id] = problem
+          else delete problems[id]
+          return { view: internalView, history: { ...base.history, [id]: points }, problems }
+        })
+      })
+    }
+  }, [internalsKey, internalSymbol, internalInterval, internalSession, internalSessions, internalView, comebacks])
+  // What a lane turned off had is not served
+  const internalHistory = useMemo(
+    () =>
+      internalsKey !== '' && internalsHistory?.view === internalView
+        ? pickInternals(internalsHistory.history, internalIds)
+        : NO_INTERNAL_HISTORY,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [internalsKey, internalsHistory, internalView],
+  )
+  const internalProblems = useMemo(
+    () =>
+      internalsKey !== '' && internalsHistory?.view === internalView
+        ? pickInternals(internalsHistory.problems, internalIds)
+        : NO_INTERNAL_PROBLEMS,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [internalsKey, internalsHistory, internalView],
+  )
   const internalsLive = internalsKey !== '' && loaded?.session === null
   useEffect(() => {
     if (!internalsLive) return
     return candleListeners.listenInternal((message) => {
       if ('problem' in message) {
-        // IB refused the line live: the lane says so until the history is fetched again
-        setInternalsHistory((old) =>
-          old && { ...old, problems: { ...old.problems, [message.id]: message.problem } },
-        )
+        // IB refused the line live: the lane says so until it sends a value or the history is fetched again
+        setInternalsHistory((old) => {
+          const base = old && old.view === internalView ? old : { view: internalView, history: {}, problems: {} }
+          return { ...base, problems: { ...base.problems, [message.id]: message.problem } }
+        })
         return
       }
       const { id, time, value } = message
       chartRef.current?.updateInternal(id, { time, value })
       setInternalValues((before) => ({ ...before, [id]: { time, value } }))
+      // A value is the line back: its refusal is over
+      setInternalsHistory((old) => {
+        if (!old || !(id in old.problems)) return old
+        const problems = { ...old.problems }
+        delete problems[id]
+        return { ...old, problems }
+      })
     })
-  }, [candleListeners, internalsLive])
+  }, [candleListeners, internalsLive, internalView])
   const summaryOn = config.internalsSummary && internalsLive && internalIds.length > 0
   // The summary's clock: a value goes to a dash when the session closes with no tick to replace it
   const [summaryNow, setSummaryNow] = useState(() => Date.now())
@@ -1056,8 +1087,10 @@ export function ChartView({
     return () => clearInterval(timer)
   }, [summaryOn])
   const internalsSummary = useMemo(
-    () => (summaryOn ? summaryItems(indicatorLayers, internalValues, summaryNow / 1000) : NO_SUMMARY),
-    [summaryOn, indicatorLayers, internalValues, summaryNow],
+    () =>
+      summaryOn ? summaryItems(indicatorLayers, pickInternals(internalValues, internalIds), summaryNow / 1000) : NO_SUMMARY,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [summaryOn, indicatorLayers, internalValues, summaryNow, internalsKey],
   )
   // The switches stored survive a ticker that has none: they are just not drawn there
   const chartIndicators = useMemo(

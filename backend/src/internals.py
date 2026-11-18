@@ -1,27 +1,27 @@
-"""The market internals (spec 43): the NYSE's TICK and TRIN, read against SPY's and
-QQQ's candles. Unlike the indicators they come from IB, not from the
-candles: their history is the bars of an index, their live value its Level 1
-line, shared with whoever else holds it. Only for SPY and QQQ, and only in the
-regular session (09:30-16:00 ET): outside it IB's values (the pre-market's -2)
-mean nothing.
+"""The market internals (spec 43): the NYSE's TICK, TRIN, ADD and VOLD, read
+against SPY's and QQQ's candles. Unlike the indicators they come from IB, not
+from the candles: their live value is an index's Level 1 line, shared with
+whoever else holds it (InternalsFeed); their history is the bars of the index
+(TICK, TRIN: Internals.history) or, where IB has none (ADD, VOLD), the samples
+the backend recorded (InternalsRecorder, the Store's internal_sample). Only for
+SPY and QQQ, and only in the regular session (09:30-16:00 ET): outside it IB's
+values (the pre-market's -2) mean nothing.
 
-Each internal is one entry of INTERNALS, an index IB lists; the others (ADD,
-VOLD) are meant to be added there."""
+Each internal is one entry of INTERNALS, an index IB lists."""
 
+import asyncio
 import logging
 import math
-from collections.abc import Callable
-import asyncio
 import sqlite3
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal, NamedTuple
 
 from ib_async import Contract, Ticker
 
 from .answers import NoAnswer, answered
-from .candles import CLOSE, OPEN, Interval, _session_bars
+from .candles import CLOSE, INTERVALS, OPEN, Interval, _session_bars
 from .contracts import Contracts, UnknownTicker
 from .models import ET
 from .refused import Refused
@@ -85,6 +85,26 @@ def _in_session(at: datetime) -> bool:
     return local.weekday() < 5 and OPEN <= local.time() < CLOSE
 
 
+def _candle_start(at: datetime, interval: Interval) -> datetime | None:
+    """The start of the regular-session candle (a grid from 09:30 ET) the bar
+    of interval that starts at `at` belongs to, None if it belongs to none. IB
+    clock-aligns the bars of an index asked with the pre-market (a 1-hour bar
+    at 09:00), unlike the candles', so a bar off the grid is the one whose
+    close falls in a candle: the candle its last second is in. A bar that
+    ends after the close has a post-session close: none."""
+    local = at.astimezone(ET)
+    length = INTERVALS[interval].length
+    opens = datetime.combine(local.date(), OPEN, ET)
+    offset = (local.timestamp() - opens.timestamp()) % length.total_seconds()
+    if offset == 0:
+        return local if _in_session(local) else None
+    last = local + length - timedelta(seconds=1)
+    if last.time() >= CLOSE or last.time() < OPEN or local.date() != last.date():
+        return None
+    index = int((last.timestamp() - opens.timestamp()) // length.total_seconds())
+    return opens + length * index
+
+
 def _finite(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and abs(value) < 1e300
 
@@ -100,6 +120,25 @@ def _check(symbol: str, internal: str) -> Internal:
 
 class Internals:
     """The history of the internals."""
+
+    async def _recorded(self, internal: str, session: date | None) -> list[dict]:
+        """The samples of the one session the Store keeps: the current one, or
+        the last there was (a weekend, after midnight, before the first sample
+        of a session that has opened none). Asked for a past session, those
+        of it only if it's the one kept."""
+        if self.store is None:
+            return []
+        kept = await self.store.internal_session(internal)
+        if kept is None:
+            return []
+        local = self.now().astimezone(ET)
+        today = local.date()
+        if session is None and kept != today and local.weekday() < 5 and local.time() >= OPEN:
+            # Today's session is open and has no sample yet: the old ones aren't its
+            return []
+        if session is not None and session != kept:
+            return []
+        return await self.store.internal_samples(internal, kept)
 
     def __init__(
         self,
@@ -133,18 +172,18 @@ class Internals:
         if interval == "1d":
             raise Refused("The market internals are not drawn on the daily interval")
         if listed.recorded:
-            today = self.now().astimezone(ET).date()
-            if self.store is None or (session is not None and session != today):
-                return []
-            return await self.store.internal_samples(internal, today)
+            return await self._recorded(internal, session)
         contract = await self.contracts.internal(listed.symbol)
         refusals: list[str] = []
 
         def on_error(_req_id, code, message, errored=None, *_):
-            # IB's errors reach every listener: only those of this index's request count
-            if (
-                errored is None or getattr(errored, "symbol", None) == listed.symbol
-            ) and _refused_for_permission(code, message):
+            # IB's errors reach every listener: only those naming this index's
+            # contract count (one with no contract can't be told from another
+            # request's, and a refusal that matters ends the request with an
+            # error of its own)
+            if getattr(errored, "symbol", None) == listed.symbol and _refused_for_permission(
+                code, message
+            ):
                 refusals.append(message)
 
         self.ib.errorEvent += on_error
@@ -174,11 +213,14 @@ class Internals:
             self.ib.errorEvent -= on_error
         if refusals and not bars:
             raise NotSubscribed(f"IB has no market data subscription for {listed.symbol}: {refusals[0]}")
-        return [
-            {"time": int(one.date.timestamp()), "value": float(one.close)}
-            for one in bars
-            if isinstance(one.date, datetime) and _in_session(one.date) and _finite(one.close)
-        ]
+        points = []
+        for one in bars:
+            if not (isinstance(one.date, datetime) and _finite(one.close)):
+                continue
+            start = _candle_start(one.date, interval)
+            if start is not None:
+                points.append({"time": int(start.timestamp()), "value": float(one.close)})
+        return points
 
 
 class _Watch:
@@ -333,7 +375,10 @@ class InternalsRecorder:
 
     async def _run(self):
         while True:
-            await self.record()
+            try:
+                await self.record()
+            except Exception:
+                log.exception("Recording the market internals failed; trying again")
             await self._sleep(self.seconds)
 
     def _wanted(self, at: datetime) -> bool:
