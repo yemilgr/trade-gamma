@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   contractNotices,
   contractPrice,
+  drawingKeyOf,
   entryLevel,
   foldSpot,
   positionClosed,
@@ -198,5 +199,12 @@ describe("contractPrice", () => {
   test("is null with neither a price nor candles", () => {
     expect(contractPrice(null, 712345, [])).toBeNull();
     expect(contractPrice(null, null, candles)).toBeNull();
+  });
+});
+
+describe("drawingKeyOf", () => {
+  test("a contract's drawings are kept under its own key, apart from its underlying's", () => {
+    expect(drawingKeyOf({ conId: 123456 })).toBe("opt:123456");
+    expect(drawingKeyOf({ conId: 123456 })).not.toBe("SPY");
   });
 });

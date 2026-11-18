@@ -13,7 +13,7 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
-import { contractNotices, contractPrice, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
+import { contractNotices, contractPrice, drawingKeyOf, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend, sameView, viewOf } from '../earlier.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
@@ -101,6 +101,8 @@ export type ChartReport = {
   loaded: (Subscription & { session: string | null }) | null
   // The ticker shown: none while another one's candles load
   shownSymbol: string | null
+  // What its drawings are saved under: the ticker shown, or `opt:<conId>` for a contract
+  drawingKey: string | null
   // Whether the candles last asked for failed to load
   failed: boolean
   // The latest session to have opened, and the one viewed
@@ -748,9 +750,14 @@ export function ChartView({
   )
   // The drawings of the ticker shown: none while it loads, nor until they
   // have loaded, when the tools can't be used
-  const shownDrawings = shown ? drawingsOf[shown.symbol] : undefined
+  const drawingKey = inContract
+    ? loading || contractId === null
+      ? null
+      : drawingKeyOf({ conId: contractId })
+    : (shown?.symbol ?? null)
+  const shownDrawings = drawingKey === null ? undefined : drawingsOf[drawingKey]
   const drawingsReady = shownDrawings !== undefined
-  const drawingsNotLoaded = shown && !drawingsReady && drawingsFailed.includes(shown.symbol)
+  const drawingsNotLoaded = drawingKey !== null && !drawingsReady && drawingsFailed.includes(drawingKey)
 
   const buttonSymbol = shown?.symbol ?? requested.symbol
   const loadButtons = [
@@ -770,9 +777,12 @@ export function ChartView({
     drawingsHidden && drawingsReady && 'drawings hidden',
     overlaysHidden && 'overlays hidden',
   ].filter((notice): notice is string => typeof notice === 'string')
-  // A contract chart has no GEX, liquidity or drawings to say anything of
+  // A contract chart has no GEX or liquidity to say anything of, but it has drawings
   const shownNotices = inContract
-    ? contractNotices({ closed: contractClosed })
+    ? [
+        ...contractNotices({ closed: contractClosed }),
+        ...notices.filter((notice) => notice === 'drawings not loaded' || notice === 'drawings hidden'),
+      ]
     : notices
 
   // What the top bar shows of it, and the app needs: told on each change
@@ -789,6 +799,7 @@ export function ChartView({
           ? { symbol: loadedSymbol, interval: loadedInterval, session: loadedSession }
           : null,
       shownSymbol,
+      drawingKey,
       failed,
       latestSession,
       session: viewedSession,
@@ -806,6 +817,7 @@ export function ChartView({
       loadedInterval,
       loadedSession,
       shownSymbol,
+      drawingKey,
       failed,
       latestSession,
       viewedSession,
@@ -988,17 +1000,17 @@ export function ChartView({
         selectedDrawing={drawingsHidden ? null : selectedDrawing}
         tool={drawingsReady ? tool : 'cursor'}
         onDrawingCreate={(drawing) => {
-          if (!shown) return
-          onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
+          if (drawingKey === null) return
+          onDrawingChange({ type: 'put', symbol: drawingKey, drawing })
           onDrawingCreated(drawing.id)
         }}
         onDrawingSelect={onDrawingSelect}
         onDrawingChange={(drawing) => {
-          if (shown) onDrawingChange({ type: 'put', symbol: shown.symbol, drawing })
+          if (drawingKey !== null) onDrawingChange({ type: 'put', symbol: drawingKey, drawing })
         }}
         onDrawingRemove={(id) => {
-          if (!shown) return
-          onDrawingChange({ type: 'delete', symbol: shown.symbol, id })
+          if (drawingKey === null) return
+          onDrawingChange({ type: 'delete', symbol: drawingKey, id })
           onDrawingSelect(null)
         }}
         onRemoveAllDrawings={onRemoveAllDrawings}

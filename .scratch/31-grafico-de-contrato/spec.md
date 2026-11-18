@@ -25,7 +25,7 @@ Al hacer clic en una fila de **posición** que sea una opción, el **gráfico ac
 9. As a trader, I want a notice in English on the chart when IB returns no data for the contract, so that I don't mistake an empty chart for a bug.
 10. As a trader, I want the contract chart to hide GEX, liquidity and indicators, so that levels computed for the underlying aren't read against option prices.
 11. As a trader, I want my layers settings left untouched, so that going back to an underlying shows them as I had them.
-12. As a trader, I want drawing tools disabled on the contract chart, so that drawings (saved per ticker) don't mix option prices with the underlying's.
+12. As a trader, I want the drawing tools on the contract chart, saved per contract (`opt:<conId>`, ADR 0014), so that drawings don't mix option prices with the underlying's.
 13. As a trader, I want the layout (1 to 6 charts) not to change when I click, so that the click always does one predictable thing.
 14. As a trader, I want to go back to the underlying with the launcher (⌘K) or by clicking another row, so that no new control is needed.
 15. As a trader, I want the contract chart not to be saved in the layout or in recent tickers, so that a reload brings back my usual underlying.
@@ -48,7 +48,7 @@ Al hacer clic en una fila de **posición** que sea una opción, el **gráfico ac
 - **Failures.** A contract IB doesn't recognise or has no data for gives a rejection with an English reason, shown as a notice on the chart; every IB request goes through `answers.answered`.
 - **Frontend: contract chart is temporary state of the active chart.** It lives outside the persisted layout and the settings, is not a recent ticker, and is lost on reload. Selecting any ticker (launcher, other row) replaces it.
 - **Layers.** While a chart shows a contract, GEX, liquidity and indicators are not requested nor drawn, and the stored layer settings are not modified. Volume and an entry-price line are drawn.
-- **Drawings.** Disabled on a contract chart; nothing is saved under a ticker for it.
+- **Drawings.** Enabled on a contract chart, saved under the contract's own key `opt:<conId>`, never under a ticker (amended, ADR 0014).
 - **Closed or expired position.** If the position leaves the account's positions while shown, the chart stays with the last data and a "Position closed" notice.
 - **Top bar.** Shows the contract's name; interval picker works as usual.
 - **Glossary.** **Gráfico de contrato** is already added to `GLOSSARY.md`. `docs/ARCHITECTURE.md` entries for the touched modules are updated in the same change. No ADR (easy to reverse, no real trade-off).
@@ -60,12 +60,12 @@ A good test checks external behavior (what the endpoint returns, what a row load
 Two seams, no component tests (the repo has none):
 
 1. **Backend, HTTP against the fake `ib_async.IB`** (`tests/conftest.py`; prior art: `test_api.py`, `test_api_premarket.py`, `test_candles_*.py`). Cases: TRADES candles for a `conId`; MIDPOINT when TRADES is empty; unknown contract / no data gives a rejection with its English reason; the live update for a contract subscription; a request that IB never answers ends through `answers.answered`.
-2. **Frontend, vitest on the pure models** (prior art: `account.test.ts`, `layout.test.ts`, `tickerData.test.ts`). Cases: an option position row gives a contract target (id, name, avg entry); stock, future and order rows give what they gave before; the contract chart is not in what the layout saves nor in recent tickers; layers and drawings are off for it while the stored settings stay as they were; a position missing from the account leaves the "Position closed" state.
+2. **Frontend, vitest on the pure models** (prior art: `account.test.ts`, `layout.test.ts`, `tickerData.test.ts`). Cases: an option position row gives a contract target (id, name, avg entry); stock, future and order rows give what they gave before; the contract chart is not in what the layout saves nor in recent tickers; layers are off for it (drawings, since ADR 0014, are on and kept under `opt:<conId>`) while the stored settings stay as they were; a position missing from the account leaves the "Position closed" state.
 
 ## Out of Scope
 
 - Showing the underlying and the contract at the same time (a 2-chart layout); returning to the underlying is manual.
-- GEX, liquidity, indicators, drawings and pre-market on the contract chart.
+- GEX, liquidity, indicators and pre-market on the contract chart (drawings were out of scope here; ADR 0014 brought them in).
 - Persisting the contract chart (layout, recents, reload).
 - Opening a contract chart from open orders, the watchlist or the launcher.
 - Charts for stocks' or futures' own contracts beyond today's behavior.

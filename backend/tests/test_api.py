@@ -1230,6 +1230,22 @@ def test_drawings_are_saved_and_listed_with_ib_down(serve, ports):
     assert listed.json() == [{"id": LINE, "kind": "hline", "price": 763.53}]
 
 
+def test_a_contracts_drawings_are_kept_apart_from_its_underlyings(serve, ports):
+    with serve(ports.free()) as client:
+        client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 763.53})
+        client.put(f"/api/drawings/opt:123456/{OTHER}", json={"kind": "hline", "price": 4.2})
+        spy = client.get("/api/drawings/SPY").json()
+        option = client.get("/api/drawings/opt:123456").json()
+        client.delete("/api/drawings/opt:123456")
+        after = client.get("/api/drawings/opt:123456").json()
+        spy_after = client.get("/api/drawings/SPY").json()
+
+    assert spy == [{"id": LINE, "kind": "hline", "price": 763.53}]
+    assert option == [{"id": OTHER, "kind": "hline", "price": 4.2}]
+    assert after == []
+    assert spy_after == spy
+
+
 def test_a_drawing_keeps_its_color_and_one_outside_the_palette_is_refused(serve, ports):
     with serve(ports.free()) as client:
         bad = client.put(f"/api/drawings/SPY/{LINE}", json={"kind": "hline", "price": 1, "color": "#ff0000"})

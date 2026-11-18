@@ -8,7 +8,7 @@ import {
   type PositionAction,
   type TradingLimits,
 } from './account.ts'
-import { contractOfChart, positionClosed, type ContractTarget } from './contractChart.ts'
+import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
   fetchDrawings,
@@ -480,6 +480,7 @@ function App() {
     requested: { symbol: activeConfig.symbol, interval: activeConfig.interval },
     loaded: null,
     shownSymbol: null,
+    drawingKey: null,
     failed: false,
     latestSession: guessedSession,
     session: guessedSession,
@@ -509,10 +510,21 @@ function App() {
   ].filter((symbol) => symbol !== '')
   const keptTickers = keepTickers(tickers, tickerSymbols)
   if (keptTickers !== tickers) setTickers(keptTickers)
-  const keptDrawings = only(drawingsOf, tickerSymbols)
+  // The drawings kept: those of each ticker on a chart, and of each contract
+  // (`opt:<conId>`, apart from its underlying's)
+  const drawingKeys = [
+    ...tickerSymbols,
+    ...new Set(
+      layout.charts.slice(0, shownCount).flatMap((chart) => {
+        const target = contractOfChart(chart)
+        return target ? [drawingKeyOf(target)] : []
+      }),
+    ),
+  ]
+  const keptDrawings = only(drawingsOf, drawingKeys)
   if (keptDrawings !== drawingsOf) setDrawingsOf(keptDrawings)
-  if (drawingsFailed.some((symbol) => !tickerSymbols.includes(symbol))) {
-    setDrawingsFailed(drawingsFailed.filter((symbol) => tickerSymbols.includes(symbol)))
+  if (drawingsFailed.some((symbol) => !drawingKeys.includes(symbol))) {
+    setDrawingsFailed(drawingsFailed.filter((symbol) => drawingKeys.includes(symbol)))
   }
   // What the charts' candles loaded of, live or not: the socket's
   // subscriptions, and the liquidity recorded of each ticker's session
@@ -984,7 +996,7 @@ function App() {
   // interval, session or profile change), and again when asked to. What
   // still waits to be saved is laid over them, and an answer a save outran
   // is asked again (DrawingsQueue.load)
-  useAskEach(tickerSymbols, drawingsReloads, (symbol, current) => {
+  useAskEach(drawingKeys, drawingsReloads, (symbol, current) => {
     drawingsQueue.load(symbol).then(
       (shown) => {
         if (!current()) return
@@ -1212,16 +1224,17 @@ function App() {
   // nor until they have loaded, when the tools can't be used (removing all
   // would remove what isn't seen)
   const shownSymbol = view.shownSymbol
-  const shownDrawings = shownSymbol === null ? undefined : drawingsOf[shownSymbol]
+  const drawingKey = view.drawingKey
+  const shownDrawings = drawingKey === null ? undefined : drawingsOf[drawingKey]
   const drawingsReady = shownDrawings !== undefined
   const removeSelectedDrawing = useCallback(() => {
-    if (shownSymbol === null || selectedDrawing === null) return
+    if (drawingKey === null || selectedDrawing === null) return
     // A locked drawing stays until it's unlocked
     const locked = shownDrawings?.find((drawing) => drawing.id === selectedDrawing)
     if (locked && isLocked(locked)) return
-    changeDrawings({ type: 'delete', symbol: shownSymbol, id: selectedDrawing })
+    changeDrawings({ type: 'delete', symbol: drawingKey, id: selectedDrawing })
     setSelectedDrawing(null)
-  }, [shownSymbol, shownDrawings, selectedDrawing, changeDrawings])
+  }, [drawingKey, shownDrawings, selectedDrawing, changeDrawings])
 
   // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line,
   // ⌥T (Alt+T) the trend line; with no popup open either (Escape closes it
@@ -1299,7 +1312,7 @@ function App() {
   }
 
   // An option position clicked: its contract shown in the active chart, with
-  // the drawing tool put away since a contract has no drawings
+  // the drawing tool put away (the contract's drawings are its own)
   const loadContract = (target: ContractTarget) => {
     putDrawingToolAway()
     setLayout((before) => updateChart(before, active, { contract: { ...target, over: before.charts[active].symbol } }))
@@ -1459,16 +1472,16 @@ function App() {
           }}
         />
       )}
-      {confirmRemoveAll && shownSymbol !== null && (
+      {confirmRemoveAll && drawingKey !== null && (
         <ConfirmDialog
-          question={`Remove all drawings of ${shownSymbol}?`}
+          question={`Remove all drawings of ${activeContract?.name ?? shownSymbol}?`}
           confirm="Remove"
           onCancel={() => setConfirmRemoveAll(false)}
           onConfirm={() => {
             setConfirmRemoveAll(false)
             setSelectedDrawing(null)
             setTool('cursor')
-            changeDrawings({ type: 'clear', symbol: shownSymbol })
+            changeDrawings({ type: 'clear', symbol: drawingKey })
           }}
         />
       )}

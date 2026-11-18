@@ -3,6 +3,7 @@
 Date: 2026-10-30 · Status: accepted
 
 > Amended by 0013: view preferences now live in the backend too.
+> Amended by 0014: a contract's drawings are kept under `opt:<conId>`, not a ticker.
 
 ## Context
 

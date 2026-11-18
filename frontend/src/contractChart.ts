@@ -15,6 +15,14 @@ export type ContractTarget = {
   symbol: string
 }
 
+/**
+ * The key a contract's drawings are saved under, apart from its underlying's
+ * (option prices and the stock's share no axis): `opt:<conId>`.
+ */
+export function drawingKeyOf(target: Pick<ContractTarget, 'conId'>): string {
+  return `opt:${target.conId}`
+}
+
 /** The line at the price paid, labelled with it. */
 export function entryLevel(avgPrice: number): Level {
   return {
