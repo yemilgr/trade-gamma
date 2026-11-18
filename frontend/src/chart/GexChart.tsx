@@ -52,6 +52,7 @@ import {
   tickBand,
   type InternalId,
   type InternalPoint,
+  type InternalProblem,
 } from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
@@ -174,6 +175,8 @@ type Props = {
   dailyCandles: readonly Candle[]
   // The history of each market internal on (spec 43), as the backend served it for these candles
   internalHistory: Partial<Record<InternalId, readonly InternalPoint[]>>
+  // Why an internal has nothing (no subscription, IB silent), by id
+  internalProblems: Partial<Record<InternalId, InternalProblem>>
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -759,6 +762,7 @@ export function GexChart({
   maSources,
   dailyCandles,
   internalHistory,
+  internalProblems,
   onIndicatorStatuses,
   loading,
   idle = false,
@@ -1563,13 +1567,19 @@ export function GexChart({
     }
   }, [internalHistory])
 
+  useEffect(() => {
+    for (const id of INTERNAL_IDS) {
+      chartRef.current!.indicators.setInternalProblem(id, internalProblems[id] ?? null)
+    }
+  }, [internalProblems])
+
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out
   useEffect(() => {
     paintRvol(chartRef.current!, candles, rvolMode)
     paintCvd(chartRef.current!)
     paintLanes(chartRef.current!)
-  }, [candles, interval, indicatorLayers, theme, rvolMode, internalHistory])
+  }, [candles, interval, indicatorLayers, theme, rvolMode, internalHistory, internalProblems])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)

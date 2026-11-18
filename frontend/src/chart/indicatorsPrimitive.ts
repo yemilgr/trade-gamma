@@ -21,7 +21,7 @@ import {
   type PerIndicator,
   type Segment,
 } from '../indicators.ts'
-import { NO_INTERNALS, type InternalId, type InternalPoint, type InternalsFeed } from '../internals.ts'
+import { NO_INTERNALS, type InternalId, type InternalProblem, type InternalPoint, type InternalsFeed } from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
@@ -188,6 +188,15 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   /** The history of an internal (a lane of the internals pane), as the backend served it. */
   setInternalHistory(id: InternalId, history: readonly InternalPoint[]) {
     this.internals = { ...this.internals, history: { ...this.internals.history, [id]: history } }
+    this.recompute()
+  }
+
+  /** Why an internal has no data, or null once it has (the lane says so). */
+  setInternalProblem(id: InternalId, problem: InternalProblem | null) {
+    const problems = { ...this.internals.problems }
+    if (problem === null) delete problems[id]
+    else problems[id] = problem
+    this.internals = { ...this.internals, problems }
     this.recompute()
   }
 

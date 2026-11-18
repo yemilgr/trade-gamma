@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest'
+import { indicatorLines } from './indicators.ts'
 import {
+  NO_INTERNALS,
+  problemNotice,
+  problemOfError,
   INTERNAL_IDS,
   formatInternal,
   internalNotice,
@@ -291,5 +295,58 @@ describe('tickBand', () => {
     const tokens = Object.values(TICK_BANDS).map(({ color }) => color)
     expect(new Set(tokens).size).toBe(4)
     expect(tokens).not.toContain('--indicator-tick')
+  })
+})
+
+describe('the lanes with no data', () => {
+  test('a refused subscription, a silent IB and the rest each have their own notice', () => {
+    expect(problemOfError(403, 'IB has no market data subscription for TICK-NYSE: ...')).toBe('permission')
+    expect(problemOfError(503, "IB didn't answer the history of TICK-NYSE in 30 s")).toBe('unanswered')
+    expect(problemOfError(503, 'IB is disconnected')).toBe('unavailable')
+    expect(problemOfError(500, 'boom')).toBe('unavailable')
+    expect(problemNotice('permission').text).toBe('no market data permission')
+    expect(problemNotice('unanswered').text).toBe('IB did not answer')
+    expect(problemNotice('unavailable').text).toBe('IB unavailable')
+    expect(problemNotice('permission').disables).toBe(false)
+  })
+
+  test("a lane that draws nothing says why: its problem, else 'no data' for IB's silence", () => {
+    const candles = session(OPEN, 3)
+    const none = indicatorLines(candles, '5m', undefined, undefined, NO_INTERNALS)
+    expect(none.tick.notice?.text).toBe('no data')
+    expect(none.add.notice?.text).toBe('no data from IB')
+    const refused = indicatorLines(candles, '5m', undefined, undefined, {
+      ...NO_INTERNALS,
+      problems: { tick: 'permission', add: 'unanswered' },
+    })
+    expect(refused.tick.notice?.text).toBe('no market data permission')
+    expect(refused.add.notice?.text).toBe('IB did not answer')
+    expect(refused.trin.notice?.text).toBe('no data')
+  })
+
+  test('a lane with points shows no notice even if a problem was reported', () => {
+    const candles = session(OPEN, 3)
+    const lines = indicatorLines(candles, '5m', undefined, undefined, {
+      history: { tick: [{ time: OPEN, value: 5 }] },
+      live: {},
+      problems: { tick: 'permission' },
+    })
+    expect(lines.tick.notice).toBeNull()
+  })
+
+  test('the pre-market and after-hours candles have no points, and a stretch with no history is a gap', () => {
+    const pre = OPEN - 3600
+    const after = OPEN + 6.5 * 3600
+    const candles = [candle(pre), ...session(OPEN, 3), candle(after)]
+    const history = [
+      { time: pre, value: -2 },
+      { time: OPEN, value: 1 },
+      { time: OPEN + 2 * STEP, value: 3 },
+      { time: after, value: -2 },
+    ]
+    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+      [{ time: OPEN, value: 1 }],
+      [{ time: OPEN + 2 * STEP, value: 3 }],
+    ])
   })
 })

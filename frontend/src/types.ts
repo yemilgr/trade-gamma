@@ -311,7 +311,10 @@ export type LiquidityMessage = {
 export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[]; stale: boolean }
 
 // The live value of a market internal (spec 43), at an instant in Unix seconds
-export type InternalMessage = { type: 'internal'; id: InternalId; value: number; time: number }
+export type InternalMessage =
+  | { type: 'internal'; id: InternalId; value: number; time: number }
+  // IB refused the line for want of a subscription
+  | { type: 'internal'; id: InternalId; problem: 'permission' }
 
 // The live quote of what the Open dialog is about to buy or sell
 export type EntryQuoteMessage = {

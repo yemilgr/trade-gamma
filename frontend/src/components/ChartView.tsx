@@ -24,9 +24,11 @@ import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorS
 import {
   INTERNAL_IDS,
   internalsOffered,
+  problemOfError,
   sessionCount,
   type InternalId,
   type InternalPoint,
+  type InternalProblem,
 } from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
@@ -163,6 +165,7 @@ const NO_SAMPLES: BookSample[] = []
 const NO_DRAWINGS: Drawing[] = []
 const NO_INDICATORS = perIndicator(() => false)
 const NO_INTERNAL_HISTORY: Partial<Record<InternalId, readonly InternalPoint[]>> = {}
+const NO_INTERNAL_PROBLEMS: Partial<Record<InternalId, InternalProblem>> = {}
 // The most sessions of an internal's history the backend serves
 const MAX_INTERNAL_SESSIONS = 20
 
@@ -986,6 +989,8 @@ export function ChartView({
   const [internalsHistory, setInternalsHistory] = useState<{
     view: string
     history: Partial<Record<InternalId, readonly InternalPoint[]>>
+    // Why an internal has none, where IB or the backend said so
+    problems: Partial<Record<InternalId, InternalProblem>>
   } | null>(null)
   useEffect(() => {
     if (internalsKey === '' || internalSymbol === undefined || internalInterval === undefined || internalSession === undefined) return
@@ -994,13 +999,24 @@ export function ChartView({
     Promise.all(
       ids.map((id) =>
         fetchInternal(id, internalSymbol, internalInterval, internalSession, internalSessions).then(
-          (points): [InternalId, readonly InternalPoint[]] => [id, points],
-          // No data: the lane says so
-          (): [InternalId, readonly InternalPoint[]] => [id, []],
+          (points): [InternalId, readonly InternalPoint[], InternalProblem | null] => [id, points, null],
+          // No data: the lane says why (a refused subscription, a silent IB, IB down)
+          (error: unknown): [InternalId, readonly InternalPoint[], InternalProblem | null] => [
+            id,
+            [],
+            error instanceof ApiError ? problemOfError(error.status, error.message) : 'unavailable',
+          ],
         ),
       ),
     ).then((found) => {
-      if (current) setInternalsHistory({ view: internalView, history: Object.fromEntries(found) })
+      if (!current) return
+      const problems: Partial<Record<InternalId, InternalProblem>> = {}
+      for (const [id, , problem] of found) if (problem) problems[id] = problem
+      setInternalsHistory({
+        view: internalView,
+        history: Object.fromEntries(found.map(([id, points]) => [id, points])),
+        problems,
+      })
     })
     return () => {
       current = false
@@ -1008,11 +1024,20 @@ export function ChartView({
   }, [internalsKey, internalSymbol, internalInterval, internalSession, internalSessions, internalView, comebacks])
   const internalHistory =
     internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.history : NO_INTERNAL_HISTORY
+  const internalProblems =
+    internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.problems : NO_INTERNAL_PROBLEMS
   const internalsLive = internalsKey !== '' && loaded?.session === null
   useEffect(() => {
     if (!internalsLive) return
-    return candleListeners.listenInternal(({ id, time, value }) => {
-      chartRef.current?.updateInternal(id, { time, value })
+    return candleListeners.listenInternal((message) => {
+      if ('problem' in message) {
+        // IB refused the line live: the lane says so until the history is fetched again
+        setInternalsHistory((old) =>
+          old && { ...old, problems: { ...old.problems, [message.id]: message.problem } },
+        )
+        return
+      }
+      chartRef.current?.updateInternal(message.id, { time: message.time, value: message.value })
     })
   }, [candleListeners, internalsLive])
   // The switches stored survive a ticker that has none: they are just not drawn there
@@ -1055,6 +1080,7 @@ export function ChartView({
         wallSeconds={layers.wallSeconds}
         indicatorLayers={chartIndicators}
         internalHistory={internalHistory}
+        internalProblems={internalProblems}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}

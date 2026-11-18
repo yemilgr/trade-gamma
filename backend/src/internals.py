@@ -20,11 +20,12 @@ from typing import Literal, NamedTuple
 
 from ib_async import Contract, Ticker
 
-from .answers import answered
+from .answers import NoAnswer, answered
 from .candles import CLOSE, OPEN, Interval, _session_bars
 from .contracts import Contracts, UnknownTicker
 from .models import ET
 from .refused import Refused
+from .spot import NOT_SUBSCRIBED, NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
@@ -70,6 +71,13 @@ def value_of(internal: Internal, ticker: Ticker) -> float | None:
     else:
         value = ticker.bid - ticker.ask
     return float(value) if _finite(value) else None
+
+
+def _refused_for_permission(code: int, message: str) -> bool:
+    """Whether an IB error says the account has no subscription for the data
+    asked: 354 and its kin, or 162 (the history's generic error) when it says so."""
+    text = message.lower()
+    return code in NOT_SUBSCRIBED or (code == 162 and ("permission" in text or "subscri" in text))
 
 
 def _in_session(at: datetime) -> bool:
@@ -130,18 +138,42 @@ class Internals:
                 return []
             return await self.store.internal_samples(internal, today)
         contract = await self.contracts.internal(listed.symbol)
-        bars = await answered(
-            _session_bars(
-                self.ib,
-                contract,
-                interval,
-                False,
-                session,
-                max(1, min(sessions, MAX_SESSIONS)),
-                rth=False,
-            ),
-            f"the history of {listed.symbol}",
-        )
+        refusals: list[str] = []
+
+        def on_error(_req_id, code, message, errored=None, *_):
+            # IB's errors reach every listener: only those of this index's request count
+            if (
+                errored is None or getattr(errored, "symbol", None) == listed.symbol
+            ) and _refused_for_permission(code, message):
+                refusals.append(message)
+
+        self.ib.errorEvent += on_error
+        try:
+            bars = await answered(
+                _session_bars(
+                    self.ib,
+                    contract,
+                    interval,
+                    False,
+                    session,
+                    max(1, min(sessions, MAX_SESSIONS)),
+                    rth=False,
+                ),
+                f"the history of {listed.symbol}",
+            )
+        except NoAnswer:
+            raise
+        except Exception as error:
+            # IB may end the request with its error instead of with no bars
+            if refusals:
+                raise NotSubscribed(
+                    f"IB has no market data subscription for {listed.symbol}: {refusals[0]}"
+                ) from error
+            raise
+        finally:
+            self.ib.errorEvent -= on_error
+        if refusals and not bars:
+            raise NotSubscribed(f"IB has no market data subscription for {listed.symbol}: {refusals[0]}")
         return [
             {"time": int(one.date.timestamp()), "value": float(one.close)}
             for one in bars
@@ -169,6 +201,7 @@ class InternalsFeed:
         self.now = now
         self._watches: dict[Listener, _Watch] = {}
         subscriptions.on_reopen.append(self.reopen)
+        subscriptions.ib.errorEvent += self._on_error
 
     async def watch(self, listener: Listener, symbol: str, ids: list[str]):
         """Send listener the value of each of ids (an internal's id) as it
@@ -226,8 +259,19 @@ class InternalsFeed:
                     watch.lines[one] = (contract, new, handler)
 
     def stop(self):
+        self.subscriptions.ib.errorEvent -= self._on_error
         for listener in list(self._watches):
             self.unwatch(listener)
+
+    def _on_error(self, _req_id, code, message, contract=None, *_):
+        """IB refused a line a client watches for want of a subscription: tell
+        the clients watching it, `{type: 'internal', id, problem: 'permission'}`."""
+        if contract is None or not _refused_for_permission(code, message):
+            return
+        for listener, watch in list(self._watches.items()):
+            for one, (held, _ticker, _handler) in watch.lines.items():
+                if held.symbol == contract.symbol:
+                    listener({"type": "internal", "id": one, "problem": "permission"})
 
     def _changed(self, listener: Listener, internal: str, ticker: Ticker):
         at = self.now()

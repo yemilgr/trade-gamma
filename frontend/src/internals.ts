@@ -23,7 +23,30 @@ export type InternalPoint = { time: number; value: number }
 export type InternalsFeed = {
   history: Partial<Record<InternalId, readonly InternalPoint[]>>
   live: Partial<Record<InternalId, InternalPoint>>
+  // Why an internal has nothing from IB, where IB said so (spec 43, ticket 07)
+  problems?: Partial<Record<InternalId, InternalProblem>>
 }
+// What went wrong getting an internal: the account has no subscription for the index, IB left the request
+// unanswered, or IB couldn't be reached
+export type InternalProblem = 'permission' | 'unanswered' | 'unavailable'
+
+/** The problem a failed history request says: the backend's 403 is a missing subscription, its "didn't answer" a silent IB. */
+export function problemOfError(status: number, message: string): InternalProblem {
+  if (status === 403) return 'permission'
+  return /didn.t answer/i.test(message) ? 'unanswered' : 'unavailable'
+}
+
+const PROBLEM_NOTICES: Record<InternalProblem, string> = {
+  permission: 'no market data permission',
+  unanswered: 'IB did not answer',
+  unavailable: 'IB unavailable',
+}
+
+/** What a lane says in place of its line for a problem. */
+export function problemNotice(problem: InternalProblem): Notice {
+  return { text: PROBLEM_NOTICES[problem], disables: false }
+}
+
 export const NO_INTERNALS: InternalsFeed = { history: {}, live: {} }
 
 const OPEN_MINUTE = 9 * 60 + 30

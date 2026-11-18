@@ -2,7 +2,7 @@
 // interval shown (the one in progress too), as TradingView does
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
-import { laneSegments, type InternalId, type InternalsFeed } from './internals.ts'
+import { laneSegments, problemNotice, type InternalId, type InternalsFeed } from './internals.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
 import { isPremarket, regularCandles } from './premarket.ts'
@@ -422,11 +422,17 @@ export function indicatorLines(
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
+    // A lane IB said it can't serve says that, not the generic notice
+    const problem = indicator.internal ? internals?.problems?.[indicator.internal] : undefined
     // The ATR levels' headline number, for what's compared with it
     const value = indicator.id === 'atr' && interval !== '1d' ? atr(candles) : null
     return {
       segments,
-      notice: drawsNothing ? indicator.notice(interval, candles, settings) : null,
+      notice: !drawsNothing
+        ? null
+        : interval !== '1d' && problem
+          ? problemNotice(problem)
+          : indicator.notice(interval, candles, settings),
       ...(value === null ? {} : { value }),
     }
   })
