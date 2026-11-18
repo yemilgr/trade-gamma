@@ -10,6 +10,8 @@ import {
   laneSegments,
   sessionCount,
   trinSide,
+  tickBand,
+  TICK_BANDS,
 } from './internals.ts'
 import type { Candle } from './types.ts'
 
@@ -192,13 +194,17 @@ describe('the lanes of the internals pane', () => {
     expect(lanesOf({ tick: false, trin: false })).toEqual([])
   })
 
-  test("TRIN's lane has a line at 1 and faint ones at 0.5 and 2; TICK's only one at 0", () => {
+  test("TRIN's lane has a line at 1 and faint ones at 0.5 and 2; TICK's at 0 and its faint extremes", () => {
     expect(laneLevels('trin')).toEqual([
       { price: 1, faint: false },
       { price: 0.5, faint: true },
       { price: 2, faint: true },
     ])
-    expect(laneLevels('tick')).toEqual([{ price: 0, faint: false }])
+    expect(laneLevels('tick')).toEqual([
+      { price: 600, faint: true },
+      { price: 0, faint: false },
+      { price: -600, faint: true },
+    ])
   })
 
   test("TRIN's value is read to two decimals, TICK's as a whole number", () => {
@@ -215,5 +221,33 @@ describe('the lanes of the internals pane', () => {
 
   test('TRIN is the second lane', () => {
     expect(INTERNAL_IDS).toEqual(['tick', 'trin'])
+  })
+})
+
+describe('tickBand', () => {
+  test('0 and up to +600 inclusive is the upper middle band', () => {
+    expect(tickBand(0)).toBe('up')
+    expect(tickBand(250)).toBe('up')
+    expect(tickBand(600)).toBe('up')
+  })
+  test('past +600 is the high band', () => {
+    expect(tickBand(601)).toBe('high')
+    expect(tickBand(1200)).toBe('high')
+  })
+  test('below 0 down to -600 inclusive is the lower middle band', () => {
+    expect(tickBand(-0.5)).toBe('down')
+    expect(tickBand(-600)).toBe('down')
+  })
+  test('past -600 is the low band', () => {
+    expect(tickBand(-601)).toBe('low')
+  })
+  test('a missing value has no band', () => {
+    expect(tickBand(undefined)).toBeNull()
+    expect(tickBand(NaN)).toBeNull()
+  })
+  test('each band has its own color token', () => {
+    const tokens = Object.values(TICK_BANDS).map(({ color }) => color)
+    expect(new Set(tokens).size).toBe(4)
+    expect(tokens).not.toContain('--indicator-tick')
   })
 })

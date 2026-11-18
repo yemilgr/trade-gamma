@@ -91,18 +91,15 @@ export function lanesOf(on: Partial<Record<InternalId, boolean>>): InternalId[] 
 
 // The reference lines of each lane: its own, and which are faint
 export type LaneLevel = { price: number; faint: boolean }
-const LANE_LEVELS: Record<InternalId, readonly LaneLevel[]> = {
-  tick: [{ price: 0, faint: false }],
-  trin: [
-    { price: 1, faint: false },
-    { price: 0.5, faint: true },
-    { price: 2, faint: true },
-  ],
-}
+const TRIN_LEVELS: readonly LaneLevel[] = [
+  { price: 1, faint: false },
+  { price: 0.5, faint: true },
+  { price: 2, faint: true },
+]
 
-/** The reference lines drawn across an internal's lane. */
+/** The reference lines drawn across an internal's lane: TICK's 0 and its extremes, TRIN's 1 and faint 0.5 and 2. */
 export function laneLevels(id: InternalId): readonly LaneLevel[] {
-  return LANE_LEVELS[id]
+  return id === 'trin' ? TRIN_LEVELS : TICK_LEVELS.map((price) => ({ price, faint: price !== 0 }))
 }
 
 /** An internal's value as its lane's axis reads it: TICK a whole number, TRIN two decimals. */
@@ -145,4 +142,30 @@ export function internalsWatchOf(
   const ids = INTERNAL_IDS.filter((id) => live.some(({ on }) => on[id]))
   if (ids.length === 0) return null
   return { symbol: live.find(({ on }) => ids.some((id) => on[id]))!.symbol.trim().toUpperCase(), ids }
+}
+
+// The levels the TICK lane draws faint lines at: the extremes and the zero line
+export const TICK_EXTREME = 600
+export const TICK_LEVELS: readonly number[] = [TICK_EXTREME, 0, -TICK_EXTREME]
+
+export type TickBand = 'high' | 'up' | 'down' | 'low'
+
+// Each band's color token (a CSS variable of every theme, apart from the GEX levels' and the other indicators')
+export const TICK_BANDS: Record<TickBand, { color: string }> = {
+  high: { color: '--indicator-tick-high' },
+  up: { color: '--indicator-tick-up' },
+  down: { color: '--indicator-tick-down' },
+  low: { color: '--indicator-tick-low' },
+}
+
+/**
+ * The band a TICK value is in: past +600, 0 to +600, -600 to 0 (0 is in the
+ * upper one), or past -600; the limits themselves are in the middle bands.
+ * None for a missing value.
+ */
+export function tickBand(value: number | undefined): TickBand | null {
+  if (value === undefined || Number.isNaN(value)) return null
+  if (value > TICK_EXTREME) return 'high'
+  if (value >= 0) return 'up'
+  return value >= -TICK_EXTREME ? 'down' : 'low'
 }

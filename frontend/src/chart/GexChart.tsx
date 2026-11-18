@@ -44,7 +44,15 @@ import {
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
-import { formatInternal, INTERNAL_IDS, laneLevels, type InternalId, type InternalPoint } from '../internals.ts'
+import {
+  formatInternal,
+  INTERNAL_IDS,
+  laneLevels,
+  TICK_BANDS,
+  tickBand,
+  type InternalId,
+  type InternalPoint,
+} from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
@@ -605,7 +613,12 @@ function paintLanes(current: Chart) {
     series.setData(
       current.allCandles.map(({ time }) => {
         const value = values.get(time)
-        return value === undefined ? { time: time as UTCTimestamp } : { time: time as UTCTimestamp, value }
+        if (value === undefined) return { time: time as UTCTimestamp }
+        // TICK's line changes color by band, a point at a time
+        const band = indicator.internal === 'tick' ? tickBand(value) : null
+        return band
+          ? { time: time as UTCTimestamp, value, color: cssColor(TICK_BANDS[band].color) }
+          : { time: time as UTCTimestamp, value }
       }),
     )
   }
