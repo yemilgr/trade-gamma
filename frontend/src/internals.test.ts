@@ -6,6 +6,8 @@ import {
   internalsWatchOf,
   laneSegments,
   sessionCount,
+  tickBand,
+  TICK_BANDS,
 } from './internals.ts'
 import type { Candle } from './types.ts'
 
@@ -173,5 +175,33 @@ describe('what the socket watches', () => {
         { symbol: 'SPY', interval: '5m', session: null, on: { tick: false } },
       ]),
     ).toBeNull()
+  })
+})
+
+describe('tickBand', () => {
+  test('0 and up to +600 inclusive is the upper middle band', () => {
+    expect(tickBand(0)).toBe('up')
+    expect(tickBand(250)).toBe('up')
+    expect(tickBand(600)).toBe('up')
+  })
+  test('past +600 is the high band', () => {
+    expect(tickBand(601)).toBe('high')
+    expect(tickBand(1200)).toBe('high')
+  })
+  test('below 0 down to -600 inclusive is the lower middle band', () => {
+    expect(tickBand(-0.5)).toBe('down')
+    expect(tickBand(-600)).toBe('down')
+  })
+  test('past -600 is the low band', () => {
+    expect(tickBand(-601)).toBe('low')
+  })
+  test('a missing value has no band', () => {
+    expect(tickBand(undefined)).toBeNull()
+    expect(tickBand(NaN)).toBeNull()
+  })
+  test('each band has its own color token', () => {
+    const tokens = Object.values(TICK_BANDS).map(({ color }) => color)
+    expect(new Set(tokens).size).toBe(4)
+    expect(tokens).not.toContain('--indicator-tick')
   })
 })

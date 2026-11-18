@@ -44,7 +44,14 @@ import {
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
-import { INTERNAL_IDS, type InternalId, type InternalPoint } from '../internals.ts'
+import {
+  INTERNAL_IDS,
+  TICK_BANDS,
+  TICK_LEVELS,
+  tickBand,
+  type InternalId,
+  type InternalPoint,
+} from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
@@ -589,14 +596,17 @@ function paintLanes(current: Chart) {
         },
         first + lane,
       )
-      series.createPriceLine({
-        price: 0,
-        color: cssColor('--text-muted'),
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: false,
-        title: '',
-      })
+      // TICK's reference lines: zero and the extremes (±600); any other lane has just its zero line
+      for (const price of indicator.internal === 'tick' ? TICK_LEVELS : [0]) {
+        series.createPriceLine({
+          price,
+          color: cssColor('--text-muted'),
+          lineWidth: 1,
+          lineStyle: price === 0 ? LineStyle.Dashed : LineStyle.Dotted,
+          axisLabelVisible: false,
+          title: '',
+        })
+      }
       current.chart.panes()[first + lane]?.setStretchFactor(0.25)
       current.laneSeries.set(indicator.internal!, series)
     })
@@ -608,7 +618,12 @@ function paintLanes(current: Chart) {
     series.setData(
       current.allCandles.map(({ time }) => {
         const value = values.get(time)
-        return value === undefined ? { time: time as UTCTimestamp } : { time: time as UTCTimestamp, value }
+        if (value === undefined) return { time: time as UTCTimestamp }
+        // TICK's line changes color by band, a point at a time
+        const band = indicator.internal === 'tick' ? tickBand(value) : null
+        return band
+          ? { time: time as UTCTimestamp, value, color: cssColor(TICK_BANDS[band].color) }
+          : { time: time as UTCTimestamp, value }
       }),
     )
   }

@@ -115,3 +115,29 @@ export function internalsWatchOf(
   if (ids.length === 0) return null
   return { symbol: live.find(({ on }) => ids.some((id) => on[id]))!.symbol.trim().toUpperCase(), ids }
 }
+
+// The levels the TICK lane draws faint lines at: the extremes and the zero line
+export const TICK_EXTREME = 600
+export const TICK_LEVELS: readonly number[] = [TICK_EXTREME, 0, -TICK_EXTREME]
+
+export type TickBand = 'high' | 'up' | 'down' | 'low'
+
+// Each band's color token (a CSS variable of every theme, apart from the GEX levels' and the other indicators')
+export const TICK_BANDS: Record<TickBand, { color: string }> = {
+  high: { color: '--indicator-tick-high' },
+  up: { color: '--indicator-tick-up' },
+  down: { color: '--indicator-tick-down' },
+  low: { color: '--indicator-tick-low' },
+}
+
+/**
+ * The band a TICK value is in: past +600, 0 to +600, -600 to 0 (0 is in the
+ * upper one), or past -600; the limits themselves are in the middle bands.
+ * None for a missing value.
+ */
+export function tickBand(value: number | undefined): TickBand | null {
+  if (value === undefined || Number.isNaN(value)) return null
+  if (value > TICK_EXTREME) return 'high'
+  if (value >= 0) return 'up'
+  return value >= -TICK_EXTREME ? 'down' : 'low'
+}
