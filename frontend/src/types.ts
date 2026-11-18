@@ -1,3 +1,4 @@
+import type { InternalId } from './internals.ts'
 import type { LoadedMessage } from './loaded.ts'
 import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
@@ -309,6 +310,9 @@ export type LiquidityMessage = {
 // The watchlist's live quotes, in the list's order (spec 23)
 export type WatchlistMessage = { type: 'watchlist'; quotes: Quote[]; stale: boolean }
 
+// The live value of a market internal (spec 43), at an instant in Unix seconds
+export type InternalMessage = { type: 'internal'; id: InternalId; value: number; time: number }
+
 // The live quote of what the Open dialog is about to buy or sell
 export type EntryQuoteMessage = {
   type: 'entry_quote'
@@ -362,6 +366,7 @@ export type ServerMessage =
   | AccountMessage
   | WatchlistMessage
   | EntryQuoteMessage
+  | InternalMessage
   | ChainQuotesMessage
   | ContractSpotMessage
   | LiveMessage

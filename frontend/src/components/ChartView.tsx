@@ -3,6 +3,7 @@ import { sameGreeks } from '../contractGreeks.ts'
 import {
   ApiError,
   fetchCandles,
+  fetchInternal,
   fetchContractCandles,
   fetchEarlierCandles,
   fetchProfile,
@@ -20,6 +21,13 @@ import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
+import {
+  INTERNAL_IDS,
+  internalsOffered,
+  sessionCount,
+  type InternalId,
+  type InternalPoint,
+} from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
@@ -154,6 +162,9 @@ const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
 const NO_SAMPLES: BookSample[] = []
 const NO_DRAWINGS: Drawing[] = []
 const NO_INDICATORS = perIndicator(() => false)
+const NO_INTERNAL_HISTORY: Partial<Record<InternalId, readonly InternalPoint[]>> = {}
+// The most sessions of an internal's history the backend serves
+const MAX_INTERNAL_SESSIONS = 20
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -961,6 +972,55 @@ export function ChartView({
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
     return placeMarks(marksOf(fillMarks, target), drawnCandles)
   }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles])
+  // The market internals (spec 43) of SPY and QQQ: the history of each one on, for the candles shown,
+  // and, in the live view, their live values, which go straight to the chart
+  const internalsShownOn =
+    !inContract && !idle && !loading && loaded !== null && loaded.interval !== '1d' && internalsOffered(loaded.symbol, false)
+  const internalIds = INTERNAL_IDS.filter((id) => internalsShownOn && config.indicators[id])
+  const internalsKey = internalIds.join()
+  const internalSymbol = loaded?.symbol
+  const internalInterval = loaded?.interval
+  const internalSession = loaded?.session
+  const internalSessions = Math.min(Math.max(sessionCount(drawnCandles), 1), MAX_INTERNAL_SESSIONS)
+  const internalView = `${internalSymbol}|${internalInterval}|${internalSession}|${internalSessions}`
+  const [internalsHistory, setInternalsHistory] = useState<{
+    view: string
+    history: Partial<Record<InternalId, readonly InternalPoint[]>>
+  } | null>(null)
+  useEffect(() => {
+    if (internalsKey === '' || internalSymbol === undefined || internalInterval === undefined || internalSession === undefined) return
+    let current = true
+    const ids = internalsKey.split(',') as InternalId[]
+    Promise.all(
+      ids.map((id) =>
+        fetchInternal(id, internalSymbol, internalInterval, internalSession, internalSessions).then(
+          (points): [InternalId, readonly InternalPoint[]] => [id, points],
+          // No data: the lane says so
+          (): [InternalId, readonly InternalPoint[]] => [id, []],
+        ),
+      ),
+    ).then((found) => {
+      if (current) setInternalsHistory({ view: internalView, history: Object.fromEntries(found) })
+    })
+    return () => {
+      current = false
+    }
+  }, [internalsKey, internalSymbol, internalInterval, internalSession, internalSessions, internalView, comebacks])
+  const internalHistory =
+    internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.history : NO_INTERNAL_HISTORY
+  const internalsLive = internalsKey !== '' && loaded?.session === null
+  useEffect(() => {
+    if (!internalsLive) return
+    return candleListeners.listenInternal(({ id, time, value }) => {
+      chartRef.current?.updateInternal(id, { time, value })
+    })
+  }, [candleListeners, internalsLive])
+  // The switches stored survive a ticker that has none: they are just not drawn there
+  const chartIndicators = useMemo(
+    () => (overlaysHidden || inContract ? NO_INDICATORS : { ...indicatorLayers, tick: indicatorLayers.tick && internalsOffered(shown?.symbol ?? requested.symbol, false) }),
+    [overlaysHidden, inContract, indicatorLayers, shown?.symbol, requested.symbol],
+  )
+
   return (
     <div className="chart-view">
       <GexChart
@@ -987,7 +1047,8 @@ export function ChartView({
         mapFloor={layers.mapFloor}
         wallFloor={layers.wallFloor}
         wallSeconds={layers.wallSeconds}
-        indicatorLayers={overlaysHidden || inContract ? NO_INDICATORS : indicatorLayers}
+        indicatorLayers={chartIndicators}
+        internalHistory={internalHistory}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}

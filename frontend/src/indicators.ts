@@ -2,6 +2,7 @@
 // interval shown (the one in progress too), as TradingView does
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
+import { laneSegments, type InternalId, type InternalsFeed } from './internals.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
 import { isPremarket, regularCandles } from './premarket.ts'
@@ -14,7 +15,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'cvd' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
+  'vwap' | 'vwapBand' | 'cvd' | 'tick' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
 
 // The percents of the ATR the ATR levels can draw, each on or off
 export const ATR_PERCENTS = [25, 50, 75, 100] as const
@@ -71,7 +72,12 @@ export function orMinutesOf(value: unknown): OrMinutes {
 }
 // What an indicator is worked out with besides the candles
 // `daily`: the ticker's daily candles, for the moving averages on the daily source
-export type IndicatorContext = IndicatorSettings & { interval: Interval; daily?: readonly Candle[] }
+// `internals`: what the chart has heard of the market internals (their lanes draw it)
+export type IndicatorContext = IndicatorSettings & {
+  interval: Interval
+  daily?: readonly Candle[]
+  internals?: InternalsFeed
+}
 
 // Why an indicator draws nothing over candles that are there, said beside
 // its switch, and whether that switch is then disabled
@@ -91,6 +97,10 @@ export type Indicator = {
   bars?: true
   // Not drawn over the candles: a line in a pane of its own under them (`segments` is its line)
   pane?: true
+  // A lane of the market internals' pane (spec 43): the internal it draws, from the backend, not the candles
+  internal?: InternalId
+  // What the dropdown says of it on hover
+  tooltip?: string
   // A filled band instead of a line: its upper edge is `segments`, its lower this
   lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // Several lines, each with its own axis label, instead of one: `segments` is the main one
@@ -196,6 +206,20 @@ const CUMULATIVE_DELTA: Indicator = {
   notice: (interval) => intradayOnly(interval) ?? { text: 'no volume', disables: true },
 }
 
+// The NYSE's TICK, a lane of the internals pane: from IB through the backend, not from the candles
+const NYSE_TICK: Indicator = {
+  id: 'tick',
+  name: 'TICK',
+  title: 'TICK',
+  color: '--indicator-tick',
+  pane: true,
+  internal: 'tick',
+  tooltip: 'NYSE TICK: stocks up-ticking minus down-ticking',
+  segments: (candles, { interval, internals }) =>
+    laneSegments(candles, interval, internals?.history.tick, internals?.live.tick),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no data', disables: false },
+}
+
 // A candle's volume over the mean of the candles at its time of day in earlier sessions
 const RELATIVE_VOLUME: Indicator = {
   id: 'rvol',
@@ -295,6 +319,7 @@ export const INDICATORS: readonly Indicator[] = [
   SESSION_VWAP,
   VWAP_BAND,
   CUMULATIVE_DELTA,
+  NYSE_TICK,
   RELATIVE_VOLUME,
   exponentialAverage(9),
   exponentialAverage(21),
@@ -311,6 +336,7 @@ export const INDICATORS: readonly Indicator[] = [
 // How the dropdown groups the indicators by likeness; the VWAP's band is shown on the VWAP's own line
 export const INDICATOR_GROUPS: readonly { title: string; ids: readonly IndicatorId[] }[] = [
   { title: 'Volume', ids: ['vwap', 'cvd', 'rvol'] },
+  { title: 'Internals', ids: ['tick'] },
   { title: 'Moving averages', ids: ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] },
   { title: 'Levels', ids: ['pdh', 'pdl', 'openingRange', 'atr'] },
 ]
@@ -339,11 +365,12 @@ export function indicatorLines(
   interval: Interval,
   settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
   daily?: readonly Candle[],
+  internals?: InternalsFeed,
 ): PerIndicator<IndicatorLine> {
   // The pre-market candles (spec 30) are there only when the setting is on, and count for the indicators that
   // are of the whole day; the opening range, the previous day's levels and the previous close are of the regular hours
   const candles = allCandles
-  const context = { ...settings, interval, daily }
+  const context = { ...settings, interval, daily, internals }
   return perIndicator((indicator) => {
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0

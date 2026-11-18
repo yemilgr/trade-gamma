@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'vitest'
+import {
+  INTERNAL_IDS,
+  internalNotice,
+  internalsOffered,
+  internalsWatchOf,
+  laneSegments,
+  sessionCount,
+} from './internals.ts'
+import type { Candle } from './types.ts'
+
+// Thursday 22 Oct 2026, 09:30 ET (13:30 UTC), 5-minute candles
+const OPEN = Date.UTC(2026, 9, 22, 13, 30) / 1000
+const STEP = 300
+
+function candle(time: number): Candle {
+  return { time, open: 1, high: 1, low: 1, close: 1, volume: null }
+}
+
+// The candles of a session from its first 5-minute slot, n of them
+function session(start: number, n: number): Candle[] {
+  return Array.from({ length: n }, (_, i) => candle(start + i * STEP))
+}
+
+describe('the internals offered', () => {
+  test('only on SPY and QQQ, whatever the case, and never on a contract', () => {
+    expect(internalsOffered('SPY', false)).toBe(true)
+    expect(internalsOffered('qqq', false)).toBe(true)
+    expect(internalsOffered('AAPL', false)).toBe(false)
+    expect(internalsOffered('SPX', false)).toBe(false)
+    expect(internalsOffered('SPY', true)).toBe(false)
+    expect(internalsOffered(null, false)).toBe(false)
+  })
+
+  test('their notice says why not: the ticker first, then the daily interval', () => {
+    expect(internalNotice('AAPL', '5m')).toEqual({ text: 'SPY and QQQ only', disables: true })
+    expect(internalNotice('AAPL', '1d')).toEqual({ text: 'SPY and QQQ only', disables: true })
+    expect(internalNotice('SPY', '1d')).toEqual({ text: 'not on 1d', disables: true })
+    expect(internalNotice('SPY', '5m')).toBeNull()
+    expect(internalNotice(null, '5m')).toEqual({ text: 'SPY and QQQ only', disables: true })
+  })
+
+  test('TICK is the first lane', () => {
+    expect(INTERNAL_IDS[0]).toBe('tick')
+  })
+})
+
+describe("a lane's points", () => {
+  test('one point per candle, the value of the bar that starts with it', () => {
+    const candles = session(OPEN, 3)
+    const history = [
+      { time: OPEN, value: 100 },
+      { time: OPEN + STEP, value: -50 },
+      { time: OPEN + 2 * STEP, value: 0 },
+    ]
+
+    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+      [
+        { time: OPEN, value: 100 },
+        { time: OPEN + STEP, value: -50 },
+        { time: OPEN + 2 * STEP, value: 0 },
+      ],
+    ])
+  })
+
+  test('a candle with no value is a gap, not an interpolated line', () => {
+    const candles = session(OPEN, 4)
+    const history = [
+      { time: OPEN, value: 1 },
+      { time: OPEN + STEP, value: 2 },
+      { time: OPEN + 3 * STEP, value: 4 },
+    ]
+
+    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+      [
+        { time: OPEN, value: 1 },
+        { time: OPEN + STEP, value: 2 },
+      ],
+      [{ time: OPEN + 3 * STEP, value: 4 }],
+    ])
+  })
+
+  test('nothing is drawn at the pre-market or after-hours candles', () => {
+    // 09:25 ET is before the open; 16:00 ET is after the last candle
+    const early = OPEN - STEP
+    const late = OPEN + 78 * STEP
+    const candles = [candle(early), ...session(OPEN, 2), candle(late)]
+    const history = [early, OPEN, OPEN + STEP, late].map((time) => ({ time, value: 7 }))
+
+    const points = laneSegments(candles, '5m', history, undefined).flat()
+
+    expect(points.map((p) => p.time)).toEqual([OPEN, OPEN + STEP])
+  })
+
+  test('two sessions are two stretches, whatever lies between them', () => {
+    const next = OPEN + 86400
+    const candles = [...session(OPEN, 2), ...session(next, 2)]
+    const history = candles.map(({ time }) => ({ time, value: 3 }))
+
+    expect(laneSegments(candles, '5m', history, undefined)).toHaveLength(2)
+  })
+
+  test("the live value moves the last candle's point", () => {
+    const candles = session(OPEN, 2)
+    const history = [
+      { time: OPEN, value: 10 },
+      { time: OPEN + STEP, value: 20 },
+    ]
+    const live = { time: OPEN + STEP + 42, value: 412 }
+
+    const [points] = laneSegments(candles, '5m', history, live)
+
+    expect(points.map((p) => p.value)).toEqual([10, 412])
+  })
+
+  test('the live value makes the point of a live candle history has not reached', () => {
+    const candles = session(OPEN, 2)
+
+    expect(laneSegments(candles, '5m', [{ time: OPEN, value: 10 }], { time: OPEN + STEP + 1, value: -3 })).toEqual([
+      [
+        { time: OPEN, value: 10 },
+        { time: OPEN + STEP, value: -3 },
+      ],
+    ])
+  })
+
+  test('a live value of another candle than the last moves nothing', () => {
+    const candles = session(OPEN, 2)
+    const history = [
+      { time: OPEN, value: 10 },
+      { time: OPEN + STEP, value: 20 },
+    ]
+
+    const [points] = laneSegments(candles, '5m', history, { time: OPEN + 5 * STEP, value: 99 })
+
+    expect(points.map((p) => p.value)).toEqual([10, 20])
+  })
+
+  test('none with no history and no live value, or with no candles', () => {
+    expect(laneSegments(session(OPEN, 2), '5m', undefined, undefined)).toEqual([])
+    expect(laneSegments([], '5m', [{ time: OPEN, value: 1 }], undefined)).toEqual([])
+  })
+
+  test('none on the daily interval', () => {
+    expect(laneSegments(session(OPEN, 2), '1d', [{ time: OPEN, value: 1 }], undefined)).toEqual([])
+  })
+})
+
+describe('the sessions to ask the history for', () => {
+  test('the distinct ET dates of the candles', () => {
+    expect(sessionCount([...session(OPEN, 3), ...session(OPEN + 86400, 3)])).toBe(2)
+    expect(sessionCount([])).toBe(0)
+  })
+})
+
+describe('what the socket watches', () => {
+  const on = { tick: true } as const
+
+  test('the internals on in the live charts of SPY and QQQ', () => {
+    expect(
+      internalsWatchOf([
+        { symbol: 'AAPL', interval: '5m', session: null, on },
+        { symbol: 'qqq', interval: '5m', session: null, on },
+      ]),
+    ).toEqual({ symbol: 'QQQ', ids: ['tick'] })
+  })
+
+  test('not a past session, the daily interval or a switch that is off', () => {
+    expect(
+      internalsWatchOf([
+        { symbol: 'SPY', interval: '5m', session: '2026-10-21', on },
+        { symbol: 'SPY', interval: '1d', session: null, on },
+        { symbol: 'SPY', interval: '5m', session: null, on: { tick: false } },
+      ]),
+    ).toBeNull()
+  })
+})

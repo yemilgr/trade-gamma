@@ -15,6 +15,8 @@ import {
   type MaSources,
   type OrMinutes,
 } from '../indicators.ts'
+import { internalNotice } from '../internals.ts'
+import type { Interval } from '../interval.ts'
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
@@ -40,6 +42,10 @@ type Props = {
   layers: IndicatorLayers
   // Whether each draws a line over the candles on the chart, and if not, why
   statuses: IndicatorStatuses
+  // The ticker of the chart shown, none for an option contract's: it has no internals
+  internalsSymbol: string | null
+  // The interval of the chart shown
+  interval: Interval
   onLayers: (layers: IndicatorLayers) => void
   // How RVOL is shown
   rvolMode: RvolMode
@@ -62,6 +68,8 @@ type Props = {
 export function IndicatorsMenu({
   layers,
   statuses,
+  internalsSymbol,
+  interval,
   onLayers,
   rvolMode,
   onRvolMode,
@@ -82,11 +90,12 @@ export function IndicatorsMenu({
       title="Indicators"
       summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents, maSources })}
     >
-      {INDICATOR_GROUPS.map(({ title, ids }) => (
+      {INDICATOR_GROUPS.filter(({ title }) => title !== 'Internals' || internalsSymbol !== null).map(({ title, ids }) => (
         <fieldset key={title} className="menu-group">
           <legend>{title}</legend>
-          {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash }) => {
-          const { notice } = statuses[id]
+          {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash, internal, tooltip }) => {
+          // The internals are the NYSE's, offered on SPY and QQQ: the chart's ticker decides, not its candles
+          const notice = internal ? internalNotice(internalsSymbol, interval) ?? statuses[id].notice : statuses[id].notice
           const row = (
             <MenuSwitch
               key={id}
@@ -99,7 +108,7 @@ export function IndicatorsMenu({
             >
               <span
                 className="menu-switch-text"
-                title={id === 'cvd' ? 'Cumulative volume delta, a rough estimate from the candles: a reference only, it differs from tick-based CVDs such as TradingView\'s' : undefined}
+                title={tooltip ?? (id === 'cvd' ? 'Cumulative volume delta, a rough estimate from the candles: a reference only, it differs from tick-based CVDs such as TradingView\'s' : undefined)}
               >
                 {name}
                 {notice && <span className="menu-note">{notice.text}</span>}

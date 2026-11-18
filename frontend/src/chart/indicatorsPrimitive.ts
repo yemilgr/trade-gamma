@@ -21,6 +21,7 @@ import {
   type PerIndicator,
   type Segment,
 } from '../indicators.ts'
+import { NO_INTERNALS, type InternalId, type InternalPoint, type InternalsFeed } from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
@@ -114,6 +115,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS
   // The ticker's daily candles, for the moving averages on the daily source
   private daily: readonly Candle[] = []
+  // What was heard of the market internals: their history, and the latest live value of each
+  private internals: InternalsFeed = NO_INTERNALS
   private colors: Partial<PerIndicator<string>> = {}
   private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
@@ -182,6 +185,18 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.recompute()
   }
 
+  /** The history of an internal (a lane of the internals pane), as the backend served it. */
+  setInternalHistory(id: InternalId, history: readonly InternalPoint[]) {
+    this.internals = { ...this.internals, history: { ...this.internals.history, [id]: history } }
+    this.recompute()
+  }
+
+  /** The live value of an internal: the last candle's point. */
+  updateInternal(id: InternalId, point: InternalPoint) {
+    this.internals = { ...this.internals, live: { ...this.internals.live, [id]: point } }
+    this.recompute()
+  }
+
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
     this.chart = chart
     this.series = series
@@ -229,8 +244,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     // The pre-market candles (spec 30) are there only while the setting is on; each indicator takes what it needs
     const { candles } = this
     const { settings } = this
-    const lines = indicatorLines(candles, interval, settings, this.daily)
-    const context = { ...settings, interval, daily: this.daily }
+    const lines = indicatorLines(candles, interval, settings, this.daily, this.internals)
+    const context = { ...settings, interval, daily: this.daily, internals: this.internals }
     // The band follows the VWAP: with its line off, it isn't drawn
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
       .flatMap((indicator): Line[] => {

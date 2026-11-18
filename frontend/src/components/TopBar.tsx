@@ -60,6 +60,8 @@ type Props = {
   // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
+  // The ticker of the chart shown, none for an option contract's (no internals there)
+  internalsSymbol: string | null
   // The page's theme
   theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
@@ -113,6 +115,7 @@ export function TopBar({
   maSources,
   fillMarks,
   indicatorStatuses,
+  internalsSymbol,
   theme,
   drawingsUnsaved,
   watchlistUnsaved,
@@ -177,6 +180,8 @@ export function TopBar({
       <IndicatorsMenu
         layers={indicatorLayers}
         statuses={indicatorStatuses}
+        internalsSymbol={internalsSymbol}
+        interval={interval}
         onLayers={onIndicatorLayers}
         rvolMode={rvolMode}
         onRvolMode={onRvolMode}

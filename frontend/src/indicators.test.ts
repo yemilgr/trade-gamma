@@ -25,6 +25,7 @@ import {
   vwapBands,
   withLiveCandle,
 } from './indicators.ts'
+import { indicatorLayersOf } from './indicatorLayers.ts'
 import type { Candle } from './types.ts'
 
 // 2026-10-22 and 2026-10-23, 9:30 ET (13:30 UTC)
@@ -353,7 +354,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, cvd: false, rvol: false,
+    vwapBand: false, cvd: false, tick: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -374,7 +375,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, cvd: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -397,7 +398,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, cvd: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -972,5 +973,42 @@ describe('a moving average on the daily source', () => {
     expect(maSourceOf('daily')).toBe('daily')
     expect(maSourceOf('weekly')).toBe('current')
     expect(maSourceOf(undefined)).toBe('current')
+  })
+})
+
+describe('the Internals group (spec 43)', () => {
+  const tickAt = (time: number, value: number) => ({ time, value })
+
+  test('is its own group of the dropdown, with a TICK switch that is a pane of its own', () => {
+    const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
+    expect(group?.ids).toEqual(['tick'])
+    const tick = INDICATORS.find(({ id }) => id === 'tick')!
+    expect(tick).toMatchObject({ name: 'TICK', title: 'TICK', pane: true, internal: 'tick' })
+    expect(tick.tooltip).toBe('NYSE TICK: stocks up-ticking minus down-ticking')
+  })
+
+  test('is off until the switch is turned on', () => {
+    expect(indicatorLayersOf(undefined).tick).toBe(false)
+    expect(indicatorLayersOf({ tick: true }).tick).toBe(true)
+  })
+
+  test('draws the history of the candles shown, with the live value as the last point', () => {
+    const candles = candlesAt(THU_OPEN, [1, 2])
+    const feed = {
+      history: { tick: [tickAt(THU_OPEN, 100), tickAt(THU_OPEN + 300, 200)] },
+      live: { tick: tickAt(THU_OPEN + 310, 412) },
+    }
+
+    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
+
+    expect(lines.tick.segments[0].map((p) => p.value)).toEqual([100, 412])
+    expect(lines.tick.notice).toBeNull()
+  })
+
+  test('says "no data" while it has none, and "not on 1d" on the daily interval', () => {
+    const candles = candlesAt(THU_OPEN, [1, 2])
+
+    expect(indicatorLines(candles, '5m').tick.notice).toEqual({ text: 'no data', disables: false })
+    expect(indicatorLines(candles, '1d').tick.notice).toEqual({ text: 'not on 1d', disables: true })
   })
 })

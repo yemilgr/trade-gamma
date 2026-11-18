@@ -4,6 +4,7 @@ import {
   chainWatchMessage,
   entryWatchMessage,
   hear,
+  internalsWatchMessage,
   subscribeMessage,
   subscriptionsKey,
 } from "./ws.ts";
@@ -176,5 +177,16 @@ describe("chainWatchMessage", () => {
     expect(JSON.parse(chainWatchMessage(null))).toEqual({
       type: "unwatch_chain_quotes",
     });
+  });
+});
+
+describe("internalsWatchMessage", () => {
+  test("asks for the internals of SPY or QQQ, or to stop", () => {
+    expect(JSON.parse(internalsWatchMessage({ symbol: "SPY", ids: ["tick"] }))).toEqual({
+      type: "watch_internals",
+      symbol: "SPY",
+      ids: ["tick"],
+    });
+    expect(JSON.parse(internalsWatchMessage(null))).toEqual({ type: "unwatch_internals" });
   });
 });

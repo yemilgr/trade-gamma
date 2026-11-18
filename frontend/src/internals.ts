@@ -1,0 +1,117 @@
+// The market internals (spec 43): the NYSE's TICK, drawn as lanes in a pane
+// under the candles of SPY and QQQ. They come from IB through the backend,
+// not from the candles; this is their model, pure. A lane is one internal's
+// line, so each later internal (TRIN, ADD, VOLD) is one more entry of
+// INTERNAL_IDS and of the indicators with an `internal`, not new code here.
+
+import type { Notice, Segment } from './indicators.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
+import { dateET, minuteET } from './time.ts'
+import type { Candle } from './types.ts'
+
+// Each internal the backend serves, as its id on the wire; the order is the lanes' top to bottom
+export type InternalId = 'tick'
+export const INTERNAL_IDS: readonly InternalId[] = ['tick']
+
+// The tickers whose charts offer them (the backend refuses the rest)
+export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
+
+// The value of an internal at an instant: a bar's close timed by its start, or a live tick
+export type InternalPoint = { time: number; value: number }
+
+// What a chart has heard of the internals: each one's history, and its latest live value
+export type InternalsFeed = {
+  history: Partial<Record<InternalId, readonly InternalPoint[]>>
+  live: Partial<Record<InternalId, InternalPoint>>
+}
+export const NO_INTERNALS: InternalsFeed = { history: {}, live: {} }
+
+const OPEN_MINUTE = 9 * 60 + 30
+const CLOSE_MINUTE = 16 * 60
+
+/** Whether a chart of this ticker offers the internals: SPY and QQQ, not an option contract's. */
+export function internalsOffered(symbol: string | null, inContract: boolean): boolean {
+  return !inContract && symbol !== null && INTERNAL_SYMBOLS.includes(symbol.trim().toUpperCase())
+}
+
+/** Why an internal's switch is disabled on this ticker at this interval, or null if it isn't. */
+export function internalNotice(symbol: string | null, interval: Interval): Notice | null {
+  if (!internalsOffered(symbol, false)) return { text: 'SPY and QQQ only', disables: true }
+  return interval === '1d' ? { text: 'not on 1d', disables: true } : null
+}
+
+/**
+ * The stretches of an internal's line over these candles: one point per
+ * candle, the value of the history bar that starts with it. The live value
+ * is the last candle's point while it falls in it (made if history hasn't
+ * reached it). Only the regular session's candles have points, and a candle
+ * without one, or one left out of the session, ends the stretch: a gap, never
+ * an interpolation.
+ */
+export function laneSegments(
+  candles: readonly Candle[],
+  interval: Interval,
+  history: readonly InternalPoint[] | undefined,
+  live: InternalPoint | undefined,
+): Segment[] {
+  if (interval === '1d' || candles.length === 0) return []
+  const byTime = new Map((history ?? []).map((point) => [point.time, point.value]))
+  const last = candles[candles.length - 1]
+  if (live && live.time >= last.time && live.time < last.time + intervalSeconds(interval)) {
+    byTime.set(last.time, live.value)
+  }
+  const segments: Segment[] = []
+  let current: Segment = []
+  let day = ''
+  for (const { time } of candles) {
+    // A new session starts a new stretch
+    const today = dateET(new Date(time * 1000))
+    if (today !== day && current.length > 0) {
+      segments.push(current)
+      current = []
+    }
+    day = today
+    const minute = minuteET(time)
+    const value = minute >= OPEN_MINUTE && minute < CLOSE_MINUTE ? byTime.get(time) : undefined
+    if (value === undefined) {
+      if (current.length > 0) segments.push(current)
+      current = []
+    } else {
+      current.push({ time, value })
+    }
+  }
+  if (current.length > 0) segments.push(current)
+  return segments
+}
+
+/** How many sessions (ET dates) the candles span: what to ask the history for. */
+export function sessionCount(candles: readonly Candle[]): number {
+  return new Set(candles.map(({ time }) => dateET(new Date(time * 1000)))).size
+}
+
+/** One chart's part in what the socket watches. */
+export type InternalsChart = {
+  symbol: string
+  interval: Interval
+  // The session viewed, null for the live one
+  session: string | null
+  on: Partial<Record<InternalId, boolean>>
+}
+
+/**
+ * What the backend is asked to stream live: the internals on in the live
+ * charts that offer them (a past session or the daily interval has no live
+ * value). None if there are none. The value is the NYSE's whichever of SPY
+ * or QQQ asks, so the first such chart's ticker names it.
+ */
+export function internalsWatchOf(
+  charts: readonly InternalsChart[],
+): { symbol: string; ids: InternalId[] } | null {
+  const live = charts.filter(
+    ({ symbol, interval, session }) =>
+      session === null && interval !== '1d' && internalsOffered(symbol, false),
+  )
+  const ids = INTERNAL_IDS.filter((id) => live.some(({ on }) => on[id]))
+  if (ids.length === 0) return null
+  return { symbol: live.find(({ on }) => ids.some((id) => on[id]))!.symbol.trim().toUpperCase(), ids }
+}
