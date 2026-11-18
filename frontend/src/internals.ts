@@ -211,3 +211,61 @@ export function tickBand(value: number | undefined): TickBand | null {
   if (value >= 0) return 'up'
   return value >= -TICK_EXTREME ? 'down' : 'low'
 }
+
+// An internal's name in the summary, as its lane's title
+const SUMMARY_LABELS: Record<InternalId, string> = { tick: 'TICK', trin: 'TRIN', add: 'ADD', vold: 'VOLD' }
+
+export type SummaryItem = { id: InternalId; label: string; text: string; color: string }
+
+const MUTED = '--text-muted'
+
+function signColor(value: number): string {
+  return value > 0 ? '--positive' : value < 0 ? '--negative' : MUTED
+}
+
+/** A value as the header reads it: TICK and ADD signed with thousands separators (+1,203), TRIN and VOLD as their lane. */
+function summaryText(id: InternalId, value: number): string {
+  if (id !== 'tick' && id !== 'add') return formatInternal(id, value)
+  const whole = Math.round(value)
+  return `${whole > 0 ? '+' : whole < 0 ? '-' : ''}${Math.abs(whole).toLocaleString('en-US')}`
+}
+
+/** The color token of an internal's value: TICK's band, TRIN's side (under 1 the buyers), the sign for ADD and VOLD. */
+function summaryColor(id: InternalId, value: number): string {
+  if (id === 'tick') return TICK_BANDS[tickBand(value)!].color
+  if (id === 'trin') return value < 1 ? '--positive' : value > 1 ? '--negative' : MUTED
+  return signColor(value)
+}
+
+/**
+ * What the chart's header reads of the internals on (`TICK +412  TRIN 0.82`):
+ * each in lane order, its live value formatted as its lane, colored. A dash
+ * when there is no value, or when it isn't of the regular session now (taken
+ * another day, or now outside 09:30-16:00 ET), never a stale number.
+ * `now` is in seconds.
+ */
+export function summaryItems(
+  on: Partial<Record<InternalId, boolean>>,
+  live: Partial<Record<InternalId, InternalPoint | undefined>>,
+  now: number,
+): SummaryItem[] {
+  const minute = minuteET(now)
+  const inSession = minute >= OPEN_MINUTE && minute < CLOSE_MINUTE
+  const today = dateET(new Date(now * 1000))
+  return lanesOf(on).map((id) => {
+    const point = live[id]
+    const fresh = inSession && point !== undefined && dateET(new Date(point.time * 1000)) === today
+    return {
+      id,
+      label: SUMMARY_LABELS[id],
+      text: fresh ? summaryText(id, point.value) : '—',
+      color: fresh ? summaryColor(id, point.value) : MUTED,
+    }
+  })
+}
+
+/** The Indicators menu's summary, plus the internals summary when it is on. */
+export function summaryWithInternals(summary: string, summaryOn: boolean): string {
+  if (!summaryOn) return summary
+  return summary === 'none' ? 'Internals summary' : `${summary} · Internals summary`
+}

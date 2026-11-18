@@ -1381,6 +1381,8 @@ function App() {
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
+          internalsSummary={activeConfig.internalsSummary}
+          onInternalsSummary={(internalsSummary) => changeActive({ internalsSummary })}
           onTheme={chooseTheme}
         />
       </PopupReport>

@@ -262,6 +262,8 @@ export type ChartConfig = {
   maSources: MaSources
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
+  // Whether the header lists the current internals (spec 43), SPY and QQQ only
+  internalsSummary: boolean
   // The option contract the chart shows instead of its ticker's candles (spec 31), kept with it
   contract: ChartContract | null
 }
@@ -290,7 +292,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'maSources', 'fillMarks'],
+  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'maSources', 'fillMarks', 'internalsSummary'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -510,6 +512,7 @@ function chartOfBefore(): ChartConfig {
     atrPercents: DEFAULT_ATR_PERCENTS,
     maSources: DEFAULT_MA_SOURCES,
     fillMarks: true,
+    internalsSummary: false,
     contract: null,
   }
 }
@@ -535,6 +538,7 @@ function chartOf(value: unknown): ChartConfig | null {
     atrPercents: atrPercentsOf(value.atrPercents),
     maSources: maSourcesOf(value.maSources),
     fillMarks: value.fillMarks !== false,
+    internalsSummary: value.internalsSummary === true,
     contract: contractTargetOf(value.contract),
   }
 }

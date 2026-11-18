@@ -15,7 +15,7 @@ import {
   type MaSources,
   type OrMinutes,
 } from '../indicators.ts'
-import { internalNotice } from '../internals.ts'
+import { internalNotice, summaryWithInternals } from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
@@ -62,6 +62,9 @@ type Props = {
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
   onFillMarks: (on: boolean) => void
+  // Whether the chart's header lists the internals on (spec 43)
+  internalsSummary: boolean
+  onInternalsSummary: (on: boolean) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
@@ -81,6 +84,8 @@ export function IndicatorsMenu({
   onMaSource,
   fillMarks,
   onFillMarks,
+  internalsSummary,
+  onInternalsSummary,
 }: Props) {
   return (
     <Menu
@@ -88,7 +93,10 @@ export function IndicatorsMenu({
       label="indicators"
       icon={<IndicatorsGlyph />}
       title="Indicators"
-      summary={indicatorSummary(layers, statuses, { orMinutes, atrPercents, maSources })}
+      summary={summaryWithInternals(
+        indicatorSummary(layers, statuses, { orMinutes, atrPercents, maSources }),
+        internalsSummary && internalsSymbol !== null,
+      )}
     >
       {INDICATOR_GROUPS.filter(({ title }) => title !== 'Internals' || internalsSymbol !== null).map(({ title, ids }) => (
         <fieldset key={title} className="menu-group">
@@ -239,6 +247,21 @@ export function IndicatorsMenu({
             </div>
           )
           })}
+          {title === 'Internals' && (
+            <MenuSwitch
+              checked={internalsSummary}
+              sample={null}
+              onChange={onInternalsSummary}
+            >
+              <span
+                className="menu-switch-text"
+                title="The current value of each internal that is on, in the chart's header"
+              >
+                Internals summary
+                <span className="menu-note">in the header</span>
+              </span>
+            </MenuSwitch>
+          )}
         </fieldset>
       ))}
       <fieldset className="menu-group">

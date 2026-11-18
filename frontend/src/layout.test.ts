@@ -103,6 +103,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     atrPercents: [25, 50, 75, 100],
     maSources: { ema9: 'current', ema21: 'current', emaCloud: 'current', sma20: 'current', sma50: 'current', sma200: 'current' },
     fillMarks: true,
+    internalsSummary: false,
     contract: null,
   }
 }

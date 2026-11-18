@@ -89,6 +89,8 @@ type Props = {
   onAtrPercents: (percents: readonly AtrPercent[]) => void
   onMaSource: (id: MaId, source: MaSource) => void
   onFillMarks: (on: boolean) => void
+  internalsSummary: boolean
+  onInternalsSummary: (on: boolean) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -137,6 +139,8 @@ export function TopBar({
   onAtrPercents,
   onMaSource,
   onFillMarks,
+  internalsSummary,
+  onInternalsSummary,
   onTheme,
 }: Props) {
   return (
@@ -193,6 +197,8 @@ export function TopBar({
         onMaSource={onMaSource}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
+        internalsSummary={internalsSummary}
+        onInternalsSummary={onInternalsSummary}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

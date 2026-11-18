@@ -23,6 +23,8 @@ import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import {
   INTERNAL_IDS,
+  summaryItems,
+  type SummaryItem,
   internalsOffered,
   problemOfError,
   sessionCount,
@@ -164,6 +166,7 @@ const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
 const NO_SAMPLES: BookSample[] = []
 const NO_DRAWINGS: Drawing[] = []
 const NO_INDICATORS = perIndicator(() => false)
+const NO_SUMMARY: readonly SummaryItem[] = []
 const NO_INTERNAL_HISTORY: Partial<Record<InternalId, readonly InternalPoint[]>> = {}
 const NO_INTERNAL_PROBLEMS: Partial<Record<InternalId, InternalProblem>> = {}
 // The most sessions of an internal's history the backend serves
@@ -1026,6 +1029,8 @@ export function ChartView({
     internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.history : NO_INTERNAL_HISTORY
   const internalProblems =
     internalsKey !== '' && internalsHistory?.view === internalView ? internalsHistory.problems : NO_INTERNAL_PROBLEMS
+  // The latest live value of each internal, for the header's summary (works whatever the lanes show)
+  const [internalValues, setInternalValues] = useState<Partial<Record<InternalId, InternalPoint>>>({})
   const internalsLive = internalsKey !== '' && loaded?.session === null
   useEffect(() => {
     if (!internalsLive) return
@@ -1037,9 +1042,23 @@ export function ChartView({
         )
         return
       }
-      chartRef.current?.updateInternal(message.id, { time: message.time, value: message.value })
+      const { id, time, value } = message
+      chartRef.current?.updateInternal(id, { time, value })
+      setInternalValues((before) => ({ ...before, [id]: { time, value } }))
     })
   }, [candleListeners, internalsLive])
+  const summaryOn = config.internalsSummary && internalsLive && internalIds.length > 0
+  // The summary's clock: a value goes to a dash when the session closes with no tick to replace it
+  const [summaryNow, setSummaryNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!summaryOn) return
+    const timer = setInterval(() => setSummaryNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [summaryOn])
+  const internalsSummary = useMemo(
+    () => (summaryOn ? summaryItems(indicatorLayers, internalValues, summaryNow / 1000) : NO_SUMMARY),
+    [summaryOn, indicatorLayers, internalValues, summaryNow],
+  )
   // The switches stored survive a ticker that has none: they are just not drawn there
   const chartIndicators = useMemo(
     () => {
@@ -1134,6 +1153,7 @@ export function ChartView({
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
         levels={majors}
+        internalsSummary={internalsSummary}
         maximize={maximize}
         greeks={inContract ? contractGreeks : undefined}
       />
