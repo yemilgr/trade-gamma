@@ -2146,6 +2146,13 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.legend-internals {
+  display: inline-flex;
+  gap: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .legend-calculated {
   color: var(--positive);
   animation: legend-calculated-fade 2s ease-out forwards;

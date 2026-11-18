@@ -10,6 +10,8 @@ import {
   laneSegments,
   sessionCount,
   trinSide,
+  summaryItems,
+  summaryWithInternals,
   tickBand,
   TICK_BANDS,
 } from './internals.ts'
@@ -291,5 +293,56 @@ describe('tickBand', () => {
     const tokens = Object.values(TICK_BANDS).map(({ color }) => color)
     expect(new Set(tokens).size).toBe(4)
     expect(tokens).not.toContain('--indicator-tick')
+  })
+})
+
+describe('the internals summary', () => {
+  // Thursday 22 Oct 2026, 10:00 ET
+  const now = Date.UTC(2026, 9, 22, 14, 0) / 1000
+  const live = (value: number, time = now - 5) => ({ time, value })
+
+  test('lists only the internals on, in lane order, formatted as the lanes', () => {
+    const items = summaryItems(
+      { vold: true, tick: true, trin: true, add: true },
+      { tick: live(412), trin: live(0.82), add: live(1203), vold: live(85e6) },
+      now,
+    )
+    expect(items.map(({ label, text }) => `${label} ${text}`)).toEqual(['TICK +412', 'TRIN 0.82', 'ADD +1,203', 'VOLD +85M'])
+    expect(summaryItems({ trin: true }, { tick: live(5), trin: live(1.3) }, now).map(({ label }) => label)).toEqual(['TRIN'])
+    expect(summaryItems({}, { tick: live(5) }, now)).toEqual([])
+  })
+
+  test('colors TICK by its band, TRIN by the side it backs, ADD and VOLD by sign', () => {
+    const tone = (id: 'tick' | 'trin' | 'add' | 'vold', value: number) =>
+      summaryItems({ [id]: true }, { [id]: live(value) }, now)[0].color
+    expect(tone('tick', 700)).toBe('--indicator-tick-high')
+    expect(tone('tick', 100)).toBe('--indicator-tick-up')
+    expect(tone('tick', -100)).toBe('--indicator-tick-down')
+    expect(tone('tick', -700)).toBe('--indicator-tick-low')
+    expect(tone('trin', 0.8)).toBe('--positive')
+    expect(tone('trin', 1.4)).toBe('--negative')
+    expect(tone('trin', 1)).toBe('--text-muted')
+    expect(tone('add', 10)).toBe('--positive')
+    expect(tone('vold', -3e6)).toBe('--negative')
+    expect(tone('add', 0)).toBe('--text-muted')
+  })
+
+  test('shows a dash for a missing value, one of another day, or outside the regular session', () => {
+    const text = (at: number, point?: { time: number; value: number }) =>
+      summaryItems({ tick: true }, { tick: point }, at)[0]
+    expect(text(now, undefined)).toMatchObject({ text: '—', color: '--text-muted' })
+    // Same value read after the close, before the open, and the next day
+    const close = Date.UTC(2026, 9, 22, 20, 5) / 1000
+    const early = Date.UTC(2026, 9, 22, 13, 0) / 1000
+    expect(text(close, live(412, close - 60)).text).toBe('—')
+    expect(text(early, live(412, early - 60)).text).toBe('—')
+    expect(text(now + 86400, live(412)).text).toBe('—')
+    expect(text(now, live(412)).text).toBe('+412')
+  })
+
+  test('the menu summary mentions the summary when on', () => {
+    expect(summaryWithInternals('VWAP · 20', true)).toBe('VWAP · 20 · Internals summary')
+    expect(summaryWithInternals('none', true)).toBe('Internals summary')
+    expect(summaryWithInternals('VWAP', false)).toBe('VWAP')
   })
 })
