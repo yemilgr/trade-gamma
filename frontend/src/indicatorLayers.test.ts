@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const ALL_OFF: IndicatorLayers = {
   vwap: false,
-  vwapBand: false, cvd: false, tick: false, rvol: false,
+  vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
   ema9: false,
   ema21: false,
   emaCloud: false,
@@ -29,7 +29,7 @@ describe('the indicators kept in the browser', () => {
     stubStorage({})
     const layers: IndicatorLayers = {
       vwap: true,
-      vwapBand: false, cvd: false, tick: false, rvol: false,
+      vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
       ema9: true,
       ema21: true,
       emaCloud: false,

@@ -354,7 +354,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, cvd: false, tick: false, rvol: false,
+    vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -375,7 +375,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, cvd: false, tick: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -398,7 +398,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, cvd: false, tick: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -981,10 +981,34 @@ describe('the Internals group (spec 43)', () => {
 
   test('is its own group of the dropdown, with a TICK switch that is a pane of its own', () => {
     const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
-    expect(group?.ids).toEqual(['tick'])
+    expect(group?.ids[0]).toBe('tick')
     const tick = INDICATORS.find(({ id }) => id === 'tick')!
     expect(tick).toMatchObject({ name: 'TICK', title: 'TICK', pane: true, internal: 'tick' })
     expect(tick.tooltip).toBe('NYSE TICK: stocks up-ticking minus down-ticking')
+  })
+
+  test('has an ADD switch in the group, a lane with the same rules as TICK', () => {
+    const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
+    expect(group?.ids).toContain('add')
+    const add = INDICATORS.find(({ id }) => id === 'add')!
+    expect(add).toMatchObject({ name: 'ADD', title: 'ADD', pane: true, internal: 'add' })
+    expect(add.tooltip).toContain('NYSE ADD: advancing minus declining issues')
+    expect(add.tooltip).toContain('starts when the recording did')
+    expect(indicatorLayersOf(undefined).add).toBe(false)
+  })
+
+  test("ADD draws the recorded samples one per candle, and says it has no data from IB while it has none", () => {
+    const candles = candlesAt(THU_OPEN, [1, 2])
+    const feed = {
+      history: { add: [tickAt(THU_OPEN + 4, 800), tickAt(THU_OPEN + 9, 820), tickAt(THU_OPEN + 305, -40)] },
+      live: {},
+    }
+
+    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
+
+    expect(lines.add.segments[0].map((p) => p.value)).toEqual([820, -40])
+    expect(indicatorLines(candles, '5m').add.notice).toEqual({ text: 'no data from IB', disables: false })
+    expect(indicatorLines(candles, '1d').add.notice).toEqual({ text: 'not on 1d', disables: true })
   })
 
   test('is off until the switch is turned on', () => {

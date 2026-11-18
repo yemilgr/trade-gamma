@@ -1017,7 +1017,7 @@ export function ChartView({
   }, [candleListeners, internalsLive])
   // The switches stored survive a ticker that has none: they are just not drawn there
   const chartIndicators = useMemo(
-    () => (overlaysHidden || inContract ? NO_INDICATORS : { ...indicatorLayers, tick: indicatorLayers.tick && internalsOffered(shown?.symbol ?? requested.symbol, false) }),
+    () => (overlaysHidden || inContract ? NO_INDICATORS : { ...indicatorLayers, ...Object.fromEntries(INTERNAL_IDS.map((id) => [id, indicatorLayers[id] && internalsOffered(shown?.symbol ?? requested.symbol, false)])) }),
     [overlaysHidden, inContract, indicatorLayers, shown?.symbol, requested.symbol],
   )
 

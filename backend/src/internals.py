@@ -11,8 +11,12 @@ ADD, VOLD) are meant to be added there."""
 import logging
 import math
 from collections.abc import Callable
-from datetime import date, datetime
-from typing import NamedTuple
+import asyncio
+import sqlite3
+from collections.abc import Awaitable
+from contextlib import suppress
+from datetime import UTC, date, datetime
+from typing import Literal, NamedTuple
 
 from ib_async import Contract, Ticker
 
@@ -21,6 +25,7 @@ from .candles import CLOSE, OPEN, Interval, _session_bars
 from .contracts import Contracts, UnknownTicker
 from .models import ET
 from .refused import Refused
+from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
 
@@ -33,14 +38,35 @@ MAX_SESSIONS = 20
 
 
 class Internal(NamedTuple):
-    """Where IB lists an internal."""
+    """Where IB lists an internal, and which of its Level 1 fields is its
+    value: `last` (TICK), or `bid` minus `ask` (ADD: IB sends the advancing
+    issues in the bid and the declining in the ask). One of the second kind
+    has no IB history: the backend records it (InternalsRecorder)."""
 
     symbol: str
+    source: Literal["last", "bid_ask"] = "last"
+
+    @property
+    def recorded(self) -> bool:
+        return self.source != "last"
 
 
 INTERNALS: dict[str, Internal] = {
     "tick": Internal("TICK-NYSE"),
+    "add": Internal("AD-NYSE", "bid_ask"),
 }
+
+# How often the recorder samples the internals IB has no history of (s)
+SAMPLE_SECONDS = 5.0
+
+
+def value_of(internal: Internal, ticker: Ticker) -> float | None:
+    """The internal's value in ticker's Level 1 fields, None if IB sent none yet."""
+    if internal.source == "last":
+        value = ticker.last
+    else:
+        value = ticker.bid - ticker.ask
+    return float(value) if _finite(value) else None
 
 
 def _in_session(at: datetime) -> bool:
@@ -64,9 +90,17 @@ def _check(symbol: str, internal: str) -> Internal:
 class Internals:
     """The history of the internals."""
 
-    def __init__(self, ib, contracts: Contracts):
+    def __init__(
+        self,
+        ib,
+        contracts: Contracts,
+        store: Store | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
         self.ib = ib
         self.contracts = contracts
+        self.store = store
+        self.now = now
 
     async def history(
         self,
@@ -80,10 +114,18 @@ class Internals:
         the bar's start in Unix seconds and its close, of the `sessions` up to
         a past session or the last one; only the regular session's. Raises
         Refused for a ticker but SPY and QQQ, an unknown internal or the
-        daily interval (no daily line of an intraday measure)."""
+        daily interval (no daily line of an intraday measure). An internal
+        IB has no history of (ADD) is the samples the backend recorded in the
+        current session, as they were taken (the chart picks each candle's
+        last), none for a past session."""
         listed = _check(symbol, internal)
         if interval == "1d":
             raise Refused("The market internals are not drawn on the daily interval")
+        if listed.recorded:
+            today = self.now().astimezone(ET).date()
+            if self.store is None or (session is not None and session != today):
+                return []
+            return await self.store.internal_samples(internal, today)
         contract = await self.contracts.internal(listed.symbol)
         bars = await answered(
             _session_bars(
@@ -186,13 +228,109 @@ class InternalsFeed:
 
     def _changed(self, listener: Listener, internal: str, ticker: Ticker):
         at = self.now()
-        if not _finite(ticker.last) or not _in_session(at):
+        value = value_of(INTERNALS[internal], ticker)
+        if value is None or not _in_session(at):
             return
         listener(
             {
                 "type": "internal",
                 "id": internal,
-                "value": float(ticker.last),
+                "value": value,
                 "time": int(at.timestamp()),
             }
         )
+
+
+class InternalsRecorder:
+    """Records, every SAMPLE_SECONDS, the value of each internal IB has no
+    history of (ADD) into the Store, in a background task like the book's
+    samples. It records while IB is connected, the market is open, it's the
+    regular session and some client has SPY or QQQ loaded (not when a switch
+    is turned on); then it holds each such internal's Level 1 line, and lets
+    go of it when any of that stops. Only the current session is kept. While
+    IB is down nothing is recorded, so the series has a gap, never an
+    interpolation. A store failure is a WARNING and the sample is lost."""
+
+    def __init__(
+        self,
+        ib,
+        subscriptions: Subscriptions,
+        store: Store,
+        now: Callable[[], datetime],
+        sleep: Callable[[float], Awaitable] = asyncio.sleep,
+        seconds: float = SAMPLE_SECONDS,
+    ):
+        self.ib = ib
+        self.subscriptions = subscriptions
+        self.store = store
+        self.now = now
+        self._sleep = sleep
+        self.seconds = seconds
+        self._task: asyncio.Task | None = None
+        # The lines held, by internal id
+        self._held: dict[str, Contract] = {}
+        # The internals whose contract couldn't be had, so it's said once
+        self._unavailable: set[str] = set()
+
+    def start(self):
+        if self._task is None:
+            self._task = asyncio.create_task(self._run())
+
+    async def stop(self):
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        self._release()
+
+    async def _run(self):
+        while True:
+            await self.record()
+            await self._sleep(self.seconds)
+
+    def _wanted(self, at: datetime) -> bool:
+        return (
+            self.subscriptions.market_open
+            and _in_session(at)
+            and any(symbol.upper() in SYMBOLS for symbol in self.subscriptions.active())
+        )
+
+    def _release(self):
+        for contract in self._held.values():
+            self.subscriptions.release_level_1(contract)
+        self._held.clear()
+
+    async def record(self):
+        """One pass: hold or release the lines as the conditions say, and
+        store a sample of each held internal that has a value now."""
+        at = self.now()
+        if not self._wanted(at):
+            self._release()
+            return
+        if not self.ib.isConnected():
+            return
+        recorded = {one: listed for one, listed in INTERNALS.items() if listed.recorded}
+        for one, listed in recorded.items():
+            if one in self._held:
+                continue
+            try:
+                contract = await self.subscriptions.contracts.internal(listed.symbol)
+            except (UnknownTicker, ConnectionError) as error:
+                if one not in self._unavailable:
+                    self._unavailable.add(one)
+                    log.warning("Not recording the internal %s: %s", one, error)
+                continue
+            self._unavailable.discard(one)
+            self.subscriptions.hold_level_1(contract)
+            self._held[one] = contract
+        session = at.astimezone(ET).date()
+        for one, contract in self._held.items():
+            ticker = self.subscriptions.level_1_of(contract)
+            value = None if ticker is None else value_of(recorded[one], ticker)
+            if value is None:
+                continue
+            try:
+                await self.store.save_internal_sample(one, session, int(at.timestamp()), value)
+            except (OSError, sqlite3.Error) as error:
+                log.warning("Not recording a sample of the internal %s: %s", one, error)

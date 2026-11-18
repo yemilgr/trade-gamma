@@ -10,8 +10,8 @@ import { dateET, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
 // Each internal the backend serves, as its id on the wire; the order is the lanes' top to bottom
-export type InternalId = 'tick'
-export const INTERNAL_IDS: readonly InternalId[] = ['tick']
+export type InternalId = 'tick' | 'add'
+export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'add']
 
 // The tickers whose charts offer them (the backend refuses the rest)
 export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
@@ -42,7 +42,8 @@ export function internalNotice(symbol: string | null, interval: Interval): Notic
 
 /**
  * The stretches of an internal's line over these candles: one point per
- * candle, the value of the history bar that starts with it. The live value
+ * candle, the value of the history bar that starts with it or, for samples
+ * taken inside it (ADD, recorded by the backend), the last of them. The live value
  * is the last candle's point while it falls in it (made if history hasn't
  * reached it). Only the regular session's candles have points, and a candle
  * without one, or one left out of the session, ends the stretch: a gap, never
@@ -55,10 +56,17 @@ export function laneSegments(
   live: InternalPoint | undefined,
 ): Segment[] {
   if (interval === '1d' || candles.length === 0) return []
-  const byTime = new Map((history ?? []).map((point) => [point.time, point.value]))
+  const step = intervalSeconds(interval)
   const last = candles[candles.length - 1]
-  if (live && live.time >= last.time && live.time < last.time + intervalSeconds(interval)) {
-    byTime.set(last.time, live.value)
+  const points = [...(history ?? [])].sort((a, b) => a.time - b.time)
+  if (live && live.time >= last.time && live.time < last.time + step) points.push(live)
+  // Each candle's value is the last point inside it: a bar's own, or the latest sample taken
+  const byTime = new Map<number, number>()
+  let index = 0
+  for (const point of points) {
+    while (index < candles.length - 1 && candles[index + 1].time <= point.time) index++
+    const start = candles[index].time
+    if (point.time >= start && point.time < start + step) byTime.set(start, point.value)
   }
   const segments: Segment[] = []
   let current: Segment = []

@@ -93,6 +93,15 @@ CREATE TABLE IF NOT EXISTS book_sample (
 );
 CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_date, time);
 
+-- What the market internals IB has no history of (ADD, spec 43) were, sampled while the app ran: the current session only
+CREATE TABLE IF NOT EXISTS internal_sample (
+  internal     TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  value        REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS internal_sample_session ON internal_sample (internal, session_date, time);
+
 -- The executions of the current session (ADR 0008), for the charts' fill marks
 CREATE TABLE IF NOT EXISTS fill (
   exec_id      TEXT PRIMARY KEY,
@@ -214,6 +223,15 @@ class Store:
         """The samples of the book recorded for symbol in a session, in time
         order."""
         return await asyncio.to_thread(self._book_samples, symbol, session)
+
+    async def save_internal_sample(self, internal: str, session: date, time: int, value: float):
+        """Record the value of a market internal at a Unix time of a session,
+        dropping its samples of any other session: only the current one is kept."""
+        await asyncio.to_thread(self._save_internal_sample, internal, session, time, value)
+
+    async def internal_samples(self, internal: str, session: date) -> list[dict]:
+        """The samples `{time, value}` of a market internal in a session, in time order."""
+        return await asyncio.to_thread(self._internal_samples, internal, session)
 
     async def drawings(self, symbol: str) -> list[dict]:
         """The drawings of symbol (spec 15), each with its id and kind, in
@@ -562,6 +580,26 @@ class Store:
                 (symbol, session.isoformat()),
             ).fetchall()
         return [{"time": t, **_unpack_levels(levels)} for t, levels in found]
+
+    def _save_internal_sample(self, internal: str, session: date, time: int, value: float):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "DELETE FROM internal_sample WHERE internal = ? AND session_date != ?",
+                (internal, session.isoformat()),
+            )
+            db.execute(
+                "INSERT INTO internal_sample VALUES (?, ?, ?, ?)",
+                (internal, session.isoformat(), time, value),
+            )
+
+    def _internal_samples(self, internal: str, session: date) -> list[dict]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT time, value FROM internal_sample"
+                " WHERE internal = ? AND session_date = ? ORDER BY time, rowid",
+                (internal, session.isoformat()),
+            ).fetchall()
+        return [{"time": t, "value": v} for t, v in found]
 
     def _drawings(self, symbol: str) -> list[dict]:
         with closing(self._connect()) as db:

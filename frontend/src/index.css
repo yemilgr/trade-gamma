@@ -56,6 +56,7 @@
   --indicator-vwap: #f2d544;
   --indicator-cvd: #e879f9;
   --indicator-tick: #fb923c;
+  --indicator-add: #38bdf8;
   --indicator-vwap-band: rgba(242, 213, 68, 0.15);
   --indicator-ema9: #22c55e;
   --indicator-ema21: #ef4444;
@@ -176,6 +177,7 @@
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
   --indicator-tick: #c2410c;
+  --indicator-add: #0369a1;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -249,6 +251,7 @@
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
   --indicator-tick: #c2410c;
+  --indicator-add: #0369a1;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -323,6 +326,7 @@
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
   --indicator-tick: #c2410c;
+  --indicator-add: #0369a1;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;

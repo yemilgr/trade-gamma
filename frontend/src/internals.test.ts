@@ -40,8 +40,9 @@ describe('the internals offered', () => {
     expect(internalNotice(null, '5m')).toEqual({ text: 'SPY and QQQ only', disables: true })
   })
 
-  test('TICK is the first lane', () => {
+  test('TICK is the first lane, ADD comes after it', () => {
     expect(INTERNAL_IDS[0]).toBe('tick')
+    expect(INTERNAL_IDS).toContain('add')
   })
 })
 
@@ -60,6 +61,30 @@ describe("a lane's points", () => {
         { time: OPEN + STEP, value: -50 },
         { time: OPEN + 2 * STEP, value: 0 },
       ],
+    ])
+  })
+
+  test('of samples taken inside a candle, the last of each is its point', () => {
+    const candles = session(OPEN, 3)
+    const samples = [
+      { time: OPEN + 5, value: 10 },
+      { time: OPEN + 290, value: 30 },
+      { time: OPEN + 20, value: 20 },
+      { time: OPEN + 2 * STEP + 5, value: -7 },
+    ]
+
+    // The second candle has no sample: a gap, so two stretches
+    expect(laneSegments(candles, '5m', samples, undefined)).toEqual([
+      [{ time: OPEN, value: 30 }],
+      [{ time: OPEN + 2 * STEP, value: -7 }],
+    ])
+  })
+
+  test('a live value inside the last candle is its point, even over a sample', () => {
+    const candles = session(OPEN, 1)
+
+    expect(laneSegments(candles, '5m', [{ time: OPEN + 5, value: 1 }], { time: OPEN + 100, value: 9 })).toEqual([
+      [{ time: OPEN, value: 9 }],
     ])
   })
 

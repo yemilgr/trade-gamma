@@ -48,7 +48,7 @@ from .subscriptions import Subscriptions
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
-from .internals import Internals, InternalsFeed
+from .internals import Internals, InternalsFeed, InternalsRecorder
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
@@ -357,8 +357,11 @@ def create_app(
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
-    internals = Internals(connection.ib, contracts)
+    internals = Internals(connection.ib, contracts, store, now=now)
     internals_feed = InternalsFeed(subscriptions, now=now)
+    internals_recorder = InternalsRecorder(
+        connection.ib, subscriptions, store, now=now, sleep=sleep
+    )
     orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(
@@ -508,8 +511,10 @@ def create_app(
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
         watching_candles = asyncio.create_task(subscriptions.watch_candles())
+        internals_recorder.start()
         yield
         watching_candles.cancel()
+        await internals_recorder.stop()
         await scheduler.stop()
         scheduler.on_market.remove(subscriptions.on_market)
         account.stop()
