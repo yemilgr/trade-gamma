@@ -1,4 +1,4 @@
-// The market internals (spec 43): the NYSE's TICK, drawn as lanes in a pane
+// The market internals (spec 43): the NYSE's TICK and TRIN, drawn as lanes in a pane
 // under the candles of SPY and QQQ. They come from IB through the backend,
 // not from the candles; this is their model, pure. A lane is one internal's
 // line, so each later internal (TRIN, ADD, VOLD) is one more entry of
@@ -10,8 +10,8 @@ import { dateET, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
 // Each internal the backend serves, as its id on the wire; the order is the lanes' top to bottom
-export type InternalId = 'tick' | 'add'
-export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'add']
+export type InternalId = 'tick' | 'trin' | 'add'
+export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'trin', 'add']
 
 // The tickers whose charts offer them (the backend refuses the rest)
 export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
@@ -92,6 +92,36 @@ export function laneSegments(
   return segments
 }
 
+/** The internals that have a lane: those on, in lane order (top to bottom), whatever order they were turned on. */
+export function lanesOf(on: Partial<Record<InternalId, boolean>>): InternalId[] {
+  return INTERNAL_IDS.filter((id) => on[id])
+}
+
+// The reference lines of each lane: its own, and which are faint
+export type LaneLevel = { price: number; faint: boolean }
+const ADD_LEVELS: readonly LaneLevel[] = [{ price: 0, faint: false }]
+const TRIN_LEVELS: readonly LaneLevel[] = [
+  { price: 1, faint: false },
+  { price: 0.5, faint: true },
+  { price: 2, faint: true },
+]
+
+/** The reference lines drawn across an internal's lane: TICK's 0 and its extremes, TRIN's 1 and faint 0.5 and 2. */
+export function laneLevels(id: InternalId): readonly LaneLevel[] {
+  if (id === 'add') return ADD_LEVELS
+  return id === 'trin' ? TRIN_LEVELS : TICK_LEVELS.map((price) => ({ price, faint: price !== 0 }))
+}
+
+/** An internal's value as its lane's axis reads it: TICK a whole number, TRIN two decimals. */
+export function formatInternal(id: InternalId, value: number): string {
+  return id === 'trin' ? value.toFixed(2) : Math.round(value).toString()
+}
+
+/** Which side TRIN's volume backs: under 1 the buyers, over 1 the sellers. */
+export function trinSide(value: number): 'buyers' | 'sellers' | 'even' {
+  return value < 1 ? 'buyers' : value > 1 ? 'sellers' : 'even'
+}
+
 /** How many sessions (ET dates) the candles span: what to ask the history for. */
 export function sessionCount(candles: readonly Candle[]): number {
   return new Set(candles.map(({ time }) => dateET(new Date(time * 1000)))).size
@@ -122,4 +152,30 @@ export function internalsWatchOf(
   const ids = INTERNAL_IDS.filter((id) => live.some(({ on }) => on[id]))
   if (ids.length === 0) return null
   return { symbol: live.find(({ on }) => ids.some((id) => on[id]))!.symbol.trim().toUpperCase(), ids }
+}
+
+// The levels the TICK lane draws faint lines at: the extremes and the zero line
+export const TICK_EXTREME = 600
+export const TICK_LEVELS: readonly number[] = [TICK_EXTREME, 0, -TICK_EXTREME]
+
+export type TickBand = 'high' | 'up' | 'down' | 'low'
+
+// Each band's color token (a CSS variable of every theme, apart from the GEX levels' and the other indicators')
+export const TICK_BANDS: Record<TickBand, { color: string }> = {
+  high: { color: '--indicator-tick-high' },
+  up: { color: '--indicator-tick-up' },
+  down: { color: '--indicator-tick-down' },
+  low: { color: '--indicator-tick-low' },
+}
+
+/**
+ * The band a TICK value is in: past +600, 0 to +600, -600 to 0 (0 is in the
+ * upper one), or past -600; the limits themselves are in the middle bands.
+ * None for a missing value.
+ */
+export function tickBand(value: number | undefined): TickBand | null {
+  if (value === undefined || Number.isNaN(value)) return null
+  if (value > TICK_EXTREME) return 'high'
+  if (value >= 0) return 'up'
+  return value >= -TICK_EXTREME ? 'down' : 'low'
 }

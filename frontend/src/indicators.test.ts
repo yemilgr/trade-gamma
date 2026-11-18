@@ -354,7 +354,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
+    vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -375,7 +375,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -398,7 +398,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, cvd: false, tick: false, add: false, rvol: false,
+          vwapBand: false, cvd: false, tick: false, trin: false, add: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -981,7 +981,7 @@ describe('the Internals group (spec 43)', () => {
 
   test('is its own group of the dropdown, with a TICK switch that is a pane of its own', () => {
     const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
-    expect(group?.ids[0]).toBe('tick')
+    expect(group?.ids).toEqual(['tick', 'trin', 'add'])
     const tick = INDICATORS.find(({ id }) => id === 'tick')!
     expect(tick).toMatchObject({ name: 'TICK', title: 'TICK', pane: true, internal: 'tick' })
     expect(tick.tooltip).toBe('NYSE TICK: stocks up-ticking minus down-ticking')
@@ -1034,5 +1034,28 @@ describe('the Internals group (spec 43)', () => {
 
     expect(indicatorLines(candles, '5m').tick.notice).toEqual({ text: 'no data', disables: false })
     expect(indicatorLines(candles, '1d').tick.notice).toEqual({ text: 'not on 1d', disables: true })
+  })
+
+  test('has a TRIN switch, off by default, a pane of its own with its tooltip', () => {
+    const trin = INDICATORS.find(({ id }) => id === 'trin')!
+    expect(trin).toMatchObject({ name: 'TRIN', title: 'TRIN', pane: true, internal: 'trin', color: '--indicator-trin' })
+    expect(trin.tooltip).toBe('NYSE TRIN (Arms index): advancing/declining ÷ up/down volume')
+    expect(indicatorLayersOf(undefined).trin).toBe(false)
+    expect(indicatorLayersOf({ trin: true }).trin).toBe(true)
+  })
+
+  test("draws TRIN's own history and live value, apart from TICK's, with the same notices", () => {
+    const candles = candlesAt(THU_OPEN, [1, 2])
+    const feed = {
+      history: { tick: [tickAt(THU_OPEN, 100)], trin: [tickAt(THU_OPEN, 0.8), tickAt(THU_OPEN + 300, 1.2)] },
+      live: { trin: tickAt(THU_OPEN + 310, 0.95) },
+    }
+
+    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
+
+    expect(lines.trin.segments[0].map((p) => p.value)).toEqual([0.8, 0.95])
+    expect(lines.tick.segments[0].map((p) => p.value)).toEqual([100])
+    expect(indicatorLines(candles, '5m').trin.notice).toEqual({ text: 'no data', disables: false })
+    expect(indicatorLines(candles, '1d').trin.notice).toEqual({ text: 'not on 1d', disables: true })
   })
 })

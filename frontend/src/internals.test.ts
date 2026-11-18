@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'vitest'
 import {
   INTERNAL_IDS,
+  formatInternal,
   internalNotice,
+  laneLevels,
+  lanesOf,
   internalsOffered,
   internalsWatchOf,
   laneSegments,
   sessionCount,
+  trinSide,
+  tickBand,
+  TICK_BANDS,
 } from './internals.ts'
 import type { Candle } from './types.ts'
 
@@ -198,5 +204,81 @@ describe('what the socket watches', () => {
         { symbol: 'SPY', interval: '5m', session: null, on: { tick: false } },
       ]),
     ).toBeNull()
+  })
+})
+
+describe('the lanes of the internals pane', () => {
+  test('are one per internal that is on, in lane order, whatever the order they were turned on', () => {
+    expect(lanesOf({ trin: true })).toEqual(['trin'])
+    expect(lanesOf({ trin: true, tick: true })).toEqual(['tick', 'trin'])
+    expect(lanesOf({ tick: true, trin: false })).toEqual(['tick'])
+  })
+
+  test('are none, so no pane, when none is on', () => {
+    expect(lanesOf({})).toEqual([])
+    expect(lanesOf({ tick: false, trin: false })).toEqual([])
+  })
+
+  test("TRIN's lane has a line at 1 and faint ones at 0.5 and 2; TICK's at 0 and its faint extremes", () => {
+    expect(laneLevels('trin')).toEqual([
+      { price: 1, faint: false },
+      { price: 0.5, faint: true },
+      { price: 2, faint: true },
+    ])
+    expect(laneLevels('tick')).toEqual([
+      { price: 600, faint: true },
+      { price: 0, faint: false },
+      { price: -600, faint: true },
+    ])
+  })
+
+  test("ADD's lane has a line at 0 and no extremes, its value a whole number", () => {
+    expect(laneLevels('add')).toEqual([{ price: 0, faint: false }])
+    expect(formatInternal('add', -812.4)).toBe('-812')
+    expect(lanesOf({ add: true, tick: true })).toEqual(['tick', 'add'])
+  })
+
+  test("TRIN's value is read to two decimals, TICK's as a whole number", () => {
+    expect(formatInternal('trin', 0.8249)).toBe('0.82')
+    expect(formatInternal('trin', 1)).toBe('1.00')
+    expect(formatInternal('tick', 412.4)).toBe('412')
+  })
+
+  test('TRIN under 1 is volume backing the buyers, over 1 the sellers, at 1 neither', () => {
+    expect(trinSide(0.6)).toBe('buyers')
+    expect(trinSide(1.7)).toBe('sellers')
+    expect(trinSide(1)).toBe('even')
+  })
+
+  test('TRIN is the second lane, ADD the third', () => {
+    expect(INTERNAL_IDS).toEqual(['tick', 'trin', 'add'])
+  })
+})
+
+describe('tickBand', () => {
+  test('0 and up to +600 inclusive is the upper middle band', () => {
+    expect(tickBand(0)).toBe('up')
+    expect(tickBand(250)).toBe('up')
+    expect(tickBand(600)).toBe('up')
+  })
+  test('past +600 is the high band', () => {
+    expect(tickBand(601)).toBe('high')
+    expect(tickBand(1200)).toBe('high')
+  })
+  test('below 0 down to -600 inclusive is the lower middle band', () => {
+    expect(tickBand(-0.5)).toBe('down')
+    expect(tickBand(-600)).toBe('down')
+  })
+  test('past -600 is the low band', () => {
+    expect(tickBand(-601)).toBe('low')
+  })
+  test('a missing value has no band', () => {
+    expect(tickBand(undefined)).toBeNull()
+    expect(tickBand(NaN)).toBeNull()
+  })
+  test('each band has its own color token', () => {
+    const tokens = Object.values(TICK_BANDS).map(({ color }) => color)
+    expect(new Set(tokens).size).toBe(4)
+    expect(tokens).not.toContain('--indicator-tick')
   })
 })

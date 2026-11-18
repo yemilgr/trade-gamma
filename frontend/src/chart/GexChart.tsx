@@ -44,7 +44,15 @@ import {
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
-import { INTERNAL_IDS, type InternalId, type InternalPoint } from '../internals.ts'
+import {
+  formatInternal,
+  INTERNAL_IDS,
+  laneLevels,
+  TICK_BANDS,
+  tickBand,
+  type InternalId,
+  type InternalPoint,
+} from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
@@ -546,11 +554,6 @@ function paintCvd(current: Chart) {
 }
 
 
-/** An internal's value on its lane's axis: a whole number, TICK's own unit. */
-function internalValue(value: number): string {
-  return Math.round(value).toString()
-}
-
 /** Take every lane of the internals pane away: the panes above them are being made, or they are remade. */
 function dropLanes(current: Chart) {
   for (const series of current.laneSeries.values()) current.chart.removeSeries(series)
@@ -582,21 +585,23 @@ function paintLanes(current: Chart) {
           color,
           lineWidth: 1,
           title: indicator.title,
-          priceFormat: { type: 'custom', formatter: internalValue },
+          priceFormat: { type: 'custom', formatter: (value: number) => formatInternal(indicator.internal!, value) },
           lastValueVisible: true,
           priceLineVisible: false,
           crosshairMarkerVisible: false,
         },
         first + lane,
       )
-      series.createPriceLine({
-        price: 0,
-        color: cssColor('--text-muted'),
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: false,
-        title: '',
-      })
+      for (const { price, faint } of laneLevels(indicator.internal!)) {
+        series.createPriceLine({
+          price,
+          color: cssColor('--text-muted'),
+          lineWidth: 1,
+          lineStyle: faint ? LineStyle.Dotted : LineStyle.Dashed,
+          axisLabelVisible: false,
+          title: '',
+        })
+      }
       current.chart.panes()[first + lane]?.setStretchFactor(0.25)
       current.laneSeries.set(indicator.internal!, series)
     })
@@ -608,7 +613,12 @@ function paintLanes(current: Chart) {
     series.setData(
       current.allCandles.map(({ time }) => {
         const value = values.get(time)
-        return value === undefined ? { time: time as UTCTimestamp } : { time: time as UTCTimestamp, value }
+        if (value === undefined) return { time: time as UTCTimestamp }
+        // TICK's line changes color by band, a point at a time
+        const band = indicator.internal === 'tick' ? tickBand(value) : null
+        return band
+          ? { time: time as UTCTimestamp, value, color: cssColor(TICK_BANDS[band].color) }
+          : { time: time as UTCTimestamp, value }
       }),
     )
   }

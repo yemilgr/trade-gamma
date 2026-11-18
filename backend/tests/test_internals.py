@@ -96,6 +96,41 @@ async def test_history_is_refused_for_any_symbol_but_spy_and_qqq(ib, internals, 
     assert ib.historical_requests == []
 
 
+async def test_trin_history_is_the_closes_of_trin_nyse_for_spy_and_qqq_only(ib, internals):
+    ib.index_bars["TRIN-NYSE"] = tick_bars(("13:30:00", 0.82), ("13:35:00", 1.4))
+
+    points = await internals.history("QQQ", "trin", "5m")
+
+    assert points == [
+        {"time": 1792675800, "value": 0.82},
+        {"time": 1792676100, "value": 1.4},
+    ]
+    [request] = ib.historical_requests
+    assert request.contract.symbol == "TRIN-NYSE"
+    with pytest.raises(Refused):
+        await internals.history("AAPL", "trin", "5m")
+    assert len(ib.historical_requests) == 1
+
+
+async def test_watching_trin_and_tick_holds_one_line_each_and_sends_each_ones_id(feed, ib):
+    heard = []
+    await feed.watch(heard.append, "SPY", ["tick", "trin"])
+
+    ib.tick("TRIN-NYSE", last=0.82)
+
+    assert ib.market_data_log == ["+TICK-NYSE", "+TRIN-NYSE"]
+    assert [(m["id"], m["value"]) for m in heard] == [("trin", 0.82)]
+    heard.clear()
+    await feed.watch(heard.append, "SPY", ["trin"])
+    assert ib.market_data_log == ["+TICK-NYSE", "+TRIN-NYSE", "-TICK-NYSE"]
+
+
+async def test_trin_is_not_streamed_for_other_symbols(feed, ib):
+    await feed.watch([].append, "AAPL", ["trin"])
+
+    assert ib.market_data_log == []
+
+
 async def test_an_unknown_internal_is_refused(internals):
     with pytest.raises(Refused):
         await internals.history("SPY", "vix", "5m")
