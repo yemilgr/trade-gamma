@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The TRIN switch, off by default, with the same rules (SPY and QQQ only, not on 1d, remembered) and its tooltip ("NYSE TRIN (Arms index): advancing/declining ÷ up/down volume").
 - [ ] TRIN's history and live line through the same paths as TICK's; the backend serves it only for SPY and QQQ.

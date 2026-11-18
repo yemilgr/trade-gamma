@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The switch, off by default, remembered, offered on SPY and QQQ only.
 - [ ] The header lists only the internals enabled in the group, with the colors of the pane's bands (TICK, TRIN) and the sign for ADD and VOLD.

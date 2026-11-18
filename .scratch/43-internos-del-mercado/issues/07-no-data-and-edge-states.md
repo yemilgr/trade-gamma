@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04, 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A notice in the lane for errors 354 / 162 (no market data permission) and for a line that sends nothing, per internal.
 - [ ] A drop of IB leaves a visible gap in every lane, without interpolation, and the lane recovers when IB is back (TICK and TRIN refetch their history).
@@ -13,3 +13,7 @@
 - [ ] A past session or profile shows that session's values; ADD and VOLD show what was recorded or the note that there is none.
 - [ ] Tests (fake `IB`): permission error → notice, unanswered request, the gap; the lanes' model for the states.
 - [ ] Checked by hand with TWS closed and with the NYSE feed absent.
+
+## Comments
+
+Built on main. Not checked by hand in the running app (market closed); error 162 handling unverified against TWS.

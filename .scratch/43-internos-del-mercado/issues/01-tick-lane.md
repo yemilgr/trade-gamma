@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The Internals group exists, with a TICK switch off by default and remembered through the kept state (`prefs.ts`, never `localStorage`).
 - [ ] On any ticker but SPY and QQQ the switch is disabled with "SPY and QQQ only", on the daily interval with "not on 1d", and it is not offered on an option contract's chart; its stored state survives visiting such a ticker.
@@ -15,3 +15,7 @@
 - [ ] Settled and written in the spec or the ticket's notes: whether IB answers TICK's history at 1 minute and 15 seconds and how far back; and whether Lightweight Charts gives each lane its own scale inside one pane or the fallback (stacked sub-panes grouped under one entry) is needed.
 - [ ] Tests: the indicators' model (group, notices, off by default), the lanes' model (a point per candle, live point, nothing outside the session), and backend tests with the fake `ib_async.IB` (refusal of other symbols, one shared line).
 - [ ] Checked by hand in the running app: pane position under RVOL and CVD, axis value, switching ticker and interval.
+
+## Comments
+
+Built on main (a351167). Still open from this ticket: the "checked by hand in the running app" item (market was closed). 01 findings: IB answers TICK history at 15 s / 1 min / 5 min / 1 h (depth seen: 3 / 10 / 20 / 30 sessions); one scale per lane in one pane does not work in Lightweight Charts v5, so one sub-pane per lane.

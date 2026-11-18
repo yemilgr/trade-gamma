@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Faint lines at 0, +600 and −600 in the TICK lane.
 - [ ] The line's color by band, correct at exactly 0, ±600 and past them.

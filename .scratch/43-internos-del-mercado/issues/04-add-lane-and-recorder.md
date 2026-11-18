@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The ADD switch (rules as TICK's, tooltip "NYSE ADD: advancing minus declining issues") and its lane with a line at 0.
 - [ ] A recorder that stores a sample every 5 s in the `Store`, in a background task like the book's samples; it starts with the market open and SPY or QQQ loaded, stops outside the regular session, keeps only the current session, and a store failure (`OSError`, `sqlite3.Error`) is a WARNING.

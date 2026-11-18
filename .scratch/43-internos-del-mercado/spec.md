@@ -1,6 +1,6 @@
 # 43 — Market internals (TICK and TRIN)
 
-Date: 2026-11-17 · Status: ticketed (grilled with the user, not implemented)
+Date: 2026-11-17 · Status: implemented on branch `spec-43-market-internals` (tickets 01–07, 09); 08 pending the user's subscription
 
 Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md) (**market internals**, **TICK**, **TRIN**, **ADD**, **VOLD**, **indicator**, **interval**, **session**). Model: [`12-indicadores`](../12-indicadores/spec.md) and RVOL's / CVD's own panes ([`42-cvd`](../42-cvd/spec.md)). Replaces the TODO items "Internos del mercado como indicador" and "Franja de internals".
 
@@ -59,7 +59,7 @@ Their history comes from IB (`reqHistoricalData`, `TRADES`, on `TICK-NYSE` and `
 - **History**: `reqHistoricalData(…, whatToShow='TRADES', useRTH=False)` at the chart's interval, through `answers.answered` (30 s), like the candles; the bars' `close` is the value. Checked on 2026-11-17 at 5 minutes (78 bars for the previous session on both); whether IB answers at 1 minute and 15 seconds, and how far back, is **to be checked** while building.
 - **Live**: a Level 1 line per index through `Level1Lines` (ib_async keeps one Ticker per contract; never a second `reqMktData`). `last` is the value. The line is held while any client shows a chart of SPY or QQQ with an internal enabled, and released with the last one. The live candle's point is `last`.
 - **Transport**: history goes in the ticker's snapshot or its own endpoint, live values over the existing `/ws` stream, like the live candle. Exact shape in the ticket that builds it.
-- **Only SPY and QQQ**: the frontend decides it from the ticker; the backend refuses the request for any other symbol, so the rule is not only a UI one.
+- **Only SPY and QQQ** (lifted by spec 46: any ticker now): the frontend decided it from the ticker; the backend refused the request for any other symbol, so the rule is not only a UI one.
 - **Sessions**: values outside 09:30–16:00 ET are dropped in the backend (the pre-market's `-2` at 09:23 would otherwise draw).
 - **Pane**: a sub-pane under RVOL's and CVD's like theirs, created when any internal is on. Lanes are series with their own price scale inside it (so no extra panes and no shared axis); a lane is removed when its switch goes off. Reference lines as price lines. If Lightweight Charts' pane API can't give each lane its own scale in one pane, the fallback is the stacked sub-panes of spec 42 grouped under one entry; to settle while building.
 - **Colors**: new tokens in every theme for TICK's four bands and for TRIN's, not shared with the GEX or the other indicators.

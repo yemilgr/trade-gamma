@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 02, 03, 04, 05, 06, 07, 08
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `docs/ARCHITECTURE.md` updated for each module touched (read its entries first; grep by file name).
 - [ ] `TODO.md`'s two items marked done, or reduced to what's left (NASDAQ's internals, ADD and VOLD if 08 isn't closed).

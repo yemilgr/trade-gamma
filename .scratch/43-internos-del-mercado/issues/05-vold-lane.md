@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The VOLD switch (rules as TICK's, tooltip "NYSE VOLD: up volume minus down volume") and its lane with a line at 0.
 - [ ] The recorder records VOLD's samples too, with the same start, stop, gap and session rules.
