@@ -1448,11 +1448,13 @@ kbd {
 .menu-segmented-source button {
   width: 28px;
   height: 22px;
+  font-size: 11px;
 }
 
 .menu-segmented-compact button {
   width: 28px;
   height: 22px;
+  font-size: 11px;
 }
 
 /* Icon toggle buttons (RVOL's modes), beside a switch on one line */
