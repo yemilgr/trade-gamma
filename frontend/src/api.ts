@@ -1,5 +1,6 @@
 import type { Hours } from './marketStatus.ts'
 import type {
+  BracketPreview,
   BreakEvenPreview,
   BookSample,
   Candle,
@@ -347,4 +348,22 @@ export function fetchProtect(id: number, kind: string, price: number): Promise<P
  */
 export function protect(id: number, request: ProtectRequest): Promise<ProtectResult> {
   return post(`/api/protect/${id}`, request)
+}
+
+/** What the Bracket dialog starts from for a holding; sends nothing (spec 45). */
+export function fetchBracket(id: number): Promise<BracketPreview> {
+  return get(`/api/bracket/${id}`)
+}
+
+/**
+ * Put a stop and a take profit on the whole holding `id` (spec 45, ADR 0015);
+ * a leg left null is not placed. `quantity` is the signed holding the dialog
+ * showed; the backend refuses (a 409 with its reason) if it has changed, a
+ * price is on the wrong side of the market, or IB doesn't take it.
+ */
+export function placeBracket(
+  id: number,
+  request: { stop: number | null; take_profit: number | null; quantity: number },
+): Promise<{ quantity: number; order_ids: number[]; notice: string }> {
+  return post(`/api/bracket/${id}`, request)
 }

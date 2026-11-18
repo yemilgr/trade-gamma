@@ -56,6 +56,21 @@ export type PositionRow = Instrument & {
   realized_pct: number | null
 }
 
+// What the Bracket dialog starts from (spec 45): the holding's average and
+// last price and tick, and the stop and take profit it has already
+export type BracketPreview = {
+  eligible: boolean
+  reason: string | null
+  quantity: number
+  average: number
+  last: number
+  tick: number
+  option: boolean
+  stop: number | null
+  take_profit: number | null
+  trailing: boolean
+}
+
 // What BE Stop or BE Trail would do to a holding now, from the backend (spec
 // 35); it sends nothing. reason: why not, when eligible is false
 export type BreakEvenPreview = {
@@ -115,6 +130,8 @@ export type OrderRow = Instrument & {
   order_id: number
   // The order a Bracket's leg hangs from; null for any other order
   parent_id: number | null
+  // The OCA group it is in (a stop and take profit put on a holding share one); null for none
+  oca_group?: string | null
   side: string
   qty: number
   type: string

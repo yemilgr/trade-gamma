@@ -73,6 +73,7 @@ import type { ReconnectState } from './components/StatusBadge.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { CloseDialog } from './components/CloseDialog.tsx'
+import { BracketDialog } from './components/BracketDialog.tsx'
 import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -1603,6 +1604,13 @@ function App() {
           <CloseDialog
             position={positionAction.row}
             half={positionAction.kind === 'half'}
+            mode={account.mode}
+            onDone={() => setPositionAction(null)}
+            onCancel={() => setPositionAction(null)}
+          />
+        ) : positionAction.kind === 'bracket' ? (
+          <BracketDialog
+            position={positionAction.row}
             mode={account.mode}
             onDone={() => setPositionAction(null)}
             onCancel={() => setPositionAction(null)}

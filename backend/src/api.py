@@ -32,6 +32,7 @@ from .orders import (
     OpenRequest,
     Orders,
     PriceRequest,
+    BracketRequest,
     ProtectRequest,
 )
 from .refused import Refused
@@ -631,6 +632,23 @@ def create_app(
         confirmed. A 409 `{"error"}` when refused."""
         try:
             return await closer.protect(con_id, body.kind, body.price, body.quantity)
+        finally:
+            await account.refresh_orders()
+
+    @app.get("/api/bracket/{con_id}")
+    async def bracket_preview(con_id: int):
+        """What the Bracket dialog starts from (spec 45): the holding's average
+        and last price, tick, the stop and take profit it already has, and
+        whether it is `eligible`, else the `reason`. Sends nothing."""
+        return await closer.bracket_preview(con_id)
+
+    @app.post("/api/bracket/{con_id}")
+    async def bracket(con_id: int, body: BracketRequest):
+        """Put a stop and a take profit on the whole holding (spec 45, ADR
+        0015); `quantity` is the signed holding the trader confirmed. A 409
+        `{"error"}` when refused."""
+        try:
+            return await closer.bracket(con_id, body.stop, body.take_profit, body.quantity)
         finally:
             await account.refresh_orders()
 

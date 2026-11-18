@@ -262,7 +262,7 @@ export function closeQuestion(position: PositionRow, half: boolean): string {
 export type BreakEvenKind = "stop" | "trail";
 
 /** What a holding's button, or a shortcut, asks: a dialog for the holding opens in App. */
-export type PositionAction = { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" };
+export type PositionAction = { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" | "bracket" };
 
 /**
  * Why BE Stop and BE Trail are disabled on a holding, null if they are not.
@@ -345,9 +345,23 @@ export function groupOrders(orders: OrderRow[]): OrderItem[] {
     if (row.parent_id === null) continue;
     legs.set(row.parent_id, [...(legs.get(row.parent_id) ?? []), row]);
   }
-  const items: OrderItem[] = [];
+  // Orders with no parent that share an OCA group: a Bracket put on a holding (spec 45)
+  const grouped = new Map<string, OrderRow[]>();
   for (const row of orders) {
-    if (row.parent_id !== null) continue;
+    if (row.parent_id !== null || !row.oca_group) continue;
+    const key = `${row.con_id}|${row.oca_group}`;
+    grouped.set(key, [...(grouped.get(key) ?? []), row]);
+  }
+  const pairs = new Set<OrderRow>();
+  const items: OrderItem[] = [];
+  for (const rows of grouped.values()) {
+    if (rows.length < 2 || rows.some((row) => legs.has(row.order_id))) continue;
+    rows.forEach((row) => pairs.add(row));
+    const ordered = sortOrders(rows).reverse();
+    items.push({ kind: "bracket", key: ordered[0].id, rows: ordered });
+  }
+  for (const row of orders) {
+    if (row.parent_id !== null || pairs.has(row)) continue;
     const children = legs.get(row.order_id);
     if (row.order_id !== 0 && children) {
       items.push({ kind: "bracket", key: row.order_id, rows: [row, ...sortOrders(children).reverse()] });
@@ -371,19 +385,26 @@ export function groupOrders(orders: OrderRow[]): OrderItem[] {
 
 export type LegKind = "profit" | "stop";
 
-/** A Bracket leg's icon, as TWS shows its Profit Taker and Stop Loss: a take profit (`LMT`) or a stop loss (`STP`) with a parent; none for any other order. */
-export function legKind(row: OrderRow): LegKind | null {
-  if (row.parent_id === null) return null;
+/**
+ * A Bracket leg's icon, as TWS shows its Profit Taker and Stop Loss: a take
+ * profit (`LMT`) or a stop loss (`STP`, or a `TRAIL` of a Bracket put on a
+ * holding) of a Bracket, which has a parent or is listed in a group of
+ * `inBracket`; none for any other order.
+ */
+export function legKind(row: OrderRow, inBracket = false): LegKind | null {
+  if (row.parent_id === null && !inBracket) return null;
   if (row.type === "LMT") return "profit";
-  if (row.type === "STP") return "stop";
+  if (row.type === "STP" || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
   return null;
 }
 
 /** A Bracket's header: its take profit and stop loss (`TP 650.00 · SL 640.00`). */
 export function bracketSummary(rows: OrderRow[]): string {
   const parts: string[] = [];
-  const target = rows.find((row) => row.parent_id !== null && row.limit !== null);
-  const stop = rows.find((row) => row.parent_id !== null && row.stop !== null);
+  // With no parent among the rows they are all legs (a Bracket put on a holding)
+  const leg = (row: OrderRow) => row.parent_id !== null || rows.every((other) => other.parent_id === null);
+  const target = rows.find((row) => leg(row) && row.limit !== null);
+  const stop = rows.find((row) => leg(row) && row.stop !== null);
   if (target?.limit != null) parts.push(`TP ${formatPrice(target.limit)}`);
   if (stop?.stop != null) parts.push(`SL ${formatPrice(stop.stop)}`);
   return parts.join(" · ");

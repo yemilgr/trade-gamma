@@ -10,6 +10,8 @@ type Props = {
   detail?: ReactNode
   // Keeps the confirm button from going ahead twice
   busy?: boolean
+  // Room for a form in the detail
+  wide?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -19,7 +21,7 @@ type Props = {
  * Cancel, Escape or a click outside cancel it; the focus starts on Cancel,
  * so Enter alone doesn't go ahead, and goes back where it was once it closes.
  */
-export function ConfirmDialog({ question, confirm, detail, busy, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ question, confirm, detail, busy, wide, onConfirm, onCancel }: Props) {
   const cancel = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export function ConfirmDialog({ question, confirm, detail, busy, onConfirm, onCa
   return (
     <DialogBackdrop onClose={onCancel}>
       <div
-        className="confirm-dialog"
+        className={wide ? 'confirm-dialog confirm-dialog-wide' : 'confirm-dialog'}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-question"

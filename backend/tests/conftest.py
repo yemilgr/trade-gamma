@@ -192,6 +192,9 @@ class FakeIB:
         self.ignores_modifications = False
         self.rejects_modifications = False
         self.rejects_oca_revision = False  # IB: "OCA group revision is not allowed."
+        # IB: "OCA group type revision is not allowed." (10327): a live order
+        # sent again with another ocaType, an ungrouped one put in a group
+        self.rejects_oca_type_revision = False
         # IB answers a modification with this error (code, text) for the order
         self.modification_error: tuple[int, str] | None = None
         # IB confirms a modification only by an openOrder event, handing back
@@ -336,6 +339,10 @@ class FakeIB:
                 ):
                     text = "OCA group revision is not allowed."
                     self.errorEvent.emit(order.orderId, 10326, text, contract)
+                    return trade
+                if self.rejects_oca_type_revision and order.ocaType != trade.order.ocaType:
+                    text = "OCA group type revision is not allowed."
+                    self.errorEvent.emit(order.orderId, 10327, text, contract)
                     return trade
                 if self.modification_error is not None:
                     code, text = self.modification_error

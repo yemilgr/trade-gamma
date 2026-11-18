@@ -304,6 +304,8 @@ class AccountStream:
             "order_id": order.orderId,
             # The legs of a Bracket share their parent's id
             "parent_id": order.parentId or None,
+            # The OCA group it is in: the app's stop and take profit of a holding share one
+            "oca_group": order.ocaGroup or None,
             "side": order.action,
             "qty": order.totalQuantity,
             # What of it is still to fill: a partly filled order's label (spec 32)

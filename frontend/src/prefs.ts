@@ -20,6 +20,7 @@ export const KEPT_KEYS = [
   'account', // account.ts: the drawer
   'watchlist', // watchlist.ts: the sidebar
   'drawing-styles', // drawingStyles.ts: the last style of each kind of drawing
+  'bracket', // bracket.ts: the last distances of a Bracket's stop and take profit
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

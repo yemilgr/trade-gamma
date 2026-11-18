@@ -321,7 +321,7 @@ _Evitar_: presupuesto diario, bolsa, asignación
 La cantidad que sale del Presupuesto cuando el usuario deja la cantidad en blanco: las acciones o contratos enteros que el Presupuesto paga al precio de entrada.
 
 **Bracket**:
-Una Apertura junto con su stop loss y su take profit, que quedan al otro lado de la entrada (el stop de una larga por debajo, el de una corta por encima).
+El stop loss y el take profit de una tenencia, que quedan al otro lado de la entrada (el stop de una larga por debajo, el de una corta por encima). Nace con una Apertura o se pone después sobre una tenencia ya abierta, con las dos patas o con una sola; una tenencia no tiene nunca más de un stop ni más de un take profit.
 _Evitar_: OCO, órdenes asociadas
 
 **Límite de pérdida diaria (Daily Loss Limit)**:

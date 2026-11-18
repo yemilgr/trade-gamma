@@ -323,6 +323,16 @@ def test_cancelling_a_leg_cancels_its_whole_bracket(live, ib):
     assert stop.isDone() and target.isDone()
 
 
+def test_cancelling_one_of_two_orders_in_an_oca_group_takes_the_other(live, ib):
+    # A Bracket put on a holding (spec 45): a stop and a take profit with no parent
+    stop = leg(ib, SPY, "STP", 5, perm_id=1, oca="BE-756733-1")
+    target = leg(ib, SPY, "LMT", 5, perm_id=2, oca="BE-756733-1")
+    other = leg(ib, SPY, "LMT", 5, perm_id=3, oca="")
+
+    assert cancel(live, target).status_code == 200
+    assert stop.isDone() and target.isDone() and not other.isDone()
+
+
 def test_cancelling_a_resting_parent_takes_its_legs(live, ib):
     parent, stop, target = bracket(ib, SPY)
 

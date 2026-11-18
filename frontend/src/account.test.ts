@@ -588,6 +588,37 @@ describe("groupOrders", () => {
   });
 });
 
+describe("groupOrders: a Bracket put on a holding", () => {
+  // A stop and a take profit in one OCA group, with no parent (spec 45)
+  const oca = (id: number, type: string, price: number, group: string, con = 1) => ({
+    ...order(id, type, type === "LMT" ? price : null, type === "STP" ? price : null),
+    con_id: con,
+    oca_group: group,
+  });
+
+  test("lists the orders that share an OCA group as a Bracket, the stop first", () => {
+    const items = groupOrders([oca(12, "LMT", 5.17, "BE-1-9"), oca(11, "STP", 0.42, "BE-1-9")]);
+
+    expect(items).toHaveLength(1);
+    const bracket = items[0];
+    expect(bracket.kind === "bracket" && bracket.rows.map((row) => row.id)).toEqual([11, 12]);
+    expect(bracket.kind === "bracket" && bracketSummary(bracket.rows)).toBe("TP 5.17 · SL 0.42");
+  });
+
+  test("leaves an order alone in its group, and groups of other contracts apart", () => {
+    expect(groupOrders([oca(11, "STP", 0.42, "BE-1-9")])[0].kind).toBe("single");
+    const items = groupOrders([oca(11, "STP", 1, "g", 1), oca(12, "LMT", 2, "g", 2)]);
+    expect(items.map((item) => item.kind)).toEqual(["single", "single"]);
+  });
+
+  test("gives its orders the legs' icons", () => {
+    expect(legKind(oca(1, "LMT", 5, "g"), true)).toBe("profit");
+    expect(legKind(oca(1, "STP", 5, "g"), true)).toBe("stop");
+    expect(legKind({ ...oca(1, "TRAIL", 5, "g") }, true)).toBe("stop");
+    expect(legKind(oca(1, "LMT", 5, "g"))).toBeNull();
+  });
+});
+
 describe("bracketSummary", () => {
   test("says the take profit and the stop loss", () => {
     const rows = [

@@ -75,6 +75,15 @@ class BreakEvenRequest(BaseModel):
     quantity: FiniteFloat
 
 
+class BracketRequest(BaseModel):
+    """A Bracket put on a holding (spec 45): the `stop` and the `take_profit`
+    prices (at least one) and the holding as shown (signed)."""
+
+    stop: FiniteFloat | None = None
+    take_profit: FiniteFloat | None = None
+    quantity: FiniteFloat
+
+
 class ProtectRequest(BaseModel):
     """A protective order placed on the chart (spec 37): the `kind` ('stop',
     'take_profit' or 'trail'), its `price` and the holding as shown (signed)."""

@@ -6,6 +6,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { ContractTarget } from "../contractChart.ts";
+import { PositionMenu } from "./PositionMenu.tsx";
 import {
   accountNotices,
   limitParts,
@@ -375,6 +376,7 @@ function InstrumentRow({
   onLoadContract,
   className,
   icon,
+  onContextMenu,
   children,
 }: {
   instrument: Instrument;
@@ -385,6 +387,7 @@ function InstrumentRow({
   className?: string;
   // Shown before the symbol, outside its button
   icon?: React.ReactNode;
+  onContextMenu?: (event: React.MouseEvent) => void;
   children: React.ReactNode;
 }) {
   const ticker = rowTicker(instrument);
@@ -402,6 +405,7 @@ function InstrumentRow({
           .join(" ") || undefined
       }
       onClick={loads ? load : undefined}
+      onContextMenu={onContextMenu}
     >
       <td>
         {icon}
@@ -432,6 +436,8 @@ function PositionsTable({
   onLoadContract: (contract: ContractTarget) => void;
   onPositionAction: (action: PositionAction) => void;
 }) {
+  // The holding whose menu a right click opened, and where
+  const [menu, setMenu] = useState<{ row: PositionRow; x: number; y: number } | null>(null);
   return (
     <div className="account-table-scroll" role="region" aria-label="Positions">
       <table className="account-table">
@@ -456,6 +462,10 @@ function PositionsTable({
               onLoad={onLoad}
               target={positionTarget(row)}
               onLoadContract={onLoadContract}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenu({ row, x: event.clientX, y: event.clientY });
+              }}
             >
               <td className="num account-col-shaded">{formatQty(row.qty)}</td>
               <td className="num">{formatAmount(row.avg_price)}</td>
@@ -495,11 +505,30 @@ function PositionsTable({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  title={`Create a stop loss and a take profit on ${instrumentName(row)}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onPositionAction({ row, kind: "bracket" });
+                  }}
+                >
+                  Bracket
+                </button>
               </td>
             </InstrumentRow>
           ))}
         </tbody>
       </table>
+      {menu && (
+        <PositionMenu
+          row={menu.row}
+          orders={orders}
+          at={menu}
+          onAction={onPositionAction}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }
@@ -701,8 +730,8 @@ function OrdersTable({
   };
 
   // TWS's tree connector and flag in front of a Bracket leg's symbol
-  const legIcon = (row: OrderRow, group: OrderRow[]) => {
-    const kind = legKind(row);
+  const legIcon = (row: OrderRow, group: OrderRow[], inBracket: boolean) => {
+    const kind = legKind(row, inBracket);
     if (kind === null) return null;
     const last = group[group.length - 1] === row;
     const title = kind === "profit" ? "Profit taker" : "Stop loss";
@@ -738,7 +767,7 @@ function OrdersTable({
             : "account-bracket-leg"
           : undefined
       }
-      icon={legIcon(row, group)}
+      icon={legIcon(row, group, inBracket)}
     >
       <td>
         <span className={`account-tag account-tag-${sideTone(row.side)}`}>

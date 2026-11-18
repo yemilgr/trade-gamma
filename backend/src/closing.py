@@ -691,6 +691,7 @@ class Closer:
                 totalQuantity=old.order.totalQuantity,
                 orderType=old.order.orderType,
                 auxPrice=old.order.auxPrice,
+                lmtPrice=old.order.lmtPrice,
                 tif="GTC",
                 outsideRth=old.order.outsideRth,
                 ocaGroup=old.order.ocaGroup if group is None else group,
@@ -825,6 +826,132 @@ class Closer:
             "notice": notice,
         }
 
+    # --- A Bracket put on a holding (spec 45, ADR 0015) -----------------------
+
+    async def bracket_preview(self, con_id: int) -> dict:
+        """What the Bracket dialog needs of the holding now: its average price,
+        last price and tick, the prices of the stop and take profit it already
+        has (the dialog edits them), and whether it is `eligible`, else the
+        `reason`. Sends nothing."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, None)
+        plan = BreakEven.of(item)
+        last = self._last(item)
+        try:
+            self._check_free(con_id)
+            await self._refuse_if_outside_legs(item.contract, plan.action, _name(item.contract))
+            reason = None
+        except Refused as refused:
+            reason = str(refused)
+        stops, trails, targets = self._protective(item.contract, plan)
+        stop = next(iter(stops), None)
+        target = next(iter(targets), None)
+        return {
+            "eligible": reason is None,
+            "reason": reason,
+            "quantity": item.position,
+            "average": item.averageCost / multiplier(item.contract),
+            "last": last,
+            "tick": option_tick(last, plan.index) if plan.option and last else plan.tick,
+            "option": plan.option,
+            "stop": stop.order.auxPrice if stop else None,
+            "take_profit": target.order.lmtPrice if target else None,
+            "trailing": bool(trails),
+        }
+
+    async def bracket(
+        self, con_id: int, stop: float | None, take_profit: float | None, quantity: float
+    ) -> dict:
+        """Put a stop and a take profit on the whole holding at once (spec 45,
+        ADR 0015), each as `protect` does: moved if the holding has one, else
+        created, the two in one OCA group. Both prices are checked before
+        anything is sent. The stop goes first; if the take profit is then
+        refused the stop stays, and the error says so. Never refused for risk."""
+        if stop is None and take_profit is None:
+            raise Refused("A Bracket needs a stop, a take profit or both")
+        self._check_free(con_id)
+        self._closing.add(con_id)
+        try:
+            return await self._bracket(con_id, stop, take_profit, quantity)
+        finally:
+            self._closing.discard(con_id)
+
+    async def _bracket(
+        self, con_id: int, stop: float | None, take_profit: float | None, quantity: float
+    ) -> dict:
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, quantity)
+        for kind, price in (("stop", stop), ("take_profit", take_profit)):
+            if price is not None:
+                await self._check_protect(item, self._plan_at(item, price), kind)
+        contract = routable(item.contract)
+        plan = BreakEven.of(item)
+        stops, trails, targets = self._protective(contract, plan)
+        existing = stops + trails + targets
+        groups = {t.order.ocaGroup for t in existing}
+        shared = len(groups) == 1 and next(iter(groups)).startswith(f"BE-{contract.conId}-")
+        if not existing or not shared:
+            # IB never revises the OCA group of a live order (10327), so the
+            # legs are born in a group of their own, and the orders the holding
+            # has outside one are cancelled and sent again beside them
+            return await self._bracket_in_new_group(item, contract, existing, stop, take_profit)
+        notices, ids, placed = [], [], None
+        for kind, price in (("stop", stop), ("take_profit", take_profit)):
+            if price is None:
+                continue
+            try:
+                done = await self._protect(con_id, kind, price, quantity)
+            except Refused as refused:
+                if placed is None:
+                    raise
+                raise Refused(f"{placed}; the {_LABELS[kind]} was not placed: {refused}") from refused
+            placed = done["notice"]
+            notices.append(done["notice"])
+            ids += done["order_ids"]
+        return {"quantity": item.position, "order_ids": ids, "notice": "; ".join(notices)}
+
+    async def _bracket_in_new_group(
+        self, item, contract, existing: list[Trade], stop: float | None, take_profit: float | None
+    ) -> dict:
+        if existing and (stop is None or take_profit is None):
+            raise Refused(
+                f"{_name(contract)} has orders outside an OCA group: set both legs of the "
+                "Bracket so they can be sent again together"
+            )
+        name = _name(contract)
+        group = self._new_group(contract)
+        notices, ids, old = [], [], existing
+        for kind, price, order_type in (("stop", stop, "STP"), ("take_profit", take_profit, "LMT")):
+            if price is None:
+                continue
+            plan = self._plan_at(item, price)
+            order = Order(
+                action=plan.action,
+                totalQuantity=plan.size,
+                orderType=order_type,
+                tif="GTC",
+                outsideRth=False,
+            )
+            if kind == "stop":
+                order.auxPrice = plan.price
+            else:
+                order.lmtPrice = plan.price
+            try:
+                ids.append(
+                    await self._swap(
+                        contract, name, old, [], order, f"the {_LABELS[kind]}", group=group
+                    )
+                )
+            except Refused as refused:
+                if not notices:
+                    raise
+                raise Refused(f"{notices[-1]}; the {_LABELS[kind]} was not placed: {refused}") from refused
+            old = []
+            notices.append(f"{_LABELS[kind].capitalize()} at {plan.price:,.2f}")
+        return {"quantity": item.position, "order_ids": ids, "notice": "; ".join(notices)}
+
     def _plan_at(self, item, price: float) -> "BreakEven":
         """The holding's side, size and tick, with `price` snapped to the tick
         of that price (an option's tick changes with its price)."""
@@ -876,13 +1003,16 @@ class Closer:
         order: Order,
         what: str,
         partner_what: str = "take profit",
+        group: str | None = None,
     ) -> int:
         """Send `order`, replacing the `old` orders, in one OCA group with the
         `partners` (the other side of the holding's protection: only one of
         them may close it, or an option is left short). Same order of
         operations as BE Trail (ADR 0009): regroup the partners, cancel `old`
         and wait for IB, send; if the new order fails, put everything back."""
-        group = self._group_for(contract, partners)
+        # An explicit `group` is a new one the order is born in: no live order
+        # is revised, which IB refuses (10327)
+        group = self._group_for(contract, partners) if group is None else group
         before = {}
         if partners:
             before = await self._regroup(partners, group, name, partner_what)
@@ -1229,7 +1359,8 @@ class Closer:
     @staticmethod
     def _bracket_of(target: Trade, trades: list[Trade]) -> list[Trade]:
         """The order with the Bracket it belongs to: those of its client that
-        share the parent (or are it or its legs)."""
+        share the parent (or are it or its legs), and those in its OCA group
+        (a Bracket put on a holding, spec 45, has no parent)."""
         order = target.order
         root = order.parentId or order.orderId
         if not root:
@@ -1237,7 +1368,12 @@ class Closer:
         return [
             t
             for t in trades
-            if t.order.clientId == order.clientId and root in (t.order.orderId, t.order.parentId)
+            if t.order.clientId == order.clientId
+            and t.contract.conId == target.contract.conId
+            and (
+                root in (t.order.orderId, t.order.parentId)
+                or (order.ocaGroup and t.order.ocaGroup == order.ocaGroup)
+            )
         ]
 
     async def _cancel_bracket(self, contract, name: str):
@@ -1391,6 +1527,10 @@ class BreakEven:
 
 
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
+
+
+def _name(contract) -> str:
+    return contract.localSymbol or contract.symbol
 
 
 def _check_kind(kind: str):
