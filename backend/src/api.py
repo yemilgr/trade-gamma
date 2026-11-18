@@ -771,9 +771,9 @@ def create_app(
         date: date | None = None,
         sessions: int = Query(1, ge=1, le=20),
     ):
-        """The NYSE internal's history (spec 43) at the candles' interval, `{time, value}`
+        """The NYSE internal's history (spec 43) at the candles' interval, `{time, value, open, high, low}`
         per bar, the regular session's only, of the sessions up to a past one or
-        the last. 409 for any ticker but SPY and QQQ, an unknown internal or 1d."""
+        the last. 409 for an unknown internal or 1d."""
         require_ib()
         return await internals.history(symbol, internal, interval, date, sessions)
 

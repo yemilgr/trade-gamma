@@ -80,7 +80,22 @@ describe("an internal's live value", () => {
   test('on a lane with no point on the last candle works the lane out again', () => {
     const primitive = make(['tick'])
     expect(primitive.updateInternal('tick', { time: OPEN + 600, value: 5 })).toBe('all')
-    expect(primitive.paneIndicators()[0].segments.flat().at(-1)).toEqual({ time: OPEN + 600, value: 5 })
+    expect(primitive.paneIndicators()[0].segments.flat().at(-1)).toEqual({ time: OPEN + 600, value: 5, open: 5, high: 5, low: 5 })
+  })
+
+  test('the live candle grows from its ticks: the first is its open, the extremes its high and low, the last its close', () => {
+    const primitive = make(['tick'])
+    primitive.updateInternal('tick', { time: OPEN + 600, value: 5 })
+    primitive.updateInternal('tick', { time: OPEN + 610, value: 40 })
+    primitive.updateInternal('tick', { time: OPEN + 620, value: -8 })
+    primitive.updateInternal('tick', { time: OPEN + 630, value: 12 })
+    expect(primitive.paneIndicators()[0].segments.flat().at(-1)).toEqual({
+      time: OPEN + 600,
+      value: 12,
+      open: 5,
+      high: 40,
+      low: -8,
+    })
   })
 
   test('on a lane with a point on the last candle changes that point alone', () => {

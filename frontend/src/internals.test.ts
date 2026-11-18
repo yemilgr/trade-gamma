@@ -12,6 +12,10 @@ import {
   internalsOffered,
   internalsWatchOf,
   laneSegments,
+  mergeLive,
+  candleStartOf,
+  internalStylesOf,
+  DEFAULT_INTERNAL_STYLES,
   sessionCount,
   trinSide,
   summaryItems,
@@ -35,21 +39,19 @@ function session(start: number, n: number): Candle[] {
 }
 
 describe('the internals offered', () => {
-  test('only on SPY and QQQ, whatever the case, and never on a contract', () => {
+  test('on any ticker, whatever the case, but never on a contract or with no ticker', () => {
     expect(internalsOffered('SPY', false)).toBe(true)
-    expect(internalsOffered('qqq', false)).toBe(true)
-    expect(internalsOffered('AAPL', false)).toBe(false)
-    expect(internalsOffered('SPX', false)).toBe(false)
+    expect(internalsOffered('aapl', false)).toBe(true)
+    expect(internalsOffered('SPX', false)).toBe(true)
     expect(internalsOffered('SPY', true)).toBe(false)
     expect(internalsOffered(null, false)).toBe(false)
+    expect(internalsOffered('', false)).toBe(false)
   })
 
-  test('their notice says why not: the ticker first, then the daily interval', () => {
-    expect(internalNotice('AAPL', '5m')).toEqual({ text: 'SPY and QQQ only', disables: true })
-    expect(internalNotice('AAPL', '1d')).toEqual({ text: 'SPY and QQQ only', disables: true })
+  test('their notice says why not: only the daily interval', () => {
+    expect(internalNotice('AAPL', '5m')).toBeNull()
     expect(internalNotice('SPY', '1d')).toEqual({ text: 'not on 1d', disables: true })
-    expect(internalNotice('SPY', '5m')).toBeNull()
-    expect(internalNotice(null, '5m')).toEqual({ text: 'SPY and QQQ only', disables: true })
+    expect(internalNotice('AAPL', '1d')).toEqual({ text: 'not on 1d', disables: true })
   })
 
   test('TICK is the first lane, ADD comes after it', () => {
@@ -67,7 +69,7 @@ describe("a lane's points", () => {
       { time: OPEN + 2 * STEP, value: 0 },
     ]
 
-    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+    expect(laneSegments(candles, '5m', history, undefined)).toMatchObject([
       [
         { time: OPEN, value: 100 },
         { time: OPEN + STEP, value: -50 },
@@ -86,7 +88,7 @@ describe("a lane's points", () => {
     ]
 
     // The second candle has no sample: a gap, so two stretches
-    expect(laneSegments(candles, '5m', samples, undefined)).toEqual([
+    expect(laneSegments(candles, '5m', samples, undefined)).toMatchObject([
       [{ time: OPEN, value: 30 }],
       [{ time: OPEN + 2 * STEP, value: -7 }],
     ])
@@ -95,7 +97,7 @@ describe("a lane's points", () => {
   test('a live value inside the last candle is its point, even over a sample', () => {
     const candles = session(OPEN, 1)
 
-    expect(laneSegments(candles, '5m', [{ time: OPEN + 5, value: 1 }], { time: OPEN + 100, value: 9 })).toEqual([
+    expect(laneSegments(candles, '5m', [{ time: OPEN + 5, value: 1 }], { time: OPEN + 100, value: 9 })).toMatchObject([
       [{ time: OPEN, value: 9 }],
     ])
   })
@@ -108,7 +110,7 @@ describe("a lane's points", () => {
       { time: OPEN + 3 * STEP, value: 4 },
     ]
 
-    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+    expect(laneSegments(candles, '5m', history, undefined)).toMatchObject([
       [
         { time: OPEN, value: 1 },
         { time: OPEN + STEP, value: 2 },
@@ -153,7 +155,7 @@ describe("a lane's points", () => {
   test('the live value makes the point of a live candle history has not reached', () => {
     const candles = session(OPEN, 2)
 
-    expect(laneSegments(candles, '5m', [{ time: OPEN, value: 10 }], { time: OPEN + STEP + 1, value: -3 })).toEqual([
+    expect(laneSegments(candles, '5m', [{ time: OPEN, value: 10 }], { time: OPEN + STEP + 1, value: -3 })).toMatchObject([
       [
         { time: OPEN, value: 10 },
         { time: OPEN + STEP, value: -3 },
@@ -174,12 +176,12 @@ describe("a lane's points", () => {
   })
 
   test('none with no history and no live value, or with no candles', () => {
-    expect(laneSegments(session(OPEN, 2), '5m', undefined, undefined)).toEqual([])
-    expect(laneSegments([], '5m', [{ time: OPEN, value: 1 }], undefined)).toEqual([])
+    expect(laneSegments(session(OPEN, 2), '5m', undefined, undefined)).toMatchObject([])
+    expect(laneSegments([], '5m', [{ time: OPEN, value: 1 }], undefined)).toMatchObject([])
   })
 
   test('none on the daily interval', () => {
-    expect(laneSegments(session(OPEN, 2), '1d', [{ time: OPEN, value: 1 }], undefined)).toEqual([])
+    expect(laneSegments(session(OPEN, 2), '1d', [{ time: OPEN, value: 1 }], undefined)).toMatchObject([])
   })
 })
 
@@ -193,13 +195,13 @@ describe('the sessions to ask the history for', () => {
 describe('what the socket watches', () => {
   const on = { tick: true } as const
 
-  test('the internals on in the live charts of SPY and QQQ', () => {
+  test('the internals on in the live charts, whatever their ticker', () => {
     expect(
       internalsWatchOf([
         { symbol: 'AAPL', interval: '5m', session: null, on },
         { symbol: 'qqq', interval: '5m', session: null, on },
       ]),
-    ).toEqual({ symbol: 'QQQ', ids: ['tick'] })
+    ).toEqual({ symbol: 'AAPL', ids: ['tick'] })
   })
 
   test('not a past session, the daily interval or a switch that is off', () => {
@@ -346,7 +348,7 @@ describe('the lanes with no data', () => {
       { time: OPEN + 2 * STEP, value: 3 },
       { time: after, value: -2 },
     ]
-    expect(laneSegments(candles, '5m', history, undefined)).toEqual([
+    expect(laneSegments(candles, '5m', history, undefined)).toMatchObject([
       [{ time: OPEN, value: 1 }],
       [{ time: OPEN + 2 * STEP, value: 3 }],
     ])
@@ -401,5 +403,88 @@ describe('the internals summary', () => {
     expect(summaryWithInternals('VWAP · 20', true)).toBe('VWAP · 20 · Internals summary')
     expect(summaryWithInternals('none', true)).toBe('Internals summary')
     expect(summaryWithInternals('VWAP', false)).toBe('VWAP')
+  })
+})
+
+describe("a lane's candles", () => {
+  test('a history bar with an open, high and low keeps them, its value being the close', () => {
+    const [[point]] = laneSegments(session(OPEN, 1), '5m', [{ time: OPEN, value: 120, open: 100, high: 450, low: -200 }], undefined)
+
+    expect(point).toEqual({ time: OPEN, value: 120, open: 100, high: 450, low: -200 })
+  })
+
+  test('samples taken inside a candle make its open, high, low and close', () => {
+    const samples = [
+      { time: OPEN + 5, value: 10 },
+      { time: OPEN + 20, value: 50 },
+      { time: OPEN + 100, value: -30 },
+      { time: OPEN + 290, value: 20 },
+    ]
+
+    const [[point]] = laneSegments(session(OPEN, 1), '5m', samples, undefined)
+
+    expect(point).toEqual({ time: OPEN, value: 20, open: 10, high: 50, low: -30 })
+  })
+
+  test('a point with no open, high or low is flat at its value', () => {
+    const [[point]] = laneSegments(session(OPEN, 1), '5m', [{ time: OPEN, value: 7 }], undefined)
+
+    expect(point).toEqual({ time: OPEN, value: 7, open: 7, high: 7, low: 7 })
+  })
+
+  test('the live candle widens the history bar it falls in and closes at the live value', () => {
+    const history = [{ time: OPEN, value: 5, open: 4, high: 6, low: 3 }]
+    const live = { time: OPEN + 100, value: 9, open: 8, high: 11, low: 2 }
+
+    const [[point]] = laneSegments(session(OPEN, 1), '5m', history, live)
+
+    expect(point).toEqual({ time: OPEN, value: 9, open: 4, high: 11, low: 2 })
+  })
+})
+
+describe('the live candle built from ticks', () => {
+  const tick = (offset: number, value: number) => ({ time: OPEN + offset, value })
+
+  test('the first tick of a candle is its open, high, low and close', () => {
+    expect(mergeLive(undefined, tick(5, 10), STEP)).toEqual({ time: OPEN + 5, value: 10, open: 10, high: 10, low: 10 })
+  })
+
+  test('later ticks of the candle keep the open and widen the high and low', () => {
+    const one = mergeLive(undefined, tick(5, 10), STEP)
+    const two = mergeLive(one, tick(60, 25), STEP)
+    const three = mergeLive(two, tick(120, -4), STEP)
+
+    expect(three).toEqual({ time: OPEN + 120, value: -4, open: 10, high: 25, low: -4 })
+  })
+
+  test('the next candle starts over', () => {
+    const before = mergeLive(mergeLive(undefined, tick(5, 10), STEP), tick(60, 25), STEP)
+
+    expect(mergeLive(before, tick(STEP + 1, 3), STEP)).toEqual({ time: OPEN + STEP + 1, value: 3, open: 3, high: 3, low: 3 })
+  })
+
+  test('a candle starts on the 09:30 grid of its interval', () => {
+    expect(candleStartOf(OPEN + 299, 300)).toBe(OPEN)
+    expect(candleStartOf(OPEN + 300, 300)).toBe(OPEN + 300)
+    expect(candleStartOf(OPEN + 3599, 3600)).toBe(OPEN)
+    expect(candleStartOf(OPEN + 61, 60)).toBe(OPEN + 60)
+  })
+})
+
+describe("each internal's lane style", () => {
+  test('is a line unless it is kept as candles', () => {
+    expect(DEFAULT_INTERNAL_STYLES).toEqual({ tick: 'line', trin: 'line', add: 'line', vold: 'line' })
+    expect(internalStylesOf({ tick: 'candles', trin: 'bars', add: 3 })).toEqual({
+      tick: 'candles',
+      trin: 'line',
+      add: 'line',
+      vold: 'line',
+    })
+  })
+
+  test('is the default for anything that is not a record', () => {
+    expect(internalStylesOf(undefined)).toEqual(DEFAULT_INTERNAL_STYLES)
+    expect(internalStylesOf('candles')).toEqual(DEFAULT_INTERNAL_STYLES)
+    expect(internalStylesOf(null)).toEqual(DEFAULT_INTERNAL_STYLES)
   })
 })

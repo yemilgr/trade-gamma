@@ -64,9 +64,9 @@ async def test_clock_aligned_bars_land_on_the_candles_grid(ib, internals):
 
     # 09:30, 10:30 and 15:30 ET
     assert points == [
-        {"time": 1792675800, "value": 1.0},
-        {"time": 1792679400, "value": 2.0},
-        {"time": 1792697400, "value": 3.0},
+        {"time": 1792675800, "value": 1.0, "open": 0.0, "high": 0.0, "low": 0.0},
+        {"time": 1792679400, "value": 2.0, "open": 0.0, "high": 0.0, "low": 0.0},
+        {"time": 1792697400, "value": 3.0, "open": 0.0, "high": 0.0, "low": 0.0},
     ]
 
 

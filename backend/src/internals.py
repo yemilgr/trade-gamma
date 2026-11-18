@@ -1,10 +1,10 @@
 """The market internals (spec 43): the NYSE's TICK, TRIN, ADD and VOLD, read
-against SPY's and QQQ's candles. Unlike the indicators they come from IB, not
+against any ticker's candles. Unlike the indicators they come from IB, not
 from the candles: their live value is an index's Level 1 line, shared with
 whoever else holds it (InternalsFeed); their history is the bars of the index
 (TICK, TRIN: Internals.history) or, where IB has none (ADD, VOLD), the samples
-the backend recorded (InternalsRecorder, the Store's internal_sample). Only for
-SPY and QQQ, and only in the regular session (09:30-16:00 ET): outside it IB's
+the backend recorded (InternalsRecorder, the Store's internal_sample). For any
+ticker (they are the market's, not its own), and only in the regular session (09:30-16:00 ET): outside it IB's
 values (the pre-market's -2) mean nothing.
 
 Each internal is one entry of INTERNALS, an index IB lists."""
@@ -32,8 +32,6 @@ from .subscriptions import Subscriptions
 
 log = logging.getLogger(__name__)
 
-# The tickers whose charts offer them
-SYMBOLS = ("SPY", "QQQ")
 # The most sessions of history a chart asks for: its candles' own
 MAX_SESSIONS = 20
 
@@ -110,9 +108,8 @@ def _finite(value: float | None) -> bool:
 
 
 def _check(symbol: str, internal: str) -> Internal:
-    """The internal, if symbol may have it; Refused with the reason if not."""
-    if symbol.strip().upper() not in SYMBOLS:
-        raise Refused("The market internals are only for SPY and QQQ")
+    """The internal, if there is one; Refused with the reason if not. They are
+    the market's, so any ticker has them (symbol is only the client's)."""
     if internal not in INTERNALS:
         raise Refused(f"There is no market internal {internal}")
     return INTERNALS[internal]
@@ -160,10 +157,11 @@ class Internals:
         session: date | None = None,
         sessions: int = 1,
     ) -> list[dict]:
-        """The internal's value at each bar of interval, `{time, value}` with
-        the bar's start in Unix seconds and its close, of the `sessions` up to
+        """The internal's value at each bar of interval, `{time, value, open,
+        high, low}` with the bar's start in Unix seconds, its close as value
+        (the open, high and low are what a candle lane draws), of the `sessions` up to
         a past session or the last one; only the regular session's. Raises
-        Refused for a ticker but SPY and QQQ, an unknown internal or the
+        Refused for an unknown internal or the
         daily interval (no daily line of an intraday measure). An internal
         IB has no history of (ADD) is the samples the backend recorded in the
         current session, as they were taken (the chart picks each candle's
@@ -219,7 +217,12 @@ class Internals:
                 continue
             start = _candle_start(one.date, interval)
             if start is not None:
-                points.append({"time": int(start.timestamp()), "value": float(one.close)})
+                point = {"time": int(start.timestamp()), "value": float(one.close)}
+                for field in ("open", "high", "low"):
+                    value = getattr(one, field)
+                    if _finite(value):
+                        point[field] = float(value)
+                points.append(point)
         return points
 
 
@@ -247,11 +250,7 @@ class InternalsFeed:
 
     async def watch(self, listener: Listener, symbol: str, ids: list[str]):
         """Send listener the value of each of ids (an internal's id) as it
-        changes. Nothing for a ticker but SPY and QQQ, or an unknown id."""
-        if symbol.strip().upper() not in SYMBOLS:
-            log.warning("Not streaming the internals of %s: only SPY and QQQ have them", symbol)
-            self.unwatch(listener)
-            return
+        changes, whatever the ticker. Nothing for an unknown id."""
         wanted = [one for one in dict.fromkeys(ids) if one in INTERNALS]
         if not wanted:
             self.unwatch(listener)
@@ -334,7 +333,7 @@ class InternalsRecorder:
     """Records, every SAMPLE_SECONDS, the value of each internal IB has no
     history of (ADD) into the Store, in a background task like the book's
     samples. It records while IB is connected, the market is open, it's the
-    regular session and some client has SPY or QQQ loaded (not when a switch
+    regular session and some client has a ticker loaded (not when a switch
     is turned on); then it holds each such internal's Level 1 line, and lets
     go of it when any of that stops. Only the current session is kept. While
     IB is down nothing is recorded, so the series has a gap, never an
@@ -385,7 +384,7 @@ class InternalsRecorder:
         return (
             self.subscriptions.market_open
             and _in_session(at)
-            and any(symbol.upper() in SYMBOLS for symbol in self.subscriptions.active())
+            and bool(self.subscriptions.active())
         )
 
     def _release(self):

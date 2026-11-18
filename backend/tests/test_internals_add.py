@@ -98,9 +98,7 @@ async def test_nothing_is_stored_without_a_bid_or_an_ask(recorder, subscriptions
     assert await samples(store, clock) == []
 
 
-async def test_no_line_is_opened_while_neither_spy_nor_qqq_is_loaded(recorder, subscriptions, ib):
-    await loaded(subscriptions, "AAPL")
-
+async def test_no_line_is_opened_while_no_ticker_is_loaded(recorder, subscriptions, ib):
     await recorder.record()
 
     assert "+AD-NYSE" not in ib.market_data_log
@@ -115,8 +113,8 @@ async def test_no_line_is_opened_while_the_market_is_closed(recorder, subscripti
     assert "+AD-NYSE" not in ib.market_data_log
 
 
-@pytest.mark.parametrize("symbol", ["SPY", "QQQ"])
-async def test_the_line_opens_with_spy_or_qqq_loaded_and_closes_when_they_leave(
+@pytest.mark.parametrize("symbol", ["SPY", "QQQ", "AAPL"])
+async def test_the_line_opens_with_any_ticker_loaded_and_closes_when_it_leaves(
     recorder, subscriptions, ib, symbol
 ):
     client = [].append

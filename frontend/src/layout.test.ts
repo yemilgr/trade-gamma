@@ -104,6 +104,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     maSources: { ema9: 'current', ema21: 'current', emaCloud: 'current', sma20: 'current', sma50: 'current', sma200: 'current' },
     fillMarks: true,
     internalsSummary: false,
+    internalStyles: { tick: 'line', trin: 'line', add: 'line', vold: 'line' },
     contract: null,
   }
 }
@@ -265,6 +266,19 @@ describe('syncChange', () => {
       }),
     )
     expect(loadLayout().charts.map((c) => c.orMinutes)).toEqual([30, 15, 15])
+  })
+
+  test('reads the kept style of each internal, lines for a layout kept from before them, and spreads it with the indicators', () => {
+    stubStorage(
+      kept({
+        kind: '3-cols',
+        charts: [{ symbol: 'SPY', internalStyles: { tick: 'candles', trin: 'x' } }, { symbol: 'QQQ', internalStyles: 7 }, { symbol: 'IWM' }],
+      }),
+    )
+    const lines = { tick: 'line', trin: 'line', add: 'line', vold: 'line' }
+    expect(loadLayout().charts.map((c) => c.internalStyles)).toEqual([{ ...lines, tick: 'candles' }, lines, lines])
+    const changed = syncChange(three({ indicators: true }), 1, { internalStyles: { ...lines, add: 'candles' } as ChartConfig['internalStyles'] })
+    for (const c of changed.charts) expect(c.internalStyles.add).toBe('candles')
   })
 
   test('reads whether the fill marks are drawn, on for a layout kept from before them, and spreads it with the indicators', () => {

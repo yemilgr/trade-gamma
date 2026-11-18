@@ -185,7 +185,7 @@ El precio de cierre de la sesión regular anterior a la última que muestra el g
 _Evitar_: cierre de ayer (con un fin de semana o festivo de por medio no es ayer)
 
 **Internos del mercado (market internals)**:
-Medidas del conjunto de acciones de una bolsa (aquí la NYSE), no de un ticker: TICK, TRIN, ADD y VOLD. Solo existen en la sesión regular. Se muestran solo en SPY y QQQ.
+Medidas del conjunto de acciones de una bolsa (aquí la NYSE), no de un ticker: TICK, TRIN, ADD y VOLD. Solo existen en la sesión regular. Se muestran en cualquier ticker (no en el gráfico de un contrato de opción), como línea o como velas según el ajuste de cada una.
 _Evitar_: amplitud o breadth (que es el concepto general, no un indicador), estadísticas del mercado
 
 **TICK**:

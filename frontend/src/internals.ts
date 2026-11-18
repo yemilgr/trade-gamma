@@ -1,5 +1,5 @@
 // The market internals (spec 43): the NYSE's TICK, TRIN, ADD and VOLD, drawn as lanes in a pane
-// under the candles of SPY and QQQ. They come from IB through the backend,
+// under the candles of any ticker. They come from IB through the backend,
 // not from the candles; this is their model, pure. A lane is one internal's
 // line, so each later internal is one more entry of
 // INTERNAL_IDS and of the indicators with an `internal`, not new code here.
@@ -13,11 +13,25 @@ import type { Candle } from './types.ts'
 export type InternalId = 'tick' | 'trin' | 'add' | 'vold'
 export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'trin', 'add', 'vold']
 
-// The tickers whose charts offer them (the backend refuses the rest)
-export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
+// How a lane is drawn: as a line of the closes, or as candles (open, high, low, close)
+export const INTERNAL_STYLES = ['line', 'candles'] as const
+export type InternalStyle = (typeof INTERNAL_STYLES)[number]
+export type InternalStyles = Readonly<Record<InternalId, InternalStyle>>
+export const DEFAULT_INTERNAL_STYLES: InternalStyles = Object.fromEntries(
+  INTERNAL_IDS.map((id) => [id, 'line']),
+) as InternalStyles
 
-// The value of an internal at an instant: a bar's close timed by its start, or a live tick
-export type InternalPoint = { time: number; value: number }
+/** The style each internal has in a kept value; a line for each it doesn't name validly. */
+export function internalStylesOf(value: unknown): InternalStyles {
+  const named = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  return Object.fromEntries(
+    INTERNAL_IDS.map((id) => [id, named[id] === 'candles' ? 'candles' : 'line']),
+  ) as InternalStyles
+}
+
+// The value of an internal at an instant: a bar's close timed by its start, or a live tick. A bar
+// also has its open, high and low (a sample or a tick is flat at its value)
+export type InternalPoint = { time: number; value: number; open?: number; high?: number; low?: number }
 
 // What a chart has heard of the internals: each one's history, and its latest live value
 export type InternalsFeed = {
@@ -52,23 +66,48 @@ export const NO_INTERNALS: InternalsFeed = { history: {}, live: {} }
 const OPEN_MINUTE = 9 * 60 + 30
 const CLOSE_MINUTE = 16 * 60
 
-/** Whether a chart of this ticker offers the internals: SPY and QQQ, not an option contract's. */
+/** Whether a chart offers the internals: any ticker's (they are the market's), not an option contract's. */
 export function internalsOffered(symbol: string | null, inContract: boolean): boolean {
-  return !inContract && symbol !== null && INTERNAL_SYMBOLS.includes(symbol.trim().toUpperCase())
+  return !inContract && symbol !== null && symbol.trim() !== ''
 }
 
-/** Why an internal's switch is disabled on this ticker at this interval, or null if it isn't. */
+/** Why an internal's switch is disabled at this interval, or null if it isn't. */
 export function internalNotice(symbol: string | null, interval: Interval): Notice | null {
-  if (!internalsOffered(symbol, false)) return { text: 'SPY and QQQ only', disables: true }
+  if (!internalsOffered(symbol, false)) return { text: 'no ticker', disables: true }
   return interval === '1d' ? { text: 'not on 1d', disables: true } : null
+}
+
+/** The start of the candle (a grid from 09:30 ET, as the backend's) an instant falls in, in seconds. */
+export function candleStartOf(time: number, step: number): number {
+  const into = (minuteET(time) - OPEN_MINUTE) * 60 + (((time % 60) + 60) % 60)
+  return time - (((into % step) + step) % step)
+}
+
+/**
+ * The live candle after a tick: the first tick of a candle is its open, high,
+ * low and close; later ones keep the open and widen the high and low, the
+ * latest value being the close. `step` is the interval's seconds.
+ */
+export function mergeLive(prev: InternalPoint | undefined, tick: InternalPoint, step: number): InternalPoint {
+  if (!prev || candleStartOf(prev.time, step) !== candleStartOf(tick.time, step)) {
+    return { time: tick.time, value: tick.value, open: tick.value, high: tick.value, low: tick.value }
+  }
+  return {
+    time: tick.time,
+    value: tick.value,
+    open: prev.open ?? prev.value,
+    high: Math.max(prev.high ?? prev.value, tick.value),
+    low: Math.min(prev.low ?? prev.value, tick.value),
+  }
 }
 
 /**
  * The stretches of an internal's line over these candles: one point per
  * candle, the value of the history bar that starts with it or, for samples
- * taken inside it (ADD, recorded by the backend), the last of them. The live value
- * is the last candle's point while it falls in it (made if history hasn't
- * reached it). Only the regular session's candles have points, and a candle
+ * taken inside it (ADD, recorded by the backend), the last of them, with the
+ * candle's open (the first's), high and low (the extremes) and close (the
+ * value). The live value joins the last candle's point while it falls in it
+ * (made if history hasn't reached it). Only the regular session's candles have points, and a candle
  * without one, or one left out of the session, ends the stretch: a gap, never
  * an interpolation.
  */
@@ -84,12 +123,23 @@ export function laneSegments(
   const points = [...(history ?? [])].sort((a, b) => a.time - b.time)
   if (live && live.time >= last.time && live.time < last.time + step) points.push(live)
   // Each candle's value is the last point inside it: a bar's own, or the latest sample taken
-  const byTime = new Map<number, number>()
+  const byTime = new Map<number, Required<InternalPoint>>()
   let index = 0
   for (const point of points) {
     while (index < candles.length - 1 && candles[index + 1].time <= point.time) index++
     const start = candles[index].time
-    if (point.time >= start && point.time < start + step) byTime.set(start, point.value)
+    if (point.time >= start && point.time < start + step) {
+      const before = byTime.get(start)
+      const high = Math.max(point.high ?? point.value, point.value)
+      const low = Math.min(point.low ?? point.value, point.value)
+      byTime.set(start, {
+        time: start,
+        value: point.value,
+        open: before ? before.open : (point.open ?? point.value),
+        high: before ? Math.max(before.high, high) : high,
+        low: before ? Math.min(before.low, low) : low,
+      })
+    }
   }
   const segments: Segment[] = []
   let current: Segment = []
@@ -103,12 +153,12 @@ export function laneSegments(
     }
     day = today
     const minute = minuteET(time)
-    const value = minute >= OPEN_MINUTE && minute < CLOSE_MINUTE ? byTime.get(time) : undefined
-    if (value === undefined) {
+    const bar = minute >= OPEN_MINUTE && minute < CLOSE_MINUTE ? byTime.get(time) : undefined
+    if (bar === undefined) {
       if (current.length > 0) segments.push(current)
       current = []
     } else {
-      current.push({ time, value })
+      current.push(bar)
     }
   }
   if (current.length > 0) segments.push(current)
@@ -171,8 +221,8 @@ export type InternalsChart = {
 /**
  * What the backend is asked to stream live: the internals on in the live
  * charts that offer them (a past session or the daily interval has no live
- * value). None if there are none. The value is the NYSE's whichever of SPY
- * or QQQ asks, so the first such chart's ticker names it.
+ * value). None if there are none. The value is the NYSE's whatever the
+ * ticker, so the first such chart's names it.
  */
 export function internalsWatchOf(
   charts: readonly InternalsChart[],

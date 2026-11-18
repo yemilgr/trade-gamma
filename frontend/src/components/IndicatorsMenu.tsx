@@ -15,7 +15,14 @@ import {
   type MaSources,
   type OrMinutes,
 } from '../indicators.ts'
-import { internalNotice, summaryWithInternals } from '../internals.ts'
+import {
+  INTERNAL_STYLES,
+  internalNotice,
+  summaryWithInternals,
+  type InternalId,
+  type InternalStyle,
+  type InternalStyles,
+} from '../internals.ts'
 import type { Interval } from '../interval.ts'
 import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
@@ -65,6 +72,9 @@ type Props = {
   // Whether the chart's header lists the internals on (spec 43)
   internalsSummary: boolean
   onInternalsSummary: (on: boolean) => void
+  // How each internal's lane is drawn (spec 46)
+  internalStyles: InternalStyles
+  onInternalStyle: (id: InternalId, style: InternalStyle) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
@@ -86,6 +96,8 @@ export function IndicatorsMenu({
   onFillMarks,
   internalsSummary,
   onInternalsSummary,
+  internalStyles,
+  onInternalStyle,
 }: Props) {
   return (
     <Menu
@@ -102,7 +114,7 @@ export function IndicatorsMenu({
         <fieldset key={title} className="menu-group">
           <legend>{title}</legend>
           {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash, internal, tooltip }) => {
-          // The internals are the NYSE's, offered on SPY and QQQ: the chart's ticker decides, not its candles
+          // The internals are the NYSE's, offered on any ticker's chart but a contract's
           const notice = internal ? internalNotice(internalsSymbol, interval) ?? statuses[id].notice : statuses[id].notice
           const row = (
             <MenuSwitch
@@ -143,6 +155,29 @@ export function IndicatorsMenu({
                       onClick={() => onMaSource(maId, source)}
                     >
                       {source === 'current' ? 'C' : 'D'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          }
+          if (internal) {
+            // Whether its lane is a line or candles, as toggle buttons on its own line
+            const off = !layers[id] || notice?.disables
+            return (
+              <div key={id} className="menu-switch-pair">
+                {row}
+                <div className="menu-segmented menu-segmented-style" role="group" aria-label={`${name} lane drawn as`}>
+                  {INTERNAL_STYLES.map((style) => (
+                    <button
+                      type="button"
+                      key={style}
+                      title={style === 'line' ? 'Line of the closes' : 'Candles'}
+                      aria-pressed={style === internalStyles[internal]}
+                      disabled={off}
+                      onClick={() => onInternalStyle(internal, style)}
+                    >
+                      {style === 'line' ? 'Line' : 'Candles'}
                     </button>
                   ))}
                 </div>

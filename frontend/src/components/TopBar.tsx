@@ -1,6 +1,7 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indicators.ts'
+import type { InternalId, InternalStyle, InternalStyles } from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
@@ -91,6 +92,8 @@ type Props = {
   onFillMarks: (on: boolean) => void
   internalsSummary: boolean
   onInternalsSummary: (on: boolean) => void
+  internalStyles: InternalStyles
+  onInternalStyle: (id: InternalId, style: InternalStyle) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -141,6 +144,8 @@ export function TopBar({
   onFillMarks,
   internalsSummary,
   onInternalsSummary,
+  internalStyles,
+  onInternalStyle,
   onTheme,
 }: Props) {
   return (
@@ -199,6 +204,8 @@ export function TopBar({
         onFillMarks={onFillMarks}
         internalsSummary={internalsSummary}
         onInternalsSummary={onInternalsSummary}
+        internalStyles={internalStyles}
+        onInternalStyle={onInternalStyle}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

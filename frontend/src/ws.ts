@@ -102,7 +102,7 @@ export function entryWatchMessage(watch: EntryWatch | null): string {
   )
 }
 
-/** The market internals the charts of SPY and QQQ show live (spec 43). */
+/** The market internals the charts show live (spec 43). */
 export type InternalsWatch = { symbol: string; ids: InternalId[] }
 
 /** What tells the backend to stream the internals (or, with none, to stop). */

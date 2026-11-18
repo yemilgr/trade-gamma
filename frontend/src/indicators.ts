@@ -9,7 +9,8 @@ import { isPremarket, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
-export type Point = { time: number; value: number }
+// (an internal's lane also has the candle's open, high and low, its value being the close)
+export type Point = { time: number; value: number; open?: number; high?: number; low?: number }
 
 // A stretch of an indicator drawn as one line; nothing is drawn between two
 export type Segment = Point[]

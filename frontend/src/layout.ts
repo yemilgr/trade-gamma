@@ -18,6 +18,7 @@ import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
 import { contractTargetOf, type ChartContract } from './contractChart.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
+import { DEFAULT_INTERNAL_STYLES, internalStylesOf, type InternalStyles } from './internals.ts'
 import { layersOf, loadLayers, type Layers } from './layers.ts'
 import { prefs } from './prefs.ts'
 import { loadRecents } from './recents.ts'
@@ -262,8 +263,10 @@ export type ChartConfig = {
   maSources: MaSources
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
-  // Whether the header lists the current internals (spec 43), SPY and QQQ only
+  // Whether the header lists the current internals (spec 43)
   internalsSummary: boolean
+  // How each internal's lane is drawn (spec 46): a line or candles
+  internalStyles: InternalStyles
   // The option contract the chart shows instead of its ticker's candles (spec 31), kept with it
   contract: ChartContract | null
 }
@@ -292,7 +295,7 @@ export type Sync = Record<SyncGroup, boolean>
 // The fields of ChartConfig each group has; the ticker is in none
 const SYNC_FIELDS: Record<SyncGroup, (keyof ChartConfig)[]> = {
   interval: ['interval'],
-  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'maSources', 'fillMarks', 'internalsSummary'],
+  indicators: ['indicators', 'rvolMode', 'orMinutes', 'atrPercents', 'maSources', 'fillMarks', 'internalsSummary', 'internalStyles'],
   gex: ['metric', 'gex'],
   liquidity: ['liquidity'],
 }
@@ -513,6 +516,7 @@ function chartOfBefore(): ChartConfig {
     maSources: DEFAULT_MA_SOURCES,
     fillMarks: true,
     internalsSummary: false,
+    internalStyles: DEFAULT_INTERNAL_STYLES,
     contract: null,
   }
 }
@@ -539,6 +543,7 @@ function chartOf(value: unknown): ChartConfig | null {
     maSources: maSourcesOf(value.maSources),
     fillMarks: value.fillMarks !== false,
     internalsSummary: value.internalsSummary === true,
+    internalStyles: internalStylesOf(value.internalStyles),
     contract: contractTargetOf(value.contract),
   }
 }

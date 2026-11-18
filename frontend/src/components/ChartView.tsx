@@ -982,7 +982,7 @@ export function ChartView({
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
     return placeMarks(marksOf(fillMarks, target), drawnCandles)
   }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles])
-  // The market internals (spec 43) of SPY and QQQ: the history of each one on, for the candles shown,
+  // The market internals (spec 43), of any ticker: the history of each one on, for the candles shown,
   // and, in the live view, their live values, which go straight to the chart
   const internalsShownOn =
     !inContract && !idle && !loading && loaded !== null && loaded.interval !== '1d' && internalsOffered(loaded.symbol, false)
@@ -1092,7 +1092,7 @@ export function ChartView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [summaryOn, indicatorLayers, internalValues, summaryNow, internalsKey],
   )
-  // The switches stored survive a ticker that has none: they are just not drawn there
+  // The switches stored survive an option contract's chart, which has none: they are just not drawn there
   const chartIndicators = useMemo(
     () => {
       if (overlaysHidden || inContract) return NO_INDICATORS
@@ -1133,6 +1133,7 @@ export function ChartView({
         indicatorLayers={chartIndicators}
         internalHistory={internalHistory}
         internalProblems={internalProblems}
+        internalStyles={config.internalStyles}
         rvolMode={rvolMode}
         orMinutes={orMinutes}
         atrPercents={atrPercents}

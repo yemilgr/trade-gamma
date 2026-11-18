@@ -60,7 +60,9 @@ async def test_a_permission_error_of_another_contract_is_not_this_ones(ib, inter
     ib.errorEvent.emit(7, 354, NOT_SUBSCRIBED, Index("SPX", "CBOE"))
     ib.history_answer.set()
 
-    assert await request == [{"time": 1792675800, "value": 5.0}]
+    assert await request == [
+        {"time": 1792675800, "value": 5.0, "open": 0.0, "high": 0.0, "low": 0.0}
+    ]
 
 
 async def test_a_history_ib_leaves_unanswered_ends_with_no_answer(ib, internals, monkeypatch):

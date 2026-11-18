@@ -21,7 +21,7 @@ import {
   type PerIndicator,
   type Segment,
 } from '../indicators.ts'
-import { NO_INTERNALS, type InternalId, type InternalProblem, type InternalPoint, type InternalsFeed } from '../internals.ts'
+import { mergeLive, NO_INTERNALS, type InternalId, type InternalProblem, type InternalPoint, type InternalsFeed } from '../internals.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
@@ -207,9 +207,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
    * it); otherwise everything is worked out again ('all': the lane is
    * painted again) and a lane that has no point yet may get one.
    */
-  updateInternal(id: InternalId, point: InternalPoint): { time: number; value: number } | 'all' | null {
+  updateInternal(id: InternalId, tick: InternalPoint): { time: number; value: number } | 'all' | null {
     const indicator = INDICATORS.find((one) => one.internal === id)
     if (!indicator || !this.on?.[indicator.id]) return null
+    // The live candle's open, high and low are built from the ticks of its candle
+    const point = this.interval === null ? tick : mergeLive(this.internals.live[id], tick, intervalSeconds(this.interval))
     this.internals = { ...this.internals, live: { ...this.internals.live, [id]: point } }
     const last = this.candles[this.candles.length - 1]
     const line = this.paneLines.find((one) => one.indicator.internal === id)
@@ -220,6 +222,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
       const inside = point.time >= last.time && point.time < last.time + intervalSeconds(this.interval)
       if (!inside) return null
       end.value = point.value
+      end.high = Math.max(end.high ?? end.value, point.high ?? point.value, point.value)
+      end.low = Math.min(end.low ?? end.value, point.low ?? point.value, point.value)
       return { time: end.time, value: end.value }
     }
     this.recompute()

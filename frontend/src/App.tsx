@@ -698,7 +698,7 @@ function App() {
     ...loadedCharts.map(({ symbol, interval }) => ({ symbol, interval })),
     ...contractTargets.flatMap((target) => (target ? [{ con_id: target.conId }] : [])),
   ]
-  // The market internals the charts of SPY and QQQ show live (spec 43)
+  // The market internals the charts show live (spec 43)
   const internalsWatch = internalsWatchOf(
     shownCharts.flatMap((index) => {
       const loaded = contractTargets[index] ? null : reports[index]?.loaded
@@ -1383,6 +1383,8 @@ function App() {
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
           internalsSummary={activeConfig.internalsSummary}
           onInternalsSummary={(internalsSummary) => changeActive({ internalsSummary })}
+          internalStyles={activeConfig.internalStyles}
+          onInternalStyle={(id, style) => changeActive({ internalStyles: { ...activeConfig.internalStyles, [id]: style } })}
           onTheme={chooseTheme}
         />
       </PopupReport>
