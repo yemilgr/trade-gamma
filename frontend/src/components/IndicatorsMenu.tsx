@@ -7,7 +7,6 @@ import {
   MA_IDS,
   MA_SOURCES,
   OR_MINUTES,
-  indicatorSummary,
   type AtrPercent,
   type IndicatorStatuses,
   type MaId,
@@ -18,7 +17,6 @@ import {
 import {
   INTERNAL_STYLES,
   internalNotice,
-  summaryWithInternals,
   type InternalId,
   type InternalStyle,
   type InternalStyles,
@@ -105,10 +103,7 @@ export function IndicatorsMenu({
       label="indicators"
       icon={<IndicatorsGlyph />}
       title="Indicators"
-      summary={summaryWithInternals(
-        indicatorSummary(layers, statuses, { orMinutes, atrPercents, maSources }),
-        internalsSummary && internalsSymbol !== null,
-      )}
+      summary="Indicators"
     >
       {INDICATOR_GROUPS.filter(({ title }) => title !== 'Internals' || internalsSymbol !== null).map(({ title, ids }) => (
         <fieldset key={title} className="menu-group">
