@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'vitest'
 import {
   INTERNAL_IDS,
+  formatInternal,
   internalNotice,
+  laneLevels,
+  lanesOf,
   internalsOffered,
   internalsWatchOf,
   laneSegments,
   sessionCount,
+  trinSide,
 } from './internals.ts'
 import type { Candle } from './types.ts'
 
@@ -173,5 +177,43 @@ describe('what the socket watches', () => {
         { symbol: 'SPY', interval: '5m', session: null, on: { tick: false } },
       ]),
     ).toBeNull()
+  })
+})
+
+describe('the lanes of the internals pane', () => {
+  test('are one per internal that is on, in lane order, whatever the order they were turned on', () => {
+    expect(lanesOf({ trin: true })).toEqual(['trin'])
+    expect(lanesOf({ trin: true, tick: true })).toEqual(['tick', 'trin'])
+    expect(lanesOf({ tick: true, trin: false })).toEqual(['tick'])
+  })
+
+  test('are none, so no pane, when none is on', () => {
+    expect(lanesOf({})).toEqual([])
+    expect(lanesOf({ tick: false, trin: false })).toEqual([])
+  })
+
+  test("TRIN's lane has a line at 1 and faint ones at 0.5 and 2; TICK's only one at 0", () => {
+    expect(laneLevels('trin')).toEqual([
+      { price: 1, faint: false },
+      { price: 0.5, faint: true },
+      { price: 2, faint: true },
+    ])
+    expect(laneLevels('tick')).toEqual([{ price: 0, faint: false }])
+  })
+
+  test("TRIN's value is read to two decimals, TICK's as a whole number", () => {
+    expect(formatInternal('trin', 0.8249)).toBe('0.82')
+    expect(formatInternal('trin', 1)).toBe('1.00')
+    expect(formatInternal('tick', 412.4)).toBe('412')
+  })
+
+  test('TRIN under 1 is volume backing the buyers, over 1 the sellers, at 1 neither', () => {
+    expect(trinSide(0.6)).toBe('buyers')
+    expect(trinSide(1.7)).toBe('sellers')
+    expect(trinSide(1)).toBe('even')
+  })
+
+  test('TRIN is the second lane', () => {
+    expect(INTERNAL_IDS).toEqual(['tick', 'trin'])
   })
 })

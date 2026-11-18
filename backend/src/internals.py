@@ -1,12 +1,12 @@
-"""The market internals (spec 43): the NYSE's TICK, read against SPY's and
+"""The market internals (spec 43): the NYSE's TICK and TRIN, read against SPY's and
 QQQ's candles. Unlike the indicators they come from IB, not from the
 candles: their history is the bars of an index, their live value its Level 1
 line, shared with whoever else holds it. Only for SPY and QQQ, and only in the
 regular session (09:30-16:00 ET): outside it IB's values (the pre-market's -2)
 mean nothing.
 
-Each internal is one entry of INTERNALS, an index IB lists; the others (TRIN,
-ADD, VOLD) are meant to be added there."""
+Each internal is one entry of INTERNALS, an index IB lists; the others (ADD,
+VOLD) are meant to be added there."""
 
 import logging
 import math
@@ -40,6 +40,7 @@ class Internal(NamedTuple):
 
 INTERNALS: dict[str, Internal] = {
     "tick": Internal("TICK-NYSE"),
+    "trin": Internal("TRIN-NYSE"),
 }
 
 

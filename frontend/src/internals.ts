@@ -1,4 +1,4 @@
-// The market internals (spec 43): the NYSE's TICK, drawn as lanes in a pane
+// The market internals (spec 43): the NYSE's TICK and TRIN, drawn as lanes in a pane
 // under the candles of SPY and QQQ. They come from IB through the backend,
 // not from the candles; this is their model, pure. A lane is one internal's
 // line, so each later internal (TRIN, ADD, VOLD) is one more entry of
@@ -10,8 +10,8 @@ import { dateET, minuteET } from './time.ts'
 import type { Candle } from './types.ts'
 
 // Each internal the backend serves, as its id on the wire; the order is the lanes' top to bottom
-export type InternalId = 'tick'
-export const INTERNAL_IDS: readonly InternalId[] = ['tick']
+export type InternalId = 'tick' | 'trin'
+export const INTERNAL_IDS: readonly InternalId[] = ['tick', 'trin']
 
 // The tickers whose charts offer them (the backend refuses the rest)
 export const INTERNAL_SYMBOLS: readonly string[] = ['SPY', 'QQQ']
@@ -82,6 +82,37 @@ export function laneSegments(
   }
   if (current.length > 0) segments.push(current)
   return segments
+}
+
+/** The internals that have a lane: those on, in lane order (top to bottom), whatever order they were turned on. */
+export function lanesOf(on: Partial<Record<InternalId, boolean>>): InternalId[] {
+  return INTERNAL_IDS.filter((id) => on[id])
+}
+
+// The reference lines of each lane: its own, and which are faint
+export type LaneLevel = { price: number; faint: boolean }
+const LANE_LEVELS: Record<InternalId, readonly LaneLevel[]> = {
+  tick: [{ price: 0, faint: false }],
+  trin: [
+    { price: 1, faint: false },
+    { price: 0.5, faint: true },
+    { price: 2, faint: true },
+  ],
+}
+
+/** The reference lines drawn across an internal's lane. */
+export function laneLevels(id: InternalId): readonly LaneLevel[] {
+  return LANE_LEVELS[id]
+}
+
+/** An internal's value as its lane's axis reads it: TICK a whole number, TRIN two decimals. */
+export function formatInternal(id: InternalId, value: number): string {
+  return id === 'trin' ? value.toFixed(2) : Math.round(value).toString()
+}
+
+/** Which side TRIN's volume backs: under 1 the buyers, over 1 the sellers. */
+export function trinSide(value: number): 'buyers' | 'sellers' | 'even' {
+  return value < 1 ? 'buyers' : value > 1 ? 'sellers' : 'even'
 }
 
 /** How many sessions (ET dates) the candles span: what to ask the history for. */
