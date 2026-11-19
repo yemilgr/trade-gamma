@@ -344,12 +344,15 @@ export function indicatorLines(
   interval: Interval,
   settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS,
   daily?: readonly Candle[],
+  // Only these are worked out, the rest drawing nothing and saying nothing (a live tick needs the lines on alone)
+  wanted?: (indicator: Indicator) => boolean,
 ): PerIndicator<IndicatorLine> {
   // The pre-market candles (spec 30) are there only when the setting is on, and count for the indicators that
   // are of the whole day; the opening range, the previous day's levels and the previous close are of the regular hours
   const candles = allCandles
   const context = { ...settings, interval, daily }
   return perIndicator((indicator) => {
+    if (wanted && !wanted(indicator)) return { segments: [], notice: null }
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
     // The ATR levels' headline number, for what's compared with it

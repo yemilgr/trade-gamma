@@ -144,8 +144,11 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
 
   /** A live candle: the one in progress, or a new one. */
   updateCandle(candle: Candle) {
+    const last = this.candles.at(-1)
     this.candles = withLiveCandle(this.candles, candle)
-    this.recompute()
+    // A tick of the candle in progress changes the lines on and nothing the dropdown says
+    // (what each one draws, why it doesn't); a new candle can, so it works everything out
+    this.recompute(last !== undefined && candle.time === last.time)
   }
 
   /** The relative volume of the candle at this time; none with RVOL off or no value there. */
@@ -222,14 +225,21 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     return x0 + ((x1 - x0) * (time - here.time)) / (next.time - here.time)
   }
 
-  // All of it again on each change: at most ~7,800 candles (20 sessions at 1m)
-  private recompute() {
+  // All of it again on each change: at most ~7,800 candles (20 sessions at 1m).
+  // tick: only the indicators on, and the dropdown isn't told again
+  private recompute(tick = false) {
     const { on, interval } = this
     if (interval === null) return
     // The pre-market candles (spec 30) are there only while the setting is on; each indicator takes what it needs
     const { candles } = this
     const { settings } = this
-    const lines = indicatorLines(candles, interval, settings, this.daily)
+    const lines = indicatorLines(
+      candles,
+      interval,
+      settings,
+      this.daily,
+      tick ? ({ id }) => this.on?.[id] === true : undefined,
+    )
     const context = { ...settings, interval, daily: this.daily }
     // The band follows the VWAP: with its line off, it isn't drawn
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
@@ -293,6 +303,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.paneLines = this.lines.filter((line) => line.indicator.pane)
     this.lines = this.lines.filter((line) => !line.indicator.bars && !line.indicator.pane)
     this.requestUpdate?.()
+    if (tick) return
     const statuses = indicatorStatuses(lines)
     const heard = JSON.stringify(statuses)
     if (heard !== this.statusesHeard) {
