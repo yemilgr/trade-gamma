@@ -94,3 +94,5 @@ Their history comes from IB (`reqHistoricalData`, `TRADES`, on `TICK-NYSE` and `
 - IB serves live data to one session per user: with TWS and the Gateway both logged in, one of them gets none.
 - Spec 42's choice, a line with a zero reference and its value on the axis, is followed here; TICK is a line (not a histogram) so that the band color reads as a line's.
 - Tickets in `issues/`: 01 TICK lane end to end; 02 TICK references and colors; 03 TRIN lane; 04 ADD lane and the recorder; 05 VOLD lane; 06 summary in the header; 07 states with no data and edge cases; 08 verify ADD and VOLD with real data (for the user); 09 docs.
+
+> **Quitado (2026-11-19):** los market internals se eliminaron de la app (frontend, backend y tabla `internal_sample`) porque ralentizaban los gráficos. Este spec queda como historia.

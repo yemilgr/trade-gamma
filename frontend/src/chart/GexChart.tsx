@@ -44,19 +44,6 @@ import {
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
-import {
-  formatInternal,
-  DEFAULT_INTERNAL_STYLES,
-  INTERNAL_IDS,
-  laneLevels,
-  type InternalStyle,
-  type InternalStyles,
-  TICK_BANDS,
-  tickBand,
-  type InternalId,
-  type InternalPoint,
-  type InternalProblem,
-} from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
@@ -115,8 +102,6 @@ import { hasAxisLabel, type Level } from './levels.ts'
 export type GexChartHandle = {
   /** Draw an update of the candle in progress, or a new one. */
   updateCandle: (candle: Candle) => void
-  /** Draw the live value of a market internal as its lane's last point. */
-  updateInternal: (id: InternalId, point: InternalPoint) => void
   // Moves the last-price label to a price without a render
   updateSpot: (price: number) => void
   /** Back to the view as loaded, however it was scrolled, zoomed or scaled. */
@@ -176,12 +161,6 @@ type Props = {
   // What each moving average is worked out from, and the daily candles for "daily"
   maSources: MaSources
   dailyCandles: readonly Candle[]
-  // The history of each market internal on (spec 43), as the backend served it for these candles
-  internalHistory: Partial<Record<InternalId, readonly InternalPoint[]>>
-  // Why an internal has nothing (no subscription, IB silent), by id
-  internalProblems: Partial<Record<InternalId, InternalProblem>>
-  // How each internal's lane is drawn: a line or candles (spec 46)
-  internalStyles?: InternalStyles
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -240,11 +219,6 @@ type Chart = {
   rvolSeries: ISeriesApi<'Histogram'> | null
   // The CVD's line, in a pane of its own under RVOL's (or the volume's), while it is shown
   cvdSeries: ISeriesApi<'Line'> | null
-  // The market internals' lanes, a pane each under those, by internal
-  laneSeries: Map<InternalId, ISeriesApi<'Line'> | ISeriesApi<'Candlestick'>>
-  // The style each lane was made in, and the ones wanted (a change remakes the lane)
-  laneStyles: Map<InternalId, InternalStyle>
-  internalStyles: InternalStyles
   // How RVOL is shown; whether the candles hold its colors
   rvolMode: RvolMode
   candlesTinted: boolean
@@ -480,8 +454,7 @@ function rvolBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData 
 /** The histogram's series, in a pane of its own below the volume, made if there is none. */
 function rvolHistogram(current: Chart): ISeriesApi<'Histogram'> {
   if (current.rvolSeries) return current.rvolSeries
-  // RVOL's pane is the one under the volume: CVD's and the lanes, if there, are remade under it
-  dropLanes(current)
+  // RVOL's pane is the one under the volume: CVD's, if there, is remade under it
   dropCvd(current)
   const series = current.chart.addSeries(
     HistogramSeries,
@@ -525,7 +498,6 @@ function cvdLine(current: Chart, color: string): ISeriesApi<'Line'> {
     current.cvdSeries.applyOptions({ color })
     return current.cvdSeries
   }
-  dropLanes(current)
   const pane = current.rvolSeries ? 2 : 1
   const series = current.chart.addSeries(
     LineSeries,
@@ -564,116 +536,6 @@ function paintCvd(current: Chart) {
   cvdLine(current, line.color).setData(points.map(({ time, value }) => ({ time: time as UTCTimestamp, value })))
 }
 
-
-/** Take every lane of the internals pane away: the panes above them are being made, or they are remade. */
-function dropLanes(current: Chart) {
-  for (const series of current.laneSeries.values()) current.chart.removeSeries(series)
-  current.laneSeries.clear()
-  current.laneStyles.clear()
-}
-
-/**
- * The internals' lanes (spec 43): one line series per internal that is on,
- * each in a pane of its own under the volume's panes, in INTERNAL_IDS' order,
- * with its title and value on its own axis. Lightweight Charts has no visible
- * axis for a series sharing a pane (an overlay scale draws none), so a lane
- * is a pane, not a scale. A change of the lanes remakes them all, so their
- * order holds; a lane is gone with its internal. Gaps (a candle with no
- * value, outside the session) are whitespace, not a line.
- */
-function paintLanes(current: Chart) {
-  const wanted = current.indicators
-    .paneIndicators()
-    .filter(({ indicator, segments }) => indicator.internal && segments.length > 0)
-    .sort((a, b) => INTERNAL_IDS.indexOf(a.indicator.internal!) - INTERNAL_IDS.indexOf(b.indicator.internal!))
-  const ids = wanted.map(({ indicator }) => indicator.internal!)
-  const styles = ids.map((id) => current.internalStyles[id])
-  const made = [...current.laneStyles.values()]
-  if (ids.join() !== [...current.laneSeries.keys()].join() || styles.join() !== made.join()) {
-    dropLanes(current)
-    const first = 1 + (current.rvolSeries ? 1 : 0) + (current.cvdSeries ? 1 : 0)
-    wanted.forEach(({ indicator, color }, lane) => {
-      const common = {
-        title: indicator.title,
-        priceFormat: { type: 'custom' as const, formatter: (value: number) => formatInternal(indicator.internal!, value) },
-        lastValueVisible: true,
-        priceLineVisible: false,
-      }
-      const style = current.internalStyles[indicator.internal!]
-      const series =
-        style === 'candles'
-          ? current.chart.addSeries(
-              CandlestickSeries,
-              {
-                ...common,
-                upColor: cssColor('--candle-up-body'),
-                downColor: cssColor('--candle-down-body'),
-                borderUpColor: cssColor('--candle-up-border'),
-                borderDownColor: cssColor('--candle-down-border'),
-                wickUpColor: cssColor('--candle-up-wick'),
-                wickDownColor: cssColor('--candle-down-wick'),
-              },
-              first + lane,
-            )
-          : current.chart.addSeries(
-              LineSeries,
-              { ...common, color, lineWidth: 1, crosshairMarkerVisible: false },
-              first + lane,
-            )
-      current.laneStyles.set(indicator.internal!, style)
-      for (const { price, faint } of laneLevels(indicator.internal!)) {
-        series.createPriceLine({
-          price,
-          color: cssColor('--text-muted'),
-          lineWidth: 1,
-          lineStyle: faint ? LineStyle.Dotted : LineStyle.Dashed,
-          axisLabelVisible: false,
-          title: '',
-        })
-      }
-      current.chart.panes()[first + lane]?.setStretchFactor(0.25)
-      current.laneSeries.set(indicator.internal!, series)
-    })
-  }
-  for (const { indicator, color, segments } of wanted) {
-    const series = current.laneSeries.get(indicator.internal!)!
-    const points = new Map(segments.flat().map((p) => [p.time, p]))
-    if (current.laneStyles.get(indicator.internal!) === 'candles') {
-      ;(series as ISeriesApi<'Candlestick'>).setData(
-        current.allCandles.map(({ time }) => {
-          const point = points.get(time)
-          if (point === undefined) return { time: time as UTCTimestamp }
-          const bar = {
-            time: time as UTCTimestamp,
-            open: point.open ?? point.value,
-            high: point.high ?? point.value,
-            low: point.low ?? point.value,
-            close: point.value,
-          }
-          // TICK's candles take their band's color from the close
-          const band = indicator.internal === 'tick' ? tickBand(point.value) : null
-          if (!band) return bar
-          const tone = cssColor(TICK_BANDS[band].color)
-          return { ...bar, color: tone, borderColor: tone, wickColor: tone }
-        }),
-      )
-      continue
-    }
-    ;(series as ISeriesApi<'Line'>).applyOptions({ color })
-    const values = new Map([...points].map(([time, point]) => [time, point.value]))
-    ;(series as ISeriesApi<'Line'>).setData(
-      current.allCandles.map(({ time }) => {
-        const value = values.get(time)
-        if (value === undefined) return { time: time as UTCTimestamp }
-        // TICK's line changes color by band, a point at a time
-        const band = indicator.internal === 'tick' ? tickBand(value) : null
-        return band
-          ? { time: time as UTCTimestamp, value, color: cssColor(TICK_BANDS[band].color) }
-          : { time: time as UTCTimestamp, value }
-      }),
-    )
-  }
-}
 
 /**
  * Color the volume bars, the candles or RVOL's own histogram by the candles'
@@ -764,7 +626,6 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   current.volume.update(volumeBar(candle, mode === 'volume' ? rvol : undefined))
   current.rvolSeries?.update(rvolBar(candle, rvol))
   paintCvd(current)
-  paintLanes(current)
   tintSpot(current)
   if (last === undefined || candle.time > last) placeCandleTimes(current, interval)
   // A candle that opens a session fits it, after a line. Any other leaves
@@ -809,9 +670,6 @@ export function GexChart({
   atrPercents,
   maSources,
   dailyCandles,
-  internalHistory,
-  internalProblems,
-  internalStyles = DEFAULT_INTERNAL_STYLES,
   onIndicatorStatuses,
   loading,
   idle = false,
@@ -995,9 +853,6 @@ export function GexChart({
       volume,
       rvolSeries: null,
       cvdSeries: null,
-      laneSeries: new Map(),
-      laneStyles: new Map(),
-      internalStyles: DEFAULT_INTERNAL_STYLES,
       rvolMode: 'volume',
       candlesTinted: false,
       watermark,
@@ -1612,26 +1467,12 @@ export function GexChart({
     chartRef.current!.indicators.setDailyCandles(dailyCandles)
   }, [dailyCandles])
 
-  useEffect(() => {
-    for (const id of INTERNAL_IDS) {
-      chartRef.current!.indicators.setInternalHistory(id, internalHistory[id] ?? [])
-    }
-  }, [internalHistory])
-
-  useEffect(() => {
-    for (const id of INTERNAL_IDS) {
-      chartRef.current!.indicators.setInternalProblem(id, internalProblems[id] ?? null)
-    }
-  }, [internalProblems])
-
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out
   useEffect(() => {
     paintRvol(chartRef.current!, candles, rvolMode)
     paintCvd(chartRef.current!)
-    chartRef.current!.internalStyles = internalStyles
-    paintLanes(chartRef.current!)
-  }, [candles, interval, indicatorLayers, theme, rvolMode, internalHistory, internalProblems, internalStyles])
+  }, [candles, interval, indicatorLayers, theme, rvolMode])
 
   // Another ticker's prices: fit them again, even if the axis was dragged
   // (which turns autoscale off for good)
@@ -1648,12 +1489,6 @@ export function GexChart({
       },
       updateCandle: (candle) => {
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
-      },
-      updateInternal: (id, point) => {
-        const current = chartRef.current
-        if (!current) return
-        current.indicators.updateInternal(id, point)
-        paintLanes(current)
       },
       resetView: () => {
         if (chartRef.current) resetView(chartRef.current)

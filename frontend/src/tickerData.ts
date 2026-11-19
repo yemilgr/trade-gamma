@@ -11,7 +11,6 @@ import type {
   CandleMessage,
   ContractGreeks,
   ContractSpotMessage,
-  InternalMessage,
   Group,
   LiquidityMessage,
   LiveMessage,
@@ -163,21 +162,6 @@ export class CandleListeners {
     for (const listener of this.contractListeners.get(message.con_id) ?? []) {
       listener(message.price, ts)
     }
-  }
-
-  private readonly internalListeners = new Set<(message: InternalMessage) => void>()
-
-  /** Hear each live value of the market internals; returns what stops hearing them. */
-  listenInternal(listener: (message: InternalMessage) => void): () => void {
-    this.internalListeners.add(listener)
-    return () => {
-      this.internalListeners.delete(listener)
-    }
-  }
-
-  /** Hand message's value to those hearing the internals. */
-  sendInternal(message: InternalMessage) {
-    for (const listener of this.internalListeners) listener(message)
   }
 
   /** Hand message's candle to those hearing its ticker and interval. */

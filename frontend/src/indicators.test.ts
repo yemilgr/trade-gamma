@@ -25,7 +25,6 @@ import {
   vwapBands,
   withLiveCandle,
 } from './indicators.ts'
-import { indicatorLayersOf } from './indicatorLayers.ts'
 import type { Candle } from './types.ts'
 
 // 2026-10-22 and 2026-10-23, 9:30 ET (13:30 UTC)
@@ -354,7 +353,7 @@ describe('the VWAP band', () => {
 describe("the dropdown's summary", () => {
   const ALL_ON = {
     vwap: true,
-    vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
+    vwapBand: false, cvd: false, rvol: false,
     ema9: false,
     ema21: false,
     emaCloud: false,
@@ -375,7 +374,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: true,
-          vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
+          vwapBand: false, cvd: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -398,7 +397,7 @@ describe("the dropdown's summary", () => {
       indicatorSummary(
         {
           vwap: false,
-          vwapBand: false, cvd: false, tick: false, trin: false, add: false, vold: false, rvol: false,
+          vwapBand: false, cvd: false, rvol: false,
           ema9: false,
           ema21: false,
           emaCloud: false,
@@ -973,107 +972,5 @@ describe('a moving average on the daily source', () => {
     expect(maSourceOf('daily')).toBe('daily')
     expect(maSourceOf('weekly')).toBe('current')
     expect(maSourceOf(undefined)).toBe('current')
-  })
-})
-
-describe('the Internals group (spec 43)', () => {
-  const tickAt = (time: number, value: number) => ({ time, value })
-
-  test('is its own group of the dropdown, with a TICK switch that is a pane of its own', () => {
-    const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
-    expect(group?.ids).toEqual(['tick', 'trin', 'add', 'vold'])
-    const tick = INDICATORS.find(({ id }) => id === 'tick')!
-    expect(tick).toMatchObject({ name: 'TICK', title: 'TICK', pane: true, internal: 'tick' })
-    expect(tick.tooltip).toBe('NYSE TICK: stocks up-ticking minus down-ticking')
-  })
-
-  test('has an ADD switch in the group, a lane with the same rules as TICK', () => {
-    const group = INDICATOR_GROUPS.find(({ title }) => title === 'Internals')
-    expect(group?.ids).toContain('add')
-    const add = INDICATORS.find(({ id }) => id === 'add')!
-    expect(add).toMatchObject({ name: 'ADD', title: 'ADD', pane: true, internal: 'add' })
-    expect(add.tooltip).toContain('NYSE ADD: advancing minus declining issues')
-    expect(add.tooltip).toContain('starts when the recording did')
-    expect(indicatorLayersOf(undefined).add).toBe(false)
-  })
-
-  test("ADD draws the recorded samples one per candle, and says it has no data from IB while it has none", () => {
-    const candles = candlesAt(THU_OPEN, [1, 2])
-    const feed = {
-      history: { add: [tickAt(THU_OPEN + 4, 800), tickAt(THU_OPEN + 9, 820), tickAt(THU_OPEN + 305, -40)] },
-      live: {},
-    }
-
-    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
-
-    expect(lines.add.segments[0].map((p) => p.value)).toEqual([820, -40])
-    expect(indicatorLines(candles, '5m').add.notice).toEqual({ text: 'no data from IB', disables: false })
-    expect(indicatorLines(candles, '1d').add.notice).toEqual({ text: 'not on 1d', disables: true })
-  })
-
-  test('has a VOLD switch in the group, a lane that draws the recorded samples one per candle', () => {
-    const vold = INDICATORS.find(({ id }) => id === 'vold')!
-    expect(vold).toMatchObject({ name: 'VOLD', title: 'VOLD', pane: true, internal: 'vold' })
-    expect(vold.tooltip).toContain('NYSE VOLD: up volume minus down volume')
-    expect(indicatorLayersOf(undefined).vold).toBe(false)
-    const candles = candlesAt(THU_OPEN, [1, 2])
-    const feed = {
-      history: { vold: [tickAt(THU_OPEN + 4, 85_000_000), tickAt(THU_OPEN + 305, -20_000_000)] },
-      live: {},
-    }
-
-    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
-
-    expect(lines.vold.segments[0].map((p) => p.value)).toEqual([85_000_000, -20_000_000])
-    expect(indicatorLines(candles, '5m').vold.segments).toEqual([])
-    expect(indicatorLines(candles, '5m').vold.notice).toEqual({ text: 'no data from IB', disables: false })
-  })
-
-  test('is off until the switch is turned on', () => {
-    expect(indicatorLayersOf(undefined).tick).toBe(false)
-    expect(indicatorLayersOf({ tick: true }).tick).toBe(true)
-  })
-
-  test('draws the history of the candles shown, with the live value as the last point', () => {
-    const candles = candlesAt(THU_OPEN, [1, 2])
-    const feed = {
-      history: { tick: [tickAt(THU_OPEN, 100), tickAt(THU_OPEN + 300, 200)] },
-      live: { tick: tickAt(THU_OPEN + 310, 412) },
-    }
-
-    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
-
-    expect(lines.tick.segments[0].map((p) => p.value)).toEqual([100, 412])
-    expect(lines.tick.notice).toBeNull()
-  })
-
-  test('says "no data" while it has none, and "not on 1d" on the daily interval', () => {
-    const candles = candlesAt(THU_OPEN, [1, 2])
-
-    expect(indicatorLines(candles, '5m').tick.notice).toEqual({ text: 'no data', disables: false })
-    expect(indicatorLines(candles, '1d').tick.notice).toEqual({ text: 'not on 1d', disables: true })
-  })
-
-  test('has a TRIN switch, off by default, a pane of its own with its tooltip', () => {
-    const trin = INDICATORS.find(({ id }) => id === 'trin')!
-    expect(trin).toMatchObject({ name: 'TRIN', title: 'TRIN', pane: true, internal: 'trin', color: '--indicator-trin' })
-    expect(trin.tooltip).toBe('NYSE TRIN (Arms index): advancing/declining ÷ up/down volume')
-    expect(indicatorLayersOf(undefined).trin).toBe(false)
-    expect(indicatorLayersOf({ trin: true }).trin).toBe(true)
-  })
-
-  test("draws TRIN's own history and live value, apart from TICK's, with the same notices", () => {
-    const candles = candlesAt(THU_OPEN, [1, 2])
-    const feed = {
-      history: { tick: [tickAt(THU_OPEN, 100)], trin: [tickAt(THU_OPEN, 0.8), tickAt(THU_OPEN + 300, 1.2)] },
-      live: { trin: tickAt(THU_OPEN + 310, 0.95) },
-    }
-
-    const lines = indicatorLines(candles, '5m', undefined, undefined, feed)
-
-    expect(lines.trin.segments[0].map((p) => p.value)).toEqual([0.8, 0.95])
-    expect(lines.tick.segments[0].map((p) => p.value)).toEqual([100])
-    expect(indicatorLines(candles, '5m').trin.notice).toEqual({ text: 'no data', disables: false })
-    expect(indicatorLines(candles, '1d').trin.notice).toEqual({ text: 'not on 1d', disables: true })
   })
 })

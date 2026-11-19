@@ -104,9 +104,6 @@ class FakeIB:
         # get session_bars), and the contracts IB knows by conId alone
         # (qualifying a Contract with just its conId), spec 31
         self.midpoint_bars: list[BarData] = []
-        # The bars of the NYSE internals' indices (market internals, spec 43),
-        # by symbol (TICK-NYSE), served for any whatToShow
-        self.index_bars: dict[str, list[BarData]] = {}
         self.known_contracts: dict[int, Contract] = {}
         # conIds whose qualifying never gets an answer
         self.unanswered_con_ids: set[int] = set()
@@ -494,10 +491,7 @@ class FakeIB:
             raise self.extended_hours_error
         # (Only a MIDPOINT request names its kind, as tests may wrap _bars_within)
         kind = (True,) if whatToShow == "MIDPOINT" else ()
-        if contract.symbol in self.index_bars:
-            bars = BarDataList(self._index_bars_within(contract.symbol, endDateTime, durationStr))
-        else:
-            bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, *kind))
+        bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, *kind))
         bars.contract, bars.barSizeSetting = contract, barSizeSetting
         # Like ib_async, a subscription starts with the request, not the answer
         if keepUpToDate:
@@ -525,20 +519,6 @@ class FakeIB:
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])
         return [b for b in has if day_of[b.date] in wanted]
-
-    def _index_bars_within(self, symbol: str, end: str, duration: str) -> list[BarData]:
-        """The bars of the N sessions of "N D" an index has up to end's date,
-        or today's: like IB, only those of its own hours, 09:30-16:00 ET."""
-        held = self.index_bars[symbol]
-        last = (
-            datetime.strptime(end[:8], "%Y%m%d").date()
-            if end
-            else self.now().astimezone(ET).date()
-        )
-        day_of = {b.date: b.date.astimezone(ET).date() for b in held}
-        sessions = sorted({day for day in day_of.values() if day <= last})
-        wanted = set(sessions[-int(duration.removesuffix(" D")) :])
-        return [b for b in held if day_of[b.date] in wanted]
 
     @staticmethod
     def _regular(bar: BarData) -> bool:

@@ -1,4 +1,3 @@
-import { type SummaryItem } from '../internals.ts'
 import type { Level } from '../chart/levels.ts'
 import { MAXIMIZE_CHART } from '../shortcut.ts'
 import { MaximizeGlyph, RestoreGlyph } from './icons.tsx'
@@ -29,8 +28,6 @@ type Props = {
   onLoadButton: (button: LoadButton) => void
   // The ATR against the expected move, while the ATR levels are on; none otherwise
   atrChip: string | null
-  // The current value of each internal on, while the chart's summary is (spec 43); none otherwise
-  internalsSummary: readonly SummaryItem[]
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -45,7 +42,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, internalsSummary, levels, maximize, greeks }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, levels, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -88,15 +85,6 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           </span>
         )}
         {atrChip && <span className="legend-atr">{atrChip}</span>}
-        {internalsSummary.length > 0 && (
-          <span className="legend-internals" aria-label="Market internals">
-            {internalsSummary.map(({ id, label, text, color }) => (
-              <span key={id} className="legend-internal">
-                {label} <span style={{ color: `var(${color})` }}>{text}</span>
-              </span>
-            ))}
-          </span>
-        )}
         {error ? (
           <span className="legend-error" role="alert" title={error}>
             {error}

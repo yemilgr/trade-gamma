@@ -55,14 +55,6 @@
      deeper than OI's and away from the SPOT's cyan, a crimson red, purple */
   --indicator-vwap: #f2d544;
   --indicator-cvd: #e879f9;
-  --indicator-tick: #fb923c;
-  --indicator-trin: #22d3ee;
-  --indicator-tick-high: #38bdf8;
-  --indicator-tick-up: #67e8f9;
-  --indicator-tick-down: #fda4af;
-  --indicator-tick-low: #f43f5e;
-  --indicator-add: #38bdf8;
-  --indicator-vold: #a78bfa;
   --indicator-vwap-band: rgba(242, 213, 68, 0.15);
   --indicator-ema9: #22c55e;
   --indicator-ema21: #ef4444;
@@ -182,14 +174,6 @@
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
-  --indicator-tick: #c2410c;
-  --indicator-trin: #0e7490;
-  --indicator-tick-high: #0369a1;
-  --indicator-tick-up: #0e7490;
-  --indicator-tick-down: #be7a86;
-  --indicator-tick-low: #be123c;
-  --indicator-add: #0369a1;
-  --indicator-vold: #6d28d9;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -262,14 +246,6 @@
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
-  --indicator-tick: #c2410c;
-  --indicator-trin: #0e7490;
-  --indicator-tick-high: #0369a1;
-  --indicator-tick-up: #0e7490;
-  --indicator-tick-down: #be7a86;
-  --indicator-tick-low: #be123c;
-  --indicator-add: #0369a1;
-  --indicator-vold: #6d28d9;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -343,14 +319,6 @@
   --negative-zone: rgba(242, 54, 69, 0.06);
   --indicator-vwap: #c99a00;
   --indicator-cvd: #a21caf;
-  --indicator-tick: #c2410c;
-  --indicator-trin: #0e7490;
-  --indicator-tick-high: #0369a1;
-  --indicator-tick-up: #0e7490;
-  --indicator-tick-down: #be7a86;
-  --indicator-tick-low: #be123c;
-  --indicator-add: #0369a1;
-  --indicator-vold: #6d28d9;
   --indicator-vwap-band: rgba(201, 154, 0, 0.15);
   --indicator-ema9: #16a34a;
   --indicator-ema21: #dc2626;
@@ -2142,13 +2110,6 @@ kbd {
 .legend-time,
 .legend-atr,
 .legend-notice {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.legend-internals {
-  display: inline-flex;
-  gap: 10px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }

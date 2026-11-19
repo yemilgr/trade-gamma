@@ -1,4 +1,3 @@
-import { internalsWatchOf } from './internals.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   breakEvenDisabled,
@@ -700,15 +699,6 @@ function App() {
     ...loadedCharts.map(({ symbol, interval }) => ({ symbol, interval })),
     ...contractTargets.flatMap((target) => (target ? [{ con_id: target.conId }] : [])),
   ]
-  // The market internals the charts show live (spec 43)
-  const internalsWatch = internalsWatchOf(
-    shownCharts.flatMap((index) => {
-      const loaded = contractTargets[index] ? null : reports[index]?.loaded
-      return loaded
-        ? [{ symbol: loaded.symbol, interval: loaded.interval, session: loaded.session, on: layout.charts[index].indicators }]
-        : []
-    }),
-  )
   const recordedKeys = loadedCharts.map(({ symbol, session }) => sessionKey(symbol, session))
   const keptRecorded = only(recorded, recordedKeys)
   if (keptRecorded !== recorded) setRecorded(keptRecorded)
@@ -1178,7 +1168,6 @@ function App() {
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'chain_quotes') setChainQuotes(message)
-    else if (message.type === 'internal') candleListeners.sendInternal(message)
     else if (message.type === 'candle') candleListeners.send(message)
     else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
@@ -1186,7 +1175,7 @@ function App() {
       setQuotesStale(message.stale)
     }
     else setTickers((before) => receive(before, message))
-  }, sidebar.open, entryWatch, chainWatch, internalsWatch)
+  }, sidebar.open, entryWatch, chainWatch)
   // The trading limits in effect are asked again each time /ws connects: the backend applies the
   // settings kept, with or without a page, so what was in force may have changed
   const previousStatus = useRef(status)
@@ -1367,7 +1356,6 @@ function App() {
           maSources={activeConfig.maSources}
           fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
-          internalsSymbol={activeContract ? null : activeConfig.symbol}
           theme={theme}
           drawingsUnsaved={drawingsUnsaved}
           watchlistUnsaved={watchlistUnsaved}
@@ -1389,10 +1377,6 @@ function App() {
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
-          internalsSummary={activeConfig.internalsSummary}
-          onInternalsSummary={(internalsSummary) => changeActive({ internalsSummary })}
-          internalStyles={activeConfig.internalStyles}
-          onInternalStyle={(id, style) => changeActive({ internalStyles: { ...activeConfig.internalStyles, [id]: style } })}
           onTheme={chooseTheme}
         />
       </PopupReport>

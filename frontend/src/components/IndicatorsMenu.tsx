@@ -14,15 +14,7 @@ import {
   type MaSources,
   type OrMinutes,
 } from '../indicators.ts'
-import {
-  INTERNAL_STYLES,
-  internalNotice,
-  type InternalId,
-  type InternalStyle,
-  type InternalStyles,
-} from '../internals.ts'
-import type { Interval } from '../interval.ts'
-import { IndicatorsGlyph, LANE_STYLE_GLYPHS, RVOL_MODE_GLYPHS } from './icons.tsx'
+import { IndicatorsGlyph, RVOL_MODE_GLYPHS } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 // The menu's sample of a fill mark: the purchase's triangle over the sale's
@@ -47,10 +39,6 @@ type Props = {
   layers: IndicatorLayers
   // Whether each draws a line over the candles on the chart, and if not, why
   statuses: IndicatorStatuses
-  // The ticker of the chart shown, none for an option contract's: it has no internals
-  internalsSymbol: string | null
-  // The interval of the chart shown
-  interval: Interval
   onLayers: (layers: IndicatorLayers) => void
   // How RVOL is shown
   rvolMode: RvolMode
@@ -67,20 +55,12 @@ type Props = {
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
   onFillMarks: (on: boolean) => void
-  // Whether the chart's header lists the internals on (spec 43)
-  internalsSummary: boolean
-  onInternalsSummary: (on: boolean) => void
-  // How each internal's lane is drawn (spec 46)
-  internalStyles: InternalStyles
-  onInternalStyle: (id: InternalId, style: InternalStyle) => void
 }
 
 /** The indicators over the candles: a switch for each, with its line's sample and why it isn't drawn. */
 export function IndicatorsMenu({
   layers,
   statuses,
-  internalsSymbol,
-  interval,
   onLayers,
   rvolMode,
   onRvolMode,
@@ -92,10 +72,6 @@ export function IndicatorsMenu({
   onMaSource,
   fillMarks,
   onFillMarks,
-  internalsSummary,
-  onInternalsSummary,
-  internalStyles,
-  onInternalStyle,
 }: Props) {
   return (
     <Menu
@@ -105,12 +81,11 @@ export function IndicatorsMenu({
       title="Indicators"
       summary="Indicators"
     >
-      {INDICATOR_GROUPS.filter(({ title }) => title !== 'Internals' || internalsSymbol !== null).map(({ title, ids }) => (
+      {INDICATOR_GROUPS.map(({ title, ids }) => (
         <fieldset key={title} className="menu-group">
           <legend>{title}</legend>
-          {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash, internal, tooltip }) => {
-          // The internals are the NYSE's, offered on any ticker's chart but a contract's
-          const notice = internal ? internalNotice(internalsSymbol, interval) ?? statuses[id].notice : statuses[id].notice
+          {ids.map((groupId) => INDICATORS.find(({ id }) => id === groupId)!).map(({ id, name, color, dash, tooltip }) => {
+          const notice = statuses[id].notice
           const row = (
             <MenuSwitch
               key={id}
@@ -152,34 +127,6 @@ export function IndicatorsMenu({
                       {source === 'current' ? 'C' : 'D'}
                     </button>
                   ))}
-                </div>
-              </div>
-            )
-          }
-          if (internal) {
-            // Whether its lane is a line or candles, as toggle buttons on its own line
-            const off = !layers[id] || notice?.disables
-            return (
-              <div key={id} className="menu-switch-pair">
-                {row}
-                <div className="menu-segmented menu-segmented-icons" role="group" aria-label={`${name} lane drawn as`}>
-                  {INTERNAL_STYLES.map((style) => {
-                    const Glyph = LANE_STYLE_GLYPHS[style]
-                    const label = style === 'line' ? 'Line of the closes' : 'Candles'
-                    return (
-                      <button
-                        type="button"
-                        key={style}
-                        title={label}
-                        aria-label={label}
-                        aria-pressed={style === internalStyles[internal]}
-                        disabled={off}
-                        onClick={() => onInternalStyle(internal, style)}
-                      >
-                        <Glyph />
-                      </button>
-                    )
-                  })}
                 </div>
               </div>
             )
@@ -282,21 +229,6 @@ export function IndicatorsMenu({
             </div>
           )
           })}
-          {title === 'Internals' && (
-            <MenuSwitch
-              checked={internalsSummary}
-              sample={null}
-              onChange={onInternalsSummary}
-            >
-              <span
-                className="menu-switch-text"
-                title="The current value of each internal that is on, in the chart's header"
-              >
-                Internals summary
-                <span className="menu-note">in the header</span>
-              </span>
-            </MenuSwitch>
-          )}
         </fieldset>
       ))}
       <fieldset className="menu-group">

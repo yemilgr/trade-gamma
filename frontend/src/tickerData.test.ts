@@ -225,17 +225,3 @@ describe('CandleListeners, a contract\'s greeks', () => {
     expect(heard).toEqual([])
   })
 })
-
-describe('the live internals', () => {
-  test('go to each listener until it stops hearing', () => {
-    const listeners = new CandleListeners()
-    const heard: number[] = []
-    const stop = listeners.listenInternal((message) => heard.push('value' in message ? message.value : -1))
-
-    listeners.sendInternal({ type: 'internal', id: 'tick', value: 412, time: 1 })
-    stop()
-    listeners.sendInternal({ type: 'internal', id: 'tick', value: -3, time: 2 })
-
-    expect(heard).toEqual([412])
-  })
-})

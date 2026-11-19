@@ -167,8 +167,6 @@ class Contracts:
         self._now = now
         # The contracts IB qualified, by ticker
         self._underlyings: dict[str, Contract] = {}
-        # The NYSE internals' indices (spec 43), by their IB symbol: not tickers the user can load
-        self._indices: dict[str, Contract] = {}
         # Those qualified by conId
         self._by_con_id: dict[int, Contract] = {}
         # The lookups by conId in progress: another for the same one waits
@@ -200,21 +198,6 @@ class Contracts:
         if contract is None:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         self._underlyings[symbol] = contract
-        return contract
-
-    async def internal(self, symbol: str) -> Contract:
-        """The NYSE index IB lists as symbol (TICK-NYSE), asked of IB the
-        first time only. Raises UnknownTicker if IB doesn't recognise it, and
-        NoAnswer if it doesn't answer."""
-        if symbol in self._indices:
-            return self._indices[symbol]
-        [contract] = await answered(
-            self.ib.qualifyContractsAsync(Index(symbol, "NYSE", "USD")),
-            f"which contract {symbol} is",
-        )
-        if contract is None:
-            raise UnknownTicker(f"{symbol} is not an index IB recognises")
-        self._indices[symbol] = contract
         return contract
 
     def remember(self, contracts: list[Contract]):

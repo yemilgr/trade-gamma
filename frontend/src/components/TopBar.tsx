@@ -1,7 +1,6 @@
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indicators.ts'
-import type { InternalId, InternalStyle, InternalStyles } from '../internals.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
@@ -61,8 +60,6 @@ type Props = {
   // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
-  // The ticker of the chart shown, none for an option contract's (no internals there)
-  internalsSymbol: string | null
   // The page's theme
   theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
@@ -90,10 +87,6 @@ type Props = {
   onAtrPercents: (percents: readonly AtrPercent[]) => void
   onMaSource: (id: MaId, source: MaSource) => void
   onFillMarks: (on: boolean) => void
-  internalsSummary: boolean
-  onInternalsSummary: (on: boolean) => void
-  internalStyles: InternalStyles
-  onInternalStyle: (id: InternalId, style: InternalStyle) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -120,7 +113,6 @@ export function TopBar({
   maSources,
   fillMarks,
   indicatorStatuses,
-  internalsSymbol,
   theme,
   drawingsUnsaved,
   watchlistUnsaved,
@@ -142,10 +134,6 @@ export function TopBar({
   onAtrPercents,
   onMaSource,
   onFillMarks,
-  internalsSummary,
-  onInternalsSummary,
-  internalStyles,
-  onInternalStyle,
   onTheme,
 }: Props) {
   return (
@@ -189,8 +177,6 @@ export function TopBar({
       <IndicatorsMenu
         layers={indicatorLayers}
         statuses={indicatorStatuses}
-        internalsSymbol={internalsSymbol}
-        interval={interval}
         onLayers={onIndicatorLayers}
         rvolMode={rvolMode}
         onRvolMode={onRvolMode}
@@ -202,10 +188,6 @@ export function TopBar({
         onMaSource={onMaSource}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
-        internalsSummary={internalsSummary}
-        onInternalsSummary={onInternalsSummary}
-        internalStyles={internalStyles}
-        onInternalStyle={onInternalStyle}
       />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

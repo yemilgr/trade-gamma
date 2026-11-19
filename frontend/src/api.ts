@@ -1,4 +1,3 @@
-import type { InternalPoint } from './internals.ts'
 import type { Hours } from './marketStatus.ts'
 import type {
   BracketPreview,
@@ -86,24 +85,6 @@ export async function fetchCandles(
   const response = await fetchOk(`/api/candles/${encodeURIComponent(symbol)}?interval=${interval}${date}`)
   // The regular candles came but the pre-market ones didn't (spec 30): the reason
   return { candles: await response.json(), premarketError: response.headers.get('X-Premarket-Error') }
-}
-
-/**
- * The history of a market internal (spec 43) at the candles' interval, `{time, value}`
- * per bar of the regular session, over `sessions` up to a past session or the last one.
- */
-export async function fetchInternal(
-  id: string,
-  symbol: string,
-  interval: Interval,
-  session: string | null,
-  sessions: number,
-): Promise<InternalPoint[]> {
-  const date = session ? `&date=${session}` : ''
-  const response = await fetchOk(
-    `/api/internals/${encodeURIComponent(symbol)}/${id}?interval=${interval}&sessions=${sessions}${date}`,
-  )
-  return response.json()
 }
 
 /**

@@ -184,26 +184,6 @@ _Evitar_: ORB (que es la ruptura del rango, no el rango), rango inicial
 El precio de cierre de la sesión regular anterior a la última que muestra el gráfico; el ancla de los niveles de ATR.
 _Evitar_: cierre de ayer (con un fin de semana o festivo de por medio no es ayer)
 
-**Internos del mercado (market internals)**:
-Medidas del conjunto de acciones de una bolsa (aquí la NYSE), no de un ticker: TICK, TRIN, ADD y VOLD. Solo existen en la sesión regular. Se muestran en cualquier ticker (no en el gráfico de un contrato de opción), como línea o como velas según el ajuste de cada una.
-_Evitar_: amplitud o breadth (que es el concepto general, no un indicador), estadísticas del mercado
-
-**TICK**:
-Las acciones de la NYSE cuyo último tick fue alcista menos las del tick bajista, en este instante. Sostenido por encima de +600 o por debajo de −600 marca un día de tendencia.
-_Evitar_: $TICK (el símbolo de otras plataformas), tick de precio (que es el de un precio)
-
-**TRIN (índice de Arms)**:
-Las acciones de la NYSE que avanzan entre las que retroceden, dividido por el volumen alcista entre el volumen bajista. Por debajo de 1 el volumen respalda a los compradores; por encima de 1, a los vendedores. Va al revés de lo que parece: bajo es alcista.
-_Evitar_: Arms (a secas)
-
-**ADD**:
-Las acciones de la NYSE que avanzan menos las que retroceden en el día. Con la suscripción actual IB no entrega sus datos, así que se puede encender pero muestra «sin datos de IB».
-_Evitar_: A/D, amplitud
-
-**VOLD**:
-El volumen alcista menos el volumen bajista de la NYSE en el día. Con la suscripción actual IB no entrega sus datos, así que se puede encender pero muestra «sin datos de IB».
-_Evitar_: volumen neto
-
 **ATR**:
 El rango verdadero medio de las últimas 14 sesiones diarias completas, en horario regular, calculado al cierre anterior con el suavizado de Wilder. El rango verdadero de una sesión incluye el hueco con el cierre de la sesión previa. Es un solo número para todo el día: la sesión en curso no entra. Necesita 15 sesiones cargadas; con menos no hay ATR.
 _Evitar_: rango diario, volatilidad (que es la implícita de las opciones)

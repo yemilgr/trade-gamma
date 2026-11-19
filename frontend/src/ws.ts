@@ -14,10 +14,8 @@ import type {
   WatchlistMessage,
   ChainQuotesMessage,
   EntryQuoteMessage,
-  InternalMessage,
   ContractSpotMessage,
 } from './types.ts'
-import type { InternalId } from './internals.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
 export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
@@ -102,18 +100,6 @@ export function entryWatchMessage(watch: EntryWatch | null): string {
   )
 }
 
-/** The market internals the charts show live (spec 43). */
-export type InternalsWatch = { symbol: string; ids: InternalId[] }
-
-/** What tells the backend to stream the internals (or, with none, to stop). */
-export function internalsWatchMessage(watch: InternalsWatch | null): string {
-  return JSON.stringify(
-    watch
-      ? { type: 'watch_internals', symbol: watch.symbol, ids: watch.ids }
-      : { type: 'unwatch_internals' },
-  )
-}
-
 /** The chain the Open dialog lists: an underlying and the contracts of its options. */
 export type ChainWatch = { symbol: string; con_ids: number[] }
 
@@ -149,7 +135,6 @@ export function useBackendSocket(
       | AccountMessage
       | WatchlistMessage
       | EntryQuoteMessage
-      | InternalMessage
       | ChainQuotesMessage
       | ContractSpotMessage
       | SettingsMessage
@@ -160,7 +145,6 @@ export function useBackendSocket(
   watchlist = false,
   entryWatch: EntryWatch | null = null,
   chainWatch: ChainWatch | null = null,
-  internalsWatch: InternalsWatch | null = null,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
@@ -170,7 +154,6 @@ export function useBackendSocket(
   const watchlistRef = useRef(watchlist)
   const entryWatchRef = useRef(entryWatch)
   const chainWatchRef = useRef(chainWatch)
-  const internalsWatchRef = useRef(internalsWatch)
 
   useEffect(() => {
     onLiveRef.current = onLive
@@ -193,7 +176,6 @@ export function useBackendSocket(
         if (watchlistRef.current) opened.send(watchMessage(true))
         if (entryWatchRef.current) opened.send(entryWatchMessage(entryWatchRef.current))
         if (chainWatchRef.current) opened.send(chainWatchMessage(chainWatchRef.current))
-        if (internalsWatchRef.current) opened.send(internalsWatchMessage(internalsWatchRef.current))
         opened.send(subscribeMessage(subscriptionsRef.current))
       }
       opened.onmessage = (event) => {
@@ -258,16 +240,6 @@ export function useBackendSocket(
     // chainWatch is read through its key
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chainKey])
-
-  // The internals the charts show live; onopen asks when the socket isn't open yet
-  const internalsKey = internalsWatch ? JSON.stringify(internalsWatch) : null
-  useEffect(() => {
-    internalsWatchRef.current = internalsWatch
-    const socket = socketRef.current
-    if (socket?.readyState === WebSocket.OPEN) socket.send(internalsWatchMessage(internalsWatch))
-    // internalsWatch is read through its key
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [internalsKey])
 
   // The same set in another order is the same key: nothing is sent again
   const key = subscriptionsKey(subscriptions)

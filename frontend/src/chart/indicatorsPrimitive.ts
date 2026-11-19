@@ -21,8 +21,7 @@ import {
   type PerIndicator,
   type Segment,
 } from '../indicators.ts'
-import { mergeLive, NO_INTERNALS, type InternalId, type InternalProblem, type InternalPoint, type InternalsFeed } from '../internals.ts'
-import { intervalSeconds, type Interval } from '../interval.ts'
+import type { Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -115,8 +114,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
   private settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS
   // The ticker's daily candles, for the moving averages on the daily source
   private daily: readonly Candle[] = []
-  // What was heard of the market internals: their history, and the latest live value of each
-  private internals: InternalsFeed = NO_INTERNALS
   private colors: Partial<PerIndicator<string>> = {}
   private downColors: Partial<PerIndicator<string>> = {}
   private lines: Line[] = []
@@ -185,51 +182,6 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     this.recompute()
   }
 
-  /** The history of an internal (a lane of the internals pane), as the backend served it. */
-  setInternalHistory(id: InternalId, history: readonly InternalPoint[]) {
-    this.internals = { ...this.internals, history: { ...this.internals.history, [id]: history } }
-    this.recompute()
-  }
-
-  /** Why an internal has no data, or null once it has (the lane says so). */
-  setInternalProblem(id: InternalId, problem: InternalProblem | null) {
-    const problems = { ...this.internals.problems }
-    if (problem === null) delete problems[id]
-    else problems[id] = problem
-    this.internals = { ...this.internals, problems }
-    this.recompute()
-  }
-
-  /**
-   * The live value of an internal: the last candle's point. Nothing for an
-   * internal that isn't on. While the last candle already has a point on the
-   * lane, only that point changes (returned, for the lane to update with
-   * it); otherwise everything is worked out again ('all': the lane is
-   * painted again) and a lane that has no point yet may get one.
-   */
-  updateInternal(id: InternalId, tick: InternalPoint): { time: number; value: number } | 'all' | null {
-    const indicator = INDICATORS.find((one) => one.internal === id)
-    if (!indicator || !this.on?.[indicator.id]) return null
-    // The live candle's open, high and low are built from the ticks of its candle
-    const point = this.interval === null ? tick : mergeLive(this.internals.live[id], tick, intervalSeconds(this.interval))
-    this.internals = { ...this.internals, live: { ...this.internals.live, [id]: point } }
-    const last = this.candles[this.candles.length - 1]
-    const line = this.paneLines.find((one) => one.indicator.internal === id)
-    const tail = line?.segments.at(-1)
-    const end = tail?.at(-1)
-    if (last && end && end.time === last.time && this.interval !== null) {
-      // The point falls in the last candle, or it changes nothing there
-      const inside = point.time >= last.time && point.time < last.time + intervalSeconds(this.interval)
-      if (!inside) return null
-      end.value = point.value
-      end.high = Math.max(end.high ?? end.value, point.high ?? point.value, point.value)
-      end.low = Math.min(end.low ?? end.value, point.low ?? point.value, point.value)
-      return { time: end.time, value: end.value }
-    }
-    this.recompute()
-    return 'all'
-  }
-
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
     this.chart = chart
     this.series = series
@@ -277,8 +229,8 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
     // The pre-market candles (spec 30) are there only while the setting is on; each indicator takes what it needs
     const { candles } = this
     const { settings } = this
-    const lines = indicatorLines(candles, interval, settings, this.daily, this.internals)
-    const context = { ...settings, interval, daily: this.daily, internals: this.internals }
+    const lines = indicatorLines(candles, interval, settings, this.daily)
+    const context = { ...settings, interval, daily: this.daily }
     // The band follows the VWAP: with its line off, it isn't drawn
     this.lines = INDICATORS.filter(({ id }) => on?.[id] && (id !== 'vwapBand' || on.vwap))
       .flatMap((indicator): Line[] => {

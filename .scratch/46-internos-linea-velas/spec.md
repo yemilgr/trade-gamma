@@ -18,3 +18,5 @@ Follows spec 43 (market internals). Status: implemented on branch `worktree-agen
 
 - Whether IB's TICK/TRIN bars carry a meaningful high and low at 1 m / 15 s (checked at 5 m only).
 - By hand with the market open (TWS needed).
+
+> **Quitado (2026-11-19):** los market internals se eliminaron de la app (frontend, backend y tabla `internal_sample`) porque ralentizaban los gráficos. Este spec queda como historia.
