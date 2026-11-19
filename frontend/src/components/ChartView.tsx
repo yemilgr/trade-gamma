@@ -32,7 +32,7 @@ import {
   type InternalPoint,
   type InternalProblem,
 } from '../internals.ts'
-import type { Interval } from '../interval.ts'
+import { intervalSeconds, type Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
@@ -54,7 +54,7 @@ import type {
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import { linesDrawn, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
-import { marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
+import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
@@ -239,6 +239,8 @@ type Props = {
   orderPending: readonly PendingMove[]
   // Every execution of today's session (spec 33), of which it marks those of what it shows
   fillMarks: readonly FillMark[]
+  // The entries whose position was drawn (or are from before the page): the chart adds the ones it draws
+  entriesDone: Set<string>
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
   onOrderCancel: (line: OrderLine) => void
@@ -302,6 +304,7 @@ export function ChartView({
   entryPrice,
   orderPending,
   fillMarks,
+  entriesDone,
   onOrderMove,
   onOrderRejected,
   onOrderCancel,
@@ -982,6 +985,19 @@ export function ChartView({
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
     return placeMarks(marksOf(fillMarks, target), drawnCandles)
   }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles])
+  // The position of each entry of this ticker (its shares, or an option's, which has it as underlying)
+  // drawn once on its live chart, where the order was filled; a drawing the user deletes stays deleted
+  useEffect(() => {
+    if (markTicker === null || inContract || !drawingsReady || !loaded || loaded.interval === '1d') return
+    for (const mark of fillMarks) {
+      if (!mark.opens || mark.symbol !== markTicker || entriesDone.has(mark.id)) continue
+      const position = entryPosition(mark, candles, intervalSeconds(loaded.interval))
+      if (position === null) continue
+      entriesDone.add(mark.id)
+      if (!shownDrawings.some((drawing) => drawing.id === entryPositionId(mark)))
+        onDrawingChange({ type: 'put', symbol: markTicker, drawing: position })
+    }
+  }, [fillMarks, entriesDone, markTicker, inContract, drawingsReady, loaded, candles, shownDrawings, onDrawingChange])
   // The market internals (spec 43), of any ticker: the history of each one on, for the candles shown,
   // and, in the live view, their live values, which go straight to the chart
   const internalsShownOn =

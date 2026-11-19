@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { markText, marksOf, placeMarks, withMark, type FillMark } from './fillMarks.ts'
+import { entryPosition, entryPositionId, markText, marksOf, placeMarks, withMark, type FillMark } from './fillMarks.ts'
 import type { Candle } from './types.ts'
 
 // 2026-11-09 09:30 ET (14:30 UTC), 5-minute candles
@@ -104,5 +104,44 @@ describe('placeMarks', () => {
 
   test('nothing without candles', () => {
     expect(placeMarks([mark()], [])).toEqual([])
+  })
+})
+
+describe('entryPosition', () => {
+  const real = CANDLES.map((c, n) => ({ ...c, low: 99, high: 103, close: 100 + n }))
+  const opening = (overrides: Partial<FillMark> = {}) => mark({ opens: true, price: 101, ...overrides })
+
+  test('shares bought are a long on the candle of the fill, at the price paid', () => {
+    const position = entryPosition(opening({ time: OPEN + 310 }), real, 300)
+    expect(position).toMatchObject({ kind: 'long', entry: 101, start: OPEN + 300, id: entryPositionId(opening()) })
+    expect(position!.stop).toBeLessThan(101)
+    expect(position!.target).toBeGreaterThan(101)
+  })
+
+  test('its id is a UUID, the same for the same mark and another for another', () => {
+    const id = entryPositionId(mark())
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(entryPositionId(mark())).toBe(id)
+    expect(entryPositionId(mark({ id: '901:756733' }))).not.toBe(id)
+  })
+
+  test('shares sold to open are a short', () => {
+    const position = entryPosition(opening({ action: 'SELL' }), real, 300)
+    expect(position).toMatchObject({ kind: 'short', entry: 101 })
+    expect(position!.stop).toBeGreaterThan(101)
+  })
+
+  test('a call is a long and a put a short, at the close of the ticker candle', () => {
+    const call = entryPosition(opening({ sec_type: 'OPT', right: 'C', price: 1.5, time: OPEN + 310 }), real, 300)
+    const put = entryPosition(opening({ sec_type: 'OPT', right: 'P', price: 1.5, time: OPEN + 310 }), real, 300)
+    expect(call).toMatchObject({ kind: 'long', entry: 101 })
+    expect(put).toMatchObject({ kind: 'short', entry: 101 })
+  })
+
+  test('nothing for a close, a sold option, no candles or another day', () => {
+    expect(entryPosition(mark({ opens: false }), real, 300)).toBeNull()
+    expect(entryPosition(opening({ sec_type: 'OPT', right: 'C', action: 'SELL' }), real, 300)).toBeNull()
+    expect(entryPosition(opening(), [], 300)).toBeNull()
+    expect(entryPosition(opening({ time: OPEN + 86400 * 2 }), real, 300)).toBeNull()
   })
 })

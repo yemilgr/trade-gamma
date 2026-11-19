@@ -360,6 +360,8 @@ function App() {
   const [account, setAccount] = useState<AccountMessage | null>(null)
   // Today's session's executions, which the charts mark (spec 33)
   const [fillMarks, setFillMarks] = useState<FillMark[]>([])
+  // The entries whose position was drawn, or that were there before the page: never drawn again, deleted or not
+  const [entriesDone] = useState(() => new Set<string>())
   const [drawer, setDrawer] = useState(loadDrawer)
   // The option a chart shows instead of its ticker (spec 31), by the chart's
   // index: temporary, never saved, replaced by loading any ticker in it
@@ -1067,14 +1069,20 @@ function App() {
     let current = true
     fetchFillMarks().then(
       (marks) => {
-        if (current) setFillMarks((before) => marks.reduce(withMark, before))
+        if (!current) return
+        setFillMarks((before) => {
+          // The ones heard since may still be drawn; the rest are history
+          const heard = new Set(before.map((mark) => mark.id))
+          for (const mark of marks) if (!heard.has(mark.id)) entriesDone.add(mark.id)
+          return marks.reduce(withMark, before)
+        })
       },
       () => {},
     )
     return () => {
       current = false
     }
-  }, [backendBacks, comebacks])
+  }, [backendBacks, comebacks, entriesDone])
 
   // The backend back, or IB: what waits is sent again
   useEffect(() => {
@@ -1572,6 +1580,7 @@ function App() {
                 entryPrice={stockEntryPrice(layout.charts[index]?.symbol ?? '', account)}
                 orderPending={waitingMove}
                 fillMarks={fillMarks}
+                entriesDone={entriesDone}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
                 onOrderCancel={cancelOrderLine}

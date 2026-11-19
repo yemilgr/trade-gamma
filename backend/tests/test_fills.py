@@ -176,3 +176,14 @@ def test_nothing_is_dropped_while_the_holdings_are_unknown(api, ib):
         time.sleep(0.2)
 
     assert len(marks(api)) == 1
+
+
+def test_a_mark_says_whether_its_order_opens_a_position(api, ib):
+    opening = ib.rest(SPY, Order(action="BUY", totalQuantity=1, orderType="MKT", orderId=9, permId=901, orderRef="tk:open"))
+    closing = ib.rest(SPY, Order(action="SELL", totalQuantity=1, orderType="MKT", orderId=10, permId=902))
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, opening, make_fill(SPY, exec_id="o.1"))
+        assert next_mark(ws)["opens"] is True
+        api.portal.call(ib.execDetailsEvent.emit, closing, make_fill(SPY, exec_id="c.1", side="SLD"))
+        assert next_mark(ws)["opens"] is False

@@ -1,6 +1,7 @@
 // Fill marks (spec 33, ADR 0008): the triangles a chart draws where an order
 // of the account was executed, one per order. Pure.
 
+import { newPosition, type Position } from './drawings.ts'
 import { dayET } from './time.ts'
 import type { Candle } from './types.ts'
 
@@ -20,6 +21,8 @@ export type FillMark = {
   price: number
   // When the first of them happened, Unix seconds
   time: number
+  // Its order opened a position (an Open of shares or a bought option), not a Close or an order of TWS's
+  opens?: boolean
 }
 
 export type FillMarkMessage = { type: 'fill_mark'; mark: FillMark }
@@ -99,4 +102,54 @@ function candleAt(candles: readonly Candle[], ts: number): Candle | null {
     } else high = middle - 1
   }
   return found
+}
+
+// How many candles back the prices a new entry position is sized by are taken from
+const ENTRY_VIEW_CANDLES = 100
+
+/**
+ * The id of the position drawn at a mark's entry: the same each time, so it's
+ * drawn once, and a UUID, which is what the backend keeps drawings under (four
+ * 32-bit hashes of the mark's id, laid out as one).
+ */
+export function entryPositionId(mark: FillMark): string {
+  const words = [0x9e3779b1, 0x85ebca6b, 0xc2b2ae35, 0x27d4eb2f].map((seed) => {
+    let h = seed
+    for (let i = 0; i < mark.id.length; i++) h = Math.imul(h ^ mark.id.charCodeAt(i), 0x01000193) >>> 0
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0
+    return (h ^ (h >>> 13)) >>> 0
+  })
+  const hex = words.map((w) => w.toString(16).padStart(8, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${'89ab'[parseInt(hex[16], 16) % 4]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/**
+ * The position to draw on its ticker's chart where a mark's order entered:
+ * long for shares bought or a call bought, short for shares sold or a put
+ * bought, at the candle the entry falls on (on the same day), its entry the
+ * price paid for shares, or the close of the ticker's candle for an option,
+ * whose price is its premium. Sized like a drawn one, by the prices of the
+ * last candles to the entry's. Null for a mark that doesn't open, one an
+ * option's side makes no sense of, or with no candle to place it on.
+ */
+export function entryPosition(
+  mark: FillMark,
+  candles: readonly Candle[],
+  interval: number,
+): Position | null {
+  if (!mark.opens || candles.length === 0) return null
+  let kind: Position['kind']
+  if (mark.sec_type === 'OPT') {
+    if (mark.action !== 'BUY' || (mark.right !== 'C' && mark.right !== 'P')) return null
+    kind = mark.right === 'C' ? 'long' : 'short'
+  } else if (mark.sec_type === 'STK') {
+    kind = mark.action === 'BUY' ? 'long' : 'short'
+  } else return null
+  const candle = candleAt(candles, mark.time)
+  if (candle === null || dayET(candle.time) !== dayET(mark.time)) return null
+  const price = mark.sec_type === 'OPT' ? candle.close : mark.price
+  const around = candles.slice(-ENTRY_VIEW_CANDLES)
+  const low = Math.min(...around.map((c) => c.low), price)
+  const high = Math.max(...around.map((c) => c.high), price)
+  return newPosition(entryPositionId(mark), kind, { time: candle.time, price }, { low, high, interval })
 }

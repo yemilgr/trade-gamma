@@ -1738,3 +1738,13 @@ def test_the_quotes_are_stale_while_ib_is_down_and_live_when_it_returns(serve, p
             if message["type"] == "watchlist":
                 quotes.append(message)
         assert [m["stale"] for m in quotes] == [True, False]
+
+
+def test_a_position_is_kept_under_a_uuid_only(serve, ports):
+    body = {"kind": "long", "entry": 101.0, "stop": 100.0, "target": 103.0, "start": 1, "end": 2}
+    with serve(ports.free()) as client:
+        refused = client.put("/api/drawings/SPY/entry:900:756733", json=body)
+        saved = client.put(f"/api/drawings/SPY/{LINE}", json=body)
+
+    assert refused.status_code == 422
+    assert saved.status_code == 204

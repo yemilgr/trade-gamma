@@ -114,6 +114,7 @@ class Fills:
                         "action": "BUY" if execution.side == "BOT" else "SELL",
                         "shares": execution.shares,
                         "price": execution.price,
+                        "order_ref": order.orderRef if order else None,
                     },
                 )
                 if not added:

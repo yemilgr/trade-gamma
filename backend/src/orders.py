@@ -181,6 +181,10 @@ def leg_prices(
     )
 
 
+# The orderRef of an Open's parent order
+OPEN_REF = "tk:open"
+
+
 def bracket(ib: IB, plan: Plan) -> list[Order]:
     """The Open and its stop loss and take profit (the ones the plan has) as
     orders: the legs hang from the first, and only the last transmits, so IB
@@ -189,6 +193,8 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
         parent: Order = MarketOrder(plan.action, plan.quantity)
     else:
         parent = LimitOrder(plan.action, plan.quantity, plan.entry)
+    # Tells the fill marks this order opens a position (not the legs, nor a Close)
+    parent.orderRef = OPEN_REF
     protective = "SELL" if plan.action == "BUY" else "BUY"
     legs: list[Order] = [parent]
     if plan.stop_loss is not None:

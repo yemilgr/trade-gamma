@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS fill (
   opt_right    TEXT,
   action       TEXT NOT NULL,
   shares       REAL NOT NULL,
-  price        REAL NOT NULL
+  price        REAL NOT NULL,
+  order_ref    TEXT
 );
 CREATE INDEX IF NOT EXISTS fill_order ON fill (session_date, order_key, con_id);
 
@@ -515,7 +516,7 @@ class Store:
     def _save_fill(self, session: date, fill: dict) -> bool:
         with closing(self._connect()) as db, db:
             added = db.execute(
-                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     fill["exec_id"],
                     fill["order_key"],
@@ -530,6 +531,7 @@ class Store:
                     fill["action"],
                     fill["shares"],
                     fill["price"],
+                    fill.get("order_ref"),
                 ),
             )
         return added.rowcount > 0
@@ -546,7 +548,8 @@ class Store:
         with closing(self._connect()) as db, db:
             found = db.execute(
                 "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
-                " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time)"
+                " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time),"
+                " MAX(order_ref = 'tk:open')"
                 " FROM fill WHERE session_date <= ? AND (? IS NULL OR order_key = ?)"
                 " GROUP BY order_key, con_id, action HAVING SUM(shares) > 0 ORDER BY MIN(time), order_key",
                 (session.isoformat(), order_key, order_key),
@@ -564,8 +567,9 @@ class Store:
                 "shares": shares,
                 "price": price,
                 "time": time,
+                "opens": bool(opens),
             }
-            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time in found
+            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time, opens in found
         ]
 
     def _save_book_samples(self, symbol: str, session: date, samples: list[dict]):
@@ -716,6 +720,10 @@ class Store:
                         db.execute(
                             "ALTER TABLE candle ADD COLUMN premarket INTEGER NOT NULL DEFAULT 0"
                         )
+                        db.commit()
+                    # A database from before the fills knew their order's ref (an Open's)
+                    if "order_ref" not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
+                        db.execute("ALTER TABLE fill ADD COLUMN order_ref TEXT")
                         db.commit()
                     # A database from before internal_sample had its key (spec 43)
                     if not any(row[5] for row in db.execute("PRAGMA table_info(internal_sample)")):
