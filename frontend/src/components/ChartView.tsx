@@ -25,6 +25,7 @@ import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
 import { liquidityNotices } from '../liquidityStatus.ts'
+import type { ChartColorOverrides } from '../chartColors.ts'
 import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
 import { candlesEndET, guessLatestSession } from '../time.ts'
@@ -181,6 +182,8 @@ type Props = {
   config: ChartConfig
   // The page's theme, the same for every chart
   theme: ThemeId
+  // The user's candle and background colors per theme
+  chartColors: ChartColorOverrides
   // The ticker it opens with, with the name and exchange it's remembered by
   initialTicker: Ticker
   // What's of each ticker the charts have, and the live candles' listeners
@@ -263,6 +266,7 @@ export function ChartView({
   index,
   config,
   theme,
+  chartColors,
   initialTicker,
   tickers,
   candleListeners,
@@ -1001,6 +1005,7 @@ export function ChartView({
         bubbles={bubbles}
         samples={samples}
         theme={theme}
+        chartColors={chartColors}
         mapMode={layers.mapMode}
         mapFloor={layers.mapFloor}
         wallFloor={layers.wallFloor}

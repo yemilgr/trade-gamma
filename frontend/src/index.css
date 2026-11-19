@@ -3515,3 +3515,31 @@ tr:hover .account-close button,
   color: var(--text-muted);
   cursor: default;
 }
+
+/* Settings > Chart: a row per part of the candle, a column for up and one for down */
+.chart-colors-row {
+  display: grid;
+  grid-template-columns: 1fr 110px 110px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+.chart-colors-head {
+  color: var(--text-muted);
+  font-size: 12px;
+  padding-bottom: 0;
+}
+.chart-colors-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-colors-swatch {
+  width: 36px;
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}

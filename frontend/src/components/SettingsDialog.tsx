@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchSettings } from '../api.ts'
 import {
+  resolveChartColors,
+  toHex,
+  type ChartColorField,
+  type ChartColorOverrides,
+  type ThemeColors,
+} from '../chartColors.ts'
+import { themeOf, type ThemeId } from '../theme.ts'
+import {
   draftsOf,
   envPlaceholder,
   resolveDrafts,
@@ -36,13 +44,38 @@ type Props = {
   // Where the popups show and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
+  // The active theme and the candle and background colors its user changed (kept per theme)
+  theme: ThemeId
+  chartColors: ChartColorOverrides
+  onChartColors: (theme: ThemeId, colors: ThemeColors) => void
   onClose: () => void
 }
 
 const SECTIONS = sections()
 // The popups' section is the browser's alone: not a backend setting
 const NOTIFICATIONS = 'Notifications'
-const SECTION_NAMES = [...SECTIONS.map((s) => s.name), NOTIFICATIONS]
+// The chart's colors are the browser's alone too
+const CHART = 'Chart'
+const SECTION_NAMES = [...SECTIONS.map((s) => s.name), CHART, NOTIFICATIONS]
+const COLOR_LABELS: Record<ChartColorField, string> = {
+  bg: 'Background',
+  upBody: 'Up candle body',
+  upBorder: 'Up candle border',
+  upWick: 'Up candle wick',
+  downBody: 'Down candle body',
+  downBorder: 'Down candle border',
+  downWick: 'Down candle wick',
+}
+// The rows of the chart's colors: a column for the up candles and one for the down ones
+const COLOR_ROWS: { label: string; fields: ChartColorField[] }[] = [
+  { label: 'Background', fields: ['bg'] },
+  { label: 'Body', fields: ['upBody', 'downBody'] },
+  { label: 'Borders', fields: ['upBorder', 'downBorder'] },
+  { label: 'Wick', fields: ['upWick', 'downWick'] },
+]
+function templateColor(token: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(token).trim()
+}
 
 /**
  * The settings dialog (spec 24): the sections in a column on the left, a row
@@ -51,7 +84,16 @@ const SECTION_NAMES = [...SECTIONS.map((s) => s.name), NOTIFICATIONS]
  * applied while editing: Save hands the overrides over and closes; Cancel,
  * Escape or a click outside discard them.
  */
-export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, onClose }: Props) {
+export function SettingsDialog({
+  overrides,
+  onSave,
+  toastPrefs,
+  onToastPrefs,
+  theme,
+  chartColors,
+  onChartColors,
+  onClose,
+}: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(overrides))
   // The environment's values, null without an answer
@@ -62,6 +104,8 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
   const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
+  // The active theme's colors being edited: only the ones that differ from its template
+  const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
   const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
 
   useEffect(() => {
@@ -86,8 +130,11 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
   ]
   const invalid = withErrors.length > 0
   const notifications = sectionName === NOTIFICATIONS
+  const chartSection = sectionName === CHART
+  const own = notifications || chartSection
+  const templates = resolveChartColors(theme, {}, templateColor)
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
-  const tabs = notifications ? [] : tabsOf(section.name)
+  const tabs = own ? [] : tabsOf(section.name)
   const tab = tabs.find((t) => t === tabChoice) ?? tabs[0]
   const tabErrors = tabsWithErrors(errors, section.name)
   const shown = section.settings.filter((s) => (!tab || s.tab === tab) && !isHidden(s, selection))
@@ -121,6 +168,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
       (refused) => {
         setSaving(false)
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, seconds: parsedSeconds.value })
+        if (!refused) onChartColors(theme, colorDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
         if (at) showSection(at, refused?.field ? tabOf(refused.field) : undefined)
@@ -152,7 +200,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
               <button
                 key={name}
                 type="button"
-                aria-current={name === (notifications ? NOTIFICATIONS : section.name) ? 'true' : undefined}
+                aria-current={name === (own ? sectionName : section.name) ? 'true' : undefined}
                 onClick={() => showSection(name)}
               >
                 {name}
@@ -166,7 +214,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
           </nav>
           <form
             className="settings-fields"
-            aria-label={notifications ? NOTIFICATIONS : section.name}
+            aria-label={own ? sectionName : section.name}
             onSubmit={(event) => {
               event.preventDefault()
               save()
@@ -200,6 +248,66 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                     )}
                   </button>
                 ))}
+              </div>
+            )}
+            {chartSection && (
+              <div className="chart-colors">
+                <div className="chart-colors-row chart-colors-head" aria-hidden="true">
+                  <span />
+                  <span>Up</span>
+                  <span>Down</span>
+                </div>
+                {COLOR_ROWS.map((row) => (
+                  <div key={row.label} className="chart-colors-row">
+                    <span className="chart-colors-label">{row.label}</span>
+                    {row.fields.map((field) => {
+                      const value = colorDraft[field] ?? toHex(templates[field])
+                      return (
+                        <span key={field} className="chart-colors-cell">
+                          <input
+                            type="color"
+                            className="chart-colors-swatch"
+                            value={value}
+                            aria-label={COLOR_LABELS[field]}
+                            title={`${COLOR_LABELS[field]} ${value}`}
+                            onChange={(event) =>
+                              setColorDraft((before) => ({ ...before, [field]: event.target.value }))
+                            }
+                          />
+                          {colorDraft[field] !== undefined && (
+                            <button
+                              type="button"
+                              className="settings-reset"
+                              aria-label={`Reset ${COLOR_LABELS[field]} to its default`}
+                              onClick={() =>
+                                setColorDraft((before) => {
+                                  const rest = { ...before }
+                                  delete rest[field]
+                                  return rest
+                                })
+                              }
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })}
+                  </div>
+                ))}
+                <div className="chart-colors-row">
+                  <button
+                    type="button"
+                    className="settings-reset"
+                    disabled={Object.keys(colorDraft).length === 0}
+                    onClick={() => setColorDraft({})}
+                  >
+                    Reset all colors
+                  </button>
+                </div>
+                <p className="settings-note">
+                  Colors of the {themeOf(theme).name} theme; reset returns to its template · Applies when saved
+                </p>
               </div>
             )}
             {notifications && (
@@ -266,7 +374,7 @@ export function SettingsDialog({ overrides, onSave, toastPrefs, onToastPrefs, on
                 </div>
               </>
             )}
-            {(notifications ? [] : shown).map((setting) => {
+            {(own ? [] : shown).map((setting) => {
               const id = `setting-${setting.key}`
               const text = drafts[setting.key]
               const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)

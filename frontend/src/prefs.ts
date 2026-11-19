@@ -21,6 +21,7 @@ export const KEPT_KEYS = [
   'watchlist', // watchlist.ts: the sidebar
   'drawing-styles', // drawingStyles.ts: the last style of each kind of drawing
   'bracket', // bracket.ts: the last distances of a Bracket's stop and take profit
+  'chart-colors', // chartColors.ts: the candle and background colors each theme overrides
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

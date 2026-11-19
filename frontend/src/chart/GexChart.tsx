@@ -50,6 +50,7 @@ import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
 import { isDuplicateDrag } from '../shortcut.ts'
 import type { Bubbles } from '../liquidity.ts'
+import { resolveChartColors, type ChartColorOverrides } from '../chartColors.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import {
   dayET,
@@ -142,6 +143,8 @@ type Props = {
   samples: BookSample[]
   // The theme: its colors are read again, on the chart as it is, when it changes
   theme: ThemeId
+  // What the user changed of the theme's candle and background colors (kept, per theme)
+  chartColors: ChartColorOverrides
   // The liquidity map as its walls or as points
   mapMode: MapMode
   // The intensity under which the map's points are not painted
@@ -660,6 +663,7 @@ export function GexChart({
   bubbles,
   samples,
   theme,
+  chartColors,
   mapMode,
   mapFloor,
   wallFloor,
@@ -708,6 +712,13 @@ export function GexChart({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
+  // The theme and its color overrides as the chart is created
+  const themeRef = useRef(theme)
+  const chartColorsRef = useRef(chartColors)
+  useEffect(() => {
+    themeRef.current = theme
+    chartColorsRef.current = chartColors
+  }, [theme, chartColors])
   // The chart, made once, tells the latest listener
   const onIndicatorStatusesRef = useRef(onIndicatorStatuses)
   useEffect(() => {
@@ -759,10 +770,11 @@ export function GexChart({
   })
 
   useEffect(() => {
+    const initialColors = resolveChartColors(themeRef.current, chartColorsRef.current, cssColor)
     const chart = createChart(containerRef.current!, {
       autoSize: true,
       layout: {
-        background: { color: cssColor('--bg') },
+        background: { color: resolveChartColors(themeRef.current, chartColorsRef.current, cssColor).bg },
         textColor: cssColor('--text-muted'),
         // Lightweight Charts' licence asks for its logo
         attributionLogo: true,
@@ -795,13 +807,13 @@ export function GexChart({
       scaleMargins: { top: 1 - VOLUME_HEIGHT, bottom: 0 },
     })
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: cssColor('--candle-up-body'),
-      downColor: cssColor('--candle-down-body'),
+      upColor: initialColors.upBody,
+      downColor: initialColors.downBody,
       borderVisible: true,
-      borderUpColor: cssColor('--candle-up-border'),
-      borderDownColor: cssColor('--candle-down-border'),
-      wickUpColor: cssColor('--candle-up-wick'),
-      wickDownColor: cssColor('--candle-down-wick'),
+      borderUpColor: initialColors.upBorder,
+      borderDownColor: initialColors.downBorder,
+      wickUpColor: initialColors.upWick,
+      wickDownColor: initialColors.downWick,
       // The SPOT label stands for the last price
       lastValueVisible: false,
       priceLineVisible: false,
@@ -1361,7 +1373,8 @@ export function GexChart({
   // below read each time they run have theme among their dependencies
   useEffect(() => {
     const current = chartRef.current!
-    const background = cssColor('--bg')
+    const colors = resolveChartColors(theme, chartColors, cssColor)
+    const background = colors.bg
     const muted = cssColor('--text-muted')
     const grid = cssColor('--grid')
     current.chart.applyOptions({
@@ -1371,12 +1384,12 @@ export function GexChart({
       timeScale: { borderColor: cssColor('--border') },
     })
     current.series.applyOptions({
-      upColor: cssColor('--candle-up-body'),
-      downColor: cssColor('--candle-down-body'),
-      borderUpColor: cssColor('--candle-up-border'),
-      borderDownColor: cssColor('--candle-down-border'),
-      wickUpColor: cssColor('--candle-up-wick'),
-      wickDownColor: cssColor('--candle-down-wick'),
+      upColor: colors.upBody,
+      downColor: colors.downBody,
+      borderUpColor: colors.upBorder,
+      borderDownColor: colors.downBorder,
+      wickUpColor: colors.upWick,
+      wickDownColor: colors.downWick,
     })
     // Each bar holds its own color; the chart's own candles, live ones included
     current.volume.setData(current.allCandles.map((c) => volumeBar(c)))
@@ -1392,7 +1405,7 @@ export function GexChart({
     current.orderBar.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     tintSpot(current, true)
-  }, [theme])
+  }, [theme, chartColors])
 
   useEffect(() => {
     const current = chartRef.current!

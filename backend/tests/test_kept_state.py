@@ -55,7 +55,7 @@ def test_an_unknown_key_is_a_404_and_nothing_is_kept(serve, ports):
 
 
 def test_every_key_of_the_spec_is_accepted(serve, ports):
-    assert len(KEPT_STATE_KEYS) == 13
+    assert len(KEPT_STATE_KEYS) == 14
     with serve(ports.free()) as client:
         for key in KEPT_STATE_KEYS:
             value = {"version": 1, "overrides": {}} if key == "settings" else 1

@@ -182,6 +182,7 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
+import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage, ChainQuotesMessage, OrderRow, Profile } from './types.ts'
@@ -271,6 +272,17 @@ function App() {
   const [toastPrefs, setToastPrefs] = useState<ToastPrefs>(loadToastPrefs)
   const dismissToast = useCallback(
     (key: string) => setToasts((shown) => dismissToastOf(shown, key)),
+    [],
+  )
+  // The candle and background colors each theme overrides, kept
+  const [chartColors, setChartColors] = useState<ChartColorOverrides>(loadChartColors)
+  const chooseChartColors = useCallback(
+    (id: ThemeId, colors: ThemeColors) =>
+      setChartColors((before) => {
+        const next = withThemeColors(before, id, colors)
+        saveChartColors(next)
+        return next
+      }),
     [],
   )
   const chooseToastPrefs = useCallback((prefs: ToastPrefs) => {
@@ -471,6 +483,7 @@ function App() {
         } else if (key === 'layout') setLayout(loadLayout())
         else if (key === 'recents') setRecents(loadRecents())
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
+        else if (key === 'chart-colors') setChartColors(loadChartColors())
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'watchlist') setSidebar(loadSidebar())
         else if (key === 'settings') setSettings(loadSettings())
@@ -1408,6 +1421,9 @@ function App() {
           overrides={settings}
           toastPrefs={toastPrefs}
           onToastPrefs={chooseToastPrefs}
+          theme={theme}
+          chartColors={chartColors}
+          onChartColors={chooseChartColors}
           onClose={() => setSettingsOpen(false)}
           onSave={saveOverrides}
         />
@@ -1539,6 +1555,7 @@ function App() {
                 index={index}
                 config={config}
                 theme={theme}
+                chartColors={chartColors}
                 initialTicker={
                   recents.find((ticker) => ticker.symbol === config.symbol) ??
                   typedTicker(config.symbol)
