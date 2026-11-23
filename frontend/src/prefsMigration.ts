@@ -23,6 +23,8 @@ export const MOVED: readonly KeptKey[] = [
   'toasts',
   'account',
   'watchlist',
+  // New with the backend's kept state: nothing of it in localStorage, so nothing to import
+  'logs',
   'drawing-styles',
   'bracket',
   'chart-colors',

@@ -189,6 +189,11 @@ async function write(method: 'PUT' | 'DELETE', path: string, body?: unknown): Pr
   }
 }
 
+/** Empties the backend's kept logs. */
+export function clearLogs(): Promise<void> {
+  return write('DELETE', '/api/logs')
+}
+
 /** Everything the backend keeps for the page (ADR 0013): the kept state's keys and their values. */
 export function fetchKeptState(): Promise<Record<string, unknown>> {
   return get('/api/kept-state')

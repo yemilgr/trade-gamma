@@ -1,3 +1,4 @@
+import type { LogsMessage } from './logs.ts'
 import type { LoadedMessage } from './loaded.ts'
 import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
@@ -361,6 +362,7 @@ export type ServerMessage =
   | KeptStateMessage
   | AccountMessage
   | WatchlistMessage
+  | LogsMessage
   | EntryQuoteMessage
   | ChainQuotesMessage
   | ContractSpotMessage

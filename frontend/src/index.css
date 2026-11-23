@@ -3543,3 +3543,164 @@ tr:hover .account-close button,
   background: transparent;
   cursor: pointer;
 }
+
+/* The backend's logs (spec 47): right of the charts, the whole height under the top bar */
+.logs {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.logs-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 1;
+  touch-action: none;
+}
+
+.logs-resize:hover {
+  background: var(--selected, var(--border));
+}
+
+.logs-resize:focus-visible,
+.logs-button:focus-visible,
+.logs-search:focus-visible,
+.logs-level:focus-visible,
+.logs-jump:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.logs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.logs-count {
+  margin-left: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.logs-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.logs-search {
+  flex: 1 1 120px;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.logs-level {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.logs-button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.logs-button[aria-pressed='true'] {
+  background: var(--selected, var(--border));
+}
+
+.logs-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.logs-empty {
+  padding: 16px 12px;
+  color: var(--text-muted);
+  font-family: inherit;
+}
+
+.logs-row {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.logs-wrap .logs-row {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.logs-row:hover {
+  background: var(--selected, rgba(128, 128, 128, 0.12));
+}
+
+.logs-time,
+.logs-lvl,
+.logs-logger {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.logs-lvl {
+  width: 4ch;
+}
+
+.logs-warning .logs-lvl,
+.logs-warning .logs-message {
+  color: #d9a400;
+}
+
+.logs-error .logs-lvl,
+.logs-error .logs-message,
+.logs-critical .logs-lvl,
+.logs-critical .logs-message {
+  color: #e5484d;
+}
+
+.logs-debug .logs-message {
+  color: var(--text-muted);
+}
+
+.logs-jump {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  background: var(--panel);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+}

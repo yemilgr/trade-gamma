@@ -11,6 +11,18 @@ from uvicorn.config import LOGGING_CONFIG
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
+from src.logbuffer import UVICORN_LOGGERS, LogBuffer
+
+# The backend's logs, kept for the logs panel (spec 47)
+LOGS = LogBuffer()
+
+
+def attach_logs() -> LogBuffer:
+    """LOGS on the root logger and on uvicorn's (they don't propagate, and
+    its log_config sets its handlers up when the server starts)."""
+    LOGS.attach()
+    LOGS.attach(*UVICORN_LOGGERS)
+    return LOGS
 
 
 def server(
@@ -23,7 +35,7 @@ def server(
     uvicorn's logs to the root logger's handlers."""
     return uvicorn.Server(
         uvicorn.Config(
-            lambda: create_app(IBConnection(config), frontend=frontend),
+            lambda: create_app(IBConnection(config), frontend=frontend, logs=attach_logs()),
             factory=True,
             host="127.0.0.1",
             port=config.api_port,
@@ -45,8 +57,10 @@ def setup_logging(config: Config, **handlers: Any):
         **handlers,
     )
     # ib_async's INFO logs every account position on connect
-    if config.log_level != "DEBUG":
-        logging.getLogger("ib_async").setLevel(logging.WARNING)
+    # LOGS keeps every record while the panel watches: the console's handlers
+    # keep config's level
+    LOGS.attach()
+    LOGS.apply_levels(config.log_level)
 
 
 def main():

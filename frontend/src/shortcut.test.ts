@@ -7,6 +7,7 @@ import {
   isDuplicateDrag,
   isMaximizeClick,
   ACCOUNT,
+  LOGS,
   ACTIVATE_CHART,
   activatedChart,
   BREAK_EVEN_STOP,
@@ -239,6 +240,15 @@ describe('ACCOUNT', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(ACCOUNT)
+  })
+})
+
+describe('LOGS', () => {
+  test('is Alt+D by the key, whatever it types, and nothing else', () => {
+    expect(LOGS.matches(press('∂', 'KeyD', { altKey: true }))).toBe(true)
+    expect(LOGS.matches(press('d', 'KeyD'))).toBe(false)
+    expect(LOGS.matches(press('∂', 'KeyD', { altKey: true, shiftKey: true }))).toBe(false)
+    expect(SHORTCUTS).toContain(LOGS)
   })
 })
 

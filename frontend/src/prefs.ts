@@ -19,6 +19,7 @@ export const KEPT_KEYS = [
   'toasts', // toasts.ts
   'account', // account.ts: the drawer
   'watchlist', // watchlist.ts: the sidebar
+  'logs', // logs.ts: the backend logs' panel
   'drawing-styles', // drawingStyles.ts: the last style of each kind of drawing
   'bracket', // bracket.ts: the last distances of a Bracket's stop and take profit
   'chart-colors', // chartColors.ts: the candle and background colors each theme overrides

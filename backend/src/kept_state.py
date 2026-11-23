@@ -26,6 +26,7 @@ KEPT_STATE_KEYS = frozenset(
         "toasts",
         "account",
         "watchlist",
+        "logs",
         "drawing-styles",
         "bracket",
         "chart-colors",

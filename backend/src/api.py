@@ -39,6 +39,7 @@ from .refused import Refused
 from .fills import Fills
 from .rejections import Rejections
 from .loaded import KINDS, Loaded
+from .logbuffer import LogBuffer
 from .scheduler import MARKET_CLOCK, Market, NotLoaded, Scheduler
 from .search import Search
 from .spot import NotSubscribed
@@ -201,6 +202,7 @@ async def receive_requests(
     entry_quotes: EntryQuotes,
     chain_quotes: ChainQuotes,
     loaded_message: Callable[[], dict],
+    logs: LogBuffer,
 ):
     """Serve what client asks for until it closes: the list each of its
     subscribe messages asks for, and the account or the watchlist's quotes
@@ -214,6 +216,12 @@ async def receive_requests(
                 continue
             if kind == "watch_loaded":
                 client(loaded_message())
+                continue
+            if kind == "watch_logs":
+                logs.watch(client)
+                continue
+            if kind == "unwatch_logs":
+                logs.unwatch(client)
                 continue
             if kind == "watch_watchlist":
                 await quotes.watch(client)
@@ -284,25 +292,21 @@ VISIBLE_FIELDS = GEX_FIELDS | {
 }
 
 
-def apply_log_level(config: Config):
-    """The root logger at config's level at once; ib_async's own stay at
-    WARNING unless DEBUG (it logs every account position at INFO)."""
-    logging.getLogger().setLevel(config.log_level)
-    logging.getLogger("ib_async").setLevel(
-        logging.NOTSET if config.log_level == "DEBUG" else logging.WARNING
-    )
-
-
 def create_app(
     connection: IBConnection,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], Awaitable] = asyncio.sleep,
     frontend: Path | None = None,
+    logs: LogBuffer | None = None,
 ) -> FastAPI:
     """The API; with frontend, the folder of the built frontend
     (frontend/dist), also the page at /, from the same origin as /api and /ws
     (the desktop app, spec 16)."""
     config = connection.config
+    # The backend's logs, for the logs panel (spec 47); main.py's is the one
+    # attached to the loggers
+    logs = logs or LogBuffer()
+    logs.base_level = config.log_level
     # The page's overrides of config, in memory (spec 24)
     settings = Settings(config)
     contracts = Contracts(
@@ -369,7 +373,7 @@ def create_app(
         candle_cache.apply,
         subscriptions.apply,
         connection.apply,
-        apply_log_level,
+        lambda config: logs.apply_levels(config.log_level),
     ]
 
     # Every /ws client's outbox, to tell each page a change was applied
@@ -547,6 +551,16 @@ def create_app(
     @app.exception_handler(NotSubscribed)
     def not_subscribed(request: Request, error: NotSubscribed):
         return JSONResponse({"error": str(error)}, status_code=403)
+
+    @app.get("/api/logs")
+    async def get_logs(after: int = 0, level: str | None = None):
+        """The kept backend logs after the id, from the level up: what a page
+        missed while its socket was down."""
+        return {"entries": logs.since(after, level)}
+
+    @app.delete("/api/logs", status_code=204)
+    async def delete_logs():
+        logs.clear()
 
     @app.get("/api/health")
     def health():
@@ -976,7 +990,8 @@ def create_app(
                 quotes,
                 entry_quotes,
                 chain_quotes,
-                loaded.message
+                loaded.message,
+                logs,
             )
         )
         try:
@@ -999,6 +1014,7 @@ def create_app(
             quotes.unwatch(send)
             entry_quotes.unwatch(send)
             chain_quotes.unwatch(send)
+            logs.unwatch(send)
             subscriptions.unsubscribe(send)
 
     # Last, so /api and /ws are matched first

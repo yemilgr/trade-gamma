@@ -11,6 +11,7 @@ import {
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
+  clearLogs,
   fetchDrawings,
   fetchProtect,
   cancelOrder,
@@ -29,6 +30,8 @@ import {
 import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loaded.ts'
 import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
+import { LogsPanel } from './components/LogsPanel.tsx'
+import { loadLogs, receiveLogs, saveLogs, type LogEntry } from './logs.ts'
 import {
   loadSidebar,
   saveSidebar,
@@ -124,6 +127,7 @@ import {
   ACCOUNT,
   WATCHLIST,
   WATCHLIST_ADD,
+  LOGS,
   RECONNECT,
   ACTIVATE_CHART,
   activatedChart,
@@ -387,6 +391,9 @@ function App() {
   // The watchlist (spec 23): its sidebar, the symbols as last loaded with each
   // change since, and the changes waiting to be saved in the backend
   const [sidebar, setSidebar] = useState(loadSidebar)
+  // The backend's logs (spec 47): the panel, and the entries the backend sent while it's open
+  const [logsPanel, setLogsPanel] = useState(loadLogs)
+  const [logEntries, setLogEntries] = useState<LogEntry[]>([])
   const [watchlist, setWatchlist] = useState<string[]>([])
   const [watchlistUnsaved, setWatchlistUnsaved] = useState(false)
   // The quotes last heard of the list's symbols (ticket 03)
@@ -407,6 +414,7 @@ function App() {
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [quotesStale, setQuotesStale] = useState(false)
   const [watchlistQueue] = useState(() => new WatchlistQueue(saveWatchlistChange, fetchWatchlist))
+  const toggleLogs = useCallback(() => setLogsPanel((before) => ({ ...before, open: !before.open })), [])
   const toggleSidebar = useCallback(() => setSidebar((before) => ({ ...before, open: !before.open })), [])
   const [tool, setTool] = useState<Tool>('cursor')
   // Every drawing hidden, in memory only: choosing a tool shows them again
@@ -469,6 +477,7 @@ function App() {
   useEffect(() => saveLayout(layout), [layout])
   useEffect(() => saveDrawer(drawer), [drawer])
   useEffect(() => saveSidebar(sidebar), [sidebar])
+  useEffect(() => saveLogs(logsPanel), [logsPanel])
   // What another page kept (or this one read again once the backend was back) is laid in the state
   // here; saving it back keeps nothing new, so the pages don't echo each other (prefs.set)
   useEffect(
@@ -486,6 +495,7 @@ function App() {
         else if (key === 'chart-colors') setChartColors(loadChartColors())
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'watchlist') setSidebar(loadSidebar())
+        else if (key === 'logs') setLogsPanel(loadLogs())
         else if (key === 'settings') setSettings(loadSettings())
       }),
     [],
@@ -961,6 +971,10 @@ function App() {
         // Nor does a Mac type å in the field focused
         event.preventDefault()
         if (!dialogOpen) toggleDrawer()
+      } else if (LOGS.matches(event)) {
+        // Nor does a Mac type ∂ in the field focused
+        event.preventDefault()
+        if (!dialogOpen) toggleLogs()
       } else if (WATCHLIST.matches(event)) {
         // Nor does a Mac type ∑ in the field focused
         event.preventDefault()
@@ -1002,6 +1016,7 @@ function App() {
     activate,
     toggleDrawer,
     toggleSidebar,
+    toggleLogs,
     contractTargets,
     active,
     account,
@@ -1177,6 +1192,7 @@ function App() {
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
     else if (message.type === 'fill_mark') setFillMarks((before) => withMark(before, message.mark))
+    else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
@@ -1188,7 +1204,7 @@ function App() {
       setQuotesStale(message.stale)
     }
     else setTickers((before) => receive(before, message))
-  }, sidebar.open, entryWatch, chainWatch)
+  }, sidebar.open, entryWatch, chainWatch, logsPanel.open)
   // The trading limits in effect are asked again each time /ws connects: the backend applies the
   // settings kept, with or without a page, so what was in force may have changed
   const previousStatus = useRef(status)
@@ -1672,6 +1688,22 @@ function App() {
           onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
           onMove={(symbol, position) => changeWatchlist({ type: 'move', symbol, position })}
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
+        />
+      )}
+      {logsPanel.open && (
+        <LogsPanel
+          entries={logEntries}
+          width={logsPanel.width}
+          level={logsPanel.level}
+          wrap={logsPanel.wrap}
+          onLevel={(level) => setLogsPanel((before) => ({ ...before, level }))}
+          onWrap={(wrap) => setLogsPanel((before) => ({ ...before, wrap }))}
+          onWidth={(width) => setLogsPanel((before) => ({ ...before, width }))}
+          onClear={() => {
+            setLogEntries([])
+            void clearLogs().catch(() => {})
+          }}
+          onClose={() => setLogsPanel((before) => ({ ...before, open: false }))}
         />
       )}
       </div>

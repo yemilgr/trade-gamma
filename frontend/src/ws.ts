@@ -3,6 +3,7 @@ import type { FillMarkMessage } from './fillMarks.ts'
 import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
+import { watchLogsMessage, type LogsMessage } from './logs.ts'
 import { CLIENT_ID, prefs } from './prefs.ts'
 import { WATCH_LOADED_MESSAGE, type LoadedMessage } from './loaded.ts'
 import type {
@@ -140,11 +141,13 @@ export function useBackendSocket(
       | SettingsMessage
       | LoadedMessage
       | OrderRejectedMessage
-      | FillMarkMessage,
+      | FillMarkMessage
+      | LogsMessage,
   ) => void,
   watchlist = false,
   entryWatch: EntryWatch | null = null,
   chainWatch: ChainWatch | null = null,
+  logs = false,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
@@ -152,6 +155,7 @@ export function useBackendSocket(
   const subscriptionsRef = useRef<WatchSubscription[]>([])
   const onLiveRef = useRef(onLive)
   const watchlistRef = useRef(watchlist)
+  const logsRef = useRef(logs)
   const entryWatchRef = useRef(entryWatch)
   const chainWatchRef = useRef(chainWatch)
 
@@ -174,6 +178,7 @@ export function useBackendSocket(
         opened.send(WATCH_ACCOUNT_MESSAGE)
         opened.send(WATCH_LOADED_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
+        if (logsRef.current) opened.send(watchLogsMessage(true))
         if (entryWatchRef.current) opened.send(entryWatchMessage(entryWatchRef.current))
         if (chainWatchRef.current) opened.send(chainWatchMessage(chainWatchRef.current))
         opened.send(subscribeMessage(subscriptionsRef.current))
@@ -220,6 +225,13 @@ export function useBackendSocket(
     const socket = socketRef.current
     if (socket?.readyState === WebSocket.OPEN) socket.send(watchMessage(watchlist))
   }, [watchlist])
+
+  // Opening or closing the logs panel; onopen asks when the socket isn't open yet
+  useEffect(() => {
+    logsRef.current = logs
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) socket.send(watchLogsMessage(logs))
+  }, [logs])
 
   // The Open dialog's instrument; onopen asks when the socket isn't open yet
   const entryKey = entryWatch ? JSON.stringify(entryWatch) : null

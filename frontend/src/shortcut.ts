@@ -117,6 +117,14 @@ export const WATCHLIST: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyW',
 }
 
+// Shows or hides the backend logs panel. By the key's place: on a Mac, ⌥D types ∂
+export const LOGS: Shortcut = {
+  hint: IS_MAC ? '⌥D' : 'Alt D',
+  keys: 'Alt+D',
+  description: 'Show or hide backend logs',
+  matches: (event) => altOnly(event) && event.code === 'KeyD',
+}
+
 // Adds the active chart's ticker to the watchlist. By the key's place: on a Mac, ⌥W types ∑
 export const WATCHLIST_ADD: Shortcut = {
   hint: IS_MAC ? '⌥W' : 'Alt W',
@@ -405,6 +413,7 @@ export const SHORTCUTS: Shortcut[] = [
   ACCOUNT,
   WATCHLIST,
   WATCHLIST_ADD,
+  LOGS,
   RECONNECT,
   HLINE_TOOL,
   TREND_TOOL,
