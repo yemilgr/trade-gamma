@@ -50,6 +50,9 @@ REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 log = logging.getLogger(__name__)
 
 QUOTE_SECONDS = 3.0
+# With a contract that qualifies already, how long the lines can stay silent
+# before the choice is made with what has arrived (spec 48, ticket 03)
+QUOTE_QUIET_SECONDS = 0.3
 
 
 class OpenRequest(BaseModel):
@@ -325,7 +328,13 @@ class Orders:
                 raise Refused(f"Contract {request.con_id} is not among {what}")
         elif not candidates:
             raise Refused(f"No {what} to choose from")
-        options = await self._quotes(candidates, timing)
+        options = await self._quotes(
+            candidates,
+            timing,
+            None
+            if request.con_id is not None
+            else lambda op: reject_reason(op, budget, criteria) is None,
+        )
         if request.con_id is not None:
             chosen = options[0]
             if chosen.mid <= 0:
@@ -467,10 +476,16 @@ class Orders:
         raise Refused(f"No price available for {contract.symbol}; order not sent")
 
     async def _quotes(
-        self, contracts: list[Contract], timing: "_Timing | None" = None
+        self,
+        contracts: list[Contract],
+        timing: "_Timing | None" = None,
+        qualifies: Callable[[Opt], bool] | None = None,
     ) -> list[Opt]:
         """The contracts with their quotes and greeks, once every line has
-        sent them or QUOTE_SECONDS have passed. The lines are shared with
+        sent them or QUOTE_SECONDS have passed. With `qualifies` (the
+        automatic choice) it needn't wait for the last line: a line that
+        quotes nothing is decided too, and once a contract qualifies, so is
+        the wait when no line has changed for QUOTE_QUIET_SECONDS. The lines are shared with
         everything else IB limits, so the ones opened here are cancelled before
         returning."""
         # ib_async keeps one Ticker and request id per contract: a line
@@ -498,9 +513,20 @@ class Orders:
         try:
             try:
                 async with asyncio.timeout(QUOTE_SECONDS):
-                    while not all(_sent(ticker) for ticker in tickers):
+                    decided = _decided if qualifies else _sent
+                    while not all(decided(ticker) for ticker in tickers):
                         changed.clear()
-                        await changed.wait()
+                        if qualifies is None:
+                            await changed.wait()
+                            continue
+                        try:
+                            await asyncio.wait_for(changed.wait(), QUOTE_QUIET_SECONDS)
+                        except TimeoutError:
+                            # Quiet, with a contract that qualifies: go on with it
+                            if any(
+                                _sent(ticker) and qualifies(opt_of(ticker)) for ticker in tickers
+                            ):
+                                break
             except TimeoutError:
                 timed_out = True
             if timing:
@@ -659,6 +685,16 @@ def _sent(ticker: Ticker) -> bool:
         and not math.isnan(ticker.ask)
         and not math.isnan(ticker.volume)
     )
+
+
+def _decided(ticker: Ticker) -> bool:
+    """Whether nothing more the line sends can matter: it has sent it all, or
+    IB quotes nothing on the contract (a bid or an ask under zero), which
+    can't qualify and sends no greeks."""
+    if _sent(ticker):
+        return True
+    bid, ask = ticker.bid, ticker.ask
+    return not math.isnan(bid) and not math.isnan(ask) and (bid <= 0 or ask <= 0)
 
 
 def _nearest_strikes(contracts: list[Contract], spot: float, count: int) -> list[Contract]:

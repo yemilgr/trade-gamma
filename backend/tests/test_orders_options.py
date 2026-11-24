@@ -1,6 +1,8 @@
 """Buying a call or a put from the app, the contract chosen by the ranking
 of trade-kit (spec 25, ticket 04)."""
 
+import time
+
 from conftest import option_chain, option_key
 from ib_async import Option, OptionComputation
 from test_orders import TRADING as SHARES_TRADING
@@ -193,6 +195,86 @@ def test_each_option_plan_logs_the_stages_it_took(serve, ports, ib, caplog):
     for stage in ("window=", "quotes=", "rank=", "requested=", "sent=", "timed_out=False", "total"):
         assert stage in message
     assert "account" not in message.lower()
+
+
+def test_a_line_that_sends_nothing_does_not_hold_the_choice_for_the_whole_wait(
+    serve, ports, ib, monkeypatch
+):
+    monkeypatch.setattr("src.orders.QUOTE_QUIET_SECONDS", 0.2)
+    # The 100 call never sends anything; the 101 one qualifies
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        started = time.monotonic()
+        body = buy(client).json()
+        took = time.monotonic() - started
+
+    assert body["option"]["strike"] == 101.0
+    assert took < 1.5  # QUOTE_SECONDS is 3
+
+
+def test_a_contract_with_no_quote_is_decided_and_is_not_waited_for(
+    serve, ports, ib, monkeypatch
+):
+    # Quiet never ends the wait here: only every line being decided does
+    monkeypatch.setattr("src.orders.QUOTE_QUIET_SECONDS", 30.0)
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): {"bid": -1.0, "ask": -1.0, "volume": 0.0},
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+        },
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        started = time.monotonic()
+        body = buy(client).json()
+        took = time.monotonic() - started
+
+    assert body["option"]["strike"] == 101.0
+    assert took < 1.5
+
+
+def test_greeks_that_arrive_within_the_quiet_period_still_count(serve, ports, ib, monkeypatch):
+    monkeypatch.setattr("src.orders.QUOTE_QUIET_SECONDS", 0.5)
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.30, volume=1000),
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+            (TODAY, 102, "C"): line(1.00, 1.04, 0.45, volume=5000, gamma=0.2),
+        },
+        strikes=(100, 101, 102),
+    )
+    ib.option_delays[option_key("SPY", TODAY, 102, "C")] = 0.15
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        body = buy(client).json()
+
+    # Arrived after the others, before the quiet period ended: the best one
+    assert body["option"]["strike"] == 102.0
+
+
+def test_the_manual_chain_still_waits_for_every_line(serve, ports, ib, monkeypatch):
+    monkeypatch.setattr("src.orders.QUOTE_QUIET_SECONDS", 0.05)
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.50),
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+        },
+    )
+    ib.option_delays[option_key("SPY", TODAY, 101, "C")] = 0.3
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        rows = chain(client).json()["expirations"][0]["contracts"]
+
+    assert [r["strike"] for r in rows] == [100.0, 101.0]
+    assert rows[1]["volume"] == 2000.0 and rows[1]["delta"] == 0.4
 
 
 def test_confirming_places_the_contract_as_a_bracket_at_the_mid(serve, ports, ib):
