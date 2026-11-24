@@ -17,6 +17,24 @@ UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 Listener = Callable[[dict], None]
 
 
+class CancelledQueryFilter(logging.Filter):
+    """IB answers each cancelHistoricalData with "Error 162 … query
+    cancelled", which ib_async logs as an ERROR; it's the echo of our own
+    cancel (a ticker or interval change), so it goes down to DEBUG. Any other
+    162 (IB refusing a query) stays an error."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if (
+            record.levelno > logging.DEBUG
+            and message.startswith("Error 162,")
+            and "query cancelled" in message
+        ):
+            record.levelno = logging.DEBUG
+            record.levelname = "DEBUG"
+        return True
+
+
 class LogBuffer(logging.Handler):
     """A handler that keeps the last CAPACITY records and tells the listeners
     (the pages watching the logs) of each burst of new ones.

@@ -64,3 +64,18 @@ def test_the_ws_watch_sends_the_kept_logs_and_the_rest_api_serves_and_clears_the
         assert client.get("/api/logs", params={"level": "warning"}).status_code == 200
         assert client.delete("/api/logs").status_code == 204
         assert client.get("/api/logs").json() == {"entries": []}
+
+
+def test_ibs_echo_of_a_cancelled_historical_query_is_not_an_error():
+    from src.logbuffer import CancelledQueryFilter
+
+    def make(message):
+        return logging.LogRecord("ib_async.wrapper", logging.ERROR, __file__, 1, message, None, None)
+
+    echo = make("Error 162, reqId 26176: Historical Market Data Service error message:API historical data query cancelled: 26176")
+    refused = make("Error 162, reqId 7: Historical Market Data Service error message:HMDS query returned no data")
+    other = make("Error 200, reqId 8: No security definition has been found")
+    for found in (echo, refused, other):
+        assert CancelledQueryFilter().filter(found)
+    assert (echo.levelno, echo.levelname) == (logging.DEBUG, "DEBUG")
+    assert refused.levelno == other.levelno == logging.ERROR
