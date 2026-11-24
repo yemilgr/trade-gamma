@@ -548,7 +548,7 @@ class Orders:
         it ticked within SPOT_FRESH_SECONDS, else from a snapshot. Either way
         the last, else the middle of its quote or its close (an index has no
         bid or ask)."""
-        price = self._streamed_price(contract)
+        price = await self._streamed_price(contract)
         if price is not None:
             return price
         [ticker] = await answered(
@@ -559,15 +559,26 @@ class Orders:
             raise Refused(f"No price available for {contract.symbol}; order not sent")
         return price
 
-    def _streamed_price(self, contract: Contract) -> float | None:
+    async def _streamed_price(self, contract: Contract) -> float | None:
         """The price of the underlying's open line, None without one or when
-        it's stale. Only read: ib_async keeps one Ticker per contract."""
+        it's stale. Stale doesn't count outside regular hours: a closed market
+        sends nothing, and its last price or close is the price (the snapshot
+        takes ~11 s to say the same). Only read: ib_async keeps one Ticker per
+        contract."""
         ticker = self._level_1(contract)
-        if ticker is None or ticker.time is None:
+        if ticker is None:
             return None
-        if (self._now() - ticker.time).total_seconds() > SPOT_FRESH_SECONDS:
+        price = _price_of(ticker)
+        if price is None:
             return None
-        return _price_of(ticker)
+        now = self._now()
+        if ticker.time is not None and (now - ticker.time).total_seconds() <= SPOT_FRESH_SECONDS:
+            return price
+        try:
+            closed = not await self.contracts.in_regular_hours(contract, now)
+        except Exception:  # noqa: BLE001 - the snapshot decides then
+            return None
+        return price if closed else None
 
     async def _quotes(
         self,

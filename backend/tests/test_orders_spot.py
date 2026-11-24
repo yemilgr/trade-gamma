@@ -22,9 +22,17 @@ def line(at=NOW, **prices) -> Ticker:
     return ticker
 
 
-def orders(ib, ticker: Ticker | None) -> Orders:
+class Hours:
+    def __init__(self, regular: bool):
+        self.regular = regular
+
+    async def in_regular_hours(self, contract, now) -> bool:
+        return self.regular
+
+
+def orders(ib, ticker: Ticker | None, regular: bool = True) -> Orders:
     return Orders(
-        ib, None, None, lambda: None, now=lambda: NOW, level_1=lambda contract: ticker
+        ib, Hours(regular), None, lambda: None, now=lambda: NOW, level_1=lambda contract: ticker
     )
 
 
@@ -50,6 +58,14 @@ async def test_a_stale_line_is_not_the_price(ib):
 
     assert await orders(ib, stale)._spot(stock()) == 99.0
     assert ib.snapshot_requests == ["SPY"]
+
+
+async def test_with_the_market_closed_a_stale_line_is_still_the_price(ib):
+    ib.snapshot_data["SPY"] = {"last": 99.0}
+    stale = line(at=NOW - timedelta(hours=15), last=100.5)
+
+    assert await orders(ib, stale, regular=False)._spot(stock()) == 100.5
+    assert ib.snapshot_requests == []
 
 
 async def test_a_line_that_has_not_ticked_yet_is_not_the_price(ib):
