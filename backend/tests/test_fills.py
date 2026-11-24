@@ -9,13 +9,12 @@ from ib_async import Option, Order, Stock
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("QQQ", "20261106", 670, "C", "SMART", "100", "USD", conId=928276543)
-PORT = 7497
 
 
 @pytest.fixture
-def api(serve, ib):
+def api(serve, ports, ib):
     ib.accounts = ["DU815011"]
-    with serve(PORT) as client:
+    with serve(ports.listen()) as client:
         yield client
 
 

@@ -4,13 +4,12 @@ import pytest
 from ib_async import Order, Stock
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
-PORT = 7497
 
 
 @pytest.fixture
-def api(serve, ib):
+def api(serve, ports, ib):
     ib.accounts = ["DU815011"]
-    with serve(PORT) as client:
+    with serve(ports.listen()) as client:
         yield client
 
 

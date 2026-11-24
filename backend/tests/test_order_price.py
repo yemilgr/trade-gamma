@@ -7,13 +7,12 @@ from conftest import until
 from ib_async import Option, Order, Stock
 
 CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
-PORT = 7497
 
 
 @pytest.fixture
-def live(serve, ib):
+def live(serve, ports, ib):
     ib.accounts = ["DU815011"]
-    with serve(PORT) as client:
+    with serve(ports.listen()) as client:
         yield client
 
 

@@ -12,13 +12,12 @@ from src.refused import Refused
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
-PORT = 7497
 
 
 @pytest.fixture
-def api(serve, ib):
+def api(serve, ports, ib):
     ib.accounts = ["DU815011"]
-    with serve(PORT) as client:
+    with serve(ports.listen()) as client:
         yield client
 
 

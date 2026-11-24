@@ -6,5 +6,9 @@
 
 **Status:** needs-triage
 
-- [ ] ARCHITECTURE entries read consistently with the code
-- [ ] No claim of the timings except those measured with ticket 01's log
+- [x] ARCHITECTURE entries read consistently with the code
+- [x] No claim of the timings except those measured with ticket 01's log (none made)
+
+## Resolution
+
+`docs/ARCHITECTURE.md` was updated with each ticket (OTM candidates and 10 strikes, the quote wait's exit, the remembered pick). `GLOSSARY.md` needs nothing: *OTM*, *candidates* and *pick* are code-level words, not terms of the UI or the domain. `CLAUDE.md` adds no gotcha.
