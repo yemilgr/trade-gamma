@@ -277,6 +277,98 @@ def test_the_manual_chain_still_waits_for_every_line(serve, ports, ib, monkeypat
     assert rows[1]["volume"] == 2000.0 and rows[1]["delta"] == 0.4
 
 
+TWO = {
+    (TODAY, 100, "C"): line(2.00, 2.10, 0.30, volume=1000),
+    (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+    (TODAY, 102, "C"): line(1.00, 1.04, 0.30, volume=1000),
+}
+
+
+def test_confirming_asks_for_the_line_of_the_contract_the_preview_chose_only(
+    serve, ports, ib
+):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        previewed = buy(client).json()
+        ib.market_data_requests.clear()
+        placed = buy(client, endpoint="place")
+
+    assert placed.status_code == 200
+    assert asked_strikes(ib) == {previewed["option"]["strike"]}
+    assert ib.placed[0][0].strike == previewed["option"]["strike"] == 101.0
+
+
+def test_the_remembered_contract_is_priced_again_at_the_order(serve, ports, ib):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        ib.option_data[option_key("SPY", TODAY, 101, "C")] = line(1.50, 1.54, 0.40, volume=2000)
+        buy(client, endpoint="place")
+
+    assert ib.placed[0][1].lmtPrice == 1.52
+
+
+def test_after_ten_seconds_the_contract_is_chosen_again(serve, ports, ib, monkeypatch):
+    monkeypatch.setattr("src.orders.PICK_SECONDS", 0.0)
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        ib.market_data_requests.clear()
+        buy(client, endpoint="place")
+
+    assert asked_strikes(ib) == {100.0, 101.0, 102.0}
+
+
+def test_a_different_side_or_settings_choose_again(serve, ports, ib):
+    chain_of(
+        ib,
+        TWO | {(TODAY, 99, "P"): line(1.40, 1.44, -0.40, volume=2000)},
+        strikes=(99, 100, 101, 102),
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        ib.market_data_requests.clear()
+        buy(client, "put", endpoint="place")
+
+    # The whole window of puts was asked for, not just a remembered contract
+    assert asked_strikes(ib) == {99.0, 100.0}
+    assert ib.placed[0][0].right == "P"
+
+
+def test_a_remembered_contract_that_now_fails_a_filter_is_not_bought(serve, ports, ib):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        ib.option_data[option_key("SPY", TODAY, 101, "C")] = line(1.40, 1.44, 0.40, volume=10)
+        placed = buy(client, endpoint="place")
+
+    # The choice is made again among the contracts: another one is bought
+    assert placed.status_code == 200
+    assert ib.placed[0][0].strike in (100.0, 102.0)
+
+
+def test_the_order_rules_still_apply_when_the_contract_is_remembered(serve, ports, ib):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        message = refusal(buy(client, quantity=0, endpoint="place"))
+
+    assert "Quantity must be positive" in message
+    assert ib.placed == []
+
+
 def test_confirming_places_the_contract_as_a_bracket_at_the_mid(serve, ports, ib):
     chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
     with serve(ports.listen(), **TRADING) as client:

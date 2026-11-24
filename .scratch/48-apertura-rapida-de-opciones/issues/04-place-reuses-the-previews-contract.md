@@ -6,13 +6,13 @@
 
 **Status:** needs-triage
 
-- [ ] A preview then a place within 10 s requests lines for one contract only (fake `IB` counts `reqMktData`)
-- [ ] After 10 s, after a settings change that affects the selection or with a different symbol/side, `place` selects again
-- [ ] The cached contract with no quote or now failing a filter is not bought: the full selection runs instead (or it refuses as today)
-- [ ] Daily Loss Limit reached or an opposite holding appearing between preview and place still refuses
-- [ ] The price and bracket legs of the order come from the fresh quote, not from the preview
-- [ ] A manual selection (`con_id` given) is unaffected
-- [ ] `docs/ARCHITECTURE.md` updated
+- [x] A preview then a place within 10 s requests lines for one contract only (fake `IB` counts `reqMktData`)
+- [x] After 10 s, after a settings change that affects the selection or with a different symbol/side, `place` selects again
+- [x] The cached contract with no quote or now failing a filter is not bought: the full selection runs instead (or it refuses as today)
+- [x] Daily Loss Limit reached or an opposite holding appearing between preview and place still refuses
+- [x] The price and bracket legs of the order come from the fresh quote, not from the preview
+- [x] A manual selection (`con_id` given) is unaffected
+- [x] `docs/ARCHITECTURE.md` updated
 
 ## Notes
 

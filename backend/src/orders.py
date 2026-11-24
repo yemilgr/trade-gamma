@@ -53,6 +53,9 @@ QUOTE_SECONDS = 3.0
 # With a contract that qualifies already, how long the lines can stay silent
 # before the choice is made with what has arrived (spec 48, ticket 03)
 QUOTE_QUIET_SECONDS = 0.3
+# How long the contract an automatic choice picked is kept for the order that
+# confirms it (spec 48, ticket 04)
+PICK_SECONDS = 10.0
 
 
 class OpenRequest(BaseModel):
@@ -237,6 +240,8 @@ class Orders:
         self.config = config
         self._now = now
         self._sending = False
+        # The contract each automatic choice picked, for the order that follows
+        self._picks: dict[tuple, tuple[float, Contract]] = {}
 
     async def preview(self, request: OpenRequest) -> dict:
         """What the Open would send, or why it's refused; sends nothing."""
@@ -320,33 +325,45 @@ class Orders:
         except ValueError as error:
             raise Refused(str(error)) from None
         timing = _Timing(f"option plan {symbol} {request.option}")
-        spot, candidates = await self._candidates(contract, request.option, config, timing)
         what = f"{symbol} {request.option}s"
-        if request.con_id is not None:
-            candidates = [c for c in candidates if c.conId == request.con_id]
-            if not candidates:
-                raise Refused(f"Contract {request.con_id} is not among {what}")
-        elif not candidates:
-            raise Refused(f"No {what} to choose from")
-        options = await self._quotes(
-            candidates,
-            timing,
-            None
-            if request.con_id is not None
-            else lambda op: reject_reason(op, budget, criteria) is None,
-        )
-        if request.con_id is not None:
-            chosen = options[0]
-            if chosen.mid <= 0:
-                raise Refused(f"No quote for the {what[:-1]} chosen; order not sent")
-        else:
-            ranked = rank(options, budget, criteria)
-            timing.stage("rank")
-            if not ranked:
-                timing.done()
-                why = tally(r for op in options if (r := reject_reason(op, budget, criteria)))
-                raise Refused(f"No {symbol} {request.option} qualifies: {why}")
-            chosen = ranked[0][0]
+        # What the choice depends on: the same key, the same contract
+        key = (
+            symbol, request.option, message["mode"], config.opt_min_volume, config.opt_min_delta,
+            config.opt_target_delta, config.opt_num_strikes, config.opt_allow_0dte,
+        )  # fmt: skip
+        chosen = None
+        if request.con_id is None:
+            chosen = await self._remembered(key, budget, criteria, timing)
+        if chosen is None:
+            spot, candidates = await self._candidates(contract, request.option, config, timing)
+            if request.con_id is not None:
+                candidates = [c for c in candidates if c.conId == request.con_id]
+                if not candidates:
+                    raise Refused(f"Contract {request.con_id} is not among {what}")
+            elif not candidates:
+                raise Refused(f"No {what} to choose from")
+            options = await self._quotes(
+                candidates,
+                timing,
+                None
+                if request.con_id is not None
+                else lambda op: reject_reason(op, budget, criteria) is None,
+            )
+            if request.con_id is not None:
+                chosen = options[0]
+                if chosen.mid <= 0:
+                    raise Refused(f"No quote for the {what[:-1]} chosen; order not sent")
+            else:
+                ranked = rank(options, budget, criteria)
+                timing.stage("rank")
+                if not ranked:
+                    timing.done()
+                    why = tally(
+                        r for op in options if (r := reject_reason(op, budget, criteria))
+                    )
+                    raise Refused(f"No {symbol} {request.option} qualifies: {why}")
+                chosen = ranked[0][0]
+                self._picks[key] = (time.monotonic(), chosen.contract)
         timing.done()
         entry = _option_price(chosen.mid, symbol in INDICES)
         quantity = request.quantity
@@ -374,6 +391,23 @@ class Orders:
             take_profit_percent=config.order_tp_percent,
             tick=tick,
         )  # fmt: skip
+
+    async def _remembered(
+        self, key: tuple, budget: float | None, criteria, timing: "_Timing"
+    ) -> Opt | None:
+        """The contract the last automatic choice of this key picked, quoted
+        again, if it was within PICK_SECONDS and still passes the filters;
+        None to choose again. Only which contract is remembered: the price
+        and the rules are the order's own."""
+        pick = self._picks.get(key)
+        if pick is None or time.monotonic() - pick[0] > PICK_SECONDS:
+            self._picks.pop(key, None)
+            return None
+        [op] = await self._quotes([pick[1]], timing)
+        if reject_reason(op, budget, criteria) is not None:
+            self._picks.pop(key, None)
+            return None
+        return op
 
     async def _candidates(
         self, contract: Contract, option: str, config: Config, timing: "_Timing | None" = None
