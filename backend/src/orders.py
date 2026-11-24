@@ -59,6 +59,10 @@ PICK_SECONDS = 10.0
 # How recent the last tick of the underlying's open line must be to be its
 # price for an option plan (spec 49, ticket 02): a quote frozen by a halt isn't
 SPOT_FRESH_SECONDS = 5.0
+# How many 0.1 s a warm-up waits for the line the chart just opened to send a price
+WARM_LINE_WAIT_TICKS = 30
+# The longest an option plan waits for a warm-up of its symbol in flight
+WARM_JOIN_SECONDS = 8.0
 
 
 class OpenRequest(BaseModel):
@@ -275,15 +279,27 @@ class Orders:
         self._warming[symbol] = task
         task.add_done_callback(lambda _: self._warming.pop(symbol, None))
 
+    async def _warm_spot(self, contract: Contract) -> float:
+        """The spot for a warm-up: the line was just opened, so give it a
+        moment to send its first price before asking for a snapshot."""
+        for _ in range(WARM_LINE_WAIT_TICKS):
+            price = await self._streamed_price(contract)
+            if price is not None:
+                return price
+            await asyncio.sleep(0.1)
+        return await self._spot(contract)
+
     async def _warm(self, symbol: str):
         try:
             contract = await self.contracts.underlying(symbol)
             session = await self.contracts.session(contract, self._now())
             if self._warmed.get(symbol) == session:
                 return
-            spot = await self._spot(contract)
+            started = time.monotonic()
+            spot = await self._warm_spot(contract)
             await self.contracts.options(contract, spot, session)
             self._warmed[symbol] = session
+            log.debug("Warmed the options of %s in %.3fs", symbol, time.monotonic() - started)
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - the preview asks again
@@ -464,6 +480,11 @@ class Orders:
         `OPT_NUM_STRIKES` nearest to it of each, the nearest first. The ones
         in the money are never asked for: their delta is too high to score."""
         right = "C" if option == "call" else "P"
+        # A warm-up of this symbol already asking IB for the window: wait for it
+        # rather than ask again
+        warming = self._warming.get(contract.symbol)
+        if warming is not None:
+            await asyncio.wait({warming}, timeout=WARM_JOIN_SECONDS)
         spot = await self._spot(contract)
         if timing:
             timing.stage("spot")

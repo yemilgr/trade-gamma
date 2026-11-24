@@ -74,3 +74,27 @@ def test_a_ticker_with_no_options_is_tolerated(serve, ports, ib):
         subscribe(ws)
         wait_for(lambda: ib.market_data_log)
         assert client.get("/api/account").status_code == 200
+
+
+def test_a_preview_during_the_warm_up_waits_for_it_instead_of_asking_again(serve, ports, ib):
+    import asyncio
+
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    chains = []
+    original = ib.reqSecDefOptParamsAsync
+
+    async def slow(*args):
+        chains.append(args)
+        await asyncio.sleep(0.3)
+        return await original(*args)
+
+    ib.reqSecDefOptParamsAsync = slow
+    with serve(ports.listen(), **TRADING) as client, client.websocket_connect("/ws") as ws:
+        ready(ib, client)
+        subscribe(ws)
+        wait_for(lambda: chains)
+
+        response = buy(client)
+
+    assert response.status_code == 200
+    assert len(chains) == 1
