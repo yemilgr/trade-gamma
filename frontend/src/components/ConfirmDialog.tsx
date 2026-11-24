@@ -18,15 +18,21 @@ type Props = {
 
 /**
  * A question to go ahead with something that can't be undone, or not.
- * Cancel, Escape or a click outside cancel it; the focus starts on Cancel,
- * so Enter alone doesn't go ahead, and goes back where it was once it closes.
+ * Cancel, Escape or a click outside cancel it; the focus starts on the button
+ * that goes ahead (once it's enabled), so Enter accepts, and goes back where
+ * it was once it closes.
  */
 export function ConfirmDialog({ question, confirm, detail, busy, wide, onConfirm, onCancel }: Props) {
-  const cancel = useRef<HTMLButtonElement>(null)
+  const go = useRef<HTMLButtonElement>(null)
 
+  // A disabled button can't take the focus, so it's taken when it's enabled;
+  // not from a field of the detail the user is already in
   useEffect(() => {
-    cancel.current?.focus()
-  }, [])
+    if (busy) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.closest('.confirm-dialog') && active.matches('input, textarea, select')) return
+    go.current?.focus()
+  }, [busy])
 
   return (
     <DialogBackdrop onClose={onCancel}>
@@ -45,10 +51,10 @@ export function ConfirmDialog({ question, confirm, detail, busy, wide, onConfirm
         <h2 id="confirm-question">{question}</h2>
         {detail}
         <div className="confirm-actions">
-          <button ref={cancel} type="button" className="confirm-cancel" onClick={onCancel}>
+          <button type="button" className="confirm-cancel" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="confirm-go" disabled={busy} onClick={onConfirm}>
+          <button ref={go} type="button" className="confirm-go" disabled={busy} onClick={onConfirm}>
             {confirm}
           </button>
         </div>
