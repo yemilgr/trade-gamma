@@ -462,8 +462,11 @@ export function ChartView({
     })
   }, [candleListeners, contractId])
   const contractGreeks = greeksOf !== null && greeksOf.conId === contractId ? greeksOf.greeks : null
+  // Set when a live tick opens a candle the state doesn't have, so what is placed by the candles (the fill marks) follows
+  const [foldedCandles, setFoldedCandles] = useState<readonly Candle[]>(NO_CANDLES)
   useEffect(() => {
     foldedRef.current = contractCandles?.candles ?? NO_CANDLES
+    setFoldedCandles(foldedRef.current)
   }, [contractCandles])
   useEffect(() => {
     if (contractId === null || contractCandles === null) return
@@ -475,6 +478,7 @@ export function ChartView({
       const after = foldSpot(before, price, ts, interval)
       if (after === before) return
       foldedRef.current = after
+      if (after.length !== before.length) setFoldedCandles(after)
       const last = after.at(-1)
       if (last) chartRef.current?.updateCandle(last)
     })
@@ -967,8 +971,8 @@ export function ChartView({
     if (!config.fillMarks) return NO_PLACED_MARKS
     if (contractId === null && markTicker === null) return NO_PLACED_MARKS
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
-    return placeMarks(marksOf(fillMarks, target), drawnCandles)
-  }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles])
+    return placeMarks(marksOf(fillMarks, target), contractId !== null && contractCandles ? foldedCandles : drawnCandles)
+  }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles])
   // The position of each entry of this ticker (its shares, or an option's, which has it as underlying)
   // drawn once on its live chart, where the order was filled; a drawing the user deletes stays deleted
   useEffect(() => {
