@@ -10,7 +10,9 @@ is the best of the ranking, or the one the request names by `con_id` (the
 manual selection of ticket 05)."""
 
 import asyncio
+import logging
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -45,6 +47,8 @@ ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
 REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 
 # How long the lines of the option contracts get to bring their quotes and greeks
+log = logging.getLogger(__name__)
+
 QUOTE_SECONDS = 3.0
 
 
@@ -312,7 +316,8 @@ class Orders:
             criteria = criteria_of(config)
         except ValueError as error:
             raise Refused(str(error)) from None
-        spot, candidates = await self._candidates(contract, request.option, config)
+        timing = _Timing(f"option plan {symbol} {request.option}")
+        spot, candidates = await self._candidates(contract, request.option, config, timing)
         what = f"{symbol} {request.option}s"
         if request.con_id is not None:
             candidates = [c for c in candidates if c.conId == request.con_id]
@@ -320,17 +325,20 @@ class Orders:
                 raise Refused(f"Contract {request.con_id} is not among {what}")
         elif not candidates:
             raise Refused(f"No {what} to choose from")
-        options = await self._quotes(candidates)
+        options = await self._quotes(candidates, timing)
         if request.con_id is not None:
             chosen = options[0]
             if chosen.mid <= 0:
                 raise Refused(f"No quote for the {what[:-1]} chosen; order not sent")
         else:
             ranked = rank(options, budget, criteria)
+            timing.stage("rank")
             if not ranked:
+                timing.done()
                 why = tally(r for op in options if (r := reject_reason(op, budget, criteria)))
                 raise Refused(f"No {symbol} {request.option} qualifies: {why}")
             chosen = ranked[0][0]
+        timing.done()
         entry = _option_price(chosen.mid, symbol in INDICES)
         quantity = request.quantity
         if quantity is None:
@@ -359,20 +367,28 @@ class Orders:
         )  # fmt: skip
 
     async def _candidates(
-        self, contract: Contract, option: str, config: Config
+        self, contract: Contract, option: str, config: Config, timing: "_Timing | None" = None
     ) -> tuple[float, list[Contract]]:
-        """The underlying's price and the contracts of the side (call or
-        put) of the first two expirations around it: the `OPT_NUM_STRIKES`
-        nearest strikes of each, the nearest first."""
+        """The underlying's price and the out-of-the-money contracts of the
+        side (call or put) of the first two expirations around it: strikes at
+        or above the spot for a call, at or below it for a put, the
+        `OPT_NUM_STRIKES` nearest to it of each, the nearest first. The ones
+        in the money are never asked for: their delta is too high to score."""
         right = "C" if option == "call" else "P"
         spot = await self._spot(contract)
+        if timing:
+            timing.stage("spot")
         session = await self.contracts.session(contract, self._now())
         window = await self.contracts.options(contract, spot, session)
+        if timing:
+            timing.stage("window")
         return spot, _nearest_strikes(
             [
                 c
                 for c in window.contracts
-                if c.right == right and (config.opt_allow_0dte or expiration_of(c) > session)
+                if c.right == right
+                and (config.opt_allow_0dte or expiration_of(c) > session)
+                and (c.strike >= spot if right == "C" else c.strike <= spot)
             ],
             spot,
             config.opt_num_strikes,
@@ -403,12 +419,15 @@ class Orders:
             budget: float | None = self._budget(config, message)
         except Refused:
             budget = None  # the preview says so when it's needed
-        spot, candidates = await self._candidates(contract, request.option, config)
+        timing = _Timing(f"option chain {symbol} {request.option}")
+        spot, candidates = await self._candidates(contract, request.option, config, timing)
         if not candidates:
             raise Refused(f"No {symbol} {request.option}s to choose from")
         self.contracts.remember(candidates)
-        options = await self._quotes(candidates)
+        options = await self._quotes(candidates, timing)
         ranked = rank(options, budget, criteria)
+        timing.stage("rank")
+        timing.done()
         expirations: dict[str, list[dict]] = {}
         for op in options:
             picked = op.contract
@@ -447,7 +466,9 @@ class Orders:
                 return price
         raise Refused(f"No price available for {contract.symbol}; order not sent")
 
-    async def _quotes(self, contracts: list[Contract]) -> list[Opt]:
+    async def _quotes(
+        self, contracts: list[Contract], timing: "_Timing | None" = None
+    ) -> list[Opt]:
         """The contracts with their quotes and greeks, once every line has
         sent them or QUOTE_SECONDS have passed. The lines are shared with
         everything else IB limits, so the ones opened here are cancelled before
@@ -467,6 +488,7 @@ class Orders:
         for ticker in opened:
             _forget(ticker)
         changed = asyncio.Event()
+        timed_out = False
 
         def on_update(_):
             changed.set()
@@ -480,7 +502,16 @@ class Orders:
                         changed.clear()
                         await changed.wait()
             except TimeoutError:
-                pass
+                timed_out = True
+            if timing:
+                timing.stage(
+                    "quotes",
+                    requested=len(opened),
+                    streaming=len(tickers) - len(opened),
+                    sent=sum(_sent(ticker) for ticker in tickers),
+                    of=len(tickers),
+                    timed_out=timed_out,
+                )
             return [opt_of(ticker) for ticker in tickers]
         finally:
             for ticker in tickers:
@@ -591,6 +622,25 @@ class Orders:
         status = parent.orderStatus.status
         if status in REJECTED:
             raise Refused(f"IB did not accept the order ({status})")
+
+
+class _Timing:
+    """The stages of an option plan with how long each took, logged at DEBUG
+    (the backend logs panel) as one line: what the time went on."""
+
+    def __init__(self, what: str):
+        self.what = what
+        self.last = self.start = time.monotonic()
+        self.stages: list[str] = []
+
+    def stage(self, name: str, **counts):
+        now = time.monotonic()
+        extra = "".join(f" {key}={value}" for key, value in counts.items())
+        self.stages.append(f"{name}={now - self.last:.3f}s{extra}")
+        self.last = now
+
+    def done(self):
+        log.debug("%s: %s (total %.3fs)", self.what, ", ".join(self.stages), time.monotonic() - self.start)
 
 
 def _forget(ticker: Ticker):

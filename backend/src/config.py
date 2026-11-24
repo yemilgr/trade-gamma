@@ -115,7 +115,7 @@ class Config:
     opt_min_volume: int = 500
     opt_min_delta: float = 0.25
     opt_target_delta: float = 0.40
-    opt_num_strikes: int = 20
+    opt_num_strikes: int = 10
     opt_allow_0dte: bool = True
     api_port: int = 8000
     log_level: str = "INFO"

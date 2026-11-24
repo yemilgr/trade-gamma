@@ -124,6 +124,77 @@ def test_a_put_is_bought_too(serve, ports, ib):
     )
 
 
+def asked_strikes(ib) -> set[float]:
+    """The strikes of the option lines requested (`SPY 20261022 100C`)."""
+    return {float(key.split()[-1][:-1]) for key in ib.market_data_requests if key != "SPY"}
+
+
+def test_only_contracts_out_of_the_money_or_at_the_money_are_asked_for(serve, ports, ib):
+    quotes = {
+        (TODAY, strike, right): line(1.40, 1.44, 0.40 if right == "C" else -0.40, volume=2000)
+        for strike in (98, 99, 100, 101, 102)
+        for right in "CP"
+    }
+    chain_of(ib, quotes, strikes=(98, 99, 100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client, "call")
+        calls = asked_strikes(ib)
+        ib.market_data_requests.clear()
+        buy(client, "put")
+        puts = asked_strikes(ib)
+
+    assert calls == {100.0, 101.0, 102.0}
+    assert puts == {98.0, 99.0, 100.0}
+
+
+def test_ten_strikes_per_expiration_are_asked_for_by_default(serve, ports, ib):
+    # The window around the spot is 3 % wide: a quarter apart fills it
+    strikes = tuple(100 + 0.25 * n for n in range(13))
+    chain_of(
+        ib,
+        {(TODAY, k, "C"): line(1.40, 1.44, 0.40, volume=2000) for k in strikes},
+        strikes=strikes,
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client, "call")
+
+    assert asked_strikes(ib) == {100 + 0.25 * n for n in range(10)}
+
+
+def test_with_no_strike_out_of_the_money_there_is_nothing_to_choose_from(serve, ports, ib):
+    chain_of(ib, {(TODAY, 99, "C"): line(2.90, 3.00, 0.60)}, strikes=(99,))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        message = refusal(buy(client, "call"))
+
+    assert message == "No SPY calls to choose from"
+
+
+def test_each_option_plan_logs_the_stages_it_took(serve, ports, ib, caplog):
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(2.00, 2.10, 0.50),
+            (TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000),
+        },
+    )
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        with caplog.at_level("DEBUG", logger="src.orders"):
+            buy(client)
+
+    [message] = [r.getMessage() for r in caplog.records if r.name == "src.orders"]
+    assert message.startswith("option plan SPY call: spot=")
+    for stage in ("window=", "quotes=", "rank=", "requested=", "sent=", "timed_out=False", "total"):
+        assert stage in message
+    assert "account" not in message.lower()
+
+
 def test_confirming_places_the_contract_as_a_bracket_at_the_mid(serve, ports, ib):
     chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)})
     with serve(ports.listen(), **TRADING) as client:
@@ -190,7 +261,7 @@ def test_with_no_qualifying_contract_the_refusal_tallies_the_reasons(serve, port
 
         message = refusal(buy(client))
 
-    assert message == "No SPY call qualifies: 2 volume, 1 delta"
+    assert message == "No SPY call qualifies: 1 volume, 1 delta"  # the 99 call is in the money: not asked for
 
 
 def test_when_no_contract_fits_the_budget_the_open_is_refused(serve, ports, ib):
@@ -364,8 +435,8 @@ def test_in_manual_the_chain_lists_each_expiration_by_strike_with_the_auto_pick(
     assert body["auto_con_id"] == best.conId
     assert [e["expiration"] for e in body["expirations"]] == ["2026-10-22", "2026-10-23"]
     first = body["expirations"][0]["contracts"]
-    assert [c["strike"] for c in first] == [99.0, 100.0, 101.0]
-    row = first[2]
+    assert [c["strike"] for c in first] == [100.0, 101.0]  # the 99 call is in the money
+    row = first[1]
     assert (row["bid"], row["ask"], row["spread"], row["delta"]) == (1.4, 1.44, 0.04, 0.4)
     assert (row["volume"], row["con_id"], row["reject"]) == (2000.0, best.conId, None)
 

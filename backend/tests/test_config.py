@@ -140,7 +140,7 @@ def test_the_option_selection_filters_are_read_from_the_environment(monkeypatch)
     monkeypatch.delenv("OPT_ALLOW_0DTE", raising=False)
     loaded = Config.from_env()
     assert (loaded.opt_min_volume, loaded.opt_min_delta, loaded.opt_target_delta) == (500, 0.25, 0.4)
-    assert (loaded.opt_num_strikes, loaded.opt_allow_0dte) == (20, True)
+    assert (loaded.opt_num_strikes, loaded.opt_allow_0dte) == (10, True)
 
     monkeypatch.setenv("OPT_MIN_VOLUME", "1000")
     monkeypatch.setenv("OPT_ALLOW_0DTE", "No")
