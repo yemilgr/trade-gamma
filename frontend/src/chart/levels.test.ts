@@ -12,6 +12,7 @@ const VOL: MetricProfile = {
     { dte: 1, positive: 770, negative: null },
   ],
   zero_gamma: 763.04,
+  net_gex: { total: 0, by_expiration: [] },
 }
 
 const PROFILE: Profile = {
@@ -27,7 +28,7 @@ const PROFILE: Profile = {
     { date: '2026-10-30', dte: 1, expected_move: 6.1 },
   ],
   strikes: [],
-  metrics: { VOL, OI: { bars: [], majors: [], zero_gamma: null } },
+  metrics: { VOL, OI: { bars: [], majors: [], zero_gamma: null, net_gex: { total: 0, by_expiration: [] } } },
 }
 
 /** Each line's label, in the order drawn. */

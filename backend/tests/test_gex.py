@@ -496,3 +496,35 @@ def test_the_expected_move_runs_to_16_et_even_where_the_expiration_has_an_am_ser
 
     # 5,800 × 20% × √(1,860 / 525,600)
     assert expected_move(taken, friday) == pytest.approx(69.006, rel=1e-5)
+
+
+def test_net_gex_adds_up_every_strikes_net_per_expiration_and_in_total():
+    # Calls +, puts −: 1st expiration 500 × 0.02 calls vs 200 × 0.02 puts,
+    # the 2nd's puts only
+    rows = [
+        row("C", 100, gamma=0.02, volume=500),
+        row("P", 99, gamma=0.02, volume=200),
+        row("P", 100, gamma=0.01, volume=100, expiration=SECOND),
+    ]
+
+    result = profile(snapshot(*rows, spot=100.0))["metrics"]["VOL"]["net_gex"]
+
+    first = 0.02 * 500 * 100 * 100**2 * 0.01 - 0.02 * 200 * 100 * 100**2 * 0.01
+    second = -0.01 * 100 * 100 * 100**2 * 0.01
+    assert result["by_expiration"] == [
+        {"dte": 0, "net": pytest.approx(first)},
+        {"dte": 1, "net": pytest.approx(second)},
+    ]
+    assert result["total"] == pytest.approx(first + second)
+
+
+def test_net_gex_follows_the_metric_and_skips_contracts_with_no_gamma():
+    rows = [
+        row("C", 100, gamma=0.02, volume=10, oi=1000),
+        row("P", 100, gamma=None, volume=999, oi=999),
+    ]
+
+    metrics = profile(snapshot(*rows))["metrics"]
+
+    assert metrics["VOL"]["net_gex"]["total"] == pytest.approx(0.02 * 10 * 100 * 100**2 * 0.01)
+    assert metrics["OI"]["net_gex"]["total"] == pytest.approx(0.02 * 1000 * 100 * 100**2 * 0.01)

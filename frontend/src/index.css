@@ -3704,3 +3704,29 @@ tr:hover .account-close button,
   padding: 3px 10px;
   cursor: pointer;
 }
+
+/* The GEX menu's net GEX: green with positive gamma, red with negative */
+.net-gex-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its own line under the legend's main one, boxed like it */
+.legend-net-gex {
+  display: inline-flex;
+  gap: 10px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-gex-positive {
+  color: var(--positive);
+}
+
+.net-gex-negative {
+  color: var(--negative);
+}

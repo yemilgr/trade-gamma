@@ -5,7 +5,8 @@ import { typedTicker } from '../launcher.ts'
 import { TickerIcon } from './TickerIcon.tsx'
 import { dayTimeET } from '../time.ts'
 import type { LoadButton } from '../loaded.ts'
-import type { ContractGreeks } from '../types.ts'
+import { REGIME_TITLES, netGexRows } from '../netGex.ts'
+import type { ContractGreeks, NetGex } from '../types.ts'
 import { GreeksPanel } from './GreeksPanel.tsx'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
@@ -28,6 +29,8 @@ type Props = {
   onLoadButton: (button: LoadButton) => void
   // The ATR against the expected move, while the ATR levels are on; none otherwise
   atrChip: string | null
+  // The shown profile's net GEX in the chart's metric; none without one or with the GEX hidden
+  netGex: NetGex | null
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -42,7 +45,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, levels, maximize, greeks }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, levels, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -93,6 +96,19 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           notices.length > 0 && <span className="legend-notice">{notices.join(' · ')}</span>
         )}
       </div>
+      {netGex && (
+        <div className="legend-net-gex">
+          {netGexRows(netGex).map((row) => (
+            <span
+              key={row.label}
+              className={`net-gex-${row.regime}`}
+              title={REGIME_TITLES[row.regime]}
+            >
+              {row.label} {row.value}
+            </span>
+          ))}
+        </div>
+      )}
       {greeks !== undefined && <GreeksPanel greeks={greeks} />}
       {levels.length > 0 && (
         <ul className="legend-levels">

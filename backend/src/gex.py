@@ -168,6 +168,22 @@ def _metric_profile(snapshot: Snapshot, metric: Metric) -> dict:
             for expiration, bars in zip(snapshot.expirations, by_expiration)
         ],
         "zero_gamma": _zero_gamma(by_expiration[0], snapshot.spot),
+        "net_gex": _net_gex(snapshot, by_expiration),
+    }
+
+
+def _net_gex(snapshot: Snapshot, by_expiration: list[list[dict]]) -> dict:
+    """The signed sum of every strike's net GEX, in the bars' unit (dollars
+    per 1 % move of the underlying): each expiration's, and both added up.
+    Positive is a market where dealers' hedging steadies the price, negative
+    one where it amplifies it."""
+    nets = [sum(bar["net"] for bar in bars) for bars in by_expiration]
+    return {
+        "total": sum(nets),
+        "by_expiration": [
+            {"dte": _dte(snapshot, expiration), "net": net}
+            for expiration, net in zip(snapshot.expirations, nets)
+        ],
     }
 
 

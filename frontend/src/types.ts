@@ -232,7 +232,16 @@ export type Majors = { dte: number; positive: number | null; negative: number | 
 
 // What a metric draws: the bars and the zero gamma are the 1st expiration's,
 // and the majors each expiration's, in order
-export type MetricProfile = { bars: ProfileBar[]; majors: Majors[]; zero_gamma: number | null }
+export type MetricProfile = {
+  bars: ProfileBar[]
+  majors: Majors[]
+  zero_gamma: number | null
+  net_gex: NetGex
+}
+
+// The signed sum of every strike's net GEX (dollars per 1 % move): each
+// expiration's, and both added up
+export type NetGex = { total: number; by_expiration: { dte: number; net: number }[] }
 
 // A ticker's GEX profile for both metrics
 export type Profile = {

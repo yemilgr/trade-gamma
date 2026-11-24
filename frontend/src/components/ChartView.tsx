@@ -658,6 +658,7 @@ export function ChartView({
     () => shownProfile?.expirations.map((expiration) => expiration.dte) ?? NO_NUMBERS,
     [shownProfile],
   )
+  const netGex = shownProfile?.metrics[metric].net_gex ?? null
   // Marked on the session picker's calendar
   const recordedSessions = ofSymbol ? ofSymbol.sessions : NO_STRINGS
   // The quarter hours after "último", once each
@@ -1063,6 +1064,7 @@ export function ChartView({
         loadButtons={inContract || idle ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
+        netGex={inContract || gexHidden ? null : netGex}
         levels={majors}
         maximize={maximize}
         greeks={inContract ? contractGreeks : undefined}

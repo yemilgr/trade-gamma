@@ -23,8 +23,8 @@ function profileOf(symbol: string, ts: string): Profile {
     expirations: [],
     strikes: [],
     metrics: {
-      VOL: { bars: [], majors: [], zero_gamma: null },
-      OI: { bars: [], majors: [], zero_gamma: null },
+      VOL: { bars: [], majors: [], zero_gamma: null, net_gex: { total: 0, by_expiration: [] } },
+      OI: { bars: [], majors: [], zero_gamma: null, net_gex: { total: 0, by_expiration: [] } },
     },
   }
 }
