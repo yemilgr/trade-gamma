@@ -228,7 +228,7 @@ def test_zero_gamma_is_null_where_the_first_expirations_net_never_changes_sign()
     assert result["metrics"]["VOL"]["zero_gamma"] is None
 
 
-def test_dte_counts_calendar_days_from_the_session():
+def test_dte_counts_calendar_days_from_the_day_of_the_snapshot():
     # On a Friday, Monday's expiration is 3 days off, not 1 trading day
     friday, monday, next_friday = date(2026, 10, 23), date(2026, 10, 26), date(2026, 10, 30)
     rows = [
@@ -236,10 +236,33 @@ def test_dte_counts_calendar_days_from_the_session():
         row("C", 100, gamma=0.02, volume=100, expiration=next_friday),
     ]
 
-    result = profile(snapshot(*rows, session_date=friday, expirations=(monday, next_friday)))
+    friday_noon = datetime(2026, 10, 23, 16, 0, tzinfo=UTC)
+
+    result = profile(
+        snapshot(
+            *rows, session_date=friday, expirations=(monday, next_friday), ts=friday_noon
+        )
+    )
 
     assert [e["dte"] for e in result["expirations"]] == [3, 7]
     assert [m["dte"] for m in result["metrics"]["VOL"]["majors"]] == [3, 7]
+
+
+def test_before_the_open_an_expiration_of_today_is_0dte_though_the_session_is_yesterdays():
+    # Tuesday 06:24 ET: the profile is of Monday's session, still
+    monday, tuesday, wednesday = date(2026, 11, 23), date(2026, 11, 24), date(2026, 11, 25)
+    rows = [
+        row("C", 100, gamma=0.02, volume=100, expiration=tuesday),
+        row("C", 100, gamma=0.02, volume=100, expiration=wednesday),
+    ]
+    premarket = datetime(2026, 11, 24, 11, 24, tzinfo=UTC)
+
+    result = profile(
+        snapshot(*rows, session_date=monday, expirations=(tuesday, wednesday), ts=premarket)
+    )
+
+    assert [e["dte"] for e in result["expirations"]] == [0, 1]
+    assert [m["dte"] for m in result["metrics"]["VOL"]["majors"]] == [0, 1]
 
 
 def test_the_profile_names_the_snapshot_and_its_two_expirations():

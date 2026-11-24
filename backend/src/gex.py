@@ -148,8 +148,10 @@ def _zero_gamma(bars: list[dict], spot: float) -> float | None:
 
 
 def _dte(snapshot: Snapshot, expiration: date) -> int:
-    """Calendar days from the snapshot's session to expiration."""
-    return (expiration - snapshot.session_date).days
+    """Calendar days from the day the snapshot was taken (New York's) to
+    expiration, so that before the open, when it's of the last session, an
+    expiration today is 0DTE all the same."""
+    return (expiration - snapshot.ts.astimezone(ET).date()).days
 
 
 def _metric_profile(snapshot: Snapshot, metric: Metric) -> dict:
