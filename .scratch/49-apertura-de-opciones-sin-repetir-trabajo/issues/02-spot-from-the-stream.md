@@ -4,12 +4,12 @@
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] With the underlying streaming, no `reqTickersAsync` is made for the spot
-- [ ] Without a line, or with a stale one, the snapshot is used as today
-- [ ] An index (no bid/ask) still gets last, else close
-- [ ] `docs/ARCHITECTURE.md` updated
+- [x] With the underlying streaming, no `reqTickersAsync` is made for the spot
+- [x] Without a line, or with a stale one, the snapshot is used as today
+- [x] An index (no bid/ask) still gets last, else close
+- [x] `docs/ARCHITECTURE.md` updated
 
 ## Notes
 

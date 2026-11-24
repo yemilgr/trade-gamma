@@ -4,10 +4,10 @@
 
 **Blocked by:** spec 48 ticket 04
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] Typing several quantities in a row requests lines for one contract after the first preview (fake `IB` counts `reqMktData`)
-- [ ] A blank quantity (Budget's) and a typed one give the same contract
-- [ ] The pick expiring or the settings changing makes the next preview select again
-- [ ] A refusal (quantity ≤ 0, budget) is the same as before
-- [ ] `docs/ARCHITECTURE.md` updated
+- [x] Typing several quantities in a row requests lines for one contract after the first preview (fake `IB` counts `reqMktData`)
+- [x] A blank quantity (Budget's) and a typed one give the same contract
+- [x] The pick expiring or the settings changing makes the next preview select again
+- [x] A refusal (quantity ≤ 0, budget) is the same as before
+- [x] `docs/ARCHITECTURE.md` updated

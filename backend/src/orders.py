@@ -15,7 +15,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
@@ -56,6 +56,9 @@ QUOTE_QUIET_SECONDS = 0.3
 # How long the contract an automatic choice picked is kept for the order that
 # confirms it (spec 48, ticket 04)
 PICK_SECONDS = 10.0
+# How recent the last tick of the underlying's open line must be to be its
+# price for an option plan (spec 49, ticket 02): a quote frozen by a halt isn't
+SPOT_FRESH_SECONDS = 5.0
 
 
 class OpenRequest(BaseModel):
@@ -222,6 +225,16 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
     return legs
 
 
+def _price_of(ticker: Ticker) -> float | None:
+    """The last price, else the middle of a quote with both sides, else the
+    close; None if the ticker has none."""
+    mid = (ticker.bid + ticker.ask) / 2 if ticker.bid > 0 and ticker.ask > 0 else math.nan
+    for price in (ticker.last, mid, ticker.close):
+        if price is not None and not math.isnan(price) and price > 0:
+            return price
+    return None
+
+
 class Orders:
     """The Opens: previewed (nothing sent) or placed. `config` is the
     effective settings, read at each order."""
@@ -233,15 +246,48 @@ class Orders:
         account: AccountStream,
         config: Callable[[], Config],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        level_1: Callable[[Contract], Ticker | None] = lambda contract: None,
     ):
         self.ib = ib
         self.contracts = contracts
         self.account = account
         self.config = config
         self._now = now
+        # The line the chart already streams for a contract, read never requested
+        self._level_1 = level_1
         self._sending = False
         # The contract each automatic choice picked, for the order that follows
         self._picks: dict[tuple, tuple[float, Contract]] = {}
+        # The option windows warmed (spec 49, ticket 03): the session each
+        # symbol's was kept for, and the warm-ups in flight
+        self._warmed: dict[str, date] = {}
+        self._warming: dict[str, asyncio.Task[None]] = {}
+
+    def warm(self, symbol: str):
+        """Fill the option window of symbol in the background, so the first
+        preview of a call or put doesn't ask IB for its chain and contracts.
+        One per symbol in flight, one per session; anything that goes wrong
+        is left for the preview to ask again."""
+        symbol = symbol.strip().upper()
+        if not symbol or symbol in self._warming:
+            return
+        task = asyncio.create_task(self._warm(symbol))
+        self._warming[symbol] = task
+        task.add_done_callback(lambda _: self._warming.pop(symbol, None))
+
+    async def _warm(self, symbol: str):
+        try:
+            contract = await self.contracts.underlying(symbol)
+            session = await self.contracts.session(contract, self._now())
+            if self._warmed.get(symbol) == session:
+                return
+            spot = await self._spot(contract)
+            await self.contracts.options(contract, spot, session)
+            self._warmed[symbol] = session
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - the preview asks again
+            log.debug("Not warming the options of %s: %r", symbol, error)
 
     async def preview(self, request: OpenRequest) -> dict:
         """What the Open would send, or why it's refused; sends nothing."""
@@ -498,16 +544,30 @@ class Orders:
         }
 
     async def _spot(self, contract: Contract) -> float:
-        """The underlying's price: the last, else the middle of its quote or
-        its close (an index has no bid or ask)."""
+        """The underlying's price: from the line the chart already streams if
+        it ticked within SPOT_FRESH_SECONDS, else from a snapshot. Either way
+        the last, else the middle of its quote or its close (an index has no
+        bid or ask)."""
+        price = self._streamed_price(contract)
+        if price is not None:
+            return price
         [ticker] = await answered(
             self.ib.reqTickersAsync(contract), f"the price of {contract.symbol}"
         )
-        mid = (ticker.bid + ticker.ask) / 2 if ticker.bid > 0 and ticker.ask > 0 else math.nan
-        for price in (ticker.last, mid, ticker.close):
-            if price is not None and not math.isnan(price) and price > 0:
-                return price
-        raise Refused(f"No price available for {contract.symbol}; order not sent")
+        price = _price_of(ticker)
+        if price is None:
+            raise Refused(f"No price available for {contract.symbol}; order not sent")
+        return price
+
+    def _streamed_price(self, contract: Contract) -> float | None:
+        """The price of the underlying's open line, None without one or when
+        it's stale. Only read: ib_async keeps one Ticker per contract."""
+        ticker = self._level_1(contract)
+        if ticker is None or ticker.time is None:
+            return None
+        if (self._now() - ticker.time).total_seconds() > SPOT_FRESH_SECONDS:
+            return None
+        return _price_of(ticker)
 
     async def _quotes(
         self,

@@ -300,6 +300,50 @@ def test_confirming_asks_for_the_line_of_the_contract_the_preview_chose_only(
     assert ib.placed[0][0].strike == previewed["option"]["strike"] == 101.0
 
 
+def test_changing_the_quantity_quotes_the_chosen_contract_only(serve, ports, ib):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        first = buy(client).json()
+        ib.market_data_requests.clear()
+        typed = [buy(client, quantity=quantity).json() for quantity in (1, 2, 3)]
+
+    assert asked_strikes(ib) == {101.0}
+    assert len(ib.market_data_requests) == 3
+    assert [t["quantity"] for t in typed] == [1, 2, 3]
+    assert [t["cost"] for t in typed] == [142.0, 284.0, 426.0]
+    # A blank quantity (the Budget's) and a typed one give the same contract
+    assert {t["option"]["strike"] for t in typed} == {first["option"]["strike"]} == {101.0}
+
+
+def test_a_refused_quantity_is_refused_as_before_with_a_remembered_contract(
+    serve, ports, ib
+):
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        message = refusal(buy(client, quantity=-1))
+
+    assert "Quantity must be positive" in message
+
+
+def test_the_typed_quantity_does_not_remember_a_pick_by_itself(serve, ports, ib, monkeypatch):
+    monkeypatch.setattr("src.orders.PICK_SECONDS", 0.0)
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        buy(client)
+        ib.market_data_requests.clear()
+        buy(client, quantity=2)
+
+    # The pick expired: the contracts are chosen again
+    assert asked_strikes(ib) == {100.0, 101.0, 102.0}
+
+
 def test_the_remembered_contract_is_priced_again_at_the_order(serve, ports, ib):
     chain_of(ib, TWO, strikes=(100, 101, 102))
     with serve(ports.listen(), **TRADING) as client:

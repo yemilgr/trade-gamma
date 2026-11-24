@@ -203,6 +203,7 @@ async def receive_requests(
     chain_quotes: ChainQuotes,
     loaded_message: Callable[[], dict],
     logs: LogBuffer,
+    on_subscribed: Callable[[list[str]], None] = lambda symbols: None,
 ):
     """Serve what client asks for until it closes: the list each of its
     subscribe messages asks for, and the account or the watchlist's quotes
@@ -261,6 +262,8 @@ async def receive_requests(
                 await subscriptions.subscribe(client, wanted, contracts)
             except ConnectionError as error:
                 log.warning("Not subscribing to %s, contracts %s: %s", wanted, contracts, error)
+            else:
+                on_subscribed(list(dict.fromkeys(symbol for symbol, _ in wanted)))
 
 
 def premarket_headers(candles) -> dict[str, str]:
@@ -351,7 +354,14 @@ def create_app(
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
-    orders = Orders(connection.ib, contracts, account, lambda: settings.effective, now=now)
+    orders = Orders(
+        connection.ib,
+        contracts,
+        account,
+        lambda: settings.effective,
+        now=now,
+        level_1=subscriptions.level_1_of,
+    )
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(
         chain,
@@ -992,6 +1002,7 @@ def create_app(
                 chain_quotes,
                 loaded.message,
                 logs,
+                lambda symbols: [orders.warm(symbol) for symbol in symbols],
             )
         )
         try:

@@ -4,13 +4,13 @@
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] After the warm-up the first preview makes no `reqSecDefOptParams` nor option `reqContractDetails` (fake `IB` counts them)
-- [ ] A failing or unanswered warm-up doesn't break the chart nor the preview
-- [ ] Switching tickers quickly doesn't pile up requests (one in flight per ticker)
-- [ ] Indices and tickers with no options are tolerated (`UnknownTicker`)
-- [ ] `docs/ARCHITECTURE.md` updated
+- [x] After the warm-up the first preview makes no `reqSecDefOptParams` nor option `reqContractDetails` (fake `IB` counts them)
+- [x] A failing or unanswered warm-up doesn't break the chart nor the preview
+- [x] Switching tickers quickly doesn't pile up requests (one in flight per ticker)
+- [x] Indices and tickers with no options are tolerated (`UnknownTicker`)
+- [x] `docs/ARCHITECTURE.md` updated
 
 ## Notes
 
