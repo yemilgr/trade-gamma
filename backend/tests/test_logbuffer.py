@@ -79,3 +79,20 @@ def test_ibs_echo_of_a_cancelled_historical_query_is_not_an_error():
         assert CancelledQueryFilter().filter(found)
     assert (echo.levelno, echo.levelname) == (logging.DEBUG, "DEBUG")
     assert refused.levelno == other.levelno == logging.ERROR
+
+
+def test_a_late_answer_to_an_ended_contract_request_is_not_an_error():
+    from src.logbuffer import LateAnswerFilter
+
+    def make(message, exc):
+        return logging.LogRecord(
+            "ib_async.Decoder", logging.ERROR, __file__, 1, message, None, (type(exc), exc, None)
+        )
+
+    late = make("Error handling fields: ['10', '26057', 'SPY']", KeyError(26057))
+    other_message = make("Error handling fields: ['11', '1']", KeyError(1))
+    other_error = make("Error handling fields: ['10', '26057', 'SPY']", ValueError("x"))
+    for found in (late, other_message, other_error):
+        assert LateAnswerFilter().filter(found)
+    assert (late.levelno, late.levelname) == (logging.DEBUG, "DEBUG")
+    assert other_message.levelno == other_error.levelno == logging.ERROR

@@ -11,7 +11,7 @@ from uvicorn.config import LOGGING_CONFIG
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
-from src.logbuffer import UVICORN_LOGGERS, CancelledQueryFilter, LogBuffer
+from src.logbuffer import UVICORN_LOGGERS, CancelledQueryFilter, LateAnswerFilter, LogBuffer
 
 # The backend's logs, kept for the logs panel (spec 47)
 LOGS = LogBuffer()
@@ -57,6 +57,7 @@ def setup_logging(config: Config, **handlers: Any):
         **handlers,
     )
     logging.getLogger("ib_async.wrapper").addFilter(CancelledQueryFilter())
+    logging.getLogger("ib_async.Decoder").addFilter(LateAnswerFilter())
     # ib_async's INFO logs every account position on connect
     # LOGS keeps every record while the panel watches: the console's handlers
     # keep config's level

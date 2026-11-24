@@ -35,6 +35,25 @@ class CancelledQueryFilter(logging.Filter):
         return True
 
 
+class LateAnswerFilter(logging.Filter):
+    """After IB drops and comes back (Error 1100, then 1102) it can answer
+    requests ib_async already ended: for a contract's details (message 10) the
+    decoder's `self._results[reqId]` is a KeyError, which it logs as an ERROR
+    with the whole message. The answer is dropped, as `answers.answered`
+    says, so it goes down to DEBUG. Any other decoder error stays an error."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if (
+            record.levelno > logging.DEBUG
+            and record.getMessage().startswith("Error handling fields: ['10',")
+            and record.exc_info
+            and record.exc_info[0] is KeyError
+        ):
+            record.levelno = logging.DEBUG
+            record.levelname = "DEBUG"
+        return True
+
+
 class LogBuffer(logging.Handler):
     """A handler that keeps the last CAPACITY records and tells the listeners
     (the pages watching the logs) of each burst of new ones.
