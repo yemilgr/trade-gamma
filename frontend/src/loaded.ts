@@ -51,6 +51,20 @@ export function isLoaded(state: LoadedState, symbol: string, kind: LoadKind): bo
   return isRecorded(state, symbol, kind) || loadedBy(state, kind).includes(symbol)
 }
 
+/**
+ * A live profile from before the latest session, of a ticker whose GEX isn't
+ * loaded: the backend serves the latest recording, of any date, and its
+ * levels are old news.
+ */
+export function isStaleProfile(
+  profile: { session_date: string },
+  latestSession: string,
+  state: LoadedState,
+  symbol: string,
+): boolean {
+  return profile.session_date < latestSession && !isLoaded(state, symbol, 'gex')
+}
+
 /** An index has trades and book to take? No. */
 export function hasLiquidity(symbol: string): boolean {
   return !(symbol in INDICES)

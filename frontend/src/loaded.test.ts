@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasLiquidity, isLoaded, loadButton, NOTHING_LOADED, type LoadedState } from './loaded.ts'
+import { hasLiquidity, isLoaded, isStaleProfile, loadButton, NOTHING_LOADED, type LoadedState } from './loaded.ts'
 
 const state: LoadedState = {
   gex: ['TSLA', 'NVDA'],
@@ -46,5 +46,19 @@ describe('hasLiquidity', () => {
   it('is false for an index', () => {
     expect(hasLiquidity('SPX')).toBe(false)
     expect(hasLiquidity('SPY')).toBe(true)
+  })
+})
+
+describe('isStaleProfile', () => {
+  const old = { session_date: '2026-10-29' }
+  it('is stale from before the latest session, GEX not loaded', () => {
+    expect(isStaleProfile(old, '2026-11-24', state, 'QQQ')).toBe(true)
+  })
+  it('is not stale when GEX is loaded or recorded', () => {
+    expect(isStaleProfile(old, '2026-11-24', state, 'TSLA')).toBe(false)
+    expect(isStaleProfile(old, '2026-11-24', state, 'SPY')).toBe(false)
+  })
+  it('is not stale from the latest session', () => {
+    expect(isStaleProfile({ session_date: '2026-11-24' }, '2026-11-24', state, 'QQQ')).toBe(false)
   })
 })

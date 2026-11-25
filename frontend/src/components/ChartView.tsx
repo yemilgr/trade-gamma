@@ -45,7 +45,7 @@ import { linesDrawn, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
-import { hasLiquidity, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
+import { hasLiquidity, isStaleProfile, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
 // A ticker and interval whose candles loaded, of a past session (a date) or
 // of the one in progress (null)
@@ -622,7 +622,13 @@ export function ChartView({
   // Not over the candles of another session, while theirs load or fail to,
   // nor the last ticker's while the next loads; a past profile, not
   // another one of before
-  const candidate = frozen ? frozenProfile : (ofTicker?.profile ?? null)
+  // The live view doesn't draw an old recording of a ticker whose GEX isn't loaded
+  const liveProfile = ofTicker?.profile ?? null
+  const candidate = frozen
+    ? frozenProfile
+    : liveProfile && symbol !== undefined && isStaleProfile(liveProfile, latestSession, loadedTickers, symbol)
+      ? null
+      : liveProfile
   const shownProfile =
     !loading &&
       candidate &&
