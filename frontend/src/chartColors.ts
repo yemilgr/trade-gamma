@@ -88,6 +88,14 @@ export function saveChartColors(overrides: ChartColorOverrides) {
   else prefs.set(KEY, overrides)
 }
 
+/** A typed or pasted hex color (3 or 6 digits, `#` optional) as `#rrggbb`; null if it isn't one. */
+export function parseHex(text: string): string | null {
+  const digits = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text.trim())?.[1]
+  if (!digits) return null
+  const full = digits.length === 3 ? [...digits].map((d) => d + d).join('') : digits
+  return `#${full.toLowerCase()}`
+}
+
 /** A CSS color as `#rrggbb` for a color input (alpha dropped); black if it isn't one. */
 export function toHex(color: string): string {
   const c = color.trim()

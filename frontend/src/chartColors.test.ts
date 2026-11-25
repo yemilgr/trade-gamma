@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { readChartColors, resolveChartColors, toHex, withThemeColors } from './chartColors.ts'
+import { parseHex, readChartColors, resolveChartColors, toHex, withThemeColors } from './chartColors.ts'
 
 const template = (token: string) => `tpl${token}`
 
@@ -26,6 +26,16 @@ describe('chart colors', () => {
     const set = withThemeColors({}, 'midnight', { bg: '#111111' })
     expect(set).toEqual({ midnight: { bg: '#111111' } })
     expect(withThemeColors(set, 'midnight', {})).toEqual({})
+  })
+
+  test('parseHex reads a typed or pasted color', () => {
+    expect(parseHex('#1A2B3C')).toBe('#1a2b3c')
+    expect(parseHex('  1a2b3c ')).toBe('#1a2b3c')
+    expect(parseHex('#AbC')).toBe('#aabbcc')
+    expect(parseHex('abc')).toBe('#aabbcc')
+    for (const text of ['', '#', '#abcd', '#abcde', '#abcdef0', '#abcdef00', '#ggg', '##abc', 'rgb(1, 2, 3)', 'red']) {
+      expect(parseHex(text)).toBeNull()
+    }
   })
 
   test('toHex gives a color input its value', () => {

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { fetchSettings } from '../api.ts'
 import {
+  CHART_COLOR_FIELDS,
+  parseHex,
   resolveChartColors,
   toHex,
   type ChartColorField,
@@ -106,6 +108,8 @@ export function SettingsDialog({
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
   // The active theme's colors being edited: only the ones that differ from its template
   const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
+  // The hex fields being typed in or left invalid; the others show their color
+  const [hexTexts, setHexTexts] = useState<Partial<Record<ChartColorField, string>>>({})
   const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
 
   useEffect(() => {
@@ -124,8 +128,14 @@ export function SettingsDialog({
   const selection = selectionOf(drafts, env)
   const { overrides: resolved, errors } = resolveDrafts(drafts, selection)
   const parsedSeconds = parseSeconds(secondsText)
+  const badHex = (field: ChartColorField) => {
+    const text = hexTexts[field]
+    return text !== undefined && parseHex(text) === null
+  }
+  const anyBadHex = CHART_COLOR_FIELDS.some(badHex)
   const withErrors = [
     ...sectionsWithErrors(errors),
+    ...(anyBadHex ? [CHART] : []),
     ...(parsedSeconds.ok ? [] : [NOTIFICATIONS]),
   ]
   const invalid = withErrors.length > 0
@@ -154,6 +164,33 @@ export function SettingsDialog({
       delete rest[setting.key]
       return rest
     })
+  }
+  const dropHexText = (field: ChartColorField) =>
+    setHexTexts((before) => {
+      const rest = { ...before }
+      delete rest[field]
+      return rest
+    })
+  const pickColor = (field: ChartColorField, color: string) => {
+    dropHexText(field)
+    setColorDraft((before) => ({ ...before, [field]: color }))
+  }
+  const typeColor = (field: ChartColorField, text: string) => {
+    setHexTexts((before) => ({ ...before, [field]: text }))
+    const color = parseHex(text)
+    if (color) setColorDraft((before) => ({ ...before, [field]: color }))
+  }
+  const resetColor = (field: ChartColorField) => {
+    dropHexText(field)
+    setColorDraft((before) => {
+      const rest = { ...before }
+      delete rest[field]
+      return rest
+    })
+  }
+  const resetColors = () => {
+    setHexTexts({})
+    setColorDraft({})
   }
   const save = () => {
     if (saving) return
@@ -258,49 +295,64 @@ export function SettingsDialog({
                   <span>Down</span>
                 </div>
                 {COLOR_ROWS.map((row) => (
-                  <div key={row.label} className="chart-colors-row">
-                    <span className="chart-colors-label">{row.label}</span>
-                    {row.fields.map((field) => {
-                      const value = colorDraft[field] ?? toHex(templates[field])
-                      return (
-                        <span key={field} className="chart-colors-cell">
-                          <input
-                            type="color"
-                            className="chart-colors-swatch"
-                            value={value}
-                            aria-label={COLOR_LABELS[field]}
-                            title={`${COLOR_LABELS[field]} ${value}`}
-                            onChange={(event) =>
-                              setColorDraft((before) => ({ ...before, [field]: event.target.value }))
-                            }
-                          />
-                          {colorDraft[field] !== undefined && (
-                            <button
-                              type="button"
-                              className="settings-reset"
-                              aria-label={`Reset ${COLOR_LABELS[field]} to its default`}
-                              onClick={() =>
-                                setColorDraft((before) => {
-                                  const rest = { ...before }
-                                  delete rest[field]
-                                  return rest
-                                })
-                              }
-                            >
-                              Reset
-                            </button>
-                          )}
-                        </span>
-                      )
-                    })}
-                  </div>
+                  <Fragment key={row.label}>
+                    <div className="chart-colors-row">
+                      <span className="chart-colors-label">{row.label}</span>
+                      {row.fields.map((field) => {
+                        const value = colorDraft[field] ?? toHex(templates[field])
+                        return (
+                          <span key={field} className="chart-colors-cell">
+                            <input
+                              type="color"
+                              className="chart-colors-swatch"
+                              value={value}
+                              aria-label={COLOR_LABELS[field]}
+                              title={`${COLOR_LABELS[field]} ${value}`}
+                              onChange={(event) => pickColor(field, event.target.value)}
+                            />
+                            <input
+                              type="text"
+                              className="chart-colors-hex"
+                              value={hexTexts[field] ?? value}
+                              aria-label={`${COLOR_LABELS[field]} hex`}
+                              aria-invalid={badHex(field) ? true : undefined}
+                              autoComplete="off"
+                              spellCheck={false}
+                              // All selected, so a paste replaces it
+                              onFocus={(event) => event.target.select()}
+                              onClick={(event) => event.currentTarget.select()}
+                              onChange={(event) => typeColor(field, event.target.value)}
+                              onBlur={() => {
+                                if (!badHex(field)) dropHexText(field)
+                              }}
+                            />
+                            {(colorDraft[field] !== undefined || badHex(field)) && (
+                              <button
+                                type="button"
+                                className="settings-reset"
+                                aria-label={`Reset ${COLOR_LABELS[field]} to its default`}
+                                onClick={() => resetColor(field)}
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </span>
+                        )
+                      })}
+                    </div>
+                    {row.fields.filter(badHex).map((field) => (
+                      <p key={field} className="settings-note settings-error">
+                        {COLOR_LABELS[field]}: use a hex color like #1a2b3c
+                      </p>
+                    ))}
+                  </Fragment>
                 ))}
                 <div className="chart-colors-row">
                   <button
                     type="button"
                     className="settings-reset"
-                    disabled={Object.keys(colorDraft).length === 0}
-                    onClick={() => setColorDraft({})}
+                    disabled={Object.keys(colorDraft).length === 0 && !anyBadHex}
+                    onClick={resetColors}
                   >
                     Reset all colors
                   </button>

@@ -3519,7 +3519,7 @@ tr:hover .account-close button,
 /* Settings > Chart: a row per part of the candle, a column for up and one for down */
 .chart-colors-row {
   display: grid;
-  grid-template-columns: 1fr 110px 110px;
+  grid-template-columns: 1fr 190px 190px;
   align-items: center;
   gap: 8px;
   padding: 8px 0;
@@ -3542,6 +3542,19 @@ tr:hover .account-close button,
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
+}
+.chart-colors-hex {
+  width: 80px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.chart-colors-hex[aria-invalid='true'] {
+  border-color: var(--negative);
 }
 
 /* The backend's logs (spec 47): right of the charts, the whole height under the top bar */
