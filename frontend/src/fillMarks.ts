@@ -147,9 +147,14 @@ export function entryPosition(
   } else return null
   const candle = candleAt(candles, mark.time)
   if (candle === null || dayET(candle.time) !== dayET(mark.time)) return null
+  // The candles loaded stop at the load: a fill in a candle opened since falls
+  // past the last one, so step along the grid from the candle found to the
+  // one the fill is in
+  const start = candle.time + Math.floor((mark.time - candle.time) / interval) * interval
+  if (dayET(start) !== dayET(mark.time)) return null
   const price = mark.sec_type === 'OPT' ? candle.close : mark.price
   const around = candles.slice(-ENTRY_VIEW_CANDLES)
   const low = Math.min(...around.map((c) => c.low), price)
   const high = Math.max(...around.map((c) => c.high), price)
-  return newPosition(entryPositionId(mark), kind, { time: candle.time, price }, { low, high, interval })
+  return newPosition(entryPositionId(mark), kind, { time: start, price }, { low, high, interval })
 }

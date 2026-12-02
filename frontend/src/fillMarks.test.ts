@@ -118,6 +118,20 @@ describe('entryPosition', () => {
     expect(position!.target).toBeGreaterThan(101)
   })
 
+  test('a fill in a candle opened since the load starts on its own candle, not the last one loaded', () => {
+    const last = real.at(-1)!.time
+    expect(entryPosition(opening({ time: last + 3 * 300 + 17 }), real, 300)).toMatchObject({
+      start: last + 3 * 300,
+    })
+    expect(entryPosition(opening({ time: last + 40 }), real, 300)).toMatchObject({ start: last })
+  })
+
+  test('the grid steps from the last candle, so hourly candles keep their half hour', () => {
+    const half = real.map((c, n) => ({ ...c, time: OPEN + 1800 + n * 3600 }))
+    const last = half.at(-1)!.time
+    expect(entryPosition(opening({ time: last + 3600 + 5 }), half, 3600)).toMatchObject({ start: last + 3600 })
+  })
+
   test('its id is a UUID, the same for the same mark and another for another', () => {
     const id = entryPositionId(mark())
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
