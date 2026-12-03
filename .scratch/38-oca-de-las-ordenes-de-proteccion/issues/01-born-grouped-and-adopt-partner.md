@@ -9,16 +9,24 @@ Make `FakeIB.placeOrder` refuse any change of `ocaGroup` or `ocaType` of a live 
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] A stop on a holding with an ungrouped take profit: the take profit is cancelled and resent in the new group, the stop is sent in it; no live order is revised
-- [ ] The same with a take profit over an ungrouped stop or trail, and with Stop ↔ Trail swaps (old stop cancelled with the partner, both sent)
-- [ ] Created alone, a stop, take profit or trail is in a `BE-` group with `ocaType` 1; a second one of the other kind joins it without cancelling anything
-- [ ] BE Stop (create) and BE Trail with a Bracket take profit work and leave one group
-- [ ] Moving a stop or take profit keeps its group and touches no partner
-- [ ] The stop-side order is sent before the take profit
-- [ ] A cancel IB does not confirm: what was cancelled is put back as it was, nothing sent, refusal says so
-- [ ] A rejected new order: the sent ones are cancelled, the old ones restored in their old groups (a Bracket leg without `parentId`), the 409 says `put back` or `NO stop now`
-- [ ] A holding with foreign orders, a changed holding, a concurrent action, the wrong side of the market: refused as before, nothing sent
-- [ ] Never refused for risk
-- [ ] pytest with the fake IB
+- [x] A stop on a holding with an ungrouped take profit: the take profit is cancelled and resent in the new group, the stop is sent in it; no live order is revised
+- [x] The same with a take profit over an ungrouped stop or trail, and with Stop ↔ Trail swaps (old stop cancelled with the partner, both sent)
+- [x] Created alone, a stop, take profit or trail is in a `BE-` group with `ocaType` 1; a second one of the other kind joins it without cancelling anything
+- [x] BE Stop (create) and BE Trail with a Bracket take profit work and leave one group
+- [x] Moving a stop or take profit keeps its group and touches no partner
+- [x] The stop-side order is sent before the take profit
+- [x] A cancel IB does not confirm: what was cancelled is put back as it was, nothing sent, refusal says so
+- [x] A rejected new order: the sent ones are cancelled, the old ones restored in their old groups (a Bracket leg without `parentId`), the 409 says `put back` or `NO stop now`
+- [x] A holding with foreign orders, a changed holding, a concurrent action, the wrong side of the market: refused as before, nothing sent
+- [x] Never refused for risk
+- [x] pytest with the fake IB
+
+## Comments
+
+Done (2026-12-03). Where it departs from the spec's order of operations, after the review:
+
+- A take profit that fails after the stop side was sent keeps that stop side, and the old take profit is not put back: put back outside the new group it could fill beside the new stop (an option left short). The 409 says `the new stop stays in place; the holding has no take profit now`.
+- If IB doesn't confirm cancelling the new orders after a failure, nothing is put back (two live stops in different groups could sell twice the holding); the 409 says to check TWS.
+- An adopted order is resent for what is left of it after a partial fill, and an adopted `TRAIL` restarts at the more protective of its `trailStopPrice` and `last` ∓ its distance (whether IB updates `trailStopPrice` as it trails is to check in PAPER, ticket 03).

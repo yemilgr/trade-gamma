@@ -92,20 +92,21 @@ def test_a_short_option_is_refused(api, ib):
 
 def test_with_no_stop_leg_a_gtc_stop_covers_the_whole_holding(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
-    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    leg(ib, SPY, "LMT", 10, price=110.0)
 
     response = be_stop(api, SPY, 10)
 
     assert response.status_code == 200
     assert response.json()["action"] == "create"
-    contract, order = ib.placed[-1]
-    assert [o.orderType for _, o in ib.placed] == ["LMT", "STP"]
+    # The stop first, then the take profit resent beside it
+    assert [o.orderType for _, o in ib.placed] == ["STP", "LMT"]
+    contract, order = ib.placed[0]
     assert (order.orderType, order.action, order.totalQuantity) == ("STP", "SELL", 10)
     assert order.auxPrice == 100.0
     assert order.tif == "GTC"
     assert order.outsideRth is False
     assert contract.exchange == "SMART"
-    assert target.order.lmtPrice == 110.0
+    assert ib.placed[1][1].lmtPrice == 110.0
 
 
 def test_a_short_with_no_stop_leg_buys_to_cover(api, ib):
@@ -307,37 +308,54 @@ async def test_a_second_action_on_the_same_holding_while_one_runs_is_refused(ib)
     first.cancel()
 
 
-def test_a_created_stop_shares_an_oca_group_with_the_take_profit(api, ib):
+def test_a_created_stop_adopts_the_take_profit_into_its_oca_group(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
     target = leg(ib, SPY, "LMT", 10, price=110.0)
 
     response = be_stop(api, SPY, 10)
 
     assert response.status_code == 200
-    (stop,) = [o for _, o in ib.placed if o.orderType == "STP"]
-    assert stop.ocaGroup and stop.ocaGroup != "a"
-    assert stop.ocaType == 1
-    assert target.order.ocaGroup == stop.ocaGroup
+    assert target.isDone()
+    (stop,) = [t.order for t in ib.openTrades() if t.order.orderType == "STP"]
+    (limit,) = [t.order for t in ib.openTrades() if t.order.orderType == "LMT"]
+    assert stop.ocaGroup.startswith(f"BE-{SPY.conId}-")
+    assert (stop.ocaType, limit.ocaType) == (1, 1)
+    assert limit.ocaGroup == stop.ocaGroup
+    assert limit.lmtPrice == 110.0
+    assert all(o.orderId != target.order.orderId for _, o in ib.placed)
     assert response.json()["order_ids"] == [stop.orderId]
 
 
-def test_a_created_stop_with_no_take_profit_is_alone(api, ib):
+def test_a_take_profit_already_in_our_group_is_joined_not_resent(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0, oca=f"BE-{SPY.conId}-1")
+
+    assert be_stop(api, SPY, 10).status_code == 200
+    assert not target.isDone()
+    ((_, stop),) = ib.placed
+    assert stop.ocaGroup == target.order.ocaGroup
+
+
+def test_a_created_stop_with_no_take_profit_is_born_in_a_group_of_its_own(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
 
     assert be_stop(api, SPY, 10).status_code == 200
     ((_, stop),) = ib.placed
-    assert stop.ocaGroup == ""
+    assert stop.ocaGroup.startswith(f"BE-{SPY.conId}-")
+    assert stop.ocaType == 1
 
 
-def test_a_created_stop_ib_rejects_sends_the_take_profit_back_to_its_group(api, ib):
+def test_a_created_stop_ib_rejects_puts_the_take_profit_back_in_its_group(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
-    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    leg(ib, SPY, "LMT", 10, price=110.0)
     ib.rejects_types = {"STP"}
 
     response = be_stop(api, SPY, 10)
 
     assert response.status_code == 409
-    assert target.order.ocaGroup == "a"
+    assert "put back" in response.json()["error"]
+    (restored,) = [t.order for t in ib.openTrades()]
+    assert (restored.orderType, restored.lmtPrice, restored.ocaGroup) == ("LMT", 110.0, "a")
 
 
 def test_the_moved_stops_report_the_permanent_id(api, ib):

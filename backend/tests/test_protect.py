@@ -84,6 +84,20 @@ def exposure(ib, action="SELL"):
     return alone + sum(groups.values())
 
 
+def live(ib, kind):
+    return [t for t in ib.openTrades() if t.order.orderType == kind]
+
+
+def revised(ib, *trades):
+    """Whether any of these resting orders was sent again with its own id."""
+    ids = {t.order.orderId for t in trades}
+    return any(o.orderId in ids for _, o in ib.placed)
+
+
+def ours(group):
+    return group.startswith(f"BE-{SPY.conId}-")
+
+
 def long_spy(ib, last=101.5):
     ib.set_holding(SPY, 10, market_price=last, average_cost=100.0)
 
@@ -165,6 +179,7 @@ def test_existing_stop_legs_are_moved_and_the_take_profit_is_left_alone(api, ib,
 
     assert response.status_code == 200
     assert (first.order.auxPrice, second.order.auxPrice) == (98.0, 98.0)
+    assert (first.order.ocaGroup, second.order.ocaGroup) == ("a", "b")
     assert (target.order.lmtPrice, target.order.ocaGroup) == (110.0, "a")
     assert len(ib.my_trades) == 3  # nothing new rests
     assert [(w, k) for w, k, _ in events] == [("place", "STP"), ("place", "STP")]
@@ -190,29 +205,191 @@ def test_legs_covering_less_than_the_holding_say_how_much_is_uncovered(api, ib):
     assert "4 of 10" in body["notice"]
 
 
-def test_a_created_stop_shares_an_oca_group_with_the_take_profit(api, ib, events):
+def test_a_stop_created_alone_is_born_in_a_group_of_its_own(api, ib):
     long_spy(ib)
-    target = leg(ib, SPY, "LMT", 10, price=110.0)
+
+    assert protect(api, SPY, "stop", 99.0, 10).status_code == 200
+    (stop,) = live(ib, "STP")
+    assert ours(stop.order.ocaGroup)
+    assert stop.order.ocaType == 1
+
+
+def test_a_created_stop_adopts_an_ungrouped_take_profit(api, ib, events):
+    long_spy(ib)
+    target = leg(ib, SPY, "LMT", 10, price=110.0, oca="")
 
     response = protect(api, SPY, "stop", 98.0, 10)
 
     assert response.status_code == 200
-    (stop,) = new_orders(ib, "STP")
-    assert stop.ocaGroup == target.order.ocaGroup != "a"
-    assert (stop.ocaType, target.order.ocaType) == (1, 1)
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT"), ("place", "STP")]
+    assert target.isDone()
+    (stop,) = live(ib, "STP")
+    (limit,) = live(ib, "LMT")
+    assert limit.order.lmtPrice == 110.0
+    assert (limit.order.tif, limit.order.parentId) == ("GTC", 0)
+    assert stop.order.ocaGroup == limit.order.ocaGroup
+    assert ours(stop.order.ocaGroup)
+    assert (stop.order.ocaType, limit.order.ocaType) == (1, 1)
+    # Cancelled first, then the stop side before the take profit
+    assert [(w, k) for w, k, _ in events] == [("cancel", "LMT"), ("place", "STP"), ("place", "LMT")]
+    assert not revised(ib, target)
     assert exposure(ib) == 10
 
 
-def test_a_created_stop_ib_rejects_sends_the_take_profit_back_to_its_group(api, ib):
+def test_a_created_stop_adopts_a_take_profit_in_a_foreign_group(api, ib):
     long_spy(ib)
-    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0, oca="a")
+
+    assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
+    assert target.isDone()
+    (limit,) = live(ib, "LMT")
+    assert ours(limit.order.ocaGroup)
+    assert not revised(ib, target)
+
+
+def test_a_second_order_joins_the_group_of_the_first_without_cancelling_anything(api, ib, events):
+    long_spy(ib)
+    assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
+    (stop,) = live(ib, "STP")
+    events.clear()
+
+    assert protect(api, SPY, "take_profit", 106.0, 10).status_code == 200
+
+    (limit,) = live(ib, "LMT")
+    assert limit.order.ocaGroup == stop.order.ocaGroup
+    assert [(w, k) for w, k, _ in events] == [("place", "LMT")]
+    assert not stop.isDone()
+    assert exposure(ib) == 10
+
+
+def test_a_bracket_take_profit_whose_parent_filled_is_resent_without_its_parent(api, ib):
+    long_spy(ib)
+    parent = ib.rest(SPY, Order(action="BUY", totalQuantity=10, orderType="LMT", lmtPrice=100.0))
+    parent.orderStatus.status = "Filled"
+    child = Order(
+        action="SELL", totalQuantity=10, orderType="LMT", lmtPrice=110.0, tif="GTC",
+        parentId=parent.order.orderId, transmit=False,
+    )
+    target = ib.rest(SPY, child)
+
+    assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
+    assert target.isDone()
+    (limit,) = live(ib, "LMT")
+    assert limit.order.parentId == 0
+    assert limit.order.ocaGroup == live(ib, "STP")[0].order.ocaGroup
+
+
+def test_a_created_stop_ib_rejects_puts_the_take_profit_back_in_its_group(api, ib):
+    long_spy(ib)
+    leg(ib, SPY, "LMT", 10, price=110.0)
     ib.rejects_types = {"STP"}
 
     response = protect(api, SPY, "stop", 98.0, 10)
 
     assert response.status_code == 409
-    assert target.order.ocaGroup == "a"
+    assert "put back" in response.json()["error"]
+    (restored,) = live(ib, "LMT")
+    assert (restored.order.lmtPrice, restored.order.ocaGroup) == (110.0, "a")
+    assert live(ib, "STP") == []
+
+
+def test_an_adopted_take_profit_ib_rejects_keeps_the_new_stop_and_does_not_put_it_back(api, ib):
+    """A take profit put back outside the stop's group could fill beside it:
+    the stop stays, the holding is left without a take profit."""
+    long_spy(ib)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    ib.placement_errors["LMT"] = (201, "Order rejected - no")
+
+    response = protect(api, SPY, "stop", 98.0, 10)
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert "Order rejected - no" in error
+    assert "the new stop stays in place; the holding has no take profit now" in error
+    assert target.isDone()
+    (stop,) = live(ib, "STP")
+    assert (stop.order.auxPrice, ours(stop.order.ocaGroup)) == (98.0, True)
+    assert live(ib, "LMT") == []
+    assert exposure(ib) == 10
+
+
+def test_a_failed_stop_side_whose_sent_copies_ib_does_not_cancel_puts_nothing_back(
+    api, ib, monkeypatch
+):
+    """A new take profit over two stops outside a group: both are resent, the
+    second is rejected, and IB never confirms cancelling the first copy. It
+    may still be live, so the old stops are not put back beside it."""
+    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
+    long_spy(ib)
+    first = leg(ib, SPY, "STP", 6, price=95.0, perm_id=1)
+    second = leg(ib, SPY, "STP", 4, price=96.0, perm_id=2, oca="b")
+    place, cancel = ib.placeOrder, ib.cancelOrder
+    copies: list[int] = []
+
+    def placing(contract, order):
+        copy = order.orderType == "STP" and ours(order.ocaGroup)
+        if copy and order.auxPrice == 96.0:
+            ib.placement_errors["STP"] = (201, "Order rejected - second")
+        trade = place(contract, order)
+        ib.placement_errors.pop("STP", None)
+        if copy:
+            copies.append(trade.order.orderId)
+        return trade
+
+    def cancelling(order):
+        if order.orderId in copies:
+            ib.cancelled.append(order)  # IB never confirms it
+        else:
+            cancel(order)
+
+    ib.placeOrder, ib.cancelOrder = placing, cancelling
+
+    response = protect(api, SPY, "take_profit", 106.0, 10)
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert "Order rejected - second" in error
+    assert "may still be live, so nothing was put back" in error
+    assert first.isDone() and second.isDone()
+    (copy,) = live(ib, "STP")
+    assert copy.order.auxPrice == 95.0  # the first copy, still live
+    assert live(ib, "LMT") == []
+
+
+def test_a_partly_filled_take_profit_is_resent_for_what_is_left(api, ib):
+    ib.set_holding(SPY, 6, market_price=101.5, average_cost=100.0)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    target.orderStatus.filled = 4
+
+    assert protect(api, SPY, "stop", 98.0, 6).status_code == 200
+    (limit,) = live(ib, "LMT")
+    assert limit.order.totalQuantity == 6
+    assert exposure(ib) == 6
+
+
+def test_an_adopted_trail_that_has_trailed_keeps_its_stop(api, ib):
+    long_spy(ib)
+    old = leg(ib, SPY, "TRAIL", 10, price=2.0)
+    old.order.trailStopPrice = 100.25  # above last 101.5 - 2.0
+
+    assert protect(api, SPY, "take_profit", 106.0, 10).status_code == 200
+    (trail,) = live(ib, "TRAIL")
+    assert (trail.order.auxPrice, trail.order.trailStopPrice) == (2.0, 100.25)
+
+
+def test_a_cancel_of_the_partner_ib_does_not_confirm_sends_nothing(api, ib, monkeypatch):
+    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
+    long_spy(ib)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    ib.ignores_cancels = True
+
+    response = protect(api, SPY, "stop", 98.0, 10)
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert "did not confirm cancelling the take profit" in error
+    assert "nothing else was sent" in error
+    assert new_orders(ib, "STP") == []
+    assert not target.isDone()
 
 
 def test_when_a_later_stop_is_rejected_the_ones_already_moved_go_back(api, ib):
@@ -311,39 +488,56 @@ def test_an_existing_take_profit_is_moved_and_the_stop_is_left_alone(api, ib):
     assert (response.json()["action"], response.json()["order_ids"]) == ("move", [2])
 
 
-def test_a_created_take_profit_shares_an_oca_group_with_the_stop(api, ib, events):
+def test_a_created_take_profit_adopts_an_ungrouped_stop(api, ib, events):
     long_spy(ib)
-    stop = leg(ib, SPY, "STP", 10, price=95.0)
+    old = leg(ib, SPY, "STP", 10, price=95.0, oca="")
 
     response = protect(api, SPY, "take_profit", 106.0, 10)
 
     assert response.status_code == 200
-    (limit,) = new_orders(ib, "LMT")
-    assert limit.ocaGroup == stop.order.ocaGroup != "a"
-    assert (limit.ocaType, stop.order.ocaType) == (1, 1)
-    assert [(w, k) for w, k, _ in events] == [("place", "STP"), ("place", "LMT")]
+    assert old.isDone()
+    (stop,) = live(ib, "STP")
+    (limit,) = live(ib, "LMT")
+    assert stop.order.auxPrice == 95.0
+    assert limit.order.ocaGroup == stop.order.ocaGroup
+    assert ours(limit.order.ocaGroup)
+    assert (limit.order.ocaType, stop.order.ocaType) == (1, 1)
+    # The resent stop goes before the new take profit
+    assert [(w, k) for w, k, _ in events] == [("cancel", "STP"), ("place", "STP"), ("place", "LMT")]
+    assert not revised(ib, old)
     assert exposure(ib) == 10
 
 
-def test_a_created_take_profit_shares_an_oca_group_with_a_trail(api, ib):
+def test_a_created_take_profit_adopts_a_trail_restarted_where_it_trails_to(api, ib):
     long_spy(ib)
-    trail = leg(ib, SPY, "TRAIL", 10, price=1.5)
+    old = leg(ib, SPY, "TRAIL", 10, price=1.5)
 
     assert protect(api, SPY, "take_profit", 106.0, 10).status_code == 200
-    (limit,) = new_orders(ib, "LMT")
-    assert limit.ocaGroup == trail.order.ocaGroup != "a"
+    assert old.isDone()
+    (trail,) = live(ib, "TRAIL")
+    (limit,) = live(ib, "LMT")
+    # The stop price it started at (2.5) is below last 101.5 - 1.5
+    assert (trail.order.auxPrice, trail.order.trailStopPrice) == (1.5, 100.0)
+    assert limit.order.ocaGroup == trail.order.ocaGroup
+    assert ours(limit.order.ocaGroup)
     assert exposure(ib) == 10
 
 
-def test_a_created_take_profit_ib_rejects_sends_the_stop_back_to_its_group(api, ib):
+def test_a_created_take_profit_ib_rejects_keeps_the_resent_stop(api, ib):
     long_spy(ib)
-    stop = leg(ib, SPY, "STP", 10, price=95.0)
+    old = leg(ib, SPY, "STP", 10, price=95.0)
     ib.rejects_types = {"LMT"}
 
     response = protect(api, SPY, "take_profit", 106.0, 10)
 
     assert response.status_code == 409
-    assert stop.order.ocaGroup == "a"
+    assert "the new stop stays in place" in response.json()["error"]
+    # The stop resent in the new group protects as the old one did
+    assert old.isDone()
+    (stop,) = live(ib, "STP")
+    assert stop.order.auxPrice == 95.0
+    assert ours(stop.order.ocaGroup)
+    assert live(ib, "LMT") == []
 
 
 def test_a_take_profit_modification_ib_rejects_says_why(api, ib):
@@ -373,7 +567,8 @@ def test_a_trail_starts_at_the_clicked_price_and_trails_by_the_distance_to_the_m
     assert trail.auxPrice == 2.0  # last 101.5 - 99.5
     assert trail.trailStopPrice == 99.5
     assert (trail.tif, trail.outsideRth, trail.transmit) == ("GTC", False, True)
-    assert trail.ocaGroup == ""
+    assert ours(trail.ocaGroup)
+    assert trail.ocaType == 1
     body = response.json()
     assert (body["action"], body["distance"]) == ("create", 2.0)
     assert "99.50" in body["notice"] and "2.00" in body["notice"]
@@ -387,12 +582,16 @@ def test_a_trail_replaces_the_stop_legs_and_shares_a_group_with_the_take_profit(
     response = protect(api, SPY, "trail", 99.5, 10)
 
     assert response.status_code == 200
-    group = target.order.ocaGroup
-    assert group and group != "a"
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT"), ("cancel", "STP"), ("place", "TRAIL")]
-    assert stop.isDone()
-    (trail,) = new_orders(ib, "TRAIL")
-    assert trail.ocaGroup == group
+    assert stop.isDone() and target.isDone()
+    assert [(w, k) for w, k, _ in events] == [
+        ("cancel", "STP"), ("cancel", "LMT"), ("place", "TRAIL"), ("place", "LMT"),
+    ]
+    (trail,) = live(ib, "TRAIL")
+    (limit,) = live(ib, "LMT")
+    assert ours(trail.order.ocaGroup)
+    assert limit.order.ocaGroup == trail.order.ocaGroup
+    assert limit.order.lmtPrice == 110.0
+    assert not revised(ib, stop, target)
     assert response.json()["action"] == "replace"
     assert exposure(ib) == 10
 
@@ -453,10 +652,13 @@ def test_a_trail_ib_rejects_restores_the_stop_in_its_group_and_reaches_the_page(
 
     assert response.status_code == 409
     assert "Order rejected - TRAIL not allowed" in response.json()["error"]
-    assert "put back" in response.json()["error"]
-    (restored,) = [t for t in ib.openTrades() if t.order.orderType == "STP"]
+    assert "the stop and the take profit were put back" in response.json()["error"]
+    assert target.isDone()
+    (restored,) = live(ib, "STP")
+    (limit,) = live(ib, "LMT")
     assert restored.order.auxPrice == 95.0
-    assert restored.order.ocaGroup == target.order.ocaGroup == "a"
+    assert (restored.order.ocaGroup, limit.order.ocaGroup) == ("a", "a")
+    assert limit.order.lmtPrice == 110.0
     assert exposure(ib) == 10
 
 
@@ -485,10 +687,14 @@ def test_a_stop_replaces_a_trailing_stop(api, ib, events):
     response = protect(api, SPY, "stop", 99.0, 10)
 
     assert response.status_code == 200
-    assert trail.isDone()
-    (stop,) = new_orders(ib, "STP")
-    assert (stop.auxPrice, stop.ocaGroup) == (99.0, target.order.ocaGroup)
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT"), ("cancel", "TRAIL"), ("place", "STP")]
+    assert trail.isDone() and target.isDone()
+    (stop,) = live(ib, "STP")
+    (limit,) = live(ib, "LMT")
+    assert (stop.order.auxPrice, stop.order.ocaGroup) == (99.0, limit.order.ocaGroup)
+    assert ours(stop.order.ocaGroup)
+    assert [(w, k) for w, k, _ in events] == [
+        ("cancel", "TRAIL"), ("cancel", "LMT"), ("place", "STP"), ("place", "LMT"),
+    ]
     assert response.json()["action"] == "replace"
     assert exposure(ib) == 10
 
@@ -503,7 +709,8 @@ def test_a_stop_ib_rejects_over_a_trail_puts_the_trail_back(api, ib):
 
     assert response.status_code == 409
     (restored,) = [t for t in ib.openTrades() if t.order.orderType == "TRAIL"]
-    assert (restored.order.auxPrice, restored.order.trailStopPrice) == (2.0, 3.0)
+    # Restarted where it trails to: last 101.5 - 2.0, above its start (3.0)
+    assert (restored.order.auxPrice, restored.order.trailStopPrice) == (2.0, 99.5)
     assert restored.order.ocaGroup == target.order.ocaGroup == "a"
     assert exposure(ib) == 10
 

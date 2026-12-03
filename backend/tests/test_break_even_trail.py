@@ -86,6 +86,14 @@ def next_notice(ws):
     return message
 
 
+def live(ib, kind):
+    return [t for t in ib.openTrades() if t.order.orderType == kind]
+
+
+def ours(group):
+    return group.startswith(f"BE-{SPY.conId}-")
+
+
 def holding_with_bracket(ib, last=101.5):
     ib.set_holding(SPY, 10, market_price=last, average_cost=100.0)
     stop = leg(ib, SPY, "STP", 10, price=95.0, perm_id=1)
@@ -93,7 +101,7 @@ def holding_with_bracket(ib, last=101.5):
     return stop, target
 
 
-def test_the_take_profit_regroups_the_stop_goes_and_a_trail_starts_at_the_break_even(
+def test_the_stop_goes_the_take_profit_is_resent_and_a_trail_starts_at_the_break_even(
     api, ib, events
 ):
     stop, target = holding_with_bracket(ib)
@@ -101,11 +109,15 @@ def test_the_take_profit_regroups_the_stop_goes_and_a_trail_starts_at_the_break_
     response = be_trail(api, SPY, 10)
 
     assert response.status_code == 200
-    group = target.order.ocaGroup
-    assert group and group != "a"
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT"), ("cancel", "STP"), ("place", "TRAIL")]
-    assert target.order.lmtPrice == 110.0
-    assert stop.isDone()
+    assert [(w, k) for w, k, _ in events] == [
+        ("cancel", "STP"), ("cancel", "LMT"), ("place", "TRAIL"), ("place", "LMT"),
+    ]
+    assert stop.isDone() and target.isDone()
+    (limit,) = live(ib, "LMT")
+    group = limit.order.ocaGroup
+    assert ours(group)
+    assert (limit.order.lmtPrice, limit.order.ocaType) == (110.0, 1)
+    assert all(o.orderId not in (stop.order.orderId, target.order.orderId) for _, o in ib.placed)
     (trail,) = new_orders(ib, "TRAIL")
     assert (trail.action, trail.totalQuantity) == ("SELL", 10)
     assert trail.auxPrice == 1.5  # last 101.5 - break-even 100.0
@@ -165,7 +177,8 @@ def test_with_no_take_profit_the_trail_goes_alone(api, ib, events):
     assert response.status_code == 200
     assert [(w, k) for w, k, _ in events] == [("cancel", "STP"), ("place", "TRAIL")]
     (trail,) = new_orders(ib, "TRAIL")
-    assert trail.ocaGroup == ""
+    assert ours(trail.ocaGroup)
+    assert trail.ocaType == 1
     assert stop.isDone()
     assert response.json()["take_profit_kept"] is False
 
@@ -177,9 +190,11 @@ def test_with_no_stop_leg_the_take_profit_still_shares_the_trails_group(api, ib,
     response = be_trail(api, SPY, 10)
 
     assert response.status_code == 200
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT"), ("place", "TRAIL")]
+    assert [(w, k) for w, k, _ in events] == [("cancel", "LMT"), ("place", "TRAIL"), ("place", "LMT")]
+    assert target.isDone()
     (trail,) = new_orders(ib, "TRAIL")
-    assert trail.ocaGroup and trail.ocaGroup == target.order.ocaGroup
+    (limit,) = live(ib, "LMT")
+    assert ours(trail.ocaGroup) and trail.ocaGroup == limit.order.ocaGroup
     assert exposure(ib) == 10
 
 
@@ -189,7 +204,8 @@ def test_with_nothing_on_the_holding_the_trail_just_covers_it(api, ib, events):
     assert be_trail(api, SPY, 10).status_code == 200
     assert [(w, k) for w, k, _ in events] == [("place", "TRAIL")]
     (trail,) = new_orders(ib, "TRAIL")
-    assert (trail.totalQuantity, trail.ocaGroup) == (10, "")
+    assert trail.totalQuantity == 10
+    assert ours(trail.ocaGroup)
 
 
 def test_stops_covering_less_than_the_holding_are_all_replaced_by_a_whole_trail(api, ib):
@@ -269,34 +285,25 @@ def test_it_needs_ib(api, ib):
 # Failure steps: the options are never left short, whatever IB turns down
 
 
-def test_a_take_profit_ib_rejects_regrouping_leaves_everything_as_it_was(api, ib, events):
+def test_a_resent_take_profit_ib_rejects_keeps_the_trail(api, ib, events):
+    """The take profit is not put back beside the trail, outside its group:
+    the trail stays and the holding has no take profit."""
     stop, target = holding_with_bracket(ib)
-    ib.modification_error = (201, "Order rejected")
+    ib.placement_errors["LMT"] = (201, "Order rejected")
 
     response = be_trail(api, SPY, 10)
 
     assert response.status_code == 409
-    assert "Order rejected" in response.json()["error"]
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT")]
-    assert not stop.isDone()
-    assert (stop.order.ocaGroup, target.order.ocaGroup) == ("a", "a")
-    assert exposure(ib) == 10
-
-
-def test_a_regrouping_ib_does_not_confirm_leaves_everything_as_it_was(
-    api, ib, events, monkeypatch
-):
-    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
-    stop, target = holding_with_bracket(ib)
-    ib.ignores_modifications = True
-
-    response = be_trail(api, SPY, 10)
-
-    assert response.status_code == 409
-    assert "did not confirm" in response.json()["error"]
-    assert ib.cancelled == []
-    assert new_orders(ib, "TRAIL") == []
-    assert not stop.isDone()
+    error = response.json()["error"]
+    assert "Order rejected" in error
+    assert "the new trailing stop stays in place; the holding has no take profit now" in error
+    assert [(w, k) for w, k, _ in events] == [
+        ("cancel", "STP"), ("cancel", "LMT"), ("place", "TRAIL"), ("place", "LMT"),
+    ]
+    assert stop.isDone() and target.isDone()
+    (trail,) = live(ib, "TRAIL")
+    assert ours(trail.order.ocaGroup)
+    assert live(ib, "STP") == live(ib, "LMT") == []
     assert exposure(ib) == 10
 
 
@@ -310,14 +317,16 @@ def test_a_cancel_ib_does_not_confirm_sends_no_trail_and_the_stop_stays(
     response = be_trail(api, SPY, 10)
 
     assert response.status_code == 409
-    assert "did not confirm cancelling the stop" in response.json()["error"]
+    error = response.json()["error"]
+    assert "did not confirm cancelling the stop and the take profit" in error
+    assert "nothing else was sent" in error
     assert new_orders(ib, "TRAIL") == []
-    assert not stop.isDone()
+    assert not stop.isDone() and not target.isDone()
     assert exposure(ib) == 10
 
 
 def test_a_trail_ib_rejects_with_an_error_restores_the_stop_and_reaches_the_page(api, ib):
-    stop, target = holding_with_bracket(ib)
+    holding_with_bracket(ib)
     ib.placement_errors["TRAIL"] = (201, "Order rejected - TRAIL not allowed")
 
     with api.websocket_connect("/ws") as ws:
@@ -327,7 +336,7 @@ def test_a_trail_ib_rejects_with_an_error_restores_the_stop_and_reaches_the_page
 
     assert response.status_code == 409
     assert "Order rejected - TRAIL not allowed" in response.json()["error"]
-    assert "stop was put back" in response.json()["error"]
+    assert "the stop and the take profit were put back" in response.json()["error"]
     assert (notice["code"], notice["symbol"], notice["action"]) == (201, "SPY", "SELL")
     assert notice["message"] == "Order rejected - TRAIL not allowed"
     (restored,) = [t for t in ib.openTrades() if t.order.orderType == "STP"]
@@ -335,7 +344,8 @@ def test_a_trail_ib_rejects_with_an_error_restores_the_stop_and_reaches_the_page
     assert restored.order.auxPrice == 95.0
     assert restored.order.tif == "GTC"
     # the stop and the take profit are back in the group they shared
-    assert restored.order.ocaGroup == target.order.ocaGroup == "a"
+    (limit,) = live(ib, "LMT")
+    assert restored.order.ocaGroup == limit.order.ocaGroup == "a"
     assert exposure(ib) == 10
 
 
@@ -349,7 +359,7 @@ def test_a_trail_ib_rejects_without_an_error_is_shown_as_a_rejection_too(api, ib
         notice = next_notice(ws)
 
     assert response.status_code == 409
-    assert "stop was put back" in response.json()["error"]
+    assert "put back" in response.json()["error"]
     assert notice["symbol"] == "SPY"
     assert "TRAIL" in notice["message"]
     assert [t.order.orderType for t in ib.openTrades()].count("STP") == 1
@@ -379,15 +389,15 @@ def test_a_trail_ib_does_not_confirm_is_cancelled_before_the_stop_comes_back(
 
     assert response.status_code == 409
     assert "did not confirm" in response.json()["error"]
+    # The trail is cancelled before the stop, then the take profit, come back
     assert [(w, k) for w, k, _ in events] == [
-        ("place", "LMT"),
         ("cancel", "STP"),
+        ("cancel", "LMT"),
         ("place", "TRAIL"),
         ("cancel", "TRAIL"),
-        ("place", "LMT"),  # the take profit back to its group, then the stop
         ("place", "STP"),
+        ("place", "LMT"),
     ]
-    assert [t.order.orderType for t in ib.openTrades() if t.order.orderType != "LMT"] == ["STP"]
 
 
 def test_with_no_take_profit_a_failed_trail_puts_the_stop_back_alone(api, ib):
@@ -510,7 +520,6 @@ def test_the_distance_is_on_the_tick_of_the_price_the_trail_moves_at(api, ib):
 def test_after_a_be_stop_the_trail_reuses_the_take_profits_group_ib_refuses_to_revise_it(api, ib):
     """Two Brackets, BE Stop already moved: the take profits sit in the BE
     group, and IB rejects moving them to another one."""
-    ib.rejects_oca_revision = True
     ib.set_holding(SPY, 10, market_price=101.5, average_cost=100.0)
     group = f"BE-{SPY.conId}-1"
     stop = leg(ib, SPY, "STP", 10, price=100.0, perm_id=1, oca=group)

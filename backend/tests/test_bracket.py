@@ -23,7 +23,6 @@ def preview(api, contract):
 
 def test_a_holding_with_none_gets_a_stop_and_a_take_profit_in_one_oca_group(api, ib):
     long_spy(ib)
-    ib.rejects_oca_type_revision = True  # IB never revises the group of a live order
 
     response = bracket(api, SPY, 95.0, 110.0, 10)
 
@@ -139,7 +138,6 @@ def test_the_preview_of_an_option_has_its_tick(api, ib):
 def test_a_loose_stop_with_no_group_is_sent_again_in_a_group_with_the_take_profit(api, ib):
     # What a first Bracket left when IB refused to group the stop (10327)
     long_spy(ib)
-    ib.rejects_oca_type_revision = True
     old = leg(ib, SPY, "STP", 10, price=96.0, perm_id=1, oca="")
     old.order.ocaType = 0
 
