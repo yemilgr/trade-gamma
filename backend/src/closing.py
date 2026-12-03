@@ -248,6 +248,7 @@ class Closer:
             reason = str(refused)
         stops = self._stop_legs(item.contract, plan.action)
         covered = sum(int(t.order.totalQuantity) for t in stops)
+        partners = [] if stops else self._take_profits(item.contract, plan)
         return {
             "eligible": reason is None,
             "reason": reason,
@@ -256,6 +257,7 @@ class Closer:
             "last": self._last(item),
             "action": "move" if stops else "create",
             "uncovered": max(0, plan.size - covered) if stops else 0,
+            "resends": _labels(self._adopted(item.contract, partners)),
         }
 
     def _check_free(self, con_id: int):
@@ -283,19 +285,23 @@ class Closer:
         contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
         stops = self._stop_legs(contract, plan.action)
+        resent: list[Trade] = []
         if stops:
             ids = await self._move_stops(stops, plan.price, name)
             covered = sum(int(t.order.totalQuantity) for t in stops)
             uncovered = max(0, plan.size - covered)
             done = "move"
         else:
+            resent = self._adopted(contract, self._take_profits(contract, plan))
             ids = [await self._create_stop(contract, plan, name)]
             uncovered = 0
             done = "create"
         notice = f"Stop at {plan.price:,.2f}"
         if uncovered:
             notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        notice += _resent_notice(resent)
         return {
+            "resends": _labels(resent),
             "action": done,
             "break_even": plan.price,
             "quantity": item.position,
@@ -444,6 +450,12 @@ class Closer:
             return g
         return self._new_group(contract)
 
+    def _adopted(self, contract, partners: list[Trade]) -> list[Trade]:
+        """The partners a new order beside them cancels and sends again in its
+        group: those outside the group `_group_for` gives (all, or none)."""
+        group = self._group_for(contract, partners)
+        return [t for t in partners if t.order.ocaGroup != group]
+
     async def _drop_failed(self, failed: "OrderFailed", name: str):
         """Cancel an order IB did not accept (it may still take it late) and
         tell the page when IB gave no reason."""
@@ -508,6 +520,7 @@ class Closer:
             "last": self._last(item),
             "distance": None if reason else plan.distance(self._last(item)),
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
+            "resends": _labels(self._adopted(item.contract, self._take_profits(item.contract, plan))),
         }
 
     async def break_even_trail(self, con_id: int, quantity: float) -> dict:
@@ -548,15 +561,18 @@ class Closer:
             tif="GTC",
             outsideRth=False,
         )
+        resent = self._adopted(contract, targets)
         sent = await self._swap(contract, name, stops, targets, trail, "the trailing stop")
         return {
+            "resends": _labels(resent),
             "action": "trail",
             "break_even": plan.price,
             "quantity": item.position,
             "order_ids": [sent],
             "distance": distance,
             "take_profit_kept": bool(targets),
-            "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind",
+            "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
+            + _resent_notice(resent),
         }
 
     def _take_profits(self, contract, plan: "BreakEven") -> list[Trade]:
@@ -585,13 +601,16 @@ class Closer:
         except Refused as refused:
             reason = str(refused)
         stops, trails, targets = self._protective(item.contract, plan)
+        action = _protect_action(kind, stops, trails, targets)
+        partners = _partners(kind, action, stops, trails, targets)
         return {
             "eligible": reason is None,
             "reason": reason,
             "price": plan.price,
             "quantity": item.position,
             "last": self._last(item),
-            "action": _protect_action(kind, stops, trails, targets),
+            "action": action,
+            "resends": _labels(self._adopted(item.contract, partners)),
             "distance": plan.distance(self._last(item)) if kind == "trail" and not reason else None,
             "replaces": "trail" if trails and kind == "stop" else (
                 "stop" if stops and kind == "trail" else None
@@ -622,6 +641,7 @@ class Closer:
         name = contract.localSymbol or contract.symbol
         stops, trails, targets = self._protective(contract, plan)
         action = _protect_action(kind, stops, trails, targets)
+        resent = self._adopted(contract, _partners(kind, action, stops, trails, targets))
         uncovered = 0
         distance = None
         if kind == "take_profit":
@@ -686,7 +706,9 @@ class Closer:
             notice = f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
         if uncovered:
             notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        notice += _resent_notice(resent)
         return {
+            "resends": _labels(resent),
             "action": action,
             "kind": kind,
             "price": plan.price,
@@ -912,7 +934,7 @@ class Closer:
                 if new.orderType not in LOSS_SIDE_TYPES and sent:
                     # The stop side is all sent and works: kept, the take
                     # profit is lost rather than put back beside it
-                    raise Refused(f"{failed}{_kept(sent)}") from failed
+                    raise Refused(f"{failed}{_kept(sent, adopted)}") from failed
                 if not await self._cancel_sent(sent, name):
                     raise Refused(
                         f"{failed}; IB did not confirm cancelling the new {_kinds(sent)}, which "
@@ -934,13 +956,26 @@ class Closer:
     ):
         """Cancel the orders the new one replaces and the adopted partners at
         once, and wait for IB. If it doesn't confirm, the ones it did cancel are
-        put back as they were and nothing is sent."""
+        put back as they were and nothing is sent. If one filled meanwhile the
+        holding changed: nothing is sent or put back (sized for the holding
+        that was, either could sell more than is held)."""
+        filled = {id(t): t.orderStatus.filled or 0 for t in replaced}
         for trade in replaced:
             self.ib.cancelOrder(trade.order)
             log.info(
                 "Protect: cancelling %s [%s] on %s", trade.order.orderType, trade.order.orderId, name
             )
-        if await self._wait_until(lambda: all(t.isDone() for t in replaced)):
+        confirmed = await self._wait_until(lambda: all(t.isDone() for t in replaced))
+        fills = [
+            t for t in replaced
+            if t.orderStatus.status == "Filled" or (t.orderStatus.filled or 0) > filled[id(t)]
+        ]
+        if fills:
+            raise Refused(
+                f"The {_kinds(fills)} on {name} filled while it was being cancelled; nothing "
+                "was sent and nothing was put back: check the holding and its orders"
+            )
+        if confirmed:
             return
         done = [t for t in replaced if t.isDone()]
         lost = await self._restore(done, contract, name, last)
@@ -970,10 +1005,17 @@ class Closer:
         (a Bracket leg, its parent long filled, without `parentId`). Returns
         what went wrong, one line per order not put back."""
         problems = []
+        # Orders with no group of their own (a Bracket's legs, tied by their
+        # parent) come back without it: put back together, they share a new
+        # group, else a stop and a take profit could both fill
+        loose = [t for t in cancelled if not t.order.ocaGroup]
+        sides = {t.order.orderType in LOSS_SIDE_TYPES for t in loose}
+        together = self._new_group(contract) if len(sides) == 2 else None
         for old in cancelled:
             what = _KINDS.get(old.order.orderType, "order")
+            group = together if together and not old.order.ocaGroup else None
             try:
-                await self._send(contract, _copy_order(old, None, last), name, f"the restored {what}")
+                await self._send(contract, _copy_order(old, group, last), name, f"the restored {what}")
             except OrderFailed as failed:
                 if self.reject and not failed.reported:
                     self.reject(
@@ -1521,6 +1563,8 @@ def _copy_order(trade: Trade, group: str | None, last: float | None = None) -> O
     )
     if old.orderType == "TRAIL":
         order.trailStopPrice = _trailed_to(trade, last)
+        if 0 < old.trailingPercent < UNSET_DOUBLE:
+            order.trailingPercent = old.trailingPercent
     return order
 
 
@@ -1537,6 +1581,8 @@ def _trailed_to(trade: Trade, last: float | None) -> float:
     # On the tick, away from the market: never closer than the distance
     steps = round(now / tick, 6)
     now = round((math.floor(steps) if sell else math.ceil(steps)) * tick, 2)
+    if now <= 0:
+        return stop  # the distance is wider than the price: nothing better known
     if not known:
         return now
     return max(stop, now) if sell else min(stop, now)
@@ -1551,12 +1597,39 @@ def _kinds(trades: list[Trade]) -> str:
     return " and the ".join(k if n == 1 else f"{k}s" for k, n in counts.items())
 
 
-def _kept(sent: list[Trade]) -> str:
+def _partners(kind: str, action: str, stops: list, trails: list, targets: list) -> list:
+    """The orders a new protective order of `kind` shares its OCA group with:
+    none for a move, the stops and trails for a take profit, else the take
+    profits."""
+    if action == "move":
+        return []
+    return stops + trails if kind == "take_profit" else targets
+
+
+def _labels(trades: list[Trade]) -> list[str]:
+    """What each order is, for a preview's `resends`."""
+    return [_KINDS.get(t.order.orderType, "order") for t in trades]
+
+
+def _resent_notice(resent: list[Trade]) -> str:
+    """What a success notice adds about the orders sent again in the group."""
+    if not resent:
+        return ""
+    verb = "was" if len(resent) == 1 else "were"
+    return f"; the {_kinds(resent)} {verb} resent in the same OCA group"
+
+
+def _kept(sent: list[Trade], adopted: list[Trade]) -> str:
     """What a refusal adds when a take profit failed after the stop side
-    was sent: what stays, and whether the holding is left with no take profit."""
+    was sent: what stays, and whether the holding is left with no take profit
+    or which of its take profits were not resent."""
     text = f"; the new {_kinds(sent)} {'stays' if len(sent) == 1 else 'stay'} in place"
-    if not any(t.order.orderType == "LMT" for t in sent):
-        text += "; the holding has no take profit now"
+    targets = [t for t in sent if t.order.orderType == "LMT"]
+    if not targets:
+        return text + "; the holding has no take profit now"
+    lost = sum(1 for t in adopted if t.order.orderType == "LMT") - len(targets)
+    if lost > 0:
+        text += f"; {lost} take profit{'s' if lost > 1 else ''} {'were' if lost > 1 else 'was'} not resent"
     return text
 
 

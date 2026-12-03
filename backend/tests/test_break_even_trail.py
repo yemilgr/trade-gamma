@@ -452,7 +452,16 @@ def test_the_preview_tells_the_distance_and_whether_the_take_profit_stays(api, i
     assert body["quantity"] == 10
     assert body["last"] == 101.5
     assert body["take_profit_kept"] is True
+    assert body["resends"] == ["take profit"]
     assert ib.placed == []
+
+
+def test_the_trail_says_the_take_profit_was_resent(api, ib):
+    holding_with_bracket(ib)
+
+    body = be_trail(api, SPY, 10).json()
+
+    assert body["notice"].endswith("; the take profit was resent in the same OCA group")
 
 
 def test_the_preview_with_no_take_profit(api, ib):

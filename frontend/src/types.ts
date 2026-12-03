@@ -88,6 +88,9 @@ export type BreakEvenPreview = {
   // a take profit stays
   distance?: number | null
   take_profit_kept?: boolean
+  // The orders cancelled and sent again in the stop's OCA group (spec 38):
+  // ['take profit'], none for a move
+  resends?: string[]
 }
 
 // What a protective order would do to a holding now, from the backend (spec
@@ -103,6 +106,9 @@ export type ProtectPreview = {
   action: 'move' | 'replace' | 'create'
   distance: number | null
   replaces: 'stop' | 'trail' | null
+  // The orders cancelled and sent again in the new order's OCA group (spec
+  // 38): ['take profit'], ['stop', 'trailing stop'], none for a move
+  resends?: string[]
 }
 
 // What a protective order did: the same fields as the preview that matter

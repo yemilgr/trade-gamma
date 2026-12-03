@@ -4,7 +4,7 @@
 // pointer is GexChart's. The backend decides (closing.py's `_check_protect`);
 // this mirrors its side rule so the bar shows a refusal before the click.
 
-import { formatPrice } from './account.ts'
+import { formatPrice, resendLine } from './account.ts'
 import { INDICES } from './launcher.ts'
 import { optionTick, snapToTick } from './orderLines.ts'
 import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
@@ -171,6 +171,12 @@ export function protectConfirm(kind: ProtectKind): string {
 
 /** What the order will do with the holding's other orders, from the preview. */
 export function protectDetail(preview: ProtectPreview, kind: ProtectKind): string {
+  const resent = resendLine(preview.resends)
+  const detail = actionDetail(preview, kind)
+  return resent ? `${detail}. ${resent}` : detail
+}
+
+function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
   const all = 'for the whole holding'
   if (kind === 'trail') {
     const behind = preview.distance === null ? '' : `, ${formatPrice(preview.distance)} behind`

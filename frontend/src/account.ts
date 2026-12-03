@@ -314,7 +314,22 @@ export function breakEvenPlan(
     lines.push(`Trail from ${price}, ${CENTS.format(preview.distance ?? 0)} behind`);
     if (preview.take_profit_kept) lines.push("The take profit stays");
   }
+  const resent = resendLine(preview.resends);
+  if (resent) lines.push(resent);
   return { lines, refusal: null };
+}
+
+/**
+ * The line that says which of the holding's orders are cancelled and sent
+ * again in the new order's OCA group (spec 38: IB never revises a live
+ * order's group), from a preview's `resends`; null with none.
+ */
+export function resendLine(resends: string[] | undefined): string | null {
+  if (!resends?.length) return null;
+  const counts = new Map<string, number>();
+  for (const kind of resends) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const names = [...counts].map(([kind, n]) => (n === 1 ? kind : `${kind}s`));
+  return `The ${names.join(" and the ")} ${resends.length === 1 ? "is" : "are"} resent`;
 }
 
 /** Orders from the newest, IB's permanent ids growing with time. */

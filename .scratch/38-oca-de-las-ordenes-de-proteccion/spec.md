@@ -1,6 +1,6 @@
 # 38 · Grupo OCA de las órdenes de protección
 
-Arreglo de un fallo de los specs 35 y 37: IB rechaza con `10327 OCA group type revision is not allowed` el intento de meter en un grupo OCA una orden que ya está viva, así que con un stop suelto no se puede poner un take profit (ni al revés), y BE Stop / BE Trail fallan igual si hay un take profit sin grupo. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Orden de protección**, **Bracket**, **Tenencia**, **Stop de break-even**). ADR nuevo: 0011, que enmienda el 0009 y el 0010 en "reagrupar el take profit". Todo el texto de la UI en inglés (ADR 0001).
+Arreglo de un fallo de los specs 35 y 37: IB rechaza con `10327 OCA group type revision is not allowed` el intento de meter en un grupo OCA una orden que ya está viva, así que con un stop suelto no se puede poner un take profit (ni al revés), y BE Stop / BE Trail fallan igual si hay un take profit sin grupo. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Orden de protección**, **Bracket**, **Tenencia**, **Stop de break-even**). ADR nuevo: 0017 (el 0011 ya existía), que enmienda el 0009 y el 0010 en "reagrupar el take profit". Todo el texto de la UI en inglés (ADR 0001).
 
 ## Qué falló
 
@@ -48,4 +48,4 @@ Agrupar órdenes sueltas ya existentes sin que el usuario pida nada más; cancel
 
 1. Backend: órdenes que nacen agrupadas y adopción de la compañera, para Stop / Take profit / Trail y BE Stop / BE Trail; `FakeIB` rechaza toda revisión de grupo.
 2. Vista previa, aviso y diálogo: qué se reenvía.
-3. Documentación (ADR 0011, 0009, 0010, `ARCHITECTURE.md`, `TODO.md`) y comprobación en PAPER.
+3. Documentación (ADR 0017, 0009, 0010, `ARCHITECTURE.md`, `TODO.md`) y comprobación en PAPER.

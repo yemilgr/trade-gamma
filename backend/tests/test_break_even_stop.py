@@ -255,6 +255,23 @@ def test_the_preview_tells_what_it_will_do(api, ib):
     assert ib.placed == []
 
 
+def test_the_preview_says_what_is_resent_and_the_stop_does_it(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "LMT", 10, price=110.0)
+
+    assert preview(api, SPY).json()["resends"] == ["take profit"]
+    body = be_stop(api, SPY, 10).json()
+    assert body["notice"] == "Stop at 100.00; the take profit was resent in the same OCA group"
+
+
+def test_moving_the_stop_resends_nothing(api, ib):
+    ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    leg(ib, SPY, "LMT", 10, price=110.0, perm_id=2)
+
+    assert preview(api, SPY).json()["resends"] == []
+
+
 def test_the_preview_of_a_holding_with_no_stop_creates_one(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
 

@@ -4,9 +4,9 @@
 
 **Blocked by:** 01
 
-**Status:** needs-triage
+**Status:** done
 
-- [ ] `resends` in each preview, equal to what the action then cancels and sends, and `[]` for a move or a first order
-- [ ] The notice names what was resent
-- [ ] The LIVE dialog shows the line; PAPER sends on the click as before
-- [ ] vitest for the model that builds the lines and notices; pytest for the preview
+- [x] `resends` in each preview, equal to what the action then cancels and sends, and `[]` for a move or a first order
+- [x] The notice names what was resent
+- [x] The LIVE dialog shows the line; PAPER sends on the click as before
+- [x] vitest for the model that builds the lines and notices; pytest for the preview

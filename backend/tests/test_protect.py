@@ -376,6 +376,84 @@ def test_an_adopted_trail_that_has_trailed_keeps_its_stop(api, ib):
     assert (trail.order.auxPrice, trail.order.trailStopPrice) == (2.0, 100.25)
 
 
+def test_a_partner_that_fills_while_it_is_cancelled_stops_everything(api, ib):
+    long_spy(ib)
+    target = leg(ib, SPY, "LMT", 10, price=110.0)
+    cancel = ib.cancelOrder
+
+    def filling(order):
+        if order.orderId == target.order.orderId:
+            target.orderStatus.status = "Filled"
+            target.orderStatus.filled = 10
+            return
+        cancel(order)
+
+    ib.cancelOrder = filling
+
+    response = protect(api, SPY, "stop", 98.0, 10)
+
+    assert response.status_code == 409
+    assert "take profit on SPY filled while it was being cancelled" in response.json()["error"]
+    assert ib.placed == []
+    assert live(ib, "STP") == live(ib, "LMT") == []
+
+
+def test_restored_bracket_legs_share_a_new_group_so_only_one_fills(api, ib):
+    long_spy(ib)
+    parent = ib.rest(SPY, Order(action="BUY", totalQuantity=10, orderType="LMT", lmtPrice=100.0))
+    parent.orderStatus.status = "Filled"
+    for kind, price in (("STP", 95.0), ("LMT", 110.0)):
+        ib.rest(SPY, Order(
+            action="SELL", totalQuantity=10, orderType=kind, tif="GTC",
+            auxPrice=price if kind == "STP" else 0.0, lmtPrice=price if kind == "LMT" else 0.0,
+            parentId=parent.order.orderId, transmit=False,
+        ))
+    ib.placement_errors["TRAIL"] = (201, "Order rejected - no trail")
+
+    response = protect(api, SPY, "trail", 99.5, 10)
+
+    assert response.status_code == 409
+    assert "the stop and the take profit were put back" in response.json()["error"]
+    (stop,) = live(ib, "STP")
+    (limit,) = live(ib, "LMT")
+    assert stop.order.parentId == limit.order.parentId == 0
+    assert ours(stop.order.ocaGroup)
+    assert stop.order.ocaGroup == limit.order.ocaGroup
+    assert exposure(ib) == 10
+
+
+def test_a_second_take_profit_not_resent_is_named(api, ib):
+    long_spy(ib)
+    leg(ib, SPY, "LMT", 5, price=110.0, perm_id=1, oca="")
+    leg(ib, SPY, "LMT", 5, price=112.0, perm_id=2, oca="")
+    place = ib.placeOrder
+
+    def placing(contract, order):
+        if order.orderType == "LMT" and order.lmtPrice == 112.0:
+            ib.placement_errors["LMT"] = (201, "Order rejected - second")
+        trade = place(contract, order)
+        ib.placement_errors.pop("LMT", None)
+        return trade
+
+    ib.placeOrder = placing
+
+    response = protect(api, SPY, "stop", 98.0, 10)
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert "the new stop and the take profit stay in place; 1 take profit was not resent" in error
+
+
+def test_an_adopted_trail_wider_than_the_price_keeps_its_stop_price(api, ib):
+    ib.set_holding(CALL, 3, market_price=0.30, average_cost=20.0)
+    old = leg(ib, CALL, "TRAIL", 3, price=0.50)
+    old.order.trailStopPrice = 0.05
+
+    assert protect(api, CALL, "take_profit", 0.60, 3).status_code == 200
+    (trail,) = live(ib, "TRAIL")
+    assert trail.order.trailStopPrice == 0.05
+
+
 def test_a_cancel_of_the_partner_ib_does_not_confirm_sends_nothing(api, ib, monkeypatch):
     monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
     long_spy(ib)
@@ -819,6 +897,44 @@ def test_the_preview_tells_what_each_kind_will_do(api, ib):
         True, "replace", 2.0, "stop",
     )
     assert ib.placed == []
+
+
+def test_the_preview_says_what_is_resent_and_the_action_does_it(api, ib):
+    long_spy(ib)
+    leg(ib, SPY, "STP", 10, price=95.0)
+    leg(ib, SPY, "LMT", 10, price=110.0, perm_id=2, oca="")
+
+    assert preview(api, SPY, "stop", 99.0).json()["resends"] == []  # a move
+    assert preview(api, SPY, "trail", 99.5).json()["resends"] == ["take profit"]
+    assert ib.placed == []
+
+    response = protect(api, SPY, "trail", 99.5, 10)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["resends"] == ["take profit"]
+    assert body["notice"].endswith("; the take profit was resent in the same OCA group")
+
+
+def test_a_new_take_profit_resends_the_stop_and_trail_outside_a_group(api, ib):
+    long_spy(ib)
+    leg(ib, SPY, "STP", 6, price=95.0)
+    leg(ib, SPY, "TRAIL", 4, price=2.0, perm_id=2, oca="b")
+
+    assert preview(api, SPY, "take_profit", 106.0).json()["resends"] == ["stop", "trailing stop"]
+    body = protect(api, SPY, "take_profit", 106.0, 10).json()
+    assert body["notice"] == (
+        "Take profit at 106.00; the stop and the trailing stop were resent in the same OCA group"
+    )
+
+
+def test_nothing_is_resent_beside_orders_already_in_our_group(api, ib):
+    long_spy(ib)
+    assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
+
+    assert preview(api, SPY, "take_profit", 106.0).json()["resends"] == []
+    body = protect(api, SPY, "take_profit", 106.0, 10).json()
+    assert body["notice"] == "Take profit at 106.00"
 
 
 def test_the_preview_says_why_it_is_not_eligible(api, ib):

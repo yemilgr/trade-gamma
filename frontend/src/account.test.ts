@@ -37,6 +37,7 @@ import {
   breakEvenQuestion,
   breakEvenPlan,
   heldPosition,
+  resendLine,
 } from "./account.ts";
 import type {
   AccountMessage,
@@ -777,6 +778,29 @@ describe("break-even buttons and dialog", () => {
       "The take profit stays",
     ]);
     expect(breakEvenPlan("trail", { ...trailing, take_profit_kept: false })?.lines).not.toContain("The take profit stays");
+  });
+
+  test("the plan says which orders are resent in the OCA group", () => {
+    const stop = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 13, action: "create" as const, uncovered: 0 };
+    expect(breakEvenPlan("stop", { ...stop, resends: ["take profit"] }).lines).toEqual([
+      "Break-even 12.34",
+      "Create stop at 12.34",
+      "The take profit is resent",
+    ]);
+    expect(breakEvenPlan("stop", { ...stop, resends: [] }).lines).toHaveLength(2);
+    expect(breakEvenPlan("stop", stop).lines).toHaveLength(2);
+    const trailing = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, distance: 0.4, take_profit_kept: true };
+    expect(breakEvenPlan("trail", { ...trailing, resends: ["take profit"] }).lines).toContain(
+      "The take profit is resent",
+    );
+  });
+
+  test("the line of what is resent names each kind once, and the count", () => {
+    expect(resendLine([])).toBeNull();
+    expect(resendLine(undefined)).toBeNull();
+    expect(resendLine(["take profit"])).toBe("The take profit is resent");
+    expect(resendLine(["take profit", "take profit"])).toBe("The take profits are resent");
+    expect(resendLine(["stop", "trailing stop"])).toBe("The stop and the trailing stop are resent");
   });
 
   test("a preview that is not eligible is a refusal with the backend's reason", () => {
