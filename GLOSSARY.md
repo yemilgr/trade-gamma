@@ -298,7 +298,14 @@ El dinero que cada Apertura puede gastar: un porcentaje fijo del cash de la cuen
 _Evitar_: presupuesto diario, bolsa, asignación
 
 **Cantidad automática (Auto Quantity)**:
-La cantidad que sale del Presupuesto cuando el usuario deja la cantidad en blanco: las acciones o contratos enteros que el Presupuesto paga al precio de entrada.
+La cantidad que sale cuando el usuario deja la cantidad en blanco: en una Apertura de acciones con un Riesgo fijado, la Cantidad por riesgo; si no, las acciones o contratos enteros que el Presupuesto paga al precio de entrada.
+
+**Riesgo (Risk)**:
+Lo que una Apertura de acciones puede perder si se ejecuta su stop: un porcentaje fijo del net liquidation, recalculado en cada Apertura. Sin net liquidation conocido (o si es ≤ 0) no hay Riesgo y se rechaza la Apertura que dimensionaría. No cuenta el deslizamiento ni las comisiones. Es distinto del sentido general de «añadir riesgo» (lo que hace una Apertura y nunca un Cierre).
+_Evitar_: R, riesgo por posición
+
+**Cantidad por riesgo (Risk Quantity)**:
+Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrada y el stop, limitadas por lo que paga el Presupuesto (si lo hay) y por el poder de compra (si IB lo da). Necesita un stop; sin él se rechaza la Apertura.
 
 **Bracket**:
 El stop loss y el take profit de una tenencia, que quedan al otro lado de la entrada (el stop de una larga por debajo, el de una corta por encima). Nace con una Apertura o se pone después sobre una tenencia ya abierta, con las dos patas o con una sola; una tenencia no tiene nunca más de un stop ni más de un take profit.
