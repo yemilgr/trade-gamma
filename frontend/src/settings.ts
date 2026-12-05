@@ -56,8 +56,8 @@ export const BOOLEANS = ['true', 'false'] as const
 
 export interface Setting {
   key: SettingKey
-  /** The environment variable it overrides. */
-  env: string
+  /** The environment variable it overrides; none for the recorded tickers, set in Settings only. */
+  env?: string
   section: string
   /** The tab of its section it's in, for a section with tabs (Trading). */
   tab?: string
@@ -93,7 +93,7 @@ export const SETTINGS: readonly Setting[] = [
     max: 999999,
     effect: 'Reconnects to IB when saved',
   },
-  { key: 'gex_watchlist', env: 'GEX_WATCHLIST', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
+  { key: 'gex_watchlist', section: 'GEX recording', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
   {
     key: 'gex_cycle_seconds', env: 'GEX_CYCLE_SECONDS',
     section: 'GEX recording',
@@ -139,7 +139,7 @@ export const SETTINGS: readonly Setting[] = [
     max: 20,
     effect: APPLIES,
   },
-  { key: 'liq_watchlist', env: 'LIQ_WATCHLIST', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
+  { key: 'liq_watchlist', section: 'Liquidity', label: 'Recorded tickers', kind: 'list', effect: APPLIES },
   {
     key: 'liq_depth_rows', env: 'LIQ_DEPTH_ROWS',
     section: 'Liquidity',
@@ -526,7 +526,10 @@ export function envPlaceholder(env: Values | null, key: SettingKey): string {
   const value = env?.[key]
   if (value === undefined) return '--'
   // A percent the environment leaves unset is disabled
-  return value === null ? 'off' : formatSetting(value)
+  if (value === null) return 'off'
+  // A list of no tickers (the recorded tickers' default)
+  if (Array.isArray(value) && value.length === 0) return 'none'
+  return formatSetting(value)
 }
 
 /** The controls' text for the overrides kept. */

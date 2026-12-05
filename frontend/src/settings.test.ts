@@ -340,6 +340,7 @@ describe("the dialog's model", () => {
   it('shows -- as the environment value without an answer', () => {
     expect(envPlaceholder({ ib_host: 'h' }, 'ib_host')).toBe('h')
     expect(envPlaceholder({}, 'ib_host')).toBe('--')
+    expect(envPlaceholder({ gex_watchlist: [] }, 'gex_watchlist')).toBe('none')
     expect(envPlaceholder(null, 'ib_host')).toBe('--')
   })
 

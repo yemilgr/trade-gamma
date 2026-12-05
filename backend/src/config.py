@@ -23,15 +23,6 @@ def _env_number[N: (int, float)](name: str, default: N) -> N:
         raise ValueError(f"{name} must be {what}, got {value!r}") from None
 
 
-def _env_tickers(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
-    """The comma-separated tickers of the variable, upper case, or default if
-    unset."""
-    value = os.getenv(name)
-    if value is None:
-        return default
-    return tuple(t for t in (part.strip().upper() for part in value.split(",")) if t)
-
-
 def _env_percent(name: str) -> float | None:
     """The variable as a number, None if unset or not a finite one."""
     try:
@@ -68,11 +59,12 @@ class Config:
     ib_host: str = "127.0.0.1"
     # Not trade-kit's (1), so both can be connected at once
     ib_client_id: int = 11
-    # Tickers recorded in their regular hours with no client connected
-    gex_watchlist: tuple[str, ...] = ("SPY", "QQQ")
+    # Tickers recorded in their regular hours with no client connected. Set
+    # in Settings only (no environment variable): none until then
+    gex_watchlist: tuple[str, ...] = ()
     # Stocks and ETFs whose trades are recorded while the market is open,
-    # with no client connected
-    liq_watchlist: tuple[str, ...] = ("SPY", "QQQ")
+    # with no client connected. Set in Settings only: none until then
+    liq_watchlist: tuple[str, ...] = ()
     # Seconds from the start of one cycle of snapshots to the next
     gex_cycle_seconds: float = 60.0
     # Option contracts requested from IB at once, and how long a batch waits
@@ -128,8 +120,6 @@ class Config:
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
-            gex_watchlist=_env_tickers("GEX_WATCHLIST", cls.gex_watchlist),
-            liq_watchlist=_env_tickers("LIQ_WATCHLIST", cls.liq_watchlist),
             gex_cycle_seconds=_env_number("GEX_CYCLE_SECONDS", cls.gex_cycle_seconds),
             gex_batch_size=_env_number("GEX_BATCH_SIZE", cls.gex_batch_size),
             gex_batch_timeout=_env_number("GEX_BATCH_TIMEOUT", cls.gex_batch_timeout),

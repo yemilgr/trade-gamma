@@ -104,8 +104,6 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | --- | --- | --- |
 | `IB_HOST` | `127.0.0.1` | Host de TWS/Gateway |
 | `IB_CLIENT_ID` | `11` | Debe ser distinto del de trade-kit (`1`) para poder correr los dos a la vez |
-| `GEX_WATCHLIST` | `SPY,QQQ` | Tickers que se graban siempre en horario regular |
-| `LIQ_WATCHLIST` | `SPY,QQQ` | Acciones y ETFs cuyas operaciones se graban en horario regular aunque no haya ningún dashboard abierto (§7.10). Vacía: solo las del ticker cargado. Un índice se ignora con un WARNING |
 | `GEX_CYCLE_SECONDS` | `60` | Periodo del ciclo |
 | `GEX_BATCH_SIZE` | `80` | Contratos por lote (las 100 líneas de IB se comparten) |
 | `GEX_BATCH_TIMEOUT` | `3` | Espera por lote desde el último dato que llegó, en segundos |
@@ -423,7 +421,7 @@ Errores:
 Spec 09 (`.scratch/09-mapa-de-liquidez/`), las burbujas y el mapa de liquidez del ticker cargado y de la watchlist de liquidez; operaciones y libro, los dos grabados.
 
 - **Flujo de operaciones** (`TradesStream`): uno por acción o ETF con clientes, compartido entre ellos y cancelado con el último. Pide `reqTickByTickData(contrato, "Last")` solo con el mercado abierto (el `market` del scheduler: `Subscriptions.on_market` lo pide o lo cancela al abrir y cerrar). Un índice de §7.2 no pide nada.
-- **Watchlist de liquidez** (`LIQ_WATCHLIST`): con el mercado abierto, cada ticker de la lista abre su flujo de operaciones y su libro sin clientes. Si el backend arranca con el mercado abierto, los abre en ese momento; al cerrar el mercado se cancelan todos los flujos, también los de los tickers cargados. Un cliente de un ticker de la lista usa su mismo flujo (ni otra suscripción ni otra línea de Level 1) y, al irse el último, el flujo sigue; uno fuera de la lista abre el suyo y lo cancela con su último cliente. Que el flujo use la línea no hace activo al ticker: el ciclo del GEX solo cuenta `GEX_WATCHLIST` y los que tienen clientes. Si IB falla al abrirlo, WARNING, y se reintenta al volver IB.
+- **Watchlist de liquidez** (`liq_watchlist`, que se elige solo en Settings, vacía hasta entonces; un índice se ignora con un WARNING): con el mercado abierto, cada ticker de la lista abre su flujo de operaciones y su libro sin clientes. Si el backend arranca con el mercado abierto, los abre en ese momento; al cerrar el mercado se cancelan todos los flujos, también los de los tickers cargados. Un cliente de un ticker de la lista usa su mismo flujo (ni otra suscripción ni otra línea de Level 1) y, al irse el último, el flujo sigue; uno fuera de la lista abre el suyo y lo cancela con su último cliente. Que el flujo use la línea no hace activo al ticker: el ciclo del GEX solo cuenta `gex_watchlist` y los que tienen clientes. Si IB falla al abrirlo, WARNING, y se reintenta al volver IB.
 - **Línea de Level 1:** el bid/ask con el que se clasifica cada operación es el de la línea de Level 1 del ticker, la que también da el spot: una sola por ticker, que el flujo mantiene abierta mientras exista (`Level1Lines`). ib_async guarda un solo `Ticker` por contrato, y las operaciones llegan en ese mismo `Ticker`.
 - **Grupos:** cada operación va al grupo de su segundo, su lado y su tipo de mercado, que lleva su precio medio ponderado por volumen, su volumen en acciones y su número de operaciones.
   - **Lado** (solo de bolsa): `buy` si el precio es ≥ el ask, `sell` si es ≤ el bid, `mid` entre medias o sin bid/ask todavía.

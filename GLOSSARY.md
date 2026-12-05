@@ -238,7 +238,7 @@ La lista única del usuario de tickers que sigue, mostrada en la barra lateral d
 _Evitar_: lista de seguimiento, favoritos, tickers grabados (que son otra cosa)
 
 **Tickers grabados (recorded tickers)**:
-Los tickers que el backend graba siempre, haya o no un cliente mirándolos (`GEX_WATCHLIST` para el GEX, `LIQ_WATCHLIST` para la liquidez). No tienen relación con la Watchlist del usuario, aunque las variables de entorno lleven "watchlist" en el nombre.
+Los tickers que el backend graba siempre, haya o no un cliente mirándolos (`gex_watchlist` para el GEX, `liq_watchlist` para la liquidez). Se eligen solo en Settings (no hay variable de entorno) y, hasta entonces, no hay ninguno. No tienen relación con la Watchlist del usuario, aunque los ajustes lleven "watchlist" en el nombre.
 _Evitar_: watchlist (que es la lista del usuario)
 
 **Ticker cargado (loaded ticker)**:

@@ -6,14 +6,13 @@ from src import config
 from src.config import Config
 
 
-def test_the_watchlist_and_the_database_have_defaults(monkeypatch):
+def test_the_recorded_tickers_and_the_database_have_defaults(monkeypatch):
     monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
-    monkeypatch.delenv("GEX_WATCHLIST", raising=False)
     monkeypatch.delenv("DB_PATH", raising=False)
 
     loaded = Config.from_env()
 
-    assert loaded.gex_watchlist == ("SPY", "QQQ")
+    assert (loaded.gex_watchlist, loaded.liq_watchlist) == ((), ())
     assert loaded.db_path == Path("data/tradekit.sqlite")
 
 
@@ -34,30 +33,14 @@ def test_the_expected_move_multiple_is_read_from_the_environment(monkeypatch):
     assert Config.from_env().gex_em_multiple == 1.5
 
 
-def test_the_watchlist_is_a_comma_separated_list_of_upper_case_tickers(monkeypatch):
+def test_the_recorded_tickers_are_not_read_from_the_environment(monkeypatch):
     monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
-    monkeypatch.setenv("GEX_WATCHLIST", " spy, iwm ,,SPX ")
+    monkeypatch.setenv("GEX_WATCHLIST", "SPY,QQQ")
+    monkeypatch.setenv("LIQ_WATCHLIST", "SPY,QQQ")
 
-    assert Config.from_env().gex_watchlist == ("SPY", "IWM", "SPX")
+    loaded = Config.from_env()
 
-
-def test_an_empty_watchlist_is_no_tickers(monkeypatch):
-    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
-    monkeypatch.setenv("GEX_WATCHLIST", "")
-
-    assert Config.from_env().gex_watchlist == ()
-
-
-def test_the_liquidity_watchlist_is_spy_and_qqq_unless_set(monkeypatch):
-    monkeypatch.setattr(config, "load_dotenv", lambda *_: None)
-    monkeypatch.delenv("LIQ_WATCHLIST", raising=False)
-    assert Config.from_env().liq_watchlist == ("SPY", "QQQ")
-
-    monkeypatch.setenv("LIQ_WATCHLIST", "")
-    assert Config.from_env().liq_watchlist == ()
-
-    monkeypatch.setenv("LIQ_WATCHLIST", " spy, iwm")
-    assert Config.from_env().liq_watchlist == ("SPY", "IWM")
+    assert (loaded.gex_watchlist, loaded.liq_watchlist) == ((), ())
 
 
 def test_the_candle_history_is_20_sessions_unless_set(monkeypatch):

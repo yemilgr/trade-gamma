@@ -1,6 +1,8 @@
 """The settings the page overrides the environment's with (spec 24, ADR 0013):
 validated here and nowhere else. They are kept in the kept state's `settings`
-row, `{"version": 1, "overrides": {...}}`, which the backend reads at startup."""
+row, `{"version": 1, "overrides": {...}}`, which the backend reads at startup.
+The recorded tickers (`gex_watchlist`, `liq_watchlist`) have no environment
+variable: they are set here only, and their base is Config's default (none)."""
 
 import logging
 import math

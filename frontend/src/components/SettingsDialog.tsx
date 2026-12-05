@@ -471,7 +471,11 @@ export function SettingsDialog({
                       <button
                         type="button"
                         className="settings-reset"
-                        aria-label={`Reset ${setting.label} to the environment's value`}
+                        aria-label={
+                          setting.env
+                            ? `Reset ${setting.label} to the environment's value`
+                            : `Reset ${setting.label} to its default`
+                        }
                         onClick={() => reset(setting)}
                       >
                         Reset
