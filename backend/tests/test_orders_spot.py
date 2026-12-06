@@ -96,3 +96,49 @@ async def test_a_fresh_line_with_no_price_falls_back_to_the_snapshot(ib):
 async def test_with_no_price_anywhere_the_open_is_refused(ib):
     with pytest.raises(Refused, match="No price available for SPY"):
         await orders(ib, None)._spot(stock())
+
+
+# The entry of an Open of shares (spec 52, ticket 03)
+
+
+async def test_a_fresh_line_gives_the_entry_without_asking_ib(ib):
+    ib.snapshot_data["SPY"] = {"ask": 1.0}
+
+    assert await orders(ib, line(ask=100.1, bid=100.0, last=100.05))._entry(stock(), "long") == 100.1
+    assert await orders(ib, line(ask=100.1, bid=100.0, last=100.05))._entry(stock(), "short") == 100.0
+    assert ib.snapshot_requests == []
+
+
+async def test_a_line_without_the_sides_price_gives_its_last(ib):
+    assert await orders(ib, line(last=100.05))._entry(stock(), "long") == 100.05
+    assert ib.snapshot_requests == []
+
+
+async def test_a_stale_line_during_the_session_is_not_the_entry(ib):
+    ib.snapshot_data["SPY"] = {"ask": 99.0, "last": 98.9}
+    stale = line(at=NOW - timedelta(seconds=6), ask=100.1, last=100.0)
+
+    assert await orders(ib, stale)._entry(stock(), "long") == 99.0
+    assert ib.snapshot_requests == ["SPY"]
+
+
+async def test_a_stale_line_with_the_market_closed_is_the_entry(ib):
+    stale = line(at=NOW - timedelta(hours=5), ask=100.1, last=100.0)
+
+    assert await orders(ib, stale, regular=False)._entry(stock(), "long") == 100.1
+    assert ib.snapshot_requests == []
+
+
+async def test_without_a_line_or_a_price_on_it_the_snapshot_is_the_entry(ib):
+    ib.snapshot_data["SPY"] = {"ask": 99.0}
+
+    assert await orders(ib, None)._entry(stock(), "long") == 99.0
+    assert await orders(ib, line())._entry(stock(), "long") == 99.0
+    assert ib.snapshot_requests == ["SPY", "SPY"]
+
+
+async def test_with_no_price_anywhere_the_open_is_refused(ib):
+    ib.snapshot_data["SPY"] = {}
+
+    with pytest.raises(Refused, match="No price available for SPY; order not sent"):
+        await orders(ib, None)._entry(stock(), "long")

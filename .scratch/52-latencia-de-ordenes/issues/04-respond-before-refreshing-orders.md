@@ -4,11 +4,11 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The refresh is a task kept by the app (no orphan task that disappears at shutdown, no unhandled exception: it logs and ends), one at a time; a second request while one runs is folded into it
-- [ ] Still runs when the operation fails or IB is slow to confirm (the order may be gone by now), as the `finally` does today
-- [ ] The response's body and status codes are unchanged
-- [ ] Shutdown cancels a refresh in flight cleanly (`timeout_graceful_shutdown`)
-- [ ] pytest (`test_api.py`): the response doesn't wait for a slow `reqAllOpenOrders`; the refresh still happens; an error in it doesn't reach the client
-- [ ] Docs: `docs/ARCHITECTURE.md` (api)
+- [x] The refresh is a task kept by the app (no orphan task that disappears at shutdown, no unhandled exception: it logs and ends), one at a time; a second request while one runs is folded into it
+- [x] Still runs when the operation fails or IB is slow to confirm (the order may be gone by now), as the `finally` does today
+- [x] The response's body and status codes are unchanged
+- [x] Shutdown cancels a refresh in flight cleanly (`timeout_graceful_shutdown`)
+- [x] pytest (`test_api.py`): the response doesn't wait for a slow `reqAllOpenOrders`; the refresh still happens; an error in it doesn't reach the client
+- [x] Docs: `docs/ARCHITECTURE.md` (api)

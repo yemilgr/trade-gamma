@@ -2,6 +2,8 @@
 ticket 02, ADR 0007), through the API: the same order is resent with only its
 price changed."""
 
+import asyncio
+
 import pytest
 from conftest import until
 from ib_async import Option, Order, Stock
@@ -349,3 +351,23 @@ def test_a_stock_price_on_the_wrong_side_of_a_long_is_refused(live, ib, shares, 
     assert response.status_code == 409
     assert "take profit" in response.json()["error"] or "stop loss" in response.json()["error"]
     assert ib.placed == []
+
+
+def test_the_answer_does_not_wait_for_the_orders_to_be_refreshed(live, ib, held):
+    target = rest(ib, "LMT", 4.0, parentId=77)
+    answer = ib.reqAllOpenOrdersAsync
+    asked = []
+
+    async def once_then_never():
+        """IB answers the change's own request, then leaves the refresh's hanging."""
+        asked.append(1)
+        if len(asked) > 1:
+            await asyncio.Future()
+        return await answer()
+
+    ib.reqAllOpenOrdersAsync = once_then_never
+
+    response = change(live, target, 4.2)
+
+    assert response.status_code == 200
+    assert len(asked) == 2  # the refresh did start, in the background

@@ -153,6 +153,10 @@ class AccountStream:
         self._listening = False
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
+        # The refresh of the orders in the background, and whether another
+        # was asked for while it ran (spec 52, ticket 04)
+        self._refreshing: asyncio.Task | None = None
+        self._refresh_again = False
 
     def last(self) -> dict | None:
         """The last account message; None while nothing is known."""
@@ -206,6 +210,9 @@ class AccountStream:
         if self._pending:
             self._pending.cancel()
             self._pending = None
+        if self._refreshing:
+            self._refreshing.cancel()
+            self._refreshing = None
         if self._account and self.ib.isConnected():
             self.ib.cancelPnL(self._account)
             for con_id in self._singles:
@@ -271,6 +278,32 @@ class AccountStream:
         await self._poll_orders_once()
         if (self._orders, self._trades) != before:
             self._changed()
+
+    def refresh_orders_soon(self):
+        """`refresh_orders` in the background, for an endpoint that has its
+        answer already: one at a time, a request meanwhile making it run once
+        more (it may have asked IB before the order that prompted this). An
+        error is logged, never raised; `stop()` cancels it."""
+        if self._refreshing is not None:
+            self._refresh_again = True
+            return
+        self._refreshing = asyncio.create_task(self._refresh_in_background())
+
+    async def _refresh_in_background(self):
+        try:
+            while True:
+                self._refresh_again = False
+                try:
+                    await self.refresh_orders()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001 - the 5 s poll tries again
+                    log.exception("Refreshing the orders failed")
+                if not self._refresh_again:
+                    return
+        finally:
+            self._refreshing = None
+            self._refresh_again = False
 
     async def _poll_trades_once(self):
         try:

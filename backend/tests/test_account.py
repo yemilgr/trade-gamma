@@ -725,3 +725,61 @@ async def test_executions_ib_never_answers_for_keep_the_last_rows_and_are_warned
 
     assert messages[-1]["trades"][0]["buys"] == 1
     assert any("executions" in warning for warning in warnings(caplog))
+
+
+# Refreshing the orders after an endpoint answered (spec 52, ticket 04)
+
+
+async def test_a_refresh_in_the_background_asks_for_the_orders_without_being_awaited(ib, stream):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    asked = ib.open_orders_requests
+
+    stream.refresh_orders_soon()
+
+    await until(lambda: ib.open_orders_requests > asked)
+    await until(lambda: stream._refreshing is None)
+
+
+async def test_a_refresh_asked_for_while_one_runs_makes_it_run_once_more(ib, stream):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    asked = ib.open_orders_requests
+    ib.open_orders_unanswered = True
+
+    stream.refresh_orders_soon()
+    await until(lambda: ib.open_orders_requests == asked + 1)
+    stream.refresh_orders_soon()
+    stream.refresh_orders_soon()
+
+    assert ib.open_orders_requests == asked + 1  # one at a time
+    assert stream._refresh_again
+
+
+async def test_an_error_in_a_background_refresh_is_logged_not_raised(ib, stream, caplog):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+
+    async def broken():
+        raise RuntimeError("boom")
+
+    stream.refresh_orders = broken
+    stream.refresh_orders_soon()
+    await until(lambda: stream._refreshing is None)
+
+    assert "Refreshing the orders failed" in caplog.text
+
+
+async def test_stopping_cancels_a_refresh_in_flight(ib, stream):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    ib.open_orders_unanswered = True
+    stream.refresh_orders_soon()
+    await until(lambda: ib.open_orders_requests > 1)
+    task = stream._refreshing
+
+    stream.stop()
+    await asyncio.sleep(0)
+
+    assert task.cancelled() or task.done()
+    assert stream._refreshing is None

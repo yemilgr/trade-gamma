@@ -621,7 +621,7 @@ def create_app(
         try:
             return await closer.break_even_stop(con_id, body.quantity)
         finally:
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.get("/api/break-even-trail/{con_id}")
     async def break_even_trail_preview(con_id: int):
@@ -639,7 +639,7 @@ def create_app(
         try:
             return await closer.break_even_trail(con_id, body.quantity)
         finally:
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.get("/api/protect/{con_id}")
     async def protect_preview(con_id: int, kind: str, price: float):
@@ -657,7 +657,7 @@ def create_app(
         try:
             return await closer.protect(con_id, body.kind, body.price, body.quantity)
         finally:
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.get("/api/bracket/{con_id}")
     async def bracket_preview(con_id: int):
@@ -674,7 +674,7 @@ def create_app(
         try:
             return await closer.bracket(con_id, body.stop, body.take_profit, body.quantity)
         finally:
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.delete("/api/orders/{order_id}")
     async def cancel_order(order_id: int):
@@ -686,7 +686,7 @@ def create_app(
             return await closer.cancel(order_id)
         finally:
             # Also when IB was slow to confirm: the order may be gone by now
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.put("/api/orders/{order_id}/price")
     async def change_order_price(order_id: int, body: PriceRequest):
@@ -698,7 +698,7 @@ def create_app(
         try:
             return await closer.change_price(order_id, body.price)
         finally:
-            await account.refresh_orders()
+            account.refresh_orders_soon()
 
     @app.get("/api/account")
     def get_account():

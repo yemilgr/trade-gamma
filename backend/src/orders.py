@@ -240,6 +240,16 @@ def _price_of(ticker: Ticker) -> float | None:
     return None
 
 
+def _entry_price(ticker: Ticker, side: Side) -> float | None:
+    """The side's price of the ticker (the ask for a long, the bid for a
+    short), else its last; None if it has neither."""
+    side_price = ticker.ask if side == "long" else ticker.bid
+    for price in (side_price, ticker.last):
+        if price is not None and not math.isnan(price) and price > 0:
+            return price
+    return None
+
+
 class Orders:
     """The Opens: previewed (nothing sent) or placed. `config` is the
     effective settings, read at each order."""
@@ -591,20 +601,26 @@ class Orders:
         sends nothing, and its last price or close is the price (the snapshot
         takes ~11 s to say the same). Only read: ib_async keeps one Ticker per
         contract."""
+        ticker = await self._usable_line(contract, lambda t: _price_of(t) is not None)
+        return None if ticker is None else _price_of(ticker)
+
+    async def _usable_line(
+        self, contract: Contract, has_price: Callable[[Ticker], bool]
+    ) -> Ticker | None:
+        """The contract's open line if it has the price wanted (`has_price`)
+        and ticked within SPOT_FRESH_SECONDS, or any time outside regular
+        hours; else None and the snapshot decides. Never requests the line."""
         ticker = self._level_1(contract)
-        if ticker is None:
-            return None
-        price = _price_of(ticker)
-        if price is None:
+        if ticker is None or not has_price(ticker):
             return None
         now = self._now()
         if ticker.time is not None and (now - ticker.time).total_seconds() <= SPOT_FRESH_SECONDS:
-            return price
+            return ticker
         try:
             closed = not await self.contracts.in_regular_hours(contract, now)
         except Exception:  # noqa: BLE001 - the snapshot decides then
             return None
-        return price if closed else None
+        return ticker if closed else None
 
     async def _quotes(
         self,
@@ -741,15 +757,20 @@ class Orders:
 
     async def _entry(self, contract: Contract, side: Side) -> float:
         """The price of the entry: the ask for a long, the bid for a short, the
-        last if the side has none."""
+        last if the side has none. From the line the chart already streams when
+        it's fresh (spec 52, ticket 03), else from a snapshot."""
+        line = await self._usable_line(
+            contract, lambda t: _entry_price(t, side) is not None
+        )
+        if line is not None:
+            return _entry_price(line, side)
         [ticker] = await answered(
             self.ib.reqTickersAsync(contract), f"the price of {contract.symbol}"
         )
-        side_price = ticker.ask if side == "long" else ticker.bid
-        for price in (side_price, ticker.last):
-            if price is not None and not math.isnan(price) and price > 0:
-                return price
-        raise Refused(f"No price available for {contract.symbol}; order not sent")
+        price = _entry_price(ticker, side)
+        if price is None:
+            raise Refused(f"No price available for {contract.symbol}; order not sent")
+        return price
 
     @staticmethod
     async def _accepted(parent: Trade):
