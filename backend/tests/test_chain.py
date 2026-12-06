@@ -8,12 +8,17 @@ from itertools import groupby
 import pytest
 from conftest import complete_data, greeks, option_chain, option_key
 
-from src.chain import Chain, NoSpot
+from src.chain import GEX_REQUEST_STEP, GEX_REQUESTS_PER_SECOND, Chain, NoSpot
 from src.contracts import Contracts
 from src.models import ContractRow, GammaSource
 from src.spot import NotSubscribed
 
 NOW = datetime(2026, 10, 22, 19, 44, tzinfo=UTC)
+
+
+async def no_wait(seconds: float):
+    """The pause between a batch's steps, skipped: tests don't wait for IB's pace."""
+    await asyncio.sleep(0)
 
 
 @pytest.fixture
@@ -29,6 +34,7 @@ def chain_with(ib):
             batch_size=batch_size,
             batch_timeout=batch_timeout,
             now=lambda: now,
+            sleep=no_wait,
         )
 
     return chain_with
@@ -115,6 +121,28 @@ async def test_options_are_requested_in_batches_each_cancelled_before_the_next(
 
     assert [len(lines) for lines in batches(ib.market_data_log)] == [4, 2]
     assert len(snapshot.rows) == 6
+
+
+async def test_a_batch_paces_its_requests_to_a_share_of_the_clients_budget(chain_with, ib):
+    strikes = [97 + 0.25 * n for n in range(25)]  # 50 contracts: five steps
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], strikes)]
+    ib.option_data |= complete_data("SPY", "20261022", strikes)
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        await asyncio.sleep(0)
+
+    chain = chain_with(batch_size=100)
+    chain._sleep = sleep
+    snapshot = await chain.snapshot("SPY")
+
+    assert len(snapshot.rows) == 2 * len(strikes)
+    assert waits and all(
+        GEX_REQUEST_STEP / wait <= GEX_REQUESTS_PER_SECOND + 1e-9 for wait in waits
+    )
+    assert len(waits) == -(-len(snapshot.rows) // GEX_REQUEST_STEP) - 1
 
 
 async def test_two_batches_are_never_in_flight_at_once_even_for_two_tickers(
@@ -550,7 +578,7 @@ async def test_an_expiration_the_snapshot_before_did_not_have_gets_the_strike_wi
     # 26th is new
     ib.option_chains["SPY"] = [option_chain("SPY", [*EXPIRATIONS, "20261026"], STRIKES)]
     with_iv(ib, 0.2, expirations=[*EXPIRATIONS, "20261026"])
-    chain = Chain(ib, Contracts(ib, strike_window_pct=3, em_multiple=2), 80, 0.05, now=clock.now)
+    chain = Chain(ib, Contracts(ib, strike_window_pct=3, em_multiple=2), 80, 0.05, now=clock.now, sleep=no_wait)
     await chain.snapshot("SPY")
     clock.advance(24 * 3600)
 

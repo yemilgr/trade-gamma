@@ -4,13 +4,13 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The order messages go to the front of the client's queue (`appendleft`), still counted by the 45/s window; every other message keeps its order
-- [ ] Done in one place the connection owns (a `Client` subclass or a narrow wrapper in `ib_conn.py`), not scattered through callers; `ib_async` itself untouched
-- [ ] The GEX batches pace themselves under the limit (a share of it, a constant next to `GEX_BATCH_SIZE`'s use) so that a slot is nearly always free for an order; the batch's result is unchanged
-- [ ] With a full queue, an order is sent in the next free slot, before the lines queued earlier (test with the fake client: 200 queued data requests, then a `placeOrder`)
-- [ ] A Bracket's three messages stay in order among themselves (parent first, `transmit` on the last)
-- [ ] Never more than 45 messages in any 1 s window
-- [ ] A short ADR if the connection's client class changes
-- [ ] pytest (`test_ib_conn.py`, `test_chain.py`); docs: `docs/ARCHITECTURE.md`, CLAUDE.md's gotchas (the queue)
+- [x] The order messages go to the front of the client's queue (`appendleft`), still counted by the 45/s window; every other message keeps its order
+- [x] Done in one place the connection owns (a `Client` subclass or a narrow wrapper in `ib_conn.py`), not scattered through callers; `ib_async` itself untouched
+- [x] The GEX batches pace themselves under the limit (a share of it, a constant next to `GEX_BATCH_SIZE`'s use) so that a slot is nearly always free for an order; the batch's result is unchanged
+- [x] With a full queue, an order is sent in the next free slot, before the lines queued earlier (test with the fake client: 200 queued data requests, then a `placeOrder`)
+- [x] A Bracket's three messages stay in order among themselves (parent first, `transmit` on the last)
+- [x] Never more than 45 messages in any 1 s window
+- [x] A short ADR if the connection's client class changes
+- [x] pytest (`test_ib_conn.py`, `test_chain.py`); docs: `docs/ARCHITECTURE.md`, CLAUDE.md's gotchas (the queue)

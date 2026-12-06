@@ -187,10 +187,12 @@ def test_each_option_plan_logs_the_stages_it_took(serve, ports, ib, caplog):
     )
     with serve(ports.listen(), **TRADING) as client:
         ready(ib, client)
-        with caplog.at_level("DEBUG", logger="src.orders"):
+        with caplog.at_level("DEBUG", logger="src.timing"):
             buy(client)
 
-    [message] = [r.getMessage() for r in caplog.records if r.name == "src.orders"]
+    [message] = [
+        r.getMessage() for r in caplog.records if r.name == "src.timing" and "option plan" in r.getMessage()
+    ]
     assert message.startswith("option plan SPY call: spot=")
     for stage in ("window=", "quotes=", "rank=", "requested=", "sent=", "timed_out=False", "total"):
         assert stage in message

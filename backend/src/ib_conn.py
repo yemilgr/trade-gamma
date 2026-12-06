@@ -2,11 +2,14 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Literal
 
-from ib_async import IB
+from ib_async import IB, Client
+from ib_async.util import getLoop
 from ib_async.ib import StartupFetchNONE
 
 from .config import Config
@@ -30,6 +33,93 @@ MAX_RETRY_WAIT = 60
 RECONNECT_TIMEOUT = PROBE_TIMEOUT + CONNECT_TIMEOUT + 1
 
 log = logging.getLogger(__name__)
+
+# The first field of the messages that place and cancel orders (spec 52, ticket 02)
+ORDER_MESSAGES = ("3\0", "4\0")
+# Sends remembered for the timing log: those never asked for are dropped
+SENDS_KEPT = 200
+
+
+@dataclass
+class OrderSend:
+    """What the client knows of an order message: how many were waiting in
+    its queue when the order was queued, and when it went out."""
+
+    queued: int
+    sent_at: float = 0.0
+
+
+class PriorityClient(Client):
+    """ib_async's client, whose queue (45 messages a second, in order of
+    arrival) lets orders jump ahead of the market data requests waiting in it
+    (spec 52, ticket 02, ADR 0018). `placeOrder` and `cancelOrder` keep their
+    order among themselves (a Bracket's parent goes first, the transmitting
+    leg last) and still count in the 1 s window. It also logs when it starts
+    and stops throttling, and remembers where each order message was sent."""
+
+    def __init__(self, wrapper):
+        super().__init__(wrapper)
+        self.throttleStart += self._on_throttle_start
+        self.throttleEnd += self._on_throttle_end
+        self._throttled_at = 0.0
+        # By order id, the placeOrder messages' queue position and send time
+        self._order_sends: dict[int, OrderSend] = {}
+        # The placeOrder messages still in the queue, with the record each fills in
+        self._unsent: list[tuple[str, OrderSend]] = []
+
+    def sendMsg(self, msg: str):
+        if msg and msg.startswith(ORDER_MESSAGES):
+            self._queue_order(msg)
+            msg = ""
+        super().sendMsg(msg)
+        if self._unsent:
+            now = time.monotonic()
+            queued = self._msgQ
+            for waiting, record in list(self._unsent):
+                if not any(m is waiting for m in queued):
+                    record.sent_at = now
+                    self._unsent.remove((waiting, record))
+
+    def _queue_order(self, msg: str):
+        """Put an order message after the order messages already waiting, ahead
+        of every other message."""
+        queue = self._msgQ
+        ahead = 0
+        for waiting in queue:
+            if not waiting.startswith(ORDER_MESSAGES):
+                break
+            ahead += 1
+        if msg.startswith("3\0"):
+            record = OrderSend(queued=len(queue))
+            self._order_sends[int(msg.split("\0", 2)[1])] = record
+            self._unsent.append((msg, record))
+            while len(self._order_sends) > SENDS_KEPT:
+                del self._order_sends[next(iter(self._order_sends))]
+        queue.insert(ahead, msg)
+
+    def take_send(self, order_id: int) -> OrderSend | None:
+        """The record of order_id's placeOrder message, once it has been sent;
+        None before, or if it isn't known."""
+        record = self._order_sends.get(order_id)
+        if record is None or not record.sent_at:
+            return None
+        return self._order_sends.pop(order_id)
+
+    def _on_throttle_start(self):
+        self._throttled_at = getLoop().time()
+        log.info("Throttling IB requests: %d queued", len(self._msgQ))
+
+    def _on_throttle_end(self):
+        log.info("Stopped throttling after %.1f s", getLoop().time() - self._throttled_at)
+
+
+def make_ib() -> IB:
+    """An IB whose client sends orders ahead of its queued requests."""
+    ib = IB()
+    client = PriorityClient(ib.wrapper)
+    client.apiEnd += ib.disconnectedEvent
+    ib.client = client
+    return ib
 
 
 async def port_listening(host: str, port: int, timeout: float) -> bool:
@@ -58,7 +148,7 @@ def account_mode(accounts: list[str]) -> Mode | None:
 class IBConnection:
     def __init__(self, config: Config, ib: IB | None = None, ports=IB_PORTS, sleep=None):
         self.config = config
-        self.ib = ib or IB()
+        self.ib = ib or make_ib()
         # Candidate API ports in the order they are preferred, each with its
         # mode (None for a plain sequence of ports: no mode to check)
         self.ports: dict[int, Mode | None] = (

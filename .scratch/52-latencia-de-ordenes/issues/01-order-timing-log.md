@@ -4,10 +4,10 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A `_Timing`-style helper (`orders.py` has one for option plans) shared by `Orders` and the closer, one line per order: `Open AAPL long: plan=0.210s queued=12 sent=0.004s ack=0.090s (total 0.31s)`
-- [ ] The client's `throttleStart` / `throttleEnd` events logged: `Throttling IB requests: 87 queued` / `Stopped throttling after 1.9 s`
-- [ ] Nothing at INFO per order that wasn't there; no change of behaviour
-- [ ] pytest with the fake `ib_async.IB` (`tests/conftest.py`): the line has every stage; a throttled send reports its queue
-- [ ] Docs: `docs/ARCHITECTURE.md` (orders, closing)
+- [x] A `_Timing`-style helper (`orders.py` has one for option plans) shared by `Orders` and the closer, one line per order: `Open AAPL long: plan=0.210s queued=12 sent=0.004s ack=0.090s (total 0.31s)`
+- [x] The client's `throttleStart` / `throttleEnd` events logged: `Throttling IB requests: 87 queued` / `Stopped throttling after 1.9 s`
+- [x] Nothing at INFO per order that wasn't there; no change of behaviour
+- [x] pytest with the fake `ib_async.IB` (`tests/conftest.py`): the line has every stage; a throttled send reports its queue
+- [x] Docs: `docs/ARCHITECTURE.md` (orders, closing)

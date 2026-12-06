@@ -39,6 +39,7 @@ from .options import (
     tally,
 )
 from .refused import Refused
+from .timing import OrderTiming, Timing as _Timing
 
 Side = Literal["long", "short"]
 
@@ -316,12 +317,16 @@ class Orders:
         if self._sending:
             raise Refused("Another order is being sent: wait for IB to answer")
         self._sending = True
+        what = f"Open {request.symbol.strip().upper()} {request.option or request.side}"
+        timing = OrderTiming(what, self.ib)
         try:
             message = self._account()
             plan = await self._plan(request, message)
+            timing.planned()
             trades = [
                 self.ib.placeOrder(plan.contract, order) for order in bracket(self.ib, plan)
             ]
+            timing.placed(trades[0])
             await self._accepted(trades[0])
             return plan.told(message["mode"]) | {"order_id": trades[0].order.orderId}
         finally:
@@ -774,25 +779,6 @@ class Orders:
         status = parent.orderStatus.status
         if status in REJECTED:
             raise Refused(f"IB did not accept the order ({status})")
-
-
-class _Timing:
-    """The stages of an option plan with how long each took, logged at DEBUG
-    (the backend logs panel) as one line: what the time went on."""
-
-    def __init__(self, what: str):
-        self.what = what
-        self.last = self.start = time.monotonic()
-        self.stages: list[str] = []
-
-    def stage(self, name: str, **counts):
-        now = time.monotonic()
-        extra = "".join(f" {key}={value}" for key, value in counts.items())
-        self.stages.append(f"{name}={now - self.last:.3f}s{extra}")
-        self.last = now
-
-    def done(self):
-        log.debug("%s: %s (total %.3fs)", self.what, ", ".join(self.stages), time.monotonic() - self.start)
 
 
 def _forget(ticker: Ticker):

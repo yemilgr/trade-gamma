@@ -41,6 +41,7 @@ Cross-cutting gotchas:
 
 - uvicorn and ib_async share one event loop, started in `main.py`'s `asyncio.run`. Never `util.patchAsyncio()` / `nest_asyncio`.
 - ib_async keeps one `Ticker` and one request id per contract: a second streaming line, or a batch that clears fields, can take over another consumer's. Go through `Level1Lines`, `Chain` and `answers.answered` / `all_open_orders` as the architecture doc describes.
+- The `IB`'s client is `PriorityClient` (`ib_conn.make_ib`, ADR 0018): orders jump the 45-a-second request queue, the GEX paces its requests. Build an `IB` through `make_ib()`, never `IB()`.
 - Every IB request a snapshot depends on goes through `answers.answered` (30 s): IB can leave one unanswered for ever.
 - The IB connection is not read-only (ADR 0006); orders go through the backend path that enforces the risk limits.
 - IB error codes (10089, 10092, 10190, 309, 202, 399, 10167, 2000-2199) and `OFF_EXCHANGES` / `AUCTION_WORDS` are guesses until checked against TWS.

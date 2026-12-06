@@ -2,7 +2,7 @@
 
 import asyncio
 import math
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
@@ -99,6 +99,13 @@ def _row(ticker: Ticker, spot: float, ts: datetime) -> ContractRow:
     )
 
 
+# A batch's requests go out in steps of this many lines, paced to at most
+# GEX_REQUESTS_PER_SECOND lines a second: a share of the client's 45 messages a
+# second, so that a slot is nearly always free for an order (spec 52, ticket 02)
+GEX_REQUEST_STEP = 10
+GEX_REQUESTS_PER_SECOND = 30
+
+
 class Chain:
     """Snapshots of tickers' options in the strike window, from IB's market
     data on the option chain: batch by batch, one batch at a time."""
@@ -110,8 +117,10 @@ class Chain:
         batch_size: int,
         batch_timeout: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable] = asyncio.sleep,
     ):
         self.ib = ib
+        self._sleep = sleep
         self.contracts = contracts
         self.batch_size = batch_size
         self.batch_timeout = batch_timeout
@@ -212,13 +221,8 @@ class Chain:
         # close outside them, when live lines bring no greeks (nor frozen
         # ones the open interest)
         self.ib.reqMarketDataType(FROZEN)
-        # Tick 101 is the open interest
-        tickers = [self.ib.reqMktData(option, "101") for option in options]
-        # Nothing IB sends can arrive before this returns to the event loop
-        for ticker in tickers:
-            _forget(ticker)
-        fields = dict.fromkeys(tickers, 0)
-        missing = 3 * len(tickers)
+        fields: dict[Ticker, int] = {}
+        missing = 3 * len(options)
         progress = asyncio.Event()
 
         def on_update(ticker: Ticker):
@@ -231,9 +235,20 @@ class Chain:
                 fields[ticker] = sent
                 progress.set()
 
-        for ticker in tickers:
-            ticker.updateEvent += on_update
+        tickers: list[Ticker] = []
         try:
+            for start in range(0, len(options), GEX_REQUEST_STEP):
+                if start:
+                    await self._sleep(GEX_REQUEST_STEP / GEX_REQUESTS_PER_SECOND)
+                for option in options[start : start + GEX_REQUEST_STEP]:
+                    # Tick 101 is the open interest
+                    ticker = self.ib.reqMktData(option, "101")
+                    tickers.append(ticker)
+                    # Nothing IB sends can arrive before this returns to the
+                    # event loop, but a later step lets it
+                    _forget(ticker)
+                    fields[ticker] = 0
+                    ticker.updateEvent += on_update
             # ib_async sends 45 requests a second at most, so the last of a
             # batch can go out seconds after the first: the wait is from
             # the last field that arrived, not from the request

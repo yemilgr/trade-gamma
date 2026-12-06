@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from conftest import NOW, Clock, complete_data, option_chain, until, warnings
 from test_api import weekday_bars
+from test_chain import no_wait
 from test_store import snapshot_of
 
 from src.candles import CandleCache
@@ -48,7 +49,7 @@ def watchlist():
 
 @pytest.fixture
 def scheduler(ib, contracts, subscriptions, clock, store, candle_cache, watchlist):
-    chain = Chain(ib, contracts, batch_size=80, batch_timeout=0.05, now=clock.now)
+    chain = Chain(ib, contracts, batch_size=80, batch_timeout=0.05, now=clock.now, sleep=no_wait)
     return Scheduler(
         chain,
         contracts,

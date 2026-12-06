@@ -24,6 +24,7 @@ from .contracts import INDICES
 from .models import multiplier
 from .options import on_tick, option_tick
 from .refused import Refused
+from .timing import OrderTiming
 from .rejections import WARNING_CODES
 
 log = logging.getLogger(__name__)
@@ -120,12 +121,15 @@ class Closer:
         if con_id in self._closing:
             raise Refused("This holding is already being closed: wait for IB to answer")
         self._closing.add(con_id)
+        timing = OrderTiming("Close", self.ib)
         try:
-            return await self._close(con_id, quantity, half)
+            return await self._close(con_id, quantity, half, timing)
         finally:
             self._closing.discard(con_id)
 
-    async def _close(self, con_id: int, quantity: float, half: bool) -> dict:
+    async def _close(
+        self, con_id: int, quantity: float, half: bool, timing: OrderTiming
+    ) -> dict:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = self._holding(con_id, quantity)
@@ -150,11 +154,14 @@ class Closer:
             if shrunk:
                 await self.sleep(SHRINK_SETTLE_SECONDS)
 
+        timing.what = f"{'Close Half' if half and amount != size else 'Close'} {name}"
+        timing.planned()
         order = MarketOrder(action, amount)
         # Said outright: with no TIF, TWS applies its order preset and cancels
         # the order with error 10349 ("TIF was set to DAY based on order preset")
         order.tif = "DAY"
         trade = self.ib.placeOrder(contract, order)
+        timing.placed(trade)
         log.info(
             "%s: %s %s %s @ MKT (ID: %s)",
             "Close Half" if half and amount != size else "Close",
@@ -476,8 +483,11 @@ class Closer:
                 errors.append(text)
 
         self.ib.errorEvent += on_error
+        timing = OrderTiming(f"{what} {name}", self.ib)
+        timing.planned()
         try:
             trade = self.ib.placeOrder(contract, order)
+            timing.placed(trade)
             log.info(
                 "BE: %s %s %s %s @ %s (ID: %s)",
                 order.orderType, order.action, order.totalQuantity, name, order.auxPrice,
