@@ -81,6 +81,34 @@ def routable(contract):
     return routed
 
 
+class _ShrinkSettle:
+    """Which of the legs a Close Half shrank IB has reported as live again
+    since (`Submitted` / `PreSubmitted`): the sign that its risk check counts
+    the new size and the market can be sent."""
+
+    def __init__(self, ib: IB):
+        self.ib = ib
+        self.expected: set[int] = set()
+        self.acked: set[int] = set()
+        ib.orderStatusEvent += self._on_status
+
+    def expect(self, order_id: int):
+        self.expected.add(order_id)
+
+    def _on_status(self, trade: Trade):
+        if trade.order.orderId in self.expected and trade.orderStatus.status in (
+            "Submitted",
+            "PreSubmitted",
+        ):
+            self.acked.add(trade.order.orderId)
+
+    def done(self) -> bool:
+        return self.expected <= self.acked
+
+    def detach(self):
+        self.ib.orderStatusEvent -= self._on_status
+
+
 class Closer:
     def __init__(
         self,
@@ -150,9 +178,16 @@ class Closer:
             # Closing everything (a single share or contract has no half)
             await self._cancel_bracket(contract, name)
         else:
-            shrunk = await self._shrink_for_half(contract, action, name, size - amount)
-            if shrunk:
-                await self.sleep(SHRINK_SETTLE_SECONDS)
+            settle = _ShrinkSettle(self.ib)
+            try:
+                shrunk = await self._shrink_for_half(contract, action, name, size - amount, settle)
+                if shrunk:
+                    # IB echoes a shrunk leg before its risk check counts the new
+                    # size: its own status (the replacement's Submitted) says it
+                    # has, SHRINK_SETTLE_SECONDS the longest to wait for it
+                    await self._wait_until(settle.done, SHRINK_SETTLE_SECONDS)
+            finally:
+                settle.detach()
 
         timing.what = f"{'Close Half' if half and amount != size else 'Close'} {name}"
         timing.planned()
@@ -1095,12 +1130,38 @@ class Closer:
     async def _wait_until(
         self, condition: Callable[[], bool], seconds: float | None = None
     ) -> bool:
+        """Wait until condition() holds, False after `seconds`. It is looked at
+        again as soon as IB reports an order (status, open order or error: spec
+        52, ticket 06), and every POLL_SECONDS besides, for what no event tells."""
         deadline = self.now().timestamp() + (seconds or CANCEL_TIMEOUT_SECONDS)
-        while not condition():
-            if self.now().timestamp() >= deadline:
-                return False
-            await self.sleep(POLL_SECONDS)
-        return True
+        if condition():
+            return True
+        changed = asyncio.Event()
+
+        def on_event(*_):
+            changed.set()
+
+        events = [self.ib.orderStatusEvent, self.ib.openOrderEvent, self.ib.errorEvent]
+        for event in events:
+            event += on_event
+        try:
+            while not condition():
+                if self.now().timestamp() >= deadline:
+                    return False
+                changed.clear()
+                waiting = {
+                    asyncio.ensure_future(self.sleep(POLL_SECONDS)),
+                    asyncio.ensure_future(changed.wait()),
+                }
+                try:
+                    await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for task in waiting:
+                        task.cancel()
+            return True
+        finally:
+            for event in events:
+                event -= on_event
 
     async def cancel(self, order_id: int) -> dict:
         """Cancel a live order of the account, whichever application placed it,
@@ -1376,7 +1437,9 @@ class Closer:
                 "not sent and the stop still protects it"
             )
 
-    async def _shrink_for_half(self, contract, action: str, name: str, remaining: int) -> bool:
+    async def _shrink_for_half(
+        self, contract, action: str, name: str, remaining: int, settle: "_ShrinkSettle"
+    ) -> bool:
         """Shrink the legs for a Close Half; whether any was shrunk or cancelled."""
         resting = self._resting(contract)
         # A partly filled Open's legs protect its filled part, but can't be
@@ -1387,7 +1450,7 @@ class Closer:
             )
         legs = _active_legs(resting, action)
         filled_before = [leg.orderStatus.filled for leg in legs]
-        confirmed, touched = await self._shrink_bracket_legs(legs, remaining, name)
+        confirmed, touched = await self._shrink_bracket_legs(legs, remaining, name, settle)
         if any(leg.orderStatus.filled > before for leg, before in zip(legs, filled_before)):
             raise Refused(
                 f"An SL/TP on {name} filled while its Bracket shrank; Close Half was "
@@ -1401,7 +1464,7 @@ class Closer:
         return touched
 
     async def _shrink_bracket_legs(
-        self, legs: list[Trade], remaining: int, name: str
+        self, legs: list[Trade], remaining: int, name: str, settle: "_ShrinkSettle"
     ) -> tuple[bool, bool]:
         """Shrink the legs to cover at most `remaining`. A Bracket (grouped by
         its parent, else its OCA group) covers its largest leg; the excess
@@ -1442,6 +1505,7 @@ class Closer:
                 smaller = copy.copy(leg.order)
                 smaller.totalQuantity = size
                 smaller.transmit = True  # SL legs were placed untransmitted
+                settle.expect(smaller.orderId)
                 self.ib.placeOrder(routable(leg.contract), smaller)
                 changes.append((leg, size))
                 log.info("Shrinking %s [%s] on %s to %s", smaller.orderType, smaller.orderId, name, size)

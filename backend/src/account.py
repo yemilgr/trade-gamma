@@ -5,11 +5,11 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
-from .answers import all_open_orders, answered
+from .answers import _each_once, all_open_orders, answered
 from .closing import modifiable
 from .models import ET, multiplier
 from .streams import Listener
@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 
 # The most often a client is sent the account: IB streams a value at a time
 SEND_EVERY_SECONDS = 1.0
+# The most often it is sent for what this client's own orders change (spec 52,
+# ticket 05): IB reports them as they happen, a burst of statuses is one message
+ORDER_SEND_EVERY_SECONDS = 0.2
 
 # How often the open orders are asked for again: IB keeps the orders of other
 # applications out of the events, so this is how they appear and go
@@ -153,8 +156,12 @@ class AccountStream:
         self._listening = False
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
+        # When the send waiting is due
+        self._pending_due = datetime.min.replace(tzinfo=UTC)
         # The refresh of the orders in the background, and whether another
         # was asked for while it ran (spec 52, ticket 04)
+        # The rows of the other applications' orders, as the last poll found them
+        self._others: list[dict] = []
         self._refreshing: asyncio.Task | None = None
         self._refresh_again = False
 
@@ -191,11 +198,15 @@ class AccountStream:
             self.ib.pnlEvent += self._on_pnl
             self.ib.updatePortfolioEvent += self._on_portfolio
             self.ib.pnlSingleEvent += self._on_single
+            self.ib.openOrderEvent += self._on_order
+            self.ib.orderStatusEvent += self._on_order
+            self.ib.execDetailsEvent += self._on_order
         self._stale = False
         # The new connection knows nothing of the old one's subscriptions
         self._single_pnl.clear()
         self._singles.clear()
         self._orders = []
+        self._others = []
         self._trades = []
         await self._request()
 
@@ -206,6 +217,9 @@ class AccountStream:
         self.ib.pnlEvent -= self._on_pnl
         self.ib.updatePortfolioEvent -= self._on_portfolio
         self.ib.pnlSingleEvent -= self._on_single
+        self.ib.openOrderEvent -= self._on_order
+        self.ib.orderStatusEvent -= self._on_order
+        self.ib.execDetailsEvent -= self._on_order
         self._stop_polling()
         if self._pending:
             self._pending.cancel()
@@ -269,7 +283,10 @@ class AccountStream:
         except ConnectionError as error:
             log.warning("IB didn't give the open orders: %s", error)
             return
-        self._orders = [self._order_row(trade) for trade in trades if self._is_live(trade)]
+        live = [trade for trade in trades if self._is_live(trade)]
+        self._orders = [self._order_row(trade) for trade in live]
+        # What other applications have open, for the events to keep as they are
+        self._others = [self._order_row(trade) for trade in live if not self._is_own(trade)]
         await self._poll_trades_once()
 
     async def refresh_orders(self):
@@ -314,15 +331,32 @@ class AccountStream:
         # Not the request's answer: each one has fresh fills with empty
         # commission reports, and IB's reports (with the realized P&L) are
         # applied to the fills ib_async keeps, which this lists
-        fills = self.ib.fills()
+        self._summarize_fills()
+
+    def _summarize_fills(self):
+        """The day's fills the library keeps, as the trades the account lists."""
         today = self.now().astimezone(ET).date()
         mine = [
             fill
-            for fill in fills
+            for fill in self.ib.fills()
             if fill.execution.acctNumber in ("", self._account)
             and fill.time.astimezone(ET).date() == today
         ]
         self._trades = _trade_summary(mine)
+
+    def _is_own(self, trade: Trade) -> bool:
+        return trade.order.clientId == self.client_id()
+
+    def _on_order(self, *_):
+        """This client's order changed (placed, filled, cancelled…): its rows
+        and the day's trades are rebuilt from what ib_async keeps, with no
+        request to IB. The orders of other applications stay as the last poll
+        found them: IB keeps them out of the events."""
+        own = _each_once([t for t in self.ib.openTrades() if self._is_own(t)])
+        rows = [self._order_row(trade) for trade in own if self._is_live(trade)]
+        self._orders = rows + self._others
+        self._summarize_fills()
+        self._changed(ORDER_SEND_EVERY_SECONDS)
 
     def _is_live(self, trade: Trade) -> bool:
         mine = trade.order.account in ("", self._account)
@@ -463,17 +497,23 @@ class AccountStream:
             self._daily_pnl = _number(pnl.dailyPnL)
             self._changed()
 
-    def _changed(self):
-        """Something of the account changed: send it, but not more often
-        than every SEND_EVERY_SECONDS, the changes in between as one."""
-        if self._pending:
-            return
-        wait = SEND_EVERY_SECONDS
+    def _changed(self, every: float = SEND_EVERY_SECONDS):
+        """Something of the account changed: send it, but not more often than
+        every `every` seconds, the changes in between as one. A change that
+        wants it sooner brings a send already waiting forward."""
+        wait = every
         if self._last_sent is not None:
             wait -= (self.now() - self._last_sent).total_seconds()
+        due = self.now() + timedelta(seconds=wait)
+        if self._pending:
+            if due >= self._pending_due:
+                return
+            self._pending.cancel()
+            self._pending = None
         if wait <= 0:
             self._send_state()
         else:
+            self._pending_due = due
             self._pending = asyncio.create_task(self._send_later(wait))
 
     async def _send_later(self, wait: float):

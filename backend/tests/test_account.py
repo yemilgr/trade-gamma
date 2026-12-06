@@ -7,6 +7,7 @@ import pytest
 from conftest import NOW, make_fill, make_trade, until, warnings
 from ib_async import Future, Option, Stock
 
+from src import account
 from src.account import AccountStream
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
@@ -783,3 +784,92 @@ async def test_stopping_cancels_a_refresh_in_flight(ib, stream):
 
     assert task.cancelled() or task.done()
     assert stream._refreshing is None
+
+
+# This client's own orders, as IB reports them (spec 52, ticket 05)
+
+
+def own_order(ib, quantity: int = 1):
+    from ib_async import Order
+
+    trade = ib.rest(
+        SPY, Order(action="BUY", totalQuantity=quantity, orderType="LMT", lmtPrice=1.0, permId=5)
+    )
+    # What the 5 s poll asks IB for finds it too
+    ib.open_orders.append(trade)
+    return trade
+
+
+async def test_a_status_event_of_an_own_order_sends_the_account_within_a_fifth_of_a_second(
+    ib, stream, messages, clock
+):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    sent = len(messages)
+    trade = own_order(ib)
+
+    ib.orderStatusEvent.emit(trade)
+    await until(lambda: len(messages) == sent + 1)
+
+    assert [row["id"] for row in messages[-1]["orders"]] == [5]
+    assert clock.sleeps == [account.ORDER_SEND_EVERY_SECONDS]
+
+
+async def test_a_burst_of_statuses_is_one_message(ib, stream, messages):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    sent = len(messages)
+    legs = [own_order(ib) for _ in range(3)]
+    for leg in legs:
+        leg.order.permId = 0
+    legs[0].order.permId, legs[1].order.permId, legs[2].order.permId = 5, 6, 7
+
+    for leg in legs:
+        ib.openOrderEvent.emit(leg)
+        ib.orderStatusEvent.emit(leg)
+    await until(lambda: len(messages) > sent)
+    await asyncio.sleep(0.05)
+
+    assert len(messages) == sent + 1
+    assert len(messages[-1]["orders"]) == 3
+
+
+async def test_a_cancelled_own_order_leaves_the_list_at_once(ib, stream, messages):
+    ib.accounts = ["DU815011"]
+    trade = own_order(ib)
+    await stream.start()
+    assert [row["id"] for row in messages[-1]["orders"]] == [5]
+    trade.orderStatus.status = "Cancelled"
+    ib.orderStatusEvent.emit(trade)
+    await until(lambda: messages[-1]["orders"] == [])
+
+
+async def test_an_order_of_another_application_comes_with_the_poll_and_stays_through_events(
+    ib, stream, messages
+):
+    from ib_async import Order
+
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    outside = make_trade(SPY, order_type="LMT", limit=1.0, perm_id=9)
+    outside.order.clientId = 99
+    ib.open_orders.append(outside)
+
+    await stream.refresh_orders()
+    await until(lambda: [r["id"] for r in messages[-1]["orders"]] == [9])
+    trade = own_order(ib)
+    ib.orderStatusEvent.emit(trade)
+
+    await until(lambda: sorted(r["id"] for r in messages[-1]["orders"]) == [5, 9])
+
+
+async def test_once_stopped_the_orders_events_are_not_listened_to(ib, stream, messages):
+    ib.accounts = ["DU815011"]
+    await stream.start()
+    stream.stop()
+    sent = len(messages)
+
+    ib.orderStatusEvent.emit(own_order(ib))
+    await asyncio.sleep(0.05)
+
+    assert len(messages) == sent
