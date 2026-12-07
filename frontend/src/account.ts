@@ -323,6 +323,8 @@ export function breakEvenPlan(
   } else {
     lines.push(`Trail from ${price}, ${CENTS.format(preview.distance ?? 0)} behind`);
     if (preview.take_profit_kept) lines.push("The take profit stays");
+    if (preview.uncovered)
+      lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a trailing stop`);
   }
   const resent = resendLine(preview.resends);
   if (resent) lines.push(resent);

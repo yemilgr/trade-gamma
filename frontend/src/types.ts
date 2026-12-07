@@ -80,8 +80,8 @@ export type BreakEvenPreview = {
   break_even: number
   quantity: number
   last: number
-  // BE Stop only: move the stop legs, or create one; uncovered is how much of
-  // the holding the legs leave without a stop
+  // BE Stop only: move the stop legs, or create one. uncovered (BE Trail too)
+  // is how much of the holding is left without the stop
   action?: 'move' | 'create'
   uncovered?: number
   // BE Trail only: how far behind the last price the stop starts, and whether
@@ -106,6 +106,8 @@ export type ProtectPreview = {
   action: 'move' | 'replace' | 'create'
   distance: number | null
   replaces: 'stop' | 'trail' | null
+  // How many a new order is for: what the order beside it covers (ADR 0020)
+  size?: number
   // The orders cancelled and sent again in the new order's OCA group (spec
   // 38): ['take profit'], ['stop', 'trailing stop'], none for a move
   resends?: string[]

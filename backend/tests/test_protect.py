@@ -246,7 +246,7 @@ def test_a_created_stop_adopts_a_take_profit_in_a_foreign_group(api, ib):
     assert not revised(ib, target)
 
 
-def test_a_second_order_joins_the_group_of_the_first_without_cancelling_anything(api, ib, events):
+def test_a_second_order_resends_the_first_and_both_are_born_in_a_new_group(api, ib, events):
     long_spy(ib)
     assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
     (stop,) = live(ib, "STP")
@@ -255,10 +255,31 @@ def test_a_second_order_joins_the_group_of_the_first_without_cancelling_anything
     assert protect(api, SPY, "take_profit", 106.0, 10).status_code == 200
 
     (limit,) = live(ib, "LMT")
-    assert limit.order.ocaGroup == stop.order.ocaGroup
-    assert [(w, k) for w, k, _ in events] == [("place", "LMT")]
-    assert not stop.isDone()
+    (resent,) = live(ib, "STP")
+    assert stop.isDone()
+    assert limit.order.ocaGroup == resent.order.ocaGroup
+    assert [(w, k) for w, k, _ in events] == [("cancel", "STP"), ("place", "STP"), ("place", "LMT")]
     assert exposure(ib) == 10
+
+
+@pytest.mark.parametrize(
+    "first, first_price, second, second_price",
+    [("STP", 98.0, "take_profit", 106.0), ("LMT", 106.0, "stop", 98.0)],
+)
+def test_the_pair_takes_the_quantity_of_the_order_already_there(
+    api, ib, first, first_price, second, second_price
+):
+    long_spy(ib)
+    leg(ib, SPY, first, 6, price=first_price)
+
+    assert preview(api, SPY, second, second_price).json()["size"] == 6
+    body = protect(api, SPY, second, second_price, 10).json()
+
+    (stop,), (limit,) = live(ib, "STP"), live(ib, "LMT")
+    assert stop.order.totalQuantity == limit.order.totalQuantity == 6
+    assert stop.order.ocaGroup == limit.order.ocaGroup
+    assert body["uncovered"] == 4
+    assert "4 of 10 SPY are not covered by it" in body["notice"]
 
 
 def test_a_bracket_take_profit_whose_parent_filled_is_resent_without_its_parent(api, ib):
@@ -928,13 +949,13 @@ def test_a_new_take_profit_resends_the_stop_and_trail_outside_a_group(api, ib):
     )
 
 
-def test_nothing_is_resent_beside_orders_already_in_our_group(api, ib):
+def test_an_order_already_in_our_group_is_resent_too(api, ib):
     long_spy(ib)
     assert protect(api, SPY, "stop", 98.0, 10).status_code == 200
 
-    assert preview(api, SPY, "take_profit", 106.0).json()["resends"] == []
+    assert preview(api, SPY, "take_profit", 106.0).json()["resends"] == ["stop"]
     body = protect(api, SPY, "take_profit", 106.0, 10).json()
-    assert body["notice"] == "Take profit at 106.00"
+    assert body["notice"] == "Take profit at 106.00; the stop was resent in the same OCA group"
 
 
 def test_the_preview_says_why_it_is_not_eligible(api, ib):

@@ -343,14 +343,19 @@ def test_a_created_stop_adopts_the_take_profit_into_its_oca_group(api, ib):
     assert response.json()["order_ids"] == [stop.orderId]
 
 
-def test_a_take_profit_already_in_our_group_is_joined_not_resent(api, ib):
+def test_a_take_profit_already_in_our_group_is_resent_and_sets_the_quantity(api, ib):
     ib.set_holding(SPY, 10, market_price=101.0, average_cost=100.0)
-    target = leg(ib, SPY, "LMT", 10, price=110.0, oca=f"BE-{SPY.conId}-1")
+    target = leg(ib, SPY, "LMT", 6, price=110.0, oca=f"BE-{SPY.conId}-1")
 
-    assert be_stop(api, SPY, 10).status_code == 200
-    assert not target.isDone()
-    ((_, stop),) = ib.placed
-    assert stop.ocaGroup == target.order.ocaGroup
+    response = be_stop(api, SPY, 10)
+
+    assert response.status_code == 200
+    assert response.json()["uncovered"] == 4
+    assert target.isDone()
+    stop, resent = [order for _, order in ib.placed]
+    assert (stop.orderType, resent.orderType) == ("STP", "LMT")
+    assert stop.totalQuantity == resent.totalQuantity == 6
+    assert stop.ocaGroup == resent.ocaGroup != target.order.ocaGroup
 
 
 def test_a_created_stop_with_no_take_profit_is_born_in_a_group_of_its_own(api, ib):

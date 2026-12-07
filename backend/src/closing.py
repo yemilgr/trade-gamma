@@ -323,8 +323,8 @@ class Closer:
             "quantity": item.position,
             "last": self._last(item),
             "action": "move" if stops else "create",
-            "uncovered": max(0, plan.size - covered) if stops else 0,
-            "resends": _labels(self._adopted(item.contract, partners)),
+            "uncovered": max(0, plan.size - (covered if stops else _paired(plan.size, partners))),
+            "resends": _labels(partners),
         }
 
     def _check_free(self, con_id: int):
@@ -359,13 +359,13 @@ class Closer:
             uncovered = max(0, plan.size - covered)
             done = "move"
         else:
-            resent = self._adopted(contract, self._take_profits(contract, plan))
+            resent = self._take_profits(contract, plan)
+            size = _paired(plan.size, resent)
             ids = [await self._create_stop(contract, plan, name)]
-            uncovered = 0
+            uncovered = plan.size - size
             done = "create"
         notice = f"Stop at {plan.price:,.2f}"
-        if uncovered:
-            notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
         return {
             "resends": _labels(resent),
@@ -491,37 +491,21 @@ class Closer:
         return "; it was put back"
 
     async def _create_stop(self, contract, plan: "BreakEven", name: str) -> int:
+        # One OCA group with the take profit, or both could fill and leave an
+        # option short
+        targets = self._take_profits(contract, plan)
         order = Order(
             action=plan.action,
-            totalQuantity=plan.size,
+            totalQuantity=_paired(plan.size, targets),
             orderType="STP",
             auxPrice=plan.price,
             tif="GTC",
             outsideRth=False,
         )
-        # One OCA group with the take profit, or both could fill and leave an
-        # option short
-        targets = self._take_profits(contract, plan)
         return await self._swap(contract, name, [], targets, order, "the stop")
 
     def _new_group(self, contract) -> str:
         return f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}"
-
-    def _group_for(self, contract, partners: list[Trade]) -> str:
-        """The OCA group a new protective order is born in (spec 38): the one
-        its partners already share when it is ours, else a new one, also with
-        no partners. IB never revises the group of a live order (10327), so a
-        partner outside it is cancelled and sent again in it."""
-        shared = {t.order.ocaGroup for t in partners}
-        if len(shared) == 1 and (g := shared.pop()).startswith(f"BE-{contract.conId}-"):
-            return g
-        return self._new_group(contract)
-
-    def _adopted(self, contract, partners: list[Trade]) -> list[Trade]:
-        """The partners a new order beside them cancels and sends again in its
-        group: those outside the group `_group_for` gives (all, or none)."""
-        group = self._group_for(contract, partners)
-        return [t for t in partners if t.order.ocaGroup != group]
 
     async def _drop_failed(self, failed: "OrderFailed", name: str):
         """Cancel an order IB did not accept (it may still take it late) and
@@ -550,7 +534,8 @@ class Closer:
             timing.placed(trade)
             log.info(
                 "BE: %s %s %s %s @ %s (ID: %s)",
-                order.orderType, order.action, order.totalQuantity, name, order.auxPrice,
+                order.orderType, order.action, order.totalQuantity, name,
+                order.lmtPrice if order.orderType == "LMT" else order.auxPrice,
                 trade.order.orderId,
             )
             settled = await self._wait_until(
@@ -590,7 +575,8 @@ class Closer:
             "last": self._last(item),
             "distance": None if reason else plan.distance(self._last(item)),
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
-            "resends": _labels(self._adopted(item.contract, self._take_profits(item.contract, plan))),
+            "resends": _labels(self._take_profits(item.contract, plan)),
+            "uncovered": plan.size - _paired(plan.size, self._take_profits(item.contract, plan)),
         }
 
     async def break_even_trail(self, con_id: int, quantity: float) -> dict:
@@ -622,19 +608,19 @@ class Closer:
             raise Refused("Not in profit yet")
         targets = self._take_profits(contract, plan)
         stops = self._stop_legs(contract, plan.action)
+        size = _paired(plan.size, targets)
         trail = Order(
             action=plan.action,
-            totalQuantity=plan.size,
+            totalQuantity=size,
             orderType="TRAIL",
             auxPrice=distance,
             trailStopPrice=plan.price,
             tif="GTC",
             outsideRth=False,
         )
-        resent = self._adopted(contract, targets)
         sent = await self._swap(contract, name, stops, targets, trail, "the trailing stop")
         return {
-            "resends": _labels(resent),
+            "resends": _labels(targets),
             "action": "trail",
             "break_even": plan.price,
             "quantity": item.position,
@@ -642,7 +628,8 @@ class Closer:
             "distance": distance,
             "take_profit_kept": bool(targets),
             "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
-            + _resent_notice(resent),
+            + _uncovered_notice(plan.size - size, plan.size, name)
+            + _resent_notice(targets),
         }
 
     def _take_profits(self, contract, plan: "BreakEven") -> list[Trade]:
@@ -680,7 +667,9 @@ class Closer:
             "quantity": item.position,
             "last": self._last(item),
             "action": action,
-            "resends": _labels(self._adopted(item.contract, partners)),
+            "resends": _labels(partners),
+            # How many a new order would be for; a move keeps each one's own
+            "size": _paired(plan.size, partners),
             "distance": plan.distance(self._last(item)) if kind == "trail" and not reason else None,
             "replaces": "trail" if trails and kind == "stop" else (
                 "stop" if stops and kind == "trail" else None
@@ -711,8 +700,10 @@ class Closer:
         name = contract.localSymbol or contract.symbol
         stops, trails, targets = self._protective(contract, plan)
         action = _protect_action(kind, stops, trails, targets)
-        resent = self._adopted(contract, _partners(kind, action, stops, trails, targets))
-        uncovered = 0
+        resent = _partners(kind, action, stops, trails, targets)
+        # A new order takes what the one beside it covers
+        size = _paired(plan.size, resent)
+        uncovered = plan.size - size
         distance = None
         if kind == "take_profit":
             if targets:
@@ -723,7 +714,7 @@ class Closer:
             else:
                 order = Order(
                     action=plan.action,
-                    totalQuantity=plan.size,
+                    totalQuantity=size,
                     orderType="LMT",
                     lmtPrice=plan.price,
                     tif="GTC",
@@ -743,7 +734,7 @@ class Closer:
             else:
                 order = Order(
                     action=plan.action,
-                    totalQuantity=plan.size,
+                    totalQuantity=size,
                     orderType="STP",
                     auxPrice=plan.price,
                     tif="GTC",
@@ -760,7 +751,7 @@ class Closer:
             distance = plan.distance(self._last(item))
             order = Order(
                 action=plan.action,
-                totalQuantity=plan.size,
+                totalQuantity=size,
                 orderType="TRAIL",
                 auxPrice=distance,
                 trailStopPrice=plan.price,
@@ -774,8 +765,7 @@ class Closer:
                 )
             ]
             notice = f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
-        if uncovered:
-            notice += f"; {uncovered:,} of {plan.size:,} {name} are not covered by it"
+        notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
         return {
             "resends": _labels(resent),
@@ -971,20 +961,17 @@ class Closer:
     ) -> int:
         """Send `order`, replacing the `old` orders, in one OCA group with the
         `partners` (the other side of the holding's protection: only one of
-        them may close it, or an option is left short). IB never revises the
-        group of a live order (10327, spec 38), so the order is born in the
-        group and a partner outside it is adopted: cancelled with `old` and sent
-        again in it. Cancel and wait for IB; send the stop side first, then the
+        them may close it, or an option is left short). The pair is always born
+        together in a new group (ADR 0020; IB never revises the group of a live
+        order, 10327): every partner is adopted, cancelled with `old` and sent
+        again beside it. Cancel and wait for IB; send the stop side first, then the
         take profit; if a stop side fails, cancel what was sent and put back
         what was cancelled; if a take profit fails, keep the stop side sent (a
         take profit put back outside the group could fill beside it). An
-        explicit `group` is a new one: nobody is adopted. `last`, the holding's
+        explicit `group` is the one a Bracket's legs share. `last`, the holding's
         price, restarts a trailing stop sent again where it has trailed to."""
-        if group is None:
-            group = self._group_for(contract, partners)
-            adopted = [t for t in partners if t.order.ocaGroup != group]
-        else:
-            adopted = []
+        group = group or self._new_group(contract)
+        adopted = partners
         replaced = old + adopted
         if replaced:
             await self._cancel_replaced(replaced, contract, name, last)
@@ -1878,6 +1865,19 @@ def _partners(kind: str, action: str, stops: list, trails: list, targets: list) 
     if action == "move":
         return []
     return stops + trails if kind == "take_profit" else targets
+
+
+def _paired(size: int, partners: list[Trade]) -> int:
+    """How many a new protective order is for: what is left to fill of the
+    orders beside it, never past the holding; the whole holding with none."""
+    left = sum(int(t.order.totalQuantity - (t.orderStatus.filled or 0)) for t in partners)
+    return min(size, left) if left > 0 else size
+
+
+def _uncovered_notice(uncovered: int, size: int, name: str) -> str:
+    if not uncovered:
+        return ""
+    return f"; {uncovered:,} of {size:,} {name} are not covered by it"
 
 
 def _labels(trades: list[Trade]) -> list[str]:

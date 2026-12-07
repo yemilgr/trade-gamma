@@ -177,7 +177,11 @@ export function protectDetail(preview: ProtectPreview, kind: ProtectKind): strin
 }
 
 function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
-  const all = 'for the whole holding'
+  const held = Math.abs(preview.quantity)
+  const all =
+    preview.size !== undefined && preview.size < held
+      ? `for ${preview.size} of ${held}`
+      : 'for the whole holding'
   if (kind === 'trail') {
     const behind = preview.distance === null ? '' : `, ${formatPrice(preview.distance)} behind`
     const replaces = preview.action === 'replace' ? ' and replace its stop or trailing stop' : ''
