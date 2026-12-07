@@ -3,9 +3,10 @@
 // chart, as lines that can be dragged to a new price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
-import { formatPrice, groupOrders } from './account.ts'
+import { formatPrice } from './account.ts'
 import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
+import { groupRowsOf } from './orderQuantity.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
@@ -28,6 +29,8 @@ export type OrderLine = {
   // Whether this connection can move it, and if not, why (the tooltip)
   modifiable: boolean
   lockReason: string | null
+  // Whether a click on its quantity may change it (ADR 0019)
+  resizable: boolean
   range: PriceRange
   // The tick at its price, and whether the option is an index's (always false for a stock)
   tick: number
@@ -218,6 +221,7 @@ function build(
         name,
         modifiable: reason === null,
         lockReason: reason,
+        resizable: order.resizable && !account.stale,
         range: rangeOf(order, account.orders, held, index),
         tick: optionTick(price, index),
         index,
@@ -358,15 +362,7 @@ export function withoutMove(pending: readonly PendingMove[], id: number): Pendin
  * order is gone.
  */
 export function cancelRowsOf(line: OrderLine, account: AccountMessage | null): OrderRow[] {
-  const orders = account?.available ? account.orders : []
-  for (const item of groupOrders(orders)) {
-    const rows = item.kind === 'single' ? [item.row] : item.rows
-    if (rows.some((row) => row.id === line.id)) {
-      // The row the line stands for first: the backend is addressed by it
-      return [...rows].sort((a, b) => Number(b.id === line.id) - Number(a.id === line.id))
-    }
-  }
-  return []
+  return groupRowsOf(line.id, account?.available ? account.orders : [])
 }
 
 /** Whether the X may be used: any order of the account but not while IB is out. */

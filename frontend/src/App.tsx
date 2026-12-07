@@ -67,6 +67,8 @@ import {
 } from './orderLines.ts'
 import { ConfirmDialog } from './components/ConfirmDialog.tsx'
 import { CancelOrderDialog } from './components/CancelOrderDialog.tsx'
+import { QuantityDialog } from './components/QuantityDialog.tsx'
+import { resizeOf } from './orderQuantity.ts'
 import { OpenDialog } from './components/OpenDialog.tsx'
 import { opensFromKey, type EntryQuote, type OpenKind } from './openOrder.ts'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
@@ -326,6 +328,8 @@ function App() {
   // The orders a click on a pill's cross waits to cancel (a Bracket's together)
   const [cancelAsk, setCancelAsk] = useState<{ rows: OrderRow[]; lineId: number } | null>(null)
   const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
+  // The order line whose quantity was clicked (ADR 0019), until the dialog is answered
+  const [quantityAsk, setQuantityAsk] = useState<number | null>(null)
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
   // index; and, in LIVE, the one asked about first, with what it would do
   const [armed, setArmed] = useState<{ kind: ProtectKind; index: number } | null>(null)
@@ -466,6 +470,7 @@ function App() {
     openOrder !== null ||
     orderAsk !== null ||
     cancelAsk !== null ||
+    quantityAsk !== null ||
     protectAsk !== null ||
     positionAction !== null ||
     closeDialogOpen
@@ -587,6 +592,7 @@ function App() {
   // another contract or ticker, or the order is gone
   if (orderAsk !== null && !shownLines.some((line) => line.id === orderAsk.line.id)) setOrderAsk(null)
   if (cancelAsk !== null && !shownLines.some((line) => line.id === cancelAsk.lineId)) setCancelAsk(null)
+  if (quantityAsk !== null && !shownLines.some((line) => line.id === quantityAsk)) setQuantityAsk(null)
   // A notice on screen for a move that didn't go through: the line is back
   const noticeMove = useCallback((text: string) => {
     const serial = fillSerial.current++
@@ -713,6 +719,8 @@ function App() {
     },
     [account, noticeMove],
   )
+  const resizeOrderLine = useCallback((line: OrderLine) => setQuantityAsk(line.id), [])
+  const resizing = quantityAsk === null ? null : resizeOf(quantityAsk, account)
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
     [noticeMove],
@@ -1504,6 +1512,14 @@ function App() {
           onCancel={() => setCancelAsk(null)}
         />
       )}
+      {resizing !== null && account?.available && (
+        <QuantityDialog
+          resize={resizing}
+          mode={account.mode}
+          onDone={() => setQuantityAsk(null)}
+          onCancel={() => setQuantityAsk(null)}
+        />
+      )}
       {protectAsk !== null && (
         <ConfirmDialog
           question={protectQuestion(protectAsk.request, protectAsk.protection)}
@@ -1609,6 +1625,7 @@ function App() {
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}
                 onOrderCancel={cancelOrderLine}
+                onOrderResize={resizeOrderLine}
                 orderCancellable={cancellable(account)}
                 protect={isActive ? armedOnActive : null}
                 onProtect={placeProtect}

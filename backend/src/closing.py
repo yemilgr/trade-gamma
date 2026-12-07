@@ -54,6 +54,8 @@ ACCEPTED = {"Filled", "Cancelled", "ApiCancelled"}
 PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice"}
 # The protective orders on the loss side, sent before a take profit
 LOSS_SIDE_TYPES = ("STP", "TRAIL")
+# The order types whose quantity can be changed (ADR 0019)
+RESIZE_TYPES = ("LMT", "STP", "TRAIL", "MKT")
 
 
 def modifiable(order, client_id: int) -> bool:
@@ -79,6 +81,16 @@ def routable(contract):
     routed = copy.copy(contract)
     routed.exchange = "SMART"
     return routed
+
+
+def resizable(order, client_id: int) -> bool:
+    """Whether this connection can change the order's quantity: as `modifiable`,
+    for the types with a quantity to change here."""
+    return (
+        order.orderType in RESIZE_TYPES
+        and order.orderId != 0
+        and (order.clientId == client_id or client_id == 0)
+    )
 
 
 class _ShrinkSettle:
@@ -118,12 +130,16 @@ class Closer:
         sleep: Callable[[float], Awaitable],
         reject: Callable[[Trade, int, str], None] | None = None,
         live_unrealized: Callable[[int], float | None] | None = None,
+        refuse_open: Callable[[], None] | None = None,
     ):
         self.ib = ib
         # IB's live P&L of a holding (`AccountStream.live_unrealized`): the
         # portfolio's `marketPrice` updates slowly, so the last price is
         # worked back from it when there is one
         self.live_unrealized = live_unrealized
+        # Raises when no more may be opened (the Daily Loss Limit), asked
+        # before a pending entry grows
+        self.refuse_open = refuse_open
         # Tells the pages an order of ours IB turned down without an error
         # (`Rejections.report`)
         self.reject = reject
@@ -1261,19 +1277,36 @@ class Closer:
             return {"order_id": order.orderId, "price": snapped}
         self._refuse_wrong_side(target, trades, snapped, name)
 
+        await self._resend(target, field, snapped, "price", name)
+        return {"order_id": order.orderId, "price": snapped}
+
+    async def _resend(
+        self,
+        trade: Trade,
+        field: str,
+        value: float,
+        what: str,
+        name: str,
+        changes: dict | None = None,
+    ):
+        """Send a live order again with `field` at `value` (and `changes`) and
+        wait for IB to take it; refused when it turns it down or says nothing.
+        `what` names the field in the refusal."""
+        order = trade.order
+
         def same_order(t: Trade) -> bool:
             return t.order.orderId == order.orderId and t.order.clientId == order.clientId
 
-        # IB confirms by sending the order back with the new price (an
+        # IB confirms by sending the order back with the new value (an
         # openOrder, which replaces `trade.order`: placeOrder's Trade may not be
         # the one kept), or turns it down: a status that ends it, or an error
         # for the order's id
-        seen = {"price": False, "done": False, "error": None}
+        seen = {"value": False, "done": False, "error": None}
         placed: list[Trade] = []
 
         def on_open(t: Trade):
-            if same_order(t) and getattr(t.order, field) == snapped:
-                seen["price"] = True
+            if same_order(t) and getattr(t.order, field) == value:
+                seen["value"] = True
 
         def on_status(t: Trade):
             if same_order(t) and t.isDone():
@@ -1290,8 +1323,8 @@ class Closer:
             return (
                 seen["error"] is not None
                 or seen["done"]
-                or seen["price"]
-                or any(t.isDone() or getattr(t.order, field) == snapped for t in known())
+                or seen["value"]
+                or any(t.isDone() or getattr(t.order, field) == value for t in known())
             )
 
         self.ib.openOrderEvent += on_open
@@ -1299,25 +1332,183 @@ class Closer:
         self.ib.errorEvent += on_error
         try:
             new = copy.copy(order)
-            setattr(new, field, snapped)
+            for key, changed in {**(changes or {}), field: value}.items():
+                setattr(new, key, changed)
             new.transmit = True  # legs of a Bracket were placed untransmitted
-            placed.append(self.ib.placeOrder(routable(contract), new))
             log.info(
                 "Changing %s [%s] on %s: %s %s -> %s",
-                order.orderType, order.orderId, name, field, getattr(order, field), snapped,
+                order.orderType, order.orderId, name, field, getattr(order, field), value,
             )
+            placed.append(self.ib.placeOrder(routable(trade.contract), new))
             confirmed = await self._wait_until(settled, CANCEL_ORDER_TIMEOUT_SECONDS)
         finally:
             self.ib.openOrderEvent -= on_open
             self.ib.orderStatusEvent -= on_status
             self.ib.errorEvent -= on_error
         if seen["error"] is not None:
-            raise Refused(f"IB rejected the new price of the order on {name}: {seen['error']}")
+            raise Refused(f"IB rejected the new {what} of the order on {name}: {seen['error']}")
         if seen["done"] or any(t.isDone() for t in known()):
-            raise Refused(f"IB rejected the new price of the order on {name}")
+            raise Refused(f"IB rejected the new {what} of the order on {name}")
         if not confirmed:
-            raise Refused(f"IB did not confirm the new price of the order on {name}")
-        return {"order_id": order.orderId, "price": snapped}
+            raise Refused(f"IB did not confirm the new {what} of the order on {name}")
+
+    async def change_quantity(self, order_id: int, quantity: int) -> dict:
+        """Leave `quantity` still to fill on a live order and on the rest of its
+        Bracket or OCA group (ADR 0019); `order_id` is the one the orders list
+        shows. An exit never grows past the holding, an entry only while the
+        Daily Loss Limit allows opening. Nothing is sent unless this connection
+        can change every one of them; if IB turns one down, those already
+        changed are put back."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        target, trades = await self._find_order(order_id)
+        con_id = target.contract.conId
+        self._check_free(con_id)
+        self._closing.add(con_id)
+        # No price change meanwhile: resent from a stale copy it would undo this
+        keys = sorted(t.order.permId or t.order.orderId for t in self._bracket_of(target, trades))
+        locks = [(key, self._changing.setdefault(key, asyncio.Lock())) for key in keys]
+        held_locks: list[asyncio.Lock] = []
+        try:
+            for _, lock in locks:
+                await lock.acquire()
+                held_locks.append(lock)
+            return await self._change_quantity(order_id, quantity)
+        finally:
+            for lock in held_locks:
+                lock.release()
+            for key, lock in locks:
+                if not lock.locked() and self._changing.get(key) is lock:
+                    del self._changing[key]
+            self._closing.discard(con_id)
+
+    async def _find_order(self, order_id: int) -> tuple[Trade, list[Trade]]:
+        """The live order the orders list shows as `order_id`, and all of them."""
+        trades = await self._live_orders()
+        target = next(
+            (t for t in trades if (t.order.permId or t.order.orderId) == order_id), None
+        )
+        if target is None:
+            raise Refused("That order is no longer open")
+        return target, trades
+
+    async def _change_quantity(self, order_id: int, quantity: int) -> dict:
+        target, trades = await self._find_order(order_id)
+        group = self._bracket_of(target, trades)
+        contract = target.contract
+        name = contract.localSymbol or contract.symbol
+        client_id = self.client_id()
+        if not all(resizable(t.order, client_id) for t in group):
+            if any(t.order.orderType not in RESIZE_TYPES for t in group):
+                kinds = ", ".join(sorted({t.order.orderType for t in group}))
+                raise Refused(f"The quantity of these orders on {name} can't be changed here: {kinds}")
+            if any(t.order.orderId == 0 for t in group):
+                raise Refused(
+                    f"The order on {name} was placed in TWS and has no API id: change it in TWS"
+                )
+            raise Refused(
+                f"The order on {name} belongs to another application: IB only lets the "
+                "master API client (client ID 0) change it; set IB_CLIENT_ID=0 or change it in TWS"
+            )
+        parents = {t.order.parentId for t in group if t.order.parentId}
+        entry = next((t for t in group if t.order.orderId in parents), None)
+        if entry is not None and any(t.orderStatus.filled for t in group):
+            raise Refused(
+                f"{name} has a partly filled Open; try again once it fills or is cancelled"
+            )
+
+        def left(t: Trade) -> float:
+            return t.order.totalQuantity - (t.orderStatus.filled or 0)
+
+        pending = [t for t in group if left(t) != quantity]
+        if not pending:
+            return {"order_id": order_id, "quantity": quantity, "changed": []}
+        increasing = any(left(t) < quantity for t in pending)
+        item = self._held(contract.conId)
+        action = (entry or target).order.action
+        exits = (
+            entry is None
+            and item is not None
+            and (item.position > 0) == (action == "SELL")
+        )
+        if increasing:
+            if exits:
+                self._refuse_past_holding(item, action, quantity, group, trades, name)
+            else:
+                if contract.secType == "OPT" and action == "SELL":
+                    raise Refused(f"Options are never sold to open: {name} can't be increased")
+                if self.refuse_open is not None:
+                    self.refuse_open()
+
+        # The entry grows before its legs and shrinks after them; the stop side
+        # goes before the take profit
+        def turn(t: Trade) -> int:
+            if t is entry:
+                return 0 if increasing else 3
+            return 1 if t.order.orderType in LOSS_SIDE_TYPES else 2
+
+        last = self._last(item) if item is not None else None
+
+        async def resize(t: Trade, total: float):
+            changes = {}
+            if t.order.orderType == "TRAIL":
+                changes["trailStopPrice"] = _trailed_to(t, last)
+            await self._resend(t, "totalQuantity", total, "quantity", name, changes)
+
+        done: list[tuple[Trade, float]] = []
+        for t in sorted(pending, key=turn):
+            before = t.order.totalQuantity
+            try:
+                await resize(t, (t.orderStatus.filled or 0) + quantity)
+            except Refused as refused:
+                lost = False
+                for changed, total in reversed(done):
+                    try:
+                        await resize(changed, total)
+                    except Refused:
+                        lost = True
+                if lost:
+                    raise Refused(
+                        f"{refused}; the other orders on {name} could not be put back: "
+                        "check them in TWS"
+                    ) from refused
+                if done:
+                    raise Refused(
+                        f"{refused}; the other orders on {name} were put back as they were"
+                    ) from refused
+                raise
+            done.append((t, before))
+        return {"order_id": order_id, "quantity": quantity, "changed": [_ident(t.order) for t, _ in done]}
+
+    def _held(self, con_id: int):
+        """The account's holding of the contract, None if it has none."""
+        accounts = self.ib.managedAccounts()
+        items = self.ib.portfolio(accounts[0] if accounts else "")
+        return next((i for i in items if i.contract.conId == con_id and i.position), None)
+
+    @staticmethod
+    def _refuse_past_holding(
+        item, action: str, quantity: int, group: list[Trade], trades: list[Trade], name: str
+    ):
+        """An exit never grows past what is held less what the other exits
+        already cover (each Bracket or OCA group, its largest order), whichever
+        application placed them: filled together they would reverse it."""
+        same = [t for t in trades if t.contract.conId == item.contract.conId]
+        others: dict[tuple, float] = {}
+        for t in _active_legs(same, action):
+            if t in group:
+                continue
+            order = t.order
+            key = (order.clientId, order.parentId or order.ocaGroup or order.orderId or order.permId)
+            size = order.totalQuantity - (t.orderStatus.filled or 0)
+            others[key] = max(others.get(key, 0), size)
+        covered = sum(others.values())
+        most = max(abs(item.position) - covered, 0)
+        if quantity > most:
+            why = f", and {covered:,.0f} are covered by other orders" if covered else ""
+            raise Refused(
+                f"At most {most:,.0f} on {name}: {abs(item.position):,.0f} are held{why}"
+            )
 
     def _refuse_wrong_side(self, target: Trade, trades: list[Trade], price: float, name: str):
         """A take profit (limit) stays beyond what it protects and a stop loss

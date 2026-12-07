@@ -264,6 +264,15 @@ export async function changeOrderPrice(
   return post(`/api/orders/${orderId}/price`, { price }, 'PUT')
 }
 
+/**
+ * Change what a live order (the row's `id`), and the rest of its Bracket or OCA
+ * group, has left to fill (ADR 0019). A 409 with the backend's reason when
+ * refused or IB doesn't confirm.
+ */
+export async function changeOrderQuantity(orderId: number, quantity: number): Promise<{ quantity: number }> {
+  return post(`/api/orders/${orderId}/quantity`, { quantity }, 'PUT')
+}
+
 /** The settings: the environment's values and the ones in effect. */
 export function fetchSettings(): Promise<{ env: Values; effective: Values }> {
   return get('/api/settings')

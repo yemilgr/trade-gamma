@@ -506,6 +506,7 @@ function order(
     tif: "DAY",
     status: "Submitted",
     modifiable: true,
+    resizable: true,
   };
 }
 

@@ -72,6 +72,7 @@ function order(over: Partial<OrderRow> = {}): OrderRow {
     tif: "GTC",
     status: "Submitted",
     modifiable: true,
+    resizable: true,
     ...over,
   } as OrderRow;
 }
@@ -160,6 +161,13 @@ describe("orderLines: labels", () => {
 });
 
 describe("orderLines: locked or movable", () => {
+  test("a resizable order is, even locked, but not while IB is out", () => {
+    const trail = order({ type: "TRAIL", stop: 2, limit: null, modifiable: false });
+    expect(orderLines(TARGET, account([trail]))[0].resizable).toBe(true);
+    const stale = { ...account([order()]), stale: true } as AccountMessage;
+    expect(orderLines(TARGET, stale)[0].resizable).toBe(false);
+  });
+
   test("a modifiable order is movable, with no reason", () => {
     const line = orderLines(TARGET, account([order()]))[0];
     expect(line.modifiable).toBe(true);

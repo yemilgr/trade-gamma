@@ -8,7 +8,7 @@ Spec 25 left modifying orders by hand out: the app could open, close and cancel,
 
 ## Decision
 
-- A live order's **price** (a limit's price, a stop's trigger) can be changed from the backend path that already enforces the rules, by resending the same order with the new price. Quantity, side and type are never changed (amended by 0009: BE Trail replaces a stop with a `TRAIL`).
+- A live order's **price** (a limit's price, a stop's trigger) can be changed from the backend path that already enforces the rules, by resending the same order with the new price. Quantity, side and type are never changed (quantity amended by 0019; amended by 0009: BE Trail replaces a stop with a `TRAIL`).
 - Only orders this connection can modify are movable (its own, or all of them as the master client, `IB_CLIENT_ID=0`); the rest are drawn locked.
 - The backend validates: price snapped to the option's tick, a take profit on the profit side and a stop loss on the loss side. The frontend checks the same to show it while dragging, but the backend decides.
 - PAPER sends on release; LIVE asks for a confirmation first.

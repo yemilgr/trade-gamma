@@ -440,6 +440,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "tif": "GTC",
         "status": "PreSubmitted",
         "modifiable": False,  # no client id: placed in TWS
+        "resizable": False,
     }
 
 

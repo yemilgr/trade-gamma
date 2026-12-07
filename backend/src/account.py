@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import _each_once, all_open_orders, answered
-from .closing import modifiable
+from .closing import modifiable, resizable
 from .models import ET, multiplier
 from .streams import Listener
 
@@ -388,6 +388,8 @@ class AccountStream:
             "status": trade.orderStatus.status,
             # Whether its price can be changed from the chart (spec 32)
             "modifiable": modifiable(order, self.client_id()),
+            # Whether its quantity can be changed (ADR 0019)
+            "resizable": resizable(order, self.client_id()),
         }
 
     def _sync_singles(self):

@@ -166,6 +166,18 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     )
   }
 
+  /** The line whose quantity, at the end of its pill's text, the pointer is on. */
+  quantityAt(x: number, y: number): OrderLine | null {
+    const hit = this.place().find(
+      ({ box }) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT,
+    )
+    if (!hit?.line.resizable) return null
+    const { line, box } = hit
+    const right = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4) + textWidth(lineLabel(line, this.priceOf(line)))
+    const left = right - textWidth(`· ${line.quantity}`)
+    return x >= left - 3 && x <= right + 3 ? line : null
+  }
+
   private colorOf(role: OrderRole): string {
     if (role === 'tp') return this.colors.profit
     if (role === 'sl') return this.colors.loss

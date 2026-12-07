@@ -226,6 +226,7 @@ type Props = {
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
   onOrderCancel: (line: OrderLine) => void
+  onOrderResize: (line: OrderLine) => void
   orderCancellable: boolean
   // The protective order armed on this chart (spec 37), if any: only where it
   // draws its order lines. What hears the click that places it, a click where
@@ -291,6 +292,7 @@ export function ChartView({
   onOrderMove,
   onOrderRejected,
   onOrderCancel,
+  onOrderResize,
   orderCancellable,
   protect,
   onProtect,
@@ -1055,6 +1057,7 @@ export function ChartView({
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
         onOrderCancel={onOrderCancel}
+        onOrderResize={onOrderResize}
         orderCancellable={linesShown && orderCancellable}
         protect={linesShown ? protect : null}
         onProtect={onProtect}

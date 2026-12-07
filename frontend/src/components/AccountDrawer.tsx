@@ -50,6 +50,8 @@ import type {
   TradeSummaryRow,
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
+import { resizeOf } from "../orderQuantity.ts";
+import { QuantityDialog } from "./QuantityDialog.tsx";
 import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
 
 type Props = {
@@ -610,8 +612,7 @@ function ActivityPanel({
       >
         {tab === "orders" ? (
           <OrdersTable
-            orders={account.orders}
-            positions={account.positions}
+            account={account}
             onLoad={onLoad}
             onLoadContract={onLoadContract}
             onClosing={onClosing}
@@ -690,21 +691,25 @@ function TradesSummaryTable({
 }
 
 function OrdersTable({
-  orders,
-  positions,
+  account,
   onLoad,
   onLoadContract,
   onClosing,
 }: {
-  orders: OrderRow[];
-  positions: PositionRow[];
+  account: Extract<AccountMessage, { available: true }>;
   onLoad: (symbol: string) => void;
   onLoadContract: (contract: ContractTarget) => void;
   onClosing: (open: boolean) => void;
 }) {
+  const { orders, positions } = account;
+  // The order whose quantity is being changed (ADR 0019)
+  const [resizingId, setResizingId] = useState<number | null>(null);
+  const resizing = resizingId === null ? null : resizeOf(resizingId, account);
+  // Gone meanwhile (filled or cancelled): nothing left to ask about
+  if (resizingId !== null && resizing === null) setResizingId(null);
   // The orders being cancelled (a leg's Bracket together) until the dialog is answered
   const [cancelling, setCancelling] = useState<OrderRow[] | null>(null);
-  const isCancelling = cancelling !== null;
+  const isCancelling = cancelling !== null || resizing !== null;
   useEffect(() => {
     onClosing(isCancelling);
     return () => onClosing(false);
@@ -774,7 +779,24 @@ function OrdersTable({
           {row.side}
         </span>
       </td>
-      <td className="num">{formatQty(row.qty)}</td>
+      <td className="num">
+        {row.resizable && !account.stale ? (
+          <button
+            type="button"
+            className="account-qty"
+            title="Change quantity"
+            aria-label={`Change quantity of ${instrumentName(row)}, ${formatQty(row.qty)}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setResizingId(row.id);
+            }}
+          >
+            {formatQty(row.qty)}
+          </button>
+        ) : (
+          formatQty(row.qty)
+        )}
+      </td>
       <td>
         <span className={`account-tag account-tag-${typeTone(row.type)}`}>
           {row.type}
@@ -829,6 +851,14 @@ function OrdersTable({
           )}
         </tbody>
       </table>
+      {resizing && (
+        <QuantityDialog
+          resize={resizing}
+          mode={account.mode}
+          onDone={() => setResizingId(null)}
+          onCancel={() => setResizingId(null)}
+        />
+      )}
       {cancelling && (
         <CancelOrderDialog
           rows={cancelling}

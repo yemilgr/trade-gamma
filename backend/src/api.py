@@ -32,6 +32,7 @@ from .orders import (
     OpenRequest,
     Orders,
     PriceRequest,
+    QuantityRequest,
     BracketRequest,
     ProtectRequest,
 )
@@ -350,6 +351,7 @@ def create_app(
         sleep=sleep,
         reject=lambda trade, code, text: rejections.report(trade, code, text),
         live_unrealized=account.live_unrealized,
+        refuse_open=lambda: orders.refuse_over_daily_loss(),
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
@@ -697,6 +699,17 @@ def create_app(
         require_ib()
         try:
             return await closer.change_price(order_id, body.price)
+        finally:
+            account.refresh_orders_soon()
+
+    @app.put("/api/orders/{order_id}/quantity")
+    async def change_order_quantity(order_id: int, body: QuantityRequest):
+        """Change what a live order, and the rest of its Bracket or OCA group,
+        has left to fill (ADR 0019); `order_id` is the row's `id`. A 409
+        `{"error"}` when refused or IB doesn't confirm."""
+        require_ib()
+        try:
+            return await closer.change_quantity(order_id, body.quantity)
         finally:
             account.refresh_orders_soon()
 

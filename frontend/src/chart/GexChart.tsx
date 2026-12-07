@@ -201,6 +201,8 @@ type Props = {
   // Hear a line dropped on a new price, and one dropped where it can't go
   onOrderMove: (line: OrderLine, price: number) => void
   onOrderRejected: (line: OrderLine, reason: string) => void
+  // The quantity on a line's pill was clicked (ADR 0019)
+  onOrderResize: (line: OrderLine) => void
   // The cross on a line's pill was clicked; `orderCancellable` shows it
   onOrderCancel: (line: OrderLine) => void
   orderCancellable: boolean
@@ -693,6 +695,7 @@ export function GexChart({
   onOrderMove,
   onOrderRejected,
   onOrderCancel,
+  onOrderResize,
   orderCancellable,
   protect,
   onProtect,
@@ -749,9 +752,9 @@ export function GexChart({
   // Whether the pointer holds an order line right now
   const pressingOrderRef = useRef(false)
   // The order lines' handlers go by the latest of them too
-  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected, onOrderCancel })
+  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize })
   useEffect(() => {
-    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected, onOrderCancel }
+    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize }
   })
   // The armed protective order, which the pointer's handlers go by too
   const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
@@ -917,7 +920,9 @@ export function GexChart({
     // it has moved far enough to be dragged
     // The cross on an order line's pill pressed, and where
     let crossPress: { line: OrderLine; from: { x: number; y: number } } | null = null
-    let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null } | null =
+    // A press on the quantity of a line that can't be dragged
+    let quantityPress: { line: OrderLine; from: { x: number; y: number } } | null = null
+    let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null; onQuantity: boolean } | null =
       null
     const stopOrderDrag = () => {
       orderPress = null
@@ -1096,9 +1101,15 @@ export function GexChart({
       // locked one is only looked at
       const orderHit = orderPrimitive.lineAt(point.x, point.y)
       if (orderHit) {
+        const onQuantity = orderPrimitive.quantityAt(point.x, point.y)?.id === orderHit.id
+        if (!orderHit.modifiable && onQuantity) {
+          holdChart(true)
+          quantityPress = { line: orderHit, from: point }
+          return
+        }
         if (orderHit.modifiable) {
           holdChart(true)
-          orderPress = { line: orderHit, from: point, started: false, raw: null }
+          orderPress = { line: orderHit, from: point, started: false, raw: null, onQuantity }
           pressingOrderRef.current = true
           setHover(null)
         }
@@ -1165,10 +1176,12 @@ export function GexChart({
       // An order line: a movable one resizes, a locked one says why
       const orderHit = tool === 'cursor' && !measuring && point ? orderPrimitive.lineAt(point.x, point.y) : null
       const crossHit = tool === 'cursor' && !measuring && point ? orderPrimitive.crossAt(point.x, point.y) : null
-      container.title = crossHit ? 'Cancel order' : (orderHit?.lockReason ?? '')
+      const quantityHit =
+        tool === 'cursor' && !measuring && point ? orderPrimitive.quantityAt(point.x, point.y) : null
+      container.title = crossHit ? 'Cancel order' : quantityHit ? 'Change quantity' : (orderHit?.lockReason ?? '')
       const hit =
         tool === 'cursor' && !measuring && !orderHit && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
-      container.style.cursor = crossHit
+      container.style.cursor = crossHit || quantityHit
         ? 'pointer'
         : orderHit
         ? orderHit.modifiable
@@ -1208,10 +1221,21 @@ export function GexChart({
         }
         return
       }
+      if (quantityPress) {
+        const { line, from } = quantityPress
+        quantityPress = null
+        holdChart(false)
+        if (point && Math.hypot(point.x - from.x, point.y - from.y) <= CLICK_PIXELS) {
+          orderPropsRef.current.onOrderResize(line)
+        }
+        return
+      }
       if (orderPress) {
-        const { line, started, raw } = orderPress
+        const { line, started, raw, onQuantity } = orderPress
         stopOrderDrag()
-        // A press that never moved far is a click, which does nothing
+        // A press that never moved far is a click: on the quantity it asks
+        // for a new one, elsewhere it does nothing
+        if (!started && onQuantity) orderPropsRef.current.onOrderResize(line)
         if (!started || raw === null) return
         const outcome = dropOutcome(line, raw)
         const { onOrderMove, onOrderRejected } = orderPropsRef.current

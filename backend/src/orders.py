@@ -125,6 +125,12 @@ class PriceRequest(BaseModel):
     price: FiniteFloat
 
 
+class QuantityRequest(BaseModel):
+    """What a live order, and the rest of its Bracket, is left with to fill."""
+
+    quantity: int = Field(ge=1)
+
+
 @dataclass(frozen=True)
 class Plan:
     """What an Open would send."""
@@ -349,6 +355,11 @@ class Orders:
             return plan.told(message["mode"]) | {"order_id": trades[0].order.orderId}
         finally:
             self._sending = False
+
+    def refuse_over_daily_loss(self):
+        """Raise while no more may be opened: a pending entry grown by hand is
+        held to the Daily Loss Limit, as an Open of a typed quantity is."""
+        self._daily_loss(self.config(), self._account())
 
     def _account(self) -> dict:
         """The account as last heard; a ConnectionError (a 503) with none, or

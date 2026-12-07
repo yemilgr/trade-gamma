@@ -3026,6 +3026,44 @@ tr:hover .account-close button,
   cursor: default;
 }
 
+/* An order's quantity, clicked to change it (ADR 0019) */
+.account-qty {
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px dashed var(--text-muted);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-qty:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: 1px;
+}
+
+.quantity-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.quantity-field input {
+  width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .break-even-line {
   display: block;
 }

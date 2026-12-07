@@ -152,6 +152,8 @@ export type OrderRow = Instrument & {
   remaining?: number
   // Whether this connection can change its price (spec 32)
   modifiable: boolean
+  // Whether this connection can change its quantity (ADR 0019)
+  resizable: boolean
 }
 
 // Today's trades in one instrument, from IB's executions: avg_buy and
