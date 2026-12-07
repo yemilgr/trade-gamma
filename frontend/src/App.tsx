@@ -151,6 +151,8 @@ import {
   PLACE_TRAIL,
   BREAK_EVEN_STOP,
   CLOSE_HALF,
+  CLOSE_PARTIAL,
+  partialPercent,
   CLOSE_ALL,
   isDoubleEscape,
   PREMARKET,
@@ -907,7 +909,12 @@ function App() {
         event.preventDefault()
         if (dialogOpen || inTextField(event.target)) return
         armRef.current(PLACE_STOP.matches(event) ? 'stop' : PLACE_TAKE_PROFIT.matches(event) ? 'take_profit' : 'trail')
-      } else if (BREAK_EVEN_STOP.matches(event) || CLOSE_HALF.matches(event) || CLOSE_ALL.matches(event)) {
+      } else if (
+        BREAK_EVEN_STOP.matches(event) ||
+        CLOSE_HALF.matches(event) ||
+        CLOSE_ALL.matches(event) ||
+        CLOSE_PARTIAL.matches(event)
+      ) {
         // A popup's Escape (marked handled) or a dialog's is not ours, and
         // doesn't count as the first of two
         if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented || inTextField(event.target)) {
@@ -925,7 +932,7 @@ function App() {
           kind = 'close'
         } else {
           lastEscape.current = null
-          kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : 'half'
+          kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : CLOSE_HALF.matches(event) ? 'half' : 'partial'
         }
         event.preventDefault()
         const target = contractTargets[active] ?? null
@@ -936,6 +943,7 @@ function App() {
         }
         const reason = kind === 'be-stop' && account?.available ? breakEvenDisabled(row, account.orders) : null
         if (reason !== null) noticeMove(`BE Stop: ${reason}`)
+        else if (kind === 'partial') setPositionAction({ row, kind, percent: partialPercent(event)! })
         else setPositionAction({ row, kind })
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
@@ -1642,10 +1650,10 @@ function App() {
         onPositionAction={setPositionAction}
       />
       {positionAction !== null && account?.available && (
-        positionAction.kind === 'close' || positionAction.kind === 'half' ? (
+        positionAction.kind === 'close' || positionAction.kind === 'half' || positionAction.kind === 'partial' ? (
           <CloseDialog
             position={positionAction.row}
-            half={positionAction.kind === 'half'}
+            percent={positionAction.kind === 'partial' ? positionAction.percent : positionAction.kind === 'half' ? 50 : 100}
             mode={account.mode}
             onDone={() => setPositionAction(null)}
             onCancel={() => setPositionAction(null)}

@@ -235,9 +235,9 @@ export function saveDrawingChange(change: Change): Promise<void> {
 export async function closeHolding(
   id: number,
   quantity: number,
-  half: boolean,
+  percent: number,
 ): Promise<{ action: 'BUY' | 'SELL'; quantity: number }> {
-  return post(`/api/close/${id}`, { quantity, half })
+  return post(`/api/close/${id}`, percent < 100 ? { quantity, percent } : { quantity })
 }
 
 /**

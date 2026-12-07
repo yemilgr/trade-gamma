@@ -377,6 +377,22 @@ export const CLOSE_HALF: Shortcut = {
     event.key === 'Escape' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey,
 }
 
+/** The percent of the holding ⇧1–⇧9 closes (10–90), by the key's place: ⇧1 types !. None for another key. */
+export function partialPercent(event: KeyboardEvent): number | null {
+  const digit = /^Digit([1-9])$/.exec(event.code)
+  const shiftOnly = event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+  return shiftOnly && !event.repeat && digit ? Number(digit[1]) * 10 : null
+}
+
+// A partial of the active chart's holding: the dialog asks first. Its keys are
+// a range: no button has it
+export const CLOSE_PARTIAL: Shortcut = {
+  hint: IS_MAC ? '⇧1–⇧9' : 'Shift 1–9',
+  keys: 'Shift+1 Shift+2 Shift+3 Shift+4 Shift+5 Shift+6 Shift+7 Shift+8 Shift+9',
+  description: "Close 10–90% of the active chart's holding",
+  matches: (event) => partialPercent(event) !== null,
+}
+
 // Close of the active chart's holding: Escape twice, as the row's button (the
 // dialog asks first). A single Escape is every other Escape's; whether this
 // press is the second is isDoubleEscape's
@@ -434,6 +450,7 @@ export const SHORTCUTS: Shortcut[] = [
   PLACE_TRAIL,
   BREAK_EVEN_STOP,
   CLOSE_HALF,
+  CLOSE_PARTIAL,
   CLOSE_ALL,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,

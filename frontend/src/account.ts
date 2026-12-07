@@ -238,31 +238,41 @@ export function sortPositions(positions: PositionRow[]): PositionRow[] {
   return [...positions].sort((a, b) => value(b) - value(a));
 }
 
-/** What Close or Close Half of a holding sends: the side and how many (half rounded up, a single unit whole). */
+/** What a close of `percent` of a holding sends (100: all, 50: Close Half): the side and how many, rounded up. */
 export function closeOrder(
   position: PositionRow,
-  half: boolean,
+  percent: number,
 ): { action: "BUY" | "SELL"; quantity: number } {
   const size = Math.abs(Math.round(position.qty));
   return {
     action: position.qty > 0 ? "SELL" : "BUY",
-    quantity: half ? Math.ceil(size / 2) : size,
+    // Multiplied first, as the backend does: 10 × 0.3 isn't 3 in floating point
+    quantity: Math.ceil((size * percent) / 100),
   };
 }
 
 /** The close dialog's question, with the quantity that will close. */
-export function closeQuestion(position: PositionRow, half: boolean): string {
-  const { action, quantity } = closeOrder(position, half);
+export function closeQuestion(position: PositionRow, percent: number): string {
+  const { action, quantity } = closeOrder(position, percent);
   const size = Math.abs(Math.round(position.qty));
   const name = instrumentName(position);
   if (quantity === size) return `Close ${size} ${name} at market?`;
-  return `Close Half: ${action.toLowerCase()} ${quantity} of ${size} ${name} at market?`;
+  return `${closeLabel(position, percent)}: ${action.toLowerCase()} ${quantity} of ${size} ${name} at market?`;
+}
+
+/** What the close is called: plain "Close" when rounding takes the whole holding. */
+export function closeLabel(position: PositionRow, percent: number): string {
+  if (closeOrder(position, percent).quantity === Math.abs(Math.round(position.qty))) return "Close";
+  return percent === 50 ? "Close Half" : `Close ${percent}%`;
 }
 
 export type BreakEvenKind = "stop" | "trail";
 
 /** What a holding's button, or a shortcut, asks: a dialog for the holding opens in App. */
-export type PositionAction = { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" | "bracket" };
+export type PositionAction =
+  | { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" | "bracket" }
+  // A Shift+digit partial: 10–90 % of the holding
+  | { row: PositionRow; kind: "partial"; percent: number };
 
 /**
  * Why BE Stop and BE Trail are disabled on a holding, null if they are not.

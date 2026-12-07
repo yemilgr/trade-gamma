@@ -34,8 +34,11 @@ def leg(ib, contract, kind: str, quantity: int, action: str = "SELL", perm_id: i
     return ib.rest(contract, order)
 
 
-def close(api, contract, quantity, half=False):
-    return api.post(f"/api/close/{contract.conId}", json={"quantity": quantity, "half": half})
+def close(api, contract, quantity, half=False, percent=None):
+    body = {"quantity": quantity, "half": half}
+    if percent is not None:
+        body["percent"] = percent
+    return api.post(f"/api/close/{contract.conId}", json=body)
 
 
 def sent(ib):
@@ -125,6 +128,37 @@ def test_close_half_closes_half_rounded_up_and_shrinks_the_bracket(api, ib):
     assert response.json()["quantity"] == 4
     assert sent(ib) == [("SPY", "SELL", 4)]
     assert stop.order.totalQuantity == 3 and target.order.totalQuantity == 3
+
+
+@pytest.mark.parametrize(
+    "held, percent, amount", [(10, 30, 3), (3, 10, 1), (7, 90, 7), (10, 90, 9)]
+)
+def test_a_percent_close_rounds_up_and_shrinks_the_bracket(api, ib, held, percent, amount):
+    ib.set_holding(SPY, held)
+    stop = leg(ib, SPY, "STP", held)
+
+    response = close(api, SPY, held, percent=percent)
+
+    assert response.status_code == 200
+    assert sent(ib) == [("SPY", "SELL", amount)]
+    if amount < held:
+        assert stop.order.totalQuantity == held - amount
+
+
+def test_a_percent_close_of_a_short_buys(api, ib):
+    ib.set_holding(SPY, -10)
+
+    response = close(api, SPY, -10, percent=20)
+
+    assert response.status_code == 200
+    assert sent(ib) == [("SPY", "BUY", 2)]
+
+
+def test_half_and_percent_together_are_refused(api, ib):
+    ib.set_holding(SPY, 10)
+
+    assert close(api, SPY, 10, half=True, percent=30).status_code == 422
+    assert sent(ib) == []
 
 
 def test_close_half_takes_the_excess_from_the_newest_bracket_first(api, ib):

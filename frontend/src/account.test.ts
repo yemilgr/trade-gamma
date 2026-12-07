@@ -690,14 +690,14 @@ describe("closeOrder", () => {
   const held = (qty: number): PositionRow => ({ ...position("SPY", 1), qty });
 
   test("sells what a long holds and buys back what a short owes", () => {
-    expect(closeOrder(held(10), false)).toEqual({ action: "SELL", quantity: 10 });
-    expect(closeOrder(held(-3), false)).toEqual({ action: "BUY", quantity: 3 });
+    expect(closeOrder(held(10), 100)).toEqual({ action: "SELL", quantity: 10 });
+    expect(closeOrder(held(-3), 100)).toEqual({ action: "BUY", quantity: 3 });
   });
 
   test("closes half rounded up, a single unit whole", () => {
-    expect(closeOrder(held(7), true)).toEqual({ action: "SELL", quantity: 4 });
-    expect(closeOrder(held(-10), true)).toEqual({ action: "BUY", quantity: 5 });
-    expect(closeOrder(held(1), true)).toEqual({ action: "SELL", quantity: 1 });
+    expect(closeOrder(held(7), 50)).toEqual({ action: "SELL", quantity: 4 });
+    expect(closeOrder(held(-10), 50)).toEqual({ action: "BUY", quantity: 5 });
+    expect(closeOrder(held(1), 50)).toEqual({ action: "SELL", quantity: 1 });
   });
 });
 
@@ -705,12 +705,15 @@ describe("closeQuestion", () => {
   const held = (qty: number): PositionRow => ({ ...position("SPY", 1), qty });
 
   test("says what will be sent and of how much is held", () => {
-    expect(closeQuestion(held(10), false)).toBe("Close 10 SPY at market?");
-    expect(closeQuestion(held(-3), true)).toBe("Close Half: buy 2 of 3 SPY at market?");
+    expect(closeQuestion(held(10), 100)).toBe("Close 10 SPY at market?");
+    expect(closeQuestion(held(-3), 50)).toBe("Close Half: buy 2 of 3 SPY at market?");
+    expect(closeQuestion(held(10), 30)).toBe("Close 30%: sell 3 of 10 SPY at market?");
+    expect(closeQuestion(held(-3), 10)).toBe("Close 10%: buy 1 of 3 SPY at market?");
+    expect(closeQuestion(held(7), 90)).toBe("Close 7 SPY at market?");
   });
 
   test("a half of one unit is the whole close", () => {
-    expect(closeQuestion(held(1), true)).toBe("Close 1 SPY at market?");
+    expect(closeQuestion(held(1), 50)).toBe("Close 1 SPY at market?");
   });
 
   test("names an option as the row does", () => {
@@ -721,7 +724,7 @@ describe("closeQuestion", () => {
       strike: 650,
       right: "C",
     };
-    expect(closeQuestion(call, true)).toBe("Close Half: sell 2 of 4 SPY 06 Nov 26 650 C at market?");
+    expect(closeQuestion(call, 50)).toBe("Close Half: sell 2 of 4 SPY 06 Nov 26 650 C at market?");
   });
 });
 

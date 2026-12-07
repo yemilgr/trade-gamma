@@ -142,7 +142,9 @@ class Closer:
         # copy would undo each other
         self._changing: dict[int, asyncio.Lock] = {}
 
-    async def close(self, con_id: int, quantity: float, half: bool) -> dict:
+    async def close(
+        self, con_id: int, quantity: float, half: bool, percent: int | None = None
+    ) -> dict:
         """Close the holding (or half of it, rounded up) at market. `quantity`
         is the signed holding the trader confirmed. One at a time per
         holding: another meanwhile is refused."""
@@ -151,12 +153,13 @@ class Closer:
         self._closing.add(con_id)
         timing = OrderTiming("Close", self.ib)
         try:
-            return await self._close(con_id, quantity, half, timing)
+            return await self._close(con_id, quantity, half, timing, percent)
         finally:
             self._closing.discard(con_id)
 
     async def _close(
-        self, con_id: int, quantity: float, half: bool, timing: OrderTiming
+        self, con_id: int, quantity: float, half: bool, timing: OrderTiming,
+        percent: int | None = None,
     ) -> dict:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
@@ -172,7 +175,10 @@ class Closer:
         size = abs(int(quantity))
         await self._refuse_if_outside_legs(contract, action, name)
 
-        amount = math.ceil(size / 2) if half else size
+        # Half is 50 %; a percent (10–90 from the Shift+digit shortcuts) rounds up
+        if half:
+            percent = 50
+        amount = math.ceil(size * percent / 100) if percent else size
         shrunk = False
         if amount == size:
             # Closing everything (a single share or contract has no half)
@@ -189,7 +195,10 @@ class Closer:
             finally:
                 settle.detach()
 
-        timing.what = f"{'Close Half' if half and amount != size else 'Close'} {name}"
+        label = "Close"
+        if amount != size and percent:
+            label = "Close Half" if percent == 50 else f"Close {percent}%"
+        timing.what = f"{label} {name}"
         timing.planned()
         order = MarketOrder(action, amount)
         # Said outright: with no TIF, TWS applies its order preset and cancels
@@ -199,7 +208,7 @@ class Closer:
         timing.placed(trade)
         log.info(
             "%s: %s %s %s @ MKT (ID: %s)",
-            "Close Half" if half and amount != size else "Close",
+            label,
             action,
             amount,
             name,

@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
-from pydantic import BaseModel, FiniteFloat
+from pydantic import BaseModel, FiniteFloat, Field, model_validator
 
 from . import answers
 from .account import AccountStream
@@ -85,6 +85,14 @@ class CloseRequest(BaseModel):
 
     quantity: FiniteFloat
     half: bool = False
+    # 1–99 % of the holding, rounded up (the Shift+digit partials); not with `half`
+    percent: int | None = Field(None, ge=1, le=99)
+
+    @model_validator(mode="after")
+    def _one_fraction(self):
+        if self.half and self.percent is not None:
+            raise ValueError("Give half or percent, not both")
+        return self
 
 
 class BreakEvenRequest(BaseModel):

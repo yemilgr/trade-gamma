@@ -15,6 +15,8 @@ import {
   chartStep,
   CLOSE_ALL,
   CLOSE_HALF,
+  CLOSE_PARTIAL,
+  partialPercent,
   isDoubleEscape,
   HIDE_DRAWINGS,
   HIDE_OVERLAYS,
@@ -735,6 +737,23 @@ describe('BREAK_EVEN_STOP', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(BREAK_EVEN_STOP)
+  })
+})
+
+describe('CLOSE_PARTIAL', () => {
+  test('Shift+1 to Shift+9 are 10% to 90%, by the key’s place', () => {
+    expect(partialPercent(press('!', 'Digit1', { shiftKey: true }))).toBe(10)
+    expect(partialPercent(press('(', 'Digit9', { shiftKey: true }))).toBe(90)
+    expect(CLOSE_PARTIAL.matches(press('#', 'Digit3', { shiftKey: true }))).toBe(true)
+    expect(SHORTCUTS).toContain(CLOSE_PARTIAL)
+  })
+
+  test('not a bare digit, Shift+0, or with another modifier', () => {
+    expect(CLOSE_PARTIAL.matches(press('1', 'Digit1'))).toBe(false)
+    expect(CLOSE_PARTIAL.matches(press(')', 'Digit0', { shiftKey: true }))).toBe(false)
+    expect(CLOSE_PARTIAL.matches(press('1', 'Digit1', { shiftKey: true, altKey: true }))).toBe(false)
+    expect(CLOSE_PARTIAL.matches(press('1', 'Digit1', { shiftKey: true, metaKey: true }))).toBe(false)
+    expect(CLOSE_PARTIAL.matches(press('1', 'Digit1', { shiftKey: true, ctrlKey: true }))).toBe(false)
   })
 })
 

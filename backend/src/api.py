@@ -604,7 +604,7 @@ def create_app(
     async def close_holding(con_id: int, body: CloseRequest):
         """Close the holding, or half of it (spec 25, ticket 06); `quantity` is
         the signed holding the trader confirmed. A 409 `{"error"}` when refused."""
-        return await closer.close(con_id, body.quantity, body.half)
+        return await closer.close(con_id, body.quantity, body.half, body.percent)
 
     @app.get("/api/break-even-stop/{con_id}")
     async def break_even_preview(con_id: int):
