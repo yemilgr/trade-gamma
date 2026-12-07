@@ -455,6 +455,8 @@ def create_app(
         store,
         account.held,
     )
+    # The executions IB sends no event for (TWS's, another client's) are in its answers
+    account.on_executions = fills.catch_up
     pruning: set[asyncio.Task] = set()
 
     # Each account message may show a position closed: its old marks go

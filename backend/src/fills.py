@@ -2,9 +2,13 @@
 and recorded for the fill marks (spec 33, ADR 0008; kept while the position is
 held, ADR 0012).
 
-IB sends each execution as it happens (`execDetailsEvent`), whoever sent the
-order: this app, TWS by hand or a bracket's leg. Fills of one order that come
-together (a large order executes in pieces) go out as one message.
+IB sends this client's executions as they happen (`execDetailsEvent`). Fills of
+one order that come together (a large order executes in pieces) go out as one
+message.
+
+The others (TWS by hand, another client, what happened with the backend off)
+only come as answers to `reqExecutions`, for which ib_async emits no event:
+`catch_up` records them for the fill marks, with no popup.
 """
 
 import asyncio
@@ -51,6 +55,9 @@ class Fills:
         # One execution is recorded and told at a time, so an order's marks go out in order
         self._recording = asyncio.Lock()
         self._heard: OrderedDict[str, None] = OrderedDict()
+        # The executions already in the store, so catch_up doesn't write them again
+        self._kept: set[str] = set()
+        self._catching_up: asyncio.Task | None = None
         # The fills of each order waiting to go out, and the tasks that send them
         self._waiting: dict[object, list] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -65,14 +72,38 @@ class Fills:
         self._tasks.clear()
         self._waiting.clear()
 
+    def catch_up(self):
+        """Record what ib_async keeps of the account's executions that isn't in
+        the store yet; called each time IB has answered `reqExecutions`."""
+        if self.store is None or (self._catching_up and not self._catching_up.done()):
+            return
+        missing = [
+            fill
+            for fill in self.ib.fills()
+            if self._is_ours(fill.execution) and fill.execution.execId not in self._kept
+        ]
+        if missing:
+            self._catching_up = self._spawn(self._record_all(sorted(missing, key=lambda f: f.time)))
+
+    async def _record_all(self, fills):
+        for fill in fills:
+            await self._record(None, fill)
+
+    def _is_ours(self, execution) -> bool:
+        return not execution.acctNumber or execution.acctNumber == self.account()
+
+    def _spawn(self, coroutine) -> asyncio.Task:
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
     def _on_fill(self, trade, fill):
         execution = fill.execution
-        if execution.acctNumber and execution.acctNumber != self.account():
+        if not self._is_ours(execution):
             return
         if self.store is not None:
-            task = asyncio.create_task(self._record(trade, fill))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+            self._spawn(self._record(trade, fill))
         if execution.execId in self._heard:
             return
         if (self.now() - fill.time).total_seconds() > MAX_AGE_SECONDS:
@@ -85,14 +116,12 @@ class Fills:
         first = key not in self._waiting
         self._waiting.setdefault(key, []).append((trade, fill))
         if first:
-            task = asyncio.create_task(self._send_later(key))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+            self._spawn(self._send_later(key))
 
     async def _record(self, trade, fill):
         """Keep an execution of today for the fill marks, and tell the page the
         mark of its order as it now is. A replay (an execution already kept)
-        tells nothing; the ones from before today are not kept."""
+        tells nothing. `trade` is None for one ib_async emitted no event for."""
         execution = fill.execution
         session = fill.time.astimezone(ET).date()
         today = self.now().astimezone(ET).date()
@@ -114,9 +143,10 @@ class Fills:
                         "action": "BUY" if execution.side == "BOT" else "SELL",
                         "shares": execution.shares,
                         "price": execution.price,
-                        "order_ref": order.orderRef if order else None,
+                        "order_ref": (order.orderRef if order else execution.orderRef) or None,
                     },
                 )
+                self._kept.add(execution.execId)
                 if not added:
                     return
                 marks = await self.store.fill_marks(today, str(key or execution.execId))

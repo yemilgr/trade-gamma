@@ -16,5 +16,5 @@ ADR 0008 keeps the executions of the current session only. A position held overn
 
 ## Consequences
 
-- IB's `reqExecutions` returns the current day only, so a position opened before the app recorded it has no entry mark. Marks are not made up from the holding's average cost (it has no time).
+- IB's `reqExecutions` returns the current day only (up to 7 days on TWS with its Trade Log set to show them), so a position opened before the app recorded it has no entry mark. Marks are not made up from the holding's average cost (it has no time).
 - A contract held across several round trips keeps the marks of all of them until it is flat at a session's end.

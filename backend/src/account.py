@@ -139,6 +139,8 @@ class AccountStream:
         self.now = now
         self.sleep = sleep
         self.listeners: set[Listener] = set()
+        # Called each time IB has answered with the day's executions
+        self.on_executions: Callable[[], None] = lambda: None
         self._account: str | None = None
         self._accounts = 0
         self._daily_pnl: float | None = None
@@ -332,6 +334,7 @@ class AccountStream:
         # commission reports, and IB's reports (with the realized P&L) are
         # applied to the fills ib_async keeps, which this lists
         self._summarize_fills()
+        self.on_executions()
 
     def _summarize_fills(self):
         """The day's fills the library keeps, as the trades the account lists."""

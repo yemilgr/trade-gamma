@@ -186,3 +186,55 @@ def test_a_mark_says_whether_its_order_opens_a_position(api, ib):
         assert next_mark(ws)["opens"] is True
         api.portal.call(ib.execDetailsEvent.emit, closing, make_fill(SPY, exec_id="c.1", side="SLD"))
         assert next_mark(ws)["opens"] is False
+
+
+# What TWS or another client filled, or what happened with the backend off, only
+# comes as an answer to reqExecutions: ib_async keeps it and emits no event
+
+
+def test_a_fill_ib_only_answers_with_is_marked_with_no_popup(api, ib):
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ib.kept_fills = [make_fill(SPY, shares=10, price=598.5, exec_id="r.1", time=NOW - timedelta(hours=1))]
+
+        seen = []
+        while not seen or seen[-1]["type"] != "fill_mark":
+            seen.append(ws.receive_json())
+
+    assert not [m for m in seen if m["type"] == "order_filled"]
+    assert marks(api) == [seen[-1]["mark"]]
+    assert (seen[-1]["mark"]["action"], seen[-1]["mark"]["shares"]) == ("BUY", 10)
+
+
+def test_an_answered_fill_is_kept_once_and_a_foreign_accounts_not_at_all(api, ib):
+    trade = ib.rest(SPY, Order(action="BUY", totalQuantity=3, orderType="MKT", orderId=8, permId=800))
+    live = make_fill(SPY, shares=1, exec_id="r.1")
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, trade, live)
+        next_mark(ws)
+        ib.kept_fills = [live, make_fill(SPY, account="DU999"), make_fill(SPY, shares=2, exec_id="r.2")]
+        next_mark(ws)
+    time.sleep(0.2)
+
+    assert sum(m["shares"] for m in marks(api)) == 3
+
+
+def test_an_answered_fill_of_an_open_says_it_opens(api, ib):
+    opening = make_fill(SPY, exec_id="r.1")
+    opening.execution.orderRef = "tk:open"
+    ib.kept_fills = [opening]
+
+    wait_for(lambda: marks(api))
+
+    assert marks(api)[0]["opens"] is True
+
+
+def test_an_earlier_days_answered_fill_is_marked_once_its_contract_is_held(api, ib):
+    ib.kept_fills = [make_fill(SPY, shares=10, exec_id="r.1", time=NOW - timedelta(days=1))]
+    time.sleep(0.2)
+    assert marks(api) == []
+
+    api.portal.call(lambda: ib.set_holding(SPY, 10, market_price=600, average_cost=598))
+
+    wait_for(lambda: marks(api))
