@@ -100,6 +100,8 @@ Lista única de tickers con último precio y cambio del día, y un buscador que 
 
 Cajón inferior (`⌥A`) con el modo de la cuenta (paper o live), saldo, P&L del día, tenencias y órdenes activas, incluidas las puestas desde TWS u otras aplicaciones.
 
+![Cajón de la cuenta paper con el resumen de operaciones del día](docs/screenshots/account.png)
+
 ### Trading
 
 - **Abrir:** Open Long y Open Short de acciones; Buy Call y Buy Put, con selección de contrato automática o manual. La cantidad sale del presupuesto (o del riesgo, en acciones) si no la escribes.
@@ -109,6 +111,12 @@ Cajón inferior (`⌥A`) con el modo de la cuenta (paper o live), saldo, P&L del
 - **Límites de riesgo:** presupuesto por apertura y límite de pérdida diaria, aplicados en el backend.
 
 Las ejecuciones de la cuenta se marcan en el gráfico con ▲ (compra) y ▼ (venta).
+
+Antes de enviar, el diálogo de apertura muestra el precio, el coste y, si están configurados, el stop loss y el take profit:
+
+| Open Long (`Ctrl L`) | Buy Call (`Ctrl C`) |
+| --- | --- |
+| ![Diálogo Open Long de QQQ](docs/screenshots/open-long.png) | ![Diálogo Buy Call de QQQ](docs/screenshots/buy-call.png) |
 
 ### Ajustes
 
