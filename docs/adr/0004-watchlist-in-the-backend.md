@@ -6,7 +6,7 @@ Date: 2026-11-05 · Status: accepted
 
 ## Context
 
-Everything the browser remembers lives in `localStorage` (ADR 0002): view preferences, whose loss costs a few clicks. The watchlist (spec 23) is the user's own list of tickers, built over time, and the desktop app (TradeKit) keeps `localStorage` apart from the browser's, by bundle id and origin.
+Everything the browser remembers lives in `localStorage` (ADR 0002): view preferences, whose loss costs a few clicks. The watchlist (spec 23) is the user's own list of tickers, built over time, and the desktop app (TradeGamma) keeps `localStorage` apart from the browser's, by bundle id and origin.
 
 ## Decision
 
@@ -14,7 +14,7 @@ The watchlist is one ordered list of symbols in the backend's SQLite (`Store`), 
 
 ## Considered options
 
-- **`localStorage`**: less work, but the list would be lost with the site's data and would differ between the browser and TradeKit.
+- **`localStorage`**: less work, but the list would be lost with the site's data and would differ between the browser and TradeGamma.
 
 ## Consequences
 

@@ -13,7 +13,7 @@ def test_the_recorded_tickers_and_the_database_have_defaults(monkeypatch):
     loaded = Config.from_env()
 
     assert (loaded.gex_watchlist, loaded.liq_watchlist) == ((), ())
-    assert loaded.db_path == Path("data/tradekit.sqlite")
+    assert loaded.db_path == Path("data/tradegamma.sqlite")
 
 
 def test_the_strike_window_is_twice_the_expected_move_and_at_most_3_percent(monkeypatch):

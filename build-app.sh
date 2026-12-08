@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the desktop app, TradeKit (spec 16): dist/TradeKit.app, the backend
+# Build the desktop app, TradeGamma (spec 16): dist/TradeGamma.app, the backend
 # and the built frontend in one window, installed over the last one in
 # /Applications. Opening it starts the backend; closing its window or ⌘Q
-# stops it. TradeKit mustn't be running: the build replaces it.
+# stops it. TradeGamma mustn't be running: the build replaces it.
 #
 #   ./build-app.sh         the next minor version: 0.1, 0.2… (1.3 after 1.2)
 #   ./build-app.sh major   the next major version: 1.0 after 0.x, 2.0 after 1.x
@@ -13,17 +13,17 @@
 # version shows in the window's title and in Finder's Get Info.
 #
 # Needs npm and uv, with the frontend's packages installed (npm install). The
-# app keeps its .env and recordings in ~/Library/Application Support/TradeKit,
-# and its log in ~/Library/Logs/TradeKit.
+# app keeps its .env and recordings in ~/Library/Application Support/TradeGamma,
+# and its log in ~/Library/Logs/TradeGamma.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 WORK="$ROOT/.build"
-INSTALLED=/Applications/TradeKit.app
+INSTALLED=/Applications/TradeGamma.app
 
-if pgrep -xq TradeKit; then
-  echo "TradeKit is running: quit it (⌘Q) before building, which replaces it" >&2
+if pgrep -xq TradeGamma; then
+  echo "TradeGamma is running: quit it (⌘Q) before building, which replaces it" >&2
   exit 1
 fi
 
@@ -41,7 +41,7 @@ case "${1:-}" in
     exit 1
     ;;
 esac
-echo "Building TradeKit $version (the last was ${last:-none})"
+echo "Building TradeGamma $version (the last was ${last:-none})"
 
 (cd "$ROOT/frontend" && npm run build)
 
@@ -49,7 +49,7 @@ mkdir -p "$WORK"
 echo "$version" >"$WORK/VERSION"
 
 # The icon, from the favicon: Quick Look renders the SVG, iconutil packs it
-ICONSET="$WORK/TradeKit.iconset"
+ICONSET="$WORK/TradeGamma.iconset"
 rm -rf "$ICONSET" && mkdir "$ICONSET"
 qlmanage -t -s 1024 -o "$WORK" "$ROOT/frontend/public/favicon.svg" >/dev/null
 for size in 16 32 128 256 512; do
@@ -57,17 +57,17 @@ for size in 16 32 128 256 512; do
   double=$((size * 2))
   sips -z "$double" "$double" "$WORK/favicon.svg.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$WORK/TradeKit.icns"
+iconutil -c icns "$ICONSET" -o "$WORK/TradeGamma.icns"
 
 (
   cd "$ROOT/backend"
-  TRADEKIT_ICON="$WORK/TradeKit.icns" TRADEKIT_VERSION_FILE="$WORK/VERSION" \
+  TRADEGAMMA_ICON="$WORK/TradeGamma.icns" TRADEGAMMA_VERSION_FILE="$WORK/VERSION" \
     uv run --group desktop pyinstaller \
-    --noconfirm --distpath "$ROOT/dist" --workpath "$WORK" TradeKit.spec
+    --noconfirm --distpath "$ROOT/dist" --workpath "$WORK" TradeGamma.spec
 )
 
 # Built from uncommitted changes, the tag says so: its commit lacks them
-message="TradeKit $version"
+message="TradeGamma $version"
 if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
   message="$message, built with uncommitted changes"
   echo "warning: uncommitted changes are in $version but not in the commit tagged v$version" >&2
@@ -77,6 +77,6 @@ git -C "$ROOT" tag -a "v$version" -m "$message"
 # Over the last one, so the Dock, Spotlight and Launchpad open this version;
 # ditto keeps the bundle's signature and attributes
 rm -rf "$INSTALLED"
-ditto "$ROOT/dist/TradeKit.app" "$INSTALLED"
+ditto "$ROOT/dist/TradeGamma.app" "$INSTALLED"
 
-echo "Built TradeKit $version (tag v$version), installed in $INSTALLED"
+echo "Built TradeGamma $version (tag v$version), installed in $INSTALLED"

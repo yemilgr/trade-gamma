@@ -1,5 +1,5 @@
 [project]
-name = "tradekit"
+name = "trade-gamma"
 version = "0.1.0"
 description = "Gamma exposure dashboard over Interactive Brokers data"
 requires-python = ">=3.12"

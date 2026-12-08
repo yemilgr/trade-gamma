@@ -84,7 +84,7 @@ def test_it_works_with_ib_down_and_survives_a_restart(serve, ports, db_path):
 
 
 def test_the_table_is_added_to_an_existing_database(tmp_path):
-    path = tmp_path / "tradekit.sqlite"
+    path = tmp_path / "tradegamma.sqlite"
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE watchlist (symbol TEXT PRIMARY KEY, position INTEGER NOT NULL)")
         db.execute("INSERT INTO watchlist VALUES ('SPY', 0)")

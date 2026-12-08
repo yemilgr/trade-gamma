@@ -530,7 +530,7 @@ def create_app(
             task.cancel()
         await kept_state_backup.flush()
 
-    app = FastAPI(title="TradeKit", lifespan=lifespan)
+    app = FastAPI(title="TradeGamma", lifespan=lifespan)
     app.state.settings = settings
     app.state.loaded = loaded
     # A day of liquidity is several MB of JSON

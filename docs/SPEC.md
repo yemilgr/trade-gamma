@@ -1,4 +1,4 @@
-# TradeKit — Spec v1
+# TradeGamma — Spec v1
 
 Fecha: 2026-10-22 · Estado: aprobado en sesión de diseño
 
@@ -40,7 +40,7 @@ TWS / IB Gateway (localhost, puerto autodetectado)
 │   scheduler · store (SQLite) · candles · api     │
 └───────┬───────────────────────────┬──────────────┘
         │ REST + WebSocket          │
-┌───────▼───────────────────┐   data/tradekit.sqlite
+┌───────▼───────────────────┐   data/tradegamma.sqlite
 │ frontend: Vite dev server │
 │ React + TS + Lightweight  │
 │ Charts v5                 │
@@ -52,7 +52,7 @@ Un solo bucle asyncio, el de uvicorn. La conexión a IB se abre en el `lifespan`
 ## 4. Estructura del repo
 
 ```
-TradeKit/
+trade-gamma/
 ├── backend/
 │   ├── pyproject.toml        # uv, Python ≥ 3.12
 │   ├── .env.example
@@ -109,7 +109,7 @@ Arranque: `cd backend && uv run main.py`, y en otra terminal `cd frontend && npm
 | `GEX_BATCH_TIMEOUT` | `3` | Espera por lote desde el último dato que llegó, en segundos |
 | `GEX_EM_MULTIPLE` | `2` | Ventana de strikes de cada vencimiento: ±este múltiplo de su movimiento esperado |
 | `GEX_STRIKE_WINDOW_PCT` | `3` | Tope de la ventana de strikes (±% alrededor del spot), y la ventana cuando no hay EM |
-| `DB_PATH` | `data/tradekit.sqlite` | Base de datos de grabaciones y de la caché de velas |
+| `DB_PATH` | `data/tradegamma.sqlite` | Base de datos de grabaciones y de la caché de velas |
 | `CANDLE_HISTORY_SESSIONS` | `20` | Sesiones de velas de cada carga (la historia), la última incluida, en todos los intervalos; también las de cada tramo anterior bajo demanda (spec 28) |
 | `PREMARKET_CANDLES` | `false` | Trae también las velas del premarket (4:00 a 9:30 ET) de 1m, 2m, 3m, 5m, 10m, 15m y 30m, con una franja de fondo distinta (spec 30); Alt+Shift+E lo alterna |
 | `LIQ_DEPTH_ROWS` | `50` | Filas del libro por lado que se piden a IB (el máximo que dé sin cortar: §11.14) |

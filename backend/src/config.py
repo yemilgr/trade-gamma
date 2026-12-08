@@ -77,7 +77,7 @@ class Config:
     gex_em_multiple: float = 2.0
     gex_strike_window_pct: float = 3.0
     # The recordings' SQLite file, relative to where the backend runs
-    db_path: Path = Path("data/tradekit.sqlite")
+    db_path: Path = Path("data/tradegamma.sqlite")
     # Sessions of candles each load brings, the last one included, at every
     # interval
     candle_history_sessions: int = 20

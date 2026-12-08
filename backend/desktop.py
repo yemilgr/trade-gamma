@@ -1,4 +1,4 @@
-"""The desktop app, TradeKit (spec 16): the API and the frontend it serves in a window
+"""The desktop app, TradeGamma (spec 16): the API and the frontend it serves in a window
 of their own. Opening the app starts the backend; closing its window, or
 quitting it (⌘Q), stops it, disconnecting from IB, before the app exits."""
 
@@ -19,24 +19,24 @@ from src.config import Config
 
 log = logging.getLogger("desktop")
 
-NAME = "TradeKit"
+NAME = "TradeGamma"
 # The bundle's files, PyInstaller's; None unpacked (`uv run desktop.py`)
 BUNDLE = getattr(sys, "_MEIPASS", None)
 
 LIBRARY = Path.home() / "Library"
 # What the app reads and writes: its .env and the recordings
-# (data/tradekit.sqlite, relative to here); its log is apart. The .app itself is
+# (data/tradegamma.sqlite, relative to here); its log is apart. The .app itself is
 # read-only
 DATA = LIBRARY / "Application Support" / NAME
 LOG_FILE = LIBRARY / "Logs" / NAME / f"{NAME}.log"
-# TradeKit.spec's: WebKit keeps the window's storage by it
-BUNDLE_ID = "local.tradekit"
-# Before it was TradeKit, the app kept its things under trade-gamma's names:
-# each folder moves to TradeKit's on the first launch that finds no such one
+# TradeGamma.spec's: WebKit keeps the window's storage by it
+BUNDLE_ID = "local.tradegamma"
+# For a while the app was called TradeKit: each of its folders moves to
+# TradeGamma's on the first launch that finds no such one
 RENAMED = (
-    (LIBRARY / "Application Support" / "trade-gamma", DATA),
-    (LIBRARY / "Logs" / "trade-gamma", LOG_FILE.parent),
-    (LIBRARY / "WebKit" / "local.trade-gamma", LIBRARY / "WebKit" / BUNDLE_ID),
+    (LIBRARY / "Application Support" / "TradeKit", DATA),
+    (LIBRARY / "Logs" / "TradeKit", LOG_FILE.parent),
+    (LIBRARY / "WebKit" / "local.tradekit", LIBRARY / "WebKit" / BUNDLE_ID),
 )
 # Not the dev backend's 8000, so both can run at once. Fixed, since the
 # window's localStorage (recent tickers, the interval, the layers) belongs
@@ -120,17 +120,26 @@ class Backend:
 
 
 def move_old_folders() -> list[str]:
-    """Each of trade-gamma's folders moved to TradeKit's, if there's no
-    TradeKit one yet, the log and the lock renamed too: what was moved."""
+    """Each of TradeKit's folders moved to TradeGamma's, if there's no
+    TradeGamma one yet, the log and the database renamed too: what was moved."""
     moved = []
     for old, new in RENAMED:
         if old.exists() and not new.exists():
             old.rename(new)
             moved.append(f"{old} to {new}")
-    old_log = LOG_FILE.parent / "trade-gamma.log"
+    old_log = LOG_FILE.parent / "TradeKit.log"
     if old_log.exists() and not LOG_FILE.exists():
         old_log.rename(LOG_FILE)
-    (DATA / "trade-gamma.lock").unlink(missing_ok=True)
+    # With its WAL files, which hold what isn't in the database yet
+    data = DATA / "data"
+    if not (data / "tradegamma.sqlite").exists():
+        for suffix in ("-wal", "-shm", ""):
+            old = data / f"tradekit.sqlite{suffix}"
+            if old.exists():
+                new = data / f"tradegamma.sqlite{suffix}"
+                old.rename(new)
+                moved.append(f"{old} to {new}")
+    (DATA / "TradeKit.lock").unlink(missing_ok=True)
     return moved
 
 
@@ -195,7 +204,7 @@ def main():
     window.events.closing += on_closing
     log.info("Starting %s %s on %s, data in %s", NAME, version(), backend.url, DATA)
     # The window's localStorage survives the app, unlike pywebview's default:
-    # WebKit keeps it by the bundle id, in ~/Library/WebKit/local.tradekit
+    # WebKit keeps it by the bundle id, in ~/Library/WebKit/local.tradegamma
     webview.start(open_when_serving, private_mode=False)
     # Ended some other way, the backend still stops before the app does
     if backend.running:

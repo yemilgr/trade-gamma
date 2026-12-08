@@ -73,10 +73,10 @@ def test_market_hours_are_not_available_while_ib_is_disconnected(serve, ports):
 
 def test_with_a_frontend_the_page_is_served_beside_the_api(serve, ports, tmp_path):
     (tmp_path / "assets").mkdir()
-    (tmp_path / "index.html").write_text("<title>TradeKit</title>")
+    (tmp_path / "index.html").write_text("<title>TradeGamma</title>")
     (tmp_path / "assets" / "app.js").write_text("console.log(1)")
     with serve(ports.free(), frontend=tmp_path) as client:
-        assert client.get("/").text == "<title>TradeKit</title>"
+        assert client.get("/").text == "<title>TradeGamma</title>"
         assert client.get("/assets/app.js").text == "console.log(1)"
         assert client.get("/api/health").json()["ib"] == "disconnected"
         with client.websocket_connect("/ws") as ws:

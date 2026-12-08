@@ -21,4 +21,4 @@ ADR 0006 has every Open go through a dialog with a preview and a Confirm. Ctrl+L
 ## Consequences
 
 - A wrong keypress on LIVE sends a real order; the backend limits and Cancel before the preview resolves are what stand in the way.
-- Ctrl+Shift+C / P are the browser's devtools / private window in some browsers; they work in TradeKit's window.
+- Ctrl+Shift+C / P are the browser's devtools / private window in some browsers; they work in TradeGamma's window.

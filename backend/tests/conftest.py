@@ -956,7 +956,7 @@ def ports():
 
 @pytest.fixture
 def db_path(tmp_path):
-    return tmp_path / "data" / "tradekit.sqlite"
+    return tmp_path / "data" / "tradegamma.sqlite"
 
 
 @pytest.fixture

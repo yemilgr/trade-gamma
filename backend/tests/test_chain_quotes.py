@@ -19,7 +19,7 @@ PUT = "SPY   261121P00600000"
 @pytest.fixture
 def subscriptions(ib, tmp_path):
     contracts = Contracts(ib, strike_window_pct=3, em_multiple=2)
-    cache = CandleCache(ib, Store(tmp_path / "tradekit.sqlite"), contracts, history_sessions=20)
+    cache = CandleCache(ib, Store(tmp_path / "tradegamma.sqlite"), contracts, history_sessions=20)
     ib.known_contracts[7] = Option(
         "SPY", "20261121", 600, "C", "SMART", "100", "USD", conId=7, localSymbol=CALL
     )

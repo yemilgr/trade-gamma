@@ -4,7 +4,7 @@ Date: 2026-11-13 · Status: accepted; supersedes 0005; amends 0002 and 0004 wher
 
 ## Context
 
-The page kept everything it remembers in `localStorage` under eleven `trade-gamma.*` keys: the settings' overrides, the theme, the layout, the liquidity, GEX and indicator layers, the interval, the recent tickers, the toasts, the account drawer and the watchlist sidebar. Clearing the site's data, a private window or a new origin lost all of it, and the browser and TradeKit (which keep `localStorage` apart, by origin and bundle id) drifted. ADR 0005 chose `localStorage` as the settings' source of truth and rejected a backend copy; the user now wants a source that a frontend accident cannot erase.
+The page kept everything it remembers in `localStorage` under eleven `trade-gamma.*` keys: the settings' overrides, the theme, the layout, the liquidity, GEX and indicator layers, the interval, the recent tickers, the toasts, the account drawer and the watchlist sidebar. Clearing the site's data, a private window or a new origin lost all of it, and the browser and TradeGamma (which keep `localStorage` apart, by origin and bundle id) drifted. ADR 0005 chose `localStorage` as the settings' source of truth and rejected a backend copy; the user now wants a source that a frontend accident cannot erase.
 
 ## Decision
 
@@ -21,7 +21,7 @@ All eleven keys move to one table of the backend's SQLite, `kept_state(key, valu
 
 - **Keep `localStorage`** (0005): rejected, it is the failure this decision fixes.
 - **A typed table per key:** more validation in the backend, but eleven migrations and models for data the frontend already validates.
-- **One profile per client:** keeps the browser and TradeKit apart, which is the drift being removed.
+- **One profile per client:** keeps the browser and TradeGamma apart, which is the drift being removed.
 - **Read only on load, no live push:** an older open client would overwrite newer values with its stale cache.
 
 ## Consequences

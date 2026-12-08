@@ -1,4 +1,4 @@
-# TradeKit
+# TradeGamma
 
 El mapa de gamma exposure de un ticker con opciones, dibujado sobre su gráfico de velas, para leer dónde los dealers frenan o aceleran el precio.
 

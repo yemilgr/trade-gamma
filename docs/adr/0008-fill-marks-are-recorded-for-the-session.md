@@ -4,7 +4,7 @@ Date: 2026-11-09 · Status: accepted; narrows 0003's "account data is never writ
 
 ## Context
 
-ADR 0003 keeps everything about the account (balances, P&L, holdings, orders) in the backend's memory and out of the `Store`. Fill Marks (see GLOSSARY.md) draw every execution of the account on the chart for the whole session, and a restart of the backend (`./app.sh restart`, closing TradeKit) in the middle of a session must not make them vanish.
+ADR 0003 keeps everything about the account (balances, P&L, holdings, orders) in the backend's memory and out of the `Store`. Fill Marks (see GLOSSARY.md) draw every execution of the account on the chart for the whole session, and a restart of the backend (`./app.sh restart`, closing TradeGamma) in the middle of a session must not make them vanish.
 
 ## Decision
 

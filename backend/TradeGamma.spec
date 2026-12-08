@@ -1,14 +1,14 @@
-# PyInstaller's recipe for the desktop app, TradeKit (spec 16), run by
+# PyInstaller's recipe for the desktop app, TradeGamma (spec 16), run by
 # ../build-app.sh, which gives it the icon and the version file:
-# desktop.py and the built frontend as TradeKit.app, a folder (onedir), not
+# desktop.py and the built frontend as TradeGamma.app, a folder (onedir), not
 # one file, so nothing unpacks to a temporary folder at each launch
 import os
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_submodules
 
-icon = os.environ.get("TRADEKIT_ICON")
-version_file = os.environ["TRADEKIT_VERSION_FILE"]
+icon = os.environ.get("TRADEGAMMA_ICON")
+version_file = os.environ["TRADEGAMMA_VERSION_FILE"]
 version = Path(version_file).read_text().strip()
 
 a = Analysis(
@@ -26,20 +26,20 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="TradeKit",
+    name="TradeGamma",
     console=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="TradeKit")
+coll = COLLECT(exe, a.binaries, a.datas, name="TradeGamma")
 app = BUNDLE(
     coll,
-    name="TradeKit.app",
+    name="TradeGamma.app",
     icon=icon,
     # desktop.BUNDLE_ID: WebKit keeps the window's storage by it
-    bundle_identifier="local.tradekit",
+    bundle_identifier="local.tradegamma",
     version=version,
     info_plist={
-        "CFBundleName": "TradeKit",
-        "CFBundleDisplayName": "TradeKit",
+        "CFBundleName": "TradeGamma",
+        "CFBundleDisplayName": "TradeGamma",
         "CFBundleVersion": version,
         "NSHighResolutionCapable": True,
         # The window loads the backend over http://127.0.0.1
