@@ -63,6 +63,8 @@ def setup_logging(config: Config, **handlers: Any):
     # keep config's level
     LOGS.attach()
     LOGS.apply_levels(config.log_level)
+    for warning in config.env_warnings:
+        logging.getLogger("config").warning("%s", warning)
 
 
 def main():

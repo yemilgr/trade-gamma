@@ -1,9 +1,13 @@
 """Settings read from the environment (docs/SPEC.md §5)."""
 
+import logging
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+from conftest import warnings
 
+import main
 from src import config
 from src.config import Config
 
@@ -172,3 +176,26 @@ def test_the_iv_filter_s_caps_are_read_from_the_environment_and_unset_by_default
 )
 def test_an_iv_cap_that_is_not_a_valid_one_is_disabled(monkeypatch, rank, ratio):
     assert iv_caps(monkeypatch, rank, ratio) == (None, None)
+
+
+def test_an_iv_cap_set_but_not_valid_is_warned_of_once_there_are_logs(monkeypatch, caplog):
+    # The configuration is read before logging is set up: setup_logging says it,
+    # so it reaches the log file and the logs panel
+    iv_caps(monkeypatch, "70", "high")
+    loaded = Config.from_env(Path("/nonexistent"))
+    monkeypatch.setattr(main, "LOGS", MagicMock())
+    monkeypatch.setattr(logging, "basicConfig", lambda **_: None)
+
+    main.setup_logging(loaded)
+
+    assert warnings(caplog) == [
+        "OPT_MAX_IV_RANK='70' is not a number from 0 to 1: that cap is disabled",
+        "OPT_MAX_IV_HV_RATIO='high' is not a number over 0: that cap is disabled",
+    ]
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "0.5"])
+def test_an_iv_cap_unset_or_valid_warns_of_nothing(monkeypatch, value):
+    iv_caps(monkeypatch, value, value)
+
+    assert Config.from_env(Path("/nonexistent")).env_warnings == ()

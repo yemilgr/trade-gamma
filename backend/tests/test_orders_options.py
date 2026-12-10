@@ -1,6 +1,7 @@
 """Buying a call or a put from the app, the contract chosen by the ranking
 of trade-kit (spec 25, ticket 04)."""
 
+import asyncio
 import time
 
 import pytest
@@ -768,6 +769,28 @@ def test_the_iv_filter_rejects_a_measure_over_its_cap(context, reason):
     assert reject_context(context, IV_CAPS) == reason
 
 
+@pytest.mark.parametrize(
+    "context, caps, reason",
+    [
+        # A figure just over its cap is not shown equal to it
+        (IvContext(ratio=1.52), {"max_iv_hv_ratio": 1.5}, "IV / HV 1.52 > 1.5"),
+        (IvContext(ratio=1.5004), {"max_iv_hv_ratio": 1.5}, "IV / HV 1.5004 > 1.5"),
+        (IvContext(rank=0.704), {"max_iv_rank": 0.70}, "IV rank 70.4% > 70%"),
+        # A cap is shown as set, not rounded
+        (IvContext(ratio=1.9), {"max_iv_hv_ratio": 1.25}, "IV / HV 1.9 > 1.25"),
+        (IvContext(ratio=1.27), {"max_iv_hv_ratio": 1.25}, "IV / HV 1.3 > 1.25"),
+        (IvContext(rank=0.82), {"max_iv_rank": 0.725}, "IV rank 82% > 72.5%"),
+        (IvContext(rank=0.29001), {"max_iv_rank": 0.29}, "IV rank 29.001% > 29%"),
+        (IvContext(rank=0.004), {"max_iv_rank": 0.0}, "IV rank 0.4% > 0%"),
+        # The noise of dividing floats is not over the cap
+        (IvContext(rank=0.7 + 1e-12), {"max_iv_rank": 0.7}, None),
+        (IvContext(ratio=0.3 / 0.2), {"max_iv_hv_ratio": 1.5}, None),
+    ],
+)
+def test_the_iv_filter_s_reason_reads_over_its_cap(context, caps, reason):
+    assert reject_context(context, Criteria(**caps)) == reason
+
+
 def test_a_measure_without_a_cap_refuses_nothing():
     expensive = IvContext(rank=1.0, ratio=9.0)
 
@@ -915,3 +938,54 @@ def test_the_daily_loss_limit_and_the_budget_speak_before_the_filter(
         ready(ib, client)
 
         assert refusal(buy(client)).startswith(reason)
+
+
+def while_ib_answers_the_volatility(ib, happens, seconds: float = 0.0):
+    """Make happens() occur, and seconds pass, before IB answers a volatility
+    history."""
+    ask = ib.reqHistoricalDataAsync
+
+    async def slow(contract, **request):
+        if request["whatToShow"].endswith("_VOLATILITY"):
+            happens()
+            await asyncio.sleep(seconds)
+        return await ask(contract, **request)
+
+    ib.reqHistoricalDataAsync = slow
+
+
+@pytest.mark.parametrize("remembered", [True, False])
+def test_the_order_is_priced_after_the_volatility_has_answered(serve, ports, ib, remembered):
+    # IB can take half a minute: a quote from before it would be stale
+    chain_of(ib, ONE_CALL)
+    volatility(ib, iv=[0.10, 0.30, 0.20], hv=[0.20])
+    key = option_key("SPY", TODAY, 101, "C")
+    moved = line(1.20, 1.24, 0.40, volume=2000)
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        if remembered:
+            assert buy(client).json()["entry"] == 1.42
+        client.put("/api/settings", json={"opt_max_iv_rank": 0.70})
+        while_ib_answers_the_volatility(ib, lambda: ib.option_data.update({key: moved}))
+
+        placed = buy(client, endpoint="place").json()
+
+    # 257.64 // 122 = 2 contracts at the new middle
+    assert (placed["entry"], placed["quantity"]) == (1.22, 2)
+    assert ib.placed[0][1].lmtPrice == 1.22
+
+
+def test_a_slow_volatility_does_not_forget_the_contract_previewed(serve, ports, ib, monkeypatch):
+    monkeypatch.setattr("src.orders.PICK_SECONDS", 0.2)
+    chain_of(ib, TWO, strikes=(100, 101, 102))
+    volatility(ib, iv=[0.10, 0.30, 0.20], hv=[0.20])
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+        buy(client)
+        client.put("/api/settings", json={"opt_max_iv_rank": 0.70})
+        while_ib_answers_the_volatility(ib, lambda: None, seconds=0.3)
+        ib.market_data_requests.clear()
+
+        assert buy(client, endpoint="place").status_code == 200
+
+    assert asked_strikes(ib) == {101.0}

@@ -33,6 +33,7 @@ from .options import (
     Criteria,
     Opt,
     criteria_of,
+    iv_capped,
     on_tick,
     opt_of,
     option_tick,
@@ -429,51 +430,37 @@ class Orders:
         except ValueError as error:
             raise Refused(str(error)) from None
         timing = _Timing(f"option plan {symbol} {request.option}")
-        what = f"{symbol} {request.option}s"
         # What the choice depends on: the same key, the same contract
         key = (
             symbol, request.option, message["mode"], config.opt_min_volume, config.opt_min_delta,
             config.opt_target_delta, config.opt_num_strikes, config.opt_allow_0dte,
         )  # fmt: skip
-        chosen = None
-        if request.con_id is None:
-            chosen = await self._remembered(key, budget, criteria, timing)
-        if chosen is None:
-            spot, candidates = await self._candidates(contract, request.option, config, timing)
-            if request.con_id is not None:
-                candidates = [c for c in candidates if c.conId == request.con_id]
-                if not candidates:
-                    raise Refused(f"Contract {request.con_id} is not among {what}")
-            elif not candidates:
-                raise Refused(f"No {what} to choose from")
-        # The IV filter, for a remembered pick too: a cap may have been set since
+        # A named contract is chosen among the offered; else the one the last
+        # choice picked, if recent, is quoted again
+        picked = None if request.con_id is not None else self._pick(key)
+        offered: list[Contract] = []
+        if picked is None:
+            offered = await self._offered(contract, request, config, timing)
+        # The IV filter, for a remembered pick too (a cap may have been set
+        # since), and before any quote: IB can take 30 s to answer it, and the
+        # order is priced with what is quoted after
         iv = await self._iv_report(contract, criteria, timing)
         # A contract named is the user's own choice: only warned
         if request.con_id is None and iv.get("iv_reject"):
             raise Refused(f"{symbol} {iv['iv_reject']}: options are expensive; order not sent")
+        chosen = None
+        if request.con_id is not None:
+            [chosen] = await self._quotes(offered[:1], timing)
+            if chosen.mid <= 0:
+                what = f"{symbol} {request.option}"
+                raise Refused(f"No quote for the {what} chosen; order not sent")
+        elif picked is not None:
+            chosen = await self._requoted(key, picked, budget, criteria, timing)
+            if chosen is None:  # it fails the filters now: choose again
+                offered = await self._offered(contract, request, config, timing)
         if chosen is None:
-            options = await self._quotes(
-                candidates,
-                timing,
-                None
-                if request.con_id is not None
-                else lambda op: reject_reason(op, budget, criteria) is None,
-            )
-            if request.con_id is not None:
-                chosen = options[0]
-                if chosen.mid <= 0:
-                    raise Refused(f"No quote for the {what[:-1]} chosen; order not sent")
-            else:
-                ranked = rank(options, budget, criteria)
-                timing.stage("rank")
-                if not ranked:
-                    timing.done()
-                    why = tally(
-                        r for op in options if (r := reject_reason(op, budget, criteria))
-                    )
-                    raise Refused(f"No {symbol} {request.option} qualifies: {why}")
-                chosen = ranked[0][0]
-                self._picks[key] = (time.monotonic(), chosen.contract)
+            chosen = await self._best(offered, symbol, request.option, budget, criteria, timing)
+            self._picks[key] = (time.monotonic(), chosen.contract)
         timing.done()
         entry = _option_price(chosen.mid, symbol in INDICES)
         quantity = request.quantity
@@ -486,16 +473,16 @@ class Orders:
                 )
         tick = option_tick(entry, symbol in INDICES)
         stop_loss, take_profit = leg_prices("long", entry, config, tick)
-        picked = chosen.contract
+        bought = chosen.contract
         return Plan(
-            picked, symbol, "long", config.order_type, entry, quantity, stop_loss, take_profit,
+            bought, symbol, "long", config.order_type, entry, quantity, stop_loss, take_profit,
             CONTRACT_MULTIPLIER,
             {
-                "expiration": expiration_of(picked).isoformat(),
-                "strike": picked.strike,
-                "right": picked.right,
+                "expiration": expiration_of(bought).isoformat(),
+                "strike": bought.strike,
+                "right": bought.right,
                 "delta": round(chosen.delta, 4),
-                "con_id": picked.conId,
+                "con_id": bought.conId,
             },
             stop_loss_percent=config.order_sl_percent,
             take_profit_percent=config.order_tp_percent,
@@ -509,7 +496,7 @@ class Orders:
         """What the IV filter says of the underlying: its IV Rank and IV / HV,
         why its caps reject it, if they do, and which capped measure has no
         data. Empty, with nothing asked of IB, with no cap."""
-        if criteria.max_iv_rank is None and criteria.max_iv_hv_ratio is None:
+        if not iv_capped(criteria):
             return {}
         context = await self._iv.of(underlying)
         timing.stage("iv")
@@ -520,22 +507,68 @@ class Orders:
             "iv_notices": unavailable_measures(context, criteria),
         }
 
-    async def _remembered(
-        self, key: tuple, budget: float | None, criteria: Criteria, timing: "_Timing"
-    ) -> Opt | None:
-        """The contract the last automatic choice of this key picked, quoted
-        again, if it was within PICK_SECONDS and still passes the filters;
-        None to choose again. Only which contract is remembered: the price
+    def _pick(self, key: tuple) -> Contract | None:
+        """The contract the last automatic choice of this key picked, if it
+        was within PICK_SECONDS. Only which contract is remembered: the price
         and the rules are the order's own."""
         pick = self._picks.get(key)
         if pick is None or time.monotonic() - pick[0] > PICK_SECONDS:
             self._picks.pop(key, None)
             return None
-        [op] = await self._quotes([pick[1]], timing)
+        return pick[1]
+
+    async def _requoted(
+        self,
+        key: tuple,
+        contract: Contract,
+        budget: float | None,
+        criteria: Criteria,
+        timing: "_Timing",
+    ) -> Opt | None:
+        """The picked contract quoted again, or None (and forgotten) if it no
+        longer passes the filters."""
+        [op] = await self._quotes([contract], timing)
         if reject_reason(op, budget, criteria) is not None:
             self._picks.pop(key, None)
             return None
         return op
+
+    async def _offered(
+        self, underlying: Contract, request: OpenRequest, config: Config, timing: "_Timing"
+    ) -> list[Contract]:
+        """The contracts to choose from: the candidates, or the one of them
+        the request names. Refused with none."""
+        assert request.option is not None
+        _, candidates = await self._candidates(underlying, request.option, config, timing)
+        what = f"{request.symbol.strip().upper()} {request.option}s"
+        if request.con_id is not None:
+            candidates = [c for c in candidates if c.conId == request.con_id]
+            if not candidates:
+                raise Refused(f"Contract {request.con_id} is not among {what}")
+        elif not candidates:
+            raise Refused(f"No {what} to choose from")
+        return candidates
+
+    async def _best(
+        self,
+        candidates: list[Contract],
+        symbol: str,
+        option: str,
+        budget: float | None,
+        criteria: Criteria,
+        timing: "_Timing",
+    ) -> Opt:
+        """The candidate the ranking puts first, or why none qualifies."""
+        options = await self._quotes(
+            candidates, timing, lambda op: reject_reason(op, budget, criteria) is None
+        )
+        ranked = rank(options, budget, criteria)
+        timing.stage("rank")
+        if not ranked:
+            timing.done()
+            why = tally(r for op in options if (r := reject_reason(op, budget, criteria)))
+            raise Refused(f"No {symbol} {option} qualifies: {why}")
+        return ranked[0][0]
 
     async def _candidates(
         self, contract: Contract, option: str, config: Config, timing: "_Timing | None" = None

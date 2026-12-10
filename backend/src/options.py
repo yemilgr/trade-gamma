@@ -4,11 +4,13 @@ spread, delta and budget, then score what's left. Pure; `orders.py` reads
 the contracts' lines and acts on what this decides, and the manual selection
 (ticket 05) uses `reject_reason` to mark the contracts that don't qualify."""
 
+import math
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import isnan, log
 from statistics import mean
+from typing import NamedTuple
 
 from ib_async import Contract, Ticker
 
@@ -135,29 +137,61 @@ def reject_reason(op: Opt, budget: float | None, criteria: Criteria) -> str | No
     return None
 
 
+class Measure(NamedTuple):
+    """One of the IV filter's measures of an underlying: its cap, its figure
+    (each None if there's none) and how the two are written."""
+
+    name: str
+    cap: float | None
+    figure: float | None
+    scale: int  # 100 for a percent
+    unit: str
+    places: int  # the decimals it's ordinarily written with
+
+
+def _measures(context: IvContext, criteria: Criteria) -> tuple[Measure, ...]:
+    return (
+        Measure("IV rank", criteria.max_iv_rank, context.rank, 100, "%", 0),
+        Measure("IV / HV", criteria.max_iv_hv_ratio, context.ratio, 1, "", 1),
+    )
+
+
+def iv_capped(criteria: Criteria) -> bool:
+    """Whether the IV filter has a cap on any measure."""
+    return any(measure.cap is not None for measure in _measures(IvContext(), criteria))
+
+
+def _written_over(name: str, figure: float, cap: float, unit: str, places: int) -> str:
+    """`IV / HV 1.9 > 1.5`, with more decimals where those are needed for the
+    cap to read as set and the figure over it."""
+    cap_places = next(
+        p for p in range(places, 12) if math.isclose(round(cap, p), cap, abs_tol=1e-9)
+    )
+    figure_places = next(
+        p for p in range(places, 12) if round(figure, p) > round(cap, cap_places)
+    )
+    return f"{name} {figure:.{figure_places}f}{unit} > {cap:.{cap_places}f}{unit}"
+
+
 def reject_context(context: IvContext, criteria: Criteria) -> str | None:
     """Why the underlying's options are too expensive to buy (spec 36), or
-    None: a measure over its cap. One without data or without a cap rejects
-    nothing."""
-    rank_cap, ratio_cap = criteria.max_iv_rank, criteria.max_iv_hv_ratio
-    if rank_cap is not None and context.rank is not None and context.rank > rank_cap:
-        return f"IV rank {context.rank:.0%} > {rank_cap:.0%}"
-    if ratio_cap is not None and context.ratio is not None and context.ratio > ratio_cap:
-        return f"IV / HV {context.ratio:.1f} > {ratio_cap:.1f}"
+    None: a measure over its cap, by more than the noise of dividing floats.
+    One without data or without a cap rejects nothing."""
+    for name, cap, figure, scale, unit, places in _measures(context, criteria):
+        if cap is None or figure is None:
+            continue
+        if figure > cap and not math.isclose(figure, cap, abs_tol=1e-9):
+            return _written_over(name, figure * scale, cap * scale, unit, places)
     return None
 
 
 def unavailable_measures(context: IvContext, criteria: Criteria) -> list[str]:
     """What to warn of the IV filter: each measure with a cap but no data,
     which `reject_context` lets through."""
-    measures = (
-        ("IV rank", criteria.max_iv_rank, context.rank),
-        ("IV / HV", criteria.max_iv_hv_ratio, context.ratio),
-    )
     return [
-        f"{name} unavailable"
-        for name, cap, figure in measures
-        if cap is not None and figure is None
+        f"{measure.name} unavailable"
+        for measure in _measures(context, criteria)
+        if measure.cap is not None and measure.figure is None
     ]
 
 

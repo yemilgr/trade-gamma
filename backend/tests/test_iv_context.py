@@ -140,22 +140,36 @@ async def test_each_underlying_has_its_own_context(ib, history):
     assert (await history.of(Stock("QQQ", "SMART", "USD", conId=2))).rank == 0
 
 
-async def test_that_ib_has_no_bars_is_kept_too(ib, history):
-    # Without the subscription IB answers with no bars: asking again each
-    # order would only make it wait
-    await history.of(SPY)
+@pytest.mark.parametrize(
+    "lack", ["no bars", "no iv", "no hv", "failed", "unanswered"]
+)
+async def test_an_answer_missing_a_measure_is_kept_for_a_minute(
+    ib, history, clock, quick_answers, lack
+):
+    # IB answers an error (pacing, no subscription) with no bars: kept an hour
+    # it would leave the filter off; asked at each order, it would be waited for
+    if lack != "no bars":
+        volatility(ib, iv=[0.10, 0.30], hv=[0.20])
+    if lack == "no iv":
+        ib.volatility_bars["SPY", "OPTION_IMPLIED_VOLATILITY"] = []
+    if lack == "no hv":
+        ib.volatility_bars["SPY", "HISTORICAL_VOLATILITY"] = []
+    if lack == "failed":
+        ib.volatility_errors["HISTORICAL_VOLATILITY"] = ConnectionError("Socket disconnect")
+    if lack == "unanswered":
+        ib.unanswered_volatility.add("HISTORICAL_VOLATILITY")
+    first = await history.of(SPY)
+    volatility(ib, iv=[0.10, 0.30], hv=[0.20])
+    ib.volatility_errors.clear()
+    ib.unanswered_volatility.clear()
 
-    assert await history.of(SPY) == IvContext()
+    clock.advance(59)
+    assert await history.of(SPY) == first
     assert len(ib.historical_requests) == 2
 
-
-async def test_a_request_that_failed_is_asked_again(ib, history):
-    volatility(ib, iv=[0.10, 0.30], hv=[0.20])
-    ib.volatility_errors["HISTORICAL_VOLATILITY"] = ConnectionError("Socket disconnect")
-    await history.of(SPY)
-    ib.volatility_errors.clear()
-
+    clock.advance(1)
     assert (await history.of(SPY)).ratio == pytest.approx(1.5)
+    assert len(ib.historical_requests) == 4
 
 
 async def test_a_reconnection_forgets_what_was_kept(ib, history):

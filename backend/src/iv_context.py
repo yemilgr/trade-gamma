@@ -14,8 +14,12 @@ from .answers import answered
 
 log = logging.getLogger(__name__)
 
-# How long a context serves: a year of daily bars changes little
+# How long a context with both measures serves: a year of daily bars changes little
 TTL = timedelta(hours=1)
+# And one missing a measure: IB answers an error (pacing, no subscription) with
+# no bars, so it may only be passing; long enough that the order confirming a
+# preview doesn't wait for IB again
+INCOMPLETE_TTL = timedelta(seconds=60)
 
 
 @dataclass(frozen=True)
@@ -47,8 +51,8 @@ def _context(ivs: list[float], hvs: list[float]) -> IvContext:
 
 
 class IvHistory:
-    """The IvContext of each underlying, kept for TTL while the connection
-    to IB lasts."""
+    """The IvContext of each underlying, kept for TTL (INCOMPLETE_TTL if a
+    measure is missing) while the connection to IB lasts."""
 
     def __init__(self, ib: IB, now: Callable[[], datetime] = lambda: datetime.now(UTC)):
         self.ib = ib
@@ -83,19 +87,16 @@ class IvHistory:
             self._closes(underlying, "OPTION_IMPLIED_VOLATILITY", "1 Y"),
             self._closes(underlying, "HISTORICAL_VOLATILITY", "1 W"),
         )
-        context = _context(ivs or [], hvs or [])
+        context = _context(ivs, hvs)
         # Not if the connection it was asked on has ended meanwhile
         if self._asking.get(con_id) is asyncio.current_task():
             del self._asking[con_id]
-            # No bars is IB's answer, and kept; a request that failed isn't
-            if ivs is not None and hvs is not None:
-                self._kept[con_id] = (self._now() + TTL, context)
+            complete = context.rank is not None and context.ratio is not None
+            self._kept[con_id] = (self._now() + (TTL if complete else INCOMPLETE_TTL), context)
         return context
 
-    async def _closes(
-        self, underlying: Contract, what: str, duration: str
-    ) -> list[float] | None:
-        """The closes of the underlying's daily bars of what, or None if the
+    async def _closes(self, underlying: Contract, what: str, duration: str) -> list[float]:
+        """The closes of the underlying's daily bars of what, none if the
         request failed or went unanswered."""
         request = f"the {what} history of {underlying.symbol}"
         try:
@@ -113,5 +114,5 @@ class IvHistory:
             )
         except Exception as error:
             log.warning("No %s: %s", request, error)
-            return None
+            return []
         return [bar.close for bar in bars]

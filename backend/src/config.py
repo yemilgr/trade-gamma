@@ -3,7 +3,7 @@
 import math
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,7 +24,7 @@ def _env_number[N: (int, float)](name: str, default: N) -> N:
         raise ValueError(f"{name} must be {what}, got {value!r}") from None
 
 
-def _env_percent(name: str) -> float | None:
+def _env_optional_number(name: str) -> float | None:
     """The variable as a number, None if unset or not a finite one."""
     try:
         value = float(os.getenv(name, ""))
@@ -33,10 +33,17 @@ def _env_percent(name: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _env_cap(name: str, valid: Callable[[float], bool]) -> float | None:
-    """Like `_env_percent`, None too for a number that isn't valid as a cap."""
-    value = _env_percent(name)
-    return value if value is not None and valid(value) else None
+def _env_cap(
+    name: str, valid: Callable[[float], bool], wanted: str, warnings: list[str]
+) -> float | None:
+    """Like `_env_optional_number`, None too for a number that isn't valid as
+    a cap. One set but not valid adds to warnings: its cap is off unnoticed."""
+    value = _env_optional_number(name)
+    if value is not None and valid(value):
+        return value
+    if text := os.getenv(name, "").strip():
+        warnings.append(f"{name}={text!r} is not {wanted}: that cap is disabled")
+    return None
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -121,12 +128,22 @@ class Config:
     opt_max_iv_hv_ratio: float | None = None  # over 0
     api_port: int = 8000
     log_level: str = "INFO"
+    # What of the environment was ignored, for setup_logging to say: it's read
+    # before there are logs
+    env_warnings: tuple[str, ...] = field(default=(), compare=False)
 
     @classmethod
     def from_env(cls, env_file: Path = ENV_FILE) -> "Config":
         """The settings of the environment and env_file (backend/.env, the
         desktop app's own in its data folder)."""
         load_dotenv(env_file)
+        warnings: list[str] = []
+        max_iv_rank = _env_cap(
+            "OPT_MAX_IV_RANK", lambda cap: 0 <= cap <= 1, "a number from 0 to 1", warnings
+        )
+        max_iv_hv_ratio = _env_cap(
+            "OPT_MAX_IV_HV_RATIO", lambda cap: cap > 0, "a number over 0", warnings
+        )
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
@@ -142,23 +159,24 @@ class Config:
             premarket_candles=_env_bool("PREMARKET_CANDLES", cls.premarket_candles),
             liq_depth_rows=_env_number("LIQ_DEPTH_ROWS", cls.liq_depth_rows),
             liq_sample_seconds=_env_number("LIQ_SAMPLE_SECONDS", cls.liq_sample_seconds),
-            order_budget_percent=_env_percent("ORDER_BUDGET_PERCENT"),
-            daily_loss_percent=_env_percent("DAILY_LOSS_PERCENT"),
+            order_budget_percent=_env_optional_number("ORDER_BUDGET_PERCENT"),
+            daily_loss_percent=_env_optional_number("DAILY_LOSS_PERCENT"),
             order_type=_env_choice("ORDER_TYPE", ORDER_TYPES, cls.order_type),
-            order_sl_percent=_env_percent("ORDER_SL_PERCENT"),
-            order_tp_percent=_env_percent("ORDER_TP_PERCENT"),
-            opt_budget_percent=_env_percent("OPT_BUDGET_PERCENT"),
+            order_sl_percent=_env_optional_number("ORDER_SL_PERCENT"),
+            order_tp_percent=_env_optional_number("ORDER_TP_PERCENT"),
+            opt_budget_percent=_env_optional_number("OPT_BUDGET_PERCENT"),
             opt_order_type=_env_choice("OPT_ORDER_TYPE", ORDER_TYPES, cls.opt_order_type),
-            opt_sl_percent=_env_percent("OPT_SL_PERCENT"),
-            opt_tp_percent=_env_percent("OPT_TP_PERCENT"),
+            opt_sl_percent=_env_optional_number("OPT_SL_PERCENT"),
+            opt_tp_percent=_env_optional_number("OPT_TP_PERCENT"),
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
             opt_min_volume=_env_number("OPT_MIN_VOLUME", cls.opt_min_volume),
             opt_min_delta=_env_number("OPT_MIN_DELTA", cls.opt_min_delta),
             opt_target_delta=_env_number("OPT_TARGET_DELTA", cls.opt_target_delta),
             opt_num_strikes=_env_number("OPT_NUM_STRIKES", cls.opt_num_strikes),
             opt_allow_0dte=_env_bool("OPT_ALLOW_0DTE", cls.opt_allow_0dte),
-            opt_max_iv_rank=_env_cap("OPT_MAX_IV_RANK", lambda cap: 0 <= cap <= 1),
-            opt_max_iv_hv_ratio=_env_cap("OPT_MAX_IV_HV_RATIO", lambda cap: cap > 0),
+            opt_max_iv_rank=max_iv_rank,
+            opt_max_iv_hv_ratio=max_iv_hv_ratio,
+            env_warnings=tuple(warnings),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

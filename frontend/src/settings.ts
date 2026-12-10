@@ -41,14 +41,14 @@ export type SettingKey =
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
 
-/** A value of a setting: text, a number, a list of tickers or a log level. */
-export type SettingValue = string | number | boolean | string[]
+/** A value of a setting: text, a number, a list of tickers, a log level, or `null` for one switched off. */
+export type SettingValue = string | number | boolean | string[] | null
 
 /** The overrides: a field absent has none; a watchlist of `[]` is an override of none. */
 export type Overrides = Partial<Record<SettingKey, SettingValue>>
 
 /** What the environment gave, or what is in effect: every field. */
-export type Values = Partial<Record<SettingKey, SettingValue | null>>
+export type Values = Partial<Record<SettingKey, SettingValue>>
 
 export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice' | 'boolean'
 
@@ -76,6 +76,8 @@ export interface Setting {
   effect: string
   /** A note under the field's label (its tooltip), where the label isn't enough. */
   hint?: string
+  /** `off` is a value too: an override of `null`, disabled whatever the environment sets. */
+  offable?: boolean
   /** Only the automatic contract selection reads it: hidden while the selection is manual. */
   autoOnly?: boolean
 }
@@ -347,7 +349,8 @@ export const SETTINGS: readonly Setting[] = [
     min: 0,
     max: 1,
     hint: 'A fraction: 0.7 is 70%. A contract you pick yourself is only warned about',
-    effect: 'Read at each order · Unset: no IV rank limit',
+    offable: true,
+    effect: "Read at each order · Empty: the environment's value · off: no IV rank limit",
   },
   {
     key: 'opt_max_iv_hv_ratio', env: 'OPT_MAX_IV_HV_RATIO',
@@ -359,7 +362,8 @@ export const SETTINGS: readonly Setting[] = [
     max: 100,
     exclusiveMin: true,
     hint: 'Implied over historical volatility. A contract you pick yourself is only warned about',
-    effect: 'Read at each order · Unset: no IV / HV limit',
+    offable: true,
+    effect: "Read at each order · Empty: the environment's value · off: no IV / HV limit",
   },
 ]
 
@@ -393,6 +397,7 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
   const setting = definition(key)
   if (!setting) return { ok: false, error: 'Unknown setting' }
   const trimmed = text.trim()
+  if (setting.offable && trimmed.toLowerCase() === 'off') return { ok: true, value: null }
   switch (setting.kind) {
     case 'text':
       return trimmed ? { ok: true, value: trimmed } : { ok: false, error: 'Enter a host' }
@@ -427,7 +432,8 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
         number <= (setting.max as number)
       if (valid) return { ok: true, value: number }
       const range = setting.exclusiveMin ? `over ${min}, up to ${setting.max}` : `from ${min} to ${setting.max}`
-      return { ok: false, error: `Enter a ${whole ? 'whole number' : 'number'} ${range}` }
+      const off = setting.offable ? ', or off' : ''
+      return { ok: false, error: `Enter a ${whole ? 'whole number' : 'number'} ${range}${off}` }
     }
   }
 }
@@ -457,6 +463,7 @@ function validValue(key: string, raw: unknown): SettingValue | undefined {
     return parsed.ok ? parsed.value : undefined
   }
   if (setting.kind === 'boolean') return typeof raw === 'boolean' ? raw : undefined
+  if (setting.offable && raw === null) return null
   const isNumeric = setting.kind === 'integer' || setting.kind === 'number'
   if (isNumeric ? typeof raw !== 'number' : typeof raw !== 'string') return undefined
   const parsed = parseSetting(setting.key, String(raw))
@@ -543,6 +550,7 @@ export function tabsWithErrors(
 
 /** A value as a control holds it. */
 export function formatSetting(value: SettingValue): string {
+  if (value === null) return 'off'
   return Array.isArray(value) ? value.join(', ') : String(value)
 }
 

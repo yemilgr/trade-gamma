@@ -241,15 +241,34 @@ describe("the IV filter's caps (spec 36)", () => {
   it('takes a rank from 0 to 1 and a ratio over 0, up to 100', () => {
     expect(value('opt_max_iv_rank', '0.7')).toEqual({ ok: true, value: 0.7 })
     expect(value('opt_max_iv_rank', '0')).toEqual({ ok: true, value: 0 })
-    expect(value('opt_max_iv_rank', '70')).toEqual({ ok: false, error: 'Enter a number from 0 to 1' })
+    expect(value('opt_max_iv_rank', '70')).toEqual({ ok: false, error: 'Enter a number from 0 to 1, or off' })
     expect(value('opt_max_iv_hv_ratio', '1.5')).toEqual({ ok: true, value: 1.5 })
-    expect(value('opt_max_iv_hv_ratio', '0')).toEqual({ ok: false, error: 'Enter a number over 0, up to 100' })
+    expect(value('opt_max_iv_hv_ratio', '0')).toEqual({ ok: false, error: 'Enter a number over 0, up to 100, or off' })
   })
 
   it('are saved, and cleared leave no override, in either contract selection', () => {
     const drafts = { opt_max_iv_rank: '0.7', opt_max_iv_hv_ratio: '' }
     expect(resolveDrafts(drafts, 'manual').overrides).toEqual({ opt_max_iv_rank: 0.7 })
     expect(resolveDrafts({ opt_max_iv_rank: '2' }, 'manual').errors).toHaveProperty('opt_max_iv_rank')
+  })
+
+  it("are disabled over the environment's with off, kept and shown again as off", () => {
+    expect(value('opt_max_iv_rank', ' OFF ')).toEqual({ ok: true, value: null })
+    const { overrides } = resolveDrafts({ opt_max_iv_rank: 'off', opt_max_iv_hv_ratio: 'off' })
+    expect(overrides).toEqual({ opt_max_iv_rank: null, opt_max_iv_hv_ratio: null })
+    expect(effectiveOf({ opt_max_iv_rank: 0.7 }, overrides).opt_max_iv_rank).toBeNull()
+    expect(draftsOf(overrides)).toEqual({ opt_max_iv_rank: 'off', opt_max_iv_hv_ratio: 'off' })
+
+    const store: Record<string, string> = {}
+    stubStorage(store)
+    saveSettings(overrides)
+    expect(loadSettings()).toEqual(overrides)
+  })
+
+  it('are the only fields off is a value of', () => {
+    expect(value('opt_min_delta', 'off').ok).toBe(false)
+    stubStorage({ [KEY]: JSON.stringify({ version: 1, overrides: { opt_sl_percent: null } }) })
+    expect(loadSettings()).toEqual({})
   })
 })
 
