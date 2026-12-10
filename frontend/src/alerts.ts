@@ -26,8 +26,13 @@ export type AlertSwitch = (typeof ALERT_SWITCHES)[number]['id']
 
 export type AlertSwitches = Record<AlertSwitch, boolean>
 
-// What is kept: the switches, and whether an alert sounds (on at first)
-export type AlertPrefs = AlertSwitches & { sound: boolean }
+// What is kept: the switches, and apart from them how an alert is said besides its popup
+export type AlertPrefs = AlertSwitches & {
+  // On at first
+  sound: boolean
+  // A system notification too, with the window away (notification.ts); off at first
+  notify: boolean
+}
 
 const KEY = 'alerts'
 
@@ -35,7 +40,7 @@ const KEY = 'alerts'
 export function alertPrefsOf(value: unknown): AlertPrefs {
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
   const on = Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, kept[id] === true])) as AlertSwitches
-  return { ...on, sound: kept.sound !== false }
+  return { ...on, sound: kept.sound !== false, notify: kept.notify === true }
 }
 
 export function loadAlertPrefs(): AlertPrefs {

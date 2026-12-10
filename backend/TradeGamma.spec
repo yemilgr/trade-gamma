@@ -17,7 +17,8 @@ a = Analysis(
     # desktop.version() reads VERSION
     datas=[("../frontend/dist", "frontend"), (version_file, ".")],
     # uvicorn picks its protocols, loop and lifespan by name
-    hiddenimports=collect_submodules("uvicorn"),
+    # UserNotifications is imported only once the app runs (src/notifications.py)
+    hiddenimports=[*collect_submodules("uvicorn"), "UserNotifications"],
     excludes=["tkinter"],
 )
 pyz = PYZ(a.pure)

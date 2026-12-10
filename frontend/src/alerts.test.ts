@@ -60,12 +60,18 @@ describe('the switches', () => {
     expect(alertPrefsOf({ version: 1, sound: false }).sound).toBe(false)
   })
 
+  it('have the system notification off unless it was turned on', () => {
+    expect(alertPrefsOf(undefined).notify).toBe(false)
+    expect(alertPrefsOf({ version: 1, notify: 1 }).notify).toBe(false)
+    expect(alertPrefsOf({ version: 1, notify: true }).notify).toBe(true)
+  })
+
   it('are kept under alerts', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
-    saveAlertPrefs({ ...OFF, lines: true, sound: false })
-    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, sound: false })
-    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, sound: false })
+    saveAlertPrefs({ ...OFF, lines: true, sound: false, notify: true })
+    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, sound: false, notify: true })
+    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, sound: false, notify: true })
   })
 })
 

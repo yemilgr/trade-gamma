@@ -13,6 +13,7 @@ import {
 } from './account.ts'
 import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
+import { notifyIfAway } from './notification.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useAlertSound } from './useAlertSound.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
@@ -338,8 +339,9 @@ function App() {
   const noticeAlert = useCallback((text: string) => {
     const serial = fillSerial.current++
     setToasts((shown) => toastsAfter(shown, { key: `alert:${serial}`, kind: 'alert', text }))
+    if (alertPrefs.notify) notifyIfAway(text)
     soundAlert()
-  }, [soundAlert])
+  }, [alertPrefs.notify, soundAlert])
   // The candle and background colors each theme overrides, kept
   const [chartColors, setChartColors] = useState<ChartColorOverrides>(loadChartColors)
   const chooseChartColors = useCallback(

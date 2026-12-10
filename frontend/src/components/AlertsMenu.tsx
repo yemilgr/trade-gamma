@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ALERT_SWITCHES, type AlertPrefs, type AlertSwitch } from '../alerts.ts'
+import { notifierOf, permissionNotice, type Permission } from '../notification.ts'
 import { useSoundBlocked } from '../useAlertSound.ts'
 import { AlertsGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
@@ -20,12 +21,37 @@ const NEEDS: Partial<Record<AlertSwitch, string>> = {
   majors: 'Needs GEX loaded',
 }
 
+/** The system notification's switch, which asks for the permission and says if there is none. */
+function NotificationSwitch({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  // Null until answered. Read each time the menu opens: it can be changed outside the page
+  const [permission, setPermission] = useState<Permission | null>(null)
+  useEffect(() => {
+    notifierOf().permission().then(setPermission, () => {})
+  }, [])
+  const change = (on: boolean) => {
+    onChange(on)
+    if (!on) return
+    setPermission(null)
+    // Called here, in the click: a browser asks only then
+    notifierOf().request().then(setPermission, () => {})
+  }
+  const notice = checked && permission ? permissionNotice(permission, notifierOf().desktop) : null
+  return (
+    <MenuSwitch checked={checked} onChange={change} sample={null}>
+      <span className="menu-switch-text" title="Only while this window is hidden or not focused">
+        System notification
+        {notice && <span className="menu-note">{notice}</span>}
+      </span>
+    </MenuSwitch>
+  )
+}
+
 type Props = {
   prefs: AlertPrefs
   onPrefs: (prefs: AlertPrefs) => void
 }
 
-/** What pops up an alert (spec 56): one for the whole app, a switch for each kind. */
+/** What pops up an alert (spec 56): one for the whole app, a switch for each kind, and how else it is said. */
 export function AlertsMenu({ prefs, onPrefs }: Props) {
   const soundBlocked = useSoundBlocked()
   return (
@@ -54,6 +80,7 @@ export function AlertsMenu({ prefs, onPrefs }: Props) {
             {prefs.sound && soundBlocked && <span className="menu-note">Blocked until you click on the page</span>}
           </span>
         </MenuSwitch>
+        <NotificationSwitch checked={prefs.notify} onChange={(notify) => onPrefs({ ...prefs, notify })} />
       </fieldset>
     </Menu>
   )

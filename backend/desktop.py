@@ -16,6 +16,7 @@ import webview
 
 from main import server, setup_logging
 from src.config import Config
+from src.notifications import Notifications, mac_center
 
 log = logging.getLogger("desktop")
 
@@ -182,6 +183,9 @@ def main():
         min_size=(900, 600),
         background_color=BACKGROUND,
         text_select=True,
+        # The alerts' system notifications (spec 56), the app's own: unpacked
+        # there is no bundle for macOS to know it by
+        js_api=Notifications(mac_center() if BUNDLE is not None else None),
     )
 
     # Closing the window and ⌘Q (or logging out) both come here, on the main

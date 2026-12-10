@@ -628,6 +628,25 @@ wheels = [
 ]
 
 [[package]]
+name = "pyobjc-framework-usernotifications"
+version = "13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cc/b6/7be965213588af173bba5cb9d93554f3c268fa0845057a5d40dcf0d8c957/pyobjc_framework_usernotifications-13.0.tar.gz", hash = "sha256:b2e7574043889c11bff555f2203c4e79bcff9a4de513afb6f1f1f13b0aca35e8", size = 33585, upload-time = "2026-10-30T10:47:50.311Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d9/a2/c3438ad224d9b0beddbeaf5c457e9256c1e0bd0829f17a2918a8b8647b42/pyobjc_framework_usernotifications-13.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:1b0411c270b89a4b452de9a96f8d1ce0213eb4d627fab84daaa81506c2cfa612", size = 10188, upload-time = "2026-10-30T10:45:01.021Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/67/e44a5c5eea0de0686d741697c9609f712feb4aae79c379eb701291529fb6/pyobjc_framework_usernotifications-13.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:a61cbc728984e00aff282ae36c2d255e74182039714e8cc186e7aadc637ee2b4", size = 10205, upload-time = "2026-10-30T10:45:01.931Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/9b/d92332e13720557347d89f59f12243391ccbe91a9358691a507a78d44bfb/pyobjc_framework_usernotifications-13.0-cp313-cp313t-macosx_10_13_universal2.whl", hash = "sha256:b7f3138d1aadf3b8881308dc65dd8b095489222c6f8c9579b01295033bc7cfe8", size = 10365, upload-time = "2026-10-30T10:45:02.805Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/e4/897dd1eaf5fddcadd887da7430aeaa5da3b3c190158de5a8ba4425def2d2/pyobjc_framework_usernotifications-13.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:583a3c618e6d175d25185e038a69067de943fabbaae2a2ad045c14f83f518c61", size = 10259, upload-time = "2026-10-30T10:45:03.727Z" },
+    { url = "https://files.pythonhosted.org/packages/41/37/90e23542f1c7ed12fc861db9ba1c86fc1f206f0cd969e39e95eef628d5a8/pyobjc_framework_usernotifications-13.0-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:ba516c53a5eadbd88d998b2ea692d2576ae5639776a3fecbf0743782780f9396", size = 10420, upload-time = "2026-10-30T10:45:04.802Z" },
+    { url = "https://files.pythonhosted.org/packages/57/db/64fcdf9d6af2cd2c615a5005ed85ada12de1f2a3f3ebcc3dbf2b21e78250/pyobjc_framework_usernotifications-13.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:c5d494042c54b5be7f02b3fea1008b81f24c92bc3a46f090604eee5e6753a3e9", size = 10255, upload-time = "2026-10-30T10:45:05.539Z" },
+    { url = "https://files.pythonhosted.org/packages/55/0c/70e66507338b1e4b82649f9572f4a8a7b164ef1483389d5bc72964046ebe/pyobjc_framework_usernotifications-13.0-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:a2bf29202d7e50bbff6ce77cba1505a546b973439e8af86e3d4543a72ed46726", size = 10424, upload-time = "2026-10-30T10:45:06.334Z" },
+]
+
+[[package]]
 name = "pyobjc-framework-webkit"
 version = "13.0"
 source = { registry = "https://pypi.org/simple" }
@@ -788,6 +807,7 @@ dependencies = [
 [package.dev-dependencies]
 desktop = [
     { name = "pyinstaller" },
+    { name = "pyobjc-framework-usernotifications" },
     { name = "pywebview" },
 ]
 dev = [
@@ -809,6 +829,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 desktop = [
     { name = "pyinstaller", specifier = ">=6.22.3" },
+    { name = "pyobjc-framework-usernotifications", specifier = ">=13.0" },
     { name = "pywebview", specifier = ">=6.2.1" },
 ]
 dev = [
