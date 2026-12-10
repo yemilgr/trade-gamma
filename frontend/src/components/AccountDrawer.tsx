@@ -43,7 +43,7 @@ import type {
   OrderRow,
   TradeSummaryRow,
 } from "../types.ts";
-import { ChevronGlyph } from "./icons.tsx";
+import { CancelBracketGlyph, CancelGlyph, ChevronGlyph } from "./icons.tsx";
 import { resizeOf } from "../orderQuantity.ts";
 import { QuantityDialog } from "./QuantityDialog.tsx";
 import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
@@ -532,7 +532,7 @@ function OrdersTable({
             setCancelling(rows);
           }}
         >
-          {label}
+          {rows.length > 1 ? <CancelBracketGlyph /> : <CancelGlyph />}
         </button>
       </td>
     );

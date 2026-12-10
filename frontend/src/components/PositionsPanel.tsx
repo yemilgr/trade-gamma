@@ -31,10 +31,26 @@ import {
 import type { OrderRow, PositionRow } from "../types.ts";
 import { InstrumentRow, Pnl } from "./accountRows.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import {
+  BracketGlyph,
+  BreakEvenStopGlyph,
+  BreakEvenTrailGlyph,
+  CloseGlyph,
+  CloseHalfGlyph,
+} from "./icons.tsx";
 import { PositionMenu } from "./PositionMenu.tsx";
 
 // Pixels the pointer moves before a press on a row is a drag, not a click
 const DRAG_START = 4;
+
+// A holding's row's buttons, in order
+const ROW_ACTIONS = [
+  { kind: "close", label: "Close", Glyph: CloseGlyph },
+  { kind: "half", label: "Close Half", Glyph: CloseHalfGlyph },
+  { kind: "be-stop", label: "BE Stop", Glyph: BreakEvenStopGlyph },
+  { kind: "be-trail", label: "BE Trail", Glyph: BreakEvenTrailGlyph },
+  { kind: "bracket", label: "Bracket", Glyph: BracketGlyph },
+] as const;
 
 type Drag = {
   row: PositionRow;
@@ -227,47 +243,28 @@ export function PositionsPanel({
                 <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
                 <Pnl amount={row.realized} percent={row.realized_pct} />
                 <td className="account-close">
-                  {(["Close", "Close Half"] as const).map((label) => (
-                    <button
-                      key={label}
-                      type="button"
-                      title={`${label} ${instrumentName(row)}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onPositionAction({ row, kind: label === "Close Half" ? "half" : "close" });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  {(["stop", "trail"] as const).map((kind) => {
-                    const label = kind === "stop" ? "BE Stop" : "BE Trail";
-                    const reason = breakEvenDisabled(row, orders);
+                  {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
+                    const reason = kind === "be-stop" || kind === "be-trail" ? breakEvenDisabled(row, orders) : null;
+                    const name =
+                      kind === "bracket"
+                        ? `Create a stop loss and a take profit on ${instrumentName(row)}`
+                        : `${label} ${instrumentName(row)}`;
                     return (
                       <button
                         key={kind}
                         type="button"
                         disabled={reason !== null}
-                        title={reason ?? `${label} ${instrumentName(row)}`}
+                        title={reason ?? name}
+                        aria-label={name}
                         onClick={(event) => {
                           event.stopPropagation();
-                          onPositionAction({ row, kind: kind === "stop" ? "be-stop" : "be-trail" });
+                          onPositionAction({ row, kind });
                         }}
                       >
-                        {label}
+                        <Glyph />
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    title={`Create a stop loss and a take profit on ${instrumentName(row)}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onPositionAction({ row, kind: "bracket" });
-                    }}
-                  >
-                    Bracket
-                  </button>
                 </td>
               </InstrumentRow>
             ))}

@@ -163,3 +163,82 @@ export const RVOL_MODE_GLYPHS: Record<RvolMode, () => ReactNode> = {
   histogram: RvolHistogramGlyph,
 }
 
+
+// The buttons of a holding's and an order's row, one per action
+
+function ActionIcon({ children }: { children: ReactNode }) {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <g {...stroke} strokeLinecap="round" strokeLinejoin="round">
+        {children}
+      </g>
+    </Icon>
+  )
+}
+
+/** Close: a cross. */
+export function CloseGlyph() {
+  return (
+    <ActionIcon>
+      <path d="M5 5l10 10M15 5L5 15" />
+    </ActionIcon>
+  )
+}
+
+/** Close Half: ½. */
+export function CloseHalfGlyph() {
+  return (
+    <ActionIcon>
+      <path d="M14.5 3L5.5 17M3 5l2.5-2v7M12 12.5c.5-2.3 5-2 4.5.3-.4 1.4-3 2.7-4.5 4.7H17" />
+    </ActionIcon>
+  )
+}
+
+/** BE Stop: the entry's dashed line over a stop sign. */
+export function BreakEvenStopGlyph() {
+  return (
+    <ActionIcon>
+      <path d="M2 3.5h3M8.5 3.5h3M15 3.5h3" />
+      <path d="M7.7 7h4.6l3.2 3.2v4.1l-3.2 3.2H7.7l-3.2-3.2v-4.1zM7.5 12.25h5" />
+    </ActionIcon>
+  )
+}
+
+/** BE Trail: a stop that steps up behind the price. */
+export function BreakEvenTrailGlyph() {
+  return (
+    <ActionIcon>
+      <path d="M2 11c3 0 3-6 6-6s3 3 5 2 3-3 5-4.5" />
+      <path d="M2 17h5v-3h6v-3h5" />
+    </ActionIcon>
+  )
+}
+
+/** Bracket: an order above the price's line and one below. */
+export function BracketGlyph() {
+  return (
+    <ActionIcon>
+      <path d="M3 10h14M10 7.5v-5M7.5 5L10 2.5 12.5 5M10 12.5v5M7.5 15l2.5 2.5 2.5-2.5" />
+    </ActionIcon>
+  )
+}
+
+/** Cancel an order: the "not allowed" sign. */
+export function CancelGlyph() {
+  return (
+    <ActionIcon>
+      <circle cx="10" cy="10" r="7.5" />
+      <path d="M4.7 4.7l10.6 10.6" />
+    </ActionIcon>
+  )
+}
+
+/** Cancel Bracket: that sign, doubled. */
+export function CancelBracketGlyph() {
+  return (
+    <ActionIcon>
+      <circle cx="8.5" cy="11.5" r="6" />
+      <path d="M4.3 7.3l8.4 8.4M7.5 3.2a6.5 6.5 0 0 1 9.3 9.3" />
+    </ActionIcon>
+  )
+}

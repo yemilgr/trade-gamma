@@ -3106,23 +3106,32 @@ kbd {
   color: var(--text-muted);
 }
 
-/* Close and Close Half, on a holding's row (spec 25): shown on hover or focus */
+/* The icon buttons of a holding's or an order's row: shown on hover or focus */
 .account-close {
   white-space: nowrap;
   text-align: right;
 }
 
 .account-close button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
   margin-left: 4px;
-  padding: 1px 8px;
+  padding: 0;
+  vertical-align: middle;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: none;
   color: var(--text);
-  font: inherit;
-  font-size: 11px;
   cursor: pointer;
   opacity: 0;
+}
+
+.account-close button:hover:not(:disabled) {
+  border-color: var(--text-muted);
+  background: var(--bg);
 }
 
 tr:hover .account-close button,
@@ -3138,6 +3147,10 @@ tr:hover .account-close button,
 .account-close button:disabled {
   color: var(--text-muted);
   cursor: default;
+}
+
+tr:hover .account-close button:disabled {
+  opacity: 0.45;
 }
 
 /* An order's quantity, clicked to change it (ADR 0019) */
