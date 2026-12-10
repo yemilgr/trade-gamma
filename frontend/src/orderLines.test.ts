@@ -19,7 +19,7 @@ import {
   withoutMove,
   stacked,
   stockLines,
-  stockEntryPrice,
+  heldEntry,
   stockLinesBySymbol,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
@@ -27,7 +27,6 @@ import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
 const TARGET: ContractTarget = {
   conId: 712345,
   name: "SPY 06 Nov 26 650 C",
-  avgPrice: 4.2,
   symbol: "SPY",
 };
 
@@ -536,19 +535,29 @@ describe("orderLines: cancelling from the pill's cross", () => {
   });
 });
 
-describe("stockEntryPrice: the average entry of the stock held", () => {
-  const held = position({ ...SHARES, id: 756733, qty: 100, avg_price: 150 });
+describe("heldEntry: the average entry of what a chart shows, while held", () => {
+  const shares = position({ ...SHARES, id: 756733, qty: 100, avg_price: 150 });
 
-  test("is the holding's average price, long or short", () => {
-    expect(stockEntryPrice("SPY", account([], [held]))).toBe(150);
-    expect(stockEntryPrice("SPY", account([], [{ ...held, qty: -100 }]))).toBe(150);
+  test("is the stock holding's average price and side", () => {
+    expect(heldEntry(null, "SPY", account([], [shares]))).toEqual({ price: 150, long: true });
+    expect(heldEntry(null, "SPY", account([], [{ ...shares, qty: -100 }]))).toEqual({ price: 150, long: false });
+  });
+
+  test("is the contract's on a contract chart, not the shares'", () => {
+    const call = position();
+    expect(heldEntry(TARGET, "SPY", account([], [shares, call]))).toEqual({
+      price: call.avg_price,
+      long: call.qty > 0,
+    });
+    expect(heldEntry(TARGET, "SPY", account([], [shares]))).toBeNull();
   });
 
   test("is null with no position, a flat one, the option, another symbol or no account", () => {
-    expect(stockEntryPrice("SPY", account([], []))).toBeNull();
-    expect(stockEntryPrice("SPY", account([], [{ ...held, qty: 0 }]))).toBeNull();
-    expect(stockEntryPrice("SPY", account([], [position()]))).toBeNull();
-    expect(stockEntryPrice("QQQ", account([], [held]))).toBeNull();
-    expect(stockEntryPrice("SPY", null)).toBeNull();
+    expect(heldEntry(null, "SPY", account([], []))).toBeNull();
+    expect(heldEntry(null, "SPY", account([], [{ ...shares, qty: 0 }]))).toBeNull();
+    expect(heldEntry(null, "SPY", account([], [position()]))).toBeNull();
+    expect(heldEntry(null, "QQQ", account([], [shares]))).toBeNull();
+    expect(heldEntry(null, "SPY", null)).toBeNull();
+    expect(heldEntry(TARGET, "SPY", account([], [{ ...position(), qty: 0 }]))).toBeNull();
   });
 });

@@ -188,14 +188,26 @@ export function stockLines(symbol: string, account: AccountMessage | null): Orde
   return build(orders, account, held, symbol, false)
 }
 
+// A holding's average entry price per unit, and its side
+export type HeldEntry = { price: number; long: boolean }
+
 /**
- * The average entry price of the stock held on a ticker (the line on its
- * chart), or null when the account holds none of it (or is unavailable).
+ * The entry of what a chart shows, while it is held: of the contract's
+ * position, else of the ticker's shares (its line and the shade towards its
+ * profit). Null with nothing held or no account; a stale account's holds,
+ * as last heard.
  */
-export function stockEntryPrice(symbol: string, account: AccountMessage | null): number | null {
+export function heldEntry(
+  contract: { conId: number } | null,
+  symbol: string,
+  account: AccountMessage | null,
+): HeldEntry | null {
   if (!account?.available) return null
-  const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
-  return held && held.qty !== 0 ? held.avg_price : null
+  const held = account.positions.find((p) =>
+    contract !== null ? p.id === contract.conId : p.sec_type === 'STK' && p.symbol === symbol,
+  )
+  if (!held || held.qty === 0 || !(held.avg_price > 0)) return null
+  return { price: held.avg_price, long: held.qty > 0 }
 }
 
 function build(

@@ -179,7 +179,6 @@ export function positionTarget(position: PositionRow): RowTarget | null {
     contract: {
       conId: position.id,
       name: instrumentName(position),
-      avgPrice: position.avg_price,
       symbol,
     },
   }
@@ -187,46 +186,34 @@ export function positionTarget(position: PositionRow): RowTarget | null {
 
 /**
  * What a Summary row (today's trades) loads: as a position's, an option's own
- * contract. Its entry price is the held position's, else today's average buy
- * (or sell, for one opened short).
+ * contract.
  */
-export function tradeTarget(
-  trade: TradeSummaryRow,
-  positions: PositionRow[],
-): RowTarget | null {
+export function tradeTarget(trade: TradeSummaryRow): RowTarget | null {
   const symbol = rowTicker(trade)
   if (symbol === null) return null
   if (trade.sec_type !== 'OPT') return { kind: 'ticker', symbol }
-  const held = positions.find((position) => position.id === trade.id)
   return {
     kind: 'contract',
     contract: {
       conId: trade.id,
       name: instrumentName(trade),
-      avgPrice: held?.avg_price ?? trade.avg_buy ?? trade.avg_sell ?? 0,
       symbol,
     },
   }
 }
 
 /**
- * What an Orders row loads: as a position's, an option's own contract. Its
- * entry price is the held position's, 0 with none held yet.
+ * What an Orders row loads: as a position's, an option's own contract.
  */
-export function orderTarget(
-  order: OrderRow,
-  positions: PositionRow[],
-): RowTarget | null {
+export function orderTarget(order: OrderRow): RowTarget | null {
   const symbol = rowTicker(order)
   if (symbol === null) return null
   if (order.sec_type !== 'OPT') return { kind: 'ticker', symbol }
-  const held = positions.find((position) => position.id === order.con_id)
   return {
     kind: 'contract',
     contract: {
       conId: order.con_id,
       name: instrumentName(order),
-      avgPrice: held?.avg_price ?? 0,
       symbol,
     },
   }

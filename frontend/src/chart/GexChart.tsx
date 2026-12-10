@@ -75,7 +75,7 @@ import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
 import type { PlacedMark } from '../fillMarks.ts'
-import { dragStarted, dropOutcome, priceDrag, type OrderLine, type PendingMove } from '../orderLines.ts'
+import { dragStarted, dropOutcome, priceDrag, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import {
   barAt,
   refusalNotice,
@@ -86,6 +86,7 @@ import {
 } from '../protectiveOrders.ts'
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { PremarketPrimitive } from './premarketPrimitive.ts'
+import { EntryZonePrimitive } from './entryZonePrimitive.ts'
 import { premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
@@ -137,6 +138,8 @@ type Props = {
   strikes: ProfileStrike[]
   // Its major levels, zero gamma and expected move, unless they're hidden
   levels: Level[]
+  // The held position's entry, shaded towards its profit
+  entry: HeldEntry | null
   // The bubbles of the groups of trades since the ticker loaded
   bubbles: Bubbles
   // The samples of the book since the ticker loaded, the liquidity map
@@ -231,6 +234,7 @@ type Chart = {
   gammaZones: GammaZonesPrimitive
   // The pre-market hours' background band (spec 30)
   premarket: PremarketPrimitive
+  entryZone: EntryZonePrimitive
   // The candles as given, the pre-market flag included (the series' data lose it), for the band
   allCandles: Candle[]
   sessionLines: SessionLinesPrimitive
@@ -662,6 +666,7 @@ export function GexChart({
   barsShown,
   strikes,
   levels,
+  entry,
   bubbles,
   samples,
   theme,
@@ -827,6 +832,8 @@ export function GexChart({
     // Under everything else: it only tints the background
     const premarket = new PremarketPrimitive(cssColor('--premarket-bg'))
     series.attachPrimitive(premarket)
+    const entryZone = new EntryZonePrimitive(cssColor('--positive'))
+    series.attachPrimitive(entryZone)
     // The map stops where the bars' strip starts, if they're shown
     const profile = new GexProfilePrimitive()
     const stripWidth = (paneWidth: number) => profile.stripWidth(paneWidth)
@@ -873,6 +880,7 @@ export function GexChart({
       watermark,
       gammaZones,
       premarket,
+      entryZone,
       allCandles: [],
       sessionLines,
       countdown,
@@ -1419,6 +1427,7 @@ export function GexChart({
     current.volume.setData(current.allCandles.map((c) => volumeBar(c)))
     current.gammaZones.setColors(cssColor('--positive-zone'), cssColor('--negative-zone'))
     current.premarket.setColor(cssColor('--premarket-bg'))
+    current.entryZone.setColor(cssColor('--positive'))
     current.heatmap.setRamp(themeOf(theme).ramp)
     current.heatmap.setLabelColors(muted, background)
     current.sessionLines.setColor(cssColor('--session-line'))
@@ -1633,6 +1642,10 @@ export function GexChart({
         })),
     )
   }, [levels, theme])
+
+  useEffect(() => {
+    chartRef.current!.entryZone.setEntry(entry)
+  }, [entry])
 
   useEffect(() => {
     showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)

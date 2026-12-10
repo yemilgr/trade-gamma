@@ -41,7 +41,7 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
-import { linesDrawn, type OrderLine, type PendingMove } from '../orderLines.ts'
+import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
@@ -217,7 +217,7 @@ type Props = {
   // new price or where it can't go
   orderLines: OrderLine[]
   // The average entry price of the stock held on this ticker, drawn as a line
-  entryPrice: number | null
+  entry: HeldEntry | null
   orderPending: readonly PendingMove[]
   // Every execution of today's session (spec 33), of which it marks those of what it shows
   fillMarks: readonly FillMark[]
@@ -285,7 +285,7 @@ export function ChartView({
   contract,
   contractClosed,
   orderLines,
-  entryPrice,
+  entry,
   orderPending,
   fillMarks,
   entriesDone,
@@ -659,12 +659,6 @@ export function ChartView({
     [shownProfile, metric, gexLayers, gexHidden],
   )
   const majors = useMemo(() => levels.filter((level) => level.kind === 'major'), [levels])
-  // A contract chart's one line, at the price paid; the same array until that changes
-  const avgPrice = contract && contract.avgPrice > 0 ? contract.avgPrice : null
-  const entryLevels = useMemo(
-    () => (avgPrice === null ? null : [entryLevel(avgPrice)]),
-    [avgPrice],
-  )
   // Named in the GEX menu's switches
   const dtes = useMemo(
     () => shownProfile?.expirations.map((expiration) => expiration.dte) ?? NO_NUMBERS,
@@ -736,12 +730,20 @@ export function ChartView({
   const shown = loading ? null : loaded
   // The order lines (spec 34): on a contract, or on a ticker's latest session
   const linesShown = linesDrawn(inContract, shown)
-  // A ticker chart's line at the held stock's average entry, on its latest session only
-  const stockEntry = !inContract && linesShown ? entryPrice : null
-  const tickerLevels = useMemo(
-    () => (stockEntry === null ? levels : [...levels, entryLevel(stockEntry)]),
-    [levels, stockEntry],
+  // The held position's average entry, a line and a shade towards its profit:
+  // on a ticker, on its latest session only. The same object, and levels,
+  // until they change
+  const entryPrice = linesShown ? (entry?.price ?? null) : null
+  const entryLong = entry?.long ?? true
+  const shownEntry = useMemo(
+    () => (entryPrice === null ? null : { price: entryPrice, long: entryLong }),
+    [entryPrice, entryLong],
   )
+  // A contract chart has no other lines
+  const chartLevels = useMemo(() => {
+    const base = inContract ? NO_LEVELS : levels
+    return entryPrice === null ? base : [...base, entryLevel(entryPrice)]
+  }, [inContract, levels, entryPrice])
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
   const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
@@ -1014,7 +1016,8 @@ export function ChartView({
         metric={metric}
         barsShown={gexLayers.bars && !gexHidden && !inContract}
         strikes={strikes}
-        levels={entryLevels ?? tickerLevels}
+        levels={chartLevels}
+        entry={shownEntry}
         bubbles={bubbles}
         samples={samples}
         theme={theme}

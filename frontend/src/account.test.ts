@@ -344,13 +344,12 @@ describe("positionTarget", () => {
     avg_price: 4.2,
   });
 
-  test("is the contract of an option position: its id, name, entry price and underlying", () => {
+  test("is the contract of an option position: its id, name and underlying", () => {
     expect(positionTarget(held(CALL))).toEqual({
       kind: "contract",
       contract: {
         conId: 712345,
         name: "SPY 06 Nov 26 650 C",
-        avgPrice: 4.2,
         symbol: "SPY",
       },
     });
@@ -381,33 +380,21 @@ describe("tradeTarget", () => {
     realized: null,
     ...over,
   });
-  const held = { ...position("SPY", 100), ...CALL, id: 712345, avg_price: 4.2 };
-
-  test("is the option's contract, at the held position's entry price", () => {
-    expect(tradeTarget(trade(CALL), [held])).toEqual({
+  test("is the option's contract", () => {
+    expect(tradeTarget(trade(CALL))).toEqual({
       kind: "contract",
-      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", avgPrice: 4.2, symbol: "SPY" },
+      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", symbol: "SPY" },
     });
   });
 
-  test("falls back to today's average buy, or sell for one opened short", () => {
-    const price = (t: TradeSummaryRow) => {
-      const target = tradeTarget(t, []);
-      return target?.kind === "contract" ? target.contract.avgPrice : null;
-    };
-    expect(price(trade(CALL))).toBe(3.1);
-    expect(price(trade(CALL, { avg_buy: null, avg_sell: 2.5 }))).toBe(2.5);
-  });
-
   test("is the ticker of a stock, none for a future or an option with no underlying", () => {
-    expect(tradeTarget(trade(STOCK), [])).toEqual({ kind: "ticker", symbol: "SPY" });
-    expect(tradeTarget(trade(FUTURE), [])).toBeNull();
-    expect(tradeTarget(trade({ ...CALL, underlying: null }), [])).toBeNull();
+    expect(tradeTarget(trade(STOCK))).toEqual({ kind: "ticker", symbol: "SPY" });
+    expect(tradeTarget(trade(FUTURE))).toBeNull();
+    expect(tradeTarget(trade({ ...CALL, underlying: null }))).toBeNull();
   });
 });
 
 describe("orderTarget", () => {
-  const held = { ...position("SPY", 100), ...CALL, id: 712345, avg_price: 4.2 };
   const on = (instrument: Instrument, over: Partial<OrderRow> = {}): OrderRow => ({
     ...order(5, "LMT", 4.5, null),
     ...instrument,
@@ -415,22 +402,17 @@ describe("orderTarget", () => {
     ...over,
   });
 
-  test("is the option's contract, at the held position's entry price", () => {
-    expect(orderTarget(on(CALL), [held])).toEqual({
+  test("is the option's contract", () => {
+    expect(orderTarget(on(CALL))).toEqual({
       kind: "contract",
-      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", avgPrice: 4.2, symbol: "SPY" },
+      contract: { conId: 712345, name: "SPY 06 Nov 26 650 C", symbol: "SPY" },
     });
   });
 
-  test("has no entry price for an option not held yet", () => {
-    const target = orderTarget(on(CALL), []);
-    expect(target?.kind === "contract" ? target.contract.avgPrice : null).toBe(0);
-  });
-
   test("is the ticker of a stock, none for a future or an option with no underlying", () => {
-    expect(orderTarget(on(STOCK), [])).toEqual({ kind: "ticker", symbol: "SPY" });
-    expect(orderTarget(on(FUTURE), [])).toBeNull();
-    expect(orderTarget(on({ ...CALL, underlying: null }), [])).toBeNull();
+    expect(orderTarget(on(STOCK))).toEqual({ kind: "ticker", symbol: "SPY" });
+    expect(orderTarget(on(FUTURE))).toBeNull();
+    expect(orderTarget(on({ ...CALL, underlying: null }))).toBeNull();
   });
 });
 

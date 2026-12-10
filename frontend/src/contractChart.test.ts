@@ -15,7 +15,6 @@ import type { AccountMessage, Candle, PositionRow } from "./types.ts";
 const TARGET: ChartContract = {
   conId: 712345,
   name: "SPY 06 Nov 26 650 C",
-  avgPrice: 4.2,
   symbol: "SPY",
   over: "SPY",
 };
@@ -175,7 +174,6 @@ describe("contractTargetOf", () => {
     expect(contractTargetOf("x")).toBeNull();
     expect(contractTargetOf({ ...TARGET, conId: 1.5 })).toBeNull();
     expect(contractTargetOf({ ...TARGET, name: "" })).toBeNull();
-    expect(contractTargetOf({ ...TARGET, avgPrice: Number.NaN })).toBeNull();
     expect(contractTargetOf({ ...TARGET, symbol: 3 })).toBeNull();
     expect(contractTargetOf({ ...TARGET, over: "" })).toBeNull();
   });

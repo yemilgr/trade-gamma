@@ -7,11 +7,10 @@ import { dayET, minuteET } from './time.ts'
 import type { AccountMessage, Candle } from './types.ts'
 
 // The option a chart shows: IB's contract id (the position row's id), its
-// name, the average entry price per unit, and the ticker of its underlying
+// name, and the ticker of its underlying
 export type ContractTarget = {
   conId: number
   name: string
-  avgPrice: number
   symbol: string
 }
 
@@ -115,13 +114,12 @@ export type ChartContract = ContractTarget & { over: string }
 /** The chart contract value is, if it is a valid one; else null. */
 export function contractTargetOf(value: unknown): ChartContract | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const { conId, name, avgPrice, symbol, over } = value as Record<string, unknown>
+  const { conId, name, symbol, over } = value as Record<string, unknown>
   if (typeof conId !== 'number' || !Number.isInteger(conId)) return null
   if (typeof name !== 'string' || !name.trim()) return null
   if (typeof symbol !== 'string' || !symbol.trim()) return null
-  if (typeof avgPrice !== 'number' || !Number.isFinite(avgPrice)) return null
   if (typeof over !== 'string' || !over.trim()) return null
-  return { conId, name, avgPrice, symbol, over }
+  return { conId, name, symbol, over }
 }
 
 /**

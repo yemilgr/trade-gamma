@@ -620,7 +620,6 @@ function ActivityPanel({
         ) : (
           <TradesSummaryTable
             trades={account.trades}
-            positions={account.positions}
             onLoad={onLoad}
             onLoadContract={onLoadContract}
           />
@@ -632,12 +631,10 @@ function ActivityPanel({
 
 function TradesSummaryTable({
   trades,
-  positions,
   onLoad,
   onLoadContract,
 }: {
   trades: TradeSummaryRow[];
-  positions: PositionRow[];
   onLoad: (symbol: string) => void;
   onLoadContract: (contract: ContractTarget) => void;
 }) {
@@ -666,7 +663,7 @@ function TradesSummaryTable({
               key={row.id}
               instrument={row}
               onLoad={onLoad}
-              target={tradeTarget(row, positions)}
+              target={tradeTarget(row)}
               onLoadContract={onLoadContract}
             >
               <td className="num account-cell-buy">{formatQty(row.buys)}</td>
@@ -701,7 +698,7 @@ function OrdersTable({
   onLoadContract: (contract: ContractTarget) => void;
   onClosing: (open: boolean) => void;
 }) {
-  const { orders, positions } = account;
+  const { orders } = account;
   // The order whose quantity is being changed (ADR 0019)
   const [resizingId, setResizingId] = useState<number | null>(null);
   const resizing = resizingId === null ? null : resizeOf(resizingId, account);
@@ -763,7 +760,7 @@ function OrdersTable({
       key={row.id}
       instrument={row}
       onLoad={onLoad}
-      target={orderTarget(row, positions)}
+      target={orderTarget(row)}
       onLoadContract={onLoadContract}
       className={
         inBracket
