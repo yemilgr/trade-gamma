@@ -28,6 +28,7 @@ import {
   type PositionTab,
   type PositionTabs,
 } from "../positionTabs.ts";
+import { bracketDisabled } from "../pendingBracket.ts";
 import type { OrderRow, PositionRow } from "../types.ts";
 import { InstrumentRow, Pnl } from "./accountRows.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -244,7 +245,12 @@ export function PositionsPanel({
                 <Pnl amount={row.realized} percent={row.realized_pct} />
                 <td className="account-close">
                   {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
-                    const reason = kind === "be-stop" || kind === "be-trail" ? breakEvenDisabled(row, orders) : null;
+                    const reason =
+                      kind === "be-stop" || kind === "be-trail"
+                        ? breakEvenDisabled(row, orders)
+                        : kind === "bracket"
+                          ? bracketDisabled(row, orders)
+                          : null;
                     const name =
                       kind === "bracket"
                         ? `Create a stop loss and a take profit on ${instrumentName(row)}`

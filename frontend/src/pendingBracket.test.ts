@@ -3,9 +3,11 @@ import { DEFAULTS } from './bracket.ts'
 import {
   addLeg,
   bracketDisabled,
+  chartFor,
   chartShows,
   distancesOf,
   dragLeg,
+  drawnOn,
   failureNotice,
   legViews,
   missingLegs,
@@ -15,6 +17,7 @@ import {
   pairingWanted,
   removeLeg,
   sendFailed,
+  settlePlaced,
   syncPending,
   transmit,
   transmitBar,
@@ -422,5 +425,62 @@ describe('one leg beside the order the holding has', () => {
     expect(pairingWanted(failed)).toBeNull()
     expect(transmitBar(failed, held).reason).toBe('IB is disconnected')
     expect(pairingWanted(dragLeg(failed, 'take_profit', 112))).not.toBeNull()
+  })
+})
+
+const ticker = (symbol: string, session: string | null = null) => ({ contract: null, symbol, session })
+
+describe('the chart it goes on', () => {
+  test('the active one if it shows the instrument, else the first that does, else none', () => {
+    const shares = pendingOf()
+    expect(chartFor(shares, [ticker('SPY'), ticker('SPY')], 1)).toBe(1)
+    expect(chartFor(shares, [ticker('QQQ'), ticker('SPY')], 0)).toBe(1)
+    expect(chartFor(shares, [ticker('QQQ'), ticker('SPY', '2026-12-09')], 0)).toBeNull()
+  })
+  test('for an option, only its contract chart', () => {
+    const call = pendingOf({ position: CALL, preview: { average: 3.6, last: 4, option: true } })
+    const contract = { contract: { conId: CALL.id }, symbol: 'SPY', session: null }
+    expect(chartFor(call, [ticker('SPY'), contract], 0)).toBe(1)
+    expect(chartFor(call, [ticker('SPY')], 0)).toBeNull()
+  })
+})
+
+describe('on its chart', () => {
+  const placed = (arrived = true) => ({ pending: pendingOf(), chart: 0, arrived })
+
+  test('waits for the chart to switch to the instrument before holding it to it', () => {
+    const waiting = placed(false)
+    expect(settlePlaced(waiting, account(), ticker('QQQ'))).toBe(waiting)
+    expect(settlePlaced(waiting, account(), ticker('SPY'))).toMatchObject({ arrived: true })
+  })
+  test('is discarded once its chart shows another instrument or session, or is gone', () => {
+    expect(settlePlaced(placed(), account(), ticker('QQQ'))).toBeNull()
+    expect(settlePlaced(placed(), account(), ticker('SPY', '2026-12-09'))).toBeNull()
+    expect(settlePlaced(placed(), account(), null)).toBeNull()
+  })
+  test('follows the account, and is the same object when nothing changed', () => {
+    const same = placed()
+    expect(settlePlaced(same, account(), ticker('SPY'))).toBe(same)
+    expect(settlePlaced(same, account([]), ticker('SPY'))).toBeNull()
+    expect(settlePlaced(same, account([{ ...SPY, market_value: 510 }]), ticker('SPY'))?.pending.last).toBe(102)
+  })
+  test('stays as it is while sending, whatever the chart shows', () => {
+    const sending = { ...placed(), pending: { ...pendingOf(), sending: true } }
+    expect(settlePlaced(sending, account([]), ticker('QQQ'))).toBe(sending)
+    expect(settlePlaced(sending, account(), null)).toBe(sending)
+  })
+})
+
+describe('whether a chart draws it', () => {
+  test('only once it shows the instrument and its order lines', () => {
+    const shares = pendingOf()
+    expect(drawnOn(shares, { conId: null, symbol: 'SPY', linesShown: true })).toBe(true)
+    // A ticker that failed to load leaves the chart with the last one's candles
+    expect(drawnOn(shares, { conId: null, symbol: 'QQQ', linesShown: true })).toBe(false)
+    expect(drawnOn(shares, { conId: null, symbol: 'SPY', linesShown: false })).toBe(false)
+    expect(drawnOn(shares, { conId: 928, symbol: 'SPY', linesShown: true })).toBe(false)
+    const call = pendingOf({ position: CALL, preview: { average: 3.6, last: 4, option: true } })
+    expect(drawnOn(call, { conId: CALL.id, symbol: null, linesShown: true })).toBe(true)
+    expect(drawnOn(call, { conId: null, symbol: 'SPY', linesShown: true })).toBe(false)
   })
 })

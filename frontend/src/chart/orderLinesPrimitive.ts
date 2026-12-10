@@ -238,7 +238,7 @@ function drawLock(context: CanvasRenderingContext2D, x: number, y: number, color
 }
 
 // A small cross centred vertically on y, its left edge at x
-function drawCross(context: CanvasRenderingContext2D, x: number, y: number, color: string) {
+export function drawCross(context: CanvasRenderingContext2D, x: number, y: number, color: string) {
   context.strokeStyle = color
   context.lineWidth = 1.5
   context.beginPath()

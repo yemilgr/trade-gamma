@@ -57,7 +57,7 @@ export type PositionRow = Instrument & {
   realized_pct: number | null
 }
 
-// What the Bracket dialog starts from (spec 45): the holding's average and
+// What a pending Bracket starts from (specs 45 and 55): the holding's average and
 // last price and tick, and the stop and take profit it has already
 export type BracketPreview = {
   eligible: boolean

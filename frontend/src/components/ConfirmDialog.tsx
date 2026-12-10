@@ -10,8 +10,6 @@ type Props = {
   detail?: ReactNode
   // Keeps the confirm button from going ahead twice
   busy?: boolean
-  // Room for a form in the detail
-  wide?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -22,7 +20,7 @@ type Props = {
  * that goes ahead (once it's enabled), so Enter accepts, and goes back where
  * it was once it closes.
  */
-export function ConfirmDialog({ question, confirm, detail, busy, wide, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ question, confirm, detail, busy, onConfirm, onCancel }: Props) {
   const go = useRef<HTMLButtonElement>(null)
 
   // A disabled button can't take the focus, so it's taken when it's enabled;
@@ -37,7 +35,7 @@ export function ConfirmDialog({ question, confirm, detail, busy, wide, onConfirm
   return (
     <DialogBackdrop onClose={onCancel}>
       <div
-        className={wide ? 'confirm-dialog confirm-dialog-wide' : 'confirm-dialog'}
+        className="confirm-dialog"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-question"

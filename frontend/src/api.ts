@@ -364,7 +364,7 @@ export function protect(id: number, request: ProtectRequest): Promise<ProtectRes
   return post(`/api/protect/${id}`, request)
 }
 
-/** What the Bracket dialog starts from for a holding; sends nothing (spec 45). */
+/** What a holding's pending Bracket starts from; sends nothing (specs 45 and 55). */
 export function fetchBracket(id: number): Promise<BracketPreview> {
   return get(`/api/bracket/${id}`)
 }

@@ -1,6 +1,7 @@
 // The menu a right click on a holding's row opens (spec 45): its actions, and where it opens
 
 import { breakEvenDisabled, type PositionAction } from './account.ts'
+import { bracketDisabled } from './pendingBracket.ts'
 import type { OrderRow, PositionRow } from './types.ts'
 
 export const POSITION_MENU_WIDTH = 190
@@ -22,7 +23,7 @@ export function positionMenuItems(row: PositionRow, orders: OrderRow[]): Positio
     { label: 'Close Half', kind: 'half', reason: null },
     { label: 'BE Stop', kind: 'be-stop', reason: breakEven },
     { label: 'BE Trail', kind: 'be-trail', reason: breakEven },
-    { label: 'Create Bracket', kind: 'bracket', reason: null },
+    { label: 'Create Bracket', kind: 'bracket', reason: bracketDisabled(row, orders) },
   ]
 }
 

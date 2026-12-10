@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { positionMenuAt, positionMenuItems } from './positionMenu.ts'
-import type { PositionRow } from './types.ts'
+import type { OrderRow, PositionRow } from './types.ts'
 
 const row = {
   id: 1, symbol: 'SPY', sec_type: 'STK', underlying: 'SPY', expiry: null, strike: null, right: null,
@@ -21,6 +21,22 @@ describe('positionMenuItems', () => {
   })
   it('has them on in profit', () => {
     expect(positionMenuItems({ ...row, unrealized: 10 }, []).every((item) => item.reason === null)).toBe(true)
+  })
+})
+
+describe('Create Bracket', () => {
+  const stop = {
+    ...row, con_id: 1, id: 2, order_id: 2, parent_id: null, side: 'SELL', qty: 10, remaining: 10, type: 'STP',
+    limit: null, stop: 95, trail_amount: null, trail_percent: null, tif: 'GTC', status: 'Submitted',
+    modifiable: true, resizable: true,
+  } satisfies OrderRow
+  const target = { ...stop, id: 3, order_id: 3, type: 'LMT', stop: null, limit: 110 } satisfies OrderRow
+
+  it('is on while a leg is missing and off, saying why, with both on', () => {
+    expect(positionMenuItems(row, [stop])[4].reason).toBeNull()
+    expect(positionMenuItems(row, [stop, target])[4].reason).toBe(
+      'It already has a stop and a take profit: drag their lines',
+    )
   })
 })
 

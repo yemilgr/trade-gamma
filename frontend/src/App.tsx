@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   breakEvenDisabled,
   heldPosition,
+  instrumentName,
   limitsOf,
   loadDrawer,
+  positionTarget,
   saveDrawer,
   type PositionAction,
   type RowTarget,
@@ -14,6 +16,7 @@ import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } fr
 import {
   changeOrderPrice,
   clearLogs,
+  fetchBracket,
   fetchDrawings,
   fetchProtect,
   cancelOrder,
@@ -21,6 +24,7 @@ import {
   fetchLiquidity,
   fetchSettings,
   fetchWatchlist,
+  placeBracket,
   protect as protectOrder,
   putSettings,
   reasonOf,
@@ -80,7 +84,6 @@ import type { ReconnectState } from './components/StatusBadge.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { CloseDialog } from './components/CloseDialog.tsx'
-import { BracketDialog } from './components/BracketDialog.tsx'
 import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -196,7 +199,28 @@ import {
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { AccountMessage, ChainQuotesMessage, OrderRow, Profile } from './types.ts'
+import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile } from './types.ts'
+import { loadRemembered, rememberDistances, type LegKind } from './bracket.ts'
+import {
+  chartFor,
+  distancesOf,
+  dragLeg,
+  failureNotice as bracketFailureNotice,
+  openPending,
+  openRefusalNotice,
+  pairingFailed,
+  pairingWanted,
+  removeLeg,
+  sendFailed,
+  settlePlaced,
+  transmit,
+  transmitBar,
+  withPairing,
+  type ChartShown,
+  type PendingBracket,
+  type PlacedBracket,
+} from './pendingBracket.ts'
+import type { BracketOnChart } from './components/PendingBracketBar.tsx'
 import { useAskEach } from './useAskEach.ts'
 import {
   hear,
@@ -211,6 +235,9 @@ import { useWake } from './wake.ts'
 const NO_LINES: OrderLine[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
+
+// The actions of a holding that open a dialog; a Bracket is previewed on the chart
+type DialogAction = Exclude<PositionAction, { kind: 'bracket' }>
 
 // Whether a key pressed there types in it
 function inTextField(target: EventTarget | null): boolean {
@@ -344,7 +371,13 @@ function App() {
   // Whether the account drawer's Cancel dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The holding a Close, Close Half or BE button, or its shortcut, asks about
-  const [positionAction, setPositionAction] = useState<PositionAction | null>(null)
+  const [positionAction, setPositionAction] = useState<DialogAction | null>(null)
+  // The one pending Bracket of the app (spec 55), on one of the charts
+  const [bracket, setBracket] = useState<PlacedBracket | null>(null)
+  // A Transmit is in flight: no second one, and no other Bracket is started
+  const sendingBracket = useRef(false)
+  // The last holding a Bracket was asked for: an earlier answer is ignored
+  const bracketAsked = useRef(0)
   // When the last Escape that could be the first of Escape, Escape was pressed
   const lastEscape = useRef<number | null>(null)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -939,8 +972,17 @@ function App() {
           lastEscape.current = null
           return
         }
-        let kind: PositionAction['kind']
+        let kind: DialogAction['kind']
         if (CLOSE_ALL.matches(event)) {
+          // Escape discards a pending Bracket first (not one being sent), and
+          // doesn't count as the first of two. An armed order bar, a drawing
+          // tool or a selected drawing take theirs before it
+          if (bracket !== null && armed === null && tool === 'cursor' && selectedDrawing === null) {
+            event.preventDefault()
+            lastEscape.current = null
+            if (!bracket.pending.sending) setBracket(null)
+            return
+          }
           const now = performance.now()
           if (!isDoubleEscape(lastEscape.current, now)) {
             lastEscape.current = now
@@ -1047,6 +1089,10 @@ function App() {
     active,
     account,
     noticeMove,
+    bracket,
+    armed,
+    tool,
+    selectedDrawing,
   ])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
@@ -1421,6 +1467,124 @@ function App() {
   const clickRow = (target: RowTarget, ownChart: boolean) =>
     ownChart ? openInOwnChart(target) : loadInActive(target)
 
+  // The pending Bracket (spec 55, ADR 0022). What a chart shows, as the model reads it
+  const chartShownAt = (index: number): ChartShown | null => {
+    if (index >= shownCount) return null
+    const report = reports[index]
+    // A ticker that failed to load leaves the chart showing the last one
+    const asked = report?.failed ? (report.loaded?.symbol ?? '') : report?.requested.symbol
+    return {
+      contract: contractTargets[index] ?? null,
+      symbol: asked ?? layout.charts[index].symbol,
+      session: report && report.session !== report.latestSession ? report.session : null,
+    }
+  }
+  // It follows the account, and goes once its chart shows something else
+  const settledBracket = bracket && settlePlaced(bracket, shownAccount, chartShownAt(bracket.chart))
+  if (settledBracket !== bracket) setBracket(settledBracket)
+
+  // The backend's preview came: the Bracket goes on a chart showing the
+  // instrument, else it is opened in the active one
+  const openBracket = (row: PositionRow, preview: BracketPreview) => {
+    if (sendingBracket.current) return
+    const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
+    if (!shownAccount?.available || shownAccount.stale) return refuse('IB is not connected')
+    const position = shownAccount.positions.find((held) => held.id === row.id)
+    if (!position) return refuse('it is no longer held')
+    const orders = shownAccount.orders
+    const { pending, refusal } = openPending({ position, preview, orders, distances: loadRemembered() })
+    if (pending === null) return refuse(refusal)
+    const target = positionTarget(position)
+    if (target === null) return refuse('it has no chart')
+    const charts = shownCharts.map((index) => chartShownAt(index)!)
+    const found = chartFor(pending, charts, active)
+    putDrawingToolAway()
+    if (found === null) loadInActive(target)
+    else activate(found)
+    setBracket({ pending, chart: found ?? active, arrived: found !== null })
+  }
+  const openBracketRef = useRef(openBracket)
+  useEffect(() => {
+    openBracketRef.current = openBracket
+  })
+  const startBracket = (row: PositionRow) => {
+    const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
+    if (sendingBracket.current) return refuse('another is being sent')
+    const asked = ++bracketAsked.current
+    fetchBracket(row.id).then(
+      (preview) => {
+        if (asked === bracketAsked.current) openBracketRef.current(row, preview)
+      },
+      (failure: unknown) => {
+        if (asked === bracketAsked.current) refuse(reasonOf(failure))
+      },
+    )
+  }
+
+  // A change of the pending Bracket with this id, if it is still the one
+  const changeBracket = useCallback((id: number, change: (pending: PendingBracket) => PendingBracket | null) => {
+    setBracket((before) => {
+      if (before === null || before.pending.id !== id) return before
+      const pending = change(before.pending)
+      if (pending === before.pending) return before
+      return pending === null ? null : { ...before, pending }
+    })
+  }, [])
+
+  // A single leg beside an order the holding has: how much it covers and what is resent
+  const wanted = bracket ? pairingWanted(bracket.pending) : null
+  const wantedKey = wanted ? `${wanted.id}|${wanted.key}` : null
+  useEffect(() => {
+    if (!wanted) return
+    const { id, kind, price, key } = wanted
+    fetchProtect(id, kind, price).then(
+      (preview) =>
+        changeBracket(id, (pending) =>
+          preview.eligible
+            ? withPairing(pending, key, preview)
+            : pairingFailed(pending, key, preview.reason ?? 'not possible'),
+        ),
+      (failure: unknown) => changeBracket(id, (pending) => pairingFailed(pending, key, reasonOf(failure))),
+    )
+    // Asked again only for another leg or other orders, not on each drag
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKey, changeBracket])
+
+  const transmitBracket = () => {
+    if (!bracket || sendingBracket.current || !shownAccount?.available) return
+    const { pending, send } = transmit(bracket.pending, shownAccount, shownAccount.mode)
+    if (pending === bracket.pending) return
+    setBracket({ ...bracket, pending })
+    // LIVE's first click
+    if (send === null) return
+    sendingBracket.current = true
+    const sent = send.to === 'bracket' ? placeBracket(send.id, send.body) : protectOrder(send.id, send.body)
+    sent.then(
+      (done) => {
+        sendingBracket.current = false
+        rememberDistances(pending.option, distancesOf(pending))
+        changeBracket(pending.id, () => null)
+        noticeInfo(done.notice)
+      },
+      (failure: unknown) => {
+        sendingBracket.current = false
+        noticeMove(bracketFailureNotice(pending, reasonOf(failure)))
+        // Still there to try again; the account's news apply to it from now
+        changeBracket(pending.id, (current) => sendFailed(current, null))
+      },
+    )
+  }
+
+  const bracketOnChart: BracketOnChart | null = bracket && {
+    pending: bracket.pending,
+    bar: transmitBar(bracket.pending, shownAccount),
+    mode: shownAccount?.available ? shownAccount.mode : null,
+    onDrag: (id: number, kind: LegKind, raw: number) => changeBracket(id, (pending) => dragLeg(pending, kind, raw)),
+    onRemove: (id: number, kind: LegKind) => changeBracket(id, (pending) => removeLeg(pending, kind)),
+    onTransmit: transmitBracket,
+    onDiscard: () => changeBracket(bracket.pending.id, (pending) => (pending.sending ? pending : null)),
+  }
+
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
 
   return (
@@ -1680,6 +1844,7 @@ function App() {
                 onProtect={placeProtect}
                 onProtectRefused={noticeMove}
                 onProtectCancel={() => setArmed(null)}
+                bracket={bracket?.chart === index ? bracketOnChart : null}
                 maximize={
                   shownCount > 1
                     ? {
@@ -1716,20 +1881,15 @@ function App() {
         positionTabs={positionTabs}
         onPositionTabs={setPositionTabs}
         onTabDialog={setTabDialogOpen}
-        onPositionAction={setPositionAction}
+        onPositionAction={(action) =>
+          action.kind === 'bracket' ? startBracket(action.row) : setPositionAction(action)
+        }
       />
       {positionAction !== null && account?.available && (
         positionAction.kind === 'close' || positionAction.kind === 'half' || positionAction.kind === 'partial' ? (
           <CloseDialog
             position={positionAction.row}
             percent={positionAction.kind === 'partial' ? positionAction.percent : positionAction.kind === 'half' ? 50 : 100}
-            mode={account.mode}
-            onDone={() => setPositionAction(null)}
-            onCancel={() => setPositionAction(null)}
-          />
-        ) : positionAction.kind === 'bracket' ? (
-          <BracketDialog
-            position={positionAction.row}
             mode={account.mode}
             onDone={() => setPositionAction(null)}
             onCancel={() => setPositionAction(null)}

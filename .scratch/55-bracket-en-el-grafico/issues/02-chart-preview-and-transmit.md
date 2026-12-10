@@ -4,4 +4,16 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+`chart/pendingBracketPrimitive.ts`, `components/PendingBracketBar.tsx`, wired in `App.tsx`; `chartFor`, `settlePlaced` and `drawnOn` added to the model. Decided here:
+
+- The bar sits at the left of the pane at the entry's height, with the PAPER / LIVE badge.
+- The legs are taken into the price autoscale, which only grows while the Bracket is there; a new one turns autoscale on.
+- A leg on the wrong side is a filled red pill with the reason (a stop is red already).
+- Besides the armed order bar, a drawing tool, a selected drawing and a drag take their Escape before the Bracket's. The Escapes the chart uses (disarm, letting go a drag, dropping a measure) no longer count as the first of a double Escape.
+- Starting a Bracket puts the drawing tool away; another can't be started while one is being sent.
+
+Checked in a browser against a fake backend. The spec's PAPER checks are open.

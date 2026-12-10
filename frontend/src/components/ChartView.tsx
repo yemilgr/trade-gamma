@@ -41,6 +41,8 @@ import type {
   ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
+import type { BracketOnChart } from './PendingBracketBar.tsx'
+import { drawnOn } from '../pendingBracket.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
@@ -235,6 +237,9 @@ type Props = {
   onProtect: (request: ProtectRequest) => void
   onProtectRefused: (text: string) => void
   onProtectCancel: () => void
+  // The pending Bracket (spec 55) on this chart, if any: drawn once the chart
+  // shows its instrument and its order lines
+  bracket: BracketOnChart | null
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -298,6 +303,7 @@ export function ChartView({
   onProtect,
   onProtectRefused,
   onProtectCancel,
+  bracket,
   maximize,
   onReport,
   onLoaded,
@@ -1066,6 +1072,11 @@ export function ChartView({
         onProtect={onProtect}
         onProtectRefused={onProtectRefused}
         onProtectCancel={onProtectCancel}
+        bracket={
+          bracket && !loading && drawnOn(bracket.pending, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
+            ? bracket
+            : null
+        }
         onCrosshair={(at) => {
           crosshairs.publish(index, at && crosshairName !== null ? { ...at, symbol: crosshairName } : null)
         }}

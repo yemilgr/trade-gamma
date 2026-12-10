@@ -314,6 +314,59 @@ export function chartShows(pending: PendingBracket, shown: ChartShown): boolean 
 }
 
 /**
+ * The chart a new pending Bracket goes on, of the layout's: the active one if
+ * it shows the instrument already, else the first that does; null if none
+ * does, and it is opened in the active one.
+ */
+export function chartFor(pending: PendingBracket, charts: readonly ChartShown[], active: number): number | null {
+  if (charts[active] && chartShows(pending, charts[active])) return active
+  const found = charts.findIndex((shown) => chartShows(pending, shown))
+  return found >= 0 ? found : null
+}
+
+/**
+ * Whether a chart draws the pending Bracket now: on the instrument's candles
+ * (`symbol`: the ticker they are of, null while loading) and only where it
+ * draws its order lines.
+ */
+export function drawnOn(
+  pending: PendingBracket,
+  chart: { conId: number | null; symbol: string | null; linesShown: boolean },
+): boolean {
+  if (!chart.linesShown) return false
+  if (pending.option) return chart.conId === pending.id
+  return chart.conId === null && chart.symbol === pending.symbol
+}
+
+/** The pending Bracket and the chart (its index in the layout) it is on. */
+export type PlacedBracket = {
+  pending: PendingBracket
+  chart: number
+  // The chart has switched to the instrument it was asked to open
+  arrived: boolean
+}
+
+/**
+ * The pending Bracket after the account's news and what its chart shows now
+ * (null: no longer in the layout): null once discarded, the same object when
+ * nothing changed. Until the chart arrives at the instrument it isn't held to
+ * it; while sending nothing changes it.
+ */
+export function settlePlaced(
+  placed: PlacedBracket,
+  account: AccountMessage | null,
+  shown: ChartShown | null,
+): PlacedBracket | null {
+  if (placed.pending.sending) return placed
+  const pending = syncPending(placed.pending, account)
+  if (pending === null || shown === null) return null
+  const shows = chartShows(pending, shown)
+  if (placed.arrived && !shows) return null
+  const arrived = placed.arrived || shows
+  return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
+}
+
+/**
  * The `GET /api/protect/{id}` to ask for (`fetchProtect(id, kind, price)`), for
  * how much a leg beside an order the holding has would cover and what is resent;
  * null when there is nothing to ask. Its answer goes to `withPairing`, or its

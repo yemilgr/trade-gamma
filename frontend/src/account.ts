@@ -257,7 +257,9 @@ export type BreakEvenKind = "stop" | "trail";
 
 /** What a holding's button, or a shortcut, asks: a dialog for the holding opens in App. */
 export type PositionAction =
-  | { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" | "bracket" }
+  | { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" }
+  // No dialog: a pending Bracket on its chart (spec 55)
+  | { row: PositionRow; kind: "bracket" }
   // A Shift+digit partial: 10–90 % of the holding
   | { row: PositionRow; kind: "partial"; percent: number };
 

@@ -73,6 +73,10 @@ import { loadDrawingStyles, rememberStyle, withLastStyle } from '../drawingStyle
 import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
+import { PendingBracketPrimitive, type EntryAnchor } from './pendingBracketPrimitive.ts'
+import { PendingBracketBar, type BracketOnChart } from '../components/PendingBracketBar.tsx'
+import type { LegKind } from '../bracket.ts'
+import { dragLeg, legViews, type PendingBracket } from '../pendingBracket.ts'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
 import type { PlacedMark } from '../fillMarks.ts'
 import { dragStarted, dropOutcome, priceDrag, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
@@ -216,6 +220,9 @@ type Props = {
   onProtect: (request: ProtectRequest) => void
   onProtectRefused: (text: string) => void
   onProtectCancel: () => void
+  // A holding's pending Bracket (spec 55), where this chart draws it: its
+  // legs are dragged and removed here, and sent from its bar
+  bracket: BracketOnChart | null
   ref?: Ref<GexChartHandle>
 }
 
@@ -248,6 +255,7 @@ type Chart = {
   drawings: DrawingsPrimitive
   orderLines: OrderLinesPrimitive
   orderBar: OrderBarPrimitive
+  pendingBracket: PendingBracketPrimitive
   fillMarks: FillMarksPrimitive
   spotLine: IPriceLine | null
   // The color the spot label and its countdown have now: the candle in progress's
@@ -381,6 +389,21 @@ function orderLineColors() {
     text: cssColor('--bg'),
     background: cssColor('--bg'),
   }
+}
+
+// A leg held by the pointer, at the raw price under it
+type LegDrag = { id: number; kind: LegKind; raw: number }
+
+/** The pending Bracket to the chart, with the leg held at the pointer's price. */
+function showBracket(primitive: PendingBracketPrimitive, pending: PendingBracket | null, drag: LegDrag | null) {
+  if (!pending) {
+    primitive.setBracket(null)
+    return
+  }
+  const held = drag !== null && drag.id === pending.id
+  const shown = held ? dragLeg(pending, drag.kind, drag.raw) : pending
+  const { id, average, sending } = shown
+  primitive.setBracket({ id, average, sending, legs: legViews(shown) }, held)
 }
 
 function fillMarkColors() {
@@ -706,6 +729,7 @@ export function GexChart({
   onProtect,
   onProtectRefused,
   onProtectCancel,
+  bracket,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -766,6 +790,13 @@ export function GexChart({
   useEffect(() => {
     protectRef.current = { protect, onProtect, onProtectRefused, onProtectCancel }
   })
+  // The pending Bracket, which the pointer's handlers go by too, the leg held, and where its bar goes
+  const bracketRef = useRef(bracket)
+  useEffect(() => {
+    bracketRef.current = bracket
+  })
+  const legDragRef = useRef<LegDrag | null>(null)
+  const [entryAnchor, setEntryAnchor] = useState<EntryAnchor | null>(null)
   useEffect(() => {
     drawingPropsRef.current = {
       drawings,
@@ -866,6 +897,9 @@ export function GexChart({
     // The order bar of an armed protective order, over the order lines
     const orderBarPrimitive = new OrderBarPrimitive(orderLineColors())
     series.attachPrimitive(orderBarPrimitive)
+    // A pending Bracket, over the live orders: it is what is being worked on
+    const bracketPrimitive = new PendingBracketPrimitive(orderLineColors())
+    series.attachPrimitive(bracketPrimitive)
     // Under the order lines' pills, over the rest
     const fillMarksPrimitive = new FillMarksPrimitive(fillMarkColors())
     series.attachPrimitive(fillMarksPrimitive)
@@ -893,6 +927,7 @@ export function GexChart({
       drawings: drawingsPrimitive,
       orderLines: orderPrimitive,
       orderBar: orderBarPrimitive,
+      pendingBracket: bracketPrimitive,
       fillMarks: fillMarksPrimitive,
       spotLine: null,
       spotTint: '',
@@ -940,6 +975,15 @@ export function GexChart({
       orderPrimitive.setDrag(null)
     }
     let dragging: { hit: Hit; from: Anchor; now: Drawing; copyId: string | null } | null = null
+    // A pending leg pressed (a drag once it moves far enough), or its cross
+    let legPress: { id: number; kind: LegKind; from: { x: number; y: number }; started: boolean } | null = null
+    let legCrossPress: { id: number; kind: LegKind; from: { x: number; y: number } } | null = null
+    const stopLegDrag = () => {
+      legPress = null
+      legDragRef.current = null
+      holdChart(false)
+      container.style.cursor = ''
+    }
     const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
       // The user's pointer, moved or gone, is told to the other charts, and
       // takes the crosshair back from them. Lightweight Charts tells again
@@ -1097,6 +1141,19 @@ export function GexChart({
         }
         return
       }
+      // A pending Bracket's cross and legs come before the live orders
+      const pending = bracketRef.current?.pending
+      if (pending) {
+        const cross = bracketPrimitive.crossAt(point.x, point.y)
+        const leg = cross ?? bracketPrimitive.legAt(point.x, point.y)
+        if (leg) {
+          holdChart(true)
+          setHover(null)
+          if (cross) legCrossPress = { id: pending.id, kind: cross, from: point }
+          else legPress = { id: pending.id, kind: leg, from: point, started: false }
+          return
+        }
+      }
       // A pill's cross is pressed before its line: it never starts a drag
       const crossHit = orderPrimitive.crossAt(point.x, point.y)
       if (crossHit) {
@@ -1147,6 +1204,18 @@ export function GexChart({
         showBar(point)
         return
       }
+      if (legPress) {
+        // As an order line: held by its height even off the pane
+        const box = container.getBoundingClientRect()
+        const here = { x: event.clientX - box.left, y: event.clientY - box.top }
+        if (!legPress.started && dragStarted(legPress.from, here)) legPress.started = true
+        const raw = legPress.started ? series.coordinateToPrice(here.y) : null
+        if (raw === null) return
+        legDragRef.current = { id: legPress.id, kind: legPress.kind, raw }
+        showBracket(bracketPrimitive, bracketRef.current?.pending ?? null, legDragRef.current)
+        container.style.cursor = 'ns-resize'
+        return
+      }
       if (orderPress) {
         // Held by the pointer even when it leaves the pane: its height only
         const box = container.getBoundingClientRect()
@@ -1187,9 +1256,18 @@ export function GexChart({
       const quantityHit =
         tool === 'cursor' && !measuring && point ? orderPrimitive.quantityAt(point.x, point.y) : null
       container.title = crossHit ? 'Cancel order' : quantityHit ? 'Change quantity' : (orderHit?.lockReason ?? '')
+      const overPane = tool === 'cursor' && !measuring && point !== null && bracketRef.current !== null
+      const legCross = overPane ? bracketPrimitive.crossAt(point.x, point.y) : null
+      const leg = overPane ? bracketPrimitive.legAt(point.x, point.y) : null
+      if (legCross) container.title = 'Remove leg'
+      else if (leg) container.title = ''
       const hit =
         tool === 'cursor' && !measuring && !orderHit && point ? drawingsPrimitive.drawingAt(point.x, point.y) : null
-      container.style.cursor = crossHit || quantityHit
+      container.style.cursor = legCross
+        ? 'pointer'
+        : leg
+        ? 'ns-resize'
+        : crossHit || quantityHit
         ? 'pointer'
         : orderHit
         ? orderHit.modifiable
@@ -1216,6 +1294,22 @@ export function GexChart({
         const request = requestOf(bar, armed.protection)
         if (request) onProtect(request)
         else onProtectRefused(refusalNotice(bar, armed.protection))
+        return
+      }
+      if (legCrossPress) {
+        const { id, kind, from } = legCrossPress
+        legCrossPress = null
+        holdChart(false)
+        // A click that ends on the same cross
+        if (!point || bracketPrimitive.crossAt(point.x, point.y) !== kind) return
+        if (Math.hypot(point.x - from.x, point.y - from.y) <= CLICK_PIXELS) bracketRef.current?.onRemove(id, kind)
+        return
+      }
+      if (legPress) {
+        const drag = legDragRef.current
+        stopLegDrag()
+        // A press that never moved far does nothing; nothing is sent either way
+        if (drag) bracketRef.current?.onDrag(drag.id, drag.kind, drag.raw)
         return
       }
       if (crossPress) {
@@ -1312,16 +1406,27 @@ export function GexChart({
     // Escape drops a measure begun with Shift, which the tool doesn't hold
     const onKeyDown = (event: KeyboardEvent) => {
       // Escape disarms a protective order
+      // What is used here is marked handled, so the page leaves a pending Bracket be
       if (event.key === 'Escape' && protectRef.current.protect) {
+        event.preventDefault()
         protectRef.current.onProtectCancel()
         return
       }
       // Escape lets go of an order line, which stays where it was
       if (event.key === 'Escape' && orderPress) {
+        event.preventDefault()
         stopOrderDrag()
         return
       }
+      // So with a pending leg
+      if (event.key === 'Escape' && legPress) {
+        event.preventDefault()
+        stopLegDrag()
+        showBracket(bracketPrimitive, bracketRef.current?.pending ?? null, null)
+        return
+      }
       if (event.key !== 'Escape' || draftRef.current?.tool !== 'measure') return
+      event.preventDefault()
       draftRef.current = null
       showDraft()
     }
@@ -1388,6 +1493,21 @@ export function GexChart({
   useEffect(() => {
     chartRef.current?.fillMarks.setMarks(fillMarks)
   }, [fillMarks])
+  const pendingShown = bracket?.pending ?? null
+  useEffect(() => {
+    const current = chartRef.current
+    if (current) showBracket(current.pendingBracket, pendingShown, legDragRef.current)
+  }, [pendingShown])
+  // A new one is brought into view, even if the price axis was dragged
+  const pendingId = pendingShown?.id ?? null
+  useEffect(() => {
+    if (pendingId !== null) chartRef.current?.series.priceScale().applyOptions({ autoScale: true })
+  }, [pendingId])
+  useEffect(() => {
+    const primitive = chartRef.current?.pendingBracket
+    primitive?.setAnchorListener(setEntryAnchor)
+    return () => primitive?.setAnchorListener(null)
+  }, [])
   // Disarmed (a click placed it, Escape, another chart): the bar goes, and
   // the cursor is the pane's again. Armed anew, it waits for the pointer
   useEffect(() => {
@@ -1436,6 +1556,7 @@ export function GexChart({
     current.drawings.setLabelText(background)
     current.orderLines.setColors(orderLineColors())
     current.orderBar.setColors(orderLineColors())
+    current.pendingBracket.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     tintSpot(current, true)
   }, [theme, chartColors])
@@ -1706,6 +1827,7 @@ export function GexChart({
           onClose={() => setContextMenu(null)}
         />
       )}
+      {bracket && entryAnchor && <PendingBracketBar bracket={bracket} {...entryAnchor} />}
       {idle && (
         <div className="chart-loading chart-idle" role="status">
           No ticker — type a symbol to open one
