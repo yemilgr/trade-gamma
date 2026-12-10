@@ -6,7 +6,15 @@ import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 
 // Each switch's sample
 const SAMPLES: Record<AlertSwitch, ReactNode> = {
+  zeroGamma: <LineSample color="--zero-gamma" style="dotted" />,
+  majors: <LineSample color="--positive" style="dashed" />,
   lines: <LineSample color="--text" style="solid" />,
+}
+
+// What a switch needs that a ticker may not have, said under it
+const NEEDS: Partial<Record<AlertSwitch, string>> = {
+  zeroGamma: 'Needs GEX loaded',
+  majors: 'Needs GEX loaded',
 }
 
 type Props = {
@@ -28,7 +36,10 @@ export function AlertsMenu({ prefs, onPrefs }: Props) {
             onChange={(on) => onPrefs({ ...prefs, [id]: on })}
             sample={SAMPLES[id]}
           >
-            {name}
+            <span className="menu-switch-text">
+              {name}
+              {NEEDS[id] && <span className="menu-note">{NEEDS[id]}</span>}
+            </span>
           </MenuSwitch>
         ))}
       </fieldset>

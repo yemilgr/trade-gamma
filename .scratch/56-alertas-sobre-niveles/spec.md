@@ -42,7 +42,7 @@ Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay VWAP
 - Se compara el precio en vivo (el spot) con el nivel. Hay cruce cuando **el precio** pasa de un lado al otro: tocar el nivel sin pasarlo no cuenta.
 - Un nivel que se mueve (VWAP) o cambia (un ciclo de GEX, una línea arrastrada) por encima de un precio quieto no alerta: se anota en qué lado queda y ya.
 - **Rearme**: tras alertar, ese nivel de ese ticker no vuelve a hacerlo hasta que el precio se ha alejado al menos un 0,05 % de él y han pasado 60 s.
-- Un nivel que aparece (ticker nuevo, interruptor encendido, GEX recién cargado, ORH/ORL al terminar la ventana) toma su lado sin alertar. Lo mismo todos tras reconectar con IB o con el backend, al despertar el equipo, o tras 60 s sin precio.
+- Un nivel que aparece (ticker nuevo, interruptor encendido, GEX recién cargado, ORH/ORL al terminar la ventana) toma su lado sin alertar. Lo mismo todos tras reconectar con IB o con el backend y al despertar el equipo. Un rato sin precio no cuenta: el backend solo manda el spot cuando cambia, y en una acción tranquila se perderían cruces.
 - Solo en la sesión regular (9:30–16:00 ET) y con datos `live`. Al abrir, los lados se toman del primer precio: el hueco de apertura no alerta.
 - Los cruces de un mismo ticker en un mismo precio recibido son **una** alerta, con todos los niveles.
 

@@ -3,17 +3,22 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  alertGex,
   alerting,
   alertLevels,
   Crossings,
   crossingText,
+  sourceChart,
   watchedCharts,
   type AlertPrefs,
   type ShownChart,
 } from './alerts.ts'
 import { fetchMarketHours } from './api.ts'
 import type { Drawing } from './drawings.ts'
+import type { ChartConfig } from './layout.ts'
+import type { LoadedState } from './loaded.ts'
 import type { Hours } from './marketStatus.ts'
+import type { TickersData } from './tickerData.ts'
 import { dateET } from './time.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -23,6 +28,11 @@ type Args = {
   status: ConnectionStatus | null
   // What the layout's charts show, by their place
   charts: readonly (ShownChart | undefined)[]
+  // Their configs, by the same places
+  configs: readonly ChartConfig[]
+  tickers: TickersData
+  // The tickers whose GEX or liquidity is loaded
+  loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
   // Hears each alert's text
   onAlert: (text: string) => void
@@ -32,9 +42,9 @@ type Args = {
  * Returns onPrice, to be given each ticker's live price, and reset, after
  * which every level takes its side again (the machine slept).
  */
-export function useAlerts({ prefs, status, charts, drawingsOf, onAlert }: Args) {
+export function useAlerts({ prefs, status, charts, configs, tickers, loaded, drawingsOf, onAlert }: Args) {
   const [crossings] = useState(() => new Crossings())
-  const watched = watchedCharts(charts).map((chart) => chart.symbol)
+  const watched = watchedCharts(charts)
   // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
   const market = useRef<{ date: string; hours: Hours | null }>({ date: '', hours: null })
   const askHours = useCallback((date: string) => {
@@ -54,7 +64,7 @@ export function useAlerts({ prefs, status, charts, drawingsOf, onAlert }: Args) 
     if (status === 'active') askHours(dateET(new Date()))
   }, [status, reset, askHours])
   // A ticker no chart shows live any more is a new one when it's back
-  const watchedKey = JSON.stringify(watched)
+  const watchedKey = JSON.stringify(watched.map((chart) => chart.symbol))
   useEffect(() => crossings.keep(JSON.parse(watchedKey) as string[]), [crossings, watchedKey])
 
   const onPrice = (symbol: string, price: number) => {
@@ -63,8 +73,12 @@ export function useAlerts({ prefs, status, charts, drawingsOf, onAlert }: Args) 
     if (status === 'active' && market.current.date !== today) askHours(today)
     // Outside the regular session nothing is remembered: its first price takes the sides
     if (!alerting(status, now, market.current.hours)) return reset()
-    if (!watched.includes(symbol)) return
-    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol] })
+    const source = sourceChart(watched, symbol)
+    if (!source) return
+    const { metric } = configs[source.index]
+    const { latestSession } = charts[source.index]!
+    const gex = alertGex(symbol, tickers[symbol]?.profile, metric, latestSession, loaded)
+    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex })
     const crossed = crossings.price(symbol, price, levels, now)
     if (crossed) onAlert(crossingText(crossed, now))
   }

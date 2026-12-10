@@ -3,14 +3,20 @@
 // saveAlertPrefs.
 
 import type { Drawing } from './drawings.ts'
-import type { Interval } from './interval.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
+import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
-import { clockET } from './time.ts'
+import { clockET, dateET } from './time.ts'
+import type { Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 // The Alerts menu's switches, one for each kind of alert, in its order. All off at first
-export const ALERT_SWITCHES = [{ id: 'lines', name: 'Horizontal lines' }] as const
+export const ALERT_SWITCHES = [
+  { id: 'zeroGamma', name: 'Zero gamma' },
+  { id: 'majors', name: 'GEX majors' },
+  { id: 'lines', name: 'Horizontal lines' },
+] as const
 
 export type AlertSwitch = (typeof ALERT_SWITCHES)[number]['id']
 
@@ -58,6 +64,18 @@ export function watchedCharts(charts: readonly (ShownChart | undefined)[]): Watc
   })
 }
 
+/**
+ * A ticker's source chart (Gráfico fuente), whose metric, options and candles
+ * its levels come from: of those watching it, the one with the shortest
+ * interval, the first in the layout among equals.
+ */
+export function sourceChart(watched: readonly WatchedChart[], symbol: string): WatchedChart | undefined {
+  const [source] = watched
+    .filter((chart) => chart.symbol === symbol)
+    .sort((a, b) => intervalSeconds(a.interval) - intervalSeconds(b.interval) || a.index - b.index)
+  return source
+}
+
 /** Whether prices at now (ms) can alert: IB connected, so its data is live, and the regular session. */
 export function alerting(status: ConnectionStatus | null, now: number, hours: Hours | null): boolean {
   return status === 'active' && sessionAt(new Date(now), hours) === 'open'
@@ -69,18 +87,54 @@ export type AlertLevel = { key: string; name: string; price: number }
 /** The levels of a ticker the price passed at once. */
 export type CrossingAlert = { symbol: string; direction: 'above' | 'below'; levels: AlertLevel[] }
 
+// What of a GEX profile has levels
+type GexProfile = { metrics: Record<Metric, Pick<MetricProfile, 'zero_gamma' | 'majors'>> }
+
 // What a ticker has that its levels come from
 export type LevelSources = {
   // Its drawings; undefined until they load
   drawings: readonly Drawing[] | undefined
+  // Its live GEX profile and its source chart's metric; none without one
+  gex?: { metric: Metric; profile: GexProfile } | null
+}
+
+/**
+ * What a ticker's GEX levels come from: its live profile, with its source
+ * chart's metric. None for one that chart doesn't draw (see isStaleProfile).
+ */
+export function alertGex<P extends GexProfile & { session_date: string }>(
+  symbol: string,
+  profile: P | null | undefined,
+  metric: Metric,
+  latestSession: string,
+  loaded: LoadedState,
+): { metric: Metric; profile: P } | null {
+  if (!profile || isStaleProfile(profile, latestSession, loaded, symbol)) return null
+  return { metric, profile }
+}
+
+// The zero gamma, and the major levels of the 1st expiration
+function gexAlertLevels(on: AlertSwitches, { metric, profile }: NonNullable<LevelSources['gex']>): AlertLevel[] {
+  const { zero_gamma, majors } = profile.metrics[metric]
+  const levels: { key: string; name: string; price: number | null | undefined }[] = []
+  if (on.zeroGamma) levels.push({ key: `zg:${metric}`, name: `ZG ${metric}`, price: zero_gamma })
+  if (on.majors) {
+    for (const [sign, price] of [['+', majors[0]?.positive], ['−', majors[0]?.negative]] as const) {
+      levels.push({ key: `major:${metric}${sign}`, name: `${metric}${sign}`, price })
+    }
+  }
+  return levels.filter((level): level is AlertLevel => level.price != null)
 }
 
 /** A ticker's levels of the switches that are on. */
-export function alertLevels(on: AlertSwitches, { drawings }: LevelSources): AlertLevel[] {
+export function alertLevels(on: AlertSwitches, { drawings, gex }: LevelSources): AlertLevel[] {
   const lines = on.lines ? (drawings ?? []) : []
-  return lines.flatMap((drawing) =>
-    drawing.kind === 'hline' ? [{ key: `hline:${drawing.id}`, name: 'line', price: drawing.price }] : [],
-  )
+  return [
+    ...(gex ? gexAlertLevels(on, gex) : []),
+    ...lines.flatMap((drawing) =>
+      drawing.kind === 'hline' ? [{ key: `hline:${drawing.id}`, name: 'line', price: drawing.price }] : [],
+    ),
+  ]
 }
 
 const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
@@ -95,8 +149,6 @@ export function crossingText({ symbol, direction, levels }: CrossingAlert, now: 
 // (a fraction of the level) and this long has passed
 export const REARM_DISTANCE = 0.0005
 export const REARM_MS = 60_000
-// With no price for this long, what was passed meanwhile isn't a crossing
-export const STALE_MS = 60_000
 
 type Side = 1 | -1
 
@@ -108,7 +160,7 @@ const sideOf = (price: number, level: number): Side | null =>
 // been away from it since
 type Watched = { at: number; side: Side | null; alerted: { when: number; away: boolean } | null }
 
-type Ticker = { price: number; when: number; levels: Map<string, Watched> }
+type Ticker = { price: number; day: string; levels: Map<string, Watched> }
 
 /** Which levels the price of each ticker passes, remembering the side it was on. */
 export class Crossings {
@@ -117,7 +169,9 @@ export class Crossings {
   /** A ticker's price at now (ms), with the levels it has now: the alert of those it passed, if any. */
   price(symbol: string, price: number, levels: readonly AlertLevel[], now: number): CrossingAlert | null {
     const heard = this.tickers.get(symbol)
-    const before = heard && now - heard.when <= STALE_MS ? heard : null
+    // Another day's price is another session's: what was passed between them is the opening gap
+    const day = dateET(new Date(now))
+    const before = heard?.day === day ? heard : null
     const after = new Map<string, Watched>()
     const crossed: AlertLevel[] = []
     let direction: Side = 1
@@ -139,7 +193,7 @@ export class Crossings {
       }
       after.set(level.key, { at: level.price, side: side ?? from, alerted })
     }
-    this.tickers.set(symbol, { price, when: now, levels: after })
+    this.tickers.set(symbol, { price, day, levels: after })
     if (crossed.length === 0) return null
     crossed.sort((a, b) => (a.price - b.price) * direction)
     return { symbol, direction: direction === 1 ? 'above' : 'below', levels: crossed }

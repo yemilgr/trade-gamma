@@ -1303,6 +1303,9 @@ function App() {
     prefs: alertPrefs,
     status: heard,
     charts: reports,
+    configs: layout.charts,
+    tickers,
+    loaded,
     drawingsOf,
     onAlert: noticeAlert,
   })
