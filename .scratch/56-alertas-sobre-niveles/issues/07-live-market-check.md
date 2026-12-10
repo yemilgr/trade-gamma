@@ -5,3 +5,7 @@
 **Blocked by:** 02, 04, 05, 06
 
 **Status:** ready-for-human
+
+## Comments
+
+Also to check: in the desktop app, that putting the Mac to sleep retakes the alerts and that merely hiding the window for a while does not (the 90 s hidden-page threshold of `useSleep` was not measured there). What tickets 05 and 06 left unverified is in their comments.
