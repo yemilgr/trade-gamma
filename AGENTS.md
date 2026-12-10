@@ -1,0 +1,63 @@
+# AGENTS.md
+
+This file provides guidance to Codex (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Local dashboard that plots the gamma exposure (GEX) map of any optionable ticker (ETFs, stocks, indices) over its candlestick chart, from Interactive Brokers data via [ib_async](https://ib-async.readthedocs.io/). It also trades (spec 25, ADR 0006): Open Long / Open Short of shares, Buy Call / Buy Put, Close and Close Half, from a backend path that enforces the risk limits; it can also move a holding's stop to break-even or trail it from there (ADR 0009), and place a stop, a take profit or a trailing stop by a shortcut and a click on the chart (spec 37, ADR 0010), and change a live order's quantity from its line or the orders list (spec 53, ADR 0019); the IB connection is not read-only. Backend: FastAPI. Frontend: React + Vite + TypeScript with Lightweight Charts. The design is in `docs/SPEC.md` (Spanish), modelled on `docs/reference.png`.
+
+**The UI is in English** (`docs/adr/0001-ui-in-english.md`): every text the user sees (labels, menus, notices, errors, tooltips, `aria-label`s, the shortcuts' descriptions) and dates and numbers formatted `en-US`, with times on a 24-hour ET clock (`Oct 24, 15:44:12 ET`). Write new UI text in English even when the request, the spec or the glossary is in Spanish: `docs/SPEC.md` and `GLOSSARY.md` stay in Spanish, and the UI strings they quote are the old Spanish ones.
+
+## Setup & Running
+
+Needs TWS or IB Gateway running with the API enabled. The backend tries ports 7497 and 7496 (TWS), then 4002 and 4001 (Gateway); there is no port setting.
+
+`./app.sh start | stop | restart | status` runs both servers below in the background (pids and logs in `.run/`) and opens the browser; `start --no-open` doesn't. Stopping sends SIGTERM, which `uv` and `npm` pass on, so the backend leaves IB cleanly; uvicorn cancels a request still in flight after 5 s (`timeout_graceful_shutdown` in `main.py`).
+
+`./build-app.sh [major]` builds the desktop app, TradeGamma (`.scratch/16-app-de-escritorio/spec.md`): `dist/TradeGamma.app`, copied over the last one to `/Applications/TradeGamma.app` (`ditto`) once tagged, which it refuses to do with TradeGamma running (`pgrep -x`); opening it starts the backend and shows the built frontend in a window of its own; closing it or ⌘Q stops the backend. Each build is a new version, `major.minor`: the latest tag `v<major>.<minor>` with its minor bumped (0.1 with none), or with `major` the next major's `.0`; written to `.build/VERSION` for the bundle (`desktop.version()`, the window's title `TradeGamma 0.3`) and its `Info.plist`, and tagged (annotated, saying so if built with uncommitted changes) once the build succeeds. It runs `npm run build`, makes the icon from `favicon.svg` and runs PyInstaller (`backend/TradeGamma.spec`, the `desktop` dependency group) into `dist/`, its work in `.build/`. Its bundle id is `local.tradegamma` (`desktop.BUNDLE_ID`), which WebKit keeps the window's storage by. Unpacked: `uv run --group desktop desktop.py` in `backend`, after `npm run build`.
+
+```bash
+# Backend: Python 3.13 via uv, on 127.0.0.1:8000
+cd backend
+uv sync
+cp .env.example .env    # IB_HOST, IB_CLIENT_ID (11, not trade-kit's 1), API_PORT…
+uv run main.py
+uv run pytest           # tests drive the backend against a fake ib_async.IB (tests/conftest.py)
+
+# Frontend: Vite dev server on 127.0.0.1:5173, proxying /api and /ws to the backend
+cd frontend
+npm install
+npm run dev
+npm run typecheck       # tsc -b (the root tsconfig only holds project references)
+npm run lint
+npm test                # vitest: the kept state (src/prefs.ts, src/prefsBoot.ts, src/prefsMigration.ts), the intervals and what the interval dialog reads of what's typed (src/interval.ts), the account drawer's formats, notices and kept state and the break-even buttons' model (src/account.ts), the order lines' model (src/orderLines.ts), what changing an order's quantity involves (src/orderQuantity.ts), the protective orders' bar (src/protectiveOrders.ts), the fill marks' model (src/fillMarks.ts) and triangle (src/chart/fillMarksPrimitive.ts), the ticker launcher's model (src/launcher.ts), the shortcuts (src/shortcut.ts), the times (src/time.ts), the market's session, its next change and its clock (src/marketStatus.ts), the liquidity model and its walls (src/liquidity.ts), its layers (src/layers.ts) and notices (src/liquidityStatus.ts), the GEX's layers (src/gexLayers.ts), lines (src/chart/levels.ts) and major bars (src/chart/gexProfilePrimitive.ts), the candle an instant falls in for the crosshair on every chart (src/crosshair.ts), the indicators (src/indicators.ts), which are on (src/indicatorLayers.ts) and their stroke (src/chart/indicatorsPrimitive.ts), the pre-market's candles, bands and intervals (src/premarket.ts) and its band's spans (src/chart/premarketPrimitive.ts), the drawings, where their instants fall, a new position, its drags and its labels (src/drawings.ts) and what of them waits to be saved (src/drawingsSync.ts), the last style of each kind (src/drawingStyles.ts), the socket's (src/ws.ts), the watchlist's model and its queue of changes (src/watchlist.ts) and its quotes (src/quotes.ts), the layout's model (src/layout.ts) what's of each ticker, its messages dealt out (src/tickerData.ts) and the themes (src/theme.ts, its ids the same as the ones in index.html's script)
+```
+
+## Architecture
+
+The module-by-module reference (backend, frontend, how each spec's feature is built) is in `docs/ARCHITECTURE.md`. It is long: read the entries for the module you are about to change (grep it by file name) before editing, and keep it up to date when you change a module's behaviour.
+
+Cross-cutting gotchas:
+
+- uvicorn and ib_async share one event loop, started in `main.py`'s `asyncio.run`. Never `util.patchAsyncio()` / `nest_asyncio`.
+- ib_async keeps one `Ticker` and one request id per contract: a second streaming line, or a batch that clears fields, can take over another consumer's. Go through `Level1Lines`, `Chain` and `answers.answered` / `all_open_orders` as the architecture doc describes.
+- The `IB`'s client is `PriorityClient` (`ib_conn.make_ib`, ADR 0018): orders jump the 45-a-second request queue, the GEX paces its requests. Build an `IB` through `make_ib()`, never `IB()`.
+- Every IB request a snapshot depends on goes through `answers.answered` (30 s): IB can leave one unanswered for ever.
+- The IB connection is not read-only (ADR 0006); orders go through the backend path that enforces the risk limits.
+- IB error codes (10089, 10092, 10190, 309, 202, 399, 10167, 2000-2199) and `OFF_EXCHANGES` / `AUCTION_WORDS` are guesses until checked against TWS.
+- The UI is in English (ADR 0001) even though `docs/SPEC.md` and `GLOSSARY.md` are in Spanish.
+- Everything the page remembers (settings' overrides, theme, layout, layers, interval, recents, toasts, drawer, sidebar) is the kept state, in the backend's SQLite (ADR 0013): read and write it through `frontend/src/prefs.ts`, never `localStorage` (the theme's copy for `index.html` is the one exception).
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
