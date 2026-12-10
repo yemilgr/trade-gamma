@@ -13,6 +13,7 @@ El stop loss y el take profit de una tenencia abierta se previsualizan y ajustan
 ## Iniciar
 
 - El botón **Bracket** de la fila de la tenencia y **Create Bracket** de su menú: si el instrumento no está a la vista, lo abren en el gráfico activo (Gráfico de contrato para una opción; última sesión del ticker para acciones) y crean el Bracket pendiente con las patas que faltan.
+- La respuesta de `GET /api/bracket` que llega tarde no hace nada si entretanto se pidió otro, se pulsó Escape, se trabajó sobre el Bracket pendiente o cambió el gráfico activo o su instrumento.
 - La línea de entrada tiene los botones **TP** y **SL**, solo para las patas que faltan. Un clic añade la pata a la última distancia usada; un arrastre la deja donde se suelta. Con un Bracket pendiente ya abierto, añaden la pata a ese.
 - Un trailing stop cuenta como stop.
 - Con las dos patas ya puestas, el botón y la entrada del menú están deshabilitados con el motivo (arrastrar sus líneas).
@@ -24,17 +25,18 @@ El stop loss y el take profit de una tenencia abierta se previsualizan y ajustan
 - El precio se ajusta al tick de la opción o de la acción.
 - Empieza en las últimas distancias usadas (`bracket` en el estado guardado; 5/10 % en acciones y 30/50 % en opciones la primera vez). Si el mercado ya pasó esa distancia, a un tick del mercado por su lado.
 - Una pata en el lado equivocado del mercado (arrastrada allí, o sobrepasada por el mercado mientras está pendiente) se pone roja y bloquea **Transmit**, con el motivo. No se mueve sola.
-- Hay uno solo en toda la app. Sobrevive a un cambio de intervalo. Se descarta sin enviar si su gráfico cambia de instrumento o de sesión, si cambia la cantidad de la tenencia (o se cierra), o si se inicia otro.
+- Hay uno solo en toda la app. Sobrevive a un cambio de intervalo. Se descarta sin enviar si su gráfico cambia de instrumento o de sesión (o no llega a mostrar el suyo: la carga falla o se carga otro antes), si cambia la cantidad de la tenencia (o se cierra), o si se inicia otro.
 - Si una pata pasa a existir como orden viva mientras está pendiente (un atajo de protección, TWS), sale del Bracket pendiente.
 - Escape lo descarta; con una Barra de orden armada, el primer Escape desarma la barra.
 
 ## Transmit
 
 - Una barra junto a la línea de entrada con **Transmit** y **✕**. PAPER envía con un clic; LIVE pide un segundo clic. Enter no transmite.
+- El segundo clic de LIVE tiene que ser deliberado: un doble clic, o un clic en el medio segundo siguiente al primero, no envía. La confirmación caduca a los 5 segundos, y se anula si una pata se pone roja o se pierde IB.
 - Mientras envía, no se puede arrastrar, descartar ni repetir.
 - Dos patas nuevas cubren la tenencia entera. Si la tenencia ya tiene una, la nueva toma la cantidad pendiente de la existente, que se cancela y se reenvía (ADR 0020), y la barra lo avisa antes (p. ej. `Resends the stop · 3 of 5`).
 - Un rechazo del backend o de IB se avisa y el Bracket pendiente se queda para reintentar. Si el take profit falla tras aceptarse el stop, el stop se queda, el aviso lo dice y queda pendiente solo el take profit.
-- Al transmitir se recuerdan las distancias, por separado para acciones y opciones.
+- Al transmitir (al enviar, aunque luego se rechace algo) se recuerdan las distancias, por separado para acciones y opciones.
 
 ## Backend
 

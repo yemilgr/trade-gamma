@@ -1,15 +1,9 @@
 import type {
-  IChartApi,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
-  ISeriesApi,
-  ISeriesPrimitive,
-  SeriesAttachedParameter,
-  SeriesType,
-  Time,
 } from 'lightweight-charts'
 import type { HeldEntry } from '../orderLines.ts'
-import { anchorReporter, type EntryAnchor } from './entryAnchor.ts'
+import { AnchoredPrimitive } from './entryAnchor.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -27,17 +21,14 @@ export function fadeEnd(y: number, long: boolean): number {
  * The held position's entry shaded towards its profit, as TWS does: a gradient
  * across the pane, strongest at the average entry price, under the candles.
  */
-export class EntryZonePrimitive implements ISeriesPrimitive<Time> {
+export class EntryZonePrimitive extends AnchoredPrimitive {
   private entry: HeldEntry | null = null
-  private series: ISeriesApi<SeriesType, Time> | null = null
-  private chart: IChartApi | null = null
-  private anchor = anchorReporter(null)
-  private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
   private color: string
 
   /** `color`: the profit's, as `#rrggbb`. */
   constructor(color: string) {
+    super()
     this.color = color
     this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
@@ -53,31 +44,13 @@ export class EntryZonePrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
-  /** Told where the entry is when it moves, so the page's TP and SL follow pans and zooms. */
-  setAnchorListener(listener: ((anchor: EntryAnchor | null) => void) | null) {
-    this.anchor = anchorReporter(listener)
-    this.requestUpdate?.()
-  }
-
-  attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
-    this.chart = chart
-    this.series = series
-    this.requestUpdate = requestUpdate
-  }
-
-  detached() {
-    this.chart = null
-    this.series = null
-    this.requestUpdate = null
-  }
-
   paneViews() {
     return this.views
   }
 
   private draw(target: Target) {
-    const { series, entry, chart } = this
-    if (series && chart) this.anchor(series, chart, entry?.price ?? null)
+    const { series, entry } = this
+    this.reportAnchor(entry?.price ?? null)
     if (!series || !entry) return
     const y = series.priceToCoordinate(entry.price)
     if (y === null) return

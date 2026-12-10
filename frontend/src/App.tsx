@@ -202,16 +202,20 @@ import { guessLatestSession } from './time.ts'
 import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile } from './types.ts'
 import { loadRemembered, rememberDistances, type LegKind } from './bracket.ts'
 import {
+  BracketAsks,
   chartFor,
-  distancesOf,
+  CONFIRM_FOR_MS,
+  contractFailed,
+  disarm,
   dragLeg,
   failureNotice as bracketFailureNotice,
   addLeg,
   chartShows,
   draggedLeg,
   entryKinds,
-  openAsked,
+  openOnAccount,
   type AskedLegs,
+  type Click,
   openRefusalNotice,
   pairingFailed,
   pairingWanted,
@@ -244,8 +248,6 @@ const NO_NUMBERS: number[] = []
 
 // The actions of a holding that open a dialog; a Bracket is previewed on the chart
 type DialogAction = Exclude<PositionAction, { kind: 'bracket' }>
-// The legs asked for of a holding, and the chart whose TP or SL asked (null: its row)
-type BracketAsked = { id: number; chart: number | null; legs: AskedLegs }
 
 // Whether a key pressed there types in it
 function inTextField(target: EventTarget | null): boolean {
@@ -384,8 +386,8 @@ function App() {
   const [bracket, setBracket] = useState<PlacedBracket | null>(null)
   // A Transmit is in flight: no second one, and no other Bracket is started
   const sendingBracket = useRef(false)
-  // The Bracket asked for and not answered yet: an earlier answer is ignored
-  const bracketAsked = useRef<BracketAsked | null>(null)
+  // The Bracket asked for and not answered yet, which acts only if the user hasn't moved on
+  const [bracketAsks] = useState(() => new BracketAsks())
   // When the last Escape that could be the first of Escape, Escape was pressed
   const lastEscape = useRef<number | null>(null)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -903,6 +905,8 @@ function App() {
         })
       })
     const onKey = (event: KeyboardEvent) => {
+      // Whatever else it does, Escape gives up on a Bracket not answered yet
+      if (event.key === 'Escape') bracketAsks.drop()
       if (SETTINGS.matches(event)) {
         // The browser's own preferences, otherwise
         event.preventDefault()
@@ -1101,6 +1105,7 @@ function App() {
     armed,
     tool,
     selectedDrawing,
+    bracketAsks,
   ])
 
   // Each ticker's drawings, asked for once it's on a chart (not on an
@@ -1481,39 +1486,49 @@ function App() {
     const report = reports[index]
     // A ticker that failed to load leaves the chart showing the last one
     const asked = report?.failed ? (report.loaded?.symbol ?? '') : report?.requested.symbol
+    const contract = contractTargets[index] ?? null
     return {
-      contract: contractTargets[index] ?? null,
+      contract,
       symbol: asked ?? layout.charts[index].symbol,
       session: report && report.session !== report.latestSession ? report.session : null,
+      // By its drawings' key, as the report may still be of what the chart showed before
+      failed: contract !== null && !!report?.failed && report.drawingKey === drawingKeyOf({ conId: contract.conId }),
     }
   }
   // It follows the account, and goes once its chart shows something else
   const settledBracket = bracket && settlePlaced(bracket, shownAccount, chartShownAt(bracket.chart))
   if (settledBracket !== bracket) setBracket(settledBracket)
 
+  // Another active chart, or another instrument in it, and a Bracket not answered yet is dropped
+  const activeShown = chartShownAt(active)
+  const askedFrom = JSON.stringify([active, activeShown?.contract?.conId, activeShown?.symbol, activeShown?.session])
+  useEffect(() => bracketAsks.see(askedFrom), [bracketAsks, askedFrom])
+
+  const refuseBracket = (row: PositionRow, reason: string) =>
+    noticeMove(openRefusalNotice(instrumentName(row), reason))
+
   // The backend's preview came: the Bracket goes on a chart showing the
-  // instrument, else it is opened in the active one
-  const openBracket = (row: PositionRow, preview: BracketPreview, asked: BracketAsked) => {
+  // instrument, else it is opened in the active one. `from`: the chart whose TP
+  // or SL asked, null for the holding's row
+  const openBracket = (row: PositionRow, preview: BracketPreview, from: number | null, legs: AskedLegs) => {
     if (sendingBracket.current) return
-    const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
-    if (!shownAccount?.available || shownAccount.stale) return refuse('IB is not connected')
-    const position = shownAccount.positions.find((held) => held.id === row.id)
-    if (!position) return refuse('it is no longer held')
-    const orders = shownAccount.orders
-    const opening = { position, preview, orders, distances: loadRemembered() }
-    const { pending, refusal } = openAsked(opening, asked.legs)
-    if (pending === null) return refuse(refusal)
-    const target = positionTarget(position)
-    if (target === null) return refuse('it has no chart')
+    const { pending, refusal, position } = openOnAccount(row, preview, shownAccount, loadRemembered(), legs)
+    if (pending === null) return refuseBracket(row, refusal)
+    const target = positionTarget(position!)
+    if (target === null) return refuseBracket(row, 'it has no chart')
     const charts = shownCharts.map((index) => chartShownAt(index)!)
     // From a chart's TP or SL it goes on that chart, unless that moved on meanwhile
-    const from = asked.chart
     if (from !== null && !(charts[from] && chartShows(pending, charts[from]))) return
     const found = from ?? chartFor(pending, charts, active)
+    if (found === null && contractFailed(pending, charts)) return refuseBracket(row, 'its chart couldn’t load')
     putDrawingToolAway()
     if (found === null) loadInActive(target)
     else activate(found)
-    setBracket({ pending, chart: found ?? active, arrived: found !== null })
+    setBracket(
+      found === null
+        ? { pending, chart: active, arrived: false, from: charts[active] }
+        : { pending, chart: found, arrived: true },
+    )
   }
   const openBracketRef = useRef(openBracket)
   useEffect(() => {
@@ -1525,22 +1540,14 @@ function App() {
     legs: AskedLegs = { stop: null, take_profit: null },
     chart: number | null = null,
   ) => {
-    const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
-    if (sendingBracket.current) return refuse('another is being sent')
-    // TP then SL before the answer: both
-    const before = bracketAsked.current
-    const asked = { id: row.id, chart, legs: before?.id === row.id ? { ...before.legs, ...legs } : legs }
-    bracketAsked.current = asked
+    if (sendingBracket.current) return refuseBracket(row, 'another is being sent')
+    const asked = bracketAsks.ask(row.id, chart, legs)
     fetchBracket(row.id).then(
       (preview) => {
-        if (asked !== bracketAsked.current) return
-        bracketAsked.current = null
-        openBracketRef.current(row, preview, asked)
+        if (bracketAsks.take(asked)) openBracketRef.current(row, preview, asked.chart, asked.legs)
       },
       (failure: unknown) => {
-        if (asked !== bracketAsked.current) return
-        bracketAsked.current = null
-        refuse(reasonOf(failure))
+        if (bracketAsks.take(asked)) refuseBracket(row, reasonOf(failure))
       },
     )
   }
@@ -1562,6 +1569,7 @@ function App() {
       onAdd: (kind, raw) => {
         if (pending?.id !== position.id) return startBracket(position, { [kind]: raw ?? null }, index)
         // Added to the one open, which is now on the chart it was added from
+        bracketAsks.drop()
         const distances = loadRemembered()
         setBracket((before) =>
           before?.pending.id === position.id
@@ -1583,37 +1591,49 @@ function App() {
   }, [])
 
   // A single leg beside an order the holding has: how much it covers and what is resent
-  const wanted = bracket ? pairingWanted(bracket.pending) : null
-  const wantedKey = wanted ? `${wanted.id}|${wanted.key}` : null
+  const wanted = bracket ? pairingWanted(bracket.pending, shownAccount) : null
+  const wantedKey = wanted ? `${wanted.id}|${wanted.key}|${wanted.price}|${wanted.last}` : null
   useEffect(() => {
     if (!wanted) return
     const { id, kind, price, key } = wanted
+    const failed = (reason: string) => changeBracket(id, (pending) => pairingFailed(pending, wanted, reason))
     fetchProtect(id, kind, price).then(
-      (preview) =>
-        changeBracket(id, (pending) =>
-          preview.eligible
-            ? withPairing(pending, key, preview)
-            : pairingFailed(pending, key, preview.reason ?? 'not possible'),
-        ),
-      (failure: unknown) => changeBracket(id, (pending) => pairingFailed(pending, key, reasonOf(failure))),
+      (preview) => {
+        if (preview.eligible) changeBracket(id, (pending) => withPairing(pending, key, preview))
+        else failed(preview.reason ?? 'not possible')
+      },
+      (failure: unknown) => failed(reasonOf(failure)),
     )
-    // Asked again only for another leg or other orders, not on each drag
+    // Asked again only for another leg, price, market or other orders
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedKey, changeBracket])
 
-  const transmitBracket = () => {
+  // LIVE's confirmation expires
+  const armedAt = bracket?.pending.confirming ?? null
+  useEffect(() => {
+    if (armedAt === null) return
+    const timer = setTimeout(
+      () => setBracket((before) => before && { ...before, pending: disarm(before.pending) }),
+      armedAt + CONFIRM_FOR_MS - performance.now(),
+    )
+    return () => clearTimeout(timer)
+  }, [armedAt])
+
+  const transmitBracket = (click: Click) => {
     if (!bracket || sendingBracket.current || !shownAccount?.available) return
-    const { pending, send } = transmit(bracket.pending, shownAccount, shownAccount.mode)
+    bracketAsks.drop()
+    const { pending, send, keep } = transmit(bracket.pending, shownAccount, shownAccount.mode, click)
     if (pending === bracket.pending) return
     setBracket({ ...bracket, pending })
     // LIVE's first click
     if (send === null) return
     sendingBracket.current = true
+    // Kept as sent: a stop may be placed and its take profit then refused
+    rememberDistances(pending.option, keep)
     const sent = send.to === 'bracket' ? placeBracket(send.id, send.body) : protectOrder(send.id, send.body)
     sent.then(
       (done) => {
         sendingBracket.current = false
-        rememberDistances(pending.option, distancesOf(pending))
         changeBracket(pending.id, () => null)
         noticeInfo(done.notice)
       },
@@ -1626,14 +1646,20 @@ function App() {
     )
   }
 
+  // The user working on the pending Bracket has moved on from one not answered yet
+  const workOnBracket = (id: number, change: (pending: PendingBracket) => PendingBracket | null) => {
+    bracketAsks.drop()
+    changeBracket(id, change)
+  }
+
   const bracketOnChart: BracketOnChart | null = bracket && {
     pending: bracket.pending,
     bar: transmitBar(bracket.pending, shownAccount),
     mode: shownAccount?.available ? shownAccount.mode : null,
-    onDrag: (id: number, kind: LegKind, raw: number) => changeBracket(id, (pending) => dragLeg(pending, kind, raw)),
-    onRemove: (id: number, kind: LegKind) => changeBracket(id, (pending) => removeLeg(pending, kind)),
+    onDrag: (id: number, kind: LegKind, raw: number) => workOnBracket(id, (pending) => dragLeg(pending, kind, raw)),
+    onRemove: (id: number, kind: LegKind) => workOnBracket(id, (pending) => removeLeg(pending, kind)),
     onTransmit: transmitBracket,
-    onDiscard: () => changeBracket(bracket.pending.id, (pending) => (pending.sending ? pending : null)),
+    onDiscard: () => workOnBracket(bracket.pending.id, (pending) => (pending.sending ? pending : null)),
   }
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)

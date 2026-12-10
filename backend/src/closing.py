@@ -782,10 +782,10 @@ class Closer:
     # --- A Bracket put on a holding (spec 45, ADR 0015) -----------------------
 
     async def bracket_preview(self, con_id: int) -> dict:
-        """What the Bracket dialog needs of the holding now: its average price,
+        """What a holding's pending Bracket needs of it now: its average price,
         last price and tick, the prices of the stop and take profit it already
-        has (the dialog edits them), and whether it is `eligible`, else the
-        `reason`. Sends nothing."""
+        has (legs the pending Bracket leaves out), and whether it is
+        `eligible`, else the `reason`. Sends nothing."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = self._holding(con_id, None)

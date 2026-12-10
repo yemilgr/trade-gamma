@@ -28,6 +28,11 @@ const NAMES: Record<LegKind, string> = { stop: 'stop', take_profit: 'take profit
 const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
 const MIN_PRICE = 0.01
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
+const NOT_CONNECTED = 'IB is not connected'
+/** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
+export const CONFIRM_AFTER_MS = 500
+/** Nor one this late: it has expired. */
+export const CONFIRM_FOR_MS = 5000
 
 export type PendingBracket = {
   // The holding's id (its conId), which the backend is addressed with
@@ -49,8 +54,8 @@ export type PendingBracket = {
   existing: Existing
   // What the backend said of a leg sent beside an order the holding has
   pairing: Pairing | null
-  // LIVE: Transmit was clicked once and waits for the second
-  confirming: boolean
+  // LIVE: when Transmit was clicked once and now waits for the second, else null
+  confirming: number | null
   // Transmit is in flight: nothing changes it
   sending: boolean
 }
@@ -143,6 +148,38 @@ export type Opened =
   | { pending: PendingBracket; refusal: null }
   | { pending: null; refusal: string }
 
+const refuse = (refusal: string): Opened => ({ pending: null, refusal })
+
+// A pending Bracket of the holding with no leg yet, or why it can have none
+function emptyPending(
+  position: PositionRow,
+  orders: readonly OrderRow[],
+  average: number,
+  last: number,
+): Opened {
+  const option = position.sec_type === 'OPT'
+  if (option && position.qty < 0) return refuse('Only long options are protected')
+  if (!Number.isInteger(position.qty)) return refuse('Only whole shares or contracts are protected')
+  const name = instrumentName(position)
+  if (!(last > 0)) return refuse(`${name} has no market price yet`)
+  const pending: PendingBracket = {
+    id: position.id,
+    symbol: position.symbol,
+    name,
+    quantity: position.qty,
+    option,
+    index: option && position.symbol in INDICES,
+    average,
+    last,
+    legs: {},
+    existing: existingLegs(position, orders),
+    pairing: null,
+    confirming: null,
+    sending: false,
+  }
+  return { pending, refusal: null }
+}
+
 export type Opening = {
   position: PositionRow
   // The backend's `GET /api/bracket/{id}`
@@ -157,28 +194,10 @@ export type Opening = {
 
 /** A pending Bracket for the holding, with the legs asked for that it lacks; or why there is none. */
 export function openPending({ position, preview, orders, distances, kinds = KINDS }: Opening): Opened {
-  const refuse = (refusal: string): Opened => ({ pending: null, refusal })
   if (!preview.eligible) return refuse(preview.reason ?? 'This holding can’t be protected')
-  const option = position.sec_type === 'OPT'
-  if (option && position.qty < 0) return refuse('Only long options are protected')
-  if (!Number.isInteger(position.qty)) return refuse('Only whole shares or contracts are protected')
-  const name = instrumentName(position)
-  if (!(preview.last > 0)) return refuse(`${name} has no market price yet`)
-  const pending: PendingBracket = {
-    id: position.id,
-    symbol: position.symbol,
-    name,
-    quantity: position.qty,
-    option,
-    index: option && position.symbol in INDICES,
-    average: preview.average,
-    last: preview.last,
-    legs: {},
-    existing: existingLegs(position, orders),
-    pairing: null,
-    confirming: false,
-    sending: false,
-  }
+  const empty = emptyPending(position, orders, preview.average, preview.last)
+  if (empty.pending === null) return empty
+  const { pending } = empty
   // The preview and the account may be a moment apart: either one having a leg counts
   const lacking = missingLegs(position, orders).filter(
     (kind) => preview[kind] === null && !(kind === 'stop' && preview.trailing),
@@ -187,7 +206,7 @@ export function openPending({ position, preview, orders, distances, kinds = KIND
   const wanted = lacking.filter((kind) => kinds.includes(kind))
   if (wanted.length === 0) return refuse(`It already has a ${NAMES[kinds[0]]}: drag its line`)
   for (const kind of wanted) pending.legs[kind] = startingPrice(pending, kind, distances)
-  return { pending, refusal: null }
+  return empty
 }
 
 /** The legs asked for of a holding: where each was dropped, null for the distance kept. */
@@ -204,6 +223,59 @@ export function openAsked(opening: Omit<Opening, 'kinds'>, legs: AskedLegs): Ope
     if (typeof raw === 'number') pending = dragLeg(pending, kind, raw)
   }
   return { pending, refusal: null }
+}
+
+/**
+ * `openAsked` once the backend's preview came, for the holding of the row as
+ * the account has it by then.
+ */
+export function openOnAccount(
+  row: PositionRow,
+  preview: BracketPreview,
+  account: AccountMessage | null,
+  distances: Remembered,
+  legs: AskedLegs,
+): Opened & { position?: PositionRow } {
+  if (!account?.available || account.stale) return refuse(NOT_CONNECTED)
+  const position = account.positions.find((held) => held.id === row.id)
+  if (!position) return refuse('it is no longer held')
+  return { ...openAsked({ position, preview, orders: account.orders, distances }, legs), position }
+}
+
+type Asked = { id: number; chart: number | null; legs: AskedLegs }
+
+/**
+ * The `GET /api/bracket/{id}` asked for and not answered yet. Only its answer
+ * acts, and not once the user has moved on: another ask, `drop` (Escape, the
+ * pending Bracket worked on) or `see` with another active chart or instrument.
+ */
+export class BracketAsks {
+  private current: Asked | null = null
+  private seen = ''
+
+  /** A new ask; for the same holding, its legs add to the unanswered one's (TP then SL). */
+  ask(id: number, chart: number | null, legs: AskedLegs): Asked {
+    const before = this.current?.id === id ? this.current.legs : {}
+    this.current = { id, chart, legs: { ...before, ...legs } }
+    return this.current
+  }
+
+  /** Whether this ask's answer counts, which it does once. */
+  take(asked: Asked): boolean {
+    if (asked !== this.current) return false
+    this.current = null
+    return true
+  }
+
+  drop() {
+    this.current = null
+  }
+
+  /** The active chart and its instrument, told on each change. */
+  see(where: string) {
+    if (where !== this.seen) this.current = null
+    this.seen = where
+  }
 }
 
 /**
@@ -234,25 +306,16 @@ export function draggedLeg(
 ): PendingBracket | null {
   // The price is the pointer's, so no distance kept is used
   if (pending?.id === position.id) return addLeg(pending, kind, DEFAULTS, raw)
-  const preview: BracketPreview = {
-    eligible: true,
-    reason: null,
-    quantity: position.qty,
-    average: position.avg_price,
-    last: protectionOf(position, '')?.last ?? 0,
-    tick: MIN_PRICE,
-    option: position.sec_type === 'OPT',
-    stop: null,
-    take_profit: null,
-    trailing: false,
-  }
-  return openAsked({ position, preview, orders, distances: DEFAULTS }, { [kind]: raw }).pending
+  if (!missingLegs(position, orders).includes(kind)) return null
+  const last = protectionOf(position, '')?.last ?? 0
+  const opened = emptyPending(position, orders, position.avg_price, last).pending
+  return opened && addLeg(opened, kind, DEFAULTS, raw)
 }
 
 // The user's change of the legs: LIVE asks again, and a preview that failed is asked again
 function edited(pending: PendingBracket, legs: PendingBracket['legs']): PendingBracket {
   const failed = pending.pairing !== null && 'error' in pending.pairing
-  return { ...pending, legs, confirming: false, pairing: failed ? null : pending.pairing }
+  return { ...pending, legs, confirming: null, pairing: failed ? null : pending.pairing }
 }
 
 /** The leg at a raw price, snapped to the tick; wherever it is, even on the wrong side of the market. */
@@ -339,16 +402,27 @@ export function legViews(pending: PendingBracket): LegView[] {
   })
 }
 
+/** LIVE asks for the first click again. */
+export function disarm(pending: PendingBracket): PendingBracket {
+  return pending.confirming === null ? pending : { ...pending, confirming: null }
+}
+
+// A refusal heard is dropped, to be asked again: what it was about may have changed
+function forgetRefusal(pending: PendingBracket): PendingBracket {
+  return pending.pairing !== null && 'error' in pending.pairing ? { ...pending, pairing: null } : pending
+}
+
 /**
  * The pending Bracket after the account's news: its market price moved (a leg
  * left on the wrong side stays there, red), a leg that is now a live order
  * gone, and null (discarded) once the holding changes quantity or closes, or
  * no leg is left. The same object when nothing changed. An account that says
- * nothing, or is stale, changes nothing; nor does any while sending, when it
- * shows orders that may yet be refused.
+ * nothing, or is stale, only disarms LIVE and drops a refusal heard. Nothing
+ * changes it while sending, when it shows orders that may yet be refused.
  */
 export function syncPending(pending: PendingBracket, account: AccountMessage | null): PendingBracket | null {
-  if (pending.sending || !account?.available || account.stale) return pending
+  if (pending.sending) return pending
+  if (!account?.available || account.stale) return forgetRefusal(disarm(pending))
   const held = account.positions.find((position) => position.id === pending.id)
   if (held === undefined || held.qty !== pending.quantity) return null
   const last = protectionOf(held, pending.name)?.last ?? pending.last
@@ -358,18 +432,27 @@ export function syncPending(pending: PendingBracket, account: AccountMessage | n
   if (Object.keys(legs).length === 0) return null
   const same = JSON.stringify(existing) === JSON.stringify(pending.existing)
   if (same && last === pending.last) return pending
-  return { ...pending, last, existing, legs, confirming: same && pending.confirming }
+  const next = { ...pending, last, existing, legs }
+  const red = legViews(next).some((leg) => leg.refusal !== null)
+  const synced = same && !red ? next : disarm(next)
+  return last === pending.last ? synced : forgetRefusal(synced)
 }
 
 /** What a chart shows: its contract (null: a ticker's chart), ticker and session (null: the latest). */
-export type ChartShown = { contract: { conId: number } | null; symbol: string; session: string | null }
+export type ChartShown = {
+  contract: { conId: number } | null
+  symbol: string
+  session: string | null
+  // A contract chart whose candles failed to load
+  failed?: boolean
+}
 
 /**
  * Whether a chart still shows the pending Bracket's instrument (a change of
  * interval keeps it); once its chart doesn't, it is discarded.
  */
 export function chartShows(pending: PendingBracket, shown: ChartShown): boolean {
-  if (pending.option) return shown.contract?.conId === pending.id
+  if (pending.option) return shown.contract?.conId === pending.id && !shown.failed
   return shown.contract === null && shown.symbol === pending.symbol && shown.session === null
 }
 
@@ -382,6 +465,11 @@ export function chartFor(pending: PendingBracket, charts: readonly ChartShown[],
   if (charts[active] && chartShows(pending, charts[active])) return active
   const found = charts.findIndex((shown) => chartShows(pending, shown))
   return found >= 0 ? found : null
+}
+
+/** Whether the option's contract is on a chart that couldn't load it, which asking again wouldn't change. */
+export function contractFailed(pending: PendingBracket, charts: readonly ChartShown[]): boolean {
+  return pending.option && charts.some((shown) => shown.failed && shown.contract?.conId === pending.id)
 }
 
 /**
@@ -404,13 +492,26 @@ export type PlacedBracket = {
   chart: number
   // The chart has switched to the instrument it was asked to open
   arrived: boolean
+  // What that chart showed when asked to, while it hasn't arrived
+  from?: ChartShown
+}
+
+// Whether the chart doesn't show anything else yet than before it was asked to
+// switch. Its contract goes at once, its ticker a moment later
+function unmoved(from: ChartShown, shown: ChartShown): boolean {
+  return (
+    (shown.contract === null || shown.contract.conId === from.contract?.conId) &&
+    shown.symbol === from.symbol &&
+    shown.session === from.session
+  )
 }
 
 /**
  * The pending Bracket after the account's news and what its chart shows now
  * (null: no longer in the layout): null once discarded, the same object when
- * nothing changed. Until the chart arrives at the instrument it isn't held to
- * it; while sending nothing changes it.
+ * nothing changed. Until the chart arrives at the instrument it may still show
+ * what it did, and is discarded if it goes anywhere else. While sending nothing
+ * changes it.
  */
 export function settlePlaced(
   placed: PlacedBracket,
@@ -421,29 +522,35 @@ export function settlePlaced(
   const pending = syncPending(placed.pending, account)
   if (pending === null || shown === null) return null
   const shows = chartShows(pending, shown)
-  if (placed.arrived && !shows) return null
+  const waiting = !placed.arrived && placed.from !== undefined && unmoved(placed.from, shown)
+  if (!shows && !waiting) return null
   const arrived = placed.arrived || shows
   return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
 }
 
+// `price` and `last`: the leg's and the market's when it was asked for
+export type PairingAsked = { key: string; id: number; kind: LegKind; price: number; last: number }
+
 /**
  * The `GET /api/protect/{id}` to ask for (`fetchProtect(id, kind, price)`), for
  * how much a leg beside an order the holding has would cover and what is resent;
- * null when there is nothing to ask. Its answer goes to `withPairing`, or its
- * failure to `pairingFailed`, with the `key` it was asked with.
+ * null when there is nothing to ask, or no account to ask about. Its answer goes
+ * to `withPairing` with the `key`, or its failure to `pairingFailed` with all of it.
  */
-export function pairingWanted(
-  pending: PendingBracket,
-): { key: string; id: number; kind: LegKind; price: number } | null {
+export function pairingWanted(pending: PendingBracket, account: AccountMessage | null): PairingAsked | null {
+  if (!account?.available || account.stale) return null
   const key = pairingKey(pending)
   if (key === null || currentPairing(pending) !== null) return null
   const kind = pendingKinds(pending)[0]
-  return { key, id: pending.id, kind, price: pending.legs[kind]! }
+  return { key, id: pending.id, kind, price: pending.legs[kind]!, last: pending.last }
 }
 
-// An answer for a leg or orders there are no more is ignored
+// An answer for a leg or orders there are no more is ignored, and the same one
+// again changes nothing
 function paired(pending: PendingBracket, pairing: Pairing): PendingBracket {
-  return pairing.key === pairingKey(pending) ? { ...pending, pairing, confirming: false } : pending
+  if (pairing.key !== pairingKey(pending)) return pending
+  if (JSON.stringify(pairing) === JSON.stringify(pending.pairing)) return pending
+  return { ...pending, pairing, confirming: null }
 }
 
 export function withPairing(
@@ -455,8 +562,10 @@ export function withPairing(
   return paired(pending, { key, size, resends: preview.resends ?? [] })
 }
 
-export function pairingFailed(pending: PendingBracket, key: string, reason: string): PendingBracket {
-  return paired(pending, { key, error: reason })
+/** A refusal is about the price and the market it was asked with: after others, it is ignored. */
+export function pairingFailed(pending: PendingBracket, asked: PairingAsked, reason: string): PendingBracket {
+  if (pending.legs[asked.kind] !== asked.price || pending.last !== asked.last) return pending
+  return paired(pending, { key: asked.key, error: reason })
 }
 
 /** The bar by the entry line: Transmit and ✕ (the ✕ and Escape do nothing while `sending`). */
@@ -472,7 +581,7 @@ export type TransmitBar = {
 }
 
 function blockedBy(pending: PendingBracket, account: AccountMessage | null): string | null {
-  if (!account?.available || account.stale) return 'IB is not connected'
+  if (!account?.available || account.stale) return NOT_CONNECTED
   const wrong = legViews(pending).find((leg) => leg.refusal !== null)
   if (wrong) return wrong.refusal
   if (pairingKey(pending) === null) return null
@@ -492,7 +601,7 @@ function resendNote(pending: PendingBracket): string | null {
 export function transmitBar(pending: PendingBracket, account: AccountMessage | null): TransmitBar {
   const reason = pending.sending ? null : blockedBy(pending, account)
   return {
-    label: pending.confirming ? 'Confirm LIVE' : 'Transmit',
+    label: pending.confirming === null ? 'Transmit' : 'Confirm LIVE',
     disabled: pending.sending || reason !== null,
     sending: pending.sending,
     reason,
@@ -517,20 +626,37 @@ function transmission(pending: PendingBracket): Transmission {
   return { to: 'protect', id, body: { kind, price: legs[kind]!, quantity } }
 }
 
+/** A click on Transmit: when (ms) and the event's `detail`, 2 or more for a double click. */
+export type Click = { at: number; detail: number }
+
+export type Transmitted = { pending: PendingBracket } & (
+  | { send: null; keep: null }
+  // `keep`: the distances to remember (`rememberDistances(pending.option, keep)`)
+  | { send: Transmission; keep: Partial<Distances> }
+)
+
 /**
  * A click on Transmit: the Bracket as it is after it, and the request to send
- * now, if any. PAPER sends on it; LIVE on a second one. Once there is a `send`,
- * success discards the Bracket (keeping `distancesOf` it) and a refusal goes to
+ * now, if any. PAPER sends on it; LIVE on a second one, deliberate (not a double
+ * click, nor right after the first) and before the confirmation expires. Once
+ * there is a `send`, success discards the Bracket and a refusal goes to
  * `sendFailed`.
  */
 export function transmit(
   pending: PendingBracket,
   account: AccountMessage | null,
   mode: 'paper' | 'live',
-): { pending: PendingBracket; send: Transmission | null } {
-  if (transmitBar(pending, account).disabled) return { pending, send: null }
-  if (mode === 'live' && !pending.confirming) return { pending: { ...pending, confirming: true }, send: null }
-  return { pending: { ...pending, confirming: false, sending: true }, send: transmission(pending) }
+  { at, detail }: Click,
+): Transmitted {
+  const nothing = (after: PendingBracket): Transmitted => ({ pending: after, send: null, keep: null })
+  if (detail > 1 || transmitBar(pending, account).disabled) return nothing(pending)
+  if (mode === 'live') {
+    const since = pending.confirming === null ? null : at - pending.confirming
+    if (since === null || since >= CONFIRM_FOR_MS) return nothing({ ...pending, confirming: at })
+    if (since < CONFIRM_AFTER_MS) return nothing(pending)
+  }
+  const sending = { ...pending, confirming: null, sending: true }
+  return { pending: sending, send: transmission(pending), keep: distancesOf(pending) }
 }
 
 /**
@@ -542,11 +668,9 @@ export function sendFailed(pending: PendingBracket, account: AccountMessage | nu
   return syncPending({ ...pending, sending: false }, account)
 }
 
-/**
- * The legs' distances to keep for the next one (`rememberDistances(pending.option, …)`).
- * A stop that locks profit has none, so the one kept stays.
- */
-export function distancesOf(pending: PendingBracket): Partial<Distances> {
+// The legs' distances to keep for the next one. A stop that locks profit has
+// none, so the one kept stays
+function distancesOf(pending: PendingBracket): Partial<Distances> {
   const distances: Partial<Distances> = {}
   for (const kind of pendingKinds(pending)) {
     const price = pending.legs[kind]!

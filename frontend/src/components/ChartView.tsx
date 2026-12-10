@@ -1008,6 +1008,10 @@ export function ChartView({
   }, [fillMarks, entriesDone, markTicker, inContract, drawingsReady, loaded, candles, shownDrawings, onDrawingChange])
   const chartIndicators = overlaysHidden || inContract ? NO_INDICATORS : indicatorLayers
 
+  // Whether it draws a pending Bracket, or the entry's TP and SL, of a holding
+  const draws = (of: Parameters<typeof drawnOn>[0]) =>
+    drawnOn(of, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
+
   return (
     <div className="chart-view">
       <GexChart
@@ -1077,18 +1081,17 @@ export function ChartView({
         onProtectRefused={onProtectRefused}
         onProtectCancel={onProtectCancel}
         bracket={
-          bracket && !loading && drawnOn(bracket.pending, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
-            ? bracket
-            : null
+          bracket && !loading && draws(bracket.pending) ? bracket : null
         }
         entryLegs={
           entryLegs &&
           !loading &&
           shownEntry &&
-          drawnOn(
-            { id: entryLegs.position.id, symbol: entryLegs.position.symbol, option: entryLegs.position.sec_type === 'OPT' },
-            { conId: contractId, symbol: shown?.symbol ?? null, linesShown },
-          )
+          draws({
+            id: entryLegs.position.id,
+            symbol: entryLegs.position.symbol,
+            option: entryLegs.position.sec_type === 'OPT',
+          })
             ? entryLegs
             : null
         }

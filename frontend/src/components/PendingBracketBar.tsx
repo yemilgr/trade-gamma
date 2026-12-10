@@ -1,5 +1,5 @@
 import type { LegKind } from '../bracket.ts'
-import type { PendingBracket, TransmitBar } from '../pendingBracket.ts'
+import type { Click, PendingBracket, TransmitBar } from '../pendingBracket.ts'
 
 /** A pending Bracket as its chart draws it, and what hears the chart's gestures. */
 export type BracketOnChart = {
@@ -9,7 +9,7 @@ export type BracketOnChart = {
   mode: 'paper' | 'live' | null
   onDrag: (id: number, kind: LegKind, raw: number) => void
   onRemove: (id: number, kind: LegKind) => void
-  onTransmit: () => void
+  onTransmit: (click: Click) => void
   onDiscard: () => void
 }
 
@@ -33,7 +33,7 @@ export function PendingBracketBar({ bracket, y, height }: { bracket: BracketOnCh
           className={bar.label === 'Confirm LIVE' ? 'pending-bar-go pending-bar-confirm' : 'pending-bar-go'}
           disabled={bar.disabled}
           title={bar.reason ?? undefined}
-          onClick={onTransmit}
+          onClick={(event) => onTransmit({ at: performance.now(), detail: event.detail })}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.preventDefault()
           }}

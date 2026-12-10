@@ -671,8 +671,8 @@ def create_app(
 
     @app.get("/api/bracket/{con_id}")
     async def bracket_preview(con_id: int):
-        """What the Bracket dialog starts from (spec 45): the holding's average
-        and last price, tick, the stop and take profit it already has, and
+        """What a holding's pending Bracket starts from (specs 45 and 55): its
+        average and last price, tick, the stop and take profit it already has, and
         whether it is `eligible`, else the `reason`. Sends nothing."""
         return await closer.bracket_preview(con_id)
 

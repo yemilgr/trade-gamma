@@ -2,10 +2,14 @@ import { describe, expect, test } from 'vitest'
 import { DEFAULTS } from './bracket.ts'
 import {
   addLeg,
+  BracketAsks,
   bracketDisabled,
   chartFor,
   chartShows,
-  distancesOf,
+  CONFIRM_AFTER_MS,
+  CONFIRM_FOR_MS,
+  contractFailed,
+  disarm,
   dragLeg,
   draggedLeg,
   drawnOn,
@@ -14,6 +18,7 @@ import {
   legViews,
   missingLegs,
   openAsked,
+  openOnAccount,
   openPending,
   openRefusalNotice,
   pairingFailed,
@@ -121,6 +126,9 @@ function opened({ position = SPY, preview, orders = [], kinds }: Over = {}) {
     kinds,
   })
 }
+// A single click, `at` milliseconds
+const click = (at = 0, detail = 1) => ({ at, detail })
+
 function pendingOf(over: Over = {}): PendingBracket {
   const result = opened(over)
   if (result.pending === null) throw new Error(result.refusal)
@@ -314,25 +322,63 @@ describe('the chart it is on', () => {
 
 describe('Transmit', () => {
   test('two legs go to the Bracket path, for the holding as shown', () => {
-    const { pending, send } = transmit(pendingOf(), account(), 'paper')
+    const { pending, send } = transmit(pendingOf(), account(), 'paper', click())
     expect(send).toEqual({ to: 'bracket', id: SPY.id, body: { stop: 95, take_profit: 110, quantity: 5 } })
     expect(pending.sending).toBe(true)
   })
   test('one leg goes to the protective order path', () => {
-    expect(transmit(pendingOf({ kinds: ['take_profit'] }), account(), 'paper').send).toEqual({
+    expect(transmit(pendingOf({ kinds: ['take_profit'] }), account(), 'paper', click()).send).toEqual({
       to: 'protect',
       id: SPY.id,
       body: { kind: 'take_profit', price: 110, quantity: 5 },
     })
   })
+  const arm = (pending = pendingOf(), at = 1000) => transmit(pending, account(), 'live', click(at)).pending
+
   test('LIVE takes a second click', () => {
-    const first = transmit(pendingOf(), account(), 'live')
+    const first = transmit(pendingOf(), account(), 'live', click(1000))
     expect(first.send).toBeNull()
     expect(transmitBar(first.pending, account())).toMatchObject({ label: 'Confirm LIVE', disabled: false })
-    expect(transmit(first.pending, account(), 'live').send).not.toBeNull()
+    expect(transmit(first.pending, account(), 'live', click(2000)).send).not.toBeNull()
+  })
+  test('a double click on LIVE does not send', () => {
+    const second = transmit(arm(), account(), 'live', click(1000 + CONFIRM_AFTER_MS + 100, 2))
+    expect(second.send).toBeNull()
+    expect(transmitBar(second.pending, account()).label).toBe('Confirm LIVE')
+  })
+  test('nor does a click right after the one that armed it', () => {
+    const armed = arm()
+    expect(transmit(armed, account(), 'live', click(1000 + CONFIRM_AFTER_MS - 1))).toMatchObject({
+      pending: armed,
+      send: null,
+    })
+    expect(transmit(armed, account(), 'live', click(1000 + CONFIRM_AFTER_MS)).send).not.toBeNull()
+  })
+  test('a confirmation expires: a late click only asks again', () => {
+    const late = transmit(arm(), account(), 'live', click(1000 + CONFIRM_FOR_MS))
+    expect(late.send).toBeNull()
+    expect(late.pending.confirming).toBe(1000 + CONFIRM_FOR_MS)
+    expect(transmitBar(disarm(arm()), account()).label).toBe('Transmit')
+  })
+  test('a leg turning red disarms it', () => {
+    const red = syncPending(arm(), account([{ ...SPY, market_value: 470 }]))!
+    expect(red.confirming).toBeNull()
+    const back = syncPending(red, account())!
+    expect(transmitBar(back, account()).label).toBe('Transmit')
+  })
+  test('a stale or absent account disarms it', () => {
+    expect(syncPending(arm(), account([SPY], [], true))!.confirming).toBeNull()
+    expect(syncPending(arm(), { available: false } as AccountMessage)!.confirming).toBeNull()
+    expect(syncPending(arm(), null)!.confirming).toBeNull()
+  })
+  test('the distances to keep come with the request, without a stop that locks profit', () => {
+    expect(transmit(pendingOf(), account(), 'paper', click()).keep).toEqual({ stop: 5, take_profit: 10 })
+    const locked = dragLeg(pendingOf(), 'stop', 100.5)
+    expect(transmit(locked, account(), 'paper', click()).keep).toEqual({ take_profit: 10 })
+    expect(transmit(pendingOf(), account(), 'live', click()).keep).toBeNull()
   })
   test('a change asks for it again, the market moving does not', () => {
-    const armed = transmit(pendingOf(), account(), 'live').pending
+    const armed = arm()
     expect(transmitBar(dragLeg(armed, 'stop', 96), account()).label).toBe('Transmit')
     expect(transmitBar(removeLeg(armed, 'stop')!, account()).label).toBe('Transmit')
     expect(transmitBar(syncPending(armed, account([SPY], [order()]))!, account()).label).toBe('Transmit')
@@ -345,34 +391,34 @@ describe('Transmit', () => {
       disabled: true,
       reason: 'A take profit must be above the market',
     })
-    expect(transmit(wrong, account(), 'paper')).toEqual({ pending: wrong, send: null })
+    expect(transmit(wrong, account(), 'paper', click())).toEqual({ pending: wrong, send: null, keep: null })
   })
   test('is blocked while IB is not there', () => {
     expect(transmitBar(pendingOf(), account([SPY], [], true)).reason).toBe('IB is not connected')
     expect(transmitBar(pendingOf(), null).reason).toBe('IB is not connected')
   })
   test('while sending it can not be changed or sent again', () => {
-    const { pending } = transmit(pendingOf(), account(), 'paper')
+    const { pending } = transmit(pendingOf(), account(), 'paper', click())
     expect(transmitBar(pending, account())).toMatchObject({ sending: true, disabled: true })
-    expect(transmit(pending, account(), 'paper').send).toBeNull()
+    expect(transmit(pending, account(), 'paper', click()).send).toBeNull()
     expect(dragLeg(pending, 'stop', 96)).toBe(pending)
     expect(removeLeg(pending, 'stop')).toBe(pending)
-    const one = transmit(pendingOf({ kinds: ['stop'] }), account(), 'paper').pending
+    const one = transmit(pendingOf({ kinds: ['stop'] }), account(), 'paper', click()).pending
     expect(addLeg(one, 'take_profit', DEFAULTS)).toBe(one)
   })
   test('while sending the account neither drops its legs nor discards it', () => {
-    const { pending } = transmit(pendingOf(), account(), 'paper')
+    const { pending } = transmit(pendingOf(), account(), 'paper', click())
     expect(syncPending(pending, account([SPY], [order(), TARGET]))).toBe(pending)
     expect(syncPending(pending, account([]))).toBe(pending)
   })
   test('a refusal keeps it to try again', () => {
-    const { pending } = transmit(pendingOf(), account(), 'paper')
+    const { pending } = transmit(pendingOf(), account(), 'paper', click())
     const back = sendFailed(pending, account())!
     expect(back.legs).toEqual({ stop: 95, take_profit: 110 })
     expect(transmitBar(back, account())).toMatchObject({ sending: false, disabled: false })
   })
   test('a take profit refused after the stop leaves only the take profit pending', () => {
-    const { pending } = transmit(pendingOf(), account(), 'paper')
+    const { pending } = transmit(pendingOf(), account(), 'paper', click())
     expect(sendFailed(pending, account([SPY], [order()]))!.legs).toEqual({ take_profit: 110 })
     // also when the account hears of the stop later
     const early = sendFailed(pending, account())!
@@ -383,27 +429,26 @@ describe('Transmit', () => {
     expect(failureNotice(pendingOf({ kinds: ['stop'] }), 'No')).toBe("Couldn't place the stop on SPY: No")
     expect(openRefusalNotice('SPY', 'No')).toBe("Couldn't create a Bracket on SPY: No")
   })
-  test('the distances to keep, without a stop that locks profit', () => {
-    expect(distancesOf(pendingOf())).toEqual({ stop: 5, take_profit: 10 })
-    expect(distancesOf(dragLeg(pendingOf(), 'stop', 100.5))).toEqual({ take_profit: 10 })
-  })
 })
 
 describe('one leg beside the order the holding has', () => {
   const stop3 = order({ qty: 3, remaining: 3 })
   const held = account([SPY], [stop3])
   const beside = pendingOf({ orders: [stop3] })
+  const wantedOf = (pending: PendingBracket) => pairingWanted(pending, held)
   const answered = (size = 3, resends = ['stop']) =>
-    withPairing(beside, pairingWanted(beside)!.key, { size, resends })
+    withPairing(beside, wantedOf(beside)!.key, { size, resends })
+  const refused = () => pairingFailed(beside, wantedOf(beside)!, 'A take profit must be above the market (111.00)')
+  const moved = (market_value: number) => account([{ ...SPY, market_value }], [stop3])
 
   test('asks the protective order preview, once', () => {
-    expect(pairingWanted(beside)).toMatchObject({ id: SPY.id, kind: 'take_profit', price: 110 })
-    expect(pairingWanted(answered())).toBeNull()
-    expect(pairingWanted(dragLeg(answered(), 'take_profit', 112))).toBeNull()
+    expect(wantedOf(beside)).toMatchObject({ id: SPY.id, kind: 'take_profit', price: 110, last: 101.5 })
+    expect(wantedOf(answered())).toBeNull()
+    expect(wantedOf(dragLeg(answered(), 'take_profit', 112))).toBeNull()
   })
   test('none is asked with nothing to pair with', () => {
-    expect(pairingWanted(pendingOf())).toBeNull()
-    expect(pairingWanted(pendingOf({ kinds: ['stop'] }))).toBeNull()
+    expect(wantedOf(pendingOf())).toBeNull()
+    expect(wantedOf(pendingOf({ kinds: ['stop'] }))).toBeNull()
   })
   test('waits for it before Transmit, showing no dollars meanwhile', () => {
     expect(transmitBar(beside, held)).toMatchObject({ disabled: true, reason: 'Checking…', note: null })
@@ -417,17 +462,39 @@ describe('one leg beside the order the holding has', () => {
     expect(transmitBar(answered(5, ['stop', 'stop']), held).note).toBe('Resends the stops')
   })
   test('asks again when the existing order changes, and ignores a late answer', () => {
-    const { key } = pairingWanted(beside)!
+    const { key } = wantedOf(beside)!
     const resized = syncPending(answered(), account([SPY], [order({ qty: 4, remaining: 4 })]))!
-    expect(pairingWanted(resized)).not.toBeNull()
+    expect(wantedOf(resized)).not.toBeNull()
     expect(transmitBar(resized, held).reason).toBe('Checking…')
     expect(withPairing(resized, key, { size: 3, resends: ['stop'] })).toBe(resized)
   })
   test('a failed preview blocks with why, until the leg is moved', () => {
-    const failed = pairingFailed(beside, pairingWanted(beside)!.key, 'IB is disconnected')
-    expect(pairingWanted(failed)).toBeNull()
-    expect(transmitBar(failed, held).reason).toBe('IB is disconnected')
-    expect(pairingWanted(dragLeg(failed, 'take_profit', 112))).not.toBeNull()
+    expect(wantedOf(refused())).toBeNull()
+    expect(transmitBar(refused(), held).reason).toBe('A take profit must be above the market (111.00)')
+    expect(wantedOf(dragLeg(refused(), 'take_profit', 112))).not.toBeNull()
+  })
+  test('or until the market moves', () => {
+    const after = syncPending(refused(), moved(510))!
+    expect(wantedOf(after)).toMatchObject({ last: 102 })
+    expect(transmitBar(after, held).reason).toBe('Checking…')
+  })
+  test('or until the account is back', () => {
+    const stale = account([SPY], [stop3], true)
+    const gone = syncPending(refused(), stale)!
+    expect(pairingWanted(gone, stale)).toBeNull()
+    expect(wantedOf(syncPending(gone, held)!)).not.toBeNull()
+  })
+  test('a refusal for a price or a market there is no more is ignored', () => {
+    const asked = wantedOf(beside)!
+    const dragged = dragLeg(beside, 'take_profit', 112)
+    expect(pairingFailed(dragged, asked, 'No')).toBe(dragged)
+    const later = syncPending(beside, moved(510))!
+    expect(pairingFailed(later, asked, 'No')).toBe(later)
+  })
+  test('the same answer again does not disarm LIVE', () => {
+    const { key } = wantedOf(beside)!
+    const armed = transmit(answered(), held, 'live', click()).pending
+    expect(withPairing(armed, key, { size: 3, resends: ['stop'] })).toBe(armed)
   })
 })
 
@@ -449,12 +516,30 @@ describe('the chart it goes on', () => {
 })
 
 describe('on its chart', () => {
-  const placed = (arrived = true) => ({ pending: pendingOf(), chart: 0, arrived })
+  const placed = (arrived = true) => ({ pending: pendingOf(), chart: 0, arrived, from: ticker('QQQ') })
 
   test('waits for the chart to switch to the instrument before holding it to it', () => {
     const waiting = placed(false)
     expect(settlePlaced(waiting, account(), ticker('QQQ'))).toBe(waiting)
     expect(settlePlaced(waiting, account(), ticker('SPY'))).toMatchObject({ arrived: true })
+  })
+  test('is discarded if the chart goes elsewhere before arriving', () => {
+    expect(settlePlaced(placed(false), account(), ticker('AAPL'))).toBeNull()
+    expect(settlePlaced(placed(false), account(), ticker('QQQ', '2026-12-09'))).toBeNull()
+    const contract = { contract: { conId: 1 }, symbol: 'QQQ', session: null }
+    expect(settlePlaced(placed(false), account(), contract)).toBeNull()
+  })
+  test('waits while a contract chart is switching to its ticker', () => {
+    const waiting = { ...placed(false), from: { contract: { conId: 1 }, symbol: 'QQQ', session: null } }
+    expect(settlePlaced(waiting, account(), ticker('QQQ'))).toBe(waiting)
+  })
+  test('is discarded when its contract’s candles fail to load', () => {
+    const call = pendingOf({ position: CALL, preview: { average: 3.6, last: 4, option: true } })
+    const shown = { contract: { conId: CALL.id }, symbol: 'SPY', session: null, failed: true }
+    expect(settlePlaced({ pending: call, chart: 0, arrived: true }, account([CALL]), shown)).toBeNull()
+    expect(chartFor(call, [shown], 0)).toBeNull()
+    expect(contractFailed(call, [shown])).toBe(true)
+    expect(contractFailed(call, [{ ...shown, failed: false }])).toBe(false)
   })
   test('is discarded once its chart shows another instrument or session, or is gone', () => {
     expect(settlePlaced(placed(), account(), ticker('QQQ'))).toBeNull()
@@ -545,5 +630,61 @@ describe('the line that follows a drag from TP or SL', () => {
   test('none where there can be no Bracket', () => {
     expect(draggedLeg({ ...CALL, qty: -2 }, [], null, 'stop', 3)).toBeNull()
     expect(draggedLeg({ ...SPY, market_value: null }, [], null, 'stop', 97)).toBeNull()
+  })
+})
+
+describe('opening it on the account as it is when the preview arrives', () => {
+  const open = (now: AccountMessage | null) =>
+    openOnAccount(SPY, PREVIEW, now, DEFAULTS, { stop: null, take_profit: null })
+
+  test('for the holding as it is now', () => {
+    expect(open(account([{ ...SPY, qty: 3 }])).pending?.quantity).toBe(3)
+  })
+  test('not without IB, nor once the holding is gone', () => {
+    expect(open(account([SPY], [], true)).refusal).toBe('IB is not connected')
+    expect(open(null).refusal).toBe('IB is not connected')
+    expect(open(account([])).refusal).toBe('it is no longer held')
+  })
+})
+
+describe('the preview asked for and not answered yet', () => {
+  const asks = () => {
+    const all = new BracketAsks()
+    all.see('chart 0 SPY')
+    return all
+  }
+
+  test('its answer counts once', () => {
+    const all = asks()
+    const asked = all.ask(1, null, { stop: null })
+    expect(all.take(asked)).toBe(true)
+    expect(all.take(asked)).toBe(false)
+  })
+  test('a later ask supersedes it, adding up the legs of the same holding', () => {
+    const all = asks()
+    const first = all.ask(1, 0, { take_profit: null })
+    const second = all.ask(1, 0, { stop: 97 })
+    expect(all.take(first)).toBe(false)
+    expect(second.legs).toEqual({ take_profit: null, stop: 97 })
+    expect(all.ask(2, 0, { stop: null }).legs).toEqual({ stop: null })
+  })
+  test('not after the active chart or its instrument change, even back again', () => {
+    const all = asks()
+    const asked = all.ask(1, null, {})
+    all.see('chart 0 QQQ')
+    all.see('chart 0 SPY')
+    expect(all.take(asked)).toBe(false)
+  })
+  test('the same chart seen again keeps it', () => {
+    const all = asks()
+    const asked = all.ask(1, null, {})
+    all.see('chart 0 SPY')
+    expect(all.take(asked)).toBe(true)
+  })
+  test('not once dropped (Escape)', () => {
+    const all = asks()
+    const asked = all.ask(1, null, {})
+    all.drop()
+    expect(all.take(asked)).toBe(false)
   })
 })

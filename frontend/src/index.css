@@ -1905,7 +1905,6 @@ kbd {
   inset: 0;
 }
 
-/* A pending Bracket's bar (spec 55), at the left of the pane by the entry line */
 /* The entry line's TP and SL (spec 55), each in its place; the Transmit bar
    starts past them */
 .entry-leg {
@@ -1933,6 +1932,7 @@ kbd {
   color: var(--negative);
 }
 
+/* A pending Bracket's bar (spec 55), at the left of the pane by the entry line */
 .pending-bar {
   position: absolute;
   left: 84px;

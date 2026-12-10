@@ -1,17 +1,11 @@
 import type {
   AutoscaleInfo,
-  IChartApi,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
-  ISeriesApi,
-  ISeriesPrimitive,
-  SeriesAttachedParameter,
-  SeriesType,
-  Time,
 } from 'lightweight-charts'
 import type { LegKind } from '../bracket.ts'
 import type { LegView } from '../pendingBracket.ts'
-import { anchorReporter, type EntryAnchor } from './entryAnchor.ts'
+import { AnchoredPrimitive } from './entryAnchor.ts'
 import { CROSS, drawCross, FONT, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -37,17 +31,14 @@ type Placed = { leg: LegView; y: number; left: number; top: number; width: numbe
  * with the reason. The price scale takes the legs in, so they are in view; it
  * only grows while the Bracket is there, so a dropped line stays put.
  */
-export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
+export class PendingBracketPrimitive extends AnchoredPrimitive {
   private bracket: DrawnBracket | null = null
   private extent: { id: number; min: number; max: number } | null = null
-  private anchor = anchorReporter(null)
-  private series: ISeriesApi<SeriesType, Time> | null = null
-  private chart: IChartApi | null = null
-  private requestUpdate: (() => void) | null = null
   private colors: OrderLineColors
   private readonly views: readonly IPrimitivePaneView[]
 
   constructor(colors: OrderLineColors) {
+    super()
     this.colors = colors
     this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) }]
   }
@@ -68,24 +59,6 @@ export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
       this.extent = { id: bracket.id, min: Math.min(...prices), max: Math.max(...prices) }
     }
     this.requestUpdate?.()
-  }
-
-  /** Told where the entry is when it moves, so the page's bar can follow pans and zooms. */
-  setAnchorListener(listener: ((anchor: EntryAnchor | null) => void) | null) {
-    this.anchor = anchorReporter(listener)
-    this.requestUpdate?.()
-  }
-
-  attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
-    this.chart = chart
-    this.series = series
-    this.requestUpdate = requestUpdate
-  }
-
-  detached() {
-    this.chart = null
-    this.series = null
-    this.requestUpdate = null
   }
 
   paneViews() {
@@ -128,7 +101,7 @@ export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
   }
 
   private draw(target: Target) {
-    if (this.series && this.chart) this.anchor(this.series, this.chart, this.bracket?.average ?? null)
+    this.reportAnchor(this.bracket?.average ?? null)
     const bracket = this.bracket
     if (!bracket) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
