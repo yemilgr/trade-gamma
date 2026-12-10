@@ -9,24 +9,38 @@ import {
   Crossings,
   crossingText,
   loadAlertPrefs,
+  NewWalls,
+  RvolAlerts,
+  rvolText,
+  wallText,
   saveAlertPrefs,
   sourceChart,
   watchedCharts,
   type AlertLevel,
+  type WallSource,
   type ShownChart,
 } from './alerts.ts'
 import type { OrMinutes } from './indicators.ts'
 import type { Interval } from './interval.ts'
 import { NOTHING_LOADED } from './loaded.ts'
 import { stubStorage } from './prefsTestStorage.ts'
-import type { Candle } from './types.ts'
+import type { BookSample, Candle } from './types.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
 // 10:42:07 ET on a Friday of December (UTC-5)
 const NOW = Date.parse('2026-12-11T15:42:07Z')
 
-const OFF = { zeroGamma: false, majors: false, vwap: false, openingRange: false, previousDay: false, lines: false }
+const OFF = {
+  zeroGamma: false,
+  majors: false,
+  vwap: false,
+  openingRange: false,
+  previousDay: false,
+  lines: false,
+  walls: false,
+  rvol: false,
+}
 
 describe('crossingText', () => {
   it('says the ticker, the way, each level with its price and the time in ET', () => {
@@ -462,5 +476,197 @@ describe('taking sides again', () => {
     watch.keep(['QQQ'])
     expect(watch.price('SPY', 601, [line(600)], 1000)).toBeNull()
     expect(watch.price('QQQ', 601, [line(600)], 1000)).not.toBeNull()
+  })
+})
+
+// A sample every 2 s of a book where each ordinary level has 100 shares, plus
+// the walls given: [price, from, to] in seconds, 1000 shares
+type Held = { price: number; from?: number; to?: number; side?: 'bids' | 'asks' }
+function book(seconds: number, ...held: Held[]): BookSample[] {
+  return Array.from({ length: seconds / 2 + 1 }, (_, i) => {
+    const time = i * 2
+    const sample: BookSample = {
+      time,
+      bids: Array.from({ length: 99 }, (_, j): [number, number] => [400 + j, 100]),
+      asks: [],
+    }
+    for (const { price, from = 0, to = Infinity, side = 'bids' } of held) {
+      if (time >= from && time <= to) sample[side].push([price, 1000])
+    }
+    return sample
+  })
+}
+
+describe('NewWalls', () => {
+  const RECORDED: BookSample[] = []
+  const OPTIONS = { floor: 0.6, minSeconds: 60 }
+  const look = (watch: NewWalls, samples: BookSample[], seconds = 0, more: { recorded?: BookSample[] } = {}) =>
+    watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS, ...more }, NOW + seconds * 1000)
+
+  it('alerts of a price that has a live wall and had none, with its side and size', () => {
+    const watch = new NewWalls()
+    expect(look(watch, book(100))).toEqual([])
+    expect(look(watch, book(200, { price: 600, from: 120 }))).toEqual([
+      { symbol: 'SPY', side: 'bid', price: 600, size: 1000 },
+    ])
+    expect(look(watch, book(202, { price: 600, from: 120 }))).toEqual([])
+    expect(look(watch, book(300, { price: 600, from: 120 }, { price: 601, from: 220, side: 'asks' }))).toEqual([
+      { symbol: 'SPY', side: 'ask', price: 601, size: 1000 },
+    ])
+  })
+})
+
+describe('NewWalls: what is no new wall', () => {
+  const RECORDED: BookSample[] = []
+  const OPTIONS = { floor: 0.6, minSeconds: 60 }
+  const WALL = { price: 600, from: 120 }
+  const look = (watch: NewWalls, samples: BookSample[], seconds = 0, more: Partial<WallSource> = {}) =>
+    watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS, ...more }, NOW + seconds * 1000)
+
+  it('one already there when watching starts', () => {
+    const watch = new NewWalls()
+    expect(look(watch, book(100, { price: 600 }))).toEqual([])
+    expect(look(watch, book(102, { price: 600 }))).toEqual([])
+  })
+
+  it('one in the book before there was a wall\'s time of samples', () => {
+    const watch = new NewWalls()
+    expect(look(watch, book(2, { price: 600 }))).toEqual([])
+    expect(look(watch, book(60, { price: 600 }))).toEqual([])
+  })
+
+  it('one that comes with the recorded samples, or with other options', () => {
+    const watch = new NewWalls()
+    look(watch, book(200))
+    expect(look(watch, book(200, WALL), 1, { recorded: [] })).toEqual([])
+    look(watch, book(200), 2)
+    expect(look(watch, book(200, WALL), 3, { options: { floor: 0.5, minSeconds: 60 } })).toEqual([])
+  })
+
+  it('the same price again within 5 minutes', () => {
+    const watch = new NewWalls()
+    look(watch, book(200))
+    expect(look(watch, book(200, WALL))).toHaveLength(1)
+    look(watch, book(202), 100)
+    expect(look(watch, book(204, WALL), 299)).toEqual([])
+    look(watch, book(206), 299)
+    expect(look(watch, book(208, WALL), 300)).toHaveLength(1)
+  })
+
+  it('one there after a reset, or of a ticker no longer watched', () => {
+    const watch = new NewWalls()
+    look(watch, book(200))
+    watch.reset()
+    expect(look(watch, book(200, WALL))).toEqual([])
+    watch.reset()
+    look(watch, book(200))
+    watch.keep(['QQQ'])
+    expect(look(watch, book(200, WALL))).toEqual([])
+  })
+
+  it('one of another day', () => {
+    const watch = new NewWalls()
+    look(watch, book(200))
+    expect(look(watch, book(200, WALL), 24 * 3600)).toEqual([])
+  })
+})
+
+describe('wallText', () => {
+  it('says the ticker, the side, the price, the size and the time in ET', () => {
+    expect(wallText({ symbol: 'SPY', side: 'bid', price: 600, size: 12_000 }, NOW)).toBe(
+      'SPY new bid wall 600.00 · 12k · 10:42:07',
+    )
+  })
+})
+
+// 5m candles at 10:30, 10:35 and 10:40 ET: 100 shares in each of five earlier
+// sessions, and today's with the volumes given
+function rvolCandles(...today: number[]): Candle[] {
+  const at = (day: string, minute: number, volume: number): Candle => ({
+    time: Date.parse(`2026-12-${day}T15:${minute}:00Z`) / 1000,
+    open: 600,
+    high: 600,
+    low: 600,
+    close: 600,
+    volume,
+  })
+  return [
+    ...['04', '07', '08', '09', '10'].flatMap((day) => [at(day, 30, 100), at(day, 35, 100), at(day, 40, 100)]),
+    ...today.map((volume, i) => at('11', 30 + 5 * i, volume)),
+  ]
+}
+
+describe('RvolAlerts', () => {
+  // seconds from 10:30:00 ET today
+  const look = (watch: RvolAlerts, seconds: number, candles: Candle[], interval: Interval = '5m') =>
+    watch.look('SPY', interval, () => candles, Date.parse('2026-12-11T15:30:00Z') + seconds * 1000)
+
+  it('alerts once the candle in progress reaches 2x', () => {
+    const watch = new RvolAlerts()
+    expect(look(watch, 10, rvolCandles(50))).toBeNull()
+    expect(look(watch, 100, rvolCandles(199))).toBeNull()
+    expect(look(watch, 200, rvolCandles(240))).toBe(2.4)
+    expect(look(watch, 250, rvolCandles(300))).toBeNull()
+  })
+
+  it('is quiet until a closed candle is below 2x', () => {
+    const watch = new RvolAlerts()
+    look(watch, 10, rvolCandles(50))
+    look(watch, 200, rvolCandles(240))
+    expect(look(watch, 400, rvolCandles(240, 250))).toBeNull()
+    expect(look(watch, 700, rvolCandles(240, 150, 50))).toBeNull()
+    expect(look(watch, 800, rvolCandles(240, 150, 220))).toBe(2.2)
+  })
+
+  it('says nothing of the candle already above when watching starts', () => {
+    const watch = new RvolAlerts()
+    expect(look(watch, 10, rvolCandles(240))).toBeNull()
+    expect(look(watch, 200, rvolCandles(300))).toBeNull()
+    expect(look(watch, 400, rvolCandles(300, 220))).toBe(2.2)
+  })
+
+  it('waits for the candle in progress to take its baseline', () => {
+    const watch = new RvolAlerts()
+    // Today's is not there yet
+    expect(look(watch, 10, rvolCandles())).toBeNull()
+    expect(look(watch, 20, rvolCandles(240))).toBeNull()
+  })
+
+  it('takes it again after a reset, with another interval or for a ticker no longer watched', () => {
+    const after = (forget: (watch: RvolAlerts) => void) => {
+      const watch = new RvolAlerts()
+      look(watch, 10, rvolCandles(50))
+      forget(watch)
+      return look(watch, 20, rvolCandles(240))
+    }
+    expect(after(() => {})).toBe(2.4)
+    expect(after((watch) => watch.reset())).toBeNull()
+    expect(after((watch) => watch.keep([]))).toBeNull()
+    expect(after((watch) => look(watch, 15, rvolCandles(50), '1m'))).toBeNull()
+  })
+
+  it('has none on daily candles', () => {
+    const candles = vi.fn(() => rvolCandles(240))
+    expect(new RvolAlerts().look('SPY', '1d', candles, NOW)).toBeNull()
+    expect(candles).not.toHaveBeenCalled()
+  })
+
+  it('works it out at most once a second', () => {
+    const watch = new RvolAlerts()
+    look(watch, 10, rvolCandles(50))
+    expect(look(watch, 10.5, rvolCandles(240))).toBeNull()
+    expect(look(watch, 11, rvolCandles(240))).toBe(2.4)
+  })
+})
+
+describe('rvolText', () => {
+  it('says the ticker, the RVOL, the interval and the time in ET', () => {
+    expect(rvolText('SPY', 2.4, '5m', NOW)).toBe('SPY RVOL 2.4× (5m) · 10:42:07')
+  })
+})
+
+describe('the wall and RVOL switches', () => {
+  it('are off at first', () => {
+    expect(alertPrefsOf(undefined)).toMatchObject({ walls: false, rvol: false })
   })
 })

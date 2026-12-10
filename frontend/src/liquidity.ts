@@ -305,9 +305,22 @@ export const WALL_OPTIONS: WallOptions = { floor: 0.6, minSeconds: 60 }
  * of the sizes of every price of every sample, in samples at most
  * MAX_GAP_SECONDS apart, from the first to the last at least minSeconds. The
  * scale is the samples', not the screen's, so a wall is the same at any zoom.
- * Dimmest first, so the brightest are drawn over them.
+ * Dimmest first, so the brightest are drawn over them. Worked out once for
+ * the same array and options: the heatmap and the alerts share it.
  */
-export function walls(samples: readonly Sample[], { floor, minSeconds }: WallOptions): Wall[] {
+export function walls(samples: readonly Sample[], options: WallOptions): readonly Wall[] {
+  const done = worked.get(samples) ?? new Map<string, readonly Wall[]>()
+  worked.set(samples, done)
+  const key = `${options.floor}|${options.minSeconds}`
+  const found = done.get(key) ?? findWalls(samples, options)
+  done.set(key, found)
+  return found
+}
+
+// The walls already worked out of each array of samples, by their options
+const worked = new WeakMap<readonly Sample[], Map<string, readonly Wall[]>>()
+
+function findWalls(samples: readonly Sample[], { floor, minSeconds }: WallOptions): Wall[] {
   if (samples.length === 0) return []
   // Each sample's size at each price
   const sized = samples.map(({ time, bids, asks }) => {

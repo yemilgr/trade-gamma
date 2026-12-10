@@ -139,6 +139,11 @@ export type ChartViewHandle = {
   resetView: () => void
   /** The candles on the chart, the live ones too. */
   candles: () => readonly Candle[]
+  /**
+   * The book's samples of symbol, recorded plus live, whether or not the map
+   * is on; null if it shows another one.
+   */
+  samples: (symbol: string) => readonly BookSample[] | null
 }
 
 // The same empty arrays each render, so the chart's effects don't rerun
@@ -993,6 +998,9 @@ export function ChartView({
     },
     candles() {
       return chartRef.current?.candles() ?? NO_CANDLES
+    },
+    samples(symbol) {
+      return shown?.symbol === symbol ? mergedSamples : null
     },
   }))
 

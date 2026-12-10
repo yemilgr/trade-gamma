@@ -13,12 +13,15 @@ const SAMPLES: Record<AlertSwitch, ReactNode> = {
   openingRange: <LineSample color="--indicator-or" style="dashed" />,
   previousDay: <LineSample color="--indicator-pdh" style="dashed" />,
   lines: <LineSample color="--text" style="solid" />,
+  walls: <LineSample color="--text-muted" style="solid" />,
+  rvol: <LineSample color="--rvol-high" style="solid" />,
 }
 
 // What a switch needs that a ticker may not have, said under it
 const NEEDS: Partial<Record<AlertSwitch, string>> = {
   zeroGamma: 'Needs GEX loaded',
   majors: 'Needs GEX loaded',
+  walls: 'Needs liquidity loaded',
 }
 
 /** The system notification's switch, which asks for the permission and says if there is none. */

@@ -60,7 +60,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private mode: MapMode = 'walls'
   private wallOptions = WALL_OPTIONS
   // The walls of the samples with these options, worked out when first drawn
-  private walls: Wall[] | null = null
+  private walls: readonly Wall[] | null = null
   // The alive walls' sizes as the walls were last drawn: the map's view (at
   // the bottom) fills them, and the sizes' view (normal, so drawn after it in
   // the same frame) draws them over the candles, under what's attached later

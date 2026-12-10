@@ -1300,13 +1300,19 @@ function App() {
     }
   }, [backendBacks, comebacks, watchlistReloads, watchlistQueue, watchlistFlushed])
 
-  // The alerts of the live prices, of the tickers the charts show
-  const { onPrice: alertOnPrice, reset: resetAlerts } = useAlerts({
+  // The alerts of the live data, of the tickers the charts show
+  const {
+    onPrice: alertOnPrice,
+    onCandle: alertOnCandle,
+    reset: resetAlerts,
+  } = useAlerts({
     prefs: alertPrefs,
     status: heard,
     charts: reports,
     configs: layout.charts,
     candlesOf: (index) => chartRefs.current[index]?.candles() ?? [],
+    samplesOf: (index, symbol) => chartRefs.current[index]?.samples(symbol) ?? null,
+    recorded: keptRecorded,
     tickers,
     loaded,
     drawingsOf,
@@ -1341,7 +1347,10 @@ function App() {
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'chain_quotes') setChainQuotes(message)
-    else if (message.type === 'candle') candleListeners.send(message)
+    else if (message.type === 'candle') {
+      candleListeners.send(message)
+      alertOnCandle(message.symbol, message.interval)
+    }
     else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
       setQuotes(message.quotes)

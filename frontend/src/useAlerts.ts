@@ -1,5 +1,6 @@
 // The page's watch of the alerts (spec 56, ADR 0023): each live price of a
-// watched ticker against its levels. The rules are in alerts.ts.
+// watched ticker against its levels, its book's walls and its candle's RVOL.
+// The rules are in alerts.ts.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -9,7 +10,11 @@ import {
   CandleLevels,
   Crossings,
   crossingText,
+  NewWalls,
+  RvolAlerts,
+  rvolText,
   sourceChart,
+  wallText,
   watchedCharts,
   type AlertPrefs,
   type ShownChart,
@@ -17,11 +22,12 @@ import {
 import { fetchMarketHours } from './api.ts'
 import type { Drawing } from './drawings.ts'
 import type { ChartConfig } from './layout.ts'
+import type { Interval } from './interval.ts'
 import type { LoadedState } from './loaded.ts'
 import type { Hours } from './marketStatus.ts'
-import type { TickersData } from './tickerData.ts'
+import { sessionKey, type TickersData } from './tickerData.ts'
 import { dateET } from './time.ts'
-import type { Candle } from './types.ts'
+import type { BookSample, Candle } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 type Args = {
@@ -34,6 +40,11 @@ type Args = {
   configs: readonly ChartConfig[]
   // The candles on the chart at a place, the live ones too
   candlesOf: (index: number) => readonly Candle[]
+  // A ticker's book samples on the chart at a place, recorded plus live, drawn
+  // or not; null if that chart shows another
+  samplesOf: (index: number, symbol: string) => readonly BookSample[] | null
+  // What was recorded of each ticker's session, by sessionKey
+  recorded: Record<string, { samples: readonly BookSample[] } | undefined>
   tickers: TickersData
   // The tickers whose GEX or liquidity is loaded
   loaded: LoadedState
@@ -43,12 +54,28 @@ type Args = {
 }
 
 /**
- * Returns onPrice, to be given each ticker's live price, and reset, after
- * which every level takes its side again (the machine slept).
+ * Returns onPrice, to be given each ticker's live price, onCandle, to be
+ * told of each live candle once the charts have it, and reset, after which
+ * everything takes its baseline again (the machine slept). The walls it looks
+ * at itself, as the samples change.
  */
-export function useAlerts({ prefs, status, charts, configs, candlesOf, tickers, loaded, drawingsOf, onAlert }: Args) {
+export function useAlerts({
+  prefs,
+  status,
+  charts,
+  configs,
+  candlesOf,
+  samplesOf,
+  recorded,
+  tickers,
+  loaded,
+  drawingsOf,
+  onAlert,
+}: Args) {
   const [crossings] = useState(() => new Crossings())
   const [candleLevels] = useState(() => new CandleLevels())
+  const [newWalls] = useState(() => new NewWalls())
+  const [rvolAlerts] = useState(() => new RvolAlerts())
   const watched = watchedCharts(charts)
   // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
   const market = useRef<{ date: string; hours: Hours | null }>({ date: '', hours: null })
@@ -62,7 +89,11 @@ export function useAlerts({ prefs, status, charts, configs, candlesOf, tickers, 
     )
   }, [])
 
-  const reset = useCallback(() => crossings.reset(), [crossings])
+  const reset = useCallback(() => {
+    crossings.reset()
+    newWalls.reset()
+    rvolAlerts.reset()
+  }, [crossings, newWalls, rvolAlerts])
   // IB or the backend gone or back
   useEffect(() => {
     reset()
@@ -70,14 +101,59 @@ export function useAlerts({ prefs, status, charts, configs, candlesOf, tickers, 
   }, [status, reset, askHours])
   // A ticker no chart shows live any more is a new one when it's back
   const watchedKey = JSON.stringify(watched.map((chart) => chart.symbol))
-  useEffect(() => crossings.keep(JSON.parse(watchedKey) as string[]), [crossings, watchedKey])
+  useEffect(() => {
+    const symbols = JSON.parse(watchedKey) as string[]
+    crossings.keep(symbols)
+    newWalls.keep(symbols)
+    rvolAlerts.keep(symbols)
+  }, [crossings, newWalls, rvolAlerts, watchedKey])
+
+  // Whether what comes at now can alert. Outside the regular session nothing
+  // is remembered: its first data is the baseline
+  const inSession = (now: number) => {
+    const today = dateET(new Date(now))
+    if (status === 'active' && market.current.date !== today) askHours(today)
+    if (alerting(status, now, market.current.hours)) return true
+    reset()
+    return false
+  }
+
+  // After each render: new samples are a new array, and NewWalls does nothing with the same
+  useEffect(() => {
+    // A switch off forgets, so that back on it takes its baseline
+    if (!prefs.rvol) rvolAlerts.reset()
+    if (!prefs.walls) return newWalls.reset()
+    const now = Date.now()
+    if (!inSession(now)) return
+    for (const symbol of new Set(watched.map((chart) => chart.symbol))) {
+      const { index, interval } = sourceChart(watched, symbol)!
+      // The daily chart draws no map
+      if (interval === '1d') continue
+      const samples = samplesOf(index, symbol)
+      if (!samples) continue
+      const { wallFloor, wallSeconds } = configs[index].liquidity
+      const source = {
+        samples,
+        recorded: recorded[sessionKey(symbol, null)]?.samples,
+        options: { floor: wallFloor, minSeconds: wallSeconds },
+      }
+      for (const wall of newWalls.look(symbol, source, now)) onAlert(wallText(wall, now))
+    }
+  })
+
+  const onCandle = (symbol: string, interval: Interval) => {
+    if (!prefs.rvol) return
+    const now = Date.now()
+    if (!inSession(now)) return
+    const source = sourceChart(watched, symbol)
+    if (source?.interval !== interval) return
+    const value = rvolAlerts.look(symbol, interval, () => candlesOf(source.index), now)
+    if (value !== null) onAlert(rvolText(symbol, value, interval, now))
+  }
 
   const onPrice = (symbol: string, price: number) => {
     const now = Date.now()
-    const today = dateET(new Date(now))
-    if (status === 'active' && market.current.date !== today) askHours(today)
-    // Outside the regular session nothing is remembered: its first price takes the sides
-    if (!alerting(status, now, market.current.hours)) return reset()
+    if (!inSession(now)) return
     const source = sourceChart(watched, symbol)
     if (!source) return
     const { metric, orMinutes } = configs[source.index]
@@ -89,5 +165,5 @@ export function useAlerts({ prefs, status, charts, configs, candlesOf, tickers, 
     if (crossed) onAlert(crossingText(crossed, now))
   }
 
-  return { onPrice, reset }
+  return { onPrice, onCandle, reset }
 }

@@ -416,6 +416,13 @@ function held(n: number, levels: [number, number][]): [number, number][][] {
 const MINUTE = { floor: 0.6, minSeconds: 60 }
 
 describe('walls', () => {
+  test('are worked out once for the same samples and options', () => {
+    const samples = book(...held(31, [[50, 80]]))
+    const first = walls(samples, MINUTE)
+    expect(walls(samples, { ...MINUTE })).toBe(first)
+    expect(walls(samples, { floor: 0.6, minSeconds: 30 })).not.toBe(first)
+  })
+
   test('a price with size held for the minimum is a wall, to the end of its last sample', () => {
     // 80 shares at 50 from 0 to 60 s
     expect(walls(book(...held(31, [[50, 80]])), MINUTE)).toEqual([
