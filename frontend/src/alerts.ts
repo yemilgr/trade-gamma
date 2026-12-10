@@ -3,18 +3,22 @@
 // saveAlertPrefs.
 
 import type { Drawing } from './drawings.ts'
+import { DEFAULT_INDICATOR_SETTINGS, INDICATORS, type IndicatorId, type OrMinutes, type Segment } from './indicators.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { clockET, dateET } from './time.ts'
-import type { Metric, MetricProfile } from './types.ts'
+import type { Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 // The Alerts menu's switches, one for each kind of alert, in its order. All off at first
 export const ALERT_SWITCHES = [
   { id: 'zeroGamma', name: 'Zero gamma' },
   { id: 'majors', name: 'GEX majors' },
+  { id: 'vwap', name: 'VWAP' },
+  { id: 'openingRange', name: 'Opening range' },
+  { id: 'previousDay', name: 'Previous day high/low' },
   { id: 'lines', name: 'Horizontal lines' },
 ] as const
 
@@ -96,6 +100,8 @@ export type LevelSources = {
   drawings: readonly Drawing[] | undefined
   // Its live GEX profile and its source chart's metric; none without one
   gex?: { metric: Metric; profile: GexProfile } | null
+  // Those of its source chart's candles (candleLevels)
+  candle?: readonly AlertLevel[]
 }
 
 /**
@@ -126,11 +132,75 @@ function gexAlertLevels(on: AlertSwitches, { metric, profile }: NonNullable<Leve
   return levels.filter((level): level is AlertLevel => level.price != null)
 }
 
+// A source chart's candles, the live ones too, and what its indicators are worked out with
+export type CandleSource = { candles: readonly Candle[]; interval: Interval; orMinutes: OrMinutes }
+
+/**
+ * The VWAP, opening range and previous day's levels of the switches that are
+ * on: the last value indicators.ts gives of each, whether or not the chart
+ * draws it. Only those that reach now's day (ET): of candles that stop at an
+ * earlier one, they are that day's levels.
+ */
+export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }: CandleSource, now: number): AlertLevel[] {
+  const context = { ...DEFAULT_INDICATOR_SETTINGS, orMinutes, interval }
+  const today = dateET(new Date(now))
+  const indicator = (id: IndicatorId) => INDICATORS.find((one) => one.id === id)!
+  const level = (key: string, name: string, segments: Segment[]): AlertLevel[] => {
+    const last = segments.at(-1)?.at(-1)
+    return last && dateET(new Date(last.time * 1000)) === today ? [{ key, name, price: last.value }] : []
+  }
+  const of = (key: string, name: string, id: IndicatorId) => level(key, name, indicator(id).segments(candles, context))
+  return [
+    ...(on.vwap ? of('vwap', 'VWAP', 'vwap') : []),
+    // The minutes are in the keys: another range is another level
+    ...(on.openingRange
+      ? [
+          ...of(`orh:${orMinutes}`, 'ORH', 'openingRange'),
+          ...level(`orl:${orMinutes}`, 'ORL', indicator('openingRange').lower!(candles, context)),
+        ]
+      : []),
+    ...(on.previousDay ? [...of('pdh', 'PDH', 'pdh'), ...of('pdl', 'PDL', 'pdl')] : []),
+  ]
+}
+
+// The switches whose levels come from the candles
+const CANDLE_SWITCHES = ['vwap', 'openingRange', 'previousDay'] as const
+
+// How long a ticker's candle levels stand before they are worked out again
+const CANDLE_LEVELS_MS = 1000
+
+/**
+ * Each ticker's candleLevels, so that they are not worked out with every
+ * price: at most once a second, unless what they come from changes.
+ */
+export class CandleLevels {
+  private tickers = new Map<string, { from: string; at: number; levels: AlertLevel[] }>()
+
+  /** Those at now (ms) of the source chart's ticker; candles is asked for only to work them out. */
+  of(
+    on: AlertSwitches,
+    { index, symbol, interval }: WatchedChart,
+    orMinutes: OrMinutes,
+    candles: () => readonly Candle[],
+    now: number,
+  ): AlertLevel[] {
+    const switches = CANDLE_SWITCHES.map((id) => on[id])
+    if (!switches.includes(true)) return []
+    const from = JSON.stringify([index, interval, orMinutes, switches])
+    const last = this.tickers.get(symbol)
+    if (last?.from === from && now - last.at < CANDLE_LEVELS_MS) return last.levels
+    const levels = candleLevels(on, { candles: candles(), interval, orMinutes }, now)
+    this.tickers.set(symbol, { from, at: now, levels })
+    return levels
+  }
+}
+
 /** A ticker's levels of the switches that are on. */
-export function alertLevels(on: AlertSwitches, { drawings, gex }: LevelSources): AlertLevel[] {
+export function alertLevels(on: AlertSwitches, { drawings, gex, candle = [] }: LevelSources): AlertLevel[] {
   const lines = on.lines ? (drawings ?? []) : []
   return [
     ...(gex ? gexAlertLevels(on, gex) : []),
+    ...candle,
     ...lines.flatMap((drawing) =>
       drawing.kind === 'hline' ? [{ key: `hline:${drawing.id}`, name: 'line', price: drawing.price }] : [],
     ),

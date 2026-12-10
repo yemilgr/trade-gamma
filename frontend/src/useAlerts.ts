@@ -6,6 +6,7 @@ import {
   alertGex,
   alerting,
   alertLevels,
+  CandleLevels,
   Crossings,
   crossingText,
   sourceChart,
@@ -20,6 +21,7 @@ import type { LoadedState } from './loaded.ts'
 import type { Hours } from './marketStatus.ts'
 import type { TickersData } from './tickerData.ts'
 import { dateET } from './time.ts'
+import type { Candle } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 type Args = {
@@ -30,6 +32,8 @@ type Args = {
   charts: readonly (ShownChart | undefined)[]
   // Their configs, by the same places
   configs: readonly ChartConfig[]
+  // The candles on the chart at a place, the live ones too
+  candlesOf: (index: number) => readonly Candle[]
   tickers: TickersData
   // The tickers whose GEX or liquidity is loaded
   loaded: LoadedState
@@ -42,8 +46,9 @@ type Args = {
  * Returns onPrice, to be given each ticker's live price, and reset, after
  * which every level takes its side again (the machine slept).
  */
-export function useAlerts({ prefs, status, charts, configs, tickers, loaded, drawingsOf, onAlert }: Args) {
+export function useAlerts({ prefs, status, charts, configs, candlesOf, tickers, loaded, drawingsOf, onAlert }: Args) {
   const [crossings] = useState(() => new Crossings())
+  const [candleLevels] = useState(() => new CandleLevels())
   const watched = watchedCharts(charts)
   // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
   const market = useRef<{ date: string; hours: Hours | null }>({ date: '', hours: null })
@@ -75,10 +80,11 @@ export function useAlerts({ prefs, status, charts, configs, tickers, loaded, dra
     if (!alerting(status, now, market.current.hours)) return reset()
     const source = sourceChart(watched, symbol)
     if (!source) return
-    const { metric } = configs[source.index]
+    const { metric, orMinutes } = configs[source.index]
     const { latestSession } = charts[source.index]!
     const gex = alertGex(symbol, tickers[symbol]?.profile, metric, latestSession, loaded)
-    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex })
+    const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)
+    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex, candle })
     const crossed = crossings.price(symbol, price, levels, now)
     if (crossed) onAlert(crossingText(crossed, now))
   }

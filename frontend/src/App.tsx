@@ -1304,6 +1304,7 @@ function App() {
     status: heard,
     charts: reports,
     configs: layout.charts,
+    candlesOf: (index) => chartRefs.current[index]?.candles() ?? [],
     tickers,
     loaded,
     drawingsOf,

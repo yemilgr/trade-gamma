@@ -4,6 +4,8 @@ import {
   alertPrefsOf,
   alerting,
   alertLevels,
+  CandleLevels,
+  candleLevels,
   Crossings,
   crossingText,
   loadAlertPrefs,
@@ -13,15 +15,18 @@ import {
   type AlertLevel,
   type ShownChart,
 } from './alerts.ts'
+import type { OrMinutes } from './indicators.ts'
+import type { Interval } from './interval.ts'
 import { NOTHING_LOADED } from './loaded.ts'
 import { stubStorage } from './prefsTestStorage.ts'
+import type { Candle } from './types.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
 // 10:42:07 ET on a Friday of December (UTC-5)
 const NOW = Date.parse('2026-12-11T15:42:07Z')
 
-const OFF = { zeroGamma: false, majors: false, lines: false }
+const OFF = { zeroGamma: false, majors: false, vwap: false, openingRange: false, previousDay: false, lines: false }
 
 describe('crossingText', () => {
   it('says the ticker, the way, each level with its price and the time in ET', () => {
@@ -136,6 +141,122 @@ describe('the GEX the levels come from', () => {
     expect(alertGex('SPY', null, 'VOL', '2026-12-11', loaded)).toBeNull()
     expect(alertGex('SPY', of('2026-12-10'), 'VOL', '2026-12-11', NOTHING_LOADED)).toBeNull()
     expect(alertGex('SPY', of('2026-12-10'), 'VOL', '2026-12-11', loaded)).not.toBeNull()
+  })
+})
+
+// A candle at an ET time of December (UTC-5), its high, low and close, and 100 shares
+const candle = (day: number, clock: string, high: number, low: number, close: number): Candle => ({
+  time: Date.parse(`2026-12-${day}T${clock}:00-05:00`) / 1000,
+  open: close,
+  high,
+  low,
+  close,
+  volume: 100,
+})
+// Yesterday's, 590 to 596, and today's first 20 minutes in 5m candles
+const YESTERDAY = [candle(10, '09:30', 596, 592, 594), candle(10, '09:35', 595, 590, 593)]
+const TODAY = [
+  candle(11, '09:30', 599, 596, 597.5),
+  candle(11, '09:35', 600, 597, 598),
+  candle(11, '09:40', 599, 598, 598.5),
+  candle(11, '09:45', 601, 599, 600),
+]
+const CANDLES = [...YESTERDAY, ...TODAY]
+
+describe('the levels of the candles', () => {
+  const of = (on: object, candles = CANDLES, interval: Interval = '5m', orMinutes: OrMinutes = 15) =>
+    candleLevels({ ...OFF, ...on }, { candles, interval, orMinutes }, NOW)
+
+  it('are the VWAP as of the last candle', () => {
+    // The mean of today's typical prices, all of the same volume: 597.5, 598.333, 598.5 and 600
+    const [vwap] = of({ vwap: true })
+    expect(vwap).toMatchObject({ key: 'vwap', name: 'VWAP' })
+    expect(vwap.price).toBeCloseTo(598.5833, 3)
+  })
+
+  it('are the opening range of the minutes chosen', () => {
+    expect(of({ openingRange: true })).toEqual([
+      { key: 'orh:15', name: 'ORH', price: 600 },
+      { key: 'orl:15', name: 'ORL', price: 596 },
+    ])
+    expect(of({ openingRange: true }, CANDLES, '5m', 5)).toEqual([
+      { key: 'orh:5', name: 'ORH', price: 599 },
+      { key: 'orl:5', name: 'ORL', price: 596 },
+    ])
+  })
+
+  it('are the high and the low of the day before', () => {
+    expect(of({ previousDay: true })).toEqual([
+      { key: 'pdh', name: 'PDH', price: 596 },
+      { key: 'pdl', name: 'PDL', price: 590 },
+    ])
+  })
+
+  it('are none with their switches off', () => {
+    expect(of({ lines: true })).toEqual([])
+  })
+
+  it('are none that the interval cannot draw', () => {
+    const all = { vwap: true, openingRange: true, previousDay: true }
+    expect(of(all, CANDLES, '1d')).toEqual([])
+    // 15 minutes don't divide into 1h candles
+    expect(of({ openingRange: true }, CANDLES, '1h')).toEqual([])
+  })
+
+  it('are no VWAP for an index, whose candles have no volume', () => {
+    const index = CANDLES.map((c) => ({ ...c, volume: null }))
+    expect(of({ vwap: true }, index)).toEqual([])
+  })
+
+  it('are no opening range while its window forms', () => {
+    expect(of({ openingRange: true }, CANDLES.slice(0, -1))).toEqual([])
+  })
+
+  it('are none of an earlier day, before today has candles', () => {
+    expect(of({ vwap: true, openingRange: true, previousDay: true }, YESTERDAY)).toEqual([])
+    // Today's pre-market alone: yesterday's opening range is not today's
+    const premarket = { ...candle(11, '09:25', 597, 596, 596.5), premarket: true }
+    const week = [...TODAY.map((c) => ({ ...c, time: c.time - 86_400 })), premarket]
+    expect(of({ openingRange: true }, week)).toEqual([])
+  })
+})
+
+describe('the levels of the candles, tick after tick', () => {
+  const on = { ...OFF, previousDay: true }
+  const source = { index: 0, symbol: 'SPY', interval: '5m' as Interval }
+  const pdh = (levels: AlertLevel[]) => levels.find((level) => level.key === 'pdh')?.price
+  // Yesterday's high is what the candles given say
+  const high = (price: number) => vi.fn(() => [candle(10, '09:30', price, 590, 594), ...TODAY])
+
+  it('are worked out at most once a second', () => {
+    const levels = new CandleLevels()
+    expect(pdh(levels.of(on, source, 15, high(596), NOW))).toBe(596)
+    const candles = high(597)
+    expect(pdh(levels.of(on, source, 15, candles, NOW + 999))).toBe(596)
+    expect(candles).not.toHaveBeenCalled()
+    expect(pdh(levels.of(on, source, 15, candles, NOW + 1000))).toBe(597)
+  })
+
+  it('are worked out at once for another source chart, range or switches', () => {
+    const levels = new CandleLevels()
+    levels.of(on, source, 15, high(596), NOW)
+    expect(pdh(levels.of(on, { ...source, index: 1 }, 15, high(597), NOW + 1))).toBe(597)
+    expect(pdh(levels.of(on, { ...source, index: 1, interval: '1m' }, 15, high(598), NOW + 2))).toBe(598)
+    expect(pdh(levels.of(on, { ...source, index: 1, interval: '1m' }, 5, high(599), NOW + 3))).toBe(599)
+    const more = levels.of({ ...on, vwap: true }, { ...source, index: 1, interval: '1m' }, 5, high(600), NOW + 4)
+    expect(more.map((level) => level.name)).toEqual(['VWAP', 'PDH', 'PDL'])
+  })
+
+  it('are of each ticker', () => {
+    const levels = new CandleLevels()
+    levels.of(on, source, 15, high(596), NOW)
+    expect(pdh(levels.of(on, { ...source, symbol: 'QQQ' }, 15, high(597), NOW + 1))).toBe(597)
+  })
+
+  it('ask for no candles with their switches off', () => {
+    const candles = high(596)
+    expect(new CandleLevels().of({ ...OFF, lines: true }, source, 15, candles, NOW)).toEqual([])
+    expect(candles).not.toHaveBeenCalled()
   })
 })
 

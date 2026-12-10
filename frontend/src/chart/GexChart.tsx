@@ -110,6 +110,8 @@ import { hasAxisLabel, type Level } from './levels.ts'
 export type GexChartHandle = {
   /** Draw an update of the candle in progress, or a new one. */
   updateCandle: (candle: Candle) => void
+  /** The candles on the chart, as loaded and updated since. */
+  candles: () => readonly Candle[]
   // Moves the last-price label to a price without a render
   updateSpot: (price: number) => void
   /** Back to the view as loaded, however it was scrolled, zoomed or scaled. */
@@ -1736,6 +1738,7 @@ export function GexChart({
       updateCandle: (candle) => {
         if (chartRef.current) updateCandle(chartRef.current, candle, intervalRef.current)
       },
+      candles: () => chartRef.current?.allCandles ?? [],
       resetView: () => {
         if (chartRef.current) resetView(chartRef.current)
       },

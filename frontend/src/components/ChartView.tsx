@@ -137,6 +137,8 @@ export type ChartViewHandle = {
   showProfile: (label: string) => void
   /** Back to the view as loaded. */
   resetView: () => void
+  /** The candles on the chart, the live ones too. */
+  candles: () => readonly Candle[]
 }
 
 // The same empty arrays each render, so the chart's effects don't rerun
@@ -988,6 +990,9 @@ export function ChartView({
     },
     resetView() {
       chartRef.current?.resetView()
+    },
+    candles() {
+      return chartRef.current?.candles() ?? NO_CANDLES
     },
   }))
 

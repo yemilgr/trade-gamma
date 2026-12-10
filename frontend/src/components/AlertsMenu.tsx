@@ -8,6 +8,9 @@ import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
 const SAMPLES: Record<AlertSwitch, ReactNode> = {
   zeroGamma: <LineSample color="--zero-gamma" style="dotted" />,
   majors: <LineSample color="--positive" style="dashed" />,
+  vwap: <LineSample color="--indicator-vwap" style="solid" />,
+  openingRange: <LineSample color="--indicator-or" style="dashed" />,
+  previousDay: <LineSample color="--indicator-pdh" style="dashed" />,
   lines: <LineSample color="--text" style="solid" />,
 }
 
