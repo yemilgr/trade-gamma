@@ -28,6 +28,7 @@ export const MOVED: readonly KeptKey[] = [
   'drawing-styles',
   'bracket',
   'chart-colors',
+  'position-tabs',
 ]
 
 // What of a Storage the import uses

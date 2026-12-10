@@ -227,6 +227,10 @@ _Evitar_: panel (que se evita para el gráfico), portafolio
 Lo que el broker dice que hay abierto en la cuenta: un valor (acción u opción) con su cantidad, su coste y su valor de mercado. No es un dibujo: no se confunde con la posición.
 _Evitar_: posición (que es el plan dibujado)
 
+**Tab de tenencias (position tab)**:
+Un grupo propio en el que el usuario reparte sus tenencias para organizarlas. **General** siempre está (se renombra, no se cierra) y recibe toda tenencia sin asignar y las de un tab que se cierra. Solo organiza lo que se ve: no cambia las órdenes ni los atajos.
+_Evitar_: carpeta, grupo, portafolio, watchlist
+
 **Orden activa**:
 Una orden viva en el broker, puesta desde cualquier aplicación (trade-kit, TWS…), que aún no se ha ejecutado del todo ni se ha cancelado.
 _Evitar_: operación (que es una ejecución de la cinta), trade
@@ -260,7 +264,7 @@ El valor de un ajuste que el usuario fijó en Ajustes y que prevalece sobre el v
 _Evitar_: sobrescritura, configuración del usuario
 
 **Estado guardado (kept state)**:
-Todo lo que la interfaz recuerda del usuario entre sesiones: los Ajustes (sus anulaciones) y las preferencias de vista (tema, layout, capas, indicadores, intervalo, tickers recientes, avisos, el cajón de la cuenta y el panel de la watchlist). Es uno solo, el mismo para todos los clientes (el navegador y la app de escritorio), y vive en el backend. Cada elemento se guarda entero y gana la última escritura. Los dibujos y la lista de la Watchlist son datos aparte y no forman parte de él.
+Todo lo que la interfaz recuerda del usuario entre sesiones: los Ajustes (sus anulaciones) y las preferencias de vista (tema, layout, capas, indicadores, intervalo, tickers recientes, avisos, el cajón de la cuenta, los tabs de tenencias y el panel de la watchlist). Es uno solo, el mismo para todos los clientes (el navegador y la app de escritorio), y vive en el backend. Cada elemento se guarda entero y gana la última escritura. Los dibujos y la lista de la Watchlist son datos aparte y no forman parte de él.
 _Evitar_: configuración, localStorage, perfil
 
 ### Trading

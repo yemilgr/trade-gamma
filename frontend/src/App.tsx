@@ -9,6 +9,7 @@ import {
   type RowTarget,
   type TradingLimits,
 } from './account.ts'
+import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
@@ -386,6 +387,10 @@ function App() {
   // The entries whose position was drawn, or that were there before the page: never drawn again, deleted or not
   const [entriesDone] = useState(() => new Set<string>())
   const [drawer, setDrawer] = useState(loadDrawer)
+  // The tabs the holdings are sorted into (spec 54)
+  const [positionTabs, setPositionTabs] = useState(loadPositionTabs)
+  // Whether the drawer asks to close one of them
+  const [tabDialogOpen, setTabDialogOpen] = useState(false)
   // The option a chart shows instead of its ticker (spec 31), by the chart's
   // index: temporary, never saved, replaced by loading any ticker in it
   // Reconnecting to IB (the top bar's button and its shortcut), whose
@@ -475,7 +480,8 @@ function App() {
     quantityAsk !== null ||
     protectAsk !== null ||
     positionAction !== null ||
-    closeDialogOpen
+    closeDialogOpen ||
+    tabDialogOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
   const toggleMaximize = () => {
@@ -485,6 +491,7 @@ function App() {
   useEffect(() => saveRecents(recents), [recents])
   useEffect(() => saveLayout(layout), [layout])
   useEffect(() => saveDrawer(drawer), [drawer])
+  useEffect(() => savePositionTabs(positionTabs), [positionTabs])
   useEffect(() => saveSidebar(sidebar), [sidebar])
   useEffect(() => saveLogs(logsPanel), [logsPanel])
   // What another page kept (or this one read again once the backend was back) is laid in the state
@@ -503,6 +510,7 @@ function App() {
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
         else if (key === 'chart-colors') setChartColors(loadChartColors())
         else if (key === 'account') setDrawer(loadDrawer())
+        else if (key === 'position-tabs') setPositionTabs(loadPositionTabs())
         else if (key === 'watchlist') setSidebar(loadSidebar())
         else if (key === 'logs') setLogsPanel(loadLogs())
         else if (key === 'settings') setSettings(loadSettings())
@@ -1705,6 +1713,9 @@ function App() {
         onLoad={(symbol, ownChart) => clickRow({ kind: 'ticker', symbol }, ownChart)}
         onLoadContract={(contract, ownChart) => clickRow({ kind: 'contract', contract }, ownChart)}
         onClosing={setCloseDialogOpen}
+        positionTabs={positionTabs}
+        onPositionTabs={setPositionTabs}
+        onTabDialog={setTabDialogOpen}
         onPositionAction={setPositionAction}
       />
       {positionAction !== null && account?.available && (

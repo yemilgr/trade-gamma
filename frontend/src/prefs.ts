@@ -18,6 +18,7 @@ export const KEPT_KEYS = [
   'recents', // recents.ts
   'toasts', // toasts.ts
   'account', // account.ts: the drawer
+  'position-tabs', // positionTabs.ts: the tabs the holdings are sorted into
   'watchlist', // watchlist.ts: the sidebar
   'logs', // logs.ts: the backend logs' panel
   'drawing-styles', // drawingStyles.ts: the last style of each kind of drawing

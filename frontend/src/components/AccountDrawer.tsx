@@ -6,16 +6,16 @@ import {
   type PointerEvent,
 } from "react";
 import type { ContractTarget } from "../contractChart.ts";
-import { PositionMenu } from "./PositionMenu.tsx";
+import { InstrumentRow, PnlText } from "./accountRows.tsx";
+import { PositionsPanel } from "./PositionsPanel.tsx";
+import type { PositionTabs } from "../positionTabs.ts";
 import {
   accountNotices,
   limitParts,
   type TradingLimits,
   accountSummary,
-  breakEvenDisabled,
   type PositionAction,
   clampDrawerHeight,
-  formatAmount,
   formatMoney,
   formatPnlParts,
   formatAvgPrice,
@@ -27,13 +27,9 @@ import {
   netTone,
   orderPrice,
   pnlTone,
-  rowTicker,
   orderTarget,
-  positionTarget,
   tradeTarget,
-  type RowTarget,
   sideTone,
-  sortPositions,
   sortTrades,
   typeTone,
   ACTIVITY_TABS,
@@ -41,12 +37,10 @@ import {
   type DrawerState,
   type PnlTone,
 } from "../account.ts";
-import { ACCOUNT, isOwnChartClick, OWN_CHART_CLICK } from "../shortcut.ts";
+import { ACCOUNT } from "../shortcut.ts";
 import type {
   AccountMessage,
-  Instrument,
   OrderRow,
-  PositionRow,
   TradeSummaryRow,
 } from "../types.ts";
 import { ChevronGlyph } from "./icons.tsx";
@@ -72,6 +66,11 @@ type Props = {
   onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   // Whether a Cancel dialog is open, so the page's keys wait for it
   onClosing: (open: boolean) => void;
+  // The tabs the holdings are sorted into (spec 54)
+  positionTabs: PositionTabs;
+  onPositionTabs: (change: (before: PositionTabs) => PositionTabs) => void;
+  // Whether the question to close one of them is open, likewise
+  onTabDialog: (open: boolean) => void;
   // A holding's Close, Close Half or BE button clicked: App opens its dialog
   onPositionAction: (action: PositionAction) => void;
 };
@@ -105,6 +104,9 @@ export function AccountDrawer({
   onLoadContract,
   onClosing,
   onPositionAction,
+  positionTabs,
+  onPositionTabs,
+  onTabDialog,
 }: Props) {
   const windowHeight = useWindowHeight();
   // The height while the edge is being dragged
@@ -200,9 +202,12 @@ export function AccountDrawer({
         </div>
         {account?.available && (
           <div className="account-tables">
-            <PositionsTable
+            <PositionsPanel
               positions={account.positions}
               orders={account.orders}
+              tabs={positionTabs}
+              onTabs={onPositionTabs}
+              onDialog={onTabDialog}
               onLoad={onLoad}
               onLoadContract={onLoadContract}
               onPositionAction={onPositionAction}
@@ -333,206 +338,6 @@ function Field({
     <div className="account-field" title={title}>
       <dt>{label}</dt>
       <dd className={`account-pnl-${tone}`}>{children}</dd>
-    </div>
-  );
-}
-
-// The amount, then its % smaller and in monospace
-function PnlText({
-  amount,
-  percent,
-}: {
-  amount: number | null;
-  percent: number | null;
-}) {
-  const parts = formatPnlParts(amount, percent);
-  return (
-    <>
-      {parts.amount}
-      {parts.percent !== null && (
-        <span className="account-pct"> {parts.percent}</span>
-      )}
-    </>
-  );
-}
-
-function Pnl({
-  amount,
-  percent,
-}: {
-  amount: number | null;
-  percent: number | null;
-}) {
-  return (
-    <td className={`num account-pnl-${pnlTone(amount)}`}>
-      <PnlText amount={amount} percent={percent} />
-    </td>
-  );
-}
-
-// A row that loads its underlying in the chart when clicked, or with Enter on
-// its instrument's button; one with no ticker to load (a future) does nothing
-function InstrumentRow({
-  instrument,
-  onLoad,
-  target,
-  onLoadContract,
-  className,
-  icon,
-  onContextMenu,
-  children,
-}: {
-  instrument: Instrument;
-  onLoad: (symbol: string, ownChart: boolean) => void;
-  // What a position or trade row loads: an option's own contract (spec 31)
-  target?: RowTarget | null;
-  onLoadContract?: (contract: ContractTarget, ownChart: boolean) => void;
-  className?: string;
-  // Shown before the symbol, outside its button
-  icon?: React.ReactNode;
-  onContextMenu?: (event: React.MouseEvent) => void;
-  children: React.ReactNode;
-}) {
-  const ticker = rowTicker(instrument);
-  const contract = target && onLoadContract && target.kind === "contract" ? target.contract : null;
-  const loads = ticker !== null;
-  const load = (event: React.MouseEvent) => {
-    const ownChart = isOwnChartClick(event);
-    if (contract && onLoadContract) onLoadContract(contract, ownChart);
-    else if (ticker !== null) onLoad(ticker, ownChart);
-  };
-  return (
-    <tr
-      className={
-        [loads ? "account-row-loads" : null, className]
-          .filter(Boolean)
-          .join(" ") || undefined
-      }
-      onClick={loads ? load : undefined}
-      onContextMenu={onContextMenu}
-    >
-      <td>
-        {icon}
-        <button
-          type="button"
-          className="account-row-button"
-          disabled={!loads}
-          title={!loads ? undefined : `Load ${contract?.name ?? ticker} (${OWN_CHART_CLICK.hint}: its own chart)`}
-        >
-          {instrumentName(instrument)}
-        </button>
-      </td>
-      {children}
-    </tr>
-  );
-}
-
-function PositionsTable({
-  positions,
-  orders,
-  onLoad,
-  onLoadContract,
-  onPositionAction,
-}: {
-  positions: PositionRow[];
-  orders: OrderRow[];
-  onLoad: (symbol: string, ownChart: boolean) => void;
-  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
-  onPositionAction: (action: PositionAction) => void;
-}) {
-  // The holding whose menu a right click opened, and where
-  const [menu, setMenu] = useState<{ row: PositionRow; x: number; y: number } | null>(null);
-  return (
-    <div className="account-table-scroll" role="region" aria-label="Positions">
-      <table className="account-table">
-        <caption>Positions</caption>
-        <thead>
-          <tr>
-            <th>Symbol</th>
-            <th className="num account-col-shaded">Qty</th>
-            <th className="num">Avg Price</th>
-            <th className="num account-col-shaded">Cost</th>
-            <th className="num">Mkt Value</th>
-            <th className="num">Unrealized (%)</th>
-            <th className="num">Realized (%)</th>
-            <th aria-label="Close"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {sortPositions(positions).map((row) => (
-            <InstrumentRow
-              key={row.id}
-              instrument={row}
-              onLoad={onLoad}
-              target={positionTarget(row)}
-              onLoadContract={onLoadContract}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                setMenu({ row, x: event.clientX, y: event.clientY });
-              }}
-            >
-              <td className="num account-col-shaded">{formatQty(row.qty)}</td>
-              <td className="num">{formatAmount(row.avg_price)}</td>
-              <td className="num account-col-shaded">{formatAmount(row.cost)}</td>
-              <td className="num">{formatAmount(row.market_value)}</td>
-              <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
-              <Pnl amount={row.realized} percent={row.realized_pct} />
-              <td className="account-close">
-                {(["Close", "Close Half"] as const).map((label) => (
-                  <button
-                    key={label}
-                    type="button"
-                    title={`${label} ${instrumentName(row)}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onPositionAction({ row, kind: label === "Close Half" ? "half" : "close" });
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-                {(["stop", "trail"] as const).map((kind) => {
-                  const label = kind === "stop" ? "BE Stop" : "BE Trail";
-                  const reason = breakEvenDisabled(row, orders);
-                  return (
-                    <button
-                      key={kind}
-                      type="button"
-                      disabled={reason !== null}
-                      title={reason ?? `${label} ${instrumentName(row)}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onPositionAction({ row, kind: kind === "stop" ? "be-stop" : "be-trail" });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  title={`Create a stop loss and a take profit on ${instrumentName(row)}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onPositionAction({ row, kind: "bracket" });
-                  }}
-                >
-                  Bracket
-                </button>
-              </td>
-            </InstrumentRow>
-          ))}
-        </tbody>
-      </table>
-      {menu && (
-        <PositionMenu
-          row={menu.row}
-          orders={orders}
-          at={menu}
-          onAction={onPositionAction}
-          onClose={() => setMenu(null)}
-        />
-      )}
     </div>
   );
 }
