@@ -3,6 +3,7 @@ import {
   autoConfirms,
   canConfirm,
   describeContract,
+  describeIv,
   describeCost,
   openTitle,
   openAction,
@@ -498,5 +499,34 @@ describe("where the spot falls among the strikes", () => {
 
   test("with no rows there is nothing near", () => {
     expect(spotSlot([], 100)).toEqual({ before: 0, nearest: -1 });
+  });
+});
+
+describe("what the IV filter says of the underlying (spec 36)", () => {
+  test("shows the measures there are", () => {
+    expect(describeIv("SPY", { iv_rank: 0.8213, iv_hv_ratio: 1.9, iv_reject: null, iv_notices: [] })).toEqual({
+      measures: [
+        { label: "IV rank", value: "82%" },
+        { label: "IV / HV", value: "1.90" },
+      ],
+      warnings: [],
+    });
+  });
+
+  test("warns of the rejection, naming the ticker", () => {
+    expect(describeIv("spy", { iv_rank: 0.82, iv_reject: "IV rank 82% > 70%" }).warnings).toEqual([
+      "SPY IV rank 82% > 70%: options are expensive",
+    ]);
+  });
+
+  test("says which measure is unavailable, and leaves it out", () => {
+    expect(
+      describeIv("SPY", { iv_rank: null, iv_hv_ratio: 1.2, iv_reject: null, iv_notices: ["IV rank unavailable"] }),
+    ).toEqual({ measures: [{ label: "IV / HV", value: "1.20" }], warnings: ["IV rank unavailable"] });
+  });
+
+  test("says nothing with no cap set, or nothing answered yet", () => {
+    expect(describeIv("SPY", {})).toEqual({ measures: [], warnings: [] });
+    expect(describeIv("SPY", null)).toEqual({ measures: [], warnings: [] });
   });
 });

@@ -1090,6 +1090,10 @@ kbd {
   color: var(--text-muted);
 }
 
+.open-dialog-warning {
+  color: var(--warning);
+}
+
 .open-dialog-problem {
   min-height: 1.3em;
   color: var(--negative);

@@ -35,6 +35,8 @@ export type SettingKey =
   | 'opt_target_delta'
   | 'opt_num_strikes'
   | 'opt_allow_0dte'
+  | 'opt_max_iv_rank'
+  | 'opt_max_iv_hv_ratio'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -335,6 +337,29 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'boolean',
     options: BOOLEANS,
     effect: 'Read at each order',
+  },
+  {
+    key: 'opt_max_iv_rank', env: 'OPT_MAX_IV_RANK',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Max IV rank',
+    kind: 'number',
+    min: 0,
+    max: 1,
+    hint: 'A fraction: 0.7 is 70%. A contract you pick yourself is only warned about',
+    effect: 'Read at each order · Unset: no IV rank limit',
+  },
+  {
+    key: 'opt_max_iv_hv_ratio', env: 'OPT_MAX_IV_HV_RATIO',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Max IV / HV',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'Implied over historical volatility. A contract you pick yourself is only warned about',
+    effect: 'Read at each order · Unset: no IV / HV limit',
   },
 ]
 

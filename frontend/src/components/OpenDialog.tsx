@@ -11,6 +11,7 @@ import {
   type EntryQuote,
   formatDollars,
   describeContract,
+  describeIv,
   chainKey,
   expirationLabel,
   formatQuote,
@@ -178,6 +179,8 @@ export function OpenDialog({
           delta: chainDelta(manual, liveChain?.quotes ?? null, preview.option.con_id) ?? preview.option.delta,
         }
       : preview?.option
+  // The underlying's: the manual chain says it too, while a pick is previewed
+  const iv = describeIv(symbol, recorded ?? manual)
   const stale = price !== null && live?.stale === true
   const problem =
     quantity.type === 'invalid'
@@ -303,7 +306,20 @@ export function OpenDialog({
           <dd>{describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}</dd>
           <dt>Take profit</dt>
           <dd>{describeLeg(preview?.take_profit ?? null, preview?.take_profit_percent ?? null, 'target')}</dd>
+          {iv.measures.map((measure) => (
+            <Fragment key={measure.label}>
+              <dt>{measure.label}</dt>
+              <dd>{measure.value}</dd>
+            </Fragment>
+          ))}
         </dl>
+        {iv.warnings.length > 0 && (
+          <div className="open-dialog-warning" role="status">
+            {iv.warnings.map((warning) => (
+              <div key={warning}>{warning}</div>
+            ))}
+          </div>
+        )}
         <div className="open-dialog-problem" role="alert">
           {problem}
         </div>

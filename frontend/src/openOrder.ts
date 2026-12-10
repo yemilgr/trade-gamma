@@ -14,8 +14,20 @@ export type OpenOption = {
   con_id: number
 }
 
+/**
+ * What the IV filter says of an option's underlying (spec 36): all absent
+ * with no cap set, a measure null without data, `iv_reject` the reason
+ * without the ticker.
+ */
+export type IvReport = {
+  iv_rank?: number | null
+  iv_hv_ratio?: number | null
+  iv_reject?: string | null
+  iv_notices?: string[]
+}
+
 /** What the backend says an Open would send (`POST /api/orders/preview`). */
-export type OpenPreview = {
+export type OpenPreview = IvReport & {
   symbol: string
   side: Side
   mode: 'paper' | 'live'
@@ -124,6 +136,23 @@ export function describeCost(preview: OpenPreview): string {
   return `${preview.quantity.toLocaleString('en-US')} × ${formatDollars(preview.entry)}${times} = ${formatDollars(preview.cost)}`
 }
 
+/**
+ * The IV filter's part of the preview: a row per measure there is, and what
+ * to warn of, the rejection (a contract picked by hand still goes) and the
+ * measures with a cap but no data.
+ */
+export function describeIv(
+  symbol: string,
+  report: IvReport | null | undefined,
+): { measures: { label: string; value: string }[]; warnings: string[] } {
+  const { iv_rank: rank, iv_hv_ratio: ratio, iv_reject: reject, iv_notices: notices = [] } = report ?? {}
+  const measures = []
+  if (rank != null) measures.push({ label: 'IV rank', value: `${Math.round(rank * 100)}%` })
+  if (ratio != null) measures.push({ label: 'IV / HV', value: ratio.toFixed(2) })
+  const rejected = reject ? [`${symbol.trim().toUpperCase()} ${reject}: options are expensive`] : []
+  return { measures, warnings: [...rejected, ...notices] }
+}
+
 const EXPIRY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const STRIKE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
@@ -183,7 +212,7 @@ export type ChainContract = {
 
 export type ChainExpiration = { expiration: string; contracts: ChainContract[] }
 
-export type ManualChain = {
+export type ManualChain = IvReport & {
   selection: 'manual'
   spot: number
   // The contract auto would buy, null if none qualifies

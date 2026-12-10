@@ -4,8 +4,8 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Both fields saved, cleared and validated like the other options settings
-- [ ] Preview shows the measures, the rejection and the unavailable notice
-- [ ] vitest for the model; `npm run typecheck` and `npm run lint` pass
+- [x] Both fields saved, cleared and validated like the other options settings
+- [x] Preview shows the measures, the rejection and the unavailable notice
+- [x] vitest for the model; `npm run typecheck` and `npm run lint` pass
