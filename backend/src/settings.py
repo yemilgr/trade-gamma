@@ -28,10 +28,10 @@ class SettingError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    kind: str  # text, int, float, tickers, level, percent, choice, bool
+    kind: str  # text, int, float, tickers, level, optional, choice, bool
     low: float = 0
     high: float = 0
-    # A percent: low itself isn't valid; None (clearing it) always is
+    # An optional number: low itself isn't valid; None (clearing it) always is
     exclusive_low: bool = False
     choices: tuple[str, ...] = ()
 
@@ -54,21 +54,24 @@ FIELDS: dict[str, Field] = {
     "premarket_candles": Field("bool"),
     "log_level": Field("level"),
     # Trading (spec 25)
-    "order_budget_percent": Field("percent", 0, 100, exclusive_low=True),
-    "daily_loss_percent": Field("percent", 0, 100, exclusive_low=True),
+    "order_budget_percent": Field("optional", 0, 100, exclusive_low=True),
+    "daily_loss_percent": Field("optional", 0, 100, exclusive_low=True),
     "order_type": Field("choice", choices=ORDER_TYPES),
-    "order_sl_percent": Field("percent", 0, 100),
-    "order_tp_percent": Field("percent", 0, 100),
-    "opt_budget_percent": Field("percent", 0, 100, exclusive_low=True),
+    "order_sl_percent": Field("optional", 0, 100),
+    "order_tp_percent": Field("optional", 0, 100),
+    "opt_budget_percent": Field("optional", 0, 100, exclusive_low=True),
     "opt_order_type": Field("choice", choices=ORDER_TYPES),
-    "opt_sl_percent": Field("percent", 0, 100),
-    "opt_tp_percent": Field("percent", 0, 100),
+    "opt_sl_percent": Field("optional", 0, 100),
+    "opt_tp_percent": Field("optional", 0, 100),
     "opt_selection": Field("choice", choices=OPT_SELECTIONS),
     "opt_min_volume": Field("int", 0, 1_000_000),
     "opt_min_delta": Field("float", 0, 1),
     "opt_target_delta": Field("float", 0, 1),
     "opt_num_strikes": Field("int", 1, 100),
     "opt_allow_0dte": Field("bool"),
+    # The IV filter (spec 36). The ratio's high end is only a sanity bound
+    "opt_max_iv_rank": Field("optional", 0, 1),
+    "opt_max_iv_hv_ratio": Field("optional", 0, 100, exclusive_low=True),
 }
 
 
@@ -87,7 +90,7 @@ def _number(name: str, field: Field, value: Any):
 def _valid(name: str, field: Field, value: Any):
     if field.kind in ("int", "float"):
         return _number(name, field, value)
-    if field.kind == "percent":
+    if field.kind == "optional":
         if value is None:
             return None
         number = _number(name, field, value)

@@ -2,6 +2,7 @@
 
 import math
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,12 @@ def _env_percent(name: str) -> float | None:
     except ValueError:
         return None
     return value if math.isfinite(value) else None
+
+
+def _env_cap(name: str, valid: Callable[[float], bool]) -> float | None:
+    """Like `_env_percent`, None too for a number that isn't valid as a cap."""
+    value = _env_percent(name)
+    return value if value is not None and valid(value) else None
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -109,6 +116,9 @@ class Config:
     opt_target_delta: float = 0.40
     opt_num_strikes: int = 10
     opt_allow_0dte: bool = True
+    # The IV filter on what Buy Call / Buy Put buys (spec 36); unset disables
+    opt_max_iv_rank: float | None = None  # 0 to 1
+    opt_max_iv_hv_ratio: float | None = None  # over 0
     api_port: int = 8000
     log_level: str = "INFO"
 
@@ -147,6 +157,8 @@ class Config:
             opt_target_delta=_env_number("OPT_TARGET_DELTA", cls.opt_target_delta),
             opt_num_strikes=_env_number("OPT_NUM_STRIKES", cls.opt_num_strikes),
             opt_allow_0dte=_env_bool("OPT_ALLOW_0DTE", cls.opt_allow_0dte),
+            opt_max_iv_rank=_env_cap("OPT_MAX_IV_RANK", lambda cap: 0 <= cap <= 1),
+            opt_max_iv_hv_ratio=_env_cap("OPT_MAX_IV_HV_RATIO", lambda cap: cap > 0),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),
         )

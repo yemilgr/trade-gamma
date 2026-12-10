@@ -73,8 +73,8 @@ def test_a_watchlist_holds_30_tickers_at_most():
         validate({"gex_watchlist": [1]})
 
 
-def test_there_are_the_tables_29_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 29
+def test_there_are_the_tables_31_settings_and_not_the_port_nor_the_database():
+    assert len(FIELDS) == 31
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -258,14 +258,14 @@ def test_a_null_override_clears_an_environment_percent(serve, ports):
 
 
 TRADING_NAMES = ("opt_selection", "daily_loss_percent", "opt_budget_percent", "opt_order_type",
-                 "opt_sl_percent", "opt_tp_percent")
+                 "opt_sl_percent", "opt_tp_percent", "opt_max_iv_rank", "opt_max_iv_hv_ratio")
 
 
 def test_no_trading_setting_reloads_the_charts_nor_refreshes_a_consumer():
     from src.api import GEX_FIELDS, VISIBLE_FIELDS
 
     trading = {name for name in FIELDS if name.startswith("order_") or name in TRADING_NAMES}
-    assert len(trading) == 10
+    assert len(trading) == 12
     assert not trading & VISIBLE_FIELDS
     assert not trading & GEX_FIELDS
 
@@ -290,6 +290,44 @@ def test_the_option_selection_filters_are_in_range_and_the_0dte_flag_is_a_boolea
         with pytest.raises(SettingError) as raised:
             validate({field: bad})
         assert raised.value.field == field
+
+
+def test_the_iv_rank_s_cap_is_from_0_to_1_and_the_iv_hv_one_over_0():
+    for valid in (
+        {"opt_max_iv_rank": 0},
+        {"opt_max_iv_rank": 1},
+        {"opt_max_iv_hv_ratio": 0.1},
+        {"opt_max_iv_hv_ratio": 100},
+        {"opt_max_iv_rank": None, "opt_max_iv_hv_ratio": None},
+    ):
+        assert validate(valid) == valid
+    for field, bad in (
+        ("opt_max_iv_rank", -0.1),
+        ("opt_max_iv_rank", 70),
+        ("opt_max_iv_rank", "0.7"),
+        ("opt_max_iv_hv_ratio", 0),
+        ("opt_max_iv_hv_ratio", -1),
+        ("opt_max_iv_hv_ratio", 100.1),
+        ("opt_max_iv_hv_ratio", float("inf")),
+    ):
+        with pytest.raises(SettingError) as raised:
+            validate({field: bad})
+        assert raised.value.field == field
+
+
+def test_an_iv_cap_is_overridden_from_the_page_and_null_disables_it(serve, ports):
+    with serve(ports.listen(), opt_max_iv_rank=0.7) as client:
+        put = client.put("/api/settings", json={"opt_max_iv_rank": None, "opt_max_iv_hv_ratio": 1.5})
+        answer = client.get("/api/settings").json()
+        refused = client.put("/api/settings", json={"opt_max_iv_rank": 2})
+        kept_on = client.get("/api/settings").json()["effective"]
+
+    assert put.status_code == 204
+    assert (answer["env"]["opt_max_iv_rank"], answer["env"]["opt_max_iv_hv_ratio"]) == (0.7, None)
+    assert answer["effective"]["opt_max_iv_rank"] is None
+    assert answer["effective"]["opt_max_iv_hv_ratio"] == 1.5
+    assert (refused.status_code, refused.json()["field"]) == (422, "opt_max_iv_rank")
+    assert kept_on == answer["effective"]
 
 
 # Kept in the kept state (ADR 0013, spec 40)

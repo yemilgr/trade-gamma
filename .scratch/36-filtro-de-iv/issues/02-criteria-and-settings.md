@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Rank over its cap, ratio over its cap, both under, and a missing measure each give the right result
-- [ ] Both settings read from the environment and overridable from the page, `null` clearing one
-- [ ] Out-of-range overrides raise `SettingError(field)` and keep the previous set
-- [ ] Unset: nothing changes in `rank` or `reject_reason`
-- [ ] pytest
+- [x] Rank over its cap, ratio over its cap, both under, and a missing measure each give the right result
+- [x] Both settings read from the environment and overridable from the page, `null` clearing one
+- [x] Out-of-range overrides raise `SettingError(field)` and keep the previous set
+- [x] Unset: nothing changes in `rank` or `reject_reason`
+- [x] pytest

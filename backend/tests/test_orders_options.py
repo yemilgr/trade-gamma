@@ -3,12 +3,15 @@ of trade-kit (spec 25, ticket 04)."""
 
 import time
 
+import pytest
 from conftest import option_chain, option_key
 from ib_async import Option, OptionComputation
 from test_orders import TRADING as SHARES_TRADING
 from test_orders import account_of, paper_account, wait_for, with_trading
 
-from src.options import Criteria, Opt, rank, reject_reason, tally
+from src.config import Config
+from src.iv_context import IvContext
+from src.options import Criteria, Opt, criteria_of, rank, reject_context, reject_reason, tally
 
 # 10 % of the cash, 2576.40, is 257.64: an ask of 2.57 or less buys a contract
 TODAY, TOMORROW = "20261022", "20261023"
@@ -720,3 +723,37 @@ def test_an_option_ignores_the_shares_values(serve, ports, ib):
         ready(ib, client)
 
         assert refusal(buy(client)).startswith("Budget is not set")
+
+
+IV_CAPS = Criteria(max_iv_rank=0.70, max_iv_hv_ratio=1.5)
+
+
+@pytest.mark.parametrize(
+    "context, reason",
+    [
+        (IvContext(rank=0.82, ratio=1.2), "IV rank 82% > 70%"),
+        (IvContext(rank=0.40, ratio=1.9), "IV / HV 1.9 > 1.5"),
+        (IvContext(rank=0.70, ratio=1.5), None),
+        # Without data a measure refuses nothing, and the other still does
+        (IvContext(), None),
+        (IvContext(ratio=1.9), "IV / HV 1.9 > 1.5"),
+        (IvContext(rank=0.82), "IV rank 82% > 70%"),
+    ],
+)
+def test_the_iv_filter_rejects_a_measure_over_its_cap(context, reason):
+    assert reject_context(context, IV_CAPS) == reason
+
+
+def test_a_measure_without_a_cap_refuses_nothing():
+    expensive = IvContext(rank=1.0, ratio=9.0)
+
+    assert reject_context(expensive, Criteria()) is None
+    assert reject_context(expensive, Criteria(max_iv_rank=0.70)) == "IV rank 100% > 70%"
+    assert reject_context(expensive, Criteria(max_iv_hv_ratio=1.5)) == "IV / HV 9.0 > 1.5"
+
+
+def test_the_criteria_take_the_caps_of_the_settings():
+    criteria = criteria_of(Config(opt_max_iv_rank=0.6, opt_max_iv_hv_ratio=2.0))
+
+    assert (criteria.max_iv_rank, criteria.max_iv_hv_ratio) == (0.6, 2.0)
+    assert criteria_of(Config()) == Criteria()

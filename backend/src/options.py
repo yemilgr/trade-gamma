@@ -13,6 +13,7 @@ from statistics import mean
 from ib_async import Contract, Ticker
 
 from .config import Config
+from .iv_context import IvContext
 
 # Shares per contract
 CONTRACT_MULTIPLIER = 100
@@ -84,6 +85,10 @@ class Criteria:
     w_spread: float = 0.15
     w_iv: float = 0.2
 
+    # The IV filter's caps on the underlying (spec 36); None is disabled
+    max_iv_rank: float | None = None  # 0 to 1
+    max_iv_hv_ratio: float | None = None
+
     def __post_init__(self):
         if not 0 <= self.min_abs_delta < self.target_delta <= 1:
             raise ValueError(
@@ -103,6 +108,8 @@ def criteria_of(config: Config) -> Criteria:
         min_volume=config.opt_min_volume,
         min_abs_delta=config.opt_min_delta,
         target_delta=config.opt_target_delta,
+        max_iv_rank=config.opt_max_iv_rank,
+        max_iv_hv_ratio=config.opt_max_iv_hv_ratio,
     )
 
 
@@ -125,6 +132,18 @@ def reject_reason(op: Opt, budget: float | None, criteria: Criteria) -> str | No
         cost = op.ask * CONTRACT_MULTIPLIER
         if cost > budget:
             return f"budget ${cost:,.0f} > ${budget:,.0f}"
+    return None
+
+
+def reject_context(context: IvContext, criteria: Criteria) -> str | None:
+    """Why the underlying's options are too expensive to buy (spec 36), or
+    None: a measure over its cap. One without data or without a cap rejects
+    nothing."""
+    rank_cap, ratio_cap = criteria.max_iv_rank, criteria.max_iv_hv_ratio
+    if rank_cap is not None and context.rank is not None and context.rank > rank_cap:
+        return f"IV rank {context.rank:.0%} > {rank_cap:.0%}"
+    if ratio_cap is not None and context.ratio is not None and context.ratio > ratio_cap:
+        return f"IV / HV {context.ratio:.1f} > {ratio_cap:.1f}"
     return None
 
 

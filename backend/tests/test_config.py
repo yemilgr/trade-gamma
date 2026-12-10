@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from src import config
 from src.config import Config
 
@@ -145,3 +147,28 @@ def test_the_option_trading_settings_are_apart_from_the_shares(monkeypatch):
     config = Config.from_env(Path("/nonexistent"))
     assert (config.opt_budget_percent, config.opt_sl_percent, config.opt_tp_percent) == (3.0, 30.0, 60.0)
     assert config.opt_order_type == "MKT"
+
+
+def iv_caps(monkeypatch, rank: str | None, ratio: str | None):
+    for name, value in (("OPT_MAX_IV_RANK", rank), ("OPT_MAX_IV_HV_RATIO", ratio)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    loaded = Config.from_env(Path("/nonexistent"))
+    return loaded.opt_max_iv_rank, loaded.opt_max_iv_hv_ratio
+
+
+def test_the_iv_filter_s_caps_are_read_from_the_environment_and_unset_by_default(monkeypatch):
+    assert iv_caps(monkeypatch, None, None) == (None, None)
+    assert iv_caps(monkeypatch, "0.70", "1.5") == (0.70, 1.5)
+    # The ends of the rank are caps too
+    assert iv_caps(monkeypatch, "0", "3") == (0.0, 3.0)
+    assert iv_caps(monkeypatch, "1", "0.5") == (1.0, 0.5)
+
+
+@pytest.mark.parametrize(
+    "rank, ratio", [("high", ""), ("nan", "inf"), ("70", "0"), ("-0.1", "-1")]
+)
+def test_an_iv_cap_that_is_not_a_valid_one_is_disabled(monkeypatch, rank, ratio):
+    assert iv_caps(monkeypatch, rank, ratio) == (None, None)
