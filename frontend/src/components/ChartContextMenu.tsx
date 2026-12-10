@@ -11,11 +11,13 @@ type Props = {
   hasDrawings: boolean
   onResetView: () => void
   onRemoveAll: () => void
+  // Closes the chart; null for the only one
+  onCloseChart: (() => void) | null
   onClose: () => void
 }
 
-/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings. */
-export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onClose }: Props) {
+/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings, close it. */
+export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onCloseChart, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const { left, top } = menuPosition(at, pane)
   const close = useCallback(() => onClose(), [onClose])
@@ -62,6 +64,17 @@ export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveA
         }}
       >
         <span>Remove all drawings</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={onCloseChart === null}
+        onClick={() => {
+          onClose()
+          onCloseChart?.()
+        }}
+      >
+        <span>Close chart</span>
       </button>
     </div>
   )

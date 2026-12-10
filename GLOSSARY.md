@@ -110,7 +110,7 @@ El triángulo que un gráfico dibuja donde se ejecutó una orden de la cuenta, e
 _Evitar_: marcador (que es la Línea de orden), operación (que es una ejecución de la cinta), entrada/salida (la forma depende de la compra o venta, no del papel)
 
 **Disposición**:
-Cómo se reparte la vista entre uno y seis gráficos, con el tamaño de cada uno. Los gráficos que una disposición mayor añade nacen **vacíos** (sin ticker): el usuario se sitúa en uno y abre un ticker. Un clic en una fila de la Cuenta o de la watchlist la carga en el gráfico activo; con ⌘ enfoca el gráfico que ya lo muestra o, si ninguno, lo abre en uno vacío o agrandando la disposición (con seis ocupados, en el activo).
+Cómo se reparte la vista entre uno y seis gráficos, con el tamaño de cada uno. Un gráfico se cierra desde su menú del clic derecho, y la disposición pasa a la que queda sin su hueco; el último no se puede cerrar. Los gráficos que una disposición mayor añade nacen **vacíos** (sin ticker): el usuario se sitúa en uno y abre un ticker. Un clic en una fila de la Cuenta o de la watchlist la carga en el gráfico activo; con ⌘ enfoca el gráfico que ya lo muestra o, si ninguno, lo abre en uno vacío o agrandando la disposición (con seis ocupados, en el activo).
 _Evitar_: layout (en la UI sí se llama así), multiventana, plantilla
 
 **Gráfico activo**:

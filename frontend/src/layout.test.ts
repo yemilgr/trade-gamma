@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   chartCount,
   chartRects,
+  closeChart,
+  keysAfterClose,
   destinationOf,
   DIVIDER,
   dividers,
@@ -720,5 +722,60 @@ describe('destinationOf', () => {
     const found = to(six, ticker('G'))
     expect([found.how, found.index]).toEqual(['replace', 3])
     expect(found.layout).toBe(six)
+  })
+})
+
+describe('closeChart', () => {
+  const NAMES = ['A', 'B', 'C', 'D', 'E', 'F']
+  const of = (kind: LayoutKind, active = 0) =>
+    layout(kind, NAMES.slice(0, chartCount(kind)).map((s) => chart(s)), active)
+  const names = (l: Layout) => l.charts.map((c) => c.symbol)
+
+  test('every chart of every layout leaves the others, in a layout of one less', () => {
+    for (const kind of LAYOUT_KINDS) {
+      const before = of(kind)
+      if (chartCount(kind) === 1) continue
+      for (let index = 0; index < chartCount(kind); index++) {
+        const { layout: after, order } = closeChart(before, index)!
+        expect(chartCount(after.kind)).toBe(chartCount(kind) - 1)
+        expect(names(after)).toEqual(order.map((i) => NAMES[i]))
+        expect([...names(after)].sort()).toEqual(names(before).filter((_, i) => i !== index))
+        expect(after.active).toBeGreaterThanOrEqual(0)
+        expect(after.active).toBeLessThan(after.charts.length)
+      }
+    }
+  })
+
+  test('each chart stays in its place', () => {
+    const grid = closeChart(of('2x2'), 3)!.layout
+    // The large one is numbered first: C, below the two
+    expect([grid.kind, names(grid)]).toEqual(['2-top-1-bottom', ['C', 'A', 'B']])
+    expect(closeChart(of('2x2'), 0)!.layout.kind).toBe('1-top-2-bottom')
+    expect(closeChart(of('1-left-2-right'), 0)!.layout.kind).toBe('2-rows')
+    expect(closeChart(of('1-left-2-right'), 2)!.layout.kind).toBe('2-cols')
+    expect(closeChart(of('3-cols'), 1)!.layout.kind).toBe('2-cols')
+  })
+
+  test('with no layout shaped as what is left, 3 top and 2 bottom', () => {
+    const after = closeChart(of('2x3'), 2)!.layout
+    expect([after.kind, names(after)]).toEqual(['3-top-2-bottom', ['A', 'B', 'D', 'E', 'F']])
+  })
+
+  test('the active chart stays active; closed, the next one is, else the one before', () => {
+    const active = (l: Layout) => l.charts[l.active].symbol
+    expect(active(closeChart(of('3-cols', 2), 0)!.layout)).toBe('C')
+    expect(active(closeChart(of('3-cols', 1), 1)!.layout)).toBe('C')
+    expect(active(closeChart(of('3-cols', 2), 2)!.layout)).toBe('B')
+  })
+
+  test("the only chart can't be closed, nor one not shown", () => {
+    expect(closeChart(of('1'), 0)).toBeNull()
+    expect(closeChart(of('2-cols'), 2)).toBeNull()
+    expect(closeChart(of('2-cols'), -1)).toBeNull()
+  })
+
+  test("the closed chart's key goes last", () => {
+    const { order } = closeChart(of('3-cols'), 1)!
+    expect(keysAfterClose([0, 1, 2, 3, 4, 5], order, 1)).toEqual([0, 2, 3, 4, 5, 1])
   })
 })

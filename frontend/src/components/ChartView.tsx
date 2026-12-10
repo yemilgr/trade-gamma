@@ -179,7 +179,7 @@ function profileError(symbol: string, error: unknown): string | null {
 }
 
 type Props = {
-  // Its place among the layout's charts
+  // Its place among the layout's charts, which changes when one before it is closed
   index: number
   // Its ticker and interval to open with, and its layers
   config: ChartConfig
@@ -262,6 +262,8 @@ type Props = {
   onDrawingSelect: (id: string | null) => void
   // The right click menu's "Remove all drawings" (the page asks to confirm)
   onRemoveAllDrawings: () => void
+  // The right click menu's "Close chart", by its index; null for the only one
+  onClose: ((index: number) => void) | null
   ref?: Ref<ChartViewHandle>
 }
 
@@ -318,6 +320,7 @@ export function ChartView({
   onDrawingCreated,
   onDrawingSelect,
   onRemoveAllDrawings,
+  onClose,
   ref,
 }: Props) {
   // What was asked for, and what the chart shows: the last one that loaded
@@ -381,6 +384,11 @@ export function ChartView({
   // The ticker last chosen in the launcher (or the one the chart opened
   // with), remembered with its name once its candles load
   const chosen = useRef<Ticker>(initialTicker)
+  // The index as it is now: a move to another place doesn't load the candles again
+  const indexRef = useRef(index)
+  useEffect(() => {
+    indexRef.current = index
+  }, [index])
 
   useEffect(() => {
     if (inContract || idle) return
@@ -395,7 +403,7 @@ export function ChartView({
           chosen.current.symbol === requested.symbol
             ? chosen.current
             : typedTicker(requested.symbol)
-        onLoaded(index, ticker, requested.interval)
+        onLoaded(indexRef.current, ticker, requested.interval)
       },
       (failure: unknown) => {
         if (current) setError(loadError(requested.symbol, failure))
@@ -404,7 +412,7 @@ export function ChartView({
     return () => {
       current = false
     }
-  }, [requested, session, comebacks, index, onLoaded, inContract, idle])
+  }, [requested, session, comebacks, onLoaded, inContract, idle])
 
   // The daily candles the moving averages on the daily source need; not on a 1d chart or a contract's
   const needsDaily = MA_IDS.some((id) => config.maSources[id] === 'daily') && requested.interval !== '1d' && !inContract && !idle
@@ -1067,6 +1075,7 @@ export function ChartView({
           onDrawingSelect(null)
         }}
         onRemoveAllDrawings={onRemoveAllDrawings}
+        onCloseChart={onClose && (() => onClose(index))}
         onNeedEarlier={needEarlier}
         orderLines={linesShown ? orderLines : NO_ORDER_LINES}
         orderPending={linesShown ? orderPending : NO_MOVES}

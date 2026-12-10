@@ -97,6 +97,9 @@ import { remember, typedTicker, type Ticker } from './launcher.ts'
 import {
   chartCount,
   destinationOf,
+  MAX_CHARTS,
+  closeChart,
+  keysAfterClose,
   loadLayout,
   saveLayout,
   setActive,
@@ -416,6 +419,8 @@ function App() {
   // Whether the active chart takes the whole layout: not kept, and undone by
   // another layout
   const [maximized, setMaximized] = useState(false)
+  // Each chart's key by its place, which goes with it when one before it is closed
+  const [chartKeys, setChartKeys] = useState(() => Array.from({ length: MAX_CHARTS }, (_, key) => key))
   // The drawings of each ticker as last loaded, with each change since: on
   // screen at once, saved in the backend as it can be
   const [drawingsOf, setDrawingsOf] = useState<Record<string, Drawing[]>>({})
@@ -873,6 +878,26 @@ function App() {
     const next = setKind(layout, kind)
     if (next.active !== layout.active) putDrawingToolAway()
     setLayout(next)
+  }
+
+  // A chart closed from its menu: the others keep what they show, in the layout left
+  const closeChartAt = (index: number) => {
+    const closed = closeChart(layout, index)
+    if (!closed) return
+    const { order } = closed
+    setLayout(closed.layout)
+    setChartKeys((keys) => keysAfterClose(keys, order, index))
+    setReports((before) => order.map((i) => before[i]))
+    setMaximized(false)
+    putDrawingToolAway()
+    // What's asked of a chart by its index
+    setArmed(null)
+    bracketAsks.drop()
+    setBracket((before) => {
+      if (!before) return before
+      const chart = order.indexOf(before.chart)
+      return chart < 0 ? null : { ...before, chart }
+    })
   }
 
   const keepSizes = useCallback((sizes: Sizes) => {
@@ -1863,6 +1888,7 @@ function App() {
         />
         <LayoutGrid
           layout={layout}
+          keys={chartKeys}
           maximized={maximized}
           labels={shownCharts.map((index) => {
             const asked = reports[index]?.requested ?? layout.charts[index]
@@ -1878,7 +1904,7 @@ function App() {
             const isActive = index === active
             return (
               <ChartView
-                key={index}
+                key={chartKeys[index]}
                 ref={(handle) => {
                   chartRefs.current[index] = handle
                 }}
@@ -1941,6 +1967,7 @@ function App() {
                 onDrawingCreated={drawingCreated}
                 onDrawingSelect={setSelectedDrawing}
                 onRemoveAllDrawings={() => setConfirmRemoveAll(true)}
+                onClose={shownCount > 1 ? closeChartAt : null}
               />
             )
           }}

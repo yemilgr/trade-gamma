@@ -1,7 +1,7 @@
-// The chart's right click menu (reset the view, remove all drawings): where it opens
+// The chart's right click menu (reset the view, remove all drawings, close the chart): where it opens
 
 export const MENU_WIDTH = 200
-export const MENU_HEIGHT = 68
+export const MENU_HEIGHT = 96
 
 /** Where the menu's corner goes: at the click, moved back in when it would run past the pane's right or bottom edge. */
 export function menuPosition(

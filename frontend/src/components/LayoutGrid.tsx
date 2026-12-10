@@ -25,6 +25,8 @@ import { chartStep, isMaximizeClick, NEXT_CHART } from '../shortcut.ts'
 
 type Props = {
   layout: Layout
+  // Each place's chart key, by its index: a chart that moves to another place stays
+  keys: readonly number[]
   // Whether the active chart takes the whole area, the others hidden but
   // kept, still hearing their data
   maximized: boolean
@@ -80,13 +82,13 @@ function dividerStyle({ direction, x, y, length }: Divider): CSSProperties {
  * The layout's charts, each where its tree puts it, at its sizes, with a
  * divider between the children of each split: dragged, it resizes them as
  * it goes (no chart under its least), kept once let go of; a double click
- * shares them out equally. The charts are siblings keyed by their index,
- * so one that stays in another layout isn't made again. The active one,
+ * shares them out equally. The charts are siblings,  * so one that stays in another layout isn't made again: they're keyed by
+ * keys, which follow a chart when one before it is closed. The active one,
  * with more than one shown, is outlined; maximized, it alone is shown.
  * ⌥+click on a chart maximizes it or restores the layout. With the focus on a chart, Tab (maximized too) activates the next one (Shift+Tab the one
  * before), and the focus follows the active chart wherever it goes.
  */
-export function LayoutGrid({ layout, maximized, labels, onActivate, onToggleMaximize, onSizes, children }: Props) {
+export function LayoutGrid({ layout, keys, maximized, labels, onActivate, onToggleMaximize, onSizes, children }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const cells = useRef<(HTMLDivElement | null)[]>([])
   const drag = useRef<Drag | null>(null)
@@ -168,7 +170,7 @@ export function LayoutGrid({ layout, maximized, labels, onActivate, onToggleMaxi
     >
       {rects.map((rect, index) => (
         <div
-          key={index}
+          key={keys[index]}
           className={
             several && index === layout.active ? 'layout-cell layout-cell-active' : 'layout-cell'
           }

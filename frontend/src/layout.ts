@@ -344,6 +344,73 @@ const GROWN: Partial<Record<number, LayoutKind>> = {
   5: '3x2',
 }
 
+/** The tree without the chart's slot, a split left with one child being that child; null if none is left. */
+function without(node: Node, chart: number): Node | null {
+  if (!isSplit(node)) return node.chart === chart ? null : node
+  const children = node.children.flatMap((child) => without(child, chart) ?? [])
+  return children.length > 1 ? { ...node, children } : (children[0] ?? null)
+}
+
+/** Whether two trees split the area alike, whatever their charts' numbers. */
+function sameShape(a: Node, b: Node): boolean {
+  if (!isSplit(a) || !isSplit(b)) return !isSplit(a) && !isSplit(b)
+  return (
+    a.direction === b.direction &&
+    a.children.length === b.children.length &&
+    a.children.every((child, i) => sameShape(child, b.children[i]))
+  )
+}
+
+/** The tree's chart numbers, in the order its slots come. */
+function slotCharts(node: Node): number[] {
+  return isSplit(node) ? node.children.flatMap(slotCharts) : [node.chart]
+}
+
+// The layout of 5 charts when no layout is shaped as what is left: closing
+// one of the 2 × 3 grid
+const NO_SHAPE: LayoutKind = '3-top-2-bottom'
+
+/**
+ * Layout without the chart at index: the layout shaped as what is left of
+ * its tree, each chart staying in its place. order says the index each of
+ * the new charts had. The active one stays so; if it was the one closed, the
+ * next in order is, else the one before. Null with one chart (it can't be
+ * closed) or an index not shown.
+ */
+export function closeChart(layout: Layout, index: number): { layout: Layout; order: number[] } | null {
+  const count = chartCount(layout.kind)
+  if (count < 2 || !Number.isInteger(index) || index < 0 || index >= count) return null
+  const left = without(CATALOG[layout.kind], index)!
+  const shaped = LAYOUT_KINDS.find((kind) => sameShape(CATALOG[kind], left))
+  const rest = Array.from({ length: count }, (_, i) => i).filter((i) => i !== index)
+  let order = rest
+  if (shaped) {
+    const from = slotCharts(left)
+    order = []
+    slotCharts(CATALOG[shaped]).forEach((chart, i) => {
+      order[chart] = from[i]
+    })
+  }
+  const active = layout.active === index ? rest[Math.min(index, rest.length - 1)] : layout.active
+  return {
+    layout: {
+      ...layout,
+      kind: shaped ?? NO_SHAPE,
+      charts: order.map((i) => layout.charts[i]),
+      active: order.indexOf(active),
+    },
+    order,
+  }
+}
+
+/**
+ * Each place's chart key after closeChart gave order: the charts left keep
+ * theirs, and the closed one's goes last, so a chart added later is new.
+ */
+export function keysAfterClose(keys: readonly number[], order: readonly number[], index: number): number[] {
+  return [...order.map((i) => keys[i]), ...keys.slice(order.length + 1), keys[index]]
+}
+
 // Where a ticker or contract clicked goes: the chart already showing it, an
 // empty one, one the layout grows by, or with no room the active one
 export type Destination = {
