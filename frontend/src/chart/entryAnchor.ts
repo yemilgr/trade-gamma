@@ -7,8 +7,8 @@ import type {
   Time,
 } from 'lightweight-charts'
 
-/** Where an entry is on the pane, in CSS pixels, and the pane's height. */
-export type EntryAnchor = { y: number; height: number }
+/** Where an entry is on the pane, in CSS pixels, the pane's height and the width of the price axis at its right. */
+export type EntryAnchor = { y: number; height: number; axis: number }
 
 type Listener = (anchor: EntryAnchor | null) => void
 
@@ -44,8 +44,12 @@ export class AnchoredPrimitive implements ISeriesPrimitive<Time> {
     const { series, chart, listener, told } = this
     if (!series || !chart || !listener) return
     const y = price === null ? null : series.priceToCoordinate(price)
-    const anchor = y === null ? null : { y: Math.round(y), height: chart.paneSize().height }
-    if (anchor === told || (anchor && told && anchor.y === told.y && anchor.height === told.height)) return
+    const anchor =
+      y === null
+        ? null
+        : { y: Math.round(y), height: chart.paneSize().height, axis: chart.priceScale('right').width() }
+    const same = anchor && told && anchor.y === told.y && anchor.height === told.height && anchor.axis === told.axis
+    if (anchor === told || same) return
     this.told = anchor
     listener(anchor)
   }

@@ -1,4 +1,5 @@
 import type { LegKind } from '../bracket.ts'
+import type { EntryAnchor } from '../chart/entryAnchor.ts'
 import type { Click, PendingBracket, TransmitBar } from '../pendingBracket.ts'
 
 /** A pending Bracket as its chart draws it, and what hears the chart's gestures. */
@@ -21,11 +22,11 @@ const HEIGHT = 56
  * with why Transmit is off, or what is resent. Kept on the pane when the entry
  * is off it. Enter never transmits.
  */
-export function PendingBracketBar({ bracket, y, height }: { bracket: BracketOnChart; y: number; height: number }) {
+export function PendingBracketBar({ bracket, y, height, axis }: { bracket: BracketOnChart } & EntryAnchor) {
   const { bar, mode, pending, onTransmit, onDiscard } = bracket
   const top = Math.max(4, Math.min(y - 14, height - HEIGHT))
   return (
-    <div className="pending-bar" style={{ top }} role="group" aria-label={`Pending Bracket on ${pending.name}`}>
+    <div className="pending-bar" style={{ top, right: axis + 8 }} role="group" aria-label={`Pending Bracket on ${pending.name}`}>
       <div className="pending-bar-actions">
         {mode && <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>}
         <button
