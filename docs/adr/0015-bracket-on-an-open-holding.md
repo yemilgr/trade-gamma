@@ -1,6 +1,6 @@
 # 15. A Bracket can be put on a holding that is already open
 
-Date: 2026-11-18 · Status: accepted · Amends 0010 in "one order at a time"
+Date: 2026-11-18 · Status: accepted, amended by 0022 · Amends 0010 in "one order at a time"
 
 ## Context
 
