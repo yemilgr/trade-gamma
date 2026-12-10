@@ -39,17 +39,23 @@ describe('crossingText', () => {
 
 describe('the switches', () => {
   it('are all off with nothing kept', () => {
-    expect(alertPrefsOf(undefined)).toEqual({ lines: false })
-    expect(alertPrefsOf({ lines: 'yes' })).toEqual({ lines: false })
-    expect(alertPrefsOf({ version: 1, lines: true })).toEqual({ lines: true })
+    expect(alertPrefsOf(undefined)).toMatchObject({ lines: false })
+    expect(alertPrefsOf({ lines: 'yes' })).toMatchObject({ lines: false })
+    expect(alertPrefsOf({ version: 1, lines: true })).toMatchObject({ lines: true })
+  })
+
+  it('have the sound on unless it was turned off', () => {
+    expect(alertPrefsOf(undefined).sound).toBe(true)
+    expect(alertPrefsOf({ version: 1, lines: true }).sound).toBe(true)
+    expect(alertPrefsOf({ version: 1, sound: false }).sound).toBe(false)
   })
 
   it('are kept under alerts', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
-    saveAlertPrefs({ lines: true })
-    expect(loadAlertPrefs()).toEqual({ lines: true })
-    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, lines: true })
+    saveAlertPrefs({ lines: true, sound: false })
+    expect(loadAlertPrefs()).toEqual({ lines: true, sound: false })
+    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, lines: true, sound: false })
   })
 })
 

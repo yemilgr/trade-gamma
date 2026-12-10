@@ -14,14 +14,18 @@ export const ALERT_SWITCHES = [{ id: 'lines', name: 'Horizontal lines' }] as con
 
 export type AlertSwitch = (typeof ALERT_SWITCHES)[number]['id']
 
-export type AlertPrefs = Record<AlertSwitch, boolean>
+export type AlertSwitches = Record<AlertSwitch, boolean>
+
+// What is kept: the switches, and whether an alert sounds (on at first)
+export type AlertPrefs = AlertSwitches & { sound: boolean }
 
 const KEY = 'alerts'
 
-/** What a kept value holds: a switch it keeps no valid value for is off. */
+/** What a kept value holds: a switch it keeps no valid value for is off, the sound on. */
 export function alertPrefsOf(value: unknown): AlertPrefs {
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  return Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, kept[id] === true])) as AlertPrefs
+  const on = Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, kept[id] === true])) as AlertSwitches
+  return { ...on, sound: kept.sound !== false }
 }
 
 export function loadAlertPrefs(): AlertPrefs {
@@ -72,7 +76,7 @@ export type LevelSources = {
 }
 
 /** A ticker's levels of the switches that are on. */
-export function alertLevels(on: AlertPrefs, { drawings }: LevelSources): AlertLevel[] {
+export function alertLevels(on: AlertSwitches, { drawings }: LevelSources): AlertLevel[] {
   const lines = on.lines ? (drawings ?? []) : []
   return lines.flatMap((drawing) =>
     drawing.kind === 'hline' ? [{ key: `hline:${drawing.id}`, name: 'line', price: drawing.price }] : [],
