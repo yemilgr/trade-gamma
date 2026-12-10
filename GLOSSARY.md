@@ -329,3 +329,15 @@ _Evitar_: error de orden, fallo
 
 **Selección de contrato**:
 Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto y el Límite de pérdida diaria rigen en las dos.
+
+**IV Rank**:
+Dónde está la volatilidad implícita actual del subyacente entre la más baja y la más alta de su último año, de 0 a 100 %. Es del subyacente, no de un contrato.
+_Evitar_: percentil de IV (que cuenta los días por debajo, y no se calcula)
+
+**IV / HV**:
+La volatilidad implícita actual del subyacente entre su volatilidad histórica (la realizada de 30 días que calcula IB): por encima de 1, las opciones descuentan más movimiento del que ha habido.
+_Evitar_: prima de volatilidad, spread de volatilidad (spread es el del bid/ask)
+
+**Filtro de IV**:
+Los topes opcionales de IV Rank y de IV / HV por encima de los cuales no se compra una opción del subyacente, porque está cara. Con la Selección automática rechaza la Apertura; un contrato elegido a mano solo se avisa. Una medida sin datos no rechaza, se avisa de que falta. Sin topes configurados no existe.
+_Evitar_: chequeo de IV, filtro de contrato (los de volumen, delta y spread miran cada contrato)

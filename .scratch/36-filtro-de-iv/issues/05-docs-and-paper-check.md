@@ -6,6 +6,20 @@
 
 **Status:** ready-for-human
 
-- [ ] ARCHITECTURE.md, GLOSSARY.md and CLAUDE.md up to date
+- [x] ARCHITECTURE.md, GLOSSARY.md and CLAUDE.md up to date
 - [ ] Both histories checked in PAPER on an ETF, a stock and an index
 - [ ] What IB actually did recorded in the spec, replacing the assumptions
+
+## Comments
+
+Documentación hecha. CLAUDE.md no cambia: no hay ningún fichero de tests nuevo en el frontend. Queda por comprobar a mano, con TWS en PAPER:
+
+- Poner `Max IV rank` y `Max IV / HV` en Settings (sin topes no se pide nada a IB).
+- En un ETF (SPY), una acción y un índice (SPX, NDX): que llegan las barras diarias de `OPTION_IMPLIED_VOLATILITY` y `HISTORICAL_VOLATILITY`, y que IV Rank e IV / HV de la vista previa cuadran con los de TWS.
+- Con un tope muy bajo: en selección automática, Buy Call / Buy Put se rechaza (también con Ctrl+Shift+C / P); en manual, solo avisa y la orden sale.
+- Una petición de volatilidad sin respuesta puede retrasar un Buy Call / Buy Put 30 s (la vista previa, la orden y la cadena manual la esperan). No se guarda, así que el siguiente intento vuelve a esperar.
+- Una respuesta sin barras (por ejemplo, un error de pacing o la falta de suscripción) se guarda una hora: durante ese tiempo el filtro no rechaza por esa medida y solo avisa `unavailable`, hasta que caduque o se reconecte con IB.
+- Qué código de error da IB sin la suscripción (mirar el log).
+- Que estas peticiones no dejan sin cupo de datos históricos a las velas (`candles.py`), abriendo varios tickers seguidos.
+- Si 0.70 y 1.5 son topes razonables, sobre todo en 0DTE.
+- Anotar en la spec lo que hizo IB, en lugar de las suposiciones.

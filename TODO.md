@@ -17,7 +17,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
   Calcular el GEX total del snapshot (suma con signo de call GEX menos put GEX de todos los strikes, por expiración y acumulado) y el gamma neto del mercado, y mostrarlos como cifras en el menú **gex** o en la leyenda del gráfico (`Net GEX +$2.1B`, positivo o negativo con su color), para saber de un vistazo si el régimen es de gamma positivo (dealers estabilizan) o negativo (amplifican). Puro en `gex.py` sobre `models.Snapshot`, como las barras y el zero gamma, así que las grabaciones también lo tendrían; a decidir: unidades ($ por 1 % de movimiento, como las barras), si incluye las dos expiraciones o solo la 1.ª, y verlo a lo largo del día junto a la "Evolución del GEX".
 - [ ] **Skew e IV:** IV rank, skew call/put, put/call ratio y volumen/OI inusual por strike (la cadena ya se descarga).
 - [ ] **Greeks de la cartera:** delta, theta y gamma netos de las posiciones abiertas, con simulador de P&L por precio.
-- [ ] **Chequeo de IV antes de comprar:** en Buy Call / Buy Put, avisar si la IV está inflada, además de delta y spread.
+- [ ] **Chequeo de IV antes de comprar:** en Buy Call / Buy Put, avisar si la IV está inflada, además de delta y spread. Hecho como el Filtro de IV (IV Rank e IV / HV, spec 36); falta comprobarlo en PAPER (ticket 05) para marcarlo.
 
 ## Ejecución y riesgo
 
