@@ -8,8 +8,8 @@ type Props = {
 }
 
 /**
- * IB's rejections of our orders and the fills of the account as popups in a corner of the window: the
- * newest nearest it, each leaving after `prefs.seconds` (never with 0), a
+ * IB's rejections of our orders, the fills of the account and the alerts as popups in a corner of the
+ * window: the newest nearest it, each leaving after `prefs.seconds` (never with 0), a
  * hover or the focus inside it holding it on screen, and its Dismiss button.
  */
 export function ToastStack({ toasts, prefs, onDismiss }: Props) {

@@ -1,3 +1,4 @@
+import type { AlertPrefs } from '../alerts.ts'
 import type { GexLayers } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indicators.ts'
@@ -10,6 +11,7 @@ import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
+import { AlertsMenu } from './AlertsMenu.tsx'
 import { GexMenu } from './GexMenu.tsx'
 import { SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
@@ -60,6 +62,8 @@ type Props = {
   // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
+  // What pops up an alert, one for the whole app
+  alertPrefs: AlertPrefs
   // The page's theme
   theme: ThemeId
   // Whether a change to the drawings waits to be saved, the backend down or failing
@@ -87,6 +91,7 @@ type Props = {
   onAtrPercents: (percents: readonly AtrPercent[]) => void
   onMaSource: (id: MaId, source: MaSource) => void
   onFillMarks: (on: boolean) => void
+  onAlertPrefs: (prefs: AlertPrefs) => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -113,6 +118,7 @@ export function TopBar({
   maSources,
   fillMarks,
   indicatorStatuses,
+  alertPrefs,
   theme,
   drawingsUnsaved,
   watchlistUnsaved,
@@ -134,6 +140,7 @@ export function TopBar({
   onAtrPercents,
   onMaSource,
   onFillMarks,
+  onAlertPrefs,
   onTheme,
 }: Props) {
   return (
@@ -189,6 +196,7 @@ export function TopBar({
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
       />
+      <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}

@@ -46,10 +46,28 @@ describe('parseSeconds', () => {
 })
 
 describe('shownToasts', () => {
+  const of = (kinds: ('error' | 'info' | 'alert')[]) => kinds.map((kind, i) => ({ key: `${kind}${i}`, kind }))
+  const keys = (shown: { key: string }[]) => shown.map((t) => t.key)
+
   it('keeps the newest', () => {
-    const all = Array.from({ length: MAX_TOASTS + 2 }, (_, i) => i)
+    const all = of(Array.from({ length: MAX_TOASTS + 2 }, () => 'info'))
     expect(shownToasts(all)).toEqual(all.slice(2))
-    expect(shownToasts([1, 2])).toEqual([1, 2])
+    expect(shownToasts(all.slice(0, 2))).toEqual(all.slice(0, 2))
+  })
+
+  it('takes alerts and infos off before errors, oldest first', () => {
+    const all = of(['error', 'info', 'error', 'alert', 'alert', 'alert', 'alert'])
+    expect(keys(shownToasts(all))).toEqual(['error0', 'error2', 'alert4', 'alert5', 'alert6'])
+  })
+
+  it('does not show an alert in the place of a rejection', () => {
+    const all = of(['error', 'error', 'error', 'error', 'error', 'alert'])
+    expect(keys(shownToasts(all))).toEqual(['error0', 'error1', 'error2', 'error3', 'error4'])
+  })
+
+  it('keeps the newest errors when they are all that is left', () => {
+    const all = of(['error', 'error', 'error', 'error', 'error', 'error'])
+    expect(keys(shownToasts(all))).toEqual(keys(all.slice(1)))
   })
 })
 

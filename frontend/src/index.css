@@ -1741,6 +1741,10 @@ kbd {
   border-left-color: var(--positive);
 }
 
+.toast-alert {
+  border-left-color: var(--warning);
+}
+
 .toast-text {
   overflow-wrap: anywhere;
 }

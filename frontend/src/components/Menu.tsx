@@ -49,7 +49,8 @@ export function Menu({
         onClick={() => setOpen(!open)}
       >
         <span className="field-icon">{icon}</span>
-        <span className="visually-hidden">{label} </span>
+        {/* A button that says its name isn't read twice */}
+        {summary !== label && <span className="visually-hidden">{label} </span>}
         {summary}
         <span className="menu-caret" aria-hidden="true">
           ▾

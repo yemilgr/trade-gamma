@@ -31,6 +31,7 @@ KEPT_STATE_KEYS = frozenset(
         "bracket",
         "chart-colors",
         "position-tabs",
+        "alerts",
     }
 )
 # The most a value's JSON takes, in bytes

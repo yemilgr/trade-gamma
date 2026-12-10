@@ -48,8 +48,8 @@ export function parseSeconds(text: string): ParsedSeconds {
   return { ok: true, value: Number(trimmed) }
 }
 
-/** A popup: an error (IB's rejection) or an info (a fill), told apart by its colour. */
-export type Toast = { key: string; kind: 'error' | 'info'; text: string }
+/** A popup: an error (IB's rejection), an info (a fill) or an alert (spec 56), told apart by its colour. */
+export type Toast = { key: string; kind: 'error' | 'info' | 'alert'; text: string }
 
 /** The popups with this one added, newest last; one with a key already shown isn't again. */
 export function toastsAfter(shown: Toast[], toast: Toast): Toast[] {
@@ -60,9 +60,13 @@ export function dismissToast(shown: Toast[], key: string): Toast[] {
   return shown.filter((s) => s.key !== key)
 }
 
-/** The newest popups that fit, oldest first. */
-export function shownToasts<T>(all: readonly T[]): T[] {
-  return all.slice(-MAX_TOASTS)
+/**
+ * The popups that fit, oldest first: past the most, the oldest alerts and
+ * infos go before any error, so none of them takes a rejection off screen.
+ */
+export function shownToasts<T extends Pick<Toast, 'kind'>>(all: readonly T[]): T[] {
+  let over = all.length - MAX_TOASTS
+  return all.filter((toast) => toast.kind === 'error' || over-- <= 0).slice(-MAX_TOASTS)
 }
 
 export function loadToastPrefs(): ToastPrefs {

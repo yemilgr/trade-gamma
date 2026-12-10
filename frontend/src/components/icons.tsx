@@ -88,6 +88,16 @@ export function ThemeGlyph() {
   )
 }
 
+/** The alerts: a bell. */
+export function AlertsGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M4 14.5h12l-1.5-2V8.5a4.5 4.5 0 0 0-9 0v4z" {...stroke} strokeLinejoin="round" />
+      <path d="M8.5 17h3" {...stroke} strokeLinecap="round" />
+    </Icon>
+  )
+}
+
 // The legend's maximize button, on a 12 × 12 grid
 
 /** Maximize: two corners out, to the whole layout. */

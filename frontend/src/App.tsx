@@ -12,6 +12,8 @@ import {
   type TradingLimits,
 } from './account.ts'
 import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
+import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
+import { useAlerts } from './useAlerts.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
@@ -325,6 +327,16 @@ function App() {
     (key: string) => setToasts((shown) => dismissToastOf(shown, key)),
     [],
   )
+  // What pops up an alert (spec 56), kept
+  const [alertPrefs, setAlertPrefs] = useState(loadAlertPrefs)
+  const chooseAlertPrefs = useCallback((prefs: AlertPrefs) => {
+    setAlertPrefs(prefs)
+    saveAlertPrefs(prefs)
+  }, [])
+  const noticeAlert = useCallback((text: string) => {
+    const serial = fillSerial.current++
+    setToasts((shown) => toastsAfter(shown, { key: `alert:${serial}`, kind: 'alert', text }))
+  }, [])
   // The candle and background colors each theme overrides, kept
   const [chartColors, setChartColors] = useState<ChartColorOverrides>(loadChartColors)
   const chooseChartColors = useCallback(
@@ -556,6 +568,7 @@ function App() {
         } else if (key === 'layout') setLayout(loadLayout())
         else if (key === 'recents') setRecents(loadRecents())
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
+        else if (key === 'alerts') setAlertPrefs(loadAlertPrefs())
         else if (key === 'chart-colors') setChartColors(loadChartColors())
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'position-tabs') setPositionTabs(loadPositionTabs())
@@ -1282,8 +1295,20 @@ function App() {
     }
   }, [backendBacks, comebacks, watchlistReloads, watchlistQueue, watchlistFlushed])
 
-  // After the machine slept the charts missed candles: load them again
-  const onWake = useCallback(() => setComebacks((n) => n + 1), [])
+  // The alerts of the live prices, of the tickers the charts show
+  const { onPrice: alertOnPrice, reset: resetAlerts } = useAlerts({
+    prefs: alertPrefs,
+    status: heard,
+    charts: reports,
+    drawingsOf,
+    onAlert: noticeAlert,
+  })
+  // After the machine slept the charts missed candles: load them again, and
+  // what the price passed meanwhile is no crossing
+  const onWake = useCallback(() => {
+    resetAlerts()
+    setComebacks((n) => n + 1)
+  }, [resetAlerts])
   useWake(onWake)
 
   // Each message goes to its ticker's data, a candle to the charts of its
@@ -1313,7 +1338,10 @@ function App() {
       setQuotes(message.quotes)
       setQuotesStale(message.stale)
     }
-    else setTickers((before) => receive(before, message))
+    else {
+      if (message.type === 'spot') alertOnPrice(message.symbol, message.price)
+      setTickers((before) => receive(before, message))
+    }
   }, sidebar.open, entryWatch, chainWatch, logsPanel.open)
   // The trading limits in effect are asked again each time /ws connects: the backend applies the
   // settings kept, with or without a page, so what was in force may have changed
@@ -1738,6 +1766,8 @@ function App() {
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
           onTheme={chooseTheme}
+          alertPrefs={alertPrefs}
+          onAlertPrefs={chooseAlertPrefs}
         />
       </PopupReport>
       {launcher !== null && (
