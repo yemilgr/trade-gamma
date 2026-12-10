@@ -325,10 +325,14 @@ export function breakEvenPlan(
  */
 export function resendLine(resends: string[] | undefined): string | null {
   if (!resends?.length) return null;
+  return `The ${resentNames(resends)} ${resends.length === 1 ? "is" : "are"} resent`;
+}
+
+/** The orders of a preview's `resends` in words: `stop and the trailing stop`, `stops`. */
+export function resentNames(resends: string[]): string {
   const counts = new Map<string, number>();
   for (const kind of resends) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  const names = [...counts].map(([kind, n]) => (n === 1 ? kind : `${kind}s`));
-  return `The ${names.join(" and the ")} ${resends.length === 1 ? "is" : "are"} resent`;
+  return [...counts].map(([kind, n]) => (n === 1 ? kind : `${kind}s`)).join(" and the ");
 }
 
 /** Orders from the newest, IB's permanent ids growing with time. */
