@@ -4,9 +4,9 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] IV Rank and IV / HV computed from the bars, including max = min and HV <= 0
-- [ ] Missing or unanswered history gives `None` for that measure, never raises
-- [ ] Cached for an hour; cleared on reconnect; concurrent calls share one request
-- [ ] pytest with the fake IB (`tests/conftest.py`)
+- [x] IV Rank and IV / HV computed from the bars, including max = min and HV <= 0
+- [x] Missing or unanswered history gives `None` for that measure, never raises
+- [x] Cached for an hour; cleared on reconnect; concurrent calls share one request
+- [x] pytest with the fake IB (`tests/conftest.py`)

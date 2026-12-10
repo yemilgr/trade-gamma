@@ -105,6 +105,11 @@ class FakeIB:
         # (qualifying a Contract with just its conId), spec 31
         self.midpoint_bars: list[BarData] = []
         self.known_contracts: dict[int, Contract] = {}
+        # The daily bars of each underlying's volatility, by (symbol,
+        # whatToShow), and the whatToShow IB never answers or fails (spec 36)
+        self.volatility_bars: dict[tuple[str, str], list[BarData]] = {}
+        self.unanswered_volatility: set[str] = set()
+        self.volatility_errors: dict[str, Exception] = {}
         # conIds whose qualifying never gets an answer
         self.unanswered_con_ids: set[int] = set()
         self.historical_requests: list[SimpleNamespace] = []
@@ -484,6 +489,14 @@ class FakeIB:
         )
         self.historical_requests.append(request)
         self.request_log.append(f"history {contract.symbol} {barSizeSetting}")
+        if whatToShow.endswith("_VOLATILITY"):
+            if whatToShow in self.unanswered_volatility:
+                await asyncio.Future()
+            if self.history_answer:
+                await self.history_answer.wait()
+            if whatToShow in self.volatility_errors:
+                raise self.volatility_errors[whatToShow]
+            return BarDataList(self.volatility_bars.get((contract.symbol, whatToShow), []))
         if not useRTH and self.extended_hours_error:
             raise self.extended_hours_error
         # (Only a MIDPOINT request names its kind, as tests may wrap _bars_within)

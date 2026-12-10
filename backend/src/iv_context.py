@@ -1,0 +1,117 @@
+"""How expensive an underlying's options are against its own history (spec
+36): IV Rank and IV / HV, from IB's daily volatility bars."""
+
+import asyncio
+import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from ib_async import IB, Contract
+
+from .answers import answered
+
+log = logging.getLogger(__name__)
+
+# How long a context serves: a year of daily bars changes little
+TTL = timedelta(hours=1)
+
+
+@dataclass(frozen=True)
+class IvContext:
+    """An underlying's IV Rank (0 to 1) and IV / HV ratio, and the volatility
+    figures behind them; each None without the data for it."""
+
+    rank: float | None = None
+    ratio: float | None = None
+    iv: float | None = None
+    hv: float | None = None
+
+
+def _figure(close: float) -> float | None:
+    """A bar's volatility, or None for what IB has none of (-1, 0, NaN)."""
+    return close if math.isfinite(close) and close > 0 else None
+
+
+def _context(ivs: list[float], hvs: list[float]) -> IvContext:
+    """The context of a year's daily IVs and the latest HVs, oldest first."""
+    iv = _figure(ivs[-1]) if ivs else None
+    hv = _figure(hvs[-1]) if hvs else None
+    rank = None
+    if iv is not None:
+        year = [close for close in ivs if _figure(close) is not None]
+        low, high = min(year), max(year)
+        rank = (iv - low) / (high - low) if high > low else 0.0
+    return IvContext(rank=rank, ratio=iv / hv if iv and hv else None, iv=iv, hv=hv)
+
+
+class IvHistory:
+    """The IvContext of each underlying, kept for TTL while the connection
+    to IB lasts."""
+
+    def __init__(self, ib: IB, now: Callable[[], datetime] = lambda: datetime.now(UTC)):
+        self.ib = ib
+        self._now = now
+        # By the underlying's conId: the context and until when it serves,
+        # and the requests in progress
+        self._kept: dict[int, tuple[datetime, IvContext]] = {}
+        self._asking: dict[int, asyncio.Task[IvContext]] = {}
+        ib.disconnectedEvent += self._forget
+
+    async def of(self, underlying: Contract) -> IvContext:
+        """The underlying's context, asked of IB if none is kept; calls at
+        once share the request. Never raises for what IB doesn't give: that
+        measure is None."""
+        con_id = underlying.conId
+        kept = self._kept.get(con_id)
+        if kept is not None and self._now() < kept[0]:
+            return kept[1]
+        asking = self._asking.get(con_id)
+        if asking is None:
+            asking = self._asking[con_id] = asyncio.create_task(self._ask(underlying))
+        # A caller that gives up mustn't cancel it for the others
+        return await asyncio.shield(asking)
+
+    def _forget(self):
+        self._kept.clear()
+        self._asking.clear()
+
+    async def _ask(self, underlying: Contract) -> IvContext:
+        con_id = underlying.conId
+        ivs, hvs = await asyncio.gather(
+            self._closes(underlying, "OPTION_IMPLIED_VOLATILITY", "1 Y"),
+            self._closes(underlying, "HISTORICAL_VOLATILITY", "1 W"),
+        )
+        context = _context(ivs or [], hvs or [])
+        # Not if the connection it was asked on has ended meanwhile
+        if self._asking.get(con_id) is asyncio.current_task():
+            del self._asking[con_id]
+            # No bars is IB's answer, and kept; a request that failed isn't
+            if ivs is not None and hvs is not None:
+                self._kept[con_id] = (self._now() + TTL, context)
+        return context
+
+    async def _closes(
+        self, underlying: Contract, what: str, duration: str
+    ) -> list[float] | None:
+        """The closes of the underlying's daily bars of what, or None if the
+        request failed or went unanswered."""
+        request = f"the {what} history of {underlying.symbol}"
+        try:
+            bars = await answered(
+                self.ib.reqHistoricalDataAsync(
+                    underlying,
+                    endDateTime="",
+                    durationStr=duration,
+                    barSizeSetting="1 day",
+                    whatToShow=what,
+                    useRTH=True,
+                    formatDate=2,
+                ),
+                request,
+            )
+        except Exception as error:
+            log.warning("No %s: %s", request, error)
+            return None
+        return [bar.close for bar in bars]
