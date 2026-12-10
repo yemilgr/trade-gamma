@@ -6,6 +6,8 @@ import {
   OPEN_SHORT_AUTO,
   isDuplicateDrag,
   isMaximizeClick,
+  isOwnChartClick,
+  OWN_CHART_CLICK,
   ACCOUNT,
   LOGS,
   ACTIVATE_CHART,
@@ -783,5 +785,21 @@ describe('CLOSE_HALF and CLOSE_ALL', () => {
   test('are in the help', () => {
     expect(SHORTCUTS).toContain(CLOSE_HALF)
     expect(SHORTCUTS).toContain(CLOSE_ALL)
+  })
+})
+
+describe('isOwnChartClick', () => {
+  const click = { button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }
+
+  test('is ⌘+click on a Mac and Ctrl+click elsewhere', () => {
+    expect(isOwnChartClick({ ...click, metaKey: true }, true)).toBe(true)
+    expect(isOwnChartClick({ ...click, ctrlKey: true }, false)).toBe(true)
+    expect(isOwnChartClick({ ...click, ctrlKey: true }, true)).toBe(false)
+    expect(isOwnChartClick(click, true)).toBe(false)
+    expect(isOwnChartClick({ ...click, metaKey: true, shiftKey: true }, true)).toBe(false)
+  })
+
+  test('is listed in the help', () => {
+    expect(SHORTCUTS).toContain(OWN_CHART_CLICK)
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
+import { isOwnChartClick } from '../shortcut.ts'
 import {
   clampSidebarWidth,
   dropPosition,
@@ -26,8 +27,9 @@ type Props = {
   // The ticker of the active chart, whose row is highlighted; null while none is loaded
   active: string | null
   width: number
-  // A row clicked or entered: the ticker to load in the active chart
-  onLoad: (symbol: string) => void
+  // A row clicked or entered: the ticker to load in the active chart, or with
+  // ownChart (⌘+click) in its own
+  onLoad: (symbol: string, ownChart: boolean) => void
   // The "+" clicked: the launcher opens to choose a ticker to add
   onAdd: () => void
   // Why the last add was refused, in the backend's words, else null
@@ -283,10 +285,10 @@ export function WatchlistSidebar({
                 className={`watchlist-row${symbol === active ? ' watchlist-row-active' : ''}${rowDrag?.moved && rowDrag.symbol === symbol ? ' watchlist-row-dragging' : ''}`}
                 data-symbol={symbol}
                aria-current={symbol === active ? 'true' : undefined}
-                onClick={() => {
+                onClick={(event) => {
                   // The click ending a drag only drops the row
                   if (justDragged.current) justDragged.current = false
-                  else onLoad(symbol)
+                  else onLoad(symbol, isOwnChartClick(event))
                 }}
                 onPointerDown={(event) => startRow(event, symbol, index)}
                 onPointerMove={moveRow}

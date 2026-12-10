@@ -81,6 +81,7 @@ Muros de órdenes en espera detrás de las velas (o mapa de puntos) y burbujas c
 ### Gráficos, indicadores y dibujos
 
 - De 1 a 6 gráficos en columnas o filas, con sincronización opcional de intervalo, indicadores, GEX y liquidez.
+- Un clic en una posición, una orden, una operación del día o un ticker de la watchlist lo carga en el gráfico activo. Con `⌘Clic`, enfoca el gráfico que ya lo muestra o, si no, lo abre en uno vacío o nuevo (con los seis ocupados, en el activo).
 - Indicadores: VWAP y sus bandas, medias móviles, EMA Cloud, CVD, RVOL, máximo y mínimo del día anterior, rango de apertura y niveles de ATR.
 - Velas de pre-market (desde las 4:00 ET) opcionales.
 - Dibujos: línea horizontal, línea de tendencia, rectángulo, regla y posición larga o corta (un plan, no una orden).
@@ -160,6 +161,7 @@ La notación es la de Mac. En otros sistemas, `⌘` es `Ctrl` y `⌥` es `Alt`; 
 | `⌥1`–`⌥6` | Activar el gráfico 1 a 6 |
 | `Tab` / `⇧Tab` | Gráfico siguiente o anterior (con el foco en un gráfico) |
 | `⌥Enter` o `⌥Clic` | Maximizar o restaurar un gráfico |
+| `⌘Clic` en una fila | Abrir en su propio gráfico (Cuenta y watchlist) |
 
 ### Dibujos
 

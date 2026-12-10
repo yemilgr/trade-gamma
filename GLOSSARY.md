@@ -98,7 +98,7 @@ Uno de los recuadros de la disposición: un ticker a un intervalo, en vivo o en 
 _Evitar_: ventana (que es la de strikes, el lanzador o la de la app), panel, pane
 
 **Gráfico de contrato**:
-Un gráfico que muestra las velas de un contrato de opción de una posición abierta en vez de las de un ticker. Es temporal (no se guarda en la disposición ni en los tickers recientes) y no lleva GEX, liquidez, indicadores ni dibujos.
+Un gráfico que muestra las velas de un contrato de opción de una posición abierta en vez de las de un ticker. Se guarda con su gráfico en la disposición (no en los tickers recientes) y no lleva GEX, liquidez ni indicadores; sus dibujos son los suyos (ADR 0014).
 _Evitar_: gráfico de opción, segundo gráfico
 
 **Línea de orden**:
@@ -110,7 +110,7 @@ El triángulo que un gráfico dibuja donde se ejecutó una orden de la cuenta, e
 _Evitar_: marcador (que es la Línea de orden), operación (que es una ejecución de la cinta), entrada/salida (la forma depende de la compra o venta, no del papel)
 
 **Disposición**:
-Cómo se reparte la vista entre uno y seis gráficos, con el tamaño de cada uno. Los gráficos que una disposición mayor añade nacen **vacíos** (sin ticker): el usuario se sitúa en uno y abre un ticker.
+Cómo se reparte la vista entre uno y seis gráficos, con el tamaño de cada uno. Los gráficos que una disposición mayor añade nacen **vacíos** (sin ticker): el usuario se sitúa en uno y abre un ticker. Un clic en una fila de la Cuenta o de la watchlist la carga en el gráfico activo; con ⌘ enfoca el gráfico que ya lo muestra o, si ninguno, lo abre en uno vacío o agrandando la disposición (con seis ocupados, en el activo).
 _Evitar_: layout (en la UI sí se llama así), multiventana, plantilla
 
 **Gráfico activo**:

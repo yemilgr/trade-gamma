@@ -163,7 +163,7 @@ export function heldPosition(
 }
 
 /**
- * What a position row loads in the active chart (spec 31): an option's own
+ * What a position row focuses or opens (spec 31): an option's own
  * contract, any other row's ticker, none for what has no ticker (a future).
  */
 export type RowTarget =

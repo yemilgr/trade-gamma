@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   chartCount,
   chartRects,
+  destinationOf,
   DIVIDER,
   dividers,
   equalize,
@@ -646,5 +647,78 @@ describe('what two pages keep of each other', () => {
       saveLayout(loadLayout())
       expect(store['trade-gamma.layout']).toBe(kept)
     }
+  })
+})
+
+describe('destinationOf', () => {
+  const ticker = (symbol: string) => ({ kind: 'ticker', symbol }) as const
+  const call = { conId: 7, name: "SPY Nov 21 '26 600 C", symbol: 'SPY' }
+  const contract = { kind: 'contract', contract: call } as const
+  const showing = (symbol: string): ChartConfig => ({ ...chart(symbol), contract: { ...call, over: symbol } })
+  const asked = (l: Layout) => l.charts.map((c) => c.symbol)
+  const to = (l: Layout, target: Parameters<typeof destinationOf>[1], symbols = asked(l)) =>
+    destinationOf(l, target, symbols)
+
+  test('a ticker a chart shows is that chart, made active', () => {
+    const two = layout('2-cols', [chart('SPY'), chart('QQQ', '15m')])
+    const found = to(two, ticker('QQQ'))
+    expect([found.how, found.index, found.layout.active, found.layout.kind]).toEqual(['shown', 1, 1, '2-cols'])
+    expect(found.layout.charts).toEqual(two.charts)
+  })
+
+  test('of several charts showing it, the active one, else the first', () => {
+    const three = layout('3-cols', [chart('QQQ'), chart('SPY'), chart('QQQ')], 2)
+    expect(to(three, ticker('QQQ')).index).toBe(2)
+    expect(to({ ...three, active: 1 }, ticker('QQQ')).index).toBe(0)
+  })
+
+  test('a ticker a chart is still loading counts as shown', () => {
+    const two = layout('2-cols', [chart('SPY'), chart('QQQ')])
+    expect(to(two, ticker('IWM'), ['SPY', 'IWM'])).toMatchObject({ how: 'shown', index: 1 })
+  })
+
+  test('a contract a chart shows is that chart; its underlying is not', () => {
+    const two = layout('2-cols', [chart('QQQ'), showing('SPY')])
+    expect(to(two, contract)).toMatchObject({ how: 'shown', index: 1 })
+    expect(to(two, ticker('SPY'))).toMatchObject({ how: 'added', index: 2 })
+    expect(to(layout('1', [chart('SPY')]), contract)).toMatchObject({ how: 'added', index: 1 })
+  })
+
+  test('an empty chart takes it before the layout grows', () => {
+    const three = layout('3-cols', [chart('SPY'), chart(''), chart('')])
+    const found = to(three, ticker('QQQ'))
+    expect([found.how, found.index, found.layout.active, found.layout.kind]).toEqual(['empty', 1, 1, '3-cols'])
+    expect(asked(found.layout)).toEqual(['SPY', 'QQQ', ''])
+  })
+
+  test('a contract in an empty chart is kept over its underlying', () => {
+    const found = to(layout('2-cols', [chart('QQQ'), chart('')]), contract)
+    expect(found.layout.charts[1]).toMatchObject({ symbol: 'SPY', contract: { conId: 7, over: 'SPY' } })
+  })
+
+  test('the layout grows a chart at a time, the new one last, with the active one settings', () => {
+    let current = layout('1', [chart('A', '15m')])
+    const kinds: LayoutKind[] = []
+    for (const symbol of ['B', 'C', 'D', 'E', 'F']) {
+      const found = to(current, ticker(symbol))
+      expect([found.how, found.index]).toEqual(['added', current.charts.length])
+      current = found.layout
+      kinds.push(current.kind)
+    }
+    expect(kinds).toEqual(['2-cols', '3-cols', '2x2', '3-top-2-bottom', '3x2'])
+    expect(symbols(current)).toEqual(['A 15m', 'B 15m', 'C 15m', 'D 15m', 'E 15m', 'F 15m'])
+    expect(current.active).toBe(5)
+  })
+
+  test('grows from any layout of that many charts', () => {
+    const rows = layout('2-rows', [chart('SPY'), chart('QQQ')])
+    expect(to(rows, ticker('IWM')).layout.kind).toBe('3-cols')
+  })
+
+  test('with six charts taken, it replaces the active one and the layout stays', () => {
+    const six = layout('6-cols', ['A', 'B', 'C', 'D', 'E', 'F'].map((s) => chart(s)), 3)
+    const found = to(six, ticker('G'))
+    expect([found.how, found.index]).toEqual(['replace', 3])
+    expect(found.layout).toBe(six)
   })
 })

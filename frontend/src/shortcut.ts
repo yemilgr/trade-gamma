@@ -234,6 +234,23 @@ export const DUPLICATE_DRAG: Shortcut = {
   matches: () => false,
 }
 
+/** ⌘+click (Ctrl elsewhere) on a row of the account or the watchlist: its own chart, not the active one. */
+export function isOwnChartClick(
+  event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; button: number },
+  mac = IS_MAC,
+): boolean {
+  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+  return event.button === 0 && mod && !event.altKey && !event.shiftKey
+}
+
+// Handled by the rows: no key, so it only shows in the help
+export const OWN_CHART_CLICK: Shortcut = {
+  hint: IS_MAC ? '⌘Click' : 'Ctrl Click',
+  keys: '',
+  description: 'Open the row clicked in its own chart',
+  matches: () => false,
+}
+
 /** The chart, from 0, that ⌥1–⌥6 activates, by the key's place: on a Mac, ⌥1 types ¡. None for another key. */
 export function activatedChart(event: KeyboardEvent): number | null {
   const digit = /^Digit([1-6])$/.exec(event.code)
@@ -455,6 +472,7 @@ export const SHORTCUTS: Shortcut[] = [
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
   DUPLICATE_DRAG,
+  OWN_CHART_CLICK,
   ACTIVATE_CHART,
   NEXT_CHART,
   SHORTCUTS_HELP,

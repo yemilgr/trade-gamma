@@ -16,7 +16,8 @@ import {
 import { DEFAULT_RVOL_MODE, rvolModeOf, type RvolMode } from './rvolMode.ts'
 import { gexLayersOf, loadGexLayers, type GexLayers } from './gexLayers.ts'
 import { indicatorLayersOf, loadIndicatorLayers, type IndicatorLayers } from './indicatorLayers.ts'
-import { contractTargetOf, type ChartContract } from './contractChart.ts'
+import type { RowTarget } from './account.ts'
+import { contractOfChart, contractTargetOf, type ChartContract } from './contractChart.ts'
 import { INTERVALS, loadInterval, type Interval } from './interval.ts'
 import { layersOf, loadLayers, type Layers } from './layers.ts'
 import { prefs } from './prefs.ts'
@@ -332,6 +333,55 @@ export function setActive(layout: Layout, index: number): Layout {
 export function nextActive(layout: Layout, step: number): Layout {
   const count = chartCount(layout.kind)
   return { ...layout, active: (((layout.active + step) % count) + count) % count }
+}
+
+// The layout a chart is added to, by how many it has: the next one's
+const GROWN: Partial<Record<number, LayoutKind>> = {
+  1: '2-cols',
+  2: '3-cols',
+  3: '2x2',
+  4: '3-top-2-bottom',
+  5: '3x2',
+}
+
+// Where a ticker or contract clicked goes: the chart already showing it, an
+// empty one, one the layout grows by, or with no room the active one
+export type Destination = {
+  how: 'shown' | 'empty' | 'added' | 'replace'
+  index: number
+  // Layout with that chart active, and for an empty or added one the target
+  // on it; to replace, the layout as it was (the chart loads it as any other)
+  layout: Layout
+}
+
+/**
+ * Where target goes, asked being the ticker each chart shows or is loading
+ * ('' for an empty one). A chart shows a ticker if it has it and no
+ * contract, and a contract if it has that one; of several, the active one,
+ * else the first.
+ */
+export function destinationOf(layout: Layout, target: RowTarget, asked: readonly string[]): Destination {
+  const shown = layout.charts.slice(0, chartCount(layout.kind))
+  const shows = (index: number): boolean => {
+    const contract = contractOfChart(shown[index])
+    if (target.kind === 'contract') return contract?.conId === target.contract.conId
+    return contract === null && asked[index] === target.symbol
+  }
+  const found = shows(layout.active) ? layout.active : shown.findIndex((_, index) => shows(index))
+  if (found >= 0) return { how: 'shown', index: found, layout: setActive(layout, found) }
+
+  const symbol = target.kind === 'contract' ? target.contract.symbol : target.symbol
+  const contract = target.kind === 'contract' ? { ...target.contract, over: symbol } : null
+  const open = (how: 'empty' | 'added', into: Layout, index: number): Destination => ({
+    how,
+    index,
+    layout: setActive(updateChart(into, index, { symbol, contract }), index),
+  })
+  const empty = shown.findIndex((chart, index) => asked[index] === '' && contractOfChart(chart) === null)
+  if (empty >= 0) return open('empty', layout, empty)
+  const grown = GROWN[shown.length]
+  if (grown) return open('added', setKind(layout, grown), shown.length)
+  return { how: 'replace', index: layout.active, layout }
 }
 
 /** Layout with the chart at index changed: its ticker, interval or a layer. */

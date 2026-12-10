@@ -6,6 +6,7 @@ import {
   loadDrawer,
   saveDrawer,
   type PositionAction,
+  type RowTarget,
   type TradingLimits,
 } from './account.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
@@ -91,6 +92,7 @@ import type { Interval } from './interval.ts'
 import { remember, typedTicker, type Ticker } from './launcher.ts'
 import {
   chartCount,
+  destinationOf,
   loadLayout,
   saveLayout,
   setActive,
@@ -1341,12 +1343,12 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [dialogOpen, drawingsReady, drawingsHidden, tool, selectedDrawing, removeSelectedDrawing])
 
-  // A ticker chosen, from the launcher or an account row, loaded in the
-  // active chart
-  const loadTicker = (ticker: Ticker) => {
+  // A ticker chosen in the launcher, loaded in the active chart; or in the
+  // chart at index, which a click on a row picked
+  const loadTicker = (ticker: Ticker, index = active) => {
     const symbol = ticker.symbol
-    // A ticker replaces the contract the active chart shows
-    setLayout((before) => updateChart(before, active, { contract: null }))
+    // A ticker replaces the contract the chart shows
+    setLayout((before) => updateChart(before, index, { contract: null }))
     // Another ticker's drawings: none selected, nothing being drawn,
     // and asked for again: none of one seen before (they may have
     // changed since) until they come, the tools disabled meanwhile.
@@ -1362,15 +1364,54 @@ function App() {
     }
     setDrawingsFailed((failed) => failed.filter((other) => other !== symbol))
     setDrawingsReloads((count) => count + 1)
-    activeChart()?.load(ticker)
+    chartRefs.current[index]?.load(ticker)
   }
 
-  // An option position clicked: its contract shown in the active chart, with
-  // the drawing tool put away (the contract's drawings are its own)
+  // An option shown in the active chart, with the drawing tool put away (the
+  // contract's drawings are its own)
   const loadContract = (target: ContractTarget) => {
     putDrawingToolAway()
     setLayout((before) => updateChart(before, active, { contract: { ...target, over: before.charts[active].symbol } }))
   }
+
+  // A row's ticker or contract in the active chart
+  const loadInActive = (target: RowTarget) => {
+    if (target.kind === 'ticker') loadTicker(typedTicker(target.symbol))
+    else loadContract(target.contract)
+  }
+
+  // Its own chart: the one showing it made active, else it opens in an empty
+  // one or in one the layout grows by; with no room, in the active one
+  const openInOwnChart = (target: RowTarget) => {
+    const chartSymbols = shownCharts.map((index) => {
+      const report = reports[index]
+      if (!report) return layout.charts[index].symbol
+      // A ticker that failed leaves the chart showing the last one
+      return (report.failed ? report.loaded?.symbol : undefined) ?? report.requested.symbol
+    })
+    const { how, index, layout: next } = destinationOf(layout, target, chartSymbols)
+    if (how === 'replace') return loadInActive(target)
+    if (index !== active) putDrawingToolAway()
+    // Maximized, the chart shown is; one opened shows the grid
+    if (how !== 'shown') setMaximized(false)
+    // An added chart opens with the interval the active one is on, which its
+    // config has only once candles of it load (never, for a contract's)
+    const interval = view.failed ? activeConfig.interval : view.requested.interval
+    setLayout(how === 'added' ? updateChart(next, index, { interval }) : next)
+    // An added chart loads what its config has; the others are told
+    if (target.kind === 'ticker') {
+      // One showing it that never got to load tries again
+      const retry = how === 'shown' && reports[index]?.failed && !reports[index]?.loaded
+      if (how === 'empty' || retry) loadTicker(typedTicker(target.symbol), index)
+    }
+    // Not through loadTicker, which would end the contract
+    else if (how === 'empty') chartRefs.current[index]?.load(typedTicker(target.contract.symbol))
+  }
+
+  // A row clicked, of the account or the watchlist: in the active chart, or
+  // with ⌘ in its own
+  const clickRow = (target: RowTarget, ownChart: boolean) =>
+    ownChart ? openInOwnChart(target) : loadInActive(target)
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
 
@@ -1661,8 +1702,8 @@ function App() {
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
-        onLoad={(symbol) => loadTicker(typedTicker(symbol))}
-        onLoadContract={loadContract}
+        onLoad={(symbol, ownChart) => clickRow({ kind: 'ticker', symbol }, ownChart)}
+        onLoadContract={(contract, ownChart) => clickRow({ kind: 'contract', contract }, ownChart)}
         onClosing={setCloseDialogOpen}
         onPositionAction={setPositionAction}
       />
@@ -1700,7 +1741,7 @@ function App() {
           stale={isStale(quotesStale, status)}
           active={shownSymbol}
           width={sidebar.width}
-          onLoad={(symbol) => loadTicker(typedTicker(symbol))}
+          onLoad={(symbol, ownChart) => clickRow({ kind: 'ticker', symbol }, ownChart)}
           onAdd={() => {
             setShortcutsOpen(false)
             setLauncher(null)

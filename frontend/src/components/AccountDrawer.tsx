@@ -41,7 +41,7 @@ import {
   type DrawerState,
   type PnlTone,
 } from "../account.ts";
-import { ACCOUNT } from "../shortcut.ts";
+import { ACCOUNT, isOwnChartClick, OWN_CHART_CLICK } from "../shortcut.ts";
 import type {
   AccountMessage,
   Instrument,
@@ -65,10 +65,11 @@ type Props = {
   onHeight: (height: number) => void;
   // The tab of the right panel chosen
   onTab: (tab: ActivityTab) => void;
-  // A row clicked: the ticker of its underlying, to load in the active chart
-  onLoad: (symbol: string) => void;
-  // A position row of an option clicked: its contract, to chart in the active chart
-  onLoadContract: (contract: ContractTarget) => void;
+  // A row clicked: the ticker of its underlying, to load in the active chart,
+  // or with ownChart (⌘+click) in its own
+  onLoad: (symbol: string, ownChart: boolean) => void;
+  // A position row of an option clicked: its contract, likewise
+  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   // Whether a Cancel dialog is open, so the page's keys wait for it
   onClosing: (open: boolean) => void;
   // A holding's Close, Close Half or BE button clicked: App opens its dialog
@@ -382,10 +383,10 @@ function InstrumentRow({
   children,
 }: {
   instrument: Instrument;
-  onLoad: (symbol: string) => void;
+  onLoad: (symbol: string, ownChart: boolean) => void;
   // What a position or trade row loads: an option's own contract (spec 31)
   target?: RowTarget | null;
-  onLoadContract?: (contract: ContractTarget) => void;
+  onLoadContract?: (contract: ContractTarget, ownChart: boolean) => void;
   className?: string;
   // Shown before the symbol, outside its button
   icon?: React.ReactNode;
@@ -395,9 +396,10 @@ function InstrumentRow({
   const ticker = rowTicker(instrument);
   const contract = target && onLoadContract && target.kind === "contract" ? target.contract : null;
   const loads = ticker !== null;
-  const load = () => {
-    if (contract && onLoadContract) onLoadContract(contract);
-    else if (ticker !== null) onLoad(ticker);
+  const load = (event: React.MouseEvent) => {
+    const ownChart = isOwnChartClick(event);
+    if (contract && onLoadContract) onLoadContract(contract, ownChart);
+    else if (ticker !== null) onLoad(ticker, ownChart);
   };
   return (
     <tr
@@ -415,7 +417,7 @@ function InstrumentRow({
           type="button"
           className="account-row-button"
           disabled={!loads}
-          title={!loads ? undefined : `Load ${contract?.name ?? ticker}`}
+          title={!loads ? undefined : `Load ${contract?.name ?? ticker} (${OWN_CHART_CLICK.hint}: its own chart)`}
         >
           {instrumentName(instrument)}
         </button>
@@ -434,8 +436,8 @@ function PositionsTable({
 }: {
   positions: PositionRow[];
   orders: OrderRow[];
-  onLoad: (symbol: string) => void;
-  onLoadContract: (contract: ContractTarget) => void;
+  onLoad: (symbol: string, ownChart: boolean) => void;
+  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   onPositionAction: (action: PositionAction) => void;
 }) {
   // The holding whose menu a right click opened, and where
@@ -552,8 +554,8 @@ function ActivityPanel({
   account: Extract<AccountMessage, { available: true }>;
   tab: ActivityTab;
   onTab: (tab: ActivityTab) => void;
-  onLoad: (symbol: string) => void;
-  onLoadContract: (contract: ContractTarget) => void;
+  onLoad: (symbol: string, ownChart: boolean) => void;
+  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   onClosing: (open: boolean) => void;
 }) {
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -635,8 +637,8 @@ function TradesSummaryTable({
   onLoadContract,
 }: {
   trades: TradeSummaryRow[];
-  onLoad: (symbol: string) => void;
-  onLoadContract: (contract: ContractTarget) => void;
+  onLoad: (symbol: string, ownChart: boolean) => void;
+  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
 }) {
   return (
     <div
@@ -694,8 +696,8 @@ function OrdersTable({
   onClosing,
 }: {
   account: Extract<AccountMessage, { available: true }>;
-  onLoad: (symbol: string) => void;
-  onLoadContract: (contract: ContractTarget) => void;
+  onLoad: (symbol: string, ownChart: boolean) => void;
+  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   onClosing: (open: boolean) => void;
 }) {
   const { orders } = account;

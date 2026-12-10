@@ -18,7 +18,7 @@ Barra lateral derecha con la lista de tickers del usuario y su cotización en vi
 
 ## Filas
 
-- Click (o Enter) carga el ticker en el gráfico activo (`loadTicker(typedTicker(symbol))`, como el drawer de cuenta). La fila del ticker del gráfico activo queda resaltada.
+- Click (o Enter) carga el ticker en el gráfico activo (`loadTicker(typedTicker(symbol))`, como el drawer de cuenta). La fila del ticker del gráfico activo queda resaltada. *(Ampliado: ⌘+clic enfoca o abre en su propio gráfico; `docs/SPEC.md` §8.1.)*
 - ↑ / ↓ mueven la selección dentro de la lista; Delete / Backspace quita la fila seleccionada; "×" al pasar el ratón.
 - Reordenar arrastrando; el orden se guarda.
 - **"+"** abre el launcher en modo añadir (`/api/search`, `typedTicker`): elegir un resultado lo añade sin cargarlo. Un símbolo que `Contracts.underlying` no reconoce no se añade (404 `{"error"}`, el mismo mensaje que el launcher). Un símbolo repetido no se añade dos veces.
