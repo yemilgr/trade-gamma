@@ -192,6 +192,20 @@ _Evitar_: rango diario, volatilidad (que es la implícita de las opciones)
 Líneas a un porcentaje del ATR sobre y bajo el Cierre anterior (25 %, 50 %, 75 % y 100 %, cada par activable), dibujadas solo sobre la última sesión. Miden cuánto del rango diario típico lleva recorrido el precio; el de 100 % es "±1 ATR". No son el Movimiento esperado, que sale de las opciones y cuelga del precio del momento, no del Cierre anterior.
 _Evitar_: bandas de ATR, canal
 
+### Alertas
+
+**Alerta**:
+El aviso (popup, sonido y, si se pide, notificación del sistema) de que en un ticker de los gráficos pasó algo: un Cruce, un Muro nuevo o un RVOL de 2× o más. No es una orden ni la provoca, y no se guarda (ADR 0023).
+_Evitar_: aviso (que es cualquier popup), alarma, notificación (que es la del sistema)
+
+**Cruce**:
+El precio en vivo pasa de un lado de un nivel al otro: un Nivel mayor, la Zero gamma, el VWAP, el máximo o mínimo del Rango de apertura o del día anterior, o una Línea horizontal. Un nivel que se mueve por encima de un precio quieto no es un Cruce.
+_Evitar_: toque, ruptura (que da a entender que se mantiene al otro lado)
+
+**Gráfico fuente**:
+De los gráficos que muestran un ticker en vivo, el de menor intervalo: de sus velas y sus capas salen las Alertas de ese ticker.
+_Evitar_: gráfico activo (que es otro)
+
 ### Dibujos
 
 **Dibujo**:
