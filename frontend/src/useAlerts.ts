@@ -158,7 +158,7 @@ export function useAlerts({
     if (!source) return
     const { metric, orMinutes } = configs[source.index]
     const { latestSession } = charts[source.index]!
-    const gex = alertGex(symbol, tickers[symbol]?.profile, metric, latestSession, loaded)
+    const gex = alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
     const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)
     const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex, candle })
     const crossed = crossings.price(symbol, price, levels, now)

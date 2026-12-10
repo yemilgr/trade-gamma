@@ -9,6 +9,7 @@ import {
   shownToasts,
   toastsAfter,
   toastPrefsOf,
+  type Toast,
 } from './toasts.ts'
 import { stubStorage } from './prefsTestStorage.ts'
 
@@ -68,6 +69,25 @@ describe('shownToasts', () => {
   it('keeps the newest errors when they are all that is left', () => {
     const all = of(['error', 'error', 'error', 'error', 'error', 'error'])
     expect(keys(shownToasts(all))).toEqual(keys(all.slice(1)))
+  })
+})
+
+describe('alert popups past the limit', () => {
+  const add = (shown: Toast[], kind: Toast['kind'], key: string) => toastsAfter(shown, { key, kind, text: key })
+  const all = (kind: Toast['kind'], keys: string[], shown: Toast[] = []) =>
+    keys.reduce((before, key) => add(before, kind, key), shown)
+  const keys = (shown: Toast[]) => shown.map((t) => t.key)
+
+  it('are dropped, not kept to come back when there is room', () => {
+    expect(keys(all('alert', ['1', '2', '3', '4', '5', '6']))).toEqual(['2', '3', '4', '5', '6'])
+    expect(keys(add(all('alert', ['1', '2', '3', '4', '5']), 'error', 'e'))).toEqual(['2', '3', '4', '5', 'e'])
+    const rejections = all('error', ['a', 'b', 'c', 'd', 'e'])
+    expect(add(rejections, 'alert', '1')).toEqual(rejections)
+  })
+
+  it('leave fills and rejections waiting as before', () => {
+    expect(keys(all('info', ['1', '2', '3', '4', '5', '6']))).toHaveLength(6)
+    expect(keys(all('error', ['1', '2', '3', '4', '5', '6']))).toHaveLength(6)
   })
 })
 

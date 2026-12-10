@@ -8,7 +8,7 @@ import { intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
-import { walls, wallSize, type WallOptions } from './liquidity.ts'
+import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
 import { clockET, dateET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
@@ -114,16 +114,17 @@ export type LevelSources = {
 
 /**
  * What a ticker's GEX levels come from: its live profile, with its source
- * chart's metric. None for one that chart doesn't draw (see isStaleProfile).
+ * chart's metric. None if that chart doesn't draw it: a daily one draws no
+ * GEX, and see isStaleProfile.
  */
 export function alertGex<P extends GexProfile & { session_date: string }>(
-  symbol: string,
+  { symbol, interval }: Pick<WatchedChart, 'symbol' | 'interval'>,
   profile: P | null | undefined,
   metric: Metric,
   latestSession: string,
   loaded: LoadedState,
 ): { metric: Metric; profile: P } | null {
-  if (!profile || isStaleProfile(profile, latestSession, loaded, symbol)) return null
+  if (interval === '1d' || !profile || isStaleProfile(profile, latestSession, loaded, symbol)) return null
   return { metric, profile }
 }
 
@@ -174,8 +175,8 @@ export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }
 // The switches whose levels come from the candles
 const CANDLE_SWITCHES = ['vwap', 'openingRange', 'previousDay'] as const
 
-// How long a ticker's candle levels stand before they are worked out again
-const CANDLE_LEVELS_MS = 1000
+// How often a ticker's candles are read, for their levels and for its RVOL
+const CANDLE_READ_MS = 1000
 
 /**
  * Each ticker's candleLevels, so that they are not worked out with every
@@ -196,7 +197,7 @@ export class CandleLevels {
     if (!switches.includes(true)) return []
     const from = JSON.stringify([index, interval, orMinutes, switches])
     const last = this.tickers.get(symbol)
-    if (last?.from === from && now - last.at < CANDLE_LEVELS_MS) return last.levels
+    if (last?.from === from && now - last.at < CANDLE_READ_MS) return last.levels
     const levels = candleLevels(on, { candles: candles(), interval, orMinutes }, now)
     this.tickers.set(symbol, { from, at: now, levels })
     return levels
@@ -216,11 +217,12 @@ export function alertLevels(on: AlertSwitches, { drawings, gex, candle = [] }: L
 }
 
 const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
+const timeText = (now: number) => `${clockET(now / 1000)} ET`
 
 /** What the popup says of a crossing at now (ms). */
 export function crossingText({ symbol, direction, levels }: CrossingAlert, now: number): string {
   const passed = levels.map((level) => `${level.name} ${priceText(level.price)}`).join(', ')
-  return `${symbol} crossed ${direction} ${passed} · ${clockET(now / 1000)}`
+  return `${symbol} crossed ${direction} ${passed} · ${timeText(now)}`
 }
 
 // A level that alerted does so again once the price has been this far from it
@@ -240,10 +242,25 @@ type Watched = { at: number; side: Side | null; alerted: { when: number; away: b
 
 type Ticker = { price: number; day: string; levels: Map<string, Watched> }
 
-/** Which levels the price of each ticker passes, remembering the side it was on. */
-export class Crossings {
-  private tickers = new Map<string, Ticker>()
+// What a kind of alert remembers of each ticker watched
+class Remembered<T> {
+  protected tickers = new Map<string, T>()
 
+  /** Forget the tickers not among symbols. */
+  keep(symbols: readonly string[]) {
+    for (const symbol of this.tickers.keys()) {
+      if (!symbols.includes(symbol)) this.tickers.delete(symbol)
+    }
+  }
+
+  /** Forget everything: what is next heard of each ticker is its baseline. */
+  reset() {
+    this.tickers.clear()
+  }
+}
+
+/** Which levels the price of each ticker passes, remembering the side it was on. */
+export class Crossings extends Remembered<Ticker> {
   /** A ticker's price at now (ms), with the levels it has now: the alert of those it passed, if any. */
   price(symbol: string, price: number, levels: readonly AlertLevel[], now: number): CrossingAlert | null {
     const heard = this.tickers.get(symbol)
@@ -276,18 +293,6 @@ export class Crossings {
     crossed.sort((a, b) => (a.price - b.price) * direction)
     return { symbol, direction: direction === 1 ? 'above' : 'below', levels: crossed }
   }
-
-  /** Forget the tickers not among symbols. */
-  keep(symbols: readonly string[]) {
-    for (const symbol of this.tickers.keys()) {
-      if (!symbols.includes(symbol)) this.tickers.delete(symbol)
-    }
-  }
-
-  /** Forget everything: the next price of each level takes its side. */
-  reset() {
-    this.tickers.clear()
-  }
 }
 
 /** A wall that appeared in a ticker's book. */
@@ -308,6 +313,13 @@ function sideAt(samples: readonly BookSample[], price: number): WallAlert['side'
   return last && has(last.asks) ? 'ask' : 'bid'
 }
 
+// When the latest run of samples with no gap that would end a wall began
+function runStart(samples: readonly BookSample[]): number | undefined {
+  let first = samples.length - 1
+  while (first > 0 && samples[first].time - samples[first - 1].time <= MAX_GAP_SECONDS) first--
+  return samples[first]?.time
+}
+
 // How long after alerting of a price's wall it can again
 export const WALL_REPEAT_MS = 5 * 60_000
 
@@ -316,16 +328,15 @@ export const WALL_REPEAT_MS = 5 * 60_000
 type Walled = WallSource & { day: string; prices: Set<number> | null; alerted: Map<number, number> }
 
 /** Which prices of each ticker have a live wall and had none. */
-export class NewWalls {
-  private tickers = new Map<string, Walled>()
-
+export class NewWalls extends Remembered<Walled> {
   /**
    * A ticker's samples at now (ms): the alerts of the walls that appeared.
    * The walls are taken without alerting with no baseline: at first, on
-   * another day, with the recorded samples loaded again or with other
-   * options. There is none until the samples last as long as a wall, so that
-   * one in the book when watching starts is not new. The same samples again
-   * are nothing.
+   * another day, after a gap in the samples, with the recorded ones loaded
+   * again or with other options. There is none until the latest run of
+   * samples with no gap lasts as long as a wall, so that one in the book when
+   * watching starts, or starts again, is not new. The same samples again are
+   * nothing.
    */
   look(symbol: string, source: WallSource, now: number): WallAlert[] {
     const { samples, recorded, options } = source
@@ -337,12 +348,15 @@ export class NewWalls {
       was.options.floor === options.floor &&
       was.options.minSeconds === options.minSeconds
     if (comparable && was.samples === samples) return []
-    const long = samples.length > 0 && samples.at(-1)!.time - samples[0].time >= options.minSeconds
+    const since = runStart(samples)
+    const long = since !== undefined && samples.at(-1)!.time - since >= options.minSeconds
     const alive = long ? walls(samples, options).filter((wall) => wall.alive) : []
     const prices = long ? new Set(alive.map((wall) => wall.price)) : null
     const alerted = was?.alerted ?? new Map<number, number>()
     this.tickers.set(symbol, { ...source, day, prices, alerted })
-    const before = comparable ? was.prices : null
+    // A run that began after the samples last looked at is across a gap from them
+    const until = was?.samples.at(-1)?.time
+    const before = comparable && since !== undefined && until !== undefined && since <= until ? was.prices : null
     if (!before) return []
     const appeared = alive.filter(
       ({ price }) => !before.has(price) && now - (alerted.get(price) ?? -Infinity) >= WALL_REPEAT_MS,
@@ -352,36 +366,22 @@ export class NewWalls {
       return { symbol, side: sideAt(samples, price), price, size }
     })
   }
-
-  /** Forget the tickers not among symbols. */
-  keep(symbols: readonly string[]) {
-    for (const symbol of this.tickers.keys()) {
-      if (!symbols.includes(symbol)) this.tickers.delete(symbol)
-    }
-  }
-
-  /** Forget everything: the next samples of each ticker are its baseline. */
-  reset() {
-    this.tickers.clear()
-  }
 }
 
 /** What the popup says of a new wall at now (ms). */
 export function wallText({ symbol, side, price, size }: WallAlert, now: number): string {
-  return `${symbol} new ${side} wall ${priceText(price)} · ${wallSize(size)} · ${clockET(now / 1000)}`
+  return `${symbol} new ${side} wall ${priceText(price)} · ${wallSize(size)} · ${timeText(now)}`
 }
 
 // The RVOL of the candle in progress that alerts
 export const RVOL_ALERT = 2
 
-// What is remembered of a ticker: the candle already above when watching
-// started, and the one that alerted, until a closed one is below
-type Loud = { interval: Interval; at: number; quiet: number | null; alerted: number | null }
+// What is remembered of a ticker: the candle silenced for being above already
+// when watching started, and the one that alerted, until a closed one is below
+type Loud = { interval: Interval; at: number; silenced: number | null; alerted: number | null }
 
 /** When the RVOL of each ticker's candle in progress reaches 2×. */
-export class RvolAlerts {
-  private tickers = new Map<string, Loud>()
-
+export class RvolAlerts extends Remembered<Loud> {
   /**
    * A ticker's source chart's candles at now (ms): the RVOL to alert of, if
    * any. candles is asked for only to work it out, at most once a second.
@@ -391,7 +391,7 @@ export class RvolAlerts {
     if (interval === '1d') return null
     const heard = this.tickers.get(symbol)
     const was = heard?.interval === interval ? heard : null
-    if (was && now - was.at < CANDLE_LEVELS_MS) return null
+    if (was && now - was.at < CANDLE_READ_MS) return null
     const list = candles()
     const start = list.at(-1)?.time ?? Infinity
     // Without the candle in progress there is nothing to look at yet
@@ -399,7 +399,7 @@ export class RvolAlerts {
     const values = new Map(rvol(list)[0]?.map(({ time, value }) => [time, value]))
     const value = values.get(start) ?? 0
     const high = value >= RVOL_ALERT
-    const quiet = was ? was.quiet : high ? start : null
+    const silenced = was ? was.silenced : high ? start : null
     let alerted = was?.alerted ?? null
     if (alerted !== null) {
       const since = alerted
@@ -408,25 +408,13 @@ export class RvolAlerts {
       )
       if (below) alerted = null
     }
-    const alerts = high && alerted === null && quiet !== start
-    this.tickers.set(symbol, { interval, at: now, quiet, alerted: alerts ? start : alerted })
+    const alerts = high && alerted === null && silenced !== start
+    this.tickers.set(symbol, { interval, at: now, silenced, alerted: alerts ? start : alerted })
     return alerts ? value : null
-  }
-
-  /** Forget the tickers not among symbols. */
-  keep(symbols: readonly string[]) {
-    for (const symbol of this.tickers.keys()) {
-      if (!symbols.includes(symbol)) this.tickers.delete(symbol)
-    }
-  }
-
-  /** Forget everything: the next candle in progress of each ticker is its baseline. */
-  reset() {
-    this.tickers.clear()
   }
 }
 
 /** What the popup says of an RVOL at now (ms). */
 export function rvolText(symbol: string, value: number, interval: Interval, now: number): string {
-  return `${symbol} RVOL ${value.toFixed(1)}× (${interval}) · ${clockET(now / 1000)}`
+  return `${symbol} RVOL ${value.toFixed(1)}× (${interval}) · ${timeText(now)}`
 }

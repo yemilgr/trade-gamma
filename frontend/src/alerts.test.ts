@@ -45,14 +45,14 @@ const OFF = {
 describe('crossingText', () => {
   it('says the ticker, the way, each level with its price and the time in ET', () => {
     expect(crossingText({ symbol: 'SPY', direction: 'above', levels: [line(598.4)] }, NOW)).toBe(
-      'SPY crossed above line 598.40 · 10:42:07',
+      'SPY crossed above line 598.40 · 10:42:07 ET',
     )
     const levels = [
       { key: 'vwap', name: 'VWAP', price: 597.1 },
       { key: 'pdl', name: 'PDL', price: 597.08 },
     ]
     expect(crossingText({ symbol: 'SPY', direction: 'below', levels }, NOW)).toBe(
-      'SPY crossed below VWAP 597.10, PDL 597.08 · 10:42:07',
+      'SPY crossed below VWAP 597.10, PDL 597.08 · 10:42:07 ET',
     )
   })
 
@@ -151,16 +151,22 @@ describe('the GEX the levels come from', () => {
   const metrics = {} as never
   const of = (session_date: string) => ({ session_date, metrics })
   const loaded = { ...NOTHING_LOADED, gex: ['SPY'] }
+  const SPY_5M = { symbol: 'SPY', interval: '5m' as const }
 
   it('is the live profile with the source chart metric', () => {
     const profile = of('2026-12-11')
-    expect(alertGex('SPY', profile, 'OI', '2026-12-11', NOTHING_LOADED)).toEqual({ metric: 'OI', profile })
+    expect(alertGex(SPY_5M, profile, 'OI', '2026-12-11', NOTHING_LOADED)).toEqual({ metric: 'OI', profile })
   })
 
   it('is none without a profile, or with one the chart does not draw: an old one with no GEX loaded', () => {
-    expect(alertGex('SPY', null, 'VOL', '2026-12-11', loaded)).toBeNull()
-    expect(alertGex('SPY', of('2026-12-10'), 'VOL', '2026-12-11', NOTHING_LOADED)).toBeNull()
-    expect(alertGex('SPY', of('2026-12-10'), 'VOL', '2026-12-11', loaded)).not.toBeNull()
+    expect(alertGex(SPY_5M, null, 'VOL', '2026-12-11', loaded)).toBeNull()
+    expect(alertGex(SPY_5M, of('2026-12-10'), 'VOL', '2026-12-11', NOTHING_LOADED)).toBeNull()
+    expect(alertGex(SPY_5M, of('2026-12-10'), 'VOL', '2026-12-11', loaded)).not.toBeNull()
+  })
+
+  it('is none on a daily source chart, which draws no GEX', () => {
+    const daily = { symbol: 'SPY', interval: '1d' as const }
+    expect(alertGex(daily, of('2026-12-11'), 'VOL', '2026-12-11', loaded)).toBeNull()
   })
 })
 
@@ -564,6 +570,35 @@ describe('NewWalls: what is no new wall', () => {
     expect(look(watch, book(200, WALL))).toEqual([])
   })
 
+  // The samples of a book from one second to another
+  const run = (from: number, to: number, ...held: Held[]) => book(to, ...held).slice(from / 2)
+
+  it('one in the book when the samples come back after a gap', () => {
+    const watch = new NewWalls()
+    // A recording that ends, and the live samples a while later
+    const before = run(0, 100)
+    expect(look(watch, before)).toEqual([])
+    const after = (to: number) => [...before, ...run(1900, to, { price: 600 })]
+    expect(look(watch, after(1900), 1800)).toEqual([])
+    expect(look(watch, after(1960), 1860)).toEqual([])
+    expect(look(watch, after(1980), 1880)).toEqual([])
+  })
+
+  it('one in the book since a gap in the samples first looked at', () => {
+    const watch = new NewWalls()
+    const gapped = (to: number) => [...run(0, 100), ...run(1900, to, { price: 600 })]
+    expect(look(watch, gapped(1902))).toEqual([])
+    expect(look(watch, gapped(1962), 60)).toEqual([])
+  })
+
+  it('but one that appears once the samples after a gap last a wall\'s time', () => {
+    const watch = new NewWalls()
+    const gapped = (to: number) => [...run(0, 100), ...run(1900, to, { price: 600, from: 2000 })]
+    look(watch, gapped(1902))
+    expect(look(watch, gapped(1990), 88)).toEqual([])
+    expect(look(watch, gapped(2060), 158)).toHaveLength(1)
+  })
+
   it('one of another day', () => {
     const watch = new NewWalls()
     look(watch, book(200))
@@ -574,7 +609,7 @@ describe('NewWalls: what is no new wall', () => {
 describe('wallText', () => {
   it('says the ticker, the side, the price, the size and the time in ET', () => {
     expect(wallText({ symbol: 'SPY', side: 'bid', price: 600, size: 12_000 }, NOW)).toBe(
-      'SPY new bid wall 600.00 · 12k · 10:42:07',
+      'SPY new bid wall 600.00 · 12k · 10:42:07 ET',
     )
   })
 })
@@ -661,7 +696,7 @@ describe('RvolAlerts', () => {
 
 describe('rvolText', () => {
   it('says the ticker, the RVOL, the interval and the time in ET', () => {
-    expect(rvolText('SPY', 2.4, '5m', NOW)).toBe('SPY RVOL 2.4× (5m) · 10:42:07')
+    expect(rvolText('SPY', 2.4, '5m', NOW)).toBe('SPY RVOL 2.4× (5m) · 10:42:07 ET')
   })
 })
 

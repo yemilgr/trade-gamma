@@ -247,7 +247,7 @@ import {
   type EntryWatch,
   type WatchSubscription,
 } from './ws.ts'
-import { useWake } from './wake.ts'
+import { useSleep, useWake } from './wake.ts'
 
 const NO_LINES: OrderLine[] = []
 const NO_STRINGS: string[] = []
@@ -1318,13 +1318,12 @@ function App() {
     drawingsOf,
     onAlert: noticeAlert,
   })
-  // After the machine slept the charts missed candles: load them again, and
-  // what the price passed meanwhile is no crossing
-  const onWake = useCallback(() => {
-    resetAlerts()
-    setComebacks((n) => n + 1)
-  }, [resetAlerts])
+  // After the machine slept, or the page was out of sight a while, the charts
+  // may have missed candles: load them again
+  const onWake = useCallback(() => setComebacks((n) => n + 1), [])
   useWake(onWake)
+  // What the price passed while the machine slept is no crossing
+  useSleep(resetAlerts)
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval

@@ -51,9 +51,15 @@ export function parseSeconds(text: string): ParsedSeconds {
 /** A popup: an error (IB's rejection), an info (a fill) or an alert (spec 56), told apart by its colour. */
 export type Toast = { key: string; kind: 'error' | 'info' | 'alert'; text: string }
 
-/** The popups with this one added, newest last; one with a key already shown isn't again. */
+/**
+ * The popups with this one added, newest last; one with a key already shown
+ * isn't again. An alert that doesn't fit is dropped: later it would be stale.
+ */
 export function toastsAfter(shown: Toast[], toast: Toast): Toast[] {
-  return shown.some((s) => s.key === toast.key) ? shown : [...shown, toast]
+  if (shown.some((s) => s.key === toast.key)) return shown
+  const all = [...shown, toast]
+  const fit = new Set(shownToasts(all))
+  return all.filter((s) => s.kind !== 'alert' || fit.has(s))
 }
 
 export function dismissToast(shown: Toast[], key: string): Toast[] {

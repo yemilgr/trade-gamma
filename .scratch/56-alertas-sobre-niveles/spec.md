@@ -1,6 +1,6 @@
 # 56. Alertas sobre niveles
 
-Estado: especificado; sin implementar.
+Estado: implementado; pendiente la comprobación con mercado abierto ([ticket 07](issues/07-live-market-check.md)).
 
 Un popup y un sonido cuando el precio cruza un nivel, cuando aparece un muro en el libro o cuando el RVOL llega a 2×, para no tener que mirar todos los gráficos a la vez. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Alerta**, **Cruce**, **Gráfico fuente**, **Nivel mayor**, **Zero gamma**, **Muro**, **Línea horizontal**, **Ticker cargado**). ADR: [0023](../../docs/adr/0023-alerts-are-watched-in-the-page.md); también 0001 y 0013. UI en inglés (ADR 0001).
 
@@ -35,7 +35,7 @@ Cada interruptor que necesita datos que el ticker puede no tener lo dice debajo 
 
 De cada ticker vigilado, el gráfico en vivo de menor intervalo (a igualdad, el de menor número en la disposición). De él salen la métrica, los minutos del rango, las opciones de muros y las velas. Así un ticker en tres gráficos alerta una vez, no tres.
 
-Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay VWAP, rango de apertura ni RVOL; un intervalo que no divide la ventana no tiene ORH/ORL; un índice no tiene VWAP ni RVOL.
+Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay zero gamma, niveles mayores, VWAP, rango de apertura, muros ni RVOL; un intervalo que no divide la ventana no tiene ORH/ORL; un índice no tiene VWAP ni RVOL.
 
 ## Cruce de un nivel
 
@@ -49,7 +49,7 @@ Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay VWAP
 ## Muro nuevo
 
 - Los muros, calculados como los dibuja el Gráfico fuente (sus opciones de tamaño y duración), de las muestras grabadas más las de en vivo.
-- Alerta cuando un precio tiene un Muro vivo y no lo tenía. Los que ya estaban al empezar a vigilar no alertan.
+- Alerta cuando un precio tiene un Muro vivo y no lo tenía. Los que ya estaban al empezar a vigilar no alertan, tampoco los que estaban al volver las muestras tras un hueco de más de 20 s.
 - El mismo precio no vuelve a alertar en 5 minutos.
 
 ## RVOL
@@ -60,8 +60,8 @@ Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay VWAP
 
 ## Aviso
 
-- **Popup**: el sistema de toasts, con su sitio y su duración, y un tipo propio (`alert`) distinto de error e info. Textos, con la hora: `SPY crossed above ZG VOL 598.42 · 10:42:07`, `SPY crossed below VWAP 597.10, PDL 597.08 · 11:03:51`, `SPY new bid wall 600.00 · 12k · 11:20:00` (`ask` si está en los asks), `SPY RVOL 2.4× (5m) · 11:25:12`.
-- Una alerta nunca saca de pantalla un rechazo de IB: al pasar de 5 popups se van antes las alertas y los info.
+- **Popup**: el sistema de toasts, con su sitio y su duración, y un tipo propio (`alert`) distinto de error e info. Textos, con la hora: `SPY crossed above ZG VOL 598.42 · 10:42:07 ET`, `SPY crossed below VWAP 597.10, PDL 597.08 · 11:03:51 ET`, `SPY new bid wall 600.00 · 12k · 11:20:00 ET` (`ask` si está en los asks), `SPY RVOL 2.4× (5m) · 11:25:12 ET`.
+- Una alerta nunca saca de pantalla un rechazo de IB: al pasar de 5 popups se van antes las alertas y los info. La alerta que no cabe se descarta: no vuelve a salir cuando hay sitio.
 - **Sonido**: un tono corto generado con Web Audio (sin ficheros), uno solo aunque lleguen varias alertas en el mismo segundo. El navegador no deja sonar hasta que se ha hecho un clic en la página; mientras tanto el menú lo dice.
 - **Notificación del sistema**: además del popup, solo cuando la ventana no está visible o no tiene el foco. En el navegador, la API `Notification` (se pide permiso al encender el interruptor). En la app de escritorio, una notificación nativa de macOS.
 

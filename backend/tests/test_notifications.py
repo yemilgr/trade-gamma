@@ -45,8 +45,8 @@ def test_a_question_not_answered_is_still_open():
 
 def test_posts_the_text():
     center = FakeCenter("granted")
-    Notifications(center).notify("SPY crossed above line 600.50 · 10:42:07")
-    assert center.posted == ["SPY crossed above line 600.50 · 10:42:07"]
+    Notifications(center).notify("SPY crossed above line 600.50 · 10:42:07 ET")
+    assert center.posted == ["SPY crossed above line 600.50 · 10:42:07 ET"]
 
 
 def test_unpacked_there_is_no_center():

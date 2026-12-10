@@ -13,7 +13,7 @@
 - The regular session is IB's market hours (`/api/market-hours`: holidays and half days), the fixed 9:30-16:00 until they answer. The status message's `market` is not used: it only changes on a GEX cycle.
 - The backend sends a spot only when the price changes, so a ticker quiet for 60 s took its sides again with the next price and a crossing at that price was missed. Ticket 03 removed that rule.
 - A level that moved takes the side of the last price, so a price that passes where VWAP has just moved to still alerts.
-- Waking also resets after the window was only hidden over 30 s (`useWake` doesn't tell them apart): at most one crossing lost on coming back.
-- A horizontal line is called `line` in the popup (`SPY crossed above line 600.50 · 10:42:07`).
-- A popup pushed out by the 5 limit stays queued, as fills already did, and shows once there is room.
+- Only a real sleep starts the alerts over (`useSleep`), not the window coming back after being hidden. A hidden page's sleep under 90 s is not told apart from its held back timers.
+- A horizontal line is called `line` in the popup (`SPY crossed above line 600.50 · 10:42:07 ET`).
+- An alert popup pushed out by the 5 limit is dropped. Fills and rejections still wait for room.
 - `Menu` no longer reads its label twice when the button's text is the label.
