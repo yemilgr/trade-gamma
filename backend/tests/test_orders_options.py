@@ -6,6 +6,7 @@ import time
 import pytest
 from conftest import option_chain, option_key
 from ib_async import Option, OptionComputation
+from test_iv_context import volatility
 from test_orders import TRADING as SHARES_TRADING
 from test_orders import account_of, paper_account, wait_for, with_trading
 
@@ -699,6 +700,29 @@ def test_a_chosen_contract_beyond_the_budget_is_refused_with_its_reason(serve, p
     assert ib.placed == []
 
 
+# The IV filter (spec 36)
+RANKED = TRADING | {"opt_max_iv_rank": 0.70}
+ONE_CALL = {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=2000)}
+
+
+def expensive(ib):
+    """The last IV is 82 % up the year's range, and 1.9 times the HV."""
+    volatility(ib, iv=[0.10, 0.60, 0.51], hv=[0.51 / 1.9])
+
+
+def test_options_expensive_by_their_iv_rank_are_not_bought(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    with serve(ports.listen(), **RANKED) as client:
+        ready(ib, client)
+
+        previewed = refusal(buy(client))
+        placed = refusal(buy(client, endpoint="place"))
+
+    assert previewed == placed == "SPY IV rank 82% > 70%: options are expensive; order not sent"
+    assert ib.placed == []
+
+
 def test_the_chain_follows_the_rules_too(serve, ports, ib):
     chain_of(ib, {(TODAY, 100, "C"): line(1.40, 1.44, 0.40)})
     with serve(ports.listen(), **(MANUAL | {"daily_loss_percent": None})) as client:
@@ -757,3 +781,137 @@ def test_the_criteria_take_the_caps_of_the_settings():
 
     assert (criteria.max_iv_rank, criteria.max_iv_hv_ratio) == (0.6, 2.0)
     assert criteria_of(Config()) == Criteria()
+
+
+def iv_of(body: dict) -> dict:
+    return {key: value for key, value in body.items() if key.startswith("iv_")}
+
+
+def test_a_named_contract_is_bought_however_expensive_and_the_preview_warns(
+    serve, ports, ib
+):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    [chosen] = [o for o in ib._options("SPY") if o.strike == 101 and o.right == "C"]
+    with serve(ports.listen(), **RANKED) as client:
+        ready(ib, client)
+
+        previewed = buy(client, con_id=chosen.conId).json()
+        placed = buy(client, con_id=chosen.conId, endpoint="place")
+
+    assert iv_of(previewed) == {
+        "iv_rank": 0.82,
+        "iv_hv_ratio": 1.9,
+        "iv_reject": "IV rank 82% > 70%",
+        "iv_notices": [],
+    }
+    assert placed.status_code == 200
+    assert ib.placed[0][0].strike == 101.0
+
+
+BOTH_CAPS = RANKED | {"opt_max_iv_hv_ratio": 1.5}
+
+
+def test_without_volatility_data_the_order_goes_and_the_preview_says_so(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    with serve(ports.listen(), **BOTH_CAPS) as client:
+        ready(ib, client)
+
+        previewed = buy(client).json()
+        placed = buy(client, endpoint="place")
+
+    assert iv_of(previewed) == {
+        "iv_rank": None,
+        "iv_hv_ratio": None,
+        "iv_reject": None,
+        "iv_notices": ["IV rank unavailable", "IV / HV unavailable"],
+    }
+    assert placed.status_code == 200
+
+
+def test_a_measure_without_a_cap_is_never_said_to_be_unavailable(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    volatility(ib, iv=[0.60, 0.10, 0.30], hv=[])
+    with serve(ports.listen(), **RANKED) as client:
+        ready(ib, client)
+
+        body = buy(client).json()
+
+    assert (body["iv_rank"], body["iv_hv_ratio"], body["iv_notices"]) == (0.4, None, [])
+
+
+def test_with_no_cap_the_volatility_is_neither_asked_for_nor_told(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        body = buy(client).json()
+
+    assert iv_of(body) == {}
+    assert not [r for r in ib.historical_requests if r.whatToShow.endswith("_VOLATILITY")]
+
+
+def test_the_chain_says_what_the_filter_does_and_still_lists_the_contracts(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    [call] = [o for o in ib._options("SPY") if o.strike == 101 and o.right == "C"]
+    with serve(ports.listen(), **(RANKED | {"opt_selection": "manual"})) as client:
+        ready(ib, client)
+
+        body = chain(client).json()
+
+    assert iv_of(body) == {
+        "iv_rank": 0.82,
+        "iv_hv_ratio": 1.9,
+        "iv_reject": "IV rank 82% > 70%",
+        "iv_notices": [],
+    }
+    # The filter is the underlying's: no contract fails for it
+    assert body["auto_con_id"] == call.conId
+    [row] = [c for c in body["expirations"][0]["contracts"] if c["con_id"] == call.conId]
+    assert row["reject"] is None
+
+
+def test_options_expensive_against_the_realised_volatility_are_not_bought(serve, ports, ib):
+    # Nothing qualifies either: the IV filter speaks before the ranking
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40, volume=10)})
+    expensive(ib)
+    with serve(ports.listen(), **(TRADING | {"opt_max_iv_hv_ratio": 1.5})) as client:
+        ready(ib, client)
+
+        message = refusal(buy(client))
+
+    assert message == "SPY IV / HV 1.9 > 1.5: options are expensive; order not sent"
+
+
+def test_a_cap_set_after_the_preview_holds_for_the_order_that_confirms_it(serve, ports, ib):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    with serve(ports.listen(), **TRADING) as client:
+        ready(ib, client)
+
+        assert buy(client).status_code == 200
+        client.put("/api/settings", json={"opt_max_iv_rank": 0.70})
+        message = refusal(buy(client, endpoint="place"))
+
+    assert message.startswith("SPY IV rank 82% > 70%")
+    assert ib.placed == []
+
+
+@pytest.mark.parametrize(
+    "unset, reason",
+    [
+        ("daily_loss_percent", "Daily Loss Limit is not set"),
+        ("opt_budget_percent", "Budget is not set"),
+    ],
+)
+def test_the_daily_loss_limit_and_the_budget_speak_before_the_filter(
+    serve, ports, ib, unset, reason
+):
+    chain_of(ib, ONE_CALL)
+    expensive(ib)
+    with serve(ports.listen(), **(RANKED | {unset: None})) as client:
+        ready(ib, client)
+
+        assert refusal(buy(client)).startswith(reason)

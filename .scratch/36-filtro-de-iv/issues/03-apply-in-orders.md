@@ -4,10 +4,10 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Auto selection refused over a cap, with the reason naming the measure
-- [ ] Named contract (`con_id`) never refused by it, only warned
-- [ ] No data: order goes, preview says the measure is unavailable
-- [ ] `chain()` reports the measures and the reject reason
-- [ ] pytest with the fake IB
+- [x] Auto selection refused over a cap, with the reason naming the measure
+- [x] Named contract (`con_id`) never refused by it, only warned
+- [x] No data: order goes, preview says the measure is unavailable
+- [x] `chain()` reports the measures and the reject reason
+- [x] pytest with the fake IB

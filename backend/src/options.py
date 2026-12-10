@@ -147,6 +147,20 @@ def reject_context(context: IvContext, criteria: Criteria) -> str | None:
     return None
 
 
+def unavailable_measures(context: IvContext, criteria: Criteria) -> list[str]:
+    """What to warn of the IV filter: each measure with a cap but no data,
+    which `reject_context` lets through."""
+    measures = (
+        ("IV rank", criteria.max_iv_rank, context.rank),
+        ("IV / HV", criteria.max_iv_hv_ratio, context.ratio),
+    )
+    return [
+        f"{name} unavailable"
+        for name, cap, figure in measures
+        if cap is not None and figure is None
+    ]
+
+
 def tally(reasons: Iterable[str]) -> str:
     """The reasons counted by the filter they start with, most common first:
     `3 volume, 2 delta`."""

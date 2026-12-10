@@ -14,7 +14,7 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Literal
 
@@ -27,16 +27,20 @@ from .answers import NoAnswer, answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
+from .iv_context import IvHistory
 from .options import (
     CONTRACT_MULTIPLIER,
+    Criteria,
     Opt,
     criteria_of,
     on_tick,
     opt_of,
     option_tick,
     rank,
+    reject_context,
     reject_reason,
     tally,
+    unavailable_measures,
 )
 from .refused import Refused
 from .timing import OrderTiming, Timing as _Timing
@@ -151,6 +155,8 @@ class Plan:
     stop_loss_percent: float | None = None
     take_profit_percent: float | None = None
     tick: float = 0.01
+    # An option's, what the IV filter says (`Orders._iv_report`)
+    iv: dict = field(default_factory=dict)
 
     @property
     def action(self) -> str:
@@ -171,7 +177,7 @@ class Plan:
             "take_profit_percent": self.take_profit_percent or None,
             "tick": self.tick,
         }
-        return told | {"option": self.option} if self.option else told
+        return told | {"option": self.option} | self.iv if self.option else told
 
 
 def options_config(config: Config) -> Config:
@@ -284,6 +290,8 @@ class Orders:
         self._now = now
         # The line the chart already streams for a contract, read never requested
         self._level_1 = level_1
+        # How expensive each underlying's options are, for the IV filter
+        self._iv = IvHistory(ib, now=now)
         self._sending = False
         # The contract each automatic choice picked, for the order that follows
         self._picks: dict[tuple, tuple[float, Contract]] = {}
@@ -438,6 +446,12 @@ class Orders:
                     raise Refused(f"Contract {request.con_id} is not among {what}")
             elif not candidates:
                 raise Refused(f"No {what} to choose from")
+        # The IV filter, for a remembered pick too: a cap may have been set since
+        iv = await self._iv_report(contract, criteria, timing)
+        # A contract named is the user's own choice: only warned
+        if request.con_id is None and iv.get("iv_reject"):
+            raise Refused(f"{symbol} {iv['iv_reject']}: options are expensive; order not sent")
+        if chosen is None:
             options = await self._quotes(
                 candidates,
                 timing,
@@ -486,10 +500,28 @@ class Orders:
             stop_loss_percent=config.order_sl_percent,
             take_profit_percent=config.order_tp_percent,
             tick=tick,
+            iv=iv,
         )  # fmt: skip
 
+    async def _iv_report(
+        self, underlying: Contract, criteria: Criteria, timing: "_Timing"
+    ) -> dict:
+        """What the IV filter says of the underlying: its IV Rank and IV / HV,
+        why its caps reject it, if they do, and which capped measure has no
+        data. Empty, with nothing asked of IB, with no cap."""
+        if criteria.max_iv_rank is None and criteria.max_iv_hv_ratio is None:
+            return {}
+        context = await self._iv.of(underlying)
+        timing.stage("iv")
+        return {
+            "iv_rank": None if context.rank is None else round(context.rank, 4),
+            "iv_hv_ratio": None if context.ratio is None else round(context.ratio, 2),
+            "iv_reject": reject_context(context, criteria),
+            "iv_notices": unavailable_measures(context, criteria),
+        }
+
     async def _remembered(
-        self, key: tuple, budget: float | None, criteria, timing: "_Timing"
+        self, key: tuple, budget: float | None, criteria: Criteria, timing: "_Timing"
     ) -> Opt | None:
         """The contract the last automatic choice of this key picked, quoted
         again, if it was within PICK_SECONDS and still passes the filters;
@@ -543,9 +575,10 @@ class Orders:
         of the first two expirations' strikes around the spot with its quote,
         delta, volume and open interest, the reason it fails the filters (it
         can still be chosen) and, as `auto_con_id`, the contract `auto` would
-        buy. In `auto` there's no chain: the page buys what the preview
-        says. Sends nothing; the Open of the contract chosen is an ordinary
-        one with its `con_id`."""
+        buy. With a cap of the IV filter, what it says of the underlying
+        (`_iv_report`), which here only warns. In `auto` there's no chain:
+        the page buys what the preview says. Sends nothing; the Open of the
+        contract chosen is an ordinary one with its `con_id`."""
         message = self._account()
         config = options_config(self.config())
         symbol = request.symbol.strip().upper()
@@ -568,6 +601,7 @@ class Orders:
         if not candidates:
             raise Refused(f"No {symbol} {request.option}s to choose from")
         self.contracts.remember(candidates)
+        iv = await self._iv_report(contract, criteria, timing)
         options = await self._quotes(candidates, timing)
         ranked = rank(options, budget, criteria)
         timing.stage("rank")
@@ -596,7 +630,7 @@ class Orders:
                 {"expiration": day, "contracts": sorted(rows, key=lambda r: r["strike"])}
                 for day, rows in sorted(expirations.items())
             ],
-        }
+        } | iv
 
     async def _spot(self, contract: Contract) -> float:
         """The underlying's price: from the line the chart already streams if
