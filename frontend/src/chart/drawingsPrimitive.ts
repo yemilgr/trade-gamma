@@ -12,6 +12,7 @@ import type {
 import {
   drawingAt,
   drawingTime,
+  candleStart,
   drawingX,
   measureLabels,
   positionHandles,
@@ -157,6 +158,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return {
       priceY: (price) => series.priceToCoordinate(price),
       timeX: (time) => drawingX(time, axis),
+      candleX: (time) => drawingX(candleStart(time, axis), axis),
       width: chart.paneSize().width,
     }
   }

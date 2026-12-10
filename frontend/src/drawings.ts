@@ -44,6 +44,9 @@ export type Position = {
   target: number
   start: number
   end: number
+  // Placed by a fill: its start is the instant of it, drawn on the candle it
+  // falls in rather than the share of the candle gone by then
+  onCandle?: boolean
 }
 
 // Every kind of drawing; each is told apart by its kind
@@ -92,6 +95,18 @@ export function drawingX(time: number, axis: TimeAxis): number | null {
   if (edge === null) return timeX(time, axis)
   const x = axis.xOf(edge)
   return x === null ? null : x + ((time - edge) / interval) * barSpacing
+}
+
+/**
+ * The start of the candle an instant falls in: past the last one and before
+ * the first, by whole intervals from it; in a gap, the candle before it. The
+ * instant itself with no candles.
+ */
+export function candleStart(time: number, { times, interval }: Pick<TimeAxis, 'times' | 'interval'>): number {
+  if (times.length === 0) return time
+  const edge = time < times[0] ? times[0] : time >= times.at(-1)! ? times.at(-1)! : null
+  if (edge !== null) return edge + Math.floor((time - edge) / interval) * interval
+  return times.findLast((start) => start <= time)!
 }
 
 /**
@@ -249,6 +264,8 @@ export const GRAB_PIXELS = 5
 export type DrawingCoords = {
   priceY: (price: number) => number | null
   timeX: (time: number) => number | null
+  // The x of the candle an instant falls in
+  candleX: (time: number) => number | null
   /** The pane's width in CSS pixels, which an extended rectangle spans. */
   width: number
 }
@@ -451,7 +468,7 @@ export type PositionPixels = {
 
 /** Where a position is on screen; null with no candles to place it, or a price off the scale. */
 export function positionPixels(position: Position, coords: DrawingCoords): PositionPixels | null {
-  const left = coords.timeX(position.start)
+  const left = (position.onCandle ? coords.candleX : coords.timeX)(position.start)
   const right = coords.timeX(position.end)
   const entryY = coords.priceY(position.entry)
   const stopY = coords.priceY(position.stop)
@@ -605,6 +622,16 @@ function between(price: number, lowest: number, highest: number): number {
  * interval), so grabbing it doesn't make it jump wider.
  */
 function dragPosition(position: Position, handle: Handle, from: Anchor, to: Anchor, axis: TimeAxis): Position {
+  if (!position.onCandle) return dragPlaced(position, handle, from, to, axis)
+  // Dragged from where it's drawn; one moved to another time is placed by hand
+  const drawn = candleStart(position.start, axis)
+  const moved = dragPlaced({ ...position, start: drawn }, handle, from, to, axis)
+  if (moved.start === drawn) return { ...moved, start: position.start }
+  delete moved.onCandle
+  return moved
+}
+
+function dragPlaced(position: Position, handle: Handle, from: Anchor, to: Anchor, axis: TimeAxis): Position {
   const { entry, stop, target, start, end } = position
   const move = (point: Point) => movePoint(point, from, to, axis)
   const shift = (price: number) => price + to.price - from.price

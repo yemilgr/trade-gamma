@@ -8,6 +8,7 @@ import {
   toggleLocked,
   strokeOf,
   duplicate,
+  candleStart,
   drag,
   drawingAt,
   drawingTime,
@@ -198,6 +199,7 @@ describe('the drawing under the pointer', () => {
   const coords: DrawingCoords = {
     priceY: (price) => (800 - price) * 10,
     timeX: (time) => time / 10,
+    candleX: (time) => time / 10,
     width: 500,
   }
   const low = newHorizontalLine('low', 760)
@@ -484,7 +486,7 @@ describe('a rectangle', () => {
     const rect = newRectangle('r', { time: 1000, price: 760 }, { time: 1600, price: 764 })
     const wide = toggleExtended(rect) as Rectangle
     expect(wide.extended).toBe(true)
-    const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, width: 500 }
+    const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, candleX: (t) => t / 10, width: 500 }
     expect(rectPixels(wide, coords)).toMatchObject({ left: 0, right: 500, top: 360, bottom: 400 })
     expect(rectPixels(toggleExtended(wide) as Rectangle, coords)).toMatchObject({ left: 100, right: 160 })
     expect((toggleExtended(toggleExtended(rect)) as Rectangle).points).toEqual(rect.points)
@@ -495,6 +497,7 @@ describe('a rectangle', () => {
   const coords: DrawingCoords = {
     priceY: (price) => (800 - price) * 10,
     timeX: (time) => time / 10,
+    candleX: (time) => time / 10,
     width: 500,
   }
   const rect = newRectangle('r', { time: 1000, price: 760 }, { time: 1600, price: 764 })
@@ -624,7 +627,7 @@ describe('a measure’s labels', () => {
 })
 
 describe('an extended trend line', () => {
-  const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, width: 500 }
+  const coords: DrawingCoords = { priceY: (p) => (800 - p) * 10, timeX: (t) => t / 10, candleX: (t) => t / 10, width: 500 }
   const trend = newTrendLine('t', { time: 1000, price: 760 }, { time: 2000, price: 762 })
 
   test('is carried on to both edges of the pane at its slope, and back', () => {
@@ -691,5 +694,33 @@ describe('width, stroke, lock and duplicate', () => {
     expect((copy as typeof line).price).toBeGreaterThan(100)
     const trend = duplicate(newTrendLine('t', { time: 1000, price: 10 }, { time: 2000, price: 12 }), 'u', 300)
     expect((trend as TrendLine).points.map((p) => p.time)).toEqual([1300, 2300])
+  })
+})
+
+describe('a position placed by a fill', () => {
+  // Filled at 10:03:20 of a session from 10:00
+  const fill: Position = { id: 'p', kind: 'long', entry: 100, stop: 99, target: 102, start: 36200, end: 42200, onCandle: true }
+  const axis = (interval: number) => ({
+    times: [36000, 36000 + interval, 36000 + 2 * interval],
+    interval,
+    barSpacing: 10,
+    xOf: (time: number) => ((time - 36000) / interval) * 10,
+  })
+
+  test('is drawn on the candle of its instant, whatever the interval', () => {
+    expect(candleStart(fill.start, axis(60))).toBe(36180)
+    expect(candleStart(fill.start, axis(300))).toBe(36000)
+    expect(candleStart(36000 - 30, axis(60))).toBe(35940)
+  })
+
+  test('keeps its instant when only its prices are dragged', () => {
+    const dragged = drag(fill, 'stop', { time: 36200, price: 99 }, { time: 36200, price: 98 }, axis(60))
+    expect(dragged).toMatchObject({ start: 36200, stop: 98, onCandle: true })
+  })
+
+  test('is placed by hand once dragged to another time', () => {
+    const dragged = drag(fill, 'entry', { time: 36180, price: 100 }, { time: 36120, price: 100 }, axis(60))
+    expect(dragged).toMatchObject({ start: 36120 })
+    expect(dragged).not.toHaveProperty('onCandle')
   })
 })

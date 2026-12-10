@@ -9,18 +9,23 @@ message.
 The others (TWS by hand, another client, what happened with the backend off)
 only come as answers to `reqExecutions`, for which ib_async emits no event:
 `catch_up` records them for the fill marks, with no popup.
+
+An option's Open is marked with what its underlying was worth then, which is
+where the chart of the ticker draws the entry.
 """
 
 import asyncio
 import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from ib_async import IB
+from ib_async import IB, Contract
 
 from .account import _contract_fields
+from .answers import answered
 from .models import ET
+from .orders import OPEN_REF
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -33,6 +38,31 @@ MAX_AGE_SECONDS = 60
 REMEMBERED = 1000
 
 
+def executed_at(fill) -> datetime:
+    """When IB executed it. `fill.time` of a live fill is when it was received."""
+    at = fill.execution.time
+    return at if at.timestamp() > 0 else fill.time
+
+
+async def price_at(ib: IB, contract: Contract, at: datetime) -> float | None:
+    """What contract traded at in the second of `at`, or last before it; None
+    if IB has no trade of it in the minute up to then."""
+    end = (at + timedelta(seconds=1)).astimezone(ET)
+    bars = await answered(
+        ib.reqHistoricalDataAsync(
+            contract,
+            endDateTime=f"{end:%Y%m%d %H:%M:%S} US/Eastern",
+            durationStr="60 S",
+            barSizeSetting="1 secs",
+            whatToShow="TRADES",
+            useRTH=False,
+            formatDate=2,
+        ),
+        f"the price of {contract.symbol} at {end:%H:%M:%S}",
+    )
+    return next((bar.close for bar in reversed(bars) if bar.date <= at), None)
+
+
 class Fills:
     def __init__(
         self,
@@ -43,6 +73,7 @@ class Fills:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         store: Store | None = None,
         held: Callable[[], set[int] | None] = lambda: None,
+        underlying_price: Callable[[str, datetime], Awaitable[float | None]] | None = None,
     ):
         self.ib = ib
         self.account = account
@@ -52,6 +83,10 @@ class Fills:
         self.store = store
         # The conIds the account holds now; None while that isn't known
         self.held = held
+        # What a ticker was worth at an instant, for an option's Open
+        self.underlying_price = underlying_price
+        # That price for each order and contract, asked once for all its pieces
+        self._prices: dict[tuple, asyncio.Task] = {}
         # One execution is recorded and told at a time, so an order's marks go out in order
         self._recording = asyncio.Lock()
         self._heard: OrderedDict[str, None] = OrderedDict()
@@ -71,6 +106,7 @@ class Fills:
             task.cancel()
         self._tasks.clear()
         self._waiting.clear()
+        self._prices.clear()
 
     def catch_up(self):
         """Record what ib_async keeps of the account's executions that isn't in
@@ -83,7 +119,7 @@ class Fills:
             if self._is_ours(fill.execution) and fill.execution.execId not in self._kept
         ]
         if missing:
-            self._catching_up = self._spawn(self._record_all(sorted(missing, key=lambda f: f.time)))
+            self._catching_up = self._spawn(self._record_all(sorted(missing, key=executed_at)))
 
     async def _record_all(self, fills):
         for fill in fills:
@@ -123,27 +159,40 @@ class Fills:
         mark of its order as it now is. A replay (an execution already kept)
         tells nothing. `trade` is None for one ib_async emitted no event for."""
         execution = fill.execution
-        session = fill.time.astimezone(ET).date()
+        at = executed_at(fill)
+        session = at.astimezone(ET).date()
         today = self.now().astimezone(ET).date()
         # An earlier session's execution is kept only for a contract still held (ADR 0012)
         if session > today or (session < today and fill.contract.conId not in (self.held() or ())):
             return
         order = trade.order if trade is not None else None
         key = execution.permId or (order.permId or order.orderId if order else 0) or execution.orderId
+        ref = (order.orderRef if order else execution.orderRef) or None
         try:
+            # Before the lock, which others wait for. The pieces of one order
+            # wait on the same request, and so go on in the order they came
+            underlying = None
+            if (
+                self.underlying_price is not None
+                and fill.contract.secType == "OPT"
+                and ref == OPEN_REF
+                and not await self.store.has_fill(execution.execId)
+            ):
+                underlying = await self._underlying_at((key, fill.contract.conId), fill.contract.symbol, at)
             async with self._recording:
                 added = await self.store.save_fill(
                     session,
                     {
                         "exec_id": execution.execId,
                         "order_key": str(key or execution.execId),
-                        "time": int(fill.time.timestamp()),
+                        "time": int(at.timestamp()),
                         "con_id": fill.contract.conId,
                         **_contract_fields(fill.contract),
                         "action": "BUY" if execution.side == "BOT" else "SELL",
                         "shares": execution.shares,
                         "price": execution.price,
-                        "order_ref": (order.orderRef if order else execution.orderRef) or None,
+                        "order_ref": ref,
+                        "underlying_price": underlying,
                     },
                 )
                 self._kept.add(execution.execId)
@@ -155,6 +204,21 @@ class Fills:
             return
         for mark in marks:
             self.notify({"type": "fill_mark", "mark": mark})
+
+    async def _underlying_at(self, order: tuple, symbol: str, at: datetime) -> float | None:
+        """The underlying's price when the order was first filled; None, with a
+        WARNING, if IB doesn't give it (the mark goes without)."""
+        asked = self._prices.get(order)
+        if asked is None:
+            asked = self._prices[order] = self._spawn(self.underlying_price(symbol, at))
+        try:
+            price = await asked
+        except Exception as error:  # noqa: BLE001 - the fill is kept all the same
+            log.warning("No price of %s at the fill: %s", symbol, error)
+            price = None
+        if price is None:
+            self._prices.pop(order, None)
+        return price
 
     async def prune(self):
         """Drop the earlier sessions' executions of what is no longer held

@@ -37,7 +37,7 @@ from .orders import (
     ProtectRequest,
 )
 from .refused import Refused
-from .fills import Fills
+from .fills import Fills, price_at
 from .rejections import Rejections
 from .loaded import KINDS, Loaded
 from .logbuffer import LogBuffer
@@ -105,6 +105,8 @@ class Position(BaseModel):
     target: FiniteFloat
     start: int
     end: int
+    # Placed by a fill: its start is drawn on the candle it falls in
+    onCandle: bool | None = None
 
 
 class LongPosition(Position):
@@ -446,6 +448,9 @@ def create_app(
         holds=closer.holds_rejection,
     )
 
+    async def underlying_price(symbol: str, at: datetime) -> float | None:
+        return await price_at(connection.ib, await contracts.underlying(symbol), at)
+
     fills = Fills(
         connection.ib,
         lambda: (connection.ib.managedAccounts() or [""])[0],
@@ -454,6 +459,7 @@ def create_app(
         sleep,
         store,
         account.held,
+        underlying_price,
     )
     # The executions IB sends no event for (TWS's, another client's) are in its answers
     account.on_executions = fills.catch_up

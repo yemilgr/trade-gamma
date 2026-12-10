@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS fill (
   action       TEXT NOT NULL,
   shares       REAL NOT NULL,
   price        REAL NOT NULL,
-  order_ref    TEXT
+  order_ref    TEXT,
+  underlying_price REAL
 );
 CREATE INDEX IF NOT EXISTS fill_order ON fill (session_date, order_key, con_id);
 
@@ -197,6 +198,10 @@ class Store:
         """Record an execution (ADR 0008) of session, and whether it was new:
         one already recorded, by its exec_id, changes nothing."""
         return await asyncio.to_thread(self._save_fill, session, fill)
+
+    async def has_fill(self, exec_id: str) -> bool:
+        """Whether an execution is kept already."""
+        return await asyncio.to_thread(self._has_fill, exec_id)
 
     async def fill_marks(self, session: date, order_key: str | None = None) -> list[dict]:
         """The executions up to session, an order's together (its shares added,
@@ -495,7 +500,7 @@ class Store:
     def _save_fill(self, session: date, fill: dict) -> bool:
         with closing(self._connect()) as db, db:
             added = db.execute(
-                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     fill["exec_id"],
                     fill["order_key"],
@@ -511,9 +516,14 @@ class Store:
                     fill["shares"],
                     fill["price"],
                     fill.get("order_ref"),
+                    fill.get("underlying_price"),
                 ),
             )
         return added.rowcount > 0
+
+    def _has_fill(self, exec_id: str) -> bool:
+        with closing(self._connect()) as db, db:
+            return db.execute("SELECT 1 FROM fill WHERE exec_id = ?", (exec_id,)).fetchone() is not None
 
     def _prune_fills(self, session: date, held: set[int]):
         marks = ",".join("?" * len(held))
@@ -528,7 +538,11 @@ class Store:
             found = db.execute(
                 "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
                 " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time),"
-                " MAX(order_ref = 'tk:open')"
+                " MAX(order_ref = 'tk:open'),"
+                # The first of its executions that knows it
+                " (SELECT p.underlying_price FROM fill p WHERE p.order_key = fill.order_key"
+                "  AND p.con_id = fill.con_id AND p.action = fill.action"
+                "  AND p.underlying_price IS NOT NULL ORDER BY p.time LIMIT 1)"
                 " FROM fill WHERE session_date <= ? AND (? IS NULL OR order_key = ?)"
                 " GROUP BY order_key, con_id, action HAVING SUM(shares) > 0 ORDER BY MIN(time), order_key",
                 (session.isoformat(), order_key, order_key),
@@ -547,8 +561,9 @@ class Store:
                 "price": price,
                 "time": time,
                 "opens": bool(opens),
+                "underlying": underlying,
             }
-            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time, opens in found
+            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time, opens, underlying in found
         ]
 
     def _save_book_samples(self, symbol: str, session: date, samples: list[dict]):
@@ -673,6 +688,10 @@ class Store:
                     # A database from before the fills knew their order's ref (an Open's)
                     if "order_ref" not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
                         db.execute("ALTER TABLE fill ADD COLUMN order_ref TEXT")
+                        db.commit()
+                    # ... or what an option's underlying was worth at the fill
+                    if "underlying_price" not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
+                        db.execute("ALTER TABLE fill ADD COLUMN underlying_price REAL")
                         db.commit()
                 self._ready = True
         return sqlite3.connect(self.path)

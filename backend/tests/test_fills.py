@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 from conftest import NOW, make_fill
-from ib_async import Option, Order, Stock
+from ib_async import BarData, Option, Order, Stock
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("QQQ", "20261106", 670, "C", "SMART", "100", "USD", conId=928276543)
@@ -238,3 +238,59 @@ def test_an_earlier_days_answered_fill_is_marked_once_its_contract_is_held(api, 
     api.portal.call(lambda: ib.set_holding(SPY, 10, market_price=600, average_cost=598))
 
     wait_for(lambda: marks(api))
+
+
+def trade_at(seconds_before, price):
+    return BarData(date=NOW - timedelta(seconds=seconds_before), close=price)
+
+
+def open_call(ib, order_id=9, perm_id=901, ref="tk:open"):
+    order = Order(action="BUY", totalQuantity=2, orderType="MKT", orderId=order_id, permId=perm_id, orderRef=ref)
+    return ib.rest(CALL, order)
+
+
+def second_requests(ib):
+    return [r for r in ib.historical_requests if r.barSizeSetting == "1 secs"]
+
+
+def test_a_mark_is_timed_when_ib_executed_it_not_when_it_arrived(api, ib):
+    late = make_fill(SPY, time=NOW)
+    late.execution.time = NOW - timedelta(seconds=7)
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, open_call(ib), late)
+
+        assert next_mark(ws)["time"] == int(NOW.timestamp()) - 7
+
+
+def test_an_options_open_says_what_the_underlying_was_worth_in_that_second(api, ib):
+    ib.session_bars = [trade_at(30, 668.0), trade_at(3, 669.25), trade_at(-1, 671.0)]
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        trade = open_call(ib)
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(CALL, exec_id="o.1"))
+        assert next_mark(ws)["underlying"] == 669.25
+        api.portal.call(ib.execDetailsEvent.emit, trade, make_fill(CALL, exec_id="o.2"))
+        assert next_mark(ws)["underlying"] == 669.25
+
+    assert {r.contract.symbol for r in second_requests(ib)} == {"QQQ"}
+
+
+def test_without_the_price_the_mark_goes_without_it(api, ib):
+    ib.history_error = ConnectionError("no data")
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, open_call(ib), make_fill(CALL))
+
+        assert next_mark(ws)["underlying"] is None
+
+
+def test_shares_and_closes_ask_for_no_price(api, ib):
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        fill(api, ib, SPY, perm_id=900)
+        next_mark(ws)
+        api.portal.call(ib.execDetailsEvent.emit, open_call(ib, ref=""), make_fill(CALL, side="SLD"))
+        next_mark(ws)
+
+    assert second_requests(ib) == []

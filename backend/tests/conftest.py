@@ -506,6 +506,11 @@ class FakeIB:
         hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
         not calendar days (docs/SPEC.md §11). Only with useRTH False, the
         bars outside 09:30-16:00 ET (pre-market and after-hours) too."""
+        # "N S": the bars of the N seconds up to end
+        if duration.endswith(" S"):
+            until = datetime.strptime(end[:17], "%Y%m%d %H:%M:%S").replace(tzinfo=ET)
+            since = until - timedelta(seconds=int(duration.removesuffix(" S")))
+            return [b for b in self.session_bars if since <= b.date < until]
         if end:
             last = datetime.strptime(end[:8], "%Y%m%d").date()
         else:
@@ -885,7 +890,9 @@ def make_fill(
     report = CommissionReport(execId=exec_id, realizedPNL=realized) if realized is not None else CommissionReport()
     return Fill(
         contract,
-        Execution(execId=exec_id, side=side, shares=shares, price=price, acctNumber=account),
+        Execution(
+            execId=exec_id, side=side, shares=shares, price=price, acctNumber=account, time=time or NOW
+        ),
         report,
         time or NOW,
     )
