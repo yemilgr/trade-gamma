@@ -206,7 +206,12 @@ import {
   distancesOf,
   dragLeg,
   failureNotice as bracketFailureNotice,
-  openPending,
+  addLeg,
+  chartShows,
+  draggedLeg,
+  entryKinds,
+  openAsked,
+  type AskedLegs,
   openRefusalNotice,
   pairingFailed,
   pairingWanted,
@@ -221,6 +226,7 @@ import {
   type PlacedBracket,
 } from './pendingBracket.ts'
 import type { BracketOnChart } from './components/PendingBracketBar.tsx'
+import type { EntryLegsOnChart } from './components/EntryLegButtons.tsx'
 import { useAskEach } from './useAskEach.ts'
 import {
   hear,
@@ -238,6 +244,8 @@ const NO_NUMBERS: number[] = []
 
 // The actions of a holding that open a dialog; a Bracket is previewed on the chart
 type DialogAction = Exclude<PositionAction, { kind: 'bracket' }>
+// The legs asked for of a holding, and the chart whose TP or SL asked (null: its row)
+type BracketAsked = { id: number; chart: number | null; legs: AskedLegs }
 
 // Whether a key pressed there types in it
 function inTextField(target: EventTarget | null): boolean {
@@ -376,8 +384,8 @@ function App() {
   const [bracket, setBracket] = useState<PlacedBracket | null>(null)
   // A Transmit is in flight: no second one, and no other Bracket is started
   const sendingBracket = useRef(false)
-  // The last holding a Bracket was asked for: an earlier answer is ignored
-  const bracketAsked = useRef(0)
+  // The Bracket asked for and not answered yet: an earlier answer is ignored
+  const bracketAsked = useRef<BracketAsked | null>(null)
   // When the last Escape that could be the first of Escape, Escape was pressed
   const lastEscape = useRef<number | null>(null)
   // The ticker of the Open dialog, for the message handler: it shows IB's
@@ -1485,19 +1493,23 @@ function App() {
 
   // The backend's preview came: the Bracket goes on a chart showing the
   // instrument, else it is opened in the active one
-  const openBracket = (row: PositionRow, preview: BracketPreview) => {
+  const openBracket = (row: PositionRow, preview: BracketPreview, asked: BracketAsked) => {
     if (sendingBracket.current) return
     const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
     if (!shownAccount?.available || shownAccount.stale) return refuse('IB is not connected')
     const position = shownAccount.positions.find((held) => held.id === row.id)
     if (!position) return refuse('it is no longer held')
     const orders = shownAccount.orders
-    const { pending, refusal } = openPending({ position, preview, orders, distances: loadRemembered() })
+    const opening = { position, preview, orders, distances: loadRemembered() }
+    const { pending, refusal } = openAsked(opening, asked.legs)
     if (pending === null) return refuse(refusal)
     const target = positionTarget(position)
     if (target === null) return refuse('it has no chart')
     const charts = shownCharts.map((index) => chartShownAt(index)!)
-    const found = chartFor(pending, charts, active)
+    // From a chart's TP or SL it goes on that chart, unless that moved on meanwhile
+    const from = asked.chart
+    if (from !== null && !(charts[from] && chartShows(pending, charts[from]))) return
+    const found = from ?? chartFor(pending, charts, active)
     putDrawingToolAway()
     if (found === null) loadInActive(target)
     else activate(found)
@@ -1507,18 +1519,57 @@ function App() {
   useEffect(() => {
     openBracketRef.current = openBracket
   })
-  const startBracket = (row: PositionRow) => {
+  // Both legs for the holding's row; one, with where it was dropped, for a chart's TP or SL
+  const startBracket = (
+    row: PositionRow,
+    legs: AskedLegs = { stop: null, take_profit: null },
+    chart: number | null = null,
+  ) => {
     const refuse = (reason: string) => noticeMove(openRefusalNotice(instrumentName(row), reason))
     if (sendingBracket.current) return refuse('another is being sent')
-    const asked = ++bracketAsked.current
+    // TP then SL before the answer: both
+    const before = bracketAsked.current
+    const asked = { id: row.id, chart, legs: before?.id === row.id ? { ...before.legs, ...legs } : legs }
+    bracketAsked.current = asked
     fetchBracket(row.id).then(
       (preview) => {
-        if (asked === bracketAsked.current) openBracketRef.current(row, preview)
+        if (asked !== bracketAsked.current) return
+        bracketAsked.current = null
+        openBracketRef.current(row, preview, asked)
       },
       (failure: unknown) => {
-        if (asked === bracketAsked.current) refuse(reasonOf(failure))
+        if (asked !== bracketAsked.current) return
+        bracketAsked.current = null
+        refuse(reasonOf(failure))
       },
     )
+  }
+
+  // The entry line's TP and SL of the holding a chart shows (spec 55)
+  const entryLegsOfChart = (index: number): EntryLegsOnChart | null => {
+    const symbol = layout.charts[index]?.symbol ?? ''
+    const position = heldPosition(shownAccount, contractTargets[index] ?? null, symbol)
+    if (position === null || !shownAccount?.available) return null
+    const { orders } = shownAccount
+    const pending = bracket?.pending ?? null
+    const kinds = entryKinds(position, orders, pending)
+    if (kinds.length === 0) return null
+    return {
+      position,
+      name: instrumentName(position),
+      kinds,
+      dragged: (kind, raw) => draggedLeg(position, orders, pending, kind, raw),
+      onAdd: (kind, raw) => {
+        if (pending?.id !== position.id) return startBracket(position, { [kind]: raw ?? null }, index)
+        // Added to the one open, which is now on the chart it was added from
+        const distances = loadRemembered()
+        setBracket((before) =>
+          before?.pending.id === position.id
+            ? { pending: addLeg(before.pending, kind, distances, raw), chart: index, arrived: true }
+            : before,
+        )
+      },
+    }
   }
 
   // A change of the pending Bracket with this id, if it is still the one
@@ -1845,6 +1896,7 @@ function App() {
                 onProtectRefused={noticeMove}
                 onProtectCancel={() => setArmed(null)}
                 bracket={bracket?.chart === index ? bracketOnChart : null}
+                entryLegs={entryLegsOfChart(index)}
                 maximize={
                   shownCount > 1
                     ? {

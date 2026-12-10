@@ -42,6 +42,7 @@ import type {
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import type { BracketOnChart } from './PendingBracketBar.tsx'
+import type { EntryLegsOnChart } from './EntryLegButtons.tsx'
 import { drawnOn } from '../pendingBracket.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
@@ -240,6 +241,8 @@ type Props = {
   // The pending Bracket (spec 55) on this chart, if any: drawn once the chart
   // shows its instrument and its order lines
   bracket: BracketOnChart | null
+  // The TP and SL of the holding it shows (spec 55), on its entry line
+  entryLegs: EntryLegsOnChart | null
   // Whether it takes the whole layout, and what maximizes or restores it;
   // none with one chart
   maximize: Maximize | null
@@ -304,6 +307,7 @@ export function ChartView({
   onProtectRefused,
   onProtectCancel,
   bracket,
+  entryLegs,
   maximize,
   onReport,
   onLoaded,
@@ -1075,6 +1079,17 @@ export function ChartView({
         bracket={
           bracket && !loading && drawnOn(bracket.pending, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
             ? bracket
+            : null
+        }
+        entryLegs={
+          entryLegs &&
+          !loading &&
+          shownEntry &&
+          drawnOn(
+            { id: entryLegs.position.id, symbol: entryLegs.position.symbol, option: entryLegs.position.sec_type === 'OPT' },
+            { conId: contractId, symbol: shown?.symbol ?? null, linesShown },
+          )
+            ? entryLegs
             : null
         }
         onCrosshair={(at) => {

@@ -7,10 +7,13 @@ import {
   chartShows,
   distancesOf,
   dragLeg,
+  draggedLeg,
   drawnOn,
+  entryKinds,
   failureNotice,
   legViews,
   missingLegs,
+  openAsked,
   openPending,
   openRefusalNotice,
   pairingFailed,
@@ -482,5 +485,65 @@ describe('whether a chart draws it', () => {
     const call = pendingOf({ position: CALL, preview: { average: 3.6, last: 4, option: true } })
     expect(drawnOn(call, { conId: CALL.id, symbol: null, linesShown: true })).toBe(true)
     expect(drawnOn(call, { conId: null, symbol: 'SPY', linesShown: true })).toBe(false)
+  })
+})
+
+describe('the entry line’s TP and SL', () => {
+  test('are offered for the legs the holding lacks', () => {
+    expect(entryKinds(SPY, [], null)).toEqual(['stop', 'take_profit'])
+    expect(entryKinds(SPY, [order({ type: 'TRAIL' })], null)).toEqual(['take_profit'])
+    expect(entryKinds(SPY, [order(), TARGET], null)).toEqual([])
+  })
+  test('not for a leg pending already, of this holding', () => {
+    expect(entryKinds(SPY, [], pendingOf({ kinds: ['stop'] }))).toEqual(['take_profit'])
+    expect(entryKinds(SPY, [], pendingOf({ position: CALL, preview: { average: 3.6, last: 4 } }))).toEqual([
+      'stop',
+      'take_profit',
+    ])
+  })
+  test('not while the holding’s Bracket is being sent', () => {
+    expect(entryKinds(SPY, [], { ...pendingOf({ kinds: ['stop'] }), sending: true })).toEqual([])
+  })
+})
+
+describe('what a TP or SL asks for, once the preview arrives', () => {
+  const asked = (legs: Parameters<typeof openAsked>[1]) =>
+    openAsked({ position: SPY, preview: PREVIEW, orders: [], distances: DEFAULTS }, legs).pending?.legs
+
+  test('a click: the leg at the distance kept', () => {
+    expect(asked({ take_profit: null })).toEqual({ take_profit: 110 })
+  })
+  test('a drag: the leg where it was dropped, on the tick', () => {
+    expect(asked({ stop: 97.123 })).toEqual({ stop: 97.12 })
+  })
+  test('dropped on the wrong side of the market it stays there', () => {
+    expect(asked({ stop: 103 })).toEqual({ stop: 103 })
+  })
+  test('both, asked one after the other', () => {
+    expect(asked({ take_profit: 108, stop: null })).toEqual({ stop: 95, take_profit: 108 })
+  })
+  test('not a leg the holding has', () => {
+    const opening = { position: SPY, preview: { ...PREVIEW, stop: 95 }, orders: [], distances: DEFAULTS }
+    expect(openAsked(opening, { stop: 97 }).refusal).toBe('It already has a stop: drag its line')
+  })
+})
+
+describe('the line that follows a drag from TP or SL', () => {
+  test('with none pending, as the account has the holding', () => {
+    const shown = draggedLeg(SPY, [], null, 'stop', 97.123)!
+    expect(shown.legs).toEqual({ stop: 97.12 })
+    expect(legViews(shown)[0].label).toBe('SL 97.12 · −2.9% · −$14')
+  })
+  test('added to the holding’s pending Bracket', () => {
+    const pending = pendingOf({ kinds: ['stop'] })
+    expect(draggedLeg(SPY, [], pending, 'take_profit', 108)!.legs).toEqual({ stop: 95, take_profit: 108 })
+  })
+  test('not onto another holding’s', () => {
+    const other = pendingOf({ position: CALL, preview: { average: 3.6, last: 4 }, kinds: ['stop'] })
+    expect(draggedLeg(SPY, [], other, 'take_profit', 108)!.legs).toEqual({ take_profit: 108 })
+  })
+  test('none where there can be no Bracket', () => {
+    expect(draggedLeg({ ...CALL, qty: -2 }, [], null, 'stop', 3)).toBeNull()
+    expect(draggedLeg({ ...SPY, market_value: null }, [], null, 'stop', 97)).toBeNull()
   })
 })

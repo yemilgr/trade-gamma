@@ -1,4 +1,5 @@
 import type {
+  IChartApi,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
   ISeriesApi,
@@ -8,6 +9,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import type { HeldEntry } from '../orderLines.ts'
+import { anchorReporter, type EntryAnchor } from './entryAnchor.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -28,6 +30,8 @@ export function fadeEnd(y: number, long: boolean): number {
 export class EntryZonePrimitive implements ISeriesPrimitive<Time> {
   private entry: HeldEntry | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
+  private chart: IChartApi | null = null
+  private anchor = anchorReporter(null)
   private requestUpdate: (() => void) | null = null
   private readonly views: readonly IPrimitivePaneView[]
   private color: string
@@ -49,12 +53,20 @@ export class EntryZonePrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
-  attached({ series, requestUpdate }: SeriesAttachedParameter<Time>) {
+  /** Told where the entry is when it moves, so the page's TP and SL follow pans and zooms. */
+  setAnchorListener(listener: ((anchor: EntryAnchor | null) => void) | null) {
+    this.anchor = anchorReporter(listener)
+    this.requestUpdate?.()
+  }
+
+  attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time>) {
+    this.chart = chart
     this.series = series
     this.requestUpdate = requestUpdate
   }
 
   detached() {
+    this.chart = null
     this.series = null
     this.requestUpdate = null
   }
@@ -64,7 +76,8 @@ export class EntryZonePrimitive implements ISeriesPrimitive<Time> {
   }
 
   private draw(target: Target) {
-    const { series, entry } = this
+    const { series, entry, chart } = this
+    if (series && chart) this.anchor(series, chart, entry?.price ?? null)
     if (!series || !entry) return
     const y = series.priceToCoordinate(entry.price)
     if (y === null) return

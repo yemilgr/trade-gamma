@@ -1,6 +1,6 @@
 # 55. El Bracket de una tenencia, en el gráfico
 
-Estado: por implementar.
+Estado: implementado; pendiente de probar en PAPER.
 
 El stop loss y el take profit de una tenencia abierta se previsualizan y ajustan en el gráfico y se envían con **Transmit**, como en TradingView. Sustituye al modal de la spec 45. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Bracket**, **Bracket pendiente**, **Tenencia**, **Línea de orden**, **Orden de protección**). ADR: [0022](../../docs/adr/0022-bracket-previewed-on-the-chart.md); también 0007, 0010, 0013, 0019 y 0020. UI en inglés (ADR 0001).
 

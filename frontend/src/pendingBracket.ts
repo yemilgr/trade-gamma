@@ -5,6 +5,7 @@
 
 import { formatPrice, instrumentName, resentNames } from './account.ts'
 import {
+  DEFAULTS,
   distanceOf,
   formatPercent,
   formatResult,
@@ -189,6 +190,65 @@ export function openPending({ position, preview, orders, distances, kinds = KIND
   return { pending, refusal: null }
 }
 
+/** The legs asked for of a holding: where each was dropped, null for the distance kept. */
+export type AskedLegs = Partial<Record<LegKind, number | null>>
+
+/** `openPending` for the legs the entry line's TP and SL asked for, each where it was dropped. */
+export function openAsked(opening: Omit<Opening, 'kinds'>, legs: AskedLegs): Opened {
+  const kinds = KINDS.filter((kind) => legs[kind] !== undefined)
+  const opened = openPending({ ...opening, kinds })
+  if (opened.pending === null) return opened
+  let pending = opened.pending
+  for (const kind of kinds) {
+    const raw = legs[kind]
+    if (typeof raw === 'number') pending = dragLeg(pending, kind, raw)
+  }
+  return { pending, refusal: null }
+}
+
+/**
+ * The legs the entry line's TP and SL buttons offer: those the holding has no
+ * live order for, nor pending. None while its Bracket is being sent.
+ */
+export function entryKinds(
+  position: PositionRow,
+  orders: readonly OrderRow[],
+  pending: PendingBracket | null,
+): LegKind[] {
+  const missing = missingLegs(position, orders)
+  if (pending?.id !== position.id) return missing
+  return pending.sending ? [] : missing.filter((kind) => pending.legs[kind] === undefined)
+}
+
+/**
+ * What is drawn while TP or SL is dragged to a price: the holding's pending
+ * Bracket with the leg there, else a new one as the account has the holding
+ * (the backend's preview comes on release); null where there can be none.
+ */
+export function draggedLeg(
+  position: PositionRow,
+  orders: readonly OrderRow[],
+  pending: PendingBracket | null,
+  kind: LegKind,
+  raw: number,
+): PendingBracket | null {
+  // The price is the pointer's, so no distance kept is used
+  if (pending?.id === position.id) return addLeg(pending, kind, DEFAULTS, raw)
+  const preview: BracketPreview = {
+    eligible: true,
+    reason: null,
+    quantity: position.qty,
+    average: position.avg_price,
+    last: protectionOf(position, '')?.last ?? 0,
+    tick: MIN_PRICE,
+    option: position.sec_type === 'OPT',
+    stop: null,
+    take_profit: null,
+    trailing: false,
+  }
+  return openAsked({ position, preview, orders, distances: DEFAULTS }, { [kind]: raw }).pending
+}
+
 // The user's change of the legs: LIVE asks again, and a preview that failed is asked again
 function edited(pending: PendingBracket, legs: PendingBracket['legs']): PendingBracket {
   const failed = pending.pairing !== null && 'error' in pending.pairing
@@ -330,7 +390,7 @@ export function chartFor(pending: PendingBracket, charts: readonly ChartShown[],
  * draws its order lines.
  */
 export function drawnOn(
-  pending: PendingBracket,
+  pending: Pick<PendingBracket, 'id' | 'symbol' | 'option'>,
   chart: { conId: number | null; symbol: string | null; linesShown: boolean },
 ): boolean {
   if (!chart.linesShown) return false

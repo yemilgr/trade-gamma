@@ -11,6 +11,7 @@ import type {
 } from 'lightweight-charts'
 import type { LegKind } from '../bracket.ts'
 import type { LegView } from '../pendingBracket.ts'
+import { anchorReporter, type EntryAnchor } from './entryAnchor.ts'
 import { CROSS, drawCross, FONT, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -23,9 +24,6 @@ export type DrawnBracket = {
   // Nothing can be dragged or removed while it is sent
   sending: boolean
 }
-
-/** Where the entry is on the pane, in CSS pixels, and the pane's height. */
-export type EntryAnchor = { y: number; height: number }
 
 const NEAR = 4
 const CROSS_GAP = 6
@@ -42,8 +40,7 @@ type Placed = { leg: LegView; y: number; left: number; top: number; width: numbe
 export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
   private bracket: DrawnBracket | null = null
   private extent: { id: number; min: number; max: number } | null = null
-  private anchorListener: ((anchor: EntryAnchor | null) => void) | null = null
-  private lastAnchor: EntryAnchor | null = null
+  private anchor = anchorReporter(null)
   private series: ISeriesApi<SeriesType, Time> | null = null
   private chart: IChartApi | null = null
   private requestUpdate: (() => void) | null = null
@@ -75,8 +72,7 @@ export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
 
   /** Told where the entry is when it moves, so the page's bar can follow pans and zooms. */
   setAnchorListener(listener: ((anchor: EntryAnchor | null) => void) | null) {
-    this.anchorListener = listener
-    this.lastAnchor = null
+    this.anchor = anchorReporter(listener)
     this.requestUpdate?.()
   }
 
@@ -131,18 +127,8 @@ export class PendingBracketPrimitive implements ISeriesPrimitive<Time> {
     return hit && x >= hit.left + hit.width - (CROSS + CROSS_GAP + PADDING / 2) ? hit.leg.kind : null
   }
 
-  private reportAnchor() {
-    if (!this.anchorListener || !this.series || !this.chart) return
-    const y = this.bracket ? this.series.priceToCoordinate(this.bracket.average) : null
-    const anchor = y === null ? null : { y: Math.round(y), height: this.chart.paneSize().height }
-    const last = this.lastAnchor
-    if (anchor === last || (anchor && last && anchor.y === last.y && anchor.height === last.height)) return
-    this.lastAnchor = anchor
-    this.anchorListener(anchor)
-  }
-
   private draw(target: Target) {
-    this.reportAnchor()
+    if (this.series && this.chart) this.anchor(this.series, this.chart, this.bracket?.average ?? null)
     const bracket = this.bracket
     if (!bracket) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {

@@ -73,7 +73,9 @@ import { loadDrawingStyles, rememberStyle, withLastStyle } from '../drawingStyle
 import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
-import { PendingBracketPrimitive, type EntryAnchor } from './pendingBracketPrimitive.ts'
+import { PendingBracketPrimitive } from './pendingBracketPrimitive.ts'
+import type { EntryAnchor } from './entryAnchor.ts'
+import { EntryLegButtons, type EntryLegsOnChart } from '../components/EntryLegButtons.tsx'
 import { PendingBracketBar, type BracketOnChart } from '../components/PendingBracketBar.tsx'
 import type { LegKind } from '../bracket.ts'
 import { dragLeg, legViews, type PendingBracket } from '../pendingBracket.ts'
@@ -223,6 +225,8 @@ type Props = {
   // A holding's pending Bracket (spec 55), where this chart draws it: its
   // legs are dragged and removed here, and sent from its bar
   bracket: BracketOnChart | null
+  // The TP and SL of the holding this chart shows, on its entry line
+  entryLegs: EntryLegsOnChart | null
   ref?: Ref<GexChartHandle>
 }
 
@@ -394,14 +398,32 @@ function orderLineColors() {
 // A leg held by the pointer, at the raw price under it
 type LegDrag = { id: number; kind: LegKind; raw: number }
 
-/** The pending Bracket to the chart, with the leg held at the pointer's price. */
-function showBracket(primitive: PendingBracketPrimitive, pending: PendingBracket | null, drag: LegDrag | null) {
-  if (!pending) {
+// A press on the entry line's TP or SL: where on the screen, and the price
+// under the pointer once it has moved far enough to be dragged
+type ButtonPress = { id: number; kind: LegKind; from: { x: number; y: number }; raw: number | null }
+
+/** The line that follows a TP or SL being dragged, if one is. */
+function buttonLine(press: ButtonPress | null, legs: EntryLegsOnChart | null): PendingBracket | null {
+  if (!press || press.raw === null || legs?.position.id !== press.id) return null
+  return legs.dragged(press.kind, press.raw)
+}
+
+/**
+ * The pending Bracket to the chart, with the leg held at the pointer's price;
+ * or `added`, what a dragged TP or SL would make of it.
+ */
+function showBracket(
+  primitive: PendingBracketPrimitive,
+  pending: PendingBracket | null,
+  drag: LegDrag | null,
+  added: PendingBracket | null = null,
+) {
+  const held = added !== null || (drag !== null && drag.id === pending?.id)
+  const shown = added ?? (pending && held && drag ? dragLeg(pending, drag.kind, drag.raw) : pending)
+  if (!shown) {
     primitive.setBracket(null)
     return
   }
-  const held = drag !== null && drag.id === pending.id
-  const shown = held ? dragLeg(pending, drag.kind, drag.raw) : pending
   const { id, average, sending } = shown
   primitive.setBracket({ id, average, sending, legs: legViews(shown) }, held)
 }
@@ -730,6 +752,7 @@ export function GexChart({
   onProtectRefused,
   onProtectCancel,
   bracket,
+  entryLegs,
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -796,6 +819,13 @@ export function GexChart({
     bracketRef.current = bracket
   })
   const legDragRef = useRef<LegDrag | null>(null)
+  const [bracketAnchor, setBracketAnchor] = useState<EntryAnchor | null>(null)
+  // The entry line's TP and SL, the one pressed, and where they go
+  const entryLegsRef = useRef(entryLegs)
+  useEffect(() => {
+    entryLegsRef.current = entryLegs
+  })
+  const buttonPressRef = useRef<ButtonPress | null>(null)
   const [entryAnchor, setEntryAnchor] = useState<EntryAnchor | null>(null)
   useEffect(() => {
     drawingPropsRef.current = {
@@ -983,6 +1013,12 @@ export function GexChart({
       legDragRef.current = null
       holdChart(false)
       container.style.cursor = ''
+    }
+    // Lets go of a pressed TP or SL, and of the line that followed it
+    const stopButtonDrag = () => {
+      buttonPressRef.current = null
+      container.style.cursor = ''
+      showBracket(bracketPrimitive, bracketRef.current?.pending ?? null, null)
     }
     const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
       // The user's pointer, moved or gone, is told to the other charts, and
@@ -1199,6 +1235,24 @@ export function GexChart({
       pressed = { ...point, tool }
     }
     const onPointerMove = (event: PointerEvent) => {
+      const press = buttonPressRef.current
+      if (press) {
+        // The button was let go where it went unheard
+        if ((event.buttons & 1) === 0) {
+          stopButtonDrag()
+          return
+        }
+        const here = { x: event.clientX, y: event.clientY }
+        if (press.raw === null && !dragStarted(press.from, here)) return
+        // As a leg: held by its height even off the pane
+        const raw = series.coordinateToPrice(here.y - container.getBoundingClientRect().top)
+        if (raw === null) return
+        press.raw = raw
+        const added = buttonLine(press, entryLegsRef.current)
+        showBracket(bracketPrimitive, bracketRef.current?.pending ?? null, null, added)
+        container.style.cursor = 'ns-resize'
+        return
+      }
       const point = onPane(event)
       if (protectRef.current.protect) {
         showBar(point)
@@ -1280,6 +1334,14 @@ export function GexChart({
             : ''
     }
     const onPointerUp = (event: PointerEvent) => {
+      const press = buttonPressRef.current
+      if (press) {
+        stopButtonDrag()
+        // Not if the chart shows another holding by now
+        const legs = entryLegsRef.current
+        if (legs?.position.id === press.id) legs.onAdd(press.kind, press.raw ?? undefined)
+        return
+      }
       const point = onPane(event)
       if (armedPress) {
         const from = armedPress
@@ -1418,6 +1480,12 @@ export function GexChart({
         stopOrderDrag()
         return
       }
+      // So with a TP or SL pressed, which adds nothing then
+      if (event.key === 'Escape' && buttonPressRef.current) {
+        event.preventDefault()
+        stopButtonDrag()
+        return
+      }
       // So with a pending leg
       if (event.key === 'Escape' && legPress) {
         event.preventDefault()
@@ -1463,6 +1531,7 @@ export function GexChart({
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', stopButtonDrag)
 
     return () => {
       container.removeEventListener('pointerdown', onPointerDown, { capture: true })
@@ -1470,6 +1539,7 @@ export function GexChart({
       container.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', stopButtonDrag)
       window.removeEventListener('keydown', onKeyDown)
       cancelAnimationFrame(frame)
       chart.unsubscribeCrosshairMove(onCrosshairMove)
@@ -1496,7 +1566,9 @@ export function GexChart({
   const pendingShown = bracket?.pending ?? null
   useEffect(() => {
     const current = chartRef.current
-    if (current) showBracket(current.pendingBracket, pendingShown, legDragRef.current)
+    if (!current) return
+    const added = buttonLine(buttonPressRef.current, entryLegsRef.current)
+    showBracket(current.pendingBracket, pendingShown, legDragRef.current, added)
   }, [pendingShown])
   // A new one is brought into view, even if the price axis was dragged
   const pendingId = pendingShown?.id ?? null
@@ -1504,9 +1576,13 @@ export function GexChart({
     if (pendingId !== null) chartRef.current?.series.priceScale().applyOptions({ autoScale: true })
   }, [pendingId])
   useEffect(() => {
-    const primitive = chartRef.current?.pendingBracket
-    primitive?.setAnchorListener(setEntryAnchor)
-    return () => primitive?.setAnchorListener(null)
+    const current = chartRef.current
+    current?.pendingBracket.setAnchorListener(setBracketAnchor)
+    current?.entryZone.setAnchorListener(setEntryAnchor)
+    return () => {
+      current?.pendingBracket.setAnchorListener(null)
+      current?.entryZone.setAnchorListener(null)
+    }
   }, [])
   // Disarmed (a click placed it, Escape, another chart): the bar goes, and
   // the cursor is the pane's again. Armed anew, it waits for the pointer
@@ -1827,7 +1903,21 @@ export function GexChart({
           onClose={() => setContextMenu(null)}
         />
       )}
-      {bracket && entryAnchor && <PendingBracketBar bracket={bracket} {...entryAnchor} />}
+      {/* Not over a press that places an order or draws; gone once the entry is off the pane */}
+      {entryLegs && !protect && tool === 'cursor' && entryAnchor && entryAnchor.y >= 0 && entryAnchor.y <= entryAnchor.height && (
+        <EntryLegButtons
+          legs={entryLegs}
+          {...entryAnchor}
+          onPress={(kind, event) => {
+            if (event.button !== 0) return
+            // No focus nor text selection from the drag
+            event.preventDefault()
+            const from = { x: event.clientX, y: event.clientY }
+            buttonPressRef.current = { id: entryLegs.position.id, kind, from, raw: null }
+          }}
+        />
+      )}
+      {bracket && bracketAnchor && <PendingBracketBar bracket={bracket} {...bracketAnchor} />}
       {idle && (
         <div className="chart-loading chart-idle" role="status">
           No ticker — type a symbol to open one
