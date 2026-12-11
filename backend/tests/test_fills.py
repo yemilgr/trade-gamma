@@ -1,11 +1,13 @@
 """Every fill of the account reaches the page as one notice per order."""
 
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import NOW, make_fill
-from ib_async import BarData, Option, Order, Stock
+from ib_async import BarData, Option, Order, Stock, decoder
+
+from src.ib_conn import parse_execution_time
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("QQQ", "20261106", 670, "C", "SMART", "100", "USD", conId=928276543)
@@ -294,3 +296,19 @@ def test_shares_and_closes_ask_for_no_price(api, ib):
         next_mark(ws)
 
     assert second_requests(ib) == []
+
+
+@pytest.fixture
+def madrid(monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Madrid")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("text", ["20261211-15:13:58", "20261211 10:13:58 US/Eastern", "20261211  16:13:58"])
+def test_an_execution_time_is_the_instant_tws_means(madrid, text):
+    # UTC with a dash, a named zone, and with neither the computer's own
+    assert decoder.parseIBDatetime is parse_execution_time
+    assert parse_execution_time(text).astimezone(UTC) == datetime(2026, 12, 11, 15, 13, 58, tzinfo=UTC)

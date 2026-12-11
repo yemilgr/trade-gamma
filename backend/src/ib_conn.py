@@ -6,10 +6,11 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Literal
 
-from ib_async import IB, Client
-from ib_async.util import getLoop
+from ib_async import IB, Client, decoder
+from ib_async.util import getLoop, parseIBDatetime
 from ib_async.ib import StartupFetchNONE
 
 from .config import Config
@@ -111,6 +112,23 @@ class PriorityClient(Client):
 
     def _on_throttle_end(self):
         log.info("Stopped throttling after %.1f s", getLoop().time() - self._throttled_at)
+
+
+def parse_execution_time(text: str) -> date | datetime:
+    """An execution's time as TWS writes it. `yyyymmdd-HH:MM:SS` is UTC, which
+    ib_async reads as this computer's local time, dropping the dash."""
+    try:
+        parsed = datetime.strptime(text, "%Y%m%d-%H:%M:%S").replace(tzinfo=UTC)
+    except ValueError:
+        parsed = parseIBDatetime(text)
+        if getattr(parsed, "tzinfo", None):
+            return parsed
+    log.info("TWS sent an execution time with no time zone: %r", text)
+    return parsed
+
+
+# The decoder reads nothing but the executions' times with it
+decoder.parseIBDatetime = parse_execution_time
 
 
 def make_ib() -> IB:
