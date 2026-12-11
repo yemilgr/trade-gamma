@@ -1772,6 +1772,8 @@ kbd {
 }
 
 .toast {
+  /* The kind's color, which every design paints with */
+  --toast-color: var(--negative);
   pointer-events: auto;
   display: flex;
   align-items: flex-start;
@@ -1780,18 +1782,18 @@ kbd {
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
-  border-left: 0.25em solid var(--negative);
+  border-left: 0.25em solid var(--toast-color);
   border-radius: 6px;
   box-shadow: var(--shadow-popup);
   animation: toast-in 150ms ease-out;
 }
 
 .toast-info {
-  border-left-color: var(--positive);
+  --toast-color: var(--positive);
 }
 
 .toast-alert {
-  border-left-color: var(--warning);
+  --toast-color: var(--warning);
 }
 
 .toast-text {
@@ -1808,6 +1810,45 @@ kbd {
 }
 
 .toast button:hover {
+  color: var(--text);
+}
+
+/* The popups' designs (spec 58), by the data-style of what holds them; Classic
+   is the .toast above */
+[data-style='solid'] .toast {
+  background: var(--toast-color);
+  /* Near black reads on every theme's three colors */
+  color: #0b0e14;
+  border-color: var(--toast-color);
+  font-weight: 600;
+}
+
+[data-style='tinted'] .toast {
+  background: color-mix(in srgb, var(--toast-color) 28%, var(--panel));
+  border-color: var(--toast-color);
+  border-left-width: 0.5em;
+}
+
+[data-style='inverted'] .toast {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+  border-left: 0.5em solid var(--toast-color);
+}
+
+[data-style='glow'] .toast {
+  border: 2px solid var(--toast-color);
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--toast-color) 60%, transparent),
+    var(--shadow-popup);
+}
+
+[data-style='solid'] .toast button,
+[data-style='inverted'] .toast button {
+  color: inherit;
+}
+
+[data-style='tinted'] .toast button {
   color: var(--text);
 }
 

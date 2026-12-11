@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { AlertPrefs } from '../alerts.ts'
 import { ALERT_TONES, DEFAULT_ALERT_TONE, type AlertTone } from '../alertSound.ts'
 import { fetchSettings } from '../api.ts'
@@ -35,13 +35,18 @@ import {
   MAX_TOAST_SECONDS,
   TOAST_PLACES,
   TOAST_SIZES,
+  TOAST_STYLES,
+  dismissToast,
   parseSeconds,
   type ToastPlace,
   type ToastPrefs,
   type ToastSize,
+  type ToastStyle,
+  type Toast,
 } from '../toasts.ts'
 import { previewTone } from '../useAlertSound.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
+import { ToastStack } from './ToastStack.tsx'
 
 type Props = {
   // The overrides kept (ADR 0013)
@@ -76,6 +81,12 @@ const COLOR_LABELS: Record<ChartColorField, string> = {
   downBorder: 'Down candle border',
   downWick: 'Down candle wick',
 }
+// What Preview pops up, one of each kind: worded so none passes for a real notice
+const PREVIEW_TOASTS: readonly Omit<Toast, 'key'>[] = [
+  { kind: 'error', text: 'Preview: an order rejection' },
+  { kind: 'info', text: 'Preview: a fill' },
+  { kind: 'alert', text: 'Preview: an alert' },
+]
 // The rows of the chart's colors: a column for the up candles and one for the down ones
 const COLOR_ROWS: { label: string; fields: ChartColorField[] }[] = [
   { label: 'Background', fields: ['bg'] },
@@ -118,6 +129,10 @@ export function SettingsDialog({
   const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
   const [size, setSize] = useState<ToastSize>(toastPrefs.size)
+  const [style, setStyle] = useState<ToastStyle>(toastPrefs.style)
+  // The sample popups on screen, and how many times Preview was pressed: new keys restart their time
+  const [previews, setPreviews] = useState<Toast[]>([])
+  const previewCount = useRef(0)
   // The active theme's colors being edited: only the ones that differ from its template
   const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
   // The hex fields being typed in or left invalid; the others show their color
@@ -140,6 +155,16 @@ export function SettingsDialog({
   const selection = selectionOf(drafts, env)
   const { overrides: resolved, errors } = resolveDrafts(drafts, selection)
   const parsedSeconds = parseSeconds(secondsText)
+  const previewPopups = () => {
+    const serial = ++previewCount.current
+    setPreviews(PREVIEW_TOASTS.map((t) => ({ ...t, key: `preview:${serial}:${t.kind}` })))
+  }
+  // Stable but for `previews` leaving: a popup's time restarts if this changes
+  const dismissPreview = useCallback((key: string) => {
+    setPreviews((shown) => dismissToast(shown, key))
+    // A dismissed popup's button takes the focus with it, and Escape must still reach the dialog
+    if (document.activeElement === document.body) panel.current?.focus()
+  }, [])
   const badHex = (field: ChartColorField) => {
     const text = hexTexts[field]
     return text !== undefined && parseHex(text) === null
@@ -216,7 +241,7 @@ export function SettingsDialog({
     onSave(resolved).then(
       (refused) => {
         setSaving(false)
-        if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, seconds: parsedSeconds.value })
+        if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, style, seconds: parsedSeconds.value })
         if (!refused) onAlertTone(tone)
         if (!refused) onChartColors(theme, colorDraft)
         setRefusal(refused)
@@ -228,356 +253,390 @@ export function SettingsDialog({
   }
 
   return (
-    <DialogBackdrop onClose={onClose}>
-      <div
-        ref={panel}
-        className="settings"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            onClose()
-          }
-        }}
-      >
-        <h2 id="settings-title">Settings</h2>
-        <div className="settings-body">
-          <nav className="settings-sections" aria-label="Settings sections">
-            {SECTION_NAMES.map((name) => (
-              <button
-                key={name}
-                type="button"
-                aria-current={name === (own ? sectionName : section.name) ? 'true' : undefined}
-                onClick={() => showSection(name)}
-              >
-                {name}
-                {withErrors.includes(name) && (
-                  <span className="settings-section-error" role="img" aria-label="has an error">
-                    !
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
-          <form
-            className="settings-fields"
-            aria-label={own ? sectionName : section.name}
-            onSubmit={(event) => {
+    <>
+      {/* Outside the backdrop, so a click on a sample isn't one on the dialog; as drafted, saved or not */}
+      <ToastStack
+        toasts={previews}
+        prefs={{ place, size, style, seconds: parsedSeconds.ok ? parsedSeconds.value : DEFAULT_TOAST_PREFS.seconds }}
+        onDismiss={dismissPreview}
+      />
+      <DialogBackdrop onClose={onClose}>
+        <div
+          ref={panel}
+          className="settings"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-title"
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
               event.preventDefault()
-              save()
-            }}
-          >
-            {tabs.length > 0 && (
-              <div className="settings-tabs" role="tablist" aria-label={`${section.name} settings`}>
-                {tabs.map((name, i) => (
-                  <button
-                    key={name}
-                    type="button"
-                    role="tab"
-                    aria-selected={name === tab}
-                    tabIndex={name === tab ? 0 : -1}
-                    onClick={() => setTabChoice(name)}
-                    onKeyDown={(event) => {
-                      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-                      if (!step) return
-                      event.preventDefault()
-                      const next = tabs[(i + step + tabs.length) % tabs.length]
-                      setTabChoice(next)
-                      ;(event.currentTarget.parentElement?.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus()
-                    }}
-                    data-tab={name}
-                  >
-                    {name}
-                    {tabErrors.includes(name) && (
-                      <span className="settings-section-error" role="img" aria-label="has an error">
-                        !
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-            {chartSection && (
-              <div className="chart-colors">
-                <div className="chart-colors-row chart-colors-head" aria-hidden="true">
-                  <span />
-                  <span>Up</span>
-                  <span>Down</span>
-                </div>
-                {COLOR_ROWS.map((row) => (
-                  <Fragment key={row.label}>
-                    <div className="chart-colors-row">
-                      <span className="chart-colors-label">{row.label}</span>
-                      {row.fields.map((field) => {
-                        const value = colorDraft[field] ?? toHex(templates[field])
-                        return (
-                          <span key={field} className="chart-colors-cell">
-                            <input
-                              type="color"
-                              className="chart-colors-swatch"
-                              value={value}
-                              aria-label={COLOR_LABELS[field]}
-                              title={`${COLOR_LABELS[field]} ${value}`}
-                              onChange={(event) => pickColor(field, event.target.value)}
-                            />
-                            <input
-                              type="text"
-                              className="chart-colors-hex"
-                              value={hexTexts[field] ?? value}
-                              aria-label={`${COLOR_LABELS[field]} hex`}
-                              aria-invalid={badHex(field) ? true : undefined}
-                              autoComplete="off"
-                              spellCheck={false}
-                              // All selected, so a paste replaces it
-                              onFocus={(event) => event.target.select()}
-                              onClick={(event) => event.currentTarget.select()}
-                              onChange={(event) => typeColor(field, event.target.value)}
-                              onBlur={() => {
-                                if (!badHex(field)) dropHexText(field)
-                              }}
-                            />
-                            {(colorDraft[field] !== undefined || badHex(field)) && (
-                              <button
-                                type="button"
-                                className="settings-reset"
-                                aria-label={`Reset ${COLOR_LABELS[field]} to its default`}
-                                onClick={() => resetColor(field)}
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </span>
-                        )
-                      })}
-                    </div>
-                    {row.fields.filter(badHex).map((field) => (
-                      <p key={field} className="settings-note settings-error">
-                        {COLOR_LABELS[field]}: use a hex color like #1a2b3c
-                      </p>
-                    ))}
-                  </Fragment>
-                ))}
-                <div className="chart-colors-row">
-                  <button
-                    type="button"
-                    className="settings-reset"
-                    disabled={Object.keys(colorDraft).length === 0 && !anyBadHex}
-                    onClick={resetColors}
-                  >
-                    Reset all colors
-                  </button>
-                </div>
-                <p className="settings-note">
-                  Colors of the {themeOf(theme).name} theme; reset returns to its template · Applies when saved
-                </p>
-              </div>
-            )}
-            {notifications && (
-              <>
-                <div className="settings-field">
-                  <label htmlFor="alert-tone">Alert sound</label>
-                  <div className="settings-control">
-                    <select id="alert-tone" value={tone} onChange={(event) => setTone(event.target.value as AlertTone)}>
-                      {ALERT_TONES.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button type="button" className="settings-reset" onClick={() => previewTone(tone)}>
-                      Preview
-                    </button>
-                    {tone !== DEFAULT_ALERT_TONE && (
-                      <button
-                        type="button"
-                        className="settings-reset"
-                        aria-label="Reset Alert sound to its default"
-                        onClick={() => setTone(DEFAULT_ALERT_TONE)}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                  <p className="settings-note">
-                    {alertPrefs.sound ? 'What an alert sounds like' : 'The sound is off: turn it on in the Alerts menu'} ·
-                    Applies when saved
-                  </p>
-                </div>
-                <div className="settings-field">
-                  <label htmlFor="toast-place">Popup position</label>
-                  <div className="settings-control">
-                    <select
-                      id="toast-place"
-                      value={place}
-                      onChange={(event) => setPlace(event.target.value as ToastPlace)}
+              onClose()
+            }
+          }}
+        >
+          <h2 id="settings-title">Settings</h2>
+          <div className="settings-body">
+            <nav className="settings-sections" aria-label="Settings sections">
+              {SECTION_NAMES.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-current={name === (own ? sectionName : section.name) ? 'true' : undefined}
+                  onClick={() => showSection(name)}
+                >
+                  {name}
+                  {withErrors.includes(name) && (
+                    <span className="settings-section-error" role="img" aria-label="has an error">
+                      !
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+            <form
+              className="settings-fields"
+              aria-label={own ? sectionName : section.name}
+              onSubmit={(event) => {
+                event.preventDefault()
+                save()
+              }}
+            >
+              {tabs.length > 0 && (
+                <div className="settings-tabs" role="tablist" aria-label={`${section.name} settings`}>
+                  {tabs.map((name, i) => (
+                    <button
+                      key={name}
+                      type="button"
+                      role="tab"
+                      aria-selected={name === tab}
+                      tabIndex={name === tab ? 0 : -1}
+                      onClick={() => setTabChoice(name)}
+                      onKeyDown={(event) => {
+                        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+                        if (!step) return
+                        event.preventDefault()
+                        const next = tabs[(i + step + tabs.length) % tabs.length]
+                        setTabChoice(next)
+                        ;(event.currentTarget.parentElement?.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus()
+                      }}
+                      data-tab={name}
                     >
-                      {TOAST_PLACES.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
+                      {name}
+                      {tabErrors.includes(name) && (
+                        <span className="settings-section-error" role="img" aria-label="has an error">
+                          !
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {chartSection && (
+                <div className="chart-colors">
+                  <div className="chart-colors-row chart-colors-head" aria-hidden="true">
+                    <span />
+                    <span>Up</span>
+                    <span>Down</span>
+                  </div>
+                  {COLOR_ROWS.map((row) => (
+                    <Fragment key={row.label}>
+                      <div className="chart-colors-row">
+                        <span className="chart-colors-label">{row.label}</span>
+                        {row.fields.map((field) => {
+                          const value = colorDraft[field] ?? toHex(templates[field])
+                          return (
+                            <span key={field} className="chart-colors-cell">
+                              <input
+                                type="color"
+                                className="chart-colors-swatch"
+                                value={value}
+                                aria-label={COLOR_LABELS[field]}
+                                title={`${COLOR_LABELS[field]} ${value}`}
+                                onChange={(event) => pickColor(field, event.target.value)}
+                              />
+                              <input
+                                type="text"
+                                className="chart-colors-hex"
+                                value={hexTexts[field] ?? value}
+                                aria-label={`${COLOR_LABELS[field]} hex`}
+                                aria-invalid={badHex(field) ? true : undefined}
+                                autoComplete="off"
+                                spellCheck={false}
+                                // All selected, so a paste replaces it
+                                onFocus={(event) => event.target.select()}
+                                onClick={(event) => event.currentTarget.select()}
+                                onChange={(event) => typeColor(field, event.target.value)}
+                                onBlur={() => {
+                                  if (!badHex(field)) dropHexText(field)
+                                }}
+                              />
+                              {(colorDraft[field] !== undefined || badHex(field)) && (
+                                <button
+                                  type="button"
+                                  className="settings-reset"
+                                  aria-label={`Reset ${COLOR_LABELS[field]} to its default`}
+                                  onClick={() => resetColor(field)}
+                                >
+                                  Reset
+                                </button>
+                              )}
+                            </span>
+                          )
+                        })}
+                      </div>
+                      {row.fields.filter(badHex).map((field) => (
+                        <p key={field} className="settings-note settings-error">
+                          {COLOR_LABELS[field]}: use a hex color like #1a2b3c
+                        </p>
                       ))}
-                    </select>
-                    {place !== DEFAULT_TOAST_PREFS.place && (
-                      <button
-                        type="button"
-                        className="settings-reset"
-                        aria-label="Reset Popup position to its default"
-                        onClick={() => setPlace(DEFAULT_TOAST_PREFS.place)}
-                      >
-                        Reset
-                      </button>
-                    )}
+                    </Fragment>
+                  ))}
+                  <div className="chart-colors-row">
+                    <button
+                      type="button"
+                      className="settings-reset"
+                      disabled={Object.keys(colorDraft).length === 0 && !anyBadHex}
+                      onClick={resetColors}
+                    >
+                      Reset all colors
+                    </button>
                   </div>
                   <p className="settings-note">
-                    Where notices pop up: alerts, IB's rejections and fills · Applies when saved
+                    Colors of the {themeOf(theme).name} theme; reset returns to its template · Applies when saved
                   </p>
                 </div>
-                <div className="settings-field">
-                  <label htmlFor="toast-size">Popup size</label>
-                  <div className="settings-control">
-                    <select id="toast-size" value={size} onChange={(event) => setSize(event.target.value as ToastSize)}>
-                      {TOAST_SIZES.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                    {size !== DEFAULT_TOAST_PREFS.size && (
-                      <button
-                        type="button"
-                        className="settings-reset"
-                        aria-label="Reset Popup size to its default"
-                        onClick={() => setSize(DEFAULT_TOAST_PREFS.size)}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                  <p className="settings-note">How big every popup is · Applies when saved</p>
-                </div>
-                <div className="settings-field">
-                  <label htmlFor="toast-seconds">Popup duration (seconds)</label>
-                  <div className="settings-control">
-                    <input
-                      id="toast-seconds"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={secondsText}
-                      aria-invalid={parsedSeconds.ok ? undefined : true}
-                      aria-describedby="toast-seconds-note"
-                      onChange={(event) => setSecondsText(event.target.value)}
-                    />
-                    {secondsText !== String(DEFAULT_TOAST_PREFS.seconds) && (
-                      <button
-                        type="button"
-                        className="settings-reset"
-                        aria-label="Reset Popup duration to its default"
-                        onClick={() => setSecondsText(String(DEFAULT_TOAST_PREFS.seconds))}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                  <p id="toast-seconds-note" className="settings-note">
-                    {parsedSeconds.ok ? (
-                      `0 to ${MAX_TOAST_SECONDS}; 0 keeps a popup until it's dismissed · Applies when saved`
-                    ) : (
-                      <span className="settings-error">{parsedSeconds.error}</span>
-                    )}
-                  </p>
-                </div>
-              </>
-            )}
-            {(own ? [] : shown).map((setting) => {
-              const id = `setting-${setting.key}`
-              const text = drafts[setting.key]
-              const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)
-              const placeholder = envPlaceholder(env, setting.key)
-              return (
-                <div key={setting.key} className="settings-field">
-                  <label htmlFor={id} title={setting.hint}>
-                    {setting.label}
-                  </label>
-                  <div className="settings-control">
-                    {setting.kind === 'choice' || setting.kind === 'boolean' ? (
-                      <select
-                        id={id}
-                        value={text || inherited(setting, placeholder) || ''}
-                        onChange={(event) => {
-                          if (event.target.value === '') reset(setting)
-                          else change(setting, event.target.value)
-                        }}
-                      >
-                        {!inherited(setting, placeholder) && <option value="">{placeholder}</option>}
-                        {(setting.options ?? []).map((option) => (
-                          <option key={option} value={option}>
-                            {option}
+              )}
+              {notifications && (
+                <>
+                  <div className="settings-field">
+                    <label htmlFor="alert-tone">Alert sound</label>
+                    <div className="settings-control">
+                      <select id="alert-tone" value={tone} onChange={(event) => setTone(event.target.value as AlertTone)}>
+                        {ALERT_TONES.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
                           </option>
                         ))}
                       </select>
-                    ) : (
+                      <button type="button" className="settings-reset" onClick={() => previewTone(tone)}>
+                        Preview
+                      </button>
+                      {tone !== DEFAULT_ALERT_TONE && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label="Reset Alert sound to its default"
+                          onClick={() => setTone(DEFAULT_ALERT_TONE)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p className="settings-note">
+                      {alertPrefs.sound ? 'What an alert sounds like' : 'The sound is off: turn it on in the Alerts menu'} ·
+                      Applies when saved
+                    </p>
+                  </div>
+                  <div className="settings-field">
+                    <label htmlFor="toast-style">Popup design</label>
+                    <div className="settings-control">
+                      <select id="toast-style" value={style} onChange={(event) => setStyle(event.target.value as ToastStyle)}>
+                        {TOAST_STYLES.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="settings-reset" onClick={previewPopups}>
+                        Preview
+                      </button>
+                      {style !== DEFAULT_TOAST_PREFS.style && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label="Reset Popup design to its default"
+                          onClick={() => setStyle(DEFAULT_TOAST_PREFS.style)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p className="settings-note">How every popup looks · Applies when saved</p>
+                  </div>
+                  <div className="settings-field">
+                    <label htmlFor="toast-place">Popup position</label>
+                    <div className="settings-control">
+                      <select
+                        id="toast-place"
+                        value={place}
+                        onChange={(event) => setPlace(event.target.value as ToastPlace)}
+                      >
+                        {TOAST_PLACES.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      {place !== DEFAULT_TOAST_PREFS.place && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label="Reset Popup position to its default"
+                          onClick={() => setPlace(DEFAULT_TOAST_PREFS.place)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p className="settings-note">
+                      Where notices pop up: alerts, IB's rejections and fills · Applies when saved
+                    </p>
+                  </div>
+                  <div className="settings-field">
+                    <label htmlFor="toast-size">Popup size</label>
+                    <div className="settings-control">
+                      <select id="toast-size" value={size} onChange={(event) => setSize(event.target.value as ToastSize)}>
+                        {TOAST_SIZES.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      {size !== DEFAULT_TOAST_PREFS.size && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label="Reset Popup size to its default"
+                          onClick={() => setSize(DEFAULT_TOAST_PREFS.size)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p className="settings-note">How big every popup is · Applies when saved</p>
+                  </div>
+                  <div className="settings-field">
+                    <label htmlFor="toast-seconds">Popup duration (seconds)</label>
+                    <div className="settings-control">
                       <input
-                        id={id}
+                        id="toast-seconds"
                         type="text"
-                        inputMode={setting.kind === 'text' || setting.kind === 'list' ? 'text' : 'decimal'}
+                        inputMode="numeric"
                         autoComplete="off"
                         spellCheck={false}
-                        value={text ?? ''}
-                        placeholder={placeholder}
-                        aria-invalid={error ? true : undefined}
-                        aria-describedby={`${id}-note`}
-                        onChange={(event) => change(setting, event.target.value)}
+                        value={secondsText}
+                        aria-invalid={parsedSeconds.ok ? undefined : true}
+                        aria-describedby="toast-seconds-note"
+                        onChange={(event) => setSecondsText(event.target.value)}
                       />
-                    )}
-                    {text !== undefined && (
-                      <button
-                        type="button"
-                        className="settings-reset"
-                        aria-label={
-                          setting.env
-                            ? `Reset ${setting.label} to the environment's value`
-                            : `Reset ${setting.label} to its default`
-                        }
-                        onClick={() => reset(setting)}
-                      >
-                        Reset
-                      </button>
-                    )}
+                      {secondsText !== String(DEFAULT_TOAST_PREFS.seconds) && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label="Reset Popup duration to its default"
+                          onClick={() => setSecondsText(String(DEFAULT_TOAST_PREFS.seconds))}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p id="toast-seconds-note" className="settings-note">
+                      {parsedSeconds.ok ? (
+                        `0 to ${MAX_TOAST_SECONDS}; 0 keeps a popup until it's dismissed · Applies when saved`
+                      ) : (
+                        <span className="settings-error">{parsedSeconds.error}</span>
+                      )}
+                    </p>
                   </div>
-                  <p id={`${id}-note`} className="settings-note">
-                    {error ? <span className="settings-error">{error}</span> : setting.effect}
-                    {setting.kind === 'list' && !error && ' · Empty means none'}
-                    {setting.hint && !error && ` · ${setting.hint}`}
-                  </p>
-                </div>
-              )
-            })}
-          </form>
+                </>
+              )}
+              {(own ? [] : shown).map((setting) => {
+                const id = `setting-${setting.key}`
+                const text = drafts[setting.key]
+                const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)
+                const placeholder = envPlaceholder(env, setting.key)
+                return (
+                  <div key={setting.key} className="settings-field">
+                    <label htmlFor={id} title={setting.hint}>
+                      {setting.label}
+                    </label>
+                    <div className="settings-control">
+                      {setting.kind === 'choice' || setting.kind === 'boolean' ? (
+                        <select
+                          id={id}
+                          value={text || inherited(setting, placeholder) || ''}
+                          onChange={(event) => {
+                            if (event.target.value === '') reset(setting)
+                            else change(setting, event.target.value)
+                          }}
+                        >
+                          {!inherited(setting, placeholder) && <option value="">{placeholder}</option>}
+                          {(setting.options ?? []).map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id={id}
+                          type="text"
+                          inputMode={setting.kind === 'text' || setting.kind === 'list' ? 'text' : 'decimal'}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={text ?? ''}
+                          placeholder={placeholder}
+                          aria-invalid={error ? true : undefined}
+                          aria-describedby={`${id}-note`}
+                          onChange={(event) => change(setting, event.target.value)}
+                        />
+                      )}
+                      {text !== undefined && (
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          aria-label={
+                            setting.env
+                              ? `Reset ${setting.label} to the environment's value`
+                              : `Reset ${setting.label} to its default`
+                          }
+                          onClick={() => reset(setting)}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <p id={`${id}-note`} className="settings-note">
+                      {error ? <span className="settings-error">{error}</span> : setting.effect}
+                      {setting.kind === 'list' && !error && ' · Empty means none'}
+                      {setting.hint && !error && ` · ${setting.hint}`}
+                    </p>
+                  </div>
+                )
+              })}
+            </form>
+          </div>
+          <div className="settings-foot">
+            {refusal && !SECTIONS.some((s) => s.settings.some((x) => x.key === refusal.field)) ? (
+              <span className="settings-error" role="alert">
+                {refusal.error}
+              </span>
+            ) : (
+              <span className="settings-saved">
+                Saved in the backend, which uses it from startup, with no page open.
+              </span>
+            )}
+            <button type="button" className="confirm-cancel" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="button" className="confirm-go" disabled={saving} onClick={save}>
+              Save
+            </button>
+          </div>
         </div>
-        <div className="settings-foot">
-          {refusal && !SECTIONS.some((s) => s.settings.some((x) => x.key === refusal.field)) ? (
-            <span className="settings-error" role="alert">
-              {refusal.error}
-            </span>
-          ) : (
-            <span className="settings-saved">
-              Saved in the backend, which uses it from startup, with no page open.
-            </span>
-          )}
-          <button type="button" className="confirm-cancel" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="confirm-go" disabled={saving} onClick={save}>
-            Save
-          </button>
-        </div>
-      </div>
-    </DialogBackdrop>
+      </DialogBackdrop>
+    </>
   )
 }
 

@@ -16,7 +16,7 @@ export function ToastStack({ toasts, prefs, onDismiss }: Props) {
   const shown = shownToasts(toasts)
   if (shown.length === 0) return null
   return (
-    <div className="toast-stack" data-place={prefs.place} data-size={prefs.size}>
+    <div className="toast-stack" data-place={prefs.place} data-size={prefs.size} data-style={prefs.style}>
       {shown.map((toast) => (
         <Toast
           key={toast.key}

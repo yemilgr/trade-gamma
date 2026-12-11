@@ -21,15 +21,16 @@ describe('toastPrefsOf', () => {
       place: 'bottom',
       seconds: 20,
       size: 'normal',
+      style: 'solid',
     })
   })
   it('reads top center', () => {
-    expect(toastPrefsOf({ place: 'top-center', seconds: 8 })).toEqual({ place: 'top-center', seconds: 8, size: 'normal' })
+    expect(toastPrefsOf({ place: 'top-center', seconds: 8 })).toEqual({ place: 'top-center', seconds: 8, size: 'normal', style: 'solid' })
   })
   it('takes the default of each field it cannot read', () => {
     expect(toastPrefsOf({ place: 'left', seconds: -1 })).toEqual(DEFAULT_TOAST_PREFS)
-    expect(toastPrefsOf({ place: 'bottom', seconds: 2.5 })).toEqual({ place: 'bottom', seconds: 8, size: 'normal' })
-    expect(toastPrefsOf({ seconds: 0 })).toEqual({ place: 'top-right', seconds: 0, size: 'normal' })
+    expect(toastPrefsOf({ place: 'bottom', seconds: 2.5 })).toEqual({ place: 'bottom', seconds: 8, size: 'normal', style: 'solid' })
+    expect(toastPrefsOf({ seconds: 0 })).toEqual({ place: 'top-right', seconds: 0, size: 'normal', style: 'solid' })
     expect(toastPrefsOf(null)).toEqual(DEFAULT_TOAST_PREFS)
     expect(toastPrefsOf('x')).toEqual(DEFAULT_TOAST_PREFS)
   })
@@ -41,6 +42,14 @@ describe('the corners and sizes', () => {
       expect(toastPrefsOf({ place }).place).toBe(place)
     expect(toastPrefsOf({ size: 'xxl' }).size).toBe('xxl')
     expect(toastPrefsOf({ size: 'huge' }).size).toBe('normal')
+  })
+})
+
+describe('the designs', () => {
+  it('are read when kept', () => {
+    for (const style of ['solid', 'tinted', 'inverted', 'glow', 'classic'])
+      expect(toastPrefsOf({ style }).style).toBe(style)
+    expect(toastPrefsOf({ style: 'neon' }).style).toBe('solid')
   })
 })
 
@@ -116,9 +125,9 @@ describe('keeping', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
     expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
-    saveToastPrefs({ place: 'bottom', seconds: 0, size: 'xl' })
-    expect(loadToastPrefs()).toEqual({ place: 'bottom', seconds: 0, size: 'xl' })
-    expect(JSON.parse(data['trade-gamma.toasts'])).toEqual({ version: 1, place: 'bottom', seconds: 0, size: 'xl' })
+    saveToastPrefs({ place: 'bottom', seconds: 0, size: 'xl', style: 'glow' })
+    expect(loadToastPrefs()).toEqual({ place: 'bottom', seconds: 0, size: 'xl', style: 'glow' })
+    expect(JSON.parse(data['trade-gamma.toasts'])).toEqual({ version: 1, place: 'bottom', seconds: 0, size: 'xl', style: 'glow' })
 
     stubStorage('throws')
     expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
@@ -126,7 +135,7 @@ describe('keeping', () => {
 
   it('reads what an old page kept, and nothing of what is no preferences', () => {
     stubStorage({ 'trade-gamma.toasts': '{"version":1,"place":"top-center","seconds":20}' })
-    expect(loadToastPrefs()).toEqual({ place: 'top-center', seconds: 20, size: 'normal' })
+    expect(loadToastPrefs()).toEqual({ place: 'top-center', seconds: 20, size: 'normal', style: 'solid' })
     stubStorage({ 'trade-gamma.toasts': '[1' })
     expect(loadToastPrefs()).toEqual(DEFAULT_TOAST_PREFS)
   })
