@@ -29,7 +29,7 @@ Lo que se le manda en cada llamada. La página lo arma (ahí se calculan VWAP, r
 
 - Ticker, hora ET, precio y las velas recientes del Gráfico fuente (OHLCV).
 - Zero gamma, Niveles mayores y Net GEX, si el ticker tiene GEX.
-- VWAP, rango de apertura, máximo y mínimo del día anterior, cierre anterior, ATR, movimiento esperado, RVOL.
+- VWAP, rango de apertura (con los minutos del que muestre el Gráfico fuente; si no muestra ninguno, 15; también para el cruce que lo despierta, y diciendo cuántos son), máximo y mínimo del día anterior, cierre anterior, ATR, movimiento esperado, RVOL.
 - Muros vivos, si el ticker tiene liquidez.
 - Líneas horizontales y Posiciones dibujadas del ticker.
 - Por tenencia: contrato, cantidad con signo, precio medio, precio actual, stop, take profit y P&L. Sin número de cuenta ni saldos.
