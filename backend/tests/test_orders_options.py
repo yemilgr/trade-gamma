@@ -664,6 +664,12 @@ def test_in_manual_the_chain_lists_each_expiration_by_strike_with_the_auto_pick(
     row = first[1]
     assert (row["bid"], row["ask"], row["spread"], row["delta"]) == (1.4, 1.44, 0.04, 0.4)
     assert (row["volume"], row["con_id"], row["reject"]) == (2000.0, best.conId, None)
+    assert "open_interest" not in row
+    scores = [
+        c["score"] for e in body["expirations"] for c in e["contracts"] if c["score"] is not None
+    ]
+    assert all(isinstance(score, int) and 0 <= score <= 100 for score in scores)
+    assert row["score"] == max(scores)  # the auto pick scores best
 
 
 def test_a_contract_failing_a_filter_shows_its_reason_and_can_still_be_bought(
@@ -684,6 +690,7 @@ def test_a_contract_failing_a_filter_shows_its_reason_and_can_still_be_bought(
         bought = buy(client, con_id=weak.conId, endpoint="place")
 
     assert rows[100.0]["reject"] == "volume 10 < 500"
+    assert rows[100.0]["score"] is None and rows[101.0]["score"] is None
     assert rows[101.0]["reject"] == "budget $300 > $258"
     assert bought.status_code == 200
     assert ib.placed[0][0].strike == 100.0

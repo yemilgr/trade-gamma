@@ -606,7 +606,7 @@ class Orders:
     async def chain(self, request: OpenRequest) -> dict:
         """The contracts the manual selection (`OPT_SELECTION`) lists: each
         of the first two expirations' strikes around the spot with its quote,
-        delta, volume and open interest, the reason it fails the filters (it
+        delta, volume and score (0 to 100, as `auto` ranks them; None if it fails the filters), the reason it fails the filters (it
         can still be chosen) and, as `auto_con_id`, the contract `auto` would
         buy. With a cap of the IV filter, what it says of the underlying
         (`_iv_report`), which here only warns. In `auto` there's no chain:
@@ -639,6 +639,7 @@ class Orders:
         ranked = rank(options, budget, criteria)
         timing.stage("rank")
         timing.done()
+        scores = {op.contract.conId: score for op, score in ranked}
         expirations: dict[str, list[dict]] = {}
         for op in options:
             picked = op.contract
@@ -651,7 +652,10 @@ class Orders:
                     "spread": round(op.spread, 4),
                     "delta": round(op.delta, 4),
                     "volume": op.volume,
-                    "open_interest": op.open_interest,
+                    # 0 to 100, None for a contract that fails a filter
+                    "score": (
+                        round(scores[picked.conId] * 100) if picked.conId in scores else None
+                    ),
                     "reject": reject_reason(op, budget, criteria),
                 }
             )

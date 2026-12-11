@@ -17,7 +17,9 @@ import {
   formatQuote,
   initialPick,
   movePick,
-  strikesTopDown,
+  sortedRows,
+  formatVolume,
+  type ChainSort,
   parseQuantity,
   requestOf,
   sideOf,
@@ -91,6 +93,7 @@ export function OpenDialog({
     failure: null,
   })
   const [pick, setPick] = useState<Pick | null>(null)
+  const [sort, setSort] = useState<ChainSort>('strike')
   const sendingRef = useRef(false)
   const firedRef = useRef(false)
   const input = useRef<HTMLInputElement>(null)
@@ -241,7 +244,7 @@ export function OpenDialog({
           const move = manual && pick && !sending ? chainKey(event.key) : null
           if (manual && pick && move) {
             event.preventDefault()
-            setPick(movePick(manual, pick, move))
+            setPick(movePick(manual, pick, move, sort))
           }
         }}
       >
@@ -257,6 +260,8 @@ export function OpenDialog({
           <ChainTable
             chain={manual}
             pick={pick}
+            sort={sort}
+            onSort={setSort}
             disabled={sending}
             onPick={setPick}
             live={liveChain}
@@ -345,6 +350,8 @@ export function OpenDialog({
 type TableProps = {
   chain: Extract<Chain, { selection: 'manual' }>
   pick: Pick
+  sort: ChainSort
+  onSort: (sort: ChainSort) => void
   disabled: boolean
   onPick: (pick: Pick) => void
   // What IB streams of the chain, null before it has sent any
@@ -353,14 +360,17 @@ type TableProps = {
 }
 
 /** The contracts of the manual selection: a tab per expiration, a row per strike, the highest on top (↑ ↓ rows, Page Up / Down expirations). */
-function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps) {
-  const rows = withLiveQuotes(
-    strikesTopDown(chain.expirations[pick.expiration]?.contracts ?? []),
+function ChainTable({ chain, pick, sort, onSort, disabled, onPick, live, symbol }: TableProps) {
+  const laid = withLiveQuotes(
+    chain.expirations[pick.expiration]?.contracts ?? [],
     live?.quotes ?? null,
   )
+  const rows = sortedRows(laid, sort)
   // The spot the chain was asked at, then the one streamed: a line among the strikes shows where it is
   const spot = live?.spot ?? chain.spot
-  const slot = spotSlot(rows, spot)
+  // The spot's line only means something among strikes in order
+  const byStrike = sort === 'strike'
+  const slot = byStrike ? spotSlot(rows, spot) : { before: -1, nearest: -1 }
   // The spot's line comes into view with each expiration, not with each tick
   const spotRow = useRef<HTMLTableRowElement>(null)
   useEffect(() => {
@@ -386,7 +396,7 @@ function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps)
               const step = index > pick.expiration ? 1 : -1
               let next = pick
               for (let at = pick.expiration; at !== index; at += step)
-                next = movePick(chain, next, { type: 'expiration', step })
+                next = movePick(chain, next, { type: 'expiration', step }, sort)
               onPick(next)
             }}
           >
@@ -404,7 +414,14 @@ function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps)
               <th>Spread</th>
               <th>Delta</th>
               <th>Volume</th>
-              <th>OI</th>
+              <th
+                className="chain-sortable"
+                aria-sort={byStrike ? 'none' : 'descending'}
+                title={byStrike ? 'Sort by score' : 'Sort by strike'}
+                onClick={() => !disabled && onSort(byStrike ? 'score' : 'strike')}
+              >
+                Score{byStrike ? '' : ' ▼'}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -426,12 +443,12 @@ function ChainTable({ chain, pick, disabled, onPick, live, symbol }: TableProps)
                   <td className="chain-ask"><span key={c.ask} className="chain-flash">{formatQuote(c.ask)}</span></td>
                   <td><span key={c.spread} className="chain-flash">{formatQuote(c.spread)}</span></td>
                   <td><span key={c.delta} className="chain-flash">{c.delta.toFixed(2)}</span></td>
-                  <td><span key={c.volume} className="chain-flash">{c.volume.toLocaleString('en-US')}</span></td>
-                  <td>{c.open_interest.toLocaleString('en-US')}</td>
+                  <td><span key={c.volume} className="chain-flash">{formatVolume(c.volume)}</span></td>
+                  <td>{c.score === null ? '--' : c.score}</td>
                 </tr>
               </Fragment>
             ))}
-            {slot.before === rows.length && <SpotRow rowRef={spotRow} symbol={symbol} spot={spot} stale={live?.stale === true} />}
+            {byStrike && slot.before === rows.length && <SpotRow rowRef={spotRow} symbol={symbol} spot={spot} stale={live?.stale === true} />}
           </tbody>
         </table>
       </div>

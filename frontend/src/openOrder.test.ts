@@ -13,6 +13,8 @@ import {
   parseQuantity,
   initialPick,
   movePick,
+  sortedRows,
+  formatVolume,
   strikesTopDown,
   withLiveQuotes,
   chainConIds,
@@ -203,7 +205,7 @@ const row = (
   spread: 0.1,
   delta: 0.4,
   volume: 1000,
-  open_interest: 5000,
+  score: 72,
   reject,
 });
 
@@ -242,13 +244,14 @@ describe("the chain the manual selection shows", () => {
 
   test("arrows move the row (down: the next lower strike) within the expiration without wrapping", () => {
     expect(
+      movePick(CHAIN, { expiration: 0, conId: 11 }, { type: "row", step: -1 })
+        .conId,
+    ).toBe(12);
+    // the 101 row fails a filter: it isn't listed, so 12 is the top
+    expect(
       movePick(CHAIN, { expiration: 0, conId: 12 }, { type: "row", step: -1 })
         .conId,
-    ).toBe(13);
-    expect(
-      movePick(CHAIN, { expiration: 0, conId: 13 }, { type: "row", step: -1 })
-        .conId,
-    ).toBe(13);
+    ).toBe(12);
     expect(
       movePick(CHAIN, { expiration: 0, conId: 12 }, { type: "row", step: 1 })
         .conId,
@@ -458,7 +461,7 @@ describe("the chain's live quotes", () => {
       live(13, { bid: 3 }),
     ]);
     expect(merged[0]).toBe(rows[0]);
-    expect(merged[1]).toMatchObject({ bid: 2, ask: 2.2, spread: 0.2, delta: 0.45, volume: 1500, open_interest: 5000 });
+    expect(merged[1]).toMatchObject({ bid: 2, ask: 2.2, spread: 0.2, delta: 0.45, volume: 1500, score: 72 });
     expect(merged[2]).toMatchObject({ bid: 3, ask: 1.1, delta: 0.4, volume: 1000 });
   });
 
@@ -528,5 +531,28 @@ describe("what the IV filter says of the underlying (spec 36)", () => {
   test("says nothing with no cap set, or nothing answered yet", () => {
     expect(describeIv("SPY", {})).toEqual({ measures: [], warnings: [] });
     expect(describeIv("SPY", null)).toEqual({ measures: [], warnings: [] });
+  });
+});
+
+describe("the chain's volume and score", () => {
+  test("a volume is shortened from a thousand", () => {
+    expect(
+      [0, 999, 1000, 1500, 12_340, 999_949, 999_950, 1_200_000].map(formatVolume),
+    ).toEqual(["0", "999", "1K", "1.5K", "12.3K", "999.9K", "1M", "1.2M"]);
+  });
+
+  test("only the contracts passing the filters are listed, all if none does", () => {
+    const ok = row(1, 100);
+    const weak = row(2, 101, "volume 10 < 500");
+    expect(sortedRows([ok, weak], "strike").map((x) => x.con_id)).toEqual([1]);
+    expect(sortedRows([weak], "strike").map((x) => x.con_id)).toEqual([2]);
+  });
+
+  test("by score the best comes first, the unscored last", () => {
+    const a = { ...row(1, 100), score: 40 };
+    const b = { ...row(2, 101), score: 90 };
+    const c = { ...row(3, 102), score: null };
+    expect(sortedRows([a, c, b], "score").map((x) => x.con_id)).toEqual([2, 1, 3]);
+    expect(sortedRows([a, c, b], "strike").map((x) => x.con_id)).toEqual([3, 2, 1]);
   });
 });

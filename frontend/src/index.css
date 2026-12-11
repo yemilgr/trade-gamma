@@ -986,6 +986,11 @@ kbd {
   text-align: right;
 }
 
+.chain th.chain-sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
 .chain td {
   padding: 3px 8px;
   text-align: right;

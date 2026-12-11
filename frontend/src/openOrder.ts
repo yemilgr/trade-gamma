@@ -205,7 +205,8 @@ export type ChainContract = {
   spread: number
   delta: number
   volume: number
-  open_interest: number
+  // 0 to 100 as the auto pick ranks it, null if it fails a filter
+  score: number | null
   // Why it fails the quality filters, or null; it can still be chosen
   reject: string | null
 }
@@ -232,7 +233,7 @@ export function initialPick(chain: ManualChain): Pick {
     e.contracts.some((c) => c.con_id === chain.auto_con_id),
   )
   if (found >= 0 && chain.auto_con_id !== null) return { expiration: found, conId: chain.auto_con_id }
-  const nearest = [...(chain.expirations[0]?.contracts ?? [])].sort(
+  const nearest = [...listed(chain.expirations[0]?.contracts ?? [])].sort(
     (a, b) => Math.abs(a.strike - chain.spot) - Math.abs(b.strike - chain.spot),
   )[0]
   return { expiration: 0, conId: nearest?.con_id ?? 0 }
@@ -241,6 +242,32 @@ export function initialPick(chain: ManualChain): Pick {
 /** The rows as the table lists them: the highest strike on top, like the chart's price axis. */
 export function strikesTopDown(contracts: ChainContract[]): ChainContract[] {
   return [...contracts].sort((a, b) => b.strike - a.strike)
+}
+
+export type ChainSort = 'strike' | 'score'
+
+/** The contracts the table lists: the ones that pass the filters, or all of them if none does (so the reasons can still be read). */
+export function listed(contracts: ChainContract[]): ChainContract[] {
+  const passing = contracts.filter((c) => c.reject === null)
+  return passing.length > 0 ? passing : contracts
+}
+
+/** The rows in the order the table lists them: by strike (highest on top) or by score (best first, unscored last, ties by strike). */
+export function sortedRows(contracts: ChainContract[], sort: ChainSort): ChainContract[] {
+  const shown = listed(contracts)
+  if (sort === 'strike') return strikesTopDown(shown)
+  return [...shown].sort(
+    (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.strike - a.strike,
+  )
+}
+
+/** A volume for the table: as is under 1,000, then `1.5K`, `1K`, `1.2M`. */
+export function formatVolume(volume: number): string {
+  const rounded = Math.round(volume)
+  if (rounded < 1000) return String(rounded)
+  const short = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`
+  if (rounded < 999_950) return short(rounded / 1000, 'K')
+  return short(rounded / 1_000_000, 'M')
 }
 
 /** What `/ws` streams of one contract of the chain: null for what IB hasn't sent. */
@@ -319,10 +346,15 @@ export function chainKey(key: string): ChainMove | null {
 }
 
 /** The pick after a move: a row (↓ the next lower strike) stops at the ends; another expiration keeps the strike, or the nearest one. */
-export function movePick(chain: ManualChain, pick: Pick, move: ChainMove): Pick {
+export function movePick(
+  chain: ManualChain,
+  pick: Pick,
+  move: ChainMove,
+  sort: ChainSort = 'strike',
+): Pick {
   const expirations = chain.expirations
   if (move.type === 'row') {
-    const rows = strikesTopDown(expirations[pick.expiration]?.contracts ?? [])
+    const rows = sortedRows(expirations[pick.expiration]?.contracts ?? [], sort)
     const at = rows.findIndex((c) => c.con_id === pick.conId)
     const next = rows[Math.min(Math.max(at + move.step, 0), rows.length - 1)]
     return next ? { ...pick, conId: next.con_id } : pick
@@ -330,7 +362,7 @@ export function movePick(chain: ManualChain, pick: Pick, move: ChainMove): Pick 
   const target = Math.min(Math.max(pick.expiration + move.step, 0), expirations.length - 1)
   if (target === pick.expiration) return pick
   const strike = pickedContract(chain, pick)?.strike ?? chain.spot
-  const nearest = [...expirations[target].contracts].sort(
+  const nearest = [...listed(expirations[target].contracts)].sort(
     (a, b) => Math.abs(a.strike - strike) - Math.abs(b.strike - strike),
   )[0]
   return nearest ? { expiration: target, conId: nearest.con_id } : pick
