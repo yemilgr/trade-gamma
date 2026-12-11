@@ -1,17 +1,36 @@
 """The trading companion (spec 57, ADR 0024): judges a ticker's market
 briefing against the user's playbook with an AI engine. It only advises."""
 
+import asyncio
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, FiniteFloat, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
+
+from .companion_holdings import holdings_of
+from .config import Config
+from .models import ET
 
 log = logging.getLogger(__name__)
 
 # What a new playbook is made from
 DEFAULT_PLAYBOOK = Path(__file__).with_name("playbook_default.md")
+
+# An answer over a price older than this is marked stale
+STALE_SECONDS = 60
+# What wakes it to look again at a ticker held, nothing having happened
+REVIEW = "review"
+# How far apart two pages may see one event
+SAME_EVENT = timedelta(seconds=60)
+# When to ask again: another call is in flight, or a limit holds
+BUSY_SECONDS = 5
+PAUSED_SECONDS = 60
+WINDOWS = ("five_hour", "seven_day")
 
 
 class EngineError(Exception):
@@ -22,7 +41,20 @@ class UnreadableAnswer(Exception):
     """The engine answered something else than what it was asked for."""
 
 
+@dataclass(frozen=True)
+class Window:
+    """A subscription's limit window as an answer left it."""
+
+    # 0 to 1
+    used: float
+    # Unix seconds; None if it wasn't said
+    resets_at: float | None
+
+
 class Engine(Protocol):
+    # What the last answer said of the subscription, by window (WINDOWS)
+    usage: dict[str, Window]
+
     async def ask(self, system: str, prompt: str) -> str:
         """The model's answer to prompt, told system. EngineError if it has none."""
         ...
@@ -34,7 +66,40 @@ class Briefing(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     symbol: str
-    price: FiniteFloat
+    # None for a ticker on no chart, which is judged from its holdings
+    price: FiniteFloat | None
+    # What it lacks, or has stale
+    missing: list[str] = []
+
+
+class Wake(BaseModel):
+    """One thing that happened to a ticker, as a page saw it."""
+
+    # The same for two pages that saw it
+    key: str
+    # What the engine is told
+    text: str
+    # Seconds since the page saw it
+    age: float = Field(ge=0)
+
+
+class Wakes(BaseModel):
+    briefing: Briefing
+    wakes: list[Wake] = Field(min_length=1)
+
+
+class Exchange(BaseModel):
+    """A question of the user's and the companion's answer."""
+
+    question: str
+    answer: str
+
+
+class Question(BaseModel):
+    briefing: Briefing
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    # The ticker's earlier ones, which only the page keeps
+    earlier: list[Exchange] = []
 
 
 class Recommendation(BaseModel):
@@ -52,10 +117,73 @@ class Answer(BaseModel):
     recommendations: list[Recommendation]
 
 
+class Reply(BaseModel):
+    """The engine's answer in words, to a question or for the brief."""
+
+    answer: str
+
+
+class Usage(BaseModel):
+    percent: int
+    resets_at: float | None
+
+
+class Status(BaseModel):
+    """What the panel counts: the day's automatic calls and the subscription's
+    windows, None for one not heard of or reset since."""
+
+    automatic_calls: int
+    daily_calls: int
+    usage: dict[str, Usage | None]
+
+
+class Analysis(Answer):
+    """An answer as the page gets it, with the price it was judged at."""
+
+    price: float | None
+    stale: bool = False
+    status: Status
+
+
+class Told(Reply):
+    """A reply as the page gets it."""
+
+    price: float | None
+    stale: bool
+    status: Status
+
+
+class Woken(Analysis):
+    """What a wake got. With retry_in nothing was asked: the page asks again
+    then, with its events unless paused says a limit holds."""
+
+    retry_in: float | None = None
+    paused: str | None = None
+
+
 INSTRUCTIONS = """You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
+The holdings are the account's open positions in the ticker: apply the exit rules to them.
 Never invent data the briefing says is missing or stale. Answer in English, briefly.
+If no rule applies, recommend nothing: an empty list.
 
+Reply with only a JSON object matching this schema, no code fence:
+"""
+
+
+# What a question and the pre-market brief are told instead
+IN_WORDS = """You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
+Judge the market briefing by the user's playbook and cite the id of any rule you lean on. Never propose a quantity.
+Never invent data the briefing says is missing or stale. Answer in English, whatever language you are asked in, briefly, in plain text.
+"""
+
+QUESTION_TASK = """Answer the user's `question`; `earlier_questions` are what they asked of this ticker before.
+"""
+
+BRIEF_TASK = """The market has not opened. Give the pre-market brief of the ticker: the key levels, the gamma regime and the plan for the open.
+"""
+
+SCHEMA_OF = """
 Reply with only a JSON object matching this schema, no code fence:
 """
 
@@ -80,23 +208,183 @@ def _unfenced(text: str) -> str:
     return text
 
 
+class CallCount:
+    """The day's automatic calls (ET), kept in a file so a restart doesn't
+    give the day's cap again."""
+
+    def __init__(self, path: Path, now: Callable[[], datetime]):
+        self.path = path
+        self.now = now
+        self.day, self.calls = "", 0
+        try:
+            kept = json.loads(path.read_text())
+            self.day, self.calls = str(kept["day"]), int(kept["calls"])
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            log.warning("The companion's calls couldn't be read, counting from 0: %s", error)
+
+    def _today(self) -> str:
+        return self.now().astimezone(ET).date().isoformat()
+
+    def today(self) -> int:
+        return self.calls if self.day == self._today() else 0
+
+    def add(self):
+        self.calls = self.today() + 1
+        self.day = self._today()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"day": self.day, "calls": self.calls}))
+        except OSError as error:
+            log.warning("The companion's calls couldn't be kept: %s", error)
+
+
 class Companion:
-    def __init__(self, engine: Engine, playbook: Path):
+    """Asks the engine one call at a time. What the user asks for is always
+    asked; what wakes it by itself is held to the limits in the settings."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        playbook: Path,
+        account: Callable[[], dict | None],
+        limits: Callable[[], Config],
+        now: Callable[[], datetime],
+    ):
         self.engine = engine
         self.playbook = playbook
+        self.account = account
+        self.limits = limits
+        self.now = now
+        self.calls = CallCount(playbook.with_name("companion-calls.json"), now)
+        self._calling = asyncio.Lock()
+        # When each ticker was last asked about by itself, and what each
+        # event was last answered
+        self._asked: dict[str, datetime] = {}
+        self._served: dict[tuple[str, str], datetime] = {}
 
-    async def analyze(self, briefing: Briefing) -> Answer:
-        system = f"{INSTRUCTIONS}{json.dumps(Answer.model_json_schema())}\n\n{self._playbook()}"
-        text = await self.engine.ask(system, briefing.model_dump_json())
+    def status(self) -> Status:
+        return Status(
+            automatic_calls=self.calls.today(),
+            daily_calls=self.limits().companion_daily_calls,
+            usage={name: self._usage(name) for name in WINDOWS},
+        )
+
+    def _usage(self, name: str) -> Usage | None:
+        window = self.engine.usage.get(name)
+        if window is None or (window.resets_at is not None and self.now().timestamp() >= window.resets_at):
+            return None
+        return Usage(percent=round(window.used * 100), resets_at=window.resets_at)
+
+    async def analyze(self, briefing: Briefing) -> Analysis:
+        received = self.now()
+        briefing = self._with_holdings(briefing)
+        async with self._calling:
+            answer = await self._recommend(briefing)
+        # What the user asks for always gets an answer
+        return Analysis(
+            recommendations=answer.recommendations or [NOTHING_TO_DO],
+            price=briefing.price,
+            stale=self._stale(received),
+            status=self.status(),
+        )
+
+    async def ask(self, asked: Question) -> Told:
+        earlier = [exchange.model_dump() for exchange in asked.earlier]
+        briefing = asked.briefing.model_copy(update={"question": asked.question, "earlier_questions": earlier})
+        return await self._in_words(QUESTION_TASK, briefing)
+
+    async def premarket(self, briefing: Briefing) -> Told:
+        return await self._in_words(BRIEF_TASK, briefing)
+
+    async def _in_words(self, task: str, briefing: Briefing) -> Told:
+        received = self.now()
+        briefing = self._with_holdings(briefing)
+        async with self._calling:
+            reply = await self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
+        return Told(answer=reply.answer, price=briefing.price, stale=self._stale(received), status=self.status())
+
+    async def wake(self, woken: Wakes) -> Woken:
+        """The answer to what happened to a ticker, if the limits allow a call."""
+        received = self.now()
+        briefing = self._with_holdings(woken.briefing)
+        symbol = briefing.symbol
+
+        def not_asked(retry_in: float | None = None, paused: str | None = None) -> Woken:
+            return Woken(
+                recommendations=[], price=briefing.price, status=self.status(), retry_in=retry_in, paused=paused
+            )
+
+        events = [wake for wake in woken.wakes if wake.key != REVIEW and not self._answered(symbol, wake, received)]
+        review = next((wake for wake in woken.wakes if wake.key == REVIEW), None)
+        # Answered to another page already, or nothing to judge it from
+        if not events and not review or briefing.price is None and not briefing.holdings:
+            return not_asked()
+        limits = self.limits()
+        if self.calls.today() >= limits.companion_daily_calls:
+            return not_asked(PAUSED_SECONDS, f"Daily limit of {limits.companion_daily_calls} automatic calls reached")
+        used = self._usage("five_hour")
+        if used is not None and used.percent >= limits.companion_max_usage_percent:
+            return not_asked(PAUSED_SECONDS, f"Automatic calls paused: {used.percent}% of the 5-hour window used")
+        minutes = limits.companion_min_interval_minutes if events else limits.companion_review_minutes
+        if symbol in self._asked:
+            wait = (self._asked[symbol] + timedelta(minutes=minutes) - received).total_seconds()
+            if wait > 0:
+                return not_asked(wait)
+        if self._calling.locked():
+            return not_asked(BUSY_SECONDS)
+
+        # Counted before asking: a call that fails is spent too
+        self.calls.add()
+        self._asked[symbol] = received
+        for wake in events:
+            self._served[symbol, wake.key] = received
+        what = "; ".join(wake.text for wake in events or [review])
+        async with self._calling:
+            answer = await self._recommend(briefing.model_copy(update={"woken_by": what}))
+        # By itself it says nothing unless there is something to do
+        return Woken(
+            recommendations=[r for r in answer.recommendations if r.action != "Wait" and r.rule.strip()],
+            price=briefing.price,
+            stale=self._stale(received),
+            status=self.status(),
+        )
+
+    def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
+        served = self._served.get((symbol, wake.key))
+        return served is not None and served >= now - timedelta(seconds=wake.age) - SAME_EVENT
+
+    def _stale(self, since: datetime) -> bool:
+        return (self.now() - since).total_seconds() > STALE_SECONDS
+
+    def _with_holdings(self, briefing: Briefing) -> Briefing:
+        """The briefing with the ticker's holdings, whatever the page put there."""
+        holdings = holdings_of(self.account(), briefing.symbol)
+        missing = list(briefing.missing)
+        if holdings is None:
+            missing.append("Holdings: not available, so do not assume there are none")
+        price = briefing.price
+        if price is None:
+            shares = (h["price"] for h in holdings or [] if h["contract"] == f"{briefing.symbol} shares")
+            price = next(shares, None)
+        return briefing.model_copy(update={"holdings": holdings, "missing": missing, "price": price})
+
+    async def _recommend(self, briefing: Briefing) -> Answer:
+        return await self._ask(INSTRUCTIONS, briefing.model_dump_json(), Answer)
+
+    async def _ask[A: BaseModel](self, instructions: str, prompt: str, shape: type[A]) -> A:
+        """The engine's answer to prompt, told instructions, the schema of
+        shape and the playbook; UnreadableAnswer if it isn't of that shape."""
+        system = f"{instructions}{json.dumps(shape.model_json_schema())}\n\n{self._playbook()}"
+        text = await self.engine.ask(system, prompt)
         try:
-            answer = Answer.model_validate_json(_unfenced(text))
+            return shape.model_validate_json(_unfenced(text))
         except ValidationError as error:
             # Only what is wrong with it: what it said may carry the holdings
             wrong = [(one["type"], one["loc"]) for one in error.errors()]
             log.warning("The companion's answer couldn't be read: %s", wrong)
             raise UnreadableAnswer("The companion's answer couldn't be read") from None
-        # What the user asks for always gets an answer
-        return answer if answer.recommendations else Answer(recommendations=[NOTHING_TO_DO])
 
     def _playbook(self) -> str:
         """The user's playbook, read again at each call."""

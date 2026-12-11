@@ -1330,11 +1330,13 @@ function App() {
   })
   const companion = useCompanion({
     status: heard,
+    account,
     charts: reports,
     configs: layout.charts,
     active,
     candlesOf,
     samplesOf,
+    recorded: keptRecorded,
     tickers,
     loaded,
     drawingsOf,
@@ -1344,7 +1346,13 @@ function App() {
   const onWake = useCallback(() => setComebacks((n) => n + 1), [])
   useWake(onWake)
   // What the price passed while the machine slept is no crossing
-  useSleep(resetAlerts)
+  const resetCompanion = companion.reset
+  useSleep(
+    useCallback(() => {
+      resetAlerts()
+      resetCompanion()
+    }, [resetAlerts, resetCompanion]),
+  )
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
@@ -1361,7 +1369,10 @@ function App() {
       const serial = fillSerial.current++
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
     }
-    else if (message.type === 'fill_mark') setFillMarks((before) => withMark(before, message.mark))
+    else if (message.type === 'fill_mark') {
+      setFillMarks((before) => withMark(before, message.mark))
+      companion.onFill(message.mark)
+    }
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
@@ -1370,6 +1381,7 @@ function App() {
     else if (message.type === 'candle') {
       candleListeners.send(message)
       alertOnCandle(message.symbol, message.interval)
+      companion.onCandle(message.symbol, message.interval)
     }
     else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
@@ -1377,7 +1389,10 @@ function App() {
       setQuotesStale(message.stale)
     }
     else {
-      if (message.type === 'spot') alertOnPrice(message.symbol, message.price)
+      if (message.type === 'spot') {
+        alertOnPrice(message.symbol, message.price)
+        companion.onPrice(message.symbol, message.price)
+      }
       setTickers((before) => receive(before, message))
     }
   }, sidebar.open, entryWatch, chainWatch, logsPanel.open)
@@ -2110,9 +2125,13 @@ function App() {
           symbol={companion.symbol}
           asking={companion.asking}
           error={companion.error}
+          paused={companion.paused}
+          spent={companion.spent}
           cards={companion.cards}
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}
+          onPremarket={() => void companion.premarket()}
+          onQuestion={companion.question}
           onClose={() => setCompanionOpen(false)}
         />
       )}

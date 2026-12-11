@@ -5,11 +5,11 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import ResultMessage
+from claude_agent_sdk import RateLimitEvent, RateLimitInfo, ResultMessage
 
 from src import claude_engine
 from src.claude_engine import ClaudeEngine
-from src.companion import EngineError
+from src.companion import EngineError, Window
 
 
 def result(text: str, is_error: bool = False) -> ResultMessage:
@@ -115,3 +115,31 @@ async def test_without_claude_code_installed_it_says_so(claude, monkeypatch):
     with pytest.raises(EngineError, match="Claude Code isn't installed"):
         await claude.ask("s", "p")
     assert claude.calls == []
+
+
+def limits(**raw) -> RateLimitEvent:
+    info = RateLimitInfo(status="allowed", raw=raw)
+    return RateLimitEvent(rate_limit_info=info, uuid="u", session_id="s")
+
+
+async def test_it_remembers_what_the_last_answer_said_of_the_subscription(claude):
+    assert claude.usage == {}
+    # As Claude Code 2.1 sends it
+    windows = {
+        "five_hour": {"utilization": 0.39, "resetsAt": 1796995800, "status": "allowed"},
+        "seven_day": {"utilization": 0.3, "resetsAt": 1797379200, "status": "allowed"},
+    }
+    claude.answers += [limits(unifiedWindows=windows), result("{}")]
+    await claude.ask("s", "p")
+    assert claude.usage == {
+        "five_hour": Window(0.39, 1796995800),
+        "seven_day": Window(0.3, 1797379200),
+    }
+
+
+async def test_usage_is_remembered_even_of_a_refused_call(claude):
+    windows = {"five_hour": {"utilization": 1.0, "resetsAt": 1796995800}}
+    claude.answers += [limits(unifiedWindows=windows), result("You've hit your limit", is_error=True)]
+    with pytest.raises(EngineError):
+        await claude.ask("s", "p")
+    assert claude.usage == {"five_hour": Window(1.0, 1796995800)}

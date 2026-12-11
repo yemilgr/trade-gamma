@@ -1,4 +1,5 @@
-import type { Briefing, Recommendation } from './companion.ts'
+import type { Briefing, CompanionStatus, Recommendation } from './companion.ts'
+import type { Wake } from './companionEvents.ts'
 import type { Hours } from './marketStatus.ts'
 import type {
   BracketPreview,
@@ -383,7 +384,35 @@ export function placeBracket(
   return post(`/api/bracket/${id}`, request)
 }
 
+// What every answer of the companion has: the price it was judged at, whether
+// that was over a minute old, and what has been spent
+type CompanionAnswer = { price: number | null; stale: boolean; status: CompanionStatus }
+
 /** What the companion recommends of a ticker's briefing (spec 57). */
-export function analyzeBriefing(briefing: Briefing): Promise<{ recommendations: Recommendation[] }> {
+export function analyzeBriefing(briefing: Briefing): Promise<CompanionAnswer & { recommendations: Recommendation[] }> {
   return post('/api/companion/analyze', briefing)
+}
+
+/** What happened to a ticker: judged if the backend's limits allow, else retry_in says when to ask again. */
+export function wakeCompanion(
+  briefing: Briefing,
+  wakes: Wake[],
+): Promise<CompanionAnswer & { recommendations: Recommendation[]; retry_in: number | null; paused: string | null }> {
+  return post('/api/companion/wake', { briefing, wakes })
+}
+
+export function askCompanion(
+  briefing: Briefing,
+  question: string,
+  earlier: { question: string; answer: string }[],
+): Promise<CompanionAnswer & { answer: string }> {
+  return post('/api/companion/ask', { briefing, question, earlier })
+}
+
+export function premarketBrief(briefing: Briefing): Promise<CompanionAnswer & { answer: string }> {
+  return post('/api/companion/premarket', briefing)
+}
+
+export function fetchCompanionStatus(): Promise<CompanionStatus> {
+  return get('/api/companion/status')
 }

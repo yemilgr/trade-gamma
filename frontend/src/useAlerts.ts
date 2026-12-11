@@ -22,6 +22,7 @@ import {
 } from './alerts.ts'
 import { fetchMarketHours } from './api.ts'
 import type { Drawing } from './drawings.ts'
+import type { OrMinutes } from './indicators.ts'
 import type { ChartConfig } from './layout.ts'
 import type { Interval } from './interval.ts'
 import type { LoadedState } from './loaded.ts'
@@ -50,8 +51,10 @@ type Args = {
   // The tickers whose GEX or liquidity is loaded
   loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
-  // Hears each alert's text
-  onAlert: (text: string) => void
+  // The opening range's minutes of a source chart; those it is set to, if not given
+  orMinutesOf?: (config: ChartConfig) => OrMinutes
+  // Hears each alert's text, its ticker and a key that tells what happened
+  onAlert: (text: string, symbol: string, key: string) => void
 }
 
 /**
@@ -71,6 +74,7 @@ export function useAlerts({
   tickers,
   loaded,
   drawingsOf,
+  orMinutesOf = (config) => config.orMinutes,
   onAlert,
 }: Args) {
   const [crossings] = useState(() => new Crossings())
@@ -144,7 +148,7 @@ export function useAlerts({
         recorded: recorded[sessionKey(symbol, null)]?.samples,
         options: { floor: wallFloor, minSeconds: wallSeconds },
       }
-      for (const wall of newWalls.look(symbol, source, now)) onAlert(wallText(wall, now))
+      for (const wall of newWalls.look(symbol, source, now)) onAlert(wallText(wall, now), symbol, `wall:${wall.price}`)
     }
   })
 
@@ -155,7 +159,7 @@ export function useAlerts({
     const source = sourceChart(watched, symbol)
     if (source?.interval !== interval) return
     const value = rvolAlerts.look(symbol, interval, () => candlesOf(source.index), now)
-    if (value !== null) onAlert(rvolText(symbol, value, interval, now))
+    if (value !== null) onAlert(rvolText(symbol, value, interval, now), symbol, 'rvol')
   }
 
   const onPrice = (symbol: string, price: number) => {
@@ -163,13 +167,16 @@ export function useAlerts({
     if (!inSession(symbol, now)) return
     const source = sourceChart(watched, symbol)
     if (!source) return
-    const { metric, orMinutes } = configs[source.index]
+    const { metric } = configs[source.index]
+    const orMinutes = orMinutesOf(configs[source.index])
     const { latestSession } = charts[source.index]!
     const gex = alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
     const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)
     const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex, candle })
     const crossed = crossings.price(symbol, price, levels, now)
-    if (crossed) onAlert(crossingText(crossed, now))
+    if (!crossed) return
+    const levelKeys = crossed.levels.map((level) => level.key).join(',')
+    onAlert(crossingText(crossed, now), symbol, `cross:${crossed.direction}:${levelKeys}`)
   }
 
   return { onPrice, onCandle, reset }

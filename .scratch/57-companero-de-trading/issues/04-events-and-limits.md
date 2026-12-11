@@ -4,4 +4,12 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. The page keeps what waits (`WakeQueue`) and asks `/api/companion/wake`; the backend answers `retry_in` until the limits allow, so the call always has fresh data.
+- With two clients open the card shows only in the one whose request was served.
+- A review runs as soon as the companion is turned on with a holding.
+- Usage comes from `unifiedWindows` of the `RateLimitEvent` (checked with one real call). Before the first answer of a run there is no usage, so the 80 % stop can't act on that call.
+- Not tried with live market data (ticket 09).

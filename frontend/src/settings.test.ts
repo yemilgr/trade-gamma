@@ -65,12 +65,16 @@ describe('the table', () => {
       'opt_allow_0dte',
       'opt_max_iv_rank',
       'opt_max_iv_hv_ratio',
+      'companion_min_interval_minutes',
+      'companion_review_minutes',
+      'companion_daily_calls',
+      'companion_max_usage_percent',
     ])
   })
 
   it('groups them in the spec sections', () => {
     const sections = [...new Set(SETTINGS.map((s) => s.section))]
-    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging', 'Trading'])
+    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging', 'Trading', 'Companion'])
   })
 })
 
@@ -367,8 +371,9 @@ describe("the dialog's model", () => {
       'Candles',
       'Logging',
       'Trading',
+      'Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(31)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(35)
   })
 
   it('writes a value as a control holds it', () => {

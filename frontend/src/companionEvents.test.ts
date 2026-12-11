@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest'
+import { fillWake, heldTickers, Proximity, rangeOf, WakeQueue } from './companionEvents.ts'
+import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
+
+// 10:42:07 ET on a Friday of December
+const NOW = Date.parse('2026-12-11T15:42:07Z')
+
+const position = (more: Partial<PositionRow> = {}): PositionRow => ({
+  id: 1,
+  symbol: 'SPY',
+  sec_type: 'STK',
+  underlying: 'SPY',
+  expiry: null,
+  strike: null,
+  right: null,
+  qty: 100,
+  avg_price: 600,
+  cost: 60_000,
+  market_value: 60_000,
+  unrealized: 0,
+  unrealized_pct: 0,
+  realized: null,
+  realized_pct: null,
+  ...more,
+})
+
+const order = (more: Partial<OrderRow> = {}): OrderRow => ({
+  ...position(),
+  con_id: 1,
+  id: 10,
+  order_id: 5,
+  parent_id: null,
+  side: 'SELL',
+  qty: 100,
+  remaining: 100,
+  type: 'STP',
+  limit: null,
+  stop: 590,
+  trail_amount: null,
+  trail_percent: null,
+  tif: 'GTC',
+  status: 'Submitted',
+  modifiable: true,
+  resizable: true,
+  ...more,
+})
+
+const account = (positions: PositionRow[], orders: OrderRow[] = [], stale = false): AccountMessage => ({
+  type: 'account',
+  available: true,
+  stale,
+  account: 'DU1',
+  mode: 'paper',
+  accounts: 1,
+  currency: 'USD',
+  net_liquidation: null,
+  cash: null,
+  buying_power: null,
+  daily_pnl: null,
+  daily_pnl_pct: null,
+  positions,
+  orders,
+  trades: [],
+})
+
+describe('heldTickers', () => {
+  it("are the underlyings of what is held, an option's too, each once", () => {
+    const held = account([
+      position(),
+      position({ id: 2, sec_type: 'OPT' }),
+      position({ id: 3, symbol: 'QQQ', underlying: 'QQQ', qty: 0 }),
+      position({ id: 4, symbol: 'ES', underlying: null }),
+    ])
+    expect(heldTickers(held)).toEqual(['SPY'])
+    expect(heldTickers(account([position()], [], true))).toEqual([])
+    expect(heldTickers(null)).toEqual([])
+  })
+})
+
+describe('rangeOf', () => {
+  it("is the chart's opening range if it shows one, else 15 minutes", () => {
+    expect(rangeOf({ indicators: { openingRange: true }, orMinutes: 5 })).toBe(5)
+    expect(rangeOf({ indicators: { openingRange: false }, orMinutes: 5 })).toBe(15)
+  })
+})
+
+describe('fillWake', () => {
+  const mark = {
+    id: '77:1',
+    con_id: 1,
+    symbol: 'SPY',
+    sec_type: 'STK',
+    expiry: null,
+    strike: null,
+    right: null,
+    action: 'BUY' as const,
+    shares: 100,
+    price: 600.1,
+    time: NOW / 1000 - 3,
+  }
+
+  it("says an execution of the account, under the underlying's ticker", () => {
+    expect(fillWake(mark, NOW)).toEqual({
+      symbol: 'SPY',
+      key: 'fill:77:1:100',
+      text: 'an execution: BUY 100 SPY at 600.1',
+    })
+    const option = { ...mark, sec_type: 'OPT', expiry: '20261106', strike: 600, right: 'C', shares: 2 }
+    expect(fillWake(option, NOW)?.text).toBe('an execution: BUY 2 SPY 20261106 600 C at 600.1')
+  })
+
+  it('takes none of long ago, which the backend records late', () => {
+    expect(fillWake({ ...mark, time: NOW / 1000 - 3600 }, NOW)).toBeNull()
+  })
+})
+
+describe('Proximity', () => {
+  const target = order({ id: 11, type: 'LMT', stop: null, limit: 610 })
+  const held = account([position()], [order(), target])
+
+  it('wakes once when the price enters the last 20 % to the stop or to the target', () => {
+    const proximity = new Proximity()
+    expect(proximity.look(held, () => 600)).toEqual([])
+    expect(proximity.look(held, () => 591.9)).toEqual([
+      { symbol: 'SPY', key: 'near:1:stop:590', text: 'the price of SPY is close to its stop 590' },
+    ])
+    expect(proximity.look(held, () => 591)).toEqual([])
+    expect(proximity.look(held, () => 608)).toEqual([
+      { symbol: 'SPY', key: 'near:1:target:610', text: 'the price of SPY is close to its take profit 610' },
+    ])
+    // Out and back in
+    expect(proximity.look(held, () => 591)).toHaveLength(1)
+  })
+
+  it('takes the 20 % of a stop past break-even from the same average', () => {
+    const trailed = account([position()], [order({ type: 'TRAIL', stop: 610 })])
+    expect(new Proximity().look(trailed, () => 613)).toEqual([])
+    expect(new Proximity().look(trailed, () => 611.9)).toHaveLength(1)
+  })
+
+  it("uses an option's own price, not its ticker's", () => {
+    // Bought at 4, now at 3.2: 80 % of the way to a stop of 3
+    const option = position({ sec_type: 'OPT', avg_price: 4, cost: 800, market_value: 640, qty: 2 })
+    const stop = order({ sec_type: 'OPT', stop: 3 })
+    expect(new Proximity().look(account([option], [stop]), () => 600)).toHaveLength(1)
+  })
+
+  it('takes no order that adds to the holding', () => {
+    const adding = order({ side: 'BUY', type: 'LMT', stop: null, limit: 590 })
+    expect(new Proximity().look(account([position()], [adding]), () => 590)).toEqual([])
+  })
+})
+
+describe('WakeQueue', () => {
+  const cross = { symbol: 'SPY', key: 'cross:above:vwap', text: 'SPY crossed above VWAP' }
+
+  it('gives what happened to a ticker, with how long ago', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    expect(queue.next([], NOW + 5000)).toEqual({
+      symbol: 'SPY',
+      wakes: [{ key: cross.key, text: cross.text, age: 5 }],
+    })
+    expect(queue.next([], NOW + 6000)).toBeNull()
+  })
+
+  it('looks over each held ticker, after what happened', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    expect(queue.next(['QQQ'], NOW)?.symbol).toBe('SPY')
+    expect(queue.next(['QQQ'], NOW)).toEqual({
+      symbol: 'QQQ',
+      wakes: [{ key: 'review', text: 'periodic review of the open holding', age: 0 }],
+    })
+  })
+
+  it('joins what arrives while the backend says to wait', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    const asked = queue.next([], NOW)!
+    queue.answered(asked, { retry_in: 120, paused: null }, NOW)
+    queue.add({ ...cross, key: 'rvol', text: 'SPY RVOL 2.1×' }, NOW + 1000)
+    expect(queue.next([], NOW + 30_000)).toBeNull()
+    // Asked again within the minute: the limits may have changed
+    expect(queue.next([], NOW + 60_000)?.wakes.map((wake) => wake.key)).toEqual(['cross:above:vwap', 'rvol'])
+  })
+
+  it("doesn't hold an event back for a review that waits", () => {
+    const queue = new WakeQueue()
+    queue.answered(queue.next(['SPY'], NOW)!, { retry_in: 600, paused: null }, NOW)
+    expect(queue.next(['SPY'], NOW + 1000)).toBeNull()
+    queue.add(cross, NOW + 2000)
+    expect(queue.next(['SPY'], NOW + 3000)?.wakes.map((wake) => wake.key)).toEqual([cross.key, 'review'])
+  })
+
+  it('drops what happened under a limit, and asks again later', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    queue.answered(queue.next([], NOW)!, { retry_in: 60, paused: 'Daily limit' }, NOW)
+    expect(queue.next([], NOW + 61_000)).toBeNull()
+  })
+
+  it('forgets what is a quarter of an hour old', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    expect(queue.next([], NOW + 16 * 60_000)).toBeNull()
+  })
+
+  it('waits a minute before another try of a failed one', () => {
+    const queue = new WakeQueue()
+    queue.failed(queue.next(['SPY'], NOW)!, NOW)
+    expect(queue.next(['SPY'], NOW + 30_000)).toBeNull()
+    expect(queue.next(['SPY'], NOW + 60_000)).not.toBeNull()
+  })
+})

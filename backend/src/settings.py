@@ -72,6 +72,11 @@ FIELDS: dict[str, Field] = {
     # The IV filter (spec 36). The ratio's high end is only a sanity bound
     "opt_max_iv_rank": Field("optional", 0, 1),
     "opt_max_iv_hv_ratio": Field("optional", 0, 100, exclusive_low=True),
+    # The companion's limits (spec 57)
+    "companion_min_interval_minutes": Field("int", 1, 120),
+    "companion_review_minutes": Field("int", 1, 240),
+    "companion_daily_calls": Field("int", 0, 1000),
+    "companion_max_usage_percent": Field("int", 1, 100),
 }
 
 

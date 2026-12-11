@@ -2,9 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   analyzeRefusal,
   buildBriefing,
+  accountBriefing,
   cardsOf,
+  earlierQuestions,
   loadCompanionOpen,
+  premarketRefusal,
+  replyCard,
   saveCompanionOpen,
+  statusLines,
   todaysCards,
   type BriefingSource,
   type Recommendation,
@@ -180,7 +185,6 @@ describe('buildBriefing', () => {
       'Liquidity walls: not loaded',
       'RVOL of the last closed candle: not available',
       'ATR: needs 15 sessions',
-      'Holdings: not included, so do not assume there are none',
     ])
   })
 
@@ -251,6 +255,63 @@ function wait(why: string): Recommendation {
   }
 }
 
+describe('the pre-market brief', () => {
+  // 8:00 ET
+  const EARLY = Date.parse('2026-12-11T13:00:00Z')
+  const yesterday = CANDLES.slice(0, 2)
+  const brief = { premarket: true }
+
+  it("has the previous day's high, low and close with no candle of today", () => {
+    const { levels } = buildBriefing(source({ candles: yesterday }), EARLY, brief)
+    expect(levels).toMatchObject({ previous_day_high: 603, previous_day_low: 594, previous_close: 597 })
+  })
+
+  it("takes the earlier session's GEX, and says it is one", () => {
+    const old = profile('2026-12-10T21:00:00Z', '2026-12-10')
+    const briefing = buildBriefing(source({ candles: yesterday, profile: old }), EARLY, brief)
+    expect(briefing.gex?.zero_gamma).toBe(598.4)
+    expect(briefing.missing).toContain("GEX is the 2026-12-10 session's")
+    expect(briefing.woken_by).toBe('the user asked (Pre-market brief)')
+  })
+
+  it('is asked for before the open', () => {
+    const ready = { hasSource: true, status: 'active' as const, hours: null, now: EARLY }
+    expect(premarketRefusal(ready)).toBeNull()
+    expect(premarketRefusal({ ...ready, now: NOW })).toBe('The pre-market brief is for before the open')
+    expect(premarketRefusal({ ...ready, hasSource: false })).toBe('The active chart shows no live ticker')
+    expect(premarketRefusal({ ...ready, status: null })).toBe("IB isn't connected")
+  })
+})
+
+describe('accountBriefing', () => {
+  it('says there is no market data of a ticker on no chart', () => {
+    expect(accountBriefing('SPY', NOW)).toEqual({
+      symbol: 'SPY',
+      price: null,
+      time: '10:42 ET',
+      woken_by: '',
+      missing: ['Market data: none, SPY is on no live chart; judge from the holdings alone'],
+    })
+  })
+})
+
+describe('the questions', () => {
+  it("carries the ticker's last 5 answered ones, the oldest first", () => {
+    const cards = [1, 2, 3, 4, 5, 6, 7].map((i) =>
+      replyCard(i === 2 ? 'QQQ' : 'SPY', 600, NOW + i, `question ${i}`, `answer ${i}`, { question: true }),
+    )
+    const brief = replyCard('SPY', 600, NOW + 8, 'Pre-market brief', 'plan', {})
+    const asked = earlierQuestions([brief, ...cards.reverse()], 'SPY')
+    expect(asked.map((one) => one.question)).toEqual([3, 4, 5, 6, 7].map((i) => `question ${i}`))
+    expect(asked.at(-1)).toEqual({ question: 'question 7', answer: 'answer 7' })
+  })
+
+  it('are no recommendations to be reminded of', () => {
+    const reply = replyCard('SPY', 600, NOW, 'Hold?', 'Yes', { question: true })
+    expect(buildBriefing(source({ previous: [reply] }), NOW).previous_recommendations).toEqual([])
+  })
+})
+
 describe('analyzeRefusal', () => {
   const ready = { hasSource: true, status: 'active' as const, hours: null, now: NOW }
 
@@ -285,5 +346,21 @@ describe('the panel, open or closed', () => {
     expect(loadCompanionOpen()).toBe(false)
     saveCompanionOpen(true)
     expect(loadCompanionOpen()).toBe(true)
+  })
+})
+
+describe('statusLines', () => {
+  it("count the day's automatic calls and say what the subscription has used", () => {
+    const usage = { five_hour: { percent: 39, resets_at: 1 }, seven_day: { percent: 30, resets_at: 2 } }
+    expect(statusLines({ automatic_calls: 23, daily_calls: 60, usage })).toEqual([
+      '23 / 60 automatic calls',
+      'Used: 39% of 5 h · 30% of the week',
+    ])
+  })
+
+  it('say nothing of a window not heard of', () => {
+    expect(statusLines({ automatic_calls: 0, daily_calls: 60, usage: { five_hour: null, seven_day: null } })).toEqual([
+      '0 / 60 automatic calls',
+    ])
   })
 })

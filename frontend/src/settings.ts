@@ -37,6 +37,10 @@ export type SettingKey =
   | 'opt_allow_0dte'
   | 'opt_max_iv_rank'
   | 'opt_max_iv_hv_ratio'
+  | 'companion_min_interval_minutes'
+  | 'companion_review_minutes'
+  | 'companion_daily_calls'
+  | 'companion_max_usage_percent'
 
 export const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -364,6 +368,45 @@ export const SETTINGS: readonly Setting[] = [
     hint: 'Implied over historical volatility. A contract you pick yourself is only warned about',
     offable: true,
     effect: "Read at each order · Empty: the environment's value · off: no IV / HV limit",
+  },
+  {
+    key: 'companion_min_interval_minutes', env: 'COMPANION_MIN_INTERVAL_MINUTES',
+    section: 'Companion',
+    label: 'Minutes between calls',
+    kind: 'integer',
+    min: 1,
+    max: 120,
+    hint: 'The least between two automatic calls about a ticker; what happens meanwhile goes in one',
+    effect: APPLIES,
+  },
+  {
+    key: 'companion_review_minutes', env: 'COMPANION_REVIEW_MINUTES',
+    section: 'Companion',
+    label: 'Review minutes',
+    kind: 'integer',
+    min: 1,
+    max: 240,
+    hint: 'How often a ticker with an open holding is looked at again',
+    effect: APPLIES,
+  },
+  {
+    key: 'companion_daily_calls', env: 'COMPANION_DAILY_CALLS',
+    section: 'Companion',
+    label: 'Automatic calls a day',
+    kind: 'integer',
+    min: 0,
+    max: 1000,
+    effect: APPLIES,
+  },
+  {
+    key: 'companion_max_usage_percent', env: 'COMPANION_MAX_USAGE_PERCENT',
+    section: 'Companion',
+    label: 'Max 5-hour usage %',
+    kind: 'integer',
+    min: 1,
+    max: 100,
+    hint: "No automatic calls once the subscription's 5-hour window is this used",
+    effect: APPLIES,
   },
 ]
 

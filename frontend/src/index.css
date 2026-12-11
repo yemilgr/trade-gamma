@@ -4016,7 +4016,8 @@ tr:hover .account-close button:disabled {
   border-color: var(--spot);
 }
 
-.companion-tools .menu-button:disabled {
+.companion-tools .menu-button:disabled,
+.companion-ask .menu-button:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -4027,7 +4028,41 @@ tr:hover .account-close button:disabled {
 }
 
 .companion-empty {
+  flex: 1;
   padding: 12px;
+}
+
+.companion-status {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.companion-reply {
+  white-space: pre-wrap;
+}
+
+.companion-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.companion-ask {
+  display: flex;
+  gap: 8px;
+}
+
+.companion-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
 }
 
 .companion-error {

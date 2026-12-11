@@ -4,4 +4,10 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. Both answer in words (`{"answer": …}`), not as recommendation cards.
+- The pre-market brief is refused during the regular session and the post-market.
+- Not tried with live market data.

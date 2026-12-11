@@ -126,6 +126,13 @@ class Config:
     # The IV filter on what Buy Call / Buy Put buys (spec 36); unset disables
     opt_max_iv_rank: float | None = None  # 0 to 1
     opt_max_iv_hv_ratio: float | None = None  # over 0
+    # The companion's automatic calls (spec 57): the least between two of a
+    # ticker, how often a held one is looked at again, the day's cap, and the
+    # % of the subscription's 5-hour window from which there are none
+    companion_min_interval_minutes: int = 3
+    companion_review_minutes: int = 10
+    companion_daily_calls: int = 60
+    companion_max_usage_percent: int = 80
     api_port: int = 8000
     log_level: str = "INFO"
     # What of the environment was ignored, for setup_logging to say: it's read
@@ -176,6 +183,16 @@ class Config:
             opt_allow_0dte=_env_bool("OPT_ALLOW_0DTE", cls.opt_allow_0dte),
             opt_max_iv_rank=max_iv_rank,
             opt_max_iv_hv_ratio=max_iv_hv_ratio,
+            companion_min_interval_minutes=_env_number(
+                "COMPANION_MIN_INTERVAL_MINUTES", cls.companion_min_interval_minutes
+            ),
+            companion_review_minutes=_env_number(
+                "COMPANION_REVIEW_MINUTES", cls.companion_review_minutes
+            ),
+            companion_daily_calls=_env_number("COMPANION_DAILY_CALLS", cls.companion_daily_calls),
+            companion_max_usage_percent=_env_number(
+                "COMPANION_MAX_USAGE_PERCENT", cls.companion_max_usage_percent
+            ),
             env_warnings=tuple(warnings),
             api_port=_env_number("API_PORT", cls.api_port),
             log_level=os.getenv("LOG_LEVEL", cls.log_level).upper(),

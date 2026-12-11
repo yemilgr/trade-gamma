@@ -1,7 +1,7 @@
 // The trading companion's page side (spec 57, ADR 0024): the market briefing
 // it is asked to judge, built here since the candle levels and walls are only
-// worked out in the page (as in ADR 0023), and its recommendation cards. Pure
-// but for loadCompanionOpen and saveCompanionOpen.
+// worked out in the page (as in ADR 0023), and its cards: recommendations and
+// replies. Pure but for loadCompanionOpen and saveCompanionOpen.
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
@@ -9,7 +9,7 @@ import { atr, openingRange, rvol, type OrMinutes } from './indicators.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { walls, type WallOptions } from './liquidity.ts'
 import type { LoadedState } from './loaded.ts'
-import type { Hours } from './marketStatus.ts'
+import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { regularCandles } from './premarket.ts'
 import { dateET, timeET } from './time.ts'
@@ -27,8 +27,28 @@ export type Recommendation = {
   why: string
 }
 
-/** A recommendation as the panel shows it: of a ticker, at a time (ms) and at its price then. */
-export type Card = Recommendation & { id: string; symbol: string; time: number; price: number }
+// What every card has: of a ticker, at a time (ms) and at its price then
+type Shown = {
+  id: string
+  symbol: string
+  time: number
+  // None for a ticker on no chart that has no shares held
+  price: number | null
+  // Over a price more than a minute old
+  stale: boolean
+}
+
+export type RecommendationCard = Shown &
+  Recommendation & {
+    kind: 'recommendation'
+    // The ticker was on no chart: judged from the holdings alone
+    accountOnly: boolean
+  }
+
+/** A reply in words: to a question (title), or the pre-market brief. */
+export type ReplyCard = Shown & { kind: 'reply'; title: string; text: string; question: boolean }
+
+export type Card = RecommendationCard | ReplyCard
 
 // What of a GEX profile goes in the briefing
 type GexProfile = {
@@ -81,11 +101,33 @@ const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 const candleRow = ({ time, open, high, low, close, volume }: Candle) =>
   `${dateET(new Date(time * 1000)).slice(5)} ${timeET(time)},${open},${high},${low},${close},${volume ?? ''}`
 
+// The high and low of the last regular session before today (ET)
+function previousDay(candles: readonly Candle[], today: string) {
+  const dayOf = (candle: Candle) => dateET(new Date(candle.time * 1000))
+  const earlier = regularCandles(candles).filter((candle) => dayOf(candle) < today)
+  const last = earlier.at(-1)
+  if (!last) return null
+  const day = earlier.filter((candle) => dayOf(candle) === dayOf(last))
+  return {
+    high: Math.max(...day.map((candle) => candle.high)),
+    low: Math.min(...day.map((candle) => candle.low)),
+    close: last.close,
+  }
+}
+
 /**
  * The market briefing of a ticker at now (ms). What it lacks, or has stale, is
- * said in missing: nothing is left out in silence.
+ * said in missing: nothing is left out in silence. For the pre-market brief
+ * (premarket) an earlier session's GEX is wanted. The holdings the backend adds.
  */
-export function buildBriefing(source: BriefingSource, now: number) {
+export function buildBriefing(
+  source: BriefingSource,
+  now: number,
+  {
+    premarket = false,
+    wokenBy = premarket ? 'the user asked (Pre-market brief)' : 'the user asked (Analyze now)',
+  }: { premarket?: boolean; wokenBy?: string } = {},
+) {
   const { symbol, interval, candles, profile, samples, drawings } = source
   const missing: string[] = []
   const price = source.price ?? candles.at(-1)?.close ?? null
@@ -103,9 +145,11 @@ export function buildBriefing(source: BriefingSource, now: number) {
   )
   const level = (name: string) => levelsOf.get(name) ?? null
   const today = dateET(new Date(now))
-  const previousClose = regularCandles(candles).findLast((one) => dateET(new Date(one.time * 1000)) < today)?.close
+  const before = previousDay(candles, today)
 
-  const gex = alertGex({ symbol, interval }, profile, source.metric, source.latestSession, source.loaded)
+  // Before the open the last session's levels are the ones to plan by
+  const latest = premarket ? '' : source.latestSession
+  const gex = alertGex({ symbol, interval }, profile, source.metric, latest, source.loaded)
   let gexLevels = null
   if (gex) {
     const { zero_gamma, majors, net_gex } = gex.profile.metrics[gex.metric]
@@ -117,7 +161,8 @@ export function buildBriefing(source: BriefingSource, now: number) {
       net_gex: net_gex.total,
     }
     const age = Math.floor((now - Date.parse(gex.profile.ts)) / 60_000)
-    if (age >= STALE_GEX_MINUTES) missing.push(`GEX is stale: ${age} minutes old`)
+    if (premarket && gex.profile.session_date < today) missing.push(`GEX is the ${gex.profile.session_date} session's`)
+    else if (age >= STALE_GEX_MINUTES) missing.push(`GEX is stale: ${age} minutes old`)
     if (gex.profile.expirations[0]?.expected_move == null) missing.push('Expected move: not available')
   } else {
     const why = interval === '1d' ? 'not on a daily chart' : profile ? "only an earlier session's" : 'not loaded'
@@ -164,27 +209,28 @@ export function buildBriefing(source: BriefingSource, now: number) {
           : 'not available'
     missing.push(`Opening range (${minutes}m): ${why}`)
   }
-  if (previousClose === undefined) missing.push('Previous close: not available')
-  if (level('PDH') === null) missing.push("Previous day's high and low: not available")
+  const previousHigh = level('PDH') ?? before?.high ?? null
+  const previousLow = level('PDL') ?? before?.low ?? null
+  if (!before) missing.push('Previous close: not available')
+  if (previousHigh === null) missing.push("Previous day's high and low: not available")
   if (range === null) missing.push('ATR: needs 15 sessions')
   if (drawings === undefined) missing.push('Drawings: not loaded')
-  missing.push('Holdings: not included, so do not assume there are none')
 
   return {
     symbol,
     price,
     time: `${timeET(now / 1000)} ET`,
     interval,
-    woken_by: 'the user asked (Analyze now)',
+    woken_by: wokenBy,
     candles: candles.slice(-CANDLES).map((one) => candleRow(one) + (forming(one) ? ',forming' : '')),
     gex: gexLevels,
     levels: {
       vwap: level('VWAP'),
       opening_range:
         level('ORH') === null ? null : { minutes, high: level('ORH'), low: level('ORL') },
-      previous_day_high: level('PDH'),
-      previous_day_low: level('PDL'),
-      previous_close: previousClose ?? null,
+      previous_day_high: previousHigh,
+      previous_day_low: previousLow,
+      previous_close: before?.close ?? null,
       atr: range === null ? null : round4(range),
       expected_move: gex?.profile.expirations[0]?.expected_move ?? null,
     },
@@ -197,7 +243,7 @@ export function buildBriefing(source: BriefingSource, now: number) {
         : [],
     ),
     previous_recommendations: source.previous
-      .filter((card) => card.symbol === symbol)
+      .flatMap((card) => (card.kind === 'recommendation' && card.symbol === symbol ? [card] : []))
       .slice(0, PREVIOUS)
       .map((card) => ({
         time: `${timeET(card.time / 1000)} ET`,
@@ -215,37 +261,112 @@ export function buildBriefing(source: BriefingSource, now: number) {
   }
 }
 
-export type Briefing = ReturnType<typeof buildBriefing>
+/** What is known of a ticker no chart shows live: the backend has its holdings. */
+export function accountBriefing(symbol: string, now: number) {
+  return {
+    symbol,
+    price: null,
+    time: `${timeET(now / 1000)} ET`,
+    woken_by: '',
+    missing: [`Market data: none, ${symbol} is on no live chart; judge from the holdings alone`],
+  }
+}
 
-/** Why the active chart's ticker can't be analyzed at now (ms), or null if it can. */
-export function analyzeRefusal({
-  hasSource,
-  status,
-  hours,
-  now,
-}: {
+export type Briefing = ReturnType<typeof buildBriefing> | ReturnType<typeof accountBriefing>
+
+type Asked = {
   // Whether a chart shows it live
   hasSource: boolean
   status: ConnectionStatus | null
   hours: Hours | null
   now: number
-}): string | null {
-  if (!hasSource) return 'The active chart shows no live ticker'
-  if (status !== 'active') return "IB isn't connected"
-  return alerting(status, now, hours) ? null : 'The market is closed'
+}
+
+const unready = ({ hasSource, status }: Asked): string | null =>
+  !hasSource ? 'The active chart shows no live ticker' : status !== 'active' ? "IB isn't connected" : null
+
+/** Why the active chart's ticker can't be analyzed at now (ms), or null if it can. */
+export function analyzeRefusal(asked: Asked): string | null {
+  const { status, hours, now } = asked
+  return unready(asked) ?? (alerting(status, now, hours) ? null : 'The market is closed')
+}
+
+/** Why the pre-market brief can't be asked for at now (ms), or null if it can. */
+export function premarketRefusal(asked: Asked): string | null {
+  const session = sessionAt(new Date(asked.now), asked.hours)
+  return unready(asked) ?? (session === 'open' || session === 'post' ? 'The pre-market brief is for before the open' : null)
 }
 
 let cardsMade = 0
 
+const shownAs = (symbol: string, price: number | null, time: number, stale: boolean): Shown => ({
+  id: `${time}-${cardsMade++}`,
+  symbol,
+  time,
+  price,
+  stale,
+})
+
 /** The cards of what was recommended of symbol at time (ms), when it was at price. */
-export function cardsOf(symbol: string, price: number, time: number, recommendations: readonly Recommendation[]): Card[] {
-  return recommendations.map((one) => ({ ...one, id: `${time}-${cardsMade++}`, symbol, time, price }))
+export function cardsOf(
+  symbol: string,
+  price: number | null,
+  time: number,
+  recommendations: readonly Recommendation[],
+  { stale = false, accountOnly = false } = {},
+): RecommendationCard[] {
+  return recommendations.map((one) => ({
+    ...one,
+    ...shownAs(symbol, price, time, stale),
+    kind: 'recommendation',
+    accountOnly,
+  }))
+}
+
+export function replyCard(
+  symbol: string,
+  price: number | null,
+  time: number,
+  title: string,
+  text: string,
+  { question = false, stale = false },
+): ReplyCard {
+  return { ...shownAs(symbol, price, time, stale), kind: 'reply', title, text, question }
+}
+
+/** The ticker's last 5 questions and their answers, the oldest first, of the cards (the newest first). */
+export function earlierQuestions(cards: readonly Card[], symbol: string) {
+  return cards
+    .flatMap((card) =>
+      card.kind === 'reply' && card.question && card.symbol === symbol
+        ? [{ question: card.title, answer: card.text }]
+        : [],
+    )
+    .slice(0, PREVIOUS)
+    .reverse()
 }
 
 /** The cards of now's day (ET). */
 export function todaysCards(cards: readonly Card[], now: number): Card[] {
   const today = dateET(new Date(now))
   return cards.filter((card) => dateET(new Date(card.time)) === today)
+}
+
+type Used = { percent: number; resets_at: number | null } | null
+
+/** What the backend counts: the day's automatic calls and the subscription's usage. */
+export type CompanionStatus = {
+  automatic_calls: number
+  daily_calls: number
+  usage: { five_hour: Used; seven_day: Used }
+}
+
+export function statusLines({ automatic_calls, daily_calls, usage }: CompanionStatus): string[] {
+  const used = [
+    usage.five_hour && `${usage.five_hour.percent}% of 5 h`,
+    usage.seven_day && `${usage.seven_day.percent}% of the week`,
+  ].filter(Boolean)
+  return [`${automatic_calls} / ${daily_calls} automatic calls`, ...(used.length ? [`Used: ${used.join(' · ')}`] : [])]
 }
 
 const KEY = 'companion'

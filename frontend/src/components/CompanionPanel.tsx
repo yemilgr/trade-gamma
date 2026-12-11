@@ -1,28 +1,57 @@
-import type { Card } from '../companion.ts'
+import { useState, type FormEvent } from 'react'
+import { statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 
 type Props = {
   on: boolean
   // The active chart's ticker, if a chart shows it live
   symbol: string | null
-  // The ticker being analyzed
+  // The ticker the user's request is about
   asking: string | null
   error: string | null
+  // The limit that holds the automatic calls
+  paused: string | null
+  // The day's calls and the subscription's usage, once the backend said
+  spent: CompanionStatus | null
   // The day's, the newest first
   cards: readonly Card[]
   onOn: (on: boolean) => void
   onAnalyze: () => void
+  onPremarket: () => void
+  // Resolves to whether it was answered
+  onQuestion: (question: string) => Promise<boolean>
   onClose: () => void
 }
 
-const TONES: Partial<Record<Card['action'], string>> = {
+const TONES: Partial<Record<Recommended['action'], string>> = {
   'Open Long': 'companion-long',
   'Open Short': 'companion-short',
 }
 
 const price = (value: number) => value.toFixed(value < 1 ? 4 : 2)
 
-function RecommendationCard({ card }: { card: Card }) {
+function CardHead({ card, title, tone }: { card: Card; title: string; tone?: string }) {
+  return (
+    <div className="companion-card-head">
+      <strong className={tone}>{title}</strong>
+      <span>
+        {card.symbol} {card.price !== null && price(card.price)} · {timeET(card.time / 1000)} ET
+      </span>
+    </div>
+  )
+}
+
+function CompanionCard({ card }: { card: Card }) {
+  const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
+  if (card.kind === 'reply') {
+    return (
+      <li className="companion-card">
+        <CardHead card={card} title={card.title} />
+        <p className="companion-reply">{card.text}</p>
+        {stale}
+      </li>
+    )
+  }
   const prices = [
     ['Entry', card.entry],
     ['Stop', card.stop],
@@ -30,12 +59,7 @@ function RecommendationCard({ card }: { card: Card }) {
   ] as const
   return (
     <li className="companion-card">
-      <div className="companion-card-head">
-        <strong className={TONES[card.action]}>{card.action}</strong>
-        <span>
-          {card.symbol} {price(card.price)} · {timeET(card.time / 1000)} ET
-        </span>
-      </div>
+      <CardHead card={card} title={card.action} tone={TONES[card.action]} />
       {prices.some(([, value]) => value !== null) && (
         <dl className="companion-prices">
           {prices.map(
@@ -55,12 +79,25 @@ function RecommendationCard({ card }: { card: Card }) {
         {card.rule && `Rule ${card.rule} · `}
         {card.confidence} confidence
       </p>
+      {card.accountOnly && (
+        <p className="companion-note">From the account alone: {card.symbol} is on no live chart</p>
+      )}
+      {stale}
     </li>
   )
 }
 
 /** The trading companion (spec 57, ADR 0024), right of the charts: it only advises. */
-export function CompanionPanel({ on, symbol, asking, error, cards, onOn, onAnalyze, onClose }: Props) {
+export function CompanionPanel(props: Props) {
+  const { on, symbol, asking, error, paused, spent, cards, onOn, onClose } = props
+  const [question, setQuestion] = useState('')
+  const unable = !on || asking !== null || symbol === null
+  const send = async (event: FormEvent) => {
+    event.preventDefault()
+    const asked = question.trim()
+    // Kept in the box if it wasn't answered, to send again
+    if (!unable && asked && (await props.onQuestion(asked))) setQuestion('')
+  }
   return (
     <aside
       className="companion"
@@ -82,36 +119,56 @@ export function CompanionPanel({ on, symbol, asking, error, cards, onOn, onAnaly
         </button>
       </div>
       <div className="companion-tools">
-        <button
-          type="button"
-          className="menu-button"
-          disabled={!on || asking !== null || symbol === null}
-          onClick={onAnalyze}
-        >
+        <button type="button" className="menu-button" disabled={unable} onClick={props.onAnalyze}>
           Analyze now
         </button>
-        <span className="companion-note" role="status">
-          {asking !== null
-            ? `Analyzing ${asking}…`
-            : !on
-              ? 'Off: nothing is asked'
-              : (symbol ?? 'The active chart shows no live ticker')}
-        </span>
+        <button type="button" className="menu-button" disabled={unable} onClick={props.onPremarket}>
+          Pre-market brief
+        </button>
       </div>
+      <p className="companion-status companion-note" role="status">
+        {asking !== null
+          ? `Analyzing ${asking}…`
+          : !on
+            ? 'Off: nothing is asked'
+            : (symbol ?? 'The active chart shows no live ticker')}
+      </p>
       {error && (
         <p className="companion-error" role="alert">
           {error}
         </p>
       )}
+      {paused && <p className="companion-status companion-note">{paused}</p>}
       {cards.length === 0 ? (
         <p className="companion-note companion-empty">No recommendations yet today.</p>
       ) : (
         <ul className="companion-cards">
           {cards.map((card) => (
-            <RecommendationCard key={card.id} card={card} />
+            <CompanionCard key={card.id} card={card} />
           ))}
         </ul>
       )}
+      <div className="companion-foot">
+        <form className="companion-ask" onSubmit={(event) => void send(event)}>
+          <input
+            type="text"
+            aria-label="Question for the companion"
+            placeholder={symbol ? `Ask about ${symbol}` : 'Ask a question'}
+            maxLength={2000}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+          />
+          <button type="submit" className="menu-button" disabled={unable || !question.trim()}>
+            Ask
+          </button>
+        </form>
+        {spent &&
+          statusLines(spent).map((line) => (
+            <p key={line} className="companion-note">
+              {line}
+            </p>
+          ))}
+      </div>
     </aside>
   )
 }

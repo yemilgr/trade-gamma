@@ -74,7 +74,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 
 def test_there_are_the_tables_31_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 31
+    assert len(FIELDS) == 35
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})

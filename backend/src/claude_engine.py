@@ -5,9 +5,9 @@ import asyncio
 import shutil
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
+from claude_agent_sdk import ClaudeAgentOptions, RateLimitEvent, ResultMessage, query
 
-from .companion import EngineError
+from .companion import WINDOWS, EngineError, Window
 
 MODEL = "sonnet"
 EFFORT = "low"
@@ -55,9 +55,21 @@ def engine_options(cli_path: str, cwd: Path, system: str) -> ClaudeAgentOptions:
     )
 
 
+def windows_of(event: RateLimitEvent) -> dict[str, Window]:
+    """The subscription's windows an event tells of. Claude Code sends them in
+    unifiedWindows, which the SDK keeps in raw only."""
+    windows = event.rate_limit_info.raw.get("unifiedWindows") or {}
+    return {
+        name: Window(float(window["utilization"]), window.get("resetsAt"))
+        for name, window in windows.items()
+        if name in WINDOWS and isinstance(window.get("utilization"), int | float)
+    }
+
+
 class ClaudeEngine:
     def __init__(self, cwd: Path):
         self.cwd = cwd
+        self.usage: dict[str, Window] = {}
 
     async def ask(self, system: str, prompt: str) -> str:
         cli = find_claude()
@@ -72,6 +84,8 @@ class ClaudeEngine:
                 ):
                     if isinstance(message, ResultMessage):
                         answer = message
+                    elif isinstance(message, RateLimitEvent):
+                        self.usage |= windows_of(message)
         except TimeoutError:
             raise EngineError(f"Claude didn't answer in {ANSWER_SECONDS:g} s") from None
         except Exception as error:

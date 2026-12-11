@@ -1,50 +1,87 @@
-// The page's asking of the companion (spec 57): the active chart's ticker,
-// briefed from its source chart, and the day's cards, in memory. The briefing
-// and its rules are in companion.ts.
+// The page's asking of the companion (spec 57): what the user asks about the
+// active chart's ticker, and what wakes it by itself about the tickers the
+// charts show and the account holds. A ticker is briefed from its source chart,
+// and the day's cards are in memory. The rules are in companion.ts and
+// companionEvents.ts, the limits in the backend.
 
 import { useEffect, useRef, useState } from 'react'
-import { sourceChart, watchedCharts, type ShownChart } from './alerts.ts'
-import { analyzeBriefing, fetchMarketHours, reasonOf } from './api.ts'
-import { analyzeRefusal, buildBriefing, cardsOf, todaysCards, type Card } from './companion.ts'
+import { alerting, sourceChart, watchedCharts, type ShownChart } from './alerts.ts'
+import {
+  analyzeBriefing,
+  askCompanion,
+  fetchCompanionStatus,
+  fetchMarketHours,
+  premarketBrief,
+  reasonOf,
+  wakeCompanion,
+} from './api.ts'
+import {
+  accountBriefing,
+  analyzeRefusal,
+  buildBriefing,
+  cardsOf,
+  earlierQuestions,
+  premarketRefusal,
+  replyCard,
+  todaysCards,
+  type Card,
+  type CompanionStatus,
+} from './companion.ts'
+import {
+  COMPANION_WATCH,
+  fillWake,
+  heldTickers,
+  Proximity,
+  rangeOf,
+  WakeQueue,
+  WATCH_NOTHING,
+  type Asking,
+} from './companionEvents.ts'
 import type { Drawing } from './drawings.ts'
+import type { FillMark } from './fillMarks.ts'
 import type { ChartConfig } from './layout.ts'
 import type { LoadedState } from './loaded.ts'
+import type { Hours } from './marketStatus.ts'
 import type { TickersData } from './tickerData.ts'
-import type { BookSample, Candle } from './types.ts'
+import { dateET } from './time.ts'
+import type { AccountMessage, BookSample, Candle } from './types.ts'
+import { useAlerts } from './useAlerts.ts'
 import type { ConnectionStatus } from './ws.ts'
+
+// How often what waits is asked
+const TICK_MS = 5000
+// How long after an execution the account is taken to show it
+const FILL_SETTLES_MS = 2000
 
 type Args = {
   // The backend's status as last heard
   status: ConnectionStatus | null
+  account: AccountMessage | null
   // What the layout's charts show and their configs, by their place, and the active one's
   charts: readonly (ShownChart | undefined)[]
   configs: readonly ChartConfig[]
   active: number
   candlesOf: (index: number) => readonly Candle[]
   samplesOf: (index: number, symbol: string) => readonly BookSample[] | null
+  recorded: Record<string, { samples: readonly BookSample[] } | undefined>
   tickers: TickersData
   loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
 }
 
-export function useCompanion({
-  status,
-  charts,
-  configs,
-  active,
-  candlesOf,
-  samplesOf,
-  tickers,
-  loaded,
-  drawingsOf,
-}: Args) {
+export function useCompanion(args: Args) {
+  const { status, charts, configs, active } = args
   // Off each time the app opens, so nothing is spent without asking
   const [on, setOn] = useState(false)
-  // The ticker being analyzed
+  // The ticker the user's request is about
   const [asking, setAsking] = useState<string | null>(null)
   const busy = useRef(false)
   const [error, setError] = useState<string | null>(null)
+  // The limit that holds the automatic calls, if one does
+  const [paused, setPaused] = useState<string | null>(null)
+  const [spent, setSpent] = useState<CompanionStatus | null>(null)
   const [cards, setCards] = useState<Card[]>([])
+  const add = (added: Card[]) => setCards((before) => todaysCards([...added, ...before], Date.now()))
   // Yesterday's go, with the app left open overnight
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -55,52 +92,207 @@ export function useCompanion({
     }, 60_000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => {
+    fetchCompanionStatus().then(setSpent, () => {})
+  }, [on])
+
+  const [queue] = useState(() => new WakeQueue())
+  const [proximity] = useState(() => new Proximity())
+  const autoBusy = useRef(false)
+  // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
+  const market = useRef<{ date: string; hours: Hours | null }>({ date: '', hours: null })
+  const inSession = (now: number) => {
+    const date = dateET(new Date(now))
+    if (status === 'active' && market.current.date !== date) {
+      market.current = { date, hours: null }
+      fetchMarketHours().then(
+        (hours) => {
+          market.current = { date, hours }
+        },
+        () => {},
+      )
+    }
+    return alerting(status, now, market.current.hours)
+  }
+
+  const watch = useAlerts({
+    ...args,
+    prefs: on ? COMPANION_WATCH : WATCH_NOTHING,
+    orMinutesOf: rangeOf,
+    onAlert: (text, symbol, key) => {
+      // Which opening range it was that was crossed
+      const minutes = /or[hl]:(\d+)/.exec(key)?.[1]
+      const said = minutes ? `${text} (${minutes}-minute opening range)` : text
+      queue.add({ symbol, key, text: said }, Date.now())
+    },
+  })
 
   const shown = charts[active]?.shownSymbol ?? null
   const symbol = shown !== null && sourceChart(watchedCharts(charts), shown) ? shown : null
 
-  const analyzeNow = async () => {
-    if (!on || busy.current) return
+  // The ticker's briefing from its source chart; null if no chart shows it live
+  const briefingOf = (ticker: string, now: number, options?: Parameters<typeof buildBriefing>[2]) => {
+    const source = sourceChart(watchedCharts(charts), ticker)
+    if (!source) return null
+    const config = configs[source.index]
+    return buildBriefing(
+      {
+        symbol: ticker,
+        interval: source.interval,
+        candles: args.candlesOf(source.index),
+        price: args.tickers[ticker]?.spot ?? null,
+        orShown: config.indicators.openingRange,
+        orMinutes: config.orMinutes,
+        profile: args.tickers[ticker]?.profile ?? null,
+        metric: config.metric,
+        latestSession: charts[source.index]!.latestSession,
+        loaded: args.loaded,
+        samples: args.samplesOf(source.index, ticker),
+        wallOptions: { floor: config.liquidity.wallFloor, minSeconds: config.liquidity.wallSeconds },
+        drawings: args.drawingsOf[ticker],
+        previous: todaysCards(cards, now),
+      },
+      now,
+      options,
+    )
+  }
+
+  // Asks what waits, one at a time
+  const ask = async (asked: Asking) => {
+    const now = Date.now()
+    const charted = briefingOf(asked.symbol, now)
+    // A chart with no candle yet has no price to judge
+    if (charted && charted.price === null) return queue.failed(asked, now)
+    const briefing = charted ?? accountBriefing(asked.symbol, now)
+    try {
+      const answer = await wakeCompanion(briefing, asked.wakes)
+      queue.answered(asked, answer, Date.now())
+      setSpent(answer.status)
+      setPaused(answer.paused)
+      if (answer.retry_in !== null) return
+      setError(null)
+      const { price, stale, recommendations } = answer
+      add(cardsOf(asked.symbol, price, Date.now(), recommendations, { stale, accountOnly: !charted }))
+    } catch (failure) {
+      queue.failed(asked, Date.now())
+      setError(reasonOf(failure))
+    }
+  }
+
+  const tick = async () => {
+    const now = Date.now()
+    if (!on || !inSession(now)) return
+    const priceOf = (ticker: string) => args.tickers[ticker]?.spot ?? null
+    for (const near of proximity.look(args.account, priceOf)) queue.add(near, now)
+    if (autoBusy.current) return
+    const next = queue.next(heldTickers(args.account), now)
+    if (!next) return
+    autoBusy.current = true
+    try {
+      await ask(next)
+    } finally {
+      autoBusy.current = false
+    }
+  }
+  // The timer asks with what the page has now, not what it had when set
+  const latest = useRef(tick)
+  useEffect(() => {
+    latest.current = tick
+  })
+  useEffect(() => {
+    if (!on) return
+    const timer = window.setInterval(() => void latest.current(), TICK_MS)
+    return () => window.clearInterval(timer)
+  }, [on])
+
+  // Off, nothing waits: what happened meanwhile is not asked about when back on
+  const turn = (next: boolean) => {
+    if (!next) {
+      queue.clear()
+      proximity.reset()
+      setPaused(null)
+    }
+    setOn(next)
+  }
+
+  /** An execution of the account, as its fill mark says. */
+  const onFill = (mark: FillMark) => {
+    const now = Date.now()
+    const happened = on && inSession(now) ? fillWake(mark, now) : null
+    if (happened) window.setTimeout(() => queue.add(happened, now), FILL_SETTLES_MS)
+  }
+
+  // One of the user's requests about the active chart's ticker: refused, or
+  // briefed and sent. Says whether it was answered
+  const request = async (
+    refusalOf: typeof analyzeRefusal,
+    options: Parameters<typeof buildBriefing>[2],
+    send: (briefing: ReturnType<typeof buildBriefing>, ticker: string) => Promise<[CompanionStatus, Card[]]>,
+  ): Promise<boolean> => {
+    if (!on || busy.current) return false
     busy.current = true
     setError(null)
     try {
       const hours = await fetchMarketHours().catch(() => null)
       const now = Date.now()
-      const source = symbol === null ? undefined : sourceChart(watchedCharts(charts), symbol)
-      const refusal = analyzeRefusal({ hasSource: source !== undefined, status, hours, now })
-      if (refusal || !source || symbol === null) return setError(refusal)
-      const config = configs[source.index]
-      const briefing = buildBriefing(
-        {
-          symbol,
-          interval: source.interval,
-          candles: candlesOf(source.index),
-          price: tickers[symbol]?.spot ?? null,
-          orShown: config.indicators.openingRange,
-          orMinutes: config.orMinutes,
-          profile: tickers[symbol]?.profile ?? null,
-          metric: config.metric,
-          latestSession: charts[source.index]!.latestSession,
-          loaded,
-          samples: samplesOf(source.index, symbol),
-          wallOptions: { floor: config.liquidity.wallFloor, minSeconds: config.liquidity.wallSeconds },
-          drawings: drawingsOf[symbol],
-          previous: todaysCards(cards, now),
-        },
-        now,
-      )
-      if (briefing.price === null) return setError(`No price of ${symbol} yet`)
+      const briefing = symbol === null ? null : briefingOf(symbol, now, options)
+      const refusal = refusalOf({ hasSource: briefing !== null, status, hours, now })
+      if (refusal || !briefing || symbol === null) {
+        setError(refusal)
+        return false
+      }
+      if (briefing.price === null) {
+        setError(`No price of ${symbol} yet`)
+        return false
+      }
       setAsking(symbol)
-      const { recommendations } = await analyzeBriefing(briefing)
-      const added = cardsOf(symbol, briefing.price, Date.now(), recommendations)
-      setCards((before) => todaysCards([...added, ...before], Date.now()))
+      const [answered, added] = await send(briefing, symbol)
+      setSpent(answered)
+      add(added)
+      return true
     } catch (failure) {
       setError(reasonOf(failure))
+      return false
     } finally {
       busy.current = false
       setAsking(null)
     }
   }
 
-  return { on, setOn, symbol, asking, error, cards, analyzeNow }
+  const analyzeNow = () =>
+    request(analyzeRefusal, undefined, async (briefing, ticker) => {
+      const { status, price, stale, recommendations } = await analyzeBriefing(briefing)
+      return [status, cardsOf(ticker, price, Date.now(), recommendations, { stale })]
+    })
+
+  const premarket = () =>
+    request(premarketRefusal, { premarket: true }, async (briefing, ticker) => {
+      const { status, price, stale, answer } = await premarketBrief(briefing)
+      return [status, [replyCard(ticker, price, Date.now(), 'Pre-market brief', answer, { stale })]]
+    })
+
+  const question = (text: string) =>
+    request(analyzeRefusal, { wokenBy: 'the user asked a question' }, async (briefing, ticker) => {
+      const earlier = earlierQuestions(todaysCards(cards, Date.now()), ticker)
+      const { status, price, stale, answer } = await askCompanion(briefing, text, earlier)
+      return [status, [replyCard(ticker, price, Date.now(), text, answer, { stale, question: true })]]
+    })
+
+  return {
+    on,
+    setOn: turn,
+    symbol,
+    asking,
+    error,
+    paused,
+    spent,
+    cards,
+    analyzeNow,
+    premarket,
+    question,
+    onPrice: watch.onPrice,
+    onCandle: watch.onCandle,
+    reset: watch.reset,
+    onFill,
+  }
 }

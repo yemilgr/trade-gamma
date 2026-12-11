@@ -22,7 +22,15 @@ from .candles import INTERVALS, CandleCache, Interval, NoCandles
 from .chain import Chain, NoSpot
 from .claude_engine import ClaudeEngine
 from .closing import Closer
-from .companion import Briefing, Companion, Engine, EngineError, UnreadableAnswer
+from .companion import (
+    Briefing,
+    Companion,
+    Engine,
+    EngineError,
+    Question,
+    UnreadableAnswer,
+    Wakes,
+)
 from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -346,12 +354,15 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     search = Search(connection.ib)
+    account = AccountStream(
+        connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
+    )
     companion = Companion(
         engine or ClaudeEngine(config.db_path.with_name("companion")),
         config.db_path.with_name("playbook.md"),
-    )
-    account = AccountStream(
-        connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
+        account.last,
+        lambda: settings.effective,
+        now,
     )
     closer = Closer(
         connection.ib,
@@ -960,6 +971,26 @@ def create_app(
     async def analyze(briefing: Briefing):
         """What the companion recommends of a ticker's briefing (spec 57)."""
         return await companion.analyze(briefing)
+
+    @app.post("/api/companion/ask")
+    async def ask_companion(asked: Question):
+        """The answer to a question about a ticker."""
+        return await companion.ask(asked)
+
+    @app.post("/api/companion/premarket")
+    async def premarket_brief(briefing: Briefing):
+        """A ticker's key levels, gamma regime and plan, before the open."""
+        return await companion.premarket(briefing)
+
+    @app.post("/api/companion/wake")
+    async def wake_companion(woken: Wakes):
+        """What happened to a ticker, judged if the limits allow a call."""
+        return await companion.wake(woken)
+
+    @app.get("/api/companion/status")
+    async def companion_status():
+        """The day's automatic calls and the subscription's usage."""
+        return companion.status()
 
     @app.get("/api/watchlist")
     async def watchlist():

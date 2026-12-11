@@ -4,4 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. The holdings are added by the backend (`companion_holdings.py`) from the account it already holds.
+- A ticker on no chart can't be reached with Analyze now (it is of the active chart): its account-only briefing is what the events and reviews of ticket 04 send.
