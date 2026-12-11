@@ -176,7 +176,8 @@ INSTRUCTIONS = """You are an intraday trading companion. You only advise: you ca
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
 Never invent data the briefing says is missing or stale. Answer in English, briefly.
-Your words are kept: never say in them a holding's quantity, average price or P&L.
+Your words (why, invalidation) are kept: never say in them a holding's quantity, average price or P&L.
+Give only the prices that apply to the action, entry only for Open Long and Open Short. A Move stop always has its new stop in `stop`, the average price too for break-even.
 If no rule applies, recommend nothing: an empty list.
 """
 
@@ -222,6 +223,16 @@ def _kept(wake: Wake) -> str:
     """What the journal says of a wake: an execution's text has the quantity
     and the price, which are not recorded (ADR 0024)."""
     return "an execution" if wake.key.startswith("fill:") else wake.text
+
+
+def _without(recommendation: dict, averages: list[float]) -> dict:
+    """The recommendation as the journal keeps it: a price that is a holding's
+    average price, as a break-even stop is, is not recorded (ADR 0024)."""
+    for name in ("entry", "stop", "target"):
+        price = recommendation[name]
+        if price is not None and any(abs(price - average) < 0.01 for average in averages):
+            recommendation[name] = None
+    return recommendation
 
 
 class CallCount:
@@ -395,8 +406,9 @@ class Companion:
         received: datetime,
         **noted,
     ) -> list[Recorded]:
+        averages = [held["average_price"] for held in briefing.holdings or []]
         ids = await self.journal.record(
-            [one.model_dump() for one in recommendations],
+            [_without(one.model_dump(), averages) for one in recommendations],
             symbol=briefing.symbol,
             price=briefing.price,
             at=received,

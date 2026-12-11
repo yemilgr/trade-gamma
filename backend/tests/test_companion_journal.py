@@ -238,3 +238,15 @@ def test_a_half_day_is_over_at_its_early_close(app, ib, clock):
     row = settled(client, lambda row: row["first_touch"] is not None)
     # An hour later the market had closed
     assert (row["first_touch"], row["price_15"], row["price_60"]) == ("neither", 600.0, None)
+
+
+def test_a_price_that_is_a_holdings_average_is_shown_but_not_recorded(app, ib):
+    from ib_async import Stock
+
+    ib.set_holding(Stock("SPY", "SMART", "USD", conId=756733), 100, market_price=599.9, average_cost=598.3721)
+    break_even = {**TAKE_PARTIAL, "action": "Move stop", "stop": 598.37, "rule": "S2"}
+    client, _ = app(answer_with(break_even))
+
+    [shown] = analyze(client)
+    [row] = journal(client)
+    assert (shown["stop"], row["stop"], row["target"]) == (598.37, None, 600.5)
