@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel
 
-from .candles import CLOSE, CandleCache
+from .candles import CandleCache
 from .contracts import UnknownTicker
 from .models import ET
 from .store import Store
@@ -28,11 +28,11 @@ class Mark(BaseModel):
     useful: bool | None
 
 
-def _price_at(candles: list[dict], instant: float, complete: bool, close: float) -> float | None:
+def _price_at(candles: list[dict], instant: float, complete: bool, end: float) -> float | None:
     """The close of the candle instant falls in; None if the candles don't
-    reach it, or it is past the session's close."""
+    reach it, or it is past the session's end."""
     reached = complete or bool(candles) and candles[-1]["time"] + CANDLE_SECONDS > instant
-    if instant >= close or not reached:
+    if instant >= end or not reached:
         return None
     return next((one["close"] for one in reversed(candles) if one["time"] <= instant), None)
 
@@ -118,7 +118,17 @@ class Journal:
             return
         self._settling = asyncio.create_task(self._settle())
 
+    def stop(self):
+        if self._settling:
+            self._settling.cancel()
+
     async def _settle(self):
+        try:
+            await self._settle_due()
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The companion's outcomes couldn't be worked out: %s", error)
+
+    async def _settle_due(self):
         # Only those with something to learn: 15 minutes have passed
         due = (self.now() - timedelta(minutes=15)).timestamp() * 1000
         sessions: dict[tuple[str, str], list[dict]] = {}
@@ -135,24 +145,12 @@ class Journal:
                 log.warning("What %s did after the %s recommendations isn't known yet: %s", symbol, session, error)
 
     async def _settle_session(self, symbol: str, session: date, rows: list[dict]):
-        close = datetime.combine(session, CLOSE, ET)
-        bars = await self.candles.candles(symbol, "1m", session)
-        candles = [
-            one
-            for one in bars
-            if not one.get("premarket") and datetime.fromtimestamp(one["time"], ET).date() == session
-        ]
-        # Whether the cache holds the whole session: while it doesn't, its
-        # last candle may still be forming
-        cover = await self.store.cover(symbol.strip().upper(), "1m")
-        complete = cover is not None and cover.through >= close
-        if not complete:
-            candles = candles[:-1]
+        candles, end, complete = await self.candles.session_minutes(symbol, session)
         for row in rows:
             at = row["time"] / 1000
             outcome = {
-                "price_15": _price_at(candles, at + 15 * 60, complete, close.timestamp()),
-                "price_60": _price_at(candles, at + 60 * 60, complete, close.timestamp()),
+                "price_15": _price_at(candles, at + 15 * 60, complete, end),
+                "price_60": _price_at(candles, at + 60 * 60, complete, end),
                 "first_touch": _first_touch(row, candles, complete),
             }
             known = {key: value for key, value in outcome.items() if value is not None}

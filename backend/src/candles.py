@@ -265,6 +265,34 @@ class CandleCache:
         candles.premarket_error = error
         return candles
 
+    async def session_minutes(self, symbol: str, session: date) -> tuple[list[dict], float, bool]:
+        """A session's 1-minute candles, regular hours, those that closed
+        within what the cache covers; when it ends (Unix seconds); and whether
+        they are all of it. Raises as candles does."""
+        bars = await self.candles(symbol, "1m", session)
+        contract = await self.contracts.underlying(symbol)
+        cover = await self.store.cover(contract.symbol, "1m")
+        close = datetime.combine(session, CLOSE, ET)
+        # A half day closes early, as IB lists it while it is the last session
+        try:
+            last = await self.contracts.last_close(contract, self._now())
+            if last.astimezone(ET).date() == session:
+                close = last
+        except NoHours:
+            pass
+        through = cover.through.timestamp() if cover else 0
+        candles = [
+            one
+            for one in bars
+            if not one.get("premarket")
+            and datetime.fromtimestamp(one["time"], ET).date() == session
+            and one["time"] + 60 <= through
+        ]
+        complete = through >= close.timestamp()
+        # IB has no bar past a close it didn't list
+        end = candles[-1]["time"] + 60 if complete and candles else close.timestamp()
+        return candles, end, complete
+
     async def contract_candles(self, con_id: int, interval: Interval) -> tuple[list[dict], str]:
         """The candles of the contract IB knows by con_id (an option position's
         id), regular hours, as many sessions as a ticker's, and what they were

@@ -384,6 +384,12 @@ export function withJournal(cards: readonly Card[], rows: readonly JournalRow[])
   return [...shown, ...[...byKey.values()].map(cardOfRow)].sort((a, b) => b.time - a.time)
 }
 
+/** The cards with those that just arrived on top; one the journal already brought is replaced. */
+export function withCards(cards: readonly Card[], added: readonly Card[]): Card[] {
+  const ids = new Set(added.map((card) => card.id))
+  return [...added, ...cards.filter((card) => !ids.has(card.id))]
+}
+
 /** The day's summary, a line at a time, of its cards; none with no recommendation. */
 export function daySummary(cards: readonly Card[]): string[] {
   const recommended = cards.flatMap((card) => (card.kind === 'recommendation' ? [card] : []))

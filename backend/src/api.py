@@ -543,6 +543,7 @@ def create_app(
         watching_candles = asyncio.create_task(subscriptions.watch_candles())
         yield
         watching_candles.cancel()
+        journal.stop()
         await scheduler.stop()
         scheduler.on_market.remove(subscriptions.on_market)
         account.stop()

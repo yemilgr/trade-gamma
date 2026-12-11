@@ -225,3 +225,16 @@ def test_a_journal_that_cant_be_written_doesnt_lose_the_answer(app, monkeypatch)
     client, _ = app()
     [recorded] = analyze(client)
     assert (recorded["action"], recorded["id"]) == ("Take partial", None)
+
+
+def test_a_half_day_is_over_at_its_early_close(app, ib, clock):
+    ib.liquid_hours["SPY"] = "20261022:0930-20261022:1300"
+    clock.advance(-90 * 60)  # 12:30
+    ib.session_bars = minutes(*flat(30), start=NOW - timedelta(minutes=90))
+    client, _ = app(answer_with(OPEN_LONG))
+    analyze(client)
+
+    clock.advance(65 * 60)  # 13:35
+    row = settled(client, lambda row: row["first_touch"] is not None)
+    # An hour later the market had closed
+    assert (row["first_touch"], row["price_15"], row["price_60"]) == ("neither", 600.0, None)

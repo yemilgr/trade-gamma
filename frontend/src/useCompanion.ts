@@ -28,6 +28,7 @@ import {
   premarketRefusal,
   replyCard,
   todaysCards,
+  withCards,
   withJournal,
   type Card,
   type CompanionStatus,
@@ -90,12 +91,14 @@ export function useCompanion(args: Args) {
   const [spent, setSpent] = useState<CompanionStatus | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const add = (added: Card[]) => {
-    setCards((before) => todaysCards([...added, ...before], Date.now()))
+    setCards((before) => todaysCards(withCards(before, added), Date.now()))
     for (const card of added) {
       const popup = card.kind === 'recommendation' ? popupText(card) : null
       if (popup) args.onHolding(popup)
     }
   }
+  // The marks made, so that a read of the journal sent before one is dropped
+  const marks = useRef(0)
   // Each minute the journal is read again, for the cards after a reload and
   // what the price did since; yesterday's cards go, with the app left open
   // overnight
@@ -105,8 +108,11 @@ export function useCompanion(args: Args) {
         const today = todaysCards(before, Date.now())
         return today.length === before.length ? before : today
       })
+      const marked = marks.current
       fetchJournal().then(
-        (rows) => setCards((before) => todaysCards(withJournal(before, rows), Date.now())),
+        (rows) => {
+          if (marks.current === marked) setCards((before) => todaysCards(withJournal(before, rows), Date.now()))
+        },
         () => {},
       )
     }
@@ -121,6 +127,7 @@ export function useCompanion(args: Args) {
     )
   const mark = (card: RecommendationCard, useful: boolean | null) => {
     if (card.journalId === null) return
+    marks.current++
     setUseful(card.id, useful)
     markRecommendation(card.journalId, useful).catch((failure: unknown) => {
       setUseful(card.id, card.useful)

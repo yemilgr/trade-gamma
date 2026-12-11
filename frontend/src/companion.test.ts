@@ -13,6 +13,7 @@ import {
   saveCompanionOpen,
   statusLines,
   todaysCards,
+  withCards,
   withJournal,
   type BriefingSource,
   type JournalRow,
@@ -396,6 +397,14 @@ describe("the journal's rows", () => {
     const cards = withJournal([reply, ...shown], [row(7, { useful: true, first_touch: 'target' })])
     expect(cards).toEqual([reply, { ...shown[0], useful: true, firstTouch: 'target' }])
     expect(withJournal(cards, [row(7)]).map((card) => card.id)).toEqual(cards.map((card) => card.id))
+  })
+})
+
+describe('withCards', () => {
+  it('puts what arrived on top, once, even if the journal was read first', () => {
+    const read = withJournal([], [row(7)])
+    const arrived = cardsOf('SPY', 600, NOW, [{ ...wait('row 7'), id: 7 }])
+    expect(withCards(read, arrived)).toEqual(arrived)
   })
 })
 
