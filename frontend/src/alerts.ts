@@ -24,6 +24,7 @@ export const ALERT_SWITCHES = [
   { id: 'previousDay', name: 'Previous day high/low' },
   { id: 'lines', name: 'Horizontal lines' },
   { id: 'walls', name: 'New liquidity wall' },
+  { id: 'wallsGone', name: 'Liquidity wall gone' },
   { id: 'rvol', name: 'RVOL ≥ 2×' },
 ] as const
 
@@ -329,8 +330,8 @@ export class Crossings extends Remembered<Ticker> {
   }
 }
 
-/** A wall that appeared in a ticker's book. */
-export type WallAlert = { symbol: string; side: 'bid' | 'ask'; price: number; size: number }
+/** A wall that appeared in a ticker's book, or one that is gone from it, with the size it last had. */
+export type WallAlert = { symbol: string; side: 'bid' | 'ask'; price: number; size: number; gone?: true }
 
 // What a ticker's walls are looked for in: its source chart's samples
 // (recorded plus live) and wall options, and the recorded ones as last loaded
@@ -354,23 +355,36 @@ function runStart(samples: readonly BookSample[]): number | undefined {
   return samples[first]?.time
 }
 
-// How long after alerting of a price's wall it can again
+// Whether the book of a sample goes as far as price on that side: past its
+// farthest level, what is there is not known
+function reaches({ bids, asks }: BookSample, side: WallAlert['side'], price: number): boolean {
+  return side === 'bid' ? bids.some(([at]) => at <= price) : asks.some(([at]) => at >= price)
+}
+
+// How long after alerting of a price's wall, new or gone, it can again
 export const WALL_REPEAT_MS = 5 * 60_000
 
 // What is remembered of a ticker: what its walls were last looked for in, the
-// prices that had a live one (null with no baseline yet) and when each alerted
-type Walled = WallSource & { day: string; prices: Set<number> | null; alerted: Map<number, number> }
+// live one of each price (null with no baseline yet) and when each price
+// alerted of a new wall and of one gone
+type Walled = WallSource & {
+  day: string
+  live: Map<number, Omit<WallAlert, 'symbol' | 'price'>> | null
+  appeared: Map<number, number>
+  left: Map<number, number>
+}
 
-/** Which prices of each ticker have a live wall and had none. */
-export class NewWalls extends Remembered<Walled> {
+/** Which prices of each ticker have a live wall and had none, and the other way round. */
+export class WallChanges extends Remembered<Walled> {
   /**
-   * A ticker's samples at now (ms): the alerts of the walls that appeared.
-   * The walls are taken without alerting with no baseline: at first, on
-   * another day, after a gap in the samples, with the recorded ones loaded
-   * again or with other options. There is none until the latest run of
+   * A ticker's samples at now (ms): the alerts of the walls that appeared and
+   * of those gone. The walls are taken without alerting with no baseline: at
+   * first, on another day, after a gap in the samples, with the recorded ones
+   * loaded again or with other options. There is none until the latest run of
    * samples with no gap lasts as long as a wall, so that one in the book when
-   * watching starts, or starts again, is not new. The same samples again are
-   * nothing.
+   * watching starts, or starts again, is not new. A wall at a price the last
+   * sample's book no longer reaches is out of sight, not gone: it is kept as
+   * it was. The same samples again are nothing.
    */
   look(symbol: string, source: WallSource, now: number): WallAlert[] {
     const { samples, recorded, options } = source
@@ -385,26 +399,38 @@ export class NewWalls extends Remembered<Walled> {
     const since = runStart(samples)
     const long = since !== undefined && samples.at(-1)!.time - since >= options.minSeconds
     const alive = long ? walls(samples, options).filter((wall) => wall.alive) : []
-    const prices = long ? new Set(alive.map((wall) => wall.price)) : null
-    const alerted = was?.alerted ?? new Map<number, number>()
-    this.tickers.set(symbol, { ...source, day, prices, alerted })
+    const live = long
+      ? new Map(alive.map(({ price, size }) => [price, { side: sideAt(samples, price), size }]))
+      : null
     // A run that began after the samples last looked at is across a gap from them
     const until = was?.samples.at(-1)?.time
-    const before = comparable && since !== undefined && until !== undefined && since <= until ? was.prices : null
-    if (!before) return []
-    const appeared = alive.filter(
-      ({ price }) => !before.has(price) && now - (alerted.get(price) ?? -Infinity) >= WALL_REPEAT_MS,
-    )
-    return appeared.map(({ price, size }) => {
-      alerted.set(price, now)
-      return { symbol, side: sideAt(samples, price), price, size }
-    })
+    const before = comparable && since !== undefined && until !== undefined && since <= until ? was.live : null
+    const appeared = was?.appeared ?? new Map<number, number>()
+    const left = was?.left ?? new Map<number, number>()
+    this.tickers.set(symbol, { ...source, day, live, appeared, left })
+    if (!before || !live) return []
+    const alerts: WallAlert[] = []
+    const alert = (said: Map<number, number>, found: WallAlert) => {
+      if (now - (said.get(found.price) ?? -Infinity) < WALL_REPEAT_MS) return
+      said.set(found.price, now)
+      alerts.push(found)
+    }
+    for (const [price, wall] of live) {
+      if (!before.has(price)) alert(appeared, { symbol, price, ...wall })
+    }
+    for (const [price, wall] of before) {
+      if (live.has(price)) continue
+      if (!reaches(samples.at(-1)!, wall.side, price)) live.set(price, wall)
+      else alert(left, { symbol, price, ...wall, gone: true })
+    }
+    return alerts
   }
 }
 
-/** What the popup says of a new wall at now (ms). */
-export function wallText({ symbol, side, price, size }: WallAlert, now: number): string {
-  return `${symbol} new ${side} wall ${priceText(price)} · ${wallSize(size)} · ${timeText(now)}`
+/** What the popup says of a wall, new or gone, at now (ms). */
+export function wallText({ symbol, side, price, size, gone }: WallAlert, now: number): string {
+  const what = gone ? `${side} wall gone` : `new ${side} wall`
+  return `${symbol} ${what} ${priceText(price)} · ${wallSize(size)} · ${timeText(now)}`
 }
 
 // The RVOL of the candle in progress that alerts

@@ -117,6 +117,7 @@ const NO_LEVEL_SWITCHES = {
   majors: false,
   lines: false,
   walls: false,
+  wallsGone: false,
   rvol: false,
 }
 

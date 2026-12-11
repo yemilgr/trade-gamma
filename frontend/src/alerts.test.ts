@@ -9,7 +9,7 @@ import {
   Crossings,
   crossingText,
   loadAlertPrefs,
-  NewWalls,
+  WallChanges,
   RvolAlerts,
   rvolText,
   showsPremarket,
@@ -40,6 +40,7 @@ const OFF = {
   previousDay: false,
   lines: false,
   walls: false,
+  wallsGone: false,
   rvol: false,
 }
 
@@ -557,14 +558,14 @@ function book(seconds: number, ...held: Held[]): BookSample[] {
   })
 }
 
-describe('NewWalls', () => {
+describe('WallChanges', () => {
   const RECORDED: BookSample[] = []
   const OPTIONS = { floor: 0.6, minSeconds: 60 }
-  const look = (watch: NewWalls, samples: BookSample[], seconds = 0, more: { recorded?: BookSample[] } = {}) =>
+  const look = (watch: WallChanges, samples: BookSample[], seconds = 0, more: { recorded?: BookSample[] } = {}) =>
     watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS, ...more }, NOW + seconds * 1000)
 
   it('alerts of a price that has a live wall and had none, with its side and size', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     expect(look(watch, book(100))).toEqual([])
     expect(look(watch, book(200, { price: 600, from: 120 }))).toEqual([
       { symbol: 'SPY', side: 'bid', price: 600, size: 1000 },
@@ -576,27 +577,68 @@ describe('NewWalls', () => {
   })
 })
 
-describe('NewWalls: what is no new wall', () => {
+describe('WallChanges: a wall gone', () => {
+  const RECORDED: BookSample[] = []
+  const OPTIONS = { floor: 0.6, minSeconds: 60 }
+  const look = (watch: WallChanges, samples: BookSample[], seconds = 0) =>
+    watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS }, NOW + seconds * 1000)
+  const HELD = { price: 450.5, to: 200 }
+
+  it('alerts once it has been out of the book longer than a gap, with the size it had', () => {
+    const watch = new WallChanges()
+    look(watch, book(200, HELD))
+    expect(look(watch, book(220, HELD))).toEqual([])
+    expect(look(watch, book(222, HELD))).toEqual([{ symbol: 'SPY', side: 'bid', price: 450.5, size: 1000, gone: true }])
+    expect(look(watch, book(224, HELD))).toEqual([])
+  })
+
+  it('not one at a price the book no longer reaches, until it does again', () => {
+    const watch = new WallChanges()
+    const wall = { price: 399.5, to: 200 }
+    look(watch, book(200, wall))
+    expect(look(watch, book(230, wall))).toEqual([])
+    const back = book(232, wall)
+    back.at(-1)!.bids.push([399, 100])
+    expect(look(watch, back)).toHaveLength(1)
+  })
+
+  it('not the same price again within 5 minutes', () => {
+    const watch = new WallChanges()
+    const twice = [HELD, { price: 450.5, from: 240, to: 320 }]
+    look(watch, book(200, ...twice))
+    expect(look(watch, book(222, ...twice), 22)).toHaveLength(1)
+    look(watch, book(310, ...twice), 110)
+    expect(look(watch, book(342, ...twice), 142)).toEqual([])
+  })
+
+  it('says it is gone', () => {
+    expect(wallText({ symbol: 'SPY', side: 'ask', price: 601, size: 12000, gone: true }, NOW)).toBe(
+      'SPY ask wall gone 601.00 · 12k · 10:42:07 ET',
+    )
+  })
+})
+
+describe('WallChanges: what is no new wall', () => {
   const RECORDED: BookSample[] = []
   const OPTIONS = { floor: 0.6, minSeconds: 60 }
   const WALL = { price: 600, from: 120 }
-  const look = (watch: NewWalls, samples: BookSample[], seconds = 0, more: Partial<WallSource> = {}) =>
+  const look = (watch: WallChanges, samples: BookSample[], seconds = 0, more: Partial<WallSource> = {}) =>
     watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS, ...more }, NOW + seconds * 1000)
 
   it('one already there when watching starts', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     expect(look(watch, book(100, { price: 600 }))).toEqual([])
     expect(look(watch, book(102, { price: 600 }))).toEqual([])
   })
 
   it('one in the book before there was a wall\'s time of samples', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     expect(look(watch, book(2, { price: 600 }))).toEqual([])
     expect(look(watch, book(60, { price: 600 }))).toEqual([])
   })
 
   it('one that comes with the recorded samples, or with other options', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     look(watch, book(200))
     expect(look(watch, book(200, WALL), 1, { recorded: [] })).toEqual([])
     look(watch, book(200), 2)
@@ -604,7 +646,7 @@ describe('NewWalls: what is no new wall', () => {
   })
 
   it('the same price again within 5 minutes', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     look(watch, book(200))
     expect(look(watch, book(200, WALL))).toHaveLength(1)
     look(watch, book(202), 100)
@@ -614,7 +656,7 @@ describe('NewWalls: what is no new wall', () => {
   })
 
   it('one there after a reset, or of a ticker no longer watched', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     look(watch, book(200))
     watch.reset()
     expect(look(watch, book(200, WALL))).toEqual([])
@@ -628,7 +670,7 @@ describe('NewWalls: what is no new wall', () => {
   const run = (from: number, to: number, ...held: Held[]) => book(to, ...held).slice(from / 2)
 
   it('one in the book when the samples come back after a gap', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     // A recording that ends, and the live samples a while later
     const before = run(0, 100)
     expect(look(watch, before)).toEqual([])
@@ -639,14 +681,14 @@ describe('NewWalls: what is no new wall', () => {
   })
 
   it('one in the book since a gap in the samples first looked at', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     const gapped = (to: number) => [...run(0, 100), ...run(1900, to, { price: 600 })]
     expect(look(watch, gapped(1902))).toEqual([])
     expect(look(watch, gapped(1962), 60)).toEqual([])
   })
 
   it('but one that appears once the samples after a gap last a wall\'s time', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     const gapped = (to: number) => [...run(0, 100), ...run(1900, to, { price: 600, from: 2000 })]
     look(watch, gapped(1902))
     expect(look(watch, gapped(1990), 88)).toEqual([])
@@ -654,7 +696,7 @@ describe('NewWalls: what is no new wall', () => {
   })
 
   it('one of another day', () => {
-    const watch = new NewWalls()
+    const watch = new WallChanges()
     look(watch, book(200))
     expect(look(watch, book(200, WALL), 24 * 3600)).toEqual([])
   })

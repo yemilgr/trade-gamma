@@ -195,7 +195,7 @@ _Evitar_: bandas de ATR, canal
 ### Alertas
 
 **Alerta**:
-El aviso (popup, sonido y, si se pide, notificación del sistema) de que en un ticker de los gráficos pasó algo: un Cruce, un Muro nuevo o un RVOL de 2× o más. No es una orden ni la provoca, y no se guarda (ADR 0023).
+El aviso (popup, sonido y, si se pide, notificación del sistema) de que en un ticker de los gráficos pasó algo: un Cruce, un Muro nuevo, un Muro que se va o un RVOL de 2× o más. No es una orden ni la provoca, y no se guarda (ADR 0023).
 _Evitar_: aviso (que es cualquier popup), alarma, notificación (que es la del sistema)
 
 **Cruce**:

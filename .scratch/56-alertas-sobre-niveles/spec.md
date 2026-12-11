@@ -25,6 +25,7 @@ Un botón **Alerts** en la barra superior, uno para toda la app, con un interrup
 | Previous day high/low | PDH y PDL |
 | Horizontal lines | cada Línea horizontal del ticker |
 | New liquidity wall | un Muro nuevo |
+| Liquidity wall gone | un Muro que se va (ver Muro que se va) |
 | RVOL ≥ 2× | la vela en curso |
 
 Y además **Sound** (encendido la primera vez) y **System notification** (apagada). Se guardan en la clave `alerts` del estado guardado; un cambio hecho en otro cliente llega como los demás.
@@ -58,6 +59,15 @@ Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay zero
 - Los muros, calculados como los dibuja el Gráfico fuente (sus opciones de tamaño y duración), de las muestras grabadas más las de en vivo.
 - Alerta cuando un precio tiene un Muro vivo y no lo tenía. Los que ya estaban al empezar a vigilar no alertan, tampoco los que estaban al volver las muestras tras un hueco de más de 20 s.
 - El mismo precio no vuelve a alertar en 5 minutos.
+
+## Muro que se va
+
+Añadido el 2026-12-11.
+
+- Alerta cuando un precio tenía un Muro vivo y ya no lo tiene, también uno que ya estaba al empezar a vigilar. Sale unos 20 s después de irse.
+- No distingue si se ejecutó o se retiró.
+- Un precio al que el libro ya no llega por su lado no es un muro ido: no se sabe qué hay.
+- La misma línea base que el Muro nuevo, y el mismo precio no repite en 5 minutos.
 
 ## RVOL
 

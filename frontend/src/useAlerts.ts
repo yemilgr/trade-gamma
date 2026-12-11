@@ -10,11 +10,11 @@ import {
   CandleLevels,
   Crossings,
   crossingText,
-  NewWalls,
   RvolAlerts,
   rvolText,
   showsPremarket,
   sourceChart,
+  WallChanges,
   wallText,
   watchedCharts,
   type AlertPrefs,
@@ -79,7 +79,7 @@ export function useAlerts({
 }: Args) {
   const [crossings] = useState(() => new Crossings())
   const [candleLevels] = useState(() => new CandleLevels())
-  const [newWalls] = useState(() => new NewWalls())
+  const [wallChanges] = useState(() => new WallChanges())
   const [rvolAlerts] = useState(() => new RvolAlerts())
   const watched = watchedCharts(charts)
   // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
@@ -96,9 +96,9 @@ export function useAlerts({
 
   const reset = useCallback(() => {
     crossings.reset()
-    newWalls.reset()
+    wallChanges.reset()
     rvolAlerts.reset()
-  }, [crossings, newWalls, rvolAlerts])
+  }, [crossings, wallChanges, rvolAlerts])
   // IB or the backend gone or back
   useEffect(() => {
     reset()
@@ -109,9 +109,9 @@ export function useAlerts({
   useEffect(() => {
     const symbols = JSON.parse(watchedKey) as string[]
     crossings.keep(symbols)
-    newWalls.keep(symbols)
+    wallChanges.keep(symbols)
     rvolAlerts.keep(symbols)
-  }, [crossings, newWalls, rvolAlerts, watchedKey])
+  }, [crossings, wallChanges, rvolAlerts, watchedKey])
 
   // Whether what comes of a ticker at now can alert. While it can't, nothing
   // of it is remembered: its first data after is the baseline
@@ -124,16 +124,16 @@ export function useAlerts({
     }
     if (alerting(status, now, market.current.hours, premarket)) return true
     crossings.forget(symbol)
-    newWalls.forget(symbol)
+    wallChanges.forget(symbol)
     rvolAlerts.forget(symbol)
     return false
   }
 
-  // After each render: new samples are a new array, and NewWalls does nothing with the same
+  // After each render: new samples are a new array, and WallChanges does nothing with the same
   useEffect(() => {
     // A switch off forgets, so that back on it takes its baseline
     if (!prefs.rvol) rvolAlerts.reset()
-    if (!prefs.walls) return newWalls.reset()
+    if (!prefs.walls && !prefs.wallsGone) return wallChanges.reset()
     const now = Date.now()
     for (const symbol of new Set(watched.map((chart) => chart.symbol))) {
       if (!inSession(symbol, now)) continue
@@ -148,7 +148,10 @@ export function useAlerts({
         recorded: recorded[sessionKey(symbol, null)]?.samples,
         options: { floor: wallFloor, minSeconds: wallSeconds },
       }
-      for (const wall of newWalls.look(symbol, source, now)) onAlert(wallText(wall, now), symbol, `wall:${wall.price}`)
+      for (const wall of wallChanges.look(symbol, source, now)) {
+        if (!(wall.gone ? prefs.wallsGone : prefs.walls)) continue
+        onAlert(wallText(wall, now), symbol, `${wall.gone ? 'wallgone' : 'wall'}:${wall.price}`)
+      }
     }
   })
 
