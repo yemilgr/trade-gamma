@@ -916,11 +916,12 @@ export function GexChart({
     series.attachPrimitive(levelLabels)
     const snapshotLine = new SnapshotLinePrimitive(cssColor('--text-muted'))
     series.attachPrimitive(snapshotLine)
-    // Over the candles and the levels, under the bubbles
+    // Over the candles and the levels
     const indicators = new IndicatorsPrimitive((statuses) =>
       onIndicatorStatusesRef.current(statuses),
     )
     series.attachPrimitive(indicators)
+    // Behind the candles; attached after the other backgrounds, so over them
     const bubbles = new BubblesPrimitive()
     series.attachPrimitive(bubbles)
     // Last: over everything else, under the crosshair
@@ -1053,13 +1054,11 @@ export function GexChart({
         setHover(null)
         return
       }
-      // The bubbles are drawn over the candles and the bars
-      const group = point ? bubbles.bubbleAt(point.x, point.y) : null
       const bar = point ? profile.barAt(point.x, point.y) : null
       // The volume histogram: the bar of the candle under the pointer, if the
       // pointer is at or under its top
       let volumeOver: { time: number; value: number; rvol?: number } | null = null
-      if (point && !group && !bar) {
+      if (point && !bar) {
         const logical = chart.timeScale().coordinateToLogical(point.x)
         const data = logical === null ? null : volume.dataByIndex(Math.round(logical))
         if (data && 'value' in data && typeof data.value === 'number') {
@@ -1071,7 +1070,9 @@ export function GexChart({
           }
         }
       }
-      const over = group ? { group } : bar ? { bar } : volumeOver ? { volume: volumeOver } : null
+      // The bubbles are drawn behind the bars and the volume
+      const group = point && !bar && !volumeOver ? bubbles.bubbleAt(point.x, point.y) : null
+      const over = bar ? { bar } : volumeOver ? { volume: volumeOver } : group ? { group } : null
       if (!point || !over) {
         setHover(null)
         return

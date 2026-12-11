@@ -99,8 +99,8 @@ export function strokePoints(
 }
 
 /**
- * The indicators on, as thin lines over the candles and the bars' strip
- * and under the bubbles, each stretch apart; They follow the chart's
+ * The indicators on, as thin lines over the candles and the bars' strip,
+ * each stretch apart; They follow the chart's
  * zoom and scroll, and give the price scale nothing (no autoscaleInfo): a
  * moving average far from the price doesn't squash the candles. Whoever
  * made it hears, on each change, what each indicator draws over the candles

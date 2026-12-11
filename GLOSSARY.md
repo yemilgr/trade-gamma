@@ -144,7 +144,7 @@ Compra (al ask o por encima), venta (al bid o por debajo) o entre medias, según
 Una operación comunicada a un TRF (dark pools, internalizadores), no ejecutada en un libro visible.
 
 **Burbuja**:
-Un grupo que está en el 1 % de más volumen de la sesión (percentil 99 de los grupos), dibujado como un círculo sobre las velas.
+Un grupo que está en el 1 % de más volumen de la sesión (percentil 99 de los grupos), dibujado como un círculo detrás de las velas.
 
 **Libro**:
 El libro de órdenes SMART de un ticker en IB: la suma por precio de los libros de las bolsas contratadas, `LIQ_DEPTH_ROWS` filas por lado. Solo tiene la liquidez visible de esas bolsas. _Evitar_: order book, DOM.

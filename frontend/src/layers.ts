@@ -1,5 +1,6 @@
 // The liquidity layers drawn over the chart and how: the liquidity map behind
-// the candles, as walls or points, and the bubbles over them, each on or off;
+// the candles, as walls or points, and the bubbles over it, also behind the
+// candles, each on or off;
 // which kinds of bubble; and from where each shows
 
 import { MIN_INTENSITY, THRESHOLD_PERCENTILE, WALL_OPTIONS, type BubbleKind } from './liquidity.ts'

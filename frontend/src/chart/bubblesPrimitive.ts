@@ -20,8 +20,8 @@ type DrawnBubble = { group: Group; x: number; y: number; radius: number }
 
 /**
  * The bubbles of a session's largest groups of trades: a circle at the
- * group's time and mean price, its area its volume, over the candles and
- * the bars' strip. They follow the chart's zoom and scroll.
+ * group's time and mean price, its area its volume, behind the candles, so
+ * they don't hide them. They follow the chart's zoom and scroll.
  */
 export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private bubbles: Bubbles = { groups: [], maxVolume: 0 }
@@ -35,7 +35,7 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private readonly views: readonly IPrimitivePaneView[]
 
   constructor() {
-    this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this.draw(t) }) }]
+    this.views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]
   }
 
   /** Draw these bubbles (visibleBubbles: the large ones first), in these colors. */
