@@ -540,16 +540,21 @@ describe('taking sides again', () => {
   })
 })
 
-// A sample every 2 s of a book where each ordinary level has 100 shares, plus
-// the walls given: [price, from, to] in seconds, 1000 shares
+// A sample every 2 s of a book around 600 (or the middle given), where each
+// ordinary level has 100 shares, plus the walls given: [price, from, to] in
+// seconds, 1000 shares
 type Held = { price: number; from?: number; to?: number; side?: 'bids' | 'asks' }
 function book(seconds: number, ...held: Held[]): BookSample[] {
+  return bookAround(600, seconds, ...held)
+}
+function bookAround(middle: number, seconds: number, ...held: Held[]): BookSample[] {
+  const level = (cents: number): [number, number] => [(middle * 100 + cents) / 100, 100]
   return Array.from({ length: seconds / 2 + 1 }, (_, i) => {
     const time = i * 2
     const sample: BookSample = {
       time,
-      bids: Array.from({ length: 99 }, (_, j): [number, number] => [400 + j, 100]),
-      asks: [],
+      bids: Array.from({ length: 50 }, (_, j) => level(-10 * j - 7)),
+      asks: Array.from({ length: 49 }, (_, j) => level(10 * j + 7)),
     }
     for (const { price, from = 0, to = Infinity, side = 'bids' } of held) {
       if (time >= from && time <= to) sample[side].push([price, 1000])
@@ -582,29 +587,29 @@ describe('WallChanges: a wall gone', () => {
   const OPTIONS = { floor: 0.6, minSeconds: 60 }
   const look = (watch: WallChanges, samples: BookSample[], seconds = 0) =>
     watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS }, NOW + seconds * 1000)
-  const HELD = { price: 450.5, to: 200 }
+  const HELD = { price: 597.55, to: 200 }
 
   it('alerts once it has been out of the book longer than a gap, with the size it had', () => {
     const watch = new WallChanges()
     look(watch, book(200, HELD))
     expect(look(watch, book(220, HELD))).toEqual([])
-    expect(look(watch, book(222, HELD))).toEqual([{ symbol: 'SPY', side: 'bid', price: 450.5, size: 1000, gone: true }])
+    expect(look(watch, book(222, HELD))).toEqual([{ symbol: 'SPY', side: 'bid', price: 597.55, size: 1000, gone: true }])
     expect(look(watch, book(224, HELD))).toEqual([])
   })
 
   it('not one at a price the book no longer reaches, until it does again', () => {
     const watch = new WallChanges()
-    const wall = { price: 399.5, to: 200 }
+    const wall = { price: 594.5, to: 200 }
     look(watch, book(200, wall))
     expect(look(watch, book(230, wall))).toEqual([])
     const back = book(232, wall)
-    back.at(-1)!.bids.push([399, 100])
+    back.at(-1)!.bids.push([594, 100])
     expect(look(watch, back)).toHaveLength(1)
   })
 
   it('not the same price again within 5 minutes', () => {
     const watch = new WallChanges()
-    const twice = [HELD, { price: 450.5, from: 240, to: 320 }]
+    const twice = [HELD, { price: 597.55, from: 240, to: 320 }]
     look(watch, book(200, ...twice))
     expect(look(watch, book(222, ...twice), 22)).toHaveLength(1)
     look(watch, book(310, ...twice), 110)
@@ -699,6 +704,48 @@ describe('WallChanges: what is no new wall', () => {
     const watch = new WallChanges()
     look(watch, book(200))
     expect(look(watch, book(200, WALL), 24 * 3600)).toEqual([])
+  })
+})
+
+describe('WallChanges: only near the price', () => {
+  const RECORDED: BookSample[] = []
+  const OPTIONS = { floor: 0.6, minSeconds: 60 }
+  const look = (watch: WallChanges, samples: BookSample[], seconds = 0) =>
+    watch.look('SPY', { samples, recorded: RECORDED, options: OPTIONS }, NOW + seconds * 1000)
+
+  it('alerts of a new wall within 1 % of the price, not of one farther', () => {
+    const watch = new WallChanges()
+    look(watch, book(200))
+    const walls: Held[] = [
+      { price: 594.5, from: 120 },
+      { price: 593.5, from: 120 },
+      { price: 605.5, from: 120, side: 'asks' },
+      { price: 606.5, from: 120, side: 'asks' },
+    ]
+    expect(look(watch, book(200, ...walls)).map((wall) => wall.price)).toEqual([594.5, 605.5])
+  })
+
+  it('not of one gone farther than that', () => {
+    const watch = new WallChanges()
+    const wall = { price: 612, to: 200, side: 'asks' as const }
+    look(watch, book(200, wall))
+    const gone = book(230, wall)
+    gone.at(-1)!.asks.push([613, 100])
+    expect(look(watch, gone)).toEqual([])
+  })
+
+  it('does not call new a far one the price comes near, but says when it is gone', () => {
+    const watch = new WallChanges()
+    const wall = { price: 612, from: 120, to: 300, side: 'asks' as const }
+    // Only of 612: the ordinary levels move with the price
+    const of612 = (samples: BookSample[], seconds = 0) =>
+      look(watch, samples, seconds).filter((found) => found.price === 612)
+    look(watch, book(100))
+    expect(of612(book(200, wall))).toEqual([])
+    const near = [...book(200, wall), ...bookAround(608, 260, wall).slice(101)]
+    expect(of612(near, 60)).toEqual([])
+    const gone = [...near, ...bookAround(608, 330, wall).slice(131)]
+    expect(of612(gone, 130)).toEqual([{ symbol: 'SPY', side: 'ask', price: 612, size: 1000, gone: true }])
   })
 })
 

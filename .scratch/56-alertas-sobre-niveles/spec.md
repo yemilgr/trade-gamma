@@ -59,6 +59,7 @@ Lo que el Gráfico fuente no puede dibujar tampoco alerta: en diario no hay zero
 - Los muros, calculados como los dibuja el Gráfico fuente (sus opciones de tamaño y duración), de las muestras grabadas más las de en vivo.
 - Alerta cuando un precio tiene un Muro vivo y no lo tenía. Los que ya estaban al empezar a vigilar no alertan, tampoco los que estaban al volver las muestras tras un hueco de más de 20 s.
 - El mismo precio no vuelve a alertar en 5 minutos.
+- Solo alerta un muro a 1 % o menos del precio (el punto medio entre el mejor bid y el mejor ask de la última muestra). Uno que apareció más lejos no alerta como nuevo porque el precio se acerque.
 
 ## Muro que se va
 
@@ -68,6 +69,7 @@ Añadido el 2026-12-11.
 - No distingue si se ejecutó o se retiró.
 - Un precio al que el libro ya no llega por su lado no es un muro ido: no se sabe qué hay.
 - La misma línea base que el Muro nuevo, y el mismo precio no repite en 5 minutos.
+- Solo alerta si, al darse por ido, está a 1 % o menos del precio.
 
 ## RVOL
 

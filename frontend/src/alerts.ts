@@ -364,6 +364,18 @@ function reaches({ bids, asks }: BookSample, side: WallAlert['side'], price: num
 // How long after alerting of a price's wall, new or gone, it can again
 export const WALL_REPEAT_MS = 5 * 60_000
 
+// How far from the price, as a fraction of it, a wall can be and still alert
+export const WALL_DISTANCE = 0.01
+
+// The price as a sample's book has it: between its best bid and its best ask,
+// or the one of the only side it has
+function midOf({ bids, asks }: BookSample): number {
+  const bid = Math.max(...bids.map(([at]) => at))
+  const ask = Math.min(...asks.map(([at]) => at))
+  if (!bids.length) return ask
+  return asks.length ? (bid + ask) / 2 : bid
+}
+
 // What is remembered of a ticker: what its walls were last looked for in, the
 // live one of each price (null with no baseline yet) and when each price
 // alerted of a new wall and of one gone
@@ -384,7 +396,10 @@ export class WallChanges extends Remembered<Walled> {
    * samples with no gap lasts as long as a wall, so that one in the book when
    * watching starts, or starts again, is not new. A wall at a price the last
    * sample's book no longer reaches is out of sight, not gone: it is kept as
-   * it was. The same samples again are nothing.
+   * it was. A wall farther than WALL_DISTANCE from the last sample's price
+   * does not alert, new or gone, and is remembered like the others, so that
+   * the price coming near it does not make it new. The same samples again are
+   * nothing.
    */
   look(symbol: string, source: WallSource, now: number): WallAlert[] {
     const { samples, recorded, options } = source
@@ -410,7 +425,9 @@ export class WallChanges extends Remembered<Walled> {
     this.tickers.set(symbol, { ...source, day, live, appeared, left })
     if (!before || !live) return []
     const alerts: WallAlert[] = []
+    const price = midOf(samples.at(-1)!)
     const alert = (said: Map<number, number>, found: WallAlert) => {
+      if (Math.abs(found.price - price) > price * WALL_DISTANCE) return
       if (now - (said.get(found.price) ?? -Infinity) < WALL_REPEAT_MS) return
       said.set(found.price, now)
       alerts.push(found)
