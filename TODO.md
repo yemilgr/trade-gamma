@@ -6,7 +6,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 - [x] **Opening Range (ORH/ORL de 5, 15 y 30 min) y máximo/mínimo del premarket.**
   Indicadores nuevos junto a PDH/PDL (puros, testeables con vitest). Niveles muy operados en intradía que hoy no están. Las velas del premarket ya se dibujan (spec 30: ajuste `premarket_candles`, Alt+Shift+E, franja de fondo); falta el máximo/mínimo del premarket como niveles.
-- [ ] **Alertas sobre niveles.**
+- [x] **Alertas sobre niveles.**
   Popup y sonido cuando el precio cruza el zero gamma, una pared del GEX, VWAP, ORH/ORL; cuando aparece una pared nueva en el libro; o cuando el RVOL supera 2×. Reutilizar el sistema de toasts. Especificado en `.scratch/56-alertas-sobre-niveles/` (spec 56, ADR 0023).
 - [ ] **Evolución del GEX durante el día.**
   Ya se graba un snapshot por ciclo: dibujar cómo se mueven el zero gamma y las paredes (call/put wall) a lo largo de la sesión. Añadir la parte del GEX que viene de 0DTE.
@@ -14,10 +14,10 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 ## Opciones
 
 - [x] **Gamma neto y Net GEX.** (hecho: en el menú **gex**, en $ por 1 % como las barras, total y por vencimiento; falta verlo a lo largo del día, en "Evolución del GEX")
-  Calcular el GEX total del snapshot (suma con signo de call GEX menos put GEX de todos los strikes, por expiración y acumulado) y el gamma neto del mercado, y mostrarlos como cifras en el menú **gex** o en la leyenda del gráfico (`Net GEX +$2.1B`, positivo o negativo con su color), para saber de un vistazo si el régimen es de gamma positivo (dealers estabilizan) o negativo (amplifican). Puro en `gex.py` sobre `models.Snapshot`, como las barras y el zero gamma, así que las grabaciones también lo tendrían; a decidir: unidades ($ por 1 % de movimiento, como las barras), si incluye las dos expiraciones o solo la 1.ª, y verlo a lo largo del día junto a la "Evolución del GEX".
+  Calcular el GEX total del snapshot (suma con signo de call GEX menos put GEX de todos los strikes, por expiración y acumulado) y el gamma neto del mercado, y mostrarlos como cifras en el menú **gex** o en la leyenda del gráfico (`Net GEX +$2.1B`, positivo o negativo con su color), para saber de un vistazo si el régimen es de gamma positivo (dealers estabilizan) o negativo (amplifican). Puro en`gex.py` sobre `models.Snapshot`, como las barras y el zero gamma, así que las grabaciones también lo tendrían; a decidir: unidades ($ por 1 % de movimiento, como las barras), si incluye las dos expiraciones o solo la 1.ª, y verlo a lo largo del día junto a la "Evolución del GEX".
 - [ ] **Skew e IV:** IV rank, skew call/put, put/call ratio y volumen/OI inusual por strike (la cadena ya se descarga).
 - [ ] **Greeks de la cartera:** delta, theta y gamma netos de las posiciones abiertas, con simulador de P&L por precio.
-- [ ] **Chequeo de IV antes de comprar:** en Buy Call / Buy Put, avisar si la IV está inflada, además de delta y spread. Hecho como el Filtro de IV (IV Rank e IV / HV, spec 36); falta comprobarlo en PAPER (ticket 05) para marcarlo.
+- [x] **Chequeo de IV antes de comprar:** en Buy Call / Buy Put, avisar si la IV está inflada, además de delta y spread. Hecho como el Filtro de IV (IV Rank e IV / HV, spec 36); falta comprobarlo en PAPER (ticket 05) para marcarlo.
 
 ## Ejecución y riesgo
 
