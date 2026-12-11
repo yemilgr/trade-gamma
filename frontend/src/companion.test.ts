@@ -8,6 +8,7 @@ import {
   daySummary,
   earlierQuestions,
   loadCompanionPanel,
+  newCardsToRead,
   panelLines,
   popupText,
   premarketRefusal,
@@ -472,6 +473,22 @@ describe('the panel, open or closed and how wide', () => {
     expect(loadCompanionPanel()).toEqual({ open: false, width: 320 })
     saveCompanionPanel({ open: true, width: 450 })
     expect(loadCompanionPanel()).toEqual({ open: true, width: 450 })
+  })
+
+  it('reads new cards aloud only once turned on', () => {
+    stubStorage({})
+    expect(loadCompanionPanel().autoRead).toBeUndefined()
+    saveCompanionPanel({ open: false, width: 320, autoRead: true })
+    expect(loadCompanionPanel().autoRead).toBe(true)
+  })
+
+  it('picks the unseen, just arrived cards, oldest first', () => {
+    const a = replyCard('SPY', 600, NOW - 2000, 'A', 'a', {})
+    const b = replyCard('SPY', 600, NOW - 1000, 'B', 'b', {})
+    const old = replyCard('SPY', 600, NOW - 60_000, 'Old', 'o', {})
+    expect(newCardsToRead([b, a, old], new Set([old.id]), NOW).map((c) => c.id)).toEqual([a.id, b.id])
+    expect(newCardsToRead([b, a, old], new Set(), NOW).map((c) => c.id)).toEqual([a.id, b.id])
+    expect(newCardsToRead([b, a], new Set([a.id, b.id]), NOW)).toEqual([])
   })
 
   it('is at least 280 wide and at most 60 % of the window', () => {

@@ -490,6 +490,17 @@ export function freshCards(cards: readonly Card[], now: number): ReadonlySet<str
   return new Set(cards.filter((card) => card.time === newest).map((card) => card.id))
 }
 
+/**
+ * The cards to read aloud by themselves at now (ms), oldest first: those not
+ * seen yet and just arrived (within FRESH_MS), so the journal's rows, which
+ * load with the page, are not read as if new.
+ */
+export function newCardsToRead(cards: readonly Card[], seen: ReadonlySet<string>, now: number): Card[] {
+  return cards
+    .filter((card) => !seen.has(card.id) && now - card.time < FRESH_MS)
+    .sort((a, b) => a.time - b.time)
+}
+
 type Used = { percent: number; resets_at: number | null } | null
 
 /** What the backend counts: the day's automatic calls and the subscription's usage. */
@@ -532,7 +543,7 @@ const MAX_SHARE = 0.6
 const DEFAULT_WIDTH = 320
 
 /** The panel's state kept: whether it's open, how wide, and the voice chosen to read its cards. */
-export type CompanionPanelState = { open: boolean; width: number; voice?: string }
+export type CompanionPanelState = { open: boolean; width: number; voice?: string; autoRead?: boolean }
 
 /** A width as the panel can be: whole pixels, at least the least and at most 60 % of the window. */
 export function clampCompanionWidth(width: number, windowWidth: number): number {
@@ -543,11 +554,12 @@ export function clampCompanionWidth(width: number, windowWidth: number): number 
 export function loadCompanionPanel(): CompanionPanelState {
   const value = prefs.get(KEY)
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  const { width, voice } = kept
+  const { width, voice, autoRead } = kept
   return {
     open: kept.open === true,
     width: typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : DEFAULT_WIDTH,
     ...(typeof voice === 'string' && voice ? { voice } : {}),
+    ...(autoRead === true ? { autoRead } : {}),
   }
 }
 

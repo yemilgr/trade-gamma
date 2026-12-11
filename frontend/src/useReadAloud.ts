@@ -17,9 +17,35 @@ export function useReadAloud(voice?: string) {
     [],
   )
 
+  // What waits its turn, for the cards that read themselves
+  const queue = useRef<{ id: string; text: string }[]>([])
+
+  const next = () => {
+    const item = queue.current.shift()
+    if (!item) return
+    const utterance = speak(item.text, voice)
+    const done = () => {
+      if (current.current !== utterance) return
+      current.current = null
+      setReading(null)
+      next()
+    }
+    utterance.onend = done
+    utterance.onerror = done
+    current.current = utterance
+    setReading(item.id)
+  }
+
+  /** Reads text after what is being read, one after another. */
+  const enqueue = (id: string, text: string) => {
+    queue.current.push({ id, text })
+    if (!current.current) next()
+  }
+
   /** Reads text, in place of what was being read; if it is id's, stops. */
   const toggle = (id: string, text: string) => {
     current.current = null
+    queue.current = []
     if (reading === id) {
       window.speechSynthesis.cancel()
       return setReading(null)
@@ -37,5 +63,5 @@ export function useReadAloud(voice?: string) {
     setReading(id)
   }
 
-  return { supported: canSpeak(), reading, toggle }
+  return { supported: canSpeak(), reading, toggle, enqueue }
 }

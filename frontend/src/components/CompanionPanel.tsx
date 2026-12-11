@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { clampCompanionWidth, daySummary, FRESH_MS, freshCards, panelLines, priceText, spokenText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { clampCompanionWidth, daySummary, FRESH_MS, freshCards, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
 import { RobotGlyph, SpeakerGlyph } from './icons.tsx'
@@ -8,6 +8,8 @@ type Props = {
   width: number
   // The voice that reads the cards, if one was chosen
   voice?: string
+  // Whether new cards are read aloud as they arrive
+  autoRead?: boolean
   // The width the edge was dragged to, once the pointer is let go
   onWidth: (width: number) => void
   on: boolean
@@ -197,6 +199,23 @@ export function CompanionPanel(props: Props) {
   const { shown, edge } = useResize(props.width, props.onWidth)
   const fresh = useFresh(cards)
   const speech = useReadAloud(props.voice)
+  // The cards already there when reading begins are not new
+  const seen = useRef<Set<string> | null>(null)
+  const { autoRead } = props
+  useEffect(() => {
+    if (!autoRead || !speech.supported) {
+      seen.current = null
+      return
+    }
+    if (seen.current === null) {
+      seen.current = new Set(cards.map((card) => card.id))
+      return
+    }
+    const known = seen.current
+    for (const card of newCardsToRead(cards, known, Date.now())) speech.enqueue(card.id, spokenText(card))
+    for (const card of cards) known.add(card.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cards, autoRead])
   const unable = !on || asking !== null || symbol === null
   const send = async (event: FormEvent) => {
     event.preventDefault()

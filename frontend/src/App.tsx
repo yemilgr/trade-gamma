@@ -1858,6 +1858,8 @@ function App() {
           onToastPrefs={chooseToastPrefs}
           voice={companionPanel.voice}
           onVoice={(voice) => setCompanionPanel((before) => ({ ...before, voice }))}
+          autoRead={companionPanel.autoRead}
+          onAutoRead={(autoRead) => setCompanionPanel((before) => ({ ...before, autoRead }))}
           theme={theme}
           chartColors={chartColors}
           onChartColors={chooseChartColors}
@@ -2125,6 +2127,7 @@ function App() {
       {companionPanel.open && (
         <CompanionPanel
           voice={companionPanel.voice}
+          autoRead={companionPanel.autoRead}
           width={companionPanel.width}
           onWidth={(width) => setCompanionPanel((before) => ({ ...before, width }))}
           on={companion.on}

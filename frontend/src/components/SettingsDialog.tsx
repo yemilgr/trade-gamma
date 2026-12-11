@@ -63,6 +63,9 @@ type Props = {
   // The voice that reads the companion's cards; none is the automatic one
   voice?: string
   onVoice: (voice: string | undefined) => void
+  // Whether new cards are read aloud as they arrive; off at first
+  autoRead?: boolean
+  onAutoRead: (autoRead: boolean) => void
   // The active theme and the candle and background colors its user changed (kept per theme)
   theme: ThemeId
   chartColors: ChartColorOverrides
@@ -121,6 +124,8 @@ export function SettingsDialog({
   onToastPrefs,
   voice,
   onVoice,
+  autoRead,
+  onAutoRead,
   theme,
   chartColors,
   onChartColors,
@@ -137,6 +142,7 @@ export function SettingsDialog({
   const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
   const [voiceDraft, setVoiceDraft] = useState(voice ?? '')
+  const [autoReadDraft, setAutoReadDraft] = useState(autoRead === true)
   // The browser may list its voices only after being asked
   const [voices, setVoices] = useState(installedVoices)
   useEffect(() => {
@@ -266,6 +272,7 @@ export function SettingsDialog({
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, style, seconds: parsedSeconds.value })
         if (!refused) onAlertTone(tone)
         if (!refused) onVoice(voiceDraft || undefined)
+        if (!refused) onAutoRead(autoReadDraft)
         if (!refused) onChartColors(theme, colorDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
@@ -597,6 +604,20 @@ export function SettingsDialog({
                   </div>
                   <p className="settings-note">
                     Reads the cards aloud. An online voice sends their text to its provider · Applies when saved
+                  </p>
+                  <div className="settings-control">
+                    <label htmlFor="companion-auto-read">
+                      <input
+                        id="companion-auto-read"
+                        type="checkbox"
+                        checked={autoReadDraft}
+                        onChange={(event) => setAutoReadDraft(event.target.checked)}
+                      />{' '}
+                      Read new cards aloud
+                    </label>
+                  </div>
+                  <p className="settings-note">
+                    Off by default. Reads each new card as it appears while the panel is open · Applies when saved
                   </p>
                 </div>
               )}
