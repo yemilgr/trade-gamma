@@ -29,6 +29,7 @@ import {
   type Setting,
   type Values,
 } from '../settings.ts'
+import { canSpeak, installedVoices, speak, voiceChoices } from '../speech.ts'
 import type { SettingsRefusal } from '../settingsSync.ts'
 import {
   DEFAULT_TOAST_PREFS,
@@ -59,6 +60,9 @@ type Props = {
   // Where the popups show, how big and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
+  // The voice that reads the companion's cards; none is the automatic one
+  voice?: string
+  onVoice: (voice: string | undefined) => void
   // The active theme and the candle and background colors its user changed (kept per theme)
   theme: ThemeId
   chartColors: ChartColorOverrides
@@ -71,6 +75,9 @@ const SECTIONS = sections()
 const NOTIFICATIONS = 'Notifications'
 // The chart's colors are the browser's alone too
 const CHART = 'Chart'
+// Its limits are the backend's settings; the voice is the browser's
+const COMPANION = 'AI Companion'
+const VOICE_SAMPLE = 'SPY. Open Long. Bounce off the VWAP. Invalid if: 5 minute close below 599.'
 const SECTION_NAMES = [...SECTIONS.map((s) => s.name), CHART, NOTIFICATIONS]
 const COLOR_LABELS: Record<ChartColorField, string> = {
   bg: 'Background',
@@ -112,6 +119,8 @@ export function SettingsDialog({
   onAlertTone,
   toastPrefs,
   onToastPrefs,
+  voice,
+  onVoice,
   theme,
   chartColors,
   onChartColors,
@@ -127,6 +136,19 @@ export function SettingsDialog({
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
   const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
+  const [voiceDraft, setVoiceDraft] = useState(voice ?? '')
+  // The browser may list its voices only after being asked
+  const [voices, setVoices] = useState(installedVoices)
+  useEffect(() => {
+    if (!canSpeak()) return
+    const listed = () => setVoices(installedVoices())
+    window.speechSynthesis.addEventListener('voiceschanged', listed)
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', listed)
+      // A preview doesn't outlast the dialog
+      window.speechSynthesis.cancel()
+    }
+  }, [])
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
   const [size, setSize] = useState<ToastSize>(toastPrefs.size)
   const [style, setStyle] = useState<ToastStyle>(toastPrefs.style)
@@ -243,6 +265,7 @@ export function SettingsDialog({
         setSaving(false)
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, style, seconds: parsedSeconds.value })
         if (!refused) onAlertTone(tone)
+        if (!refused) onVoice(voiceDraft || undefined)
         if (!refused) onChartColors(theme, colorDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
@@ -550,6 +573,32 @@ export function SettingsDialog({
                     </p>
                   </div>
                 </>
+              )}
+              {!own && section.name === COMPANION && canSpeak() && (
+                <div className="settings-field">
+                  <label htmlFor="companion-voice">Reading voice</label>
+                  <div className="settings-control">
+                    <select id="companion-voice" value={voiceDraft} onChange={(event) => setVoiceDraft(event.target.value)}>
+                      <option value="">Automatic</option>
+                      {/* One chosen in another browser, which this one hasn't */}
+                      {voiceDraft && !voiceChoices(voices).some((one) => one.name === voiceDraft) && (
+                        <option value={voiceDraft}>{voiceDraft} (not available here)</option>
+                      )}
+                      {voiceChoices(voices).map((one) => (
+                        <option key={`${one.name} ${one.lang}`} value={one.name}>
+                          {one.name} · {one.lang}
+                          {one.localService ? '' : ' · online'}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="settings-reset" onClick={() => speak(VOICE_SAMPLE, voiceDraft)}>
+                      Preview
+                    </button>
+                  </div>
+                  <p className="settings-note">
+                    Reads the cards aloud. An online voice sends their text to its provider · Applies when saved
+                  </p>
+                </div>
               )}
               {(own ? [] : shown).map((setting) => {
                 const id = `setting-${setting.key}`

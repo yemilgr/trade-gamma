@@ -47,7 +47,7 @@ Eventos, detectados en la página con la lógica de `alerts.ts` pero independien
 
 Y a petición: **Analyze now**, una pregunta escrita o **Pre-market brief** (niveles clave, régimen de gamma y plan).
 
-Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**):
+Límites, aplicados por el backend y ajustables en Settings (grupo **AI Companion**):
 
 | Ajuste | De partida |
 | --- | --- |
@@ -67,7 +67,7 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 
 - Un panel propio a la derecha, abierto o cerrado (se guarda en el estado guardado).
 - Interruptor **Companion** on/off, aparte de abrir el panel. Arranca **apagado** cada vez que se abre la app. Apagado no se hace ninguna llamada.
-- Recomendaciones del día, la más reciente arriba, con su hora y su ticker.
+- Recomendaciones del día, la más reciente arriba, con su hora y su ticker. La que acaba de llegar (o las de la misma respuesta) queda resaltada 30 s. Cada tarjeta tiene un botón que la lee en voz alta (y la detiene). La voz se elige en Settings, **AI Companion**; sin elegir, una local en inglés. Las voces en línea (que mandan el texto a su proveedor) solo si el usuario las elige.
 - **Analyze now** y **Pre-market brief**, sobre el ticker del Gráfico activo.
 - Una caja de pregunta (se puede escribir en español; responde en inglés). La conversación lleva las preguntas anteriores del ticker y no se guarda.
 - Contador de llamadas del día (`23 / 60 automatic calls`) y el consumo de la suscripción, de la ventana de 5 h y de la semanal, tal como lo trae la última respuesta.
@@ -75,7 +75,7 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 ## Recomendación
 
 - Acción: `Wait`, `Open Long`, `Open Short`, `Take partial`, `Close`, `Move stop`.
-- Precio de entrada, stop y objetivo (los que correspondan), qué la invalida, la regla del Playbook que aplica y confianza (`low`, `medium`, `high`), con una explicación corta.
+- Precio de entrada, stop y objetivo (los que correspondan), qué la invalida, la regla del Playbook que aplica y confianza (`low`, `medium`, `high`), con una explicación corta (una frase de 20 palabras como mucho; lo que la invalida, 10). La acción se muestra en mayúsculas.
 - Nunca propone cantidad: sale del Riesgo y el Presupuesto.
 - Una llamada automática sin regla que aplique, o que solo diga `Wait`, no crea tarjeta. Una pedida por el usuario siempre responde, aunque sea `Wait`.
 - Las de una tenencia (`Take partial`, `Close`, `Move stop`) suenan y salen como popup (toasts, con las mismas reglas que las Alertas: nunca sacan un rechazo de IB). Las demás se quedan en el panel.

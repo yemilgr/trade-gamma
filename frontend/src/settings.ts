@@ -371,7 +371,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'companion_min_interval_minutes', env: 'COMPANION_MIN_INTERVAL_MINUTES',
-    section: 'Companion',
+    section: 'AI Companion',
     label: 'Minutes between calls',
     kind: 'integer',
     min: 1,
@@ -381,7 +381,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'companion_review_minutes', env: 'COMPANION_REVIEW_MINUTES',
-    section: 'Companion',
+    section: 'AI Companion',
     label: 'Review minutes',
     kind: 'integer',
     min: 1,
@@ -391,7 +391,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'companion_daily_calls', env: 'COMPANION_DAILY_CALLS',
-    section: 'Companion',
+    section: 'AI Companion',
     label: 'Automatic calls a day',
     kind: 'integer',
     min: 0,
@@ -400,7 +400,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'companion_max_usage_percent', env: 'COMPANION_MAX_USAGE_PERCENT',
-    section: 'Companion',
+    section: 'AI Companion',
     label: 'Max 5-hour usage %',
     kind: 'integer',
     min: 1,

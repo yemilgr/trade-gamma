@@ -74,7 +74,7 @@ describe('the table', () => {
 
   it('groups them in the spec sections', () => {
     const sections = [...new Set(SETTINGS.map((s) => s.section))]
-    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging', 'Trading', 'Companion'])
+    expect(sections).toEqual(['Connection', 'GEX recording', 'Liquidity', 'Candles', 'Logging', 'Trading', 'AI Companion'])
   })
 })
 
@@ -371,7 +371,7 @@ describe("the dialog's model", () => {
       'Candles',
       'Logging',
       'Trading',
-      'Companion',
+      'AI Companion',
     ])
     expect(sections().flatMap((s) => s.settings)).toHaveLength(35)
   })

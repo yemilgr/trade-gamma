@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { clampCompanionWidth, daySummary, panelLines, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { clampCompanionWidth, daySummary, FRESH_MS, freshCards, panelLines, priceText, spokenText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
-import { RobotGlyph } from './icons.tsx'
+import { useReadAloud } from '../useReadAloud.ts'
+import { RobotGlyph, SpeakerGlyph } from './icons.tsx'
 
 type Props = {
   width: number
+  // The voice that reads the cards, if one was chosen
+  voice?: string
   // The width the edge was dragged to, once the pointer is let go
   onWidth: (width: number) => void
   on: boolean
@@ -89,19 +92,47 @@ function useResize(width: number, onWidth: (width: number) => void) {
   return { shown, edge }
 }
 
+// The cards to highlight, looked at again when the newest stops being new
+function useFresh(cards: readonly Card[]): ReadonlySet<string> {
+  const [now, setNow] = useState(() => Date.now())
+  const newest = cards[0]?.time
+  useEffect(() => {
+    if (newest === undefined) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, newest + FRESH_MS - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [newest])
+  return freshCards(cards, now)
+}
+
 const MARKS = [
   ['Useful', true],
   ['Not useful', false],
 ] as const
 
-function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }) {
+type CardProps = {
+  card: Card
+  fresh: boolean
+  onMark: Props['onMark']
+  // Null where nothing can read aloud
+  speech: { reading: boolean; toggle: () => void } | null
+}
+
+function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
+  const className = fresh ? 'companion-card companion-card-fresh' : 'companion-card'
   const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
+  const label = speech?.reading ? 'Stop reading' : 'Read aloud'
+  const read = speech && (
+    <button type="button" className="menu-button companion-read" aria-label={label} title={label} onClick={speech.toggle}>
+      <SpeakerGlyph reading={speech.reading} />
+    </button>
+  )
   if (card.kind === 'reply') {
     return (
-      <li className="companion-card">
+      <li className={className}>
         <CardHead card={card} title={card.title} />
         <p className="companion-reply">{card.text}</p>
         {stale}
+        <div className="companion-marks">{read}</div>
       </li>
     )
   }
@@ -111,8 +142,8 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
     ['Target', card.target],
   ] as const
   return (
-    <li className="companion-card">
-      <CardHead card={card} title={card.action} tone={TONES[card.action]} />
+    <li className={className}>
+      <CardHead card={card} title={card.action} tone={['companion-action', TONES[card.action]].filter(Boolean).join(' ')} />
       {prices.some(([, value]) => value !== null) && (
         <dl className="companion-prices">
           {prices.map(
@@ -127,7 +158,11 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
         </dl>
       )}
       <p>{card.why}</p>
-      {card.invalidation && <p className="companion-note">Invalid if: {card.invalidation}</p>}
+      {card.invalidation && (
+        <p>
+          <span className="companion-note">Invalid if:</span> {card.invalidation}
+        </p>
+      )}
       <p className="companion-note">
         {card.rule && `Rule ${card.rule} · `}
         {card.confidence} confidence
@@ -136,9 +171,9 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
         <p className="companion-note">From the account alone: {card.symbol} is on no live chart</p>
       )}
       {stale}
-      {card.journalId !== null && (
-        <div className="companion-marks">
-          {MARKS.map(([name, useful]) => (
+      <div className="companion-marks">
+        {card.journalId !== null &&
+          MARKS.map(([name, useful]) => (
             <button
               key={name}
               type="button"
@@ -149,8 +184,8 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
               {name}
             </button>
           ))}
-        </div>
-      )}
+        {read}
+      </div>
     </li>
   )
 }
@@ -160,6 +195,8 @@ export function CompanionPanel(props: Props) {
   const { on, symbol, watching, asking, error, paused, spent, cards, onOn, onClose } = props
   const [question, setQuestion] = useState('')
   const { shown, edge } = useResize(props.width, props.onWidth)
+  const fresh = useFresh(cards)
+  const speech = useReadAloud(props.voice)
   const unable = !on || asking !== null || symbol === null
   const send = async (event: FormEvent) => {
     event.preventDefault()
@@ -221,7 +258,17 @@ export function CompanionPanel(props: Props) {
       ) : (
         <ul className="companion-cards">
           {cards.map((card) => (
-            <CompanionCard key={card.id} card={card} onMark={props.onMark} />
+            <CompanionCard
+              key={card.id}
+              card={card}
+              fresh={fresh.has(card.id)}
+              onMark={props.onMark}
+              speech={
+                speech.supported
+                  ? { reading: speech.reading === card.id, toggle: () => speech.toggle(card.id, spokenText(card)) }
+                  : null
+              }
+            />
           ))}
         </ul>
       )}

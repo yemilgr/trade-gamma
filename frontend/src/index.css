@@ -4158,6 +4158,20 @@ tr:hover .account-close button:disabled {
   gap: 6px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
+  /* A card fades back once it is no longer the one just arrived */
+  transition:
+    background-color 0.6s,
+    box-shadow 0.6s;
+}
+
+.companion-card-fresh {
+  background-color: color-mix(in srgb, var(--spot) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--spot);
+}
+
+.companion-action {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .companion-card p {
@@ -4202,4 +4216,10 @@ tr:hover .account-close button:disabled {
 .companion-marks {
   display: flex;
   gap: 8px;
+}
+
+.companion-read {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
 }

@@ -16,6 +16,19 @@ const TOP_BAR_ICON = 14
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 } as const
 
+/** Read aloud: a speaker with its waves; a square, to stop, while reading. */
+export function SpeakerGlyph({ reading }: { reading: boolean }) {
+  return (
+    <Icon size={16}>
+      {reading ? (
+        <rect x="5.5" y="5.5" width="9" height="9" rx="1" fill="currentColor" />
+      ) : (
+        <path d="M3 7.5h3l4-3.5v12l-4-3.5H3zM13 7.5a3.5 3.5 0 0 1 0 5M15 5.5a6.5 6.5 0 0 1 0 9" {...stroke} />
+      )}
+    </Icon>
+  )
+}
+
 /** The companion: a little robot, in its colors while it is on and in grays while off. */
 export function RobotGlyph({ active }: { active: boolean }) {
   return (

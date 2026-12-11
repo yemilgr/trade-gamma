@@ -459,6 +459,37 @@ export function todaysCards(cards: readonly Card[], now: number): Card[] {
   return cards.filter((card) => dateET(new Date(card.time)) === today)
 }
 
+/** What a card's read-aloud button says, a sentence to each part. */
+export function spokenText(card: Card): string {
+  const parts =
+    card.kind === 'reply'
+      ? [card.symbol, card.question ? '' : card.title, card.text]
+      : [
+          card.symbol,
+          card.action,
+          card.entry !== null ? `Entry ${priceText(card.entry)}` : '',
+          card.stop !== null ? `Stop ${priceText(card.stop)}` : '',
+          card.target !== null ? `Target ${priceText(card.target)}` : '',
+          card.why,
+          card.invalidation && `Invalid if: ${card.invalidation}`,
+        ]
+  const sentence = (part: string) => (/[.!?:]$/.test(part) ? part : `${part}.`)
+  return [...parts, card.stale ? 'Stale' : ''].filter(Boolean).map(sentence).join(' ')
+}
+
+/** How long the newest card is told apart. */
+export const FRESH_MS = 30_000
+
+/**
+ * The cards that just arrived, at now (ms): the newest's, with any of the same
+ * answer, until it is FRESH_MS old. The cards are the newest first.
+ */
+export function freshCards(cards: readonly Card[], now: number): ReadonlySet<string> {
+  const newest = cards[0]?.time
+  if (newest === undefined || now >= newest + FRESH_MS) return new Set()
+  return new Set(cards.filter((card) => card.time === newest).map((card) => card.id))
+}
+
 type Used = { percent: number; resets_at: number | null } | null
 
 /** What the backend counts: the day's automatic calls and the subscription's usage. */
@@ -500,8 +531,8 @@ const MIN_WIDTH = 280
 const MAX_SHARE = 0.6
 const DEFAULT_WIDTH = 320
 
-/** The panel's state kept: whether it's open and how wide. */
-export type CompanionPanelState = { open: boolean; width: number }
+/** The panel's state kept: whether it's open, how wide, and the voice chosen to read its cards. */
+export type CompanionPanelState = { open: boolean; width: number; voice?: string }
 
 /** A width as the panel can be: whole pixels, at least the least and at most 60 % of the window. */
 export function clampCompanionWidth(width: number, windowWidth: number): number {
@@ -512,10 +543,11 @@ export function clampCompanionWidth(width: number, windowWidth: number): number 
 export function loadCompanionPanel(): CompanionPanelState {
   const value = prefs.get(KEY)
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-  const { width } = kept
+  const { width, voice } = kept
   return {
     open: kept.open === true,
     width: typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : DEFAULT_WIDTH,
+    ...(typeof voice === 'string' && voice ? { voice } : {}),
   }
 }
 

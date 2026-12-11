@@ -1856,6 +1856,8 @@ function App() {
           onAlertTone={(tone) => chooseAlertPrefs({ ...alertPrefs, tone })}
           toastPrefs={toastPrefs}
           onToastPrefs={chooseToastPrefs}
+          voice={companionPanel.voice}
+          onVoice={(voice) => setCompanionPanel((before) => ({ ...before, voice }))}
           theme={theme}
           chartColors={chartColors}
           onChartColors={chooseChartColors}
@@ -2122,6 +2124,7 @@ function App() {
       )}
       {companionPanel.open && (
         <CompanionPanel
+          voice={companionPanel.voice}
           width={companionPanel.width}
           onWidth={(width) => setCompanionPanel((before) => ({ ...before, width }))}
           on={companion.on}

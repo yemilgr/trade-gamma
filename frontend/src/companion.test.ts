@@ -12,6 +12,9 @@ import {
   popupText,
   premarketRefusal,
   replyCard,
+  FRESH_MS,
+  freshCards,
+  spokenText,
   saveCompanionPanel,
   statusLines,
   todaysCards,
@@ -493,5 +496,54 @@ describe('statusLines', () => {
     expect(statusLines({ automatic_calls: 0, daily_calls: 60, usage: { five_hour: null, seven_day: null } })).toEqual([
       '0 / 60 automatic calls',
     ])
+  })
+})
+
+describe('freshCards', () => {
+  const at = (time: number, title: string) => replyCard('SPY', 600, time, title, '', {})
+
+  it("is the newest card, until it's 30 s old", () => {
+    const cards = [at(10_000, 'new'), at(5_000, 'old')]
+    expect([...freshCards(cards, 10_000)]).toEqual([cards[0].id])
+    expect([...freshCards(cards, 10_000 + FRESH_MS - 1)]).toEqual([cards[0].id])
+    expect(freshCards(cards, 10_000 + FRESH_MS).size).toBe(0)
+  })
+
+  it('takes all those of one answer', () => {
+    const cards = [at(10_000, 'one'), at(10_000, 'two'), at(5_000, 'old')]
+    expect([...freshCards(cards, 11_000)]).toEqual([cards[0].id, cards[1].id])
+  })
+
+  it('is none with no card', () => {
+    expect(freshCards([], 0).size).toBe(0)
+  })
+})
+
+describe('spokenText', () => {
+  it('reads a recommendation with its prices and what invalidates it', () => {
+    const [card] = cardsOf('SPY', 600, 0, [
+      {
+        action: 'Open Long',
+        entry: 600,
+        stop: 598.5,
+        target: null,
+        invalidation: '5m close below 599',
+        rule: 'E2',
+        confidence: 'medium',
+        why: 'Bounce off the VWAP.',
+      },
+    ])
+    expect(spokenText(card)).toBe(
+      'SPY. Open Long. Entry 600.00. Stop 598.50. Bounce off the VWAP. Invalid if: 5m close below 599.',
+    )
+  })
+
+  it("reads a reply's text, with its title unless it was a question", () => {
+    expect(spokenText(replyCard('SPY', 600, 0, 'Pre-market brief', 'Flat open.', {}))).toBe(
+      'SPY. Pre-market brief. Flat open.',
+    )
+    expect(spokenText(replyCard('SPY', 600, 0, '¿Y ahora?', 'Wait.', { question: true, stale: true }))).toBe(
+      'SPY. Wait. Stale.',
+    )
   })
 })

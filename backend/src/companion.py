@@ -175,7 +175,8 @@ class Woken(Analysis):
 INSTRUCTIONS = """You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
-Never invent data the briefing says is missing or stale. Answer in English, briefly.
+Never invent data the briefing says is missing or stale. Answer in English.
+The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if".
 Your words (why, invalidation) are kept: never say in them a holding's quantity, average price or P&L.
 Give only the prices that apply to the action, entry only for Open Long and Open Short. A Move stop always has its new stop in `stop`, the average price too for break-even.
 If no rule applies, recommend nothing: an empty list.
