@@ -83,7 +83,7 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 ## Playbook
 
 - Un Markdown junto a la base de datos (`playbook.md`, en la carpeta de `DB_PATH`). El usuario lo edita con su editor y se relee en cada llamada.
-- Si no existe, se crea a partir del [borrador](playbook.md).
+- Si no existe, se crea a partir del [borrador](../../backend/src/playbook_default.md).
 - Cada regla tiene un identificador (`E1`, `S2`…) que la Recomendación cita.
 
 ## Diario del compañero

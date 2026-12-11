@@ -986,7 +986,7 @@ def serve(connection_to, clock, db_path):
     db_path and empty watchlists. Its time is clock's; with frontend, it
     serves that folder at / too."""
 
-    def serve(*ports: int, frontend: Path | None = None, **config) -> TestClient:
+    def serve(*ports: int, frontend: Path | None = None, engine=None, **config) -> TestClient:
         config = {"db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
         return TestClient(
             create_app(
@@ -994,6 +994,7 @@ def serve(connection_to, clock, db_path):
                 now=clock.now,
                 sleep=clock.sleep,
                 frontend=frontend,
+                engine=engine,
             )
         )
 

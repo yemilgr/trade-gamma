@@ -15,7 +15,8 @@ a = Analysis(
     ["desktop.py"],
     pathex=["."],
     # desktop.version() reads VERSION
-    datas=[("../frontend/dist", "frontend"), (version_file, ".")],
+    # companion.DEFAULT_PLAYBOOK, next to src/companion.py
+    datas=[("../frontend/dist", "frontend"), (version_file, "."), ("src/playbook_default.md", "src")],
     # uvicorn picks its protocols, loop and lifespan by name
     # UserNotifications is imported only once the app runs (src/notifications.py)
     hiddenimports=[*collect_submodules("uvicorn"), "UserNotifications"],

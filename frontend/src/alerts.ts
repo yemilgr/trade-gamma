@@ -340,8 +340,8 @@ export type WallSource = {
   options: WallOptions
 }
 
-// The side of the book of the last sample that has price
-function sideAt(samples: readonly BookSample[], price: number): WallAlert['side'] {
+/** The side of the book of the last sample that has price. */
+export function sideAt(samples: readonly BookSample[], price: number): WallAlert['side'] {
   const has = (levels: [number, number][]) => levels.some(([at]) => at === price)
   const last = samples.findLast(({ bids, asks }) => has(bids) || has(asks))
   return last && has(last.asks) ? 'ask' : 'bid'

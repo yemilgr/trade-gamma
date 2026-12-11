@@ -25,6 +25,7 @@ export const KEPT_KEYS = [
   'bracket', // bracket.ts: the last distances of a Bracket's stop and take profit
   'chart-colors', // chartColors.ts: the candle and background colors each theme overrides
   'alerts', // alerts.ts: the Alerts menu's switches
+  'companion', // companion.ts: whether its panel is open
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

@@ -8,6 +8,7 @@ authors = [
   { name = "Yemil Godinez", email = "yemilgr@gmail.com" },
 ]
 dependencies = [
+    "claude-agent-sdk>=0.2.192",
     "fastapi>=0.161.0",
     "ib-async>=2.1.0",
     "python-dotenv>=1.2.4",

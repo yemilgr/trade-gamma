@@ -1,3 +1,4 @@
+import type { Briefing, Recommendation } from './companion.ts'
 import type { Hours } from './marketStatus.ts'
 import type {
   BracketPreview,
@@ -380,4 +381,9 @@ export function placeBracket(
   request: { stop: number | null; take_profit: number | null; quantity: number },
 ): Promise<{ quantity: number; order_ids: number[]; notice: string }> {
   return post(`/api/bracket/${id}`, request)
+}
+
+/** What the companion recommends of a ticker's briefing (spec 57). */
+export function analyzeBriefing(briefing: Briefing): Promise<{ recommendations: Recommendation[] }> {
+  return post('/api/companion/analyze', briefing)
 }

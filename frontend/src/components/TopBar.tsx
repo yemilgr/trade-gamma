@@ -92,6 +92,9 @@ type Props = {
   onMaSource: (id: MaId, source: MaSource) => void
   onFillMarks: (on: boolean) => void
   onAlertPrefs: (prefs: AlertPrefs) => void
+  // The companion's panel (spec 57), open or closed
+  companionOpen: boolean
+  onCompanion: () => void
   onTheme: (theme: ThemeId) => void
 }
 
@@ -141,6 +144,8 @@ export function TopBar({
   onMaSource,
   onFillMarks,
   onAlertPrefs,
+  companionOpen,
+  onCompanion,
   onTheme,
 }: Props) {
   return (
@@ -197,6 +202,9 @@ export function TopBar({
         onFillMarks={onFillMarks}
       />
       <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
+      <button type="button" className="menu-button" aria-pressed={companionOpen} onClick={onCompanion}>
+        Companion
+      </button>
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}

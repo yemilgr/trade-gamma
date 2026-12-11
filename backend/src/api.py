@@ -20,7 +20,9 @@ from . import gex
 from .account import AccountStream
 from .candles import INTERVALS, CandleCache, Interval, NoCandles
 from .chain import Chain, NoSpot
+from .claude_engine import ClaudeEngine
 from .closing import Closer
+from .companion import Briefing, Companion, Engine, EngineError, UnreadableAnswer
 from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -304,6 +306,7 @@ def create_app(
     sleep: Callable[[float], Awaitable] = asyncio.sleep,
     frontend: Path | None = None,
     logs: LogBuffer | None = None,
+    engine: Engine | None = None,
 ) -> FastAPI:
     """The API; with frontend, the folder of the built frontend
     (frontend/dist), also the page at /, from the same origin as /api and /ws
@@ -343,6 +346,10 @@ def create_app(
         connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
     )
     search = Search(connection.ib)
+    companion = Companion(
+        engine or ClaudeEngine(config.db_path.with_name("companion")),
+        config.db_path.with_name("playbook.md"),
+    )
     account = AccountStream(
         connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
     )
@@ -940,6 +947,19 @@ def create_app(
         await store.delete_kept_state(key)
         notify_kept_state(key, None, client_id)
         kept_state_backup.changed()
+
+    @app.exception_handler(EngineError)
+    def no_engine(request: Request, error: EngineError):
+        return JSONResponse({"error": str(error)}, status_code=503)
+
+    @app.exception_handler(UnreadableAnswer)
+    def unreadable_answer(request: Request, error: UnreadableAnswer):
+        return JSONResponse({"error": str(error)}, status_code=502)
+
+    @app.post("/api/companion/analyze")
+    async def analyze(briefing: Briefing):
+        """What the companion recommends of a ticker's briefing (spec 57)."""
+        return await companion.analyze(briefing)
 
     @app.get("/api/watchlist")
     async def watchlist():

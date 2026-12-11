@@ -15,6 +15,9 @@ import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
 import { notifyIfAway } from './notification.ts'
 import { useAlerts } from './useAlerts.ts'
+import { useCompanion } from './useCompanion.ts'
+import { loadCompanionOpen, saveCompanionOpen } from './companion.ts'
+import { CompanionPanel } from './components/CompanionPanel.tsx'
 import { useAlertSound } from './useAlertSound.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
@@ -469,6 +472,8 @@ function App() {
   // The watchlist (spec 23): its sidebar, the symbols as last loaded with each
   // change since, and the changes waiting to be saved in the backend
   const [sidebar, setSidebar] = useState(loadSidebar)
+  // The trading companion's panel (spec 57)
+  const [companionOpen, setCompanionOpen] = useState(loadCompanionOpen)
   // The backend's logs (spec 47): the panel, and the entries the backend sent while it's open
   const [logsPanel, setLogsPanel] = useState(loadLogs)
   const [logEntries, setLogEntries] = useState<LogEntry[]>([])
@@ -558,6 +563,7 @@ function App() {
   useEffect(() => saveDrawer(drawer), [drawer])
   useEffect(() => savePositionTabs(positionTabs), [positionTabs])
   useEffect(() => saveSidebar(sidebar), [sidebar])
+  useEffect(() => saveCompanionOpen(companionOpen), [companionOpen])
   useEffect(() => saveLogs(logsPanel), [logsPanel])
   // What another page kept (or this one read again once the backend was back) is laid in the state
   // here; saving it back keeps nothing new, so the pages don't echo each other (prefs.set)
@@ -578,6 +584,7 @@ function App() {
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'position-tabs') setPositionTabs(loadPositionTabs())
         else if (key === 'watchlist') setSidebar(loadSidebar())
+        else if (key === 'companion') setCompanionOpen(loadCompanionOpen())
         else if (key === 'logs') setLogsPanel(loadLogs())
         else if (key === 'settings') setSettings(loadSettings())
       }),
@@ -1318,6 +1325,17 @@ function App() {
     drawingsOf,
     onAlert: noticeAlert,
   })
+  const companion = useCompanion({
+    status: heard,
+    charts: reports,
+    configs: layout.charts,
+    active,
+    candlesOf: (index) => chartRefs.current[index]?.candles() ?? [],
+    samplesOf: (index, symbol) => chartRefs.current[index]?.samples(symbol) ?? null,
+    tickers,
+    loaded,
+    drawingsOf,
+  })
   // After the machine slept, or the page was out of sight a while, the charts
   // may have missed candles: load them again
   const onWake = useCallback(() => setComebacks((n) => n + 1), [])
@@ -1785,6 +1803,8 @@ function App() {
           onTheme={chooseTheme}
           alertPrefs={alertPrefs}
           onAlertPrefs={chooseAlertPrefs}
+          companionOpen={companionOpen}
+          onCompanion={() => setCompanionOpen((before) => !before)}
         />
       </PopupReport>
       {launcher !== null && (
@@ -2079,6 +2099,18 @@ function App() {
           onRemove={(symbol) => changeWatchlist({ type: 'remove', symbol })}
           onMove={(symbol, position) => changeWatchlist({ type: 'move', symbol, position })}
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
+        />
+      )}
+      {companionOpen && (
+        <CompanionPanel
+          on={companion.on}
+          symbol={companion.symbol}
+          asking={companion.asking}
+          error={companion.error}
+          cards={companion.cards}
+          onOn={companion.setOn}
+          onAnalyze={() => void companion.analyzeNow()}
+          onClose={() => setCompanionOpen(false)}
         />
       )}
       {logsPanel.open && (

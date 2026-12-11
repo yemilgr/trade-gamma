@@ -3978,3 +3978,113 @@ tr:hover .account-close button:disabled {
 .net-gex-negative {
   color: var(--negative);
 }
+
+/* The trading companion (spec 57) */
+.companion {
+  flex: none;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.companion-head,
+.companion-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.companion-tools {
+  justify-content: flex-start;
+}
+
+.companion-head label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.companion-tools .menu-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.companion-note {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.companion-empty {
+  padding: 12px;
+}
+
+.companion-error {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--negative);
+}
+
+.companion-cards {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.companion-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.companion-card p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.companion-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.companion-card-head span {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-long {
+  color: var(--positive);
+}
+
+.companion-short {
+  color: var(--negative);
+}
+
+.companion-prices {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-prices dt {
+  color: var(--text-muted);
+}
+
+.companion-prices dd {
+  margin: 0;
+}
