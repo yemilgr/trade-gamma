@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AlertSound } from './alertSound.ts'
+import { ALERT_TONES, AlertSound } from './alertSound.ts'
 
 // Web Audio as far as a tone needs it. Like a browser's, a context made before
 // a click is suspended until resumed after one
@@ -46,6 +46,29 @@ describe('the sound of an alert', () => {
     sound.play(11_000)
     expect(audio.tones).toBe(2)
     expect(audio.contexts).toBe(1)
+  })
+
+  it('can be any of the tones, each with its notes', () => {
+    for (const { id, notes } of ALERT_TONES) {
+      const { audio, sound } = fakeAudio()
+      sound.play(10_000, id)
+      expect(audio.tones).toBe(notes.length)
+    }
+  })
+
+  it('can be tried at once, however recent the last one, even before a click let it through', async () => {
+    const { audio, sound } = fakeAudio()
+    sound.play(10_000)
+    await sound.preview('beep')
+    await sound.preview('double')
+    expect(audio.tones).toBe(4)
+
+    const waiting = fakeAudio({ allowed: false })
+    await waiting.sound.unlock()
+    // The click on Preview
+    waiting.audio.allowed = true
+    await waiting.sound.preview('beep')
+    expect(waiting.audio.tones).toBe(1)
   })
 
   it('is blocked while the browser waits for a click, and what it missed does not sound later', async () => {

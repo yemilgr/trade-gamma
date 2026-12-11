@@ -1704,14 +1704,42 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(480px, calc(100vw - 24px));
+  /* In em, so it grows with the size; never past the window */
+  max-width: min(37em, calc(100vw - 24px));
+  font-size: 13px;
   pointer-events: none;
+}
+
+.toast-stack[data-size='small'] {
+  font-size: 11px;
+}
+
+.toast-stack[data-size='large'] {
+  font-size: 16px;
+}
+
+.toast-stack[data-size='xl'] {
+  font-size: 20px;
+}
+
+.toast-stack[data-size='xxl'] {
+  font-size: 25px;
+}
+
+.toast-stack[data-size='xxxl'] {
+  font-size: 31px;
 }
 
 .toast-stack[data-place='top-right'] {
   top: 12px;
   right: 12px;
   align-items: flex-end;
+}
+
+.toast-stack[data-place='top-left'] {
+  top: 12px;
+  left: 12px;
+  align-items: flex-start;
 }
 
 .toast-stack[data-place='top-center'] {
@@ -1729,19 +1757,32 @@ kbd {
   align-items: center;
 }
 
+.toast-stack[data-place='bottom-left'] {
+  bottom: 12px;
+  left: 12px;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+}
+
+.toast-stack[data-place='bottom-right'] {
+  right: 12px;
+  bottom: 12px;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+}
+
 .toast {
   pointer-events: auto;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 0.75em;
+  padding: 0.75em 0.9em;
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--negative);
+  border-left: 0.25em solid var(--negative);
   border-radius: 6px;
   box-shadow: var(--shadow-popup);
-  font-size: 13px;
   animation: toast-in 150ms ease-out;
 }
 
@@ -1762,7 +1803,7 @@ kbd {
   background: none;
   border: 0;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 1.23em;
   line-height: 1;
 }
 

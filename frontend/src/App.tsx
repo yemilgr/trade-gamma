@@ -335,7 +335,7 @@ function App() {
     setAlertPrefs(prefs)
     saveAlertPrefs(prefs)
   }, [])
-  const soundAlert = useAlertSound(alertPrefs.sound)
+  const soundAlert = useAlertSound(alertPrefs.sound, alertPrefs.tone)
   const noticeAlert = useCallback((text: string) => {
     const serial = fillSerial.current++
     setToasts((shown) => toastsAfter(shown, { key: `alert:${serial}`, kind: 'alert', text }))
@@ -1813,6 +1813,8 @@ function App() {
       {settingsOpen && (
         <SettingsDialog
           overrides={settings}
+          alertPrefs={alertPrefs}
+          onAlertTone={(tone) => chooseAlertPrefs({ ...alertPrefs, tone })}
           toastPrefs={toastPrefs}
           onToastPrefs={chooseToastPrefs}
           theme={theme}

@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import type { AlertPrefs } from '../alerts.ts'
+import { ALERT_TONES, DEFAULT_ALERT_TONE, type AlertTone } from '../alertSound.ts'
 import { fetchSettings } from '../api.ts'
 import {
   CHART_COLOR_FIELDS,
@@ -32,10 +34,13 @@ import {
   DEFAULT_TOAST_PREFS,
   MAX_TOAST_SECONDS,
   TOAST_PLACES,
+  TOAST_SIZES,
   parseSeconds,
   type ToastPlace,
   type ToastPrefs,
+  type ToastSize,
 } from '../toasts.ts'
+import { previewTone } from '../useAlertSound.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
@@ -43,7 +48,10 @@ type Props = {
   overrides: Overrides
   // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
   onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
-  // Where the popups show and for how long: kept like the rest of the preferences
+  // The alerts' sound and their tone, which is the one chosen here
+  alertPrefs: AlertPrefs
+  onAlertTone: (tone: AlertTone) => void
+  // Where the popups show, how big and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
   // The active theme and the candle and background colors its user changed (kept per theme)
@@ -89,6 +97,8 @@ function templateColor(token: string): string {
 export function SettingsDialog({
   overrides,
   onSave,
+  alertPrefs,
+  onAlertTone,
   toastPrefs,
   onToastPrefs,
   theme,
@@ -105,7 +115,9 @@ export function SettingsDialog({
   const [saving, setSaving] = useState(false)
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
   const [tabChoice, setTabChoice] = useState<string | null>(null)
+  const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
   const [place, setPlace] = useState<ToastPlace>(toastPrefs.place)
+  const [size, setSize] = useState<ToastSize>(toastPrefs.size)
   // The active theme's colors being edited: only the ones that differ from its template
   const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
   // The hex fields being typed in or left invalid; the others show their color
@@ -204,7 +216,8 @@ export function SettingsDialog({
     onSave(resolved).then(
       (refused) => {
         setSaving(false)
-        if (!refused && parsedSeconds.ok) onToastPrefs({ place, seconds: parsedSeconds.value })
+        if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, seconds: parsedSeconds.value })
+        if (!refused) onAlertTone(tone)
         if (!refused) onChartColors(theme, colorDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
@@ -365,6 +378,35 @@ export function SettingsDialog({
             {notifications && (
               <>
                 <div className="settings-field">
+                  <label htmlFor="alert-tone">Alert sound</label>
+                  <div className="settings-control">
+                    <select id="alert-tone" value={tone} onChange={(event) => setTone(event.target.value as AlertTone)}>
+                      {ALERT_TONES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="settings-reset" onClick={() => previewTone(tone)}>
+                      Preview
+                    </button>
+                    {tone !== DEFAULT_ALERT_TONE && (
+                      <button
+                        type="button"
+                        className="settings-reset"
+                        aria-label="Reset Alert sound to its default"
+                        onClick={() => setTone(DEFAULT_ALERT_TONE)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <p className="settings-note">
+                    {alertPrefs.sound ? 'What an alert sounds like' : 'The sound is off: turn it on in the Alerts menu'} ·
+                    Applies when saved
+                  </p>
+                </div>
+                <div className="settings-field">
                   <label htmlFor="toast-place">Popup position</label>
                   <div className="settings-control">
                     <select
@@ -389,7 +431,32 @@ export function SettingsDialog({
                       </button>
                     )}
                   </div>
-                  <p className="settings-note">Where notices pop up: IB's rejections and fills · Applies when saved</p>
+                  <p className="settings-note">
+                    Where notices pop up: alerts, IB's rejections and fills · Applies when saved
+                  </p>
+                </div>
+                <div className="settings-field">
+                  <label htmlFor="toast-size">Popup size</label>
+                  <div className="settings-control">
+                    <select id="toast-size" value={size} onChange={(event) => setSize(event.target.value as ToastSize)}>
+                      {TOAST_SIZES.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    {size !== DEFAULT_TOAST_PREFS.size && (
+                      <button
+                        type="button"
+                        className="settings-reset"
+                        aria-label="Reset Popup size to its default"
+                        onClick={() => setSize(DEFAULT_TOAST_PREFS.size)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <p className="settings-note">How big every popup is · Applies when saved</p>
                 </div>
                 <div className="settings-field">
                   <label htmlFor="toast-seconds">Popup duration (seconds)</label>

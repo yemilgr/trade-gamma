@@ -80,6 +80,12 @@ describe('the switches', () => {
     expect(alertPrefsOf({ version: 1, sound: false }).sound).toBe(false)
   })
 
+  it('sound a beep unless another tone was chosen', () => {
+    expect(alertPrefsOf(undefined).tone).toBe('beep')
+    expect(alertPrefsOf({ version: 1, tone: 'horn' }).tone).toBe('beep')
+    expect(alertPrefsOf({ version: 1, tone: 'chime' }).tone).toBe('chime')
+  })
+
   it('have the system notification off unless it was turned on', () => {
     expect(alertPrefsOf(undefined).notify).toBe(false)
     expect(alertPrefsOf({ version: 1, notify: 1 }).notify).toBe(false)
@@ -89,9 +95,9 @@ describe('the switches', () => {
   it('are kept under alerts', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
-    saveAlertPrefs({ ...OFF, lines: true, premarket: true, sound: false, notify: true })
-    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, premarket: true, sound: false, notify: true })
-    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, premarket: true, sound: false, notify: true })
+    saveAlertPrefs({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
+    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
+    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
   })
 })
 

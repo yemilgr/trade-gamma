@@ -2,14 +2,14 @@
 // asks. The tone itself is in alertSound.ts.
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import { AlertSound } from './alertSound.ts'
+import { AlertSound, type AlertTone } from './alertSound.ts'
 
 const sound = new AlertSound(() => new AudioContext())
 
 const GESTURES = ['click', 'keydown'] as const
 
 /** Returns what sounds an alert, doing nothing with the sound off. */
-export function useAlertSound(on: boolean) {
+export function useAlertSound(on: boolean, tone: AlertTone) {
   useEffect(() => {
     if (!on) return
     const unlock = () => void sound.unlock()
@@ -22,9 +22,12 @@ export function useAlertSound(on: boolean) {
     }
   }, [on])
   return useCallback(() => {
-    if (on) sound.play(Date.now())
-  }, [on])
+    if (on) sound.play(Date.now(), tone)
+  }, [on, tone])
 }
+
+/** Sounds a tone for the settings to try it, with the alerts' sound off too. */
+export const previewTone = (tone: AlertTone) => void sound.preview(tone)
 
 /** Whether the browser is holding the sound back, for the menu to say. */
 export function useSoundBlocked(): boolean {

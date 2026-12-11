@@ -2,21 +2,38 @@
 
 import { prefs } from './prefs.ts'
 
-export type ToastPlace = 'top-right' | 'top-center' | 'bottom'
+// `bottom` is the bottom center, as it was kept before there were corners there (spec 57)
+export type ToastPlace = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom' | 'bottom-right'
 
 export const TOAST_PLACES: readonly { id: ToastPlace; name: string }[] = [
-  { id: 'top-right', name: 'Top right' },
+  { id: 'top-left', name: 'Top left' },
   { id: 'top-center', name: 'Top center' },
-  { id: 'bottom', name: 'Bottom' },
+  { id: 'top-right', name: 'Top right' },
+  { id: 'bottom-left', name: 'Bottom left' },
+  { id: 'bottom', name: 'Bottom center' },
+  { id: 'bottom-right', name: 'Bottom right' },
+]
+
+export type ToastSize = 'small' | 'normal' | 'large' | 'xl' | 'xxl' | 'xxxl'
+
+// Their text's size is in index.css, by data-size
+export const TOAST_SIZES: readonly { id: ToastSize; name: string }[] = [
+  { id: 'small', name: 'Small' },
+  { id: 'normal', name: 'Normal' },
+  { id: 'large', name: 'Large' },
+  { id: 'xl', name: 'Extra large' },
+  { id: 'xxl', name: 'XXL' },
+  { id: 'xxxl', name: 'XXXL' },
 ]
 
 export type ToastPrefs = {
   place: ToastPlace
   // How long a popup stays, in whole seconds; 0 until it is dismissed
   seconds: number
+  size: ToastSize
 }
 
-export const DEFAULT_TOAST_PREFS: ToastPrefs = { place: 'top-right', seconds: 8 }
+export const DEFAULT_TOAST_PREFS: ToastPrefs = { place: 'top-right', seconds: 8, size: 'normal' }
 export const MAX_TOAST_SECONDS = 120
 // The popups on screen at once: the newest ones
 export const MAX_TOASTS = 5
@@ -25,6 +42,8 @@ const KEY = 'toasts'
 
 const isPlace = (value: unknown): value is ToastPlace =>
   TOAST_PLACES.some((p) => p.id === value)
+
+const isSize = (value: unknown): value is ToastSize => TOAST_SIZES.some((s) => s.id === value)
 
 const isSeconds = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_TOAST_SECONDS
@@ -35,6 +54,7 @@ export function toastPrefsOf(value: unknown): ToastPrefs {
   return {
     place: isPlace(stored.place) ? stored.place : DEFAULT_TOAST_PREFS.place,
     seconds: isSeconds(stored.seconds) ? stored.seconds : DEFAULT_TOAST_PREFS.seconds,
+    size: isSize(stored.size) ? stored.size : DEFAULT_TOAST_PREFS.size,
   }
 }
 

@@ -8,6 +8,7 @@ import { intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { isPremarket } from './premarket.ts'
+import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts'
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
 import { clockET, dateET } from './time.ts'
@@ -36,6 +37,8 @@ export type AlertPrefs = AlertSwitches & {
   premarket: boolean
   // On at first
   sound: boolean
+  // Which of ALERT_TONES it is (spec 57), chosen in the settings
+  tone: AlertTone
   // A system notification too, with the window away (notification.ts); off at first
   notify: boolean
 }
@@ -46,7 +49,13 @@ const KEY = 'alerts'
 export function alertPrefsOf(value: unknown): AlertPrefs {
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
   const on = Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, kept[id] === true])) as AlertSwitches
-  return { ...on, premarket: kept.premarket === true, sound: kept.sound !== false, notify: kept.notify === true }
+  return {
+    ...on,
+    premarket: kept.premarket === true,
+    sound: kept.sound !== false,
+    tone: isAlertTone(kept.tone) ? kept.tone : DEFAULT_ALERT_TONE,
+    notify: kept.notify === true,
+  }
 }
 
 export function loadAlertPrefs(): AlertPrefs {
