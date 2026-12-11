@@ -88,7 +88,7 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 
 ## Diario del compañero
 
-- En SQLite, una fila por Recomendación: hora, ticker, precio del momento, acción, precios, regla, confianza, explicación, qué la despertó y el modelo. Sin cantidad, precio medio ni P&L (ADR 0024).
+- En SQLite, una fila por Recomendación: hora, ticker, precio del momento, acción, precios, regla, confianza, explicación, qué la despertó y el modelo. Sin cantidad, precio medio ni P&L (ADR 0024): un precio que sea el precio medio de una tenencia (un stop en break-even) se guarda vacío.
 - Después: precio a los 15 y 60 minutos y, si tiene stop y objetivo, cuál se tocó primero (de las velas de 1 minuto; si en la misma vela están los dos, `both`).
 - El usuario puede marcar cada tarjeta como útil o inútil.
 - El panel muestra el resumen del día: cuántas, objetivo / stop / ninguno, útiles / inútiles.

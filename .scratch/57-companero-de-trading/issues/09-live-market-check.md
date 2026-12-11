@@ -12,11 +12,11 @@
 
 ### Checked before the open (2026-12-11, 08:30-09:00 ET), no live data
 
-Real calls with an invented SPY briefing and holding, from a throwaway PyInstaller probe and the same script unfrozen. About 20 calls: the 5-hour window read 2 % at the first answers and 6 % at the last (other use of the subscription counts in it too).
+Real calls with an invented SPY briefing and holding, from a throwaway PyInstaller probe and the same script unfrozen. About 23 calls: the 5-hour window read 2 % at the first answers and 6 % at the last (other use of the subscription counts in it too).
 
-- **Packaged engine**: a frozen binary with a macOS app's `PATH` finds `~/.local/bin/claude`, answers on the login with an invalid `ANTHROPIC_API_KEY` in its environment, writes no transcript and carries the playbook, not the SDK's bundled `claude`. TradeGamma.app itself was not built: the installed one (9 Dec) has no companion.
+- **Frozen engine** (the probe, not `TradeGamma.spec`'s build): a frozen binary with a macOS app's `PATH` finds `~/.local/bin/claude`, answers on the login with an invalid `ANTHROPIC_API_KEY` in its environment, writes no transcript and carries the playbook, not the SDK's bundled `claude`. TradeGamma.app itself was not built: the installed one (9 Dec) has no companion.
 - **Latency**: 5 to 14 s.
-- **Bug fixed**: the journal's instruction not to say the average price left every `Move stop` with no price. The instructions now ask for it in `stop`, and the journal records a price that is a holding's average as empty.
+- **Bug fixed**: the journal's instruction not to say the average price left every `Move stop` with no price. The instructions now ask for it in `stop`, and the journal records a price that is a holding's average as empty. Real calls with the new instructions gave `Move stop` its price.
 - No stored `why` or `invalidation` of the probe carried the quantity, average price or P&L.
 
 ### Still to check, with the market open

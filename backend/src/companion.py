@@ -225,14 +225,14 @@ def _kept(wake: Wake) -> str:
     return "an execution" if wake.key.startswith("fill:") else wake.text
 
 
-def _without(recommendation: dict, averages: list[float]) -> dict:
+def _as_recorded(recommendation: Recommendation, averages: list[float]) -> dict:
     """The recommendation as the journal keeps it: a price that is a holding's
     average price, as a break-even stop is, is not recorded (ADR 0024)."""
+    kept = recommendation.model_dump()
     for name in ("entry", "stop", "target"):
-        price = recommendation[name]
-        if price is not None and any(abs(price - average) < 0.01 for average in averages):
-            recommendation[name] = None
-    return recommendation
+        if kept[name] is not None and any(abs(kept[name] - average) < 0.01 for average in averages):
+            kept[name] = None
+    return kept
 
 
 class CallCount:
@@ -408,7 +408,7 @@ class Companion:
     ) -> list[Recorded]:
         averages = [held["average_price"] for held in briefing.holdings or []]
         ids = await self.journal.record(
-            [_without(one.model_dump(), averages) for one in recommendations],
+            [_as_recorded(one, averages) for one in recommendations],
             symbol=briefing.symbol,
             price=briefing.price,
             at=received,
