@@ -13,6 +13,7 @@ import {
   NewWalls,
   RvolAlerts,
   rvolText,
+  showsPremarket,
   sourceChart,
   wallText,
   watchedCharts,
@@ -108,13 +109,19 @@ export function useAlerts({
     rvolAlerts.keep(symbols)
   }, [crossings, newWalls, rvolAlerts, watchedKey])
 
-  // Whether what comes at now can alert. Outside the regular session nothing
-  // is remembered: its first data is the baseline
-  const inSession = (now: number) => {
+  // Whether what comes of a ticker at now can alert. While it can't, nothing
+  // of it is remembered: its first data after is the baseline
+  const inSession = (symbol: string, now: number) => {
     const today = dateET(new Date(now))
     if (status === 'active' && market.current.date !== today) askHours(today)
-    if (alerting(status, now, market.current.hours)) return true
-    reset()
+    const premarket = () => {
+      const source = prefs.premarket ? sourceChart(watched, symbol) : undefined
+      return source !== undefined && showsPremarket(candlesOf(source.index), now)
+    }
+    if (alerting(status, now, market.current.hours, premarket)) return true
+    crossings.forget(symbol)
+    newWalls.forget(symbol)
+    rvolAlerts.forget(symbol)
     return false
   }
 
@@ -124,8 +131,8 @@ export function useAlerts({
     if (!prefs.rvol) rvolAlerts.reset()
     if (!prefs.walls) return newWalls.reset()
     const now = Date.now()
-    if (!inSession(now)) return
     for (const symbol of new Set(watched.map((chart) => chart.symbol))) {
+      if (!inSession(symbol, now)) continue
       const { index, interval } = sourceChart(watched, symbol)!
       // The daily chart draws no map
       if (interval === '1d') continue
@@ -144,7 +151,7 @@ export function useAlerts({
   const onCandle = (symbol: string, interval: Interval) => {
     if (!prefs.rvol) return
     const now = Date.now()
-    if (!inSession(now)) return
+    if (!inSession(symbol, now)) return
     const source = sourceChart(watched, symbol)
     if (source?.interval !== interval) return
     const value = rvolAlerts.look(symbol, interval, () => candlesOf(source.index), now)
@@ -153,7 +160,7 @@ export function useAlerts({
 
   const onPrice = (symbol: string, price: number) => {
     const now = Date.now()
-    if (!inSession(now)) return
+    if (!inSession(symbol, now)) return
     const source = sourceChart(watched, symbol)
     if (!source) return
     const { metric, orMinutes } = configs[source.index]

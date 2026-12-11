@@ -12,6 +12,7 @@ import {
   NewWalls,
   RvolAlerts,
   rvolText,
+  showsPremarket,
   wallText,
   saveAlertPrefs,
   sourceChart,
@@ -68,6 +69,11 @@ describe('the switches', () => {
     expect(alertPrefsOf({ version: 1, lines: true })).toMatchObject({ ...OFF, lines: true })
   })
 
+  it('have the pre-market off unless it was turned on', () => {
+    expect(alertPrefsOf(undefined).premarket).toBe(false)
+    expect(alertPrefsOf({ premarket: true }).premarket).toBe(true)
+  })
+
   it('have the sound on unless it was turned off', () => {
     expect(alertPrefsOf(undefined).sound).toBe(true)
     expect(alertPrefsOf({ version: 1, lines: true }).sound).toBe(true)
@@ -83,9 +89,9 @@ describe('the switches', () => {
   it('are kept under alerts', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
-    saveAlertPrefs({ ...OFF, lines: true, sound: false, notify: true })
-    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, sound: false, notify: true })
-    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, sound: false, notify: true })
+    saveAlertPrefs({ ...OFF, lines: true, premarket: true, sound: false, notify: true })
+    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, premarket: true, sound: false, notify: true })
+    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, premarket: true, sound: false, notify: true })
   })
 })
 
@@ -351,6 +357,48 @@ describe('alerting', () => {
     const hours = { regular: [{ start: open, end: close }], extended: [] }
     expect(alerting('active', NOW, hours)).toBe(true)
     expect(alerting('active', Date.parse('2026-12-11T18:30:00Z'), hours)).toBe(false)
+  })
+})
+
+describe('alerting in the pre-market', () => {
+  // 8:00 ET of a Friday, and a candle of that time
+  const EARLY = Date.parse('2026-12-11T13:00:00Z')
+  const early = { time: EARLY / 1000 - 300, open: 600, high: 600, low: 600, close: 600, volume: 1, premarket: true }
+
+  it('is only for a ticker that asks for it', () => {
+    expect(alerting('active', EARLY, null)).toBe(false)
+    expect(alerting('active', EARLY, null, () => false)).toBe(false)
+    expect(alerting('active', EARLY, null, () => true)).toBe(true)
+    expect(alerting('ib-disconnected', EARLY, null, () => true)).toBe(false)
+  })
+
+  it('is not after the close nor at night', () => {
+    expect(alerting('active', Date.parse('2026-12-11T22:00:00Z'), null, () => true)).toBe(false)
+    expect(alerting('active', Date.parse('2026-12-11T07:00:00Z'), null, () => true)).toBe(false)
+  })
+
+  it('asks for the candles only in the pre-market', () => {
+    const shows = vi.fn(() => true)
+    alerting('active', NOW, null, shows)
+    expect(shows).not.toHaveBeenCalled()
+  })
+
+  it('is shown by a chart whose last candle is of today\'s pre-market', () => {
+    expect(showsPremarket([early], EARLY)).toBe(true)
+    expect(showsPremarket([], EARLY)).toBe(false)
+    expect(showsPremarket([{ ...early, premarket: false }], EARLY)).toBe(false)
+    expect(showsPremarket([{ ...early, time: early.time - 86_400 }], EARLY)).toBe(false)
+  })
+})
+
+describe('forgetting a ticker', () => {
+  it('takes its baseline again and leaves the others', () => {
+    const watch = new Crossings()
+    watch.price('SPY', 599, [line(600)], 0)
+    watch.price('QQQ', 599, [line(600)], 0)
+    watch.forget('SPY')
+    expect(watch.price('SPY', 601, [line(600)], 1000)).toBeNull()
+    expect(watch.price('QQQ', 601, [line(600)], 1000)).not.toBeNull()
   })
 })
 

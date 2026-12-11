@@ -76,6 +76,15 @@ export function AlertsMenu({ prefs, onPrefs }: Props) {
         ))}
       </fieldset>
       <fieldset className="menu-group">
+        <legend>also in</legend>
+        <MenuSwitch checked={prefs.premarket} onChange={(premarket) => onPrefs({ ...prefs, premarket })} sample={null}>
+          <span className="menu-switch-text">
+            Pre-market
+            <span className="menu-note">Needs pre-market candles on the chart</span>
+          </span>
+        </MenuSwitch>
+      </fieldset>
+      <fieldset className="menu-group">
         <legend>notify with</legend>
         <MenuSwitch checked={prefs.sound} onChange={(sound) => onPrefs({ ...prefs, sound })} sample={null}>
           <span className="menu-switch-text">

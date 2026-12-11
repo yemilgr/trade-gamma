@@ -7,6 +7,7 @@ import { DEFAULT_INDICATOR_SETTINGS, INDICATORS, rvol, type IndicatorId, type Or
 import { intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
+import { isPremarket } from './premarket.ts'
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
 import { clockET, dateET } from './time.ts'
@@ -31,6 +32,8 @@ export type AlertSwitches = Record<AlertSwitch, boolean>
 
 // What is kept: the switches, and apart from them how an alert is said besides its popup
 export type AlertPrefs = AlertSwitches & {
+  // Alerts before the 9:30 open too, of a ticker whose source chart shows the pre-market; off at first
+  premarket: boolean
   // On at first
   sound: boolean
   // A system notification too, with the window away (notification.ts); off at first
@@ -43,7 +46,7 @@ const KEY = 'alerts'
 export function alertPrefsOf(value: unknown): AlertPrefs {
   const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
   const on = Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, kept[id] === true])) as AlertSwitches
-  return { ...on, sound: kept.sound !== false, notify: kept.notify === true }
+  return { ...on, premarket: kept.premarket === true, sound: kept.sound !== false, notify: kept.notify === true }
 }
 
 export function loadAlertPrefs(): AlertPrefs {
@@ -88,9 +91,26 @@ export function sourceChart(watched: readonly WatchedChart[], symbol: string): W
   return source
 }
 
-/** Whether prices at now (ms) can alert: IB connected, so its data is live, and the regular session. */
-export function alerting(status: ConnectionStatus | null, now: number, hours: Hours | null): boolean {
-  return status === 'active' && sessionAt(new Date(now), hours) === 'open'
+/**
+ * Whether what is heard of a ticker at now (ms) can alert: IB connected, so
+ * its data is live, and the regular session, or the pre-market if wanted for
+ * it, which is asked only then.
+ */
+export function alerting(
+  status: ConnectionStatus | null,
+  now: number,
+  hours: Hours | null,
+  premarket: () => boolean = () => false,
+): boolean {
+  if (status !== 'active') return false
+  const session = sessionAt(new Date(now), hours)
+  return session === 'open' || (session === 'pre' && premarket())
+}
+
+/** Whether a chart with these candles shows the pre-market of now's day (ET): its last candle is of it. */
+export function showsPremarket(candles: readonly Candle[], now: number): boolean {
+  const last = candles.at(-1)
+  return last !== undefined && isPremarket(last) && dateET(new Date(last.time * 1000)) === dateET(new Date(now))
 }
 
 /** A price level of a ticker: its key tells it apart from the others, its name is what the popup calls it. */
@@ -251,6 +271,11 @@ class Remembered<T> {
     for (const symbol of this.tickers.keys()) {
       if (!symbols.includes(symbol)) this.tickers.delete(symbol)
     }
+  }
+
+  /** Forget a ticker: what is next heard of it is its baseline. */
+  forget(symbol: string) {
+    this.tickers.delete(symbol)
   }
 
   /** Forget everything: what is next heard of each ticker is its baseline. */
