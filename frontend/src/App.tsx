@@ -16,7 +16,7 @@ import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
 import { notifyIfAway } from './notification.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
-import { loadCompanionOpen, saveCompanionOpen } from './companion.ts'
+import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
 import { CompanionPanel } from './components/CompanionPanel.tsx'
 import { useAlertSound } from './useAlertSound.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
@@ -473,7 +473,7 @@ function App() {
   // change since, and the changes waiting to be saved in the backend
   const [sidebar, setSidebar] = useState(loadSidebar)
   // The trading companion's panel (spec 57)
-  const [companionOpen, setCompanionOpen] = useState(loadCompanionOpen)
+  const [companionPanel, setCompanionPanel] = useState(loadCompanionPanel)
   // The backend's logs (spec 47): the panel, and the entries the backend sent while it's open
   const [logsPanel, setLogsPanel] = useState(loadLogs)
   const [logEntries, setLogEntries] = useState<LogEntry[]>([])
@@ -563,7 +563,7 @@ function App() {
   useEffect(() => saveDrawer(drawer), [drawer])
   useEffect(() => savePositionTabs(positionTabs), [positionTabs])
   useEffect(() => saveSidebar(sidebar), [sidebar])
-  useEffect(() => saveCompanionOpen(companionOpen), [companionOpen])
+  useEffect(() => saveCompanionPanel(companionPanel), [companionPanel])
   useEffect(() => saveLogs(logsPanel), [logsPanel])
   // What another page kept (or this one read again once the backend was back) is laid in the state
   // here; saving it back keeps nothing new, so the pages don't echo each other (prefs.set)
@@ -584,7 +584,7 @@ function App() {
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'position-tabs') setPositionTabs(loadPositionTabs())
         else if (key === 'watchlist') setSidebar(loadSidebar())
-        else if (key === 'companion') setCompanionOpen(loadCompanionOpen())
+        else if (key === 'companion') setCompanionPanel(loadCompanionPanel())
         else if (key === 'logs') setLogsPanel(loadLogs())
         else if (key === 'settings') setSettings(loadSettings())
       }),
@@ -1822,8 +1822,8 @@ function App() {
           onTheme={chooseTheme}
           alertPrefs={alertPrefs}
           onAlertPrefs={chooseAlertPrefs}
-          companionOpen={companionOpen}
-          onCompanion={() => setCompanionOpen((before) => !before)}
+          companionOpen={companionPanel.open}
+          onCompanion={() => setCompanionPanel((before) => ({ ...before, open: !before.open }))}
         />
       </PopupReport>
       {launcher !== null && (
@@ -2120,8 +2120,10 @@ function App() {
           onWidth={(width) => setSidebar((before) => ({ ...before, width }))}
         />
       )}
-      {companionOpen && (
+      {companionPanel.open && (
         <CompanionPanel
+          width={companionPanel.width}
+          onWidth={(width) => setCompanionPanel((before) => ({ ...before, width }))}
           on={companion.on}
           symbol={companion.symbol}
           asking={companion.asking}
@@ -2134,7 +2136,7 @@ function App() {
           onAnalyze={() => void companion.analyzeNow()}
           onPremarket={() => void companion.premarket()}
           onQuestion={companion.question}
-          onClose={() => setCompanionOpen(false)}
+          onClose={() => setCompanionPanel((before) => ({ ...before, open: false }))}
         />
       )}
       {logsPanel.open && (

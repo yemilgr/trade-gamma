@@ -1,8 +1,12 @@
-import { useState, type FormEvent } from 'react'
-import { daySummary, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { clampCompanionWidth, daySummary, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
+import { RobotGlyph } from './icons.tsx'
 
 type Props = {
+  width: number
+  // The width the edge was dragged to, once the pointer is let go
+  onWidth: (width: number) => void
   on: boolean
   // The active chart's ticker, if a chart shows it live
   symbol: string | null
@@ -39,6 +43,48 @@ function CardHead({ card, title, tone }: { card: Card; title: string; tone?: str
       </span>
     </div>
   )
+}
+
+// Pixels a key press moves the panel's edge
+const KEY_STEP = 16
+
+/** The panel's width, and what its left edge takes to change it: a drag, or the arrow keys. */
+function useResize(width: number, onWidth: (width: number) => void) {
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth)
+  useEffect(() => {
+    const onResize = () => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const [dragged, setDragged] = useState<number | null>(null)
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null)
+  const shown = clampCompanionWidth(dragged ?? width, windowWidth)
+  const endDrag = () => {
+    if (!drag.current) return
+    drag.current = null
+    if (dragged !== null) onWidth(dragged)
+    setDragged(null)
+  }
+  const edge = {
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      drag.current = { startX: event.clientX, startWidth: shown }
+    },
+    onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+      if (!drag.current) return
+      const { startX, startWidth } = drag.current
+      setDragged(clampCompanionWidth(startWidth + startX - event.clientX, windowWidth))
+    },
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      const step = event.key === 'ArrowLeft' ? KEY_STEP : event.key === 'ArrowRight' ? -KEY_STEP : 0
+      if (step === 0) return
+      event.preventDefault()
+      onWidth(clampCompanionWidth(shown + step, windowWidth))
+    },
+  }
+  return { shown, edge }
 }
 
 const MARKS = [
@@ -111,6 +157,7 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
 export function CompanionPanel(props: Props) {
   const { on, symbol, asking, error, paused, spent, cards, onOn, onClose } = props
   const [question, setQuestion] = useState('')
+  const { shown, edge } = useResize(props.width, props.onWidth)
   const unable = !on || asking !== null || symbol === null
   const send = async (event: FormEvent) => {
     event.preventDefault()
@@ -122,6 +169,7 @@ export function CompanionPanel(props: Props) {
     <aside
       className="companion"
       aria-label="Companion"
+      style={{ width: shown }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -129,9 +177,18 @@ export function CompanionPanel(props: Props) {
         }
       }}
     >
+      <div
+        className="companion-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize companion"
+        tabIndex={0}
+        {...edge}
+      />
       <div className="companion-head">
         <label>
           <input type="checkbox" checked={on} onChange={(event) => onOn(event.target.checked)} />
+          <RobotGlyph active={on} />
           Companion
         </label>
         <button type="button" className="logs-button" aria-label="Close companion" onClick={onClose}>

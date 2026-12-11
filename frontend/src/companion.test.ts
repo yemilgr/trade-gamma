@@ -4,13 +4,14 @@ import {
   buildBriefing,
   accountBriefing,
   cardsOf,
+  clampCompanionWidth,
   daySummary,
   earlierQuestions,
-  loadCompanionOpen,
+  loadCompanionPanel,
   popupText,
   premarketRefusal,
   replyCard,
-  saveCompanionOpen,
+  saveCompanionPanel,
   statusLines,
   todaysCards,
   withCards,
@@ -438,12 +439,20 @@ describe('daySummary', () => {
   })
 })
 
-describe('the panel, open or closed', () => {
-  it('is kept, closed at first', () => {
+describe('the panel, open or closed and how wide', () => {
+  it('is kept, closed and 320 wide at first', () => {
     stubStorage({})
-    expect(loadCompanionOpen()).toBe(false)
-    saveCompanionOpen(true)
-    expect(loadCompanionOpen()).toBe(true)
+    expect(loadCompanionPanel()).toEqual({ open: false, width: 320 })
+    saveCompanionPanel({ open: true, width: 450 })
+    expect(loadCompanionPanel()).toEqual({ open: true, width: 450 })
+  })
+
+  it('is at least 280 wide and at most 60 % of the window', () => {
+    expect(clampCompanionWidth(100, 1400)).toBe(280)
+    expect(clampCompanionWidth(2000, 1400)).toBe(840)
+    expect(clampCompanionWidth(500.4, 1400)).toBe(500)
+    // A window too narrow for the share still gets the least
+    expect(clampCompanionWidth(500, 300)).toBe(280)
   })
 })
 

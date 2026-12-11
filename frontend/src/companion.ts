@@ -1,7 +1,8 @@
 // The trading companion's page side (spec 57, ADR 0024): the market briefing
 // it is asked to judge, built here since the candle levels and walls are only
 // worked out in the page (as in ADR 0023), and its cards: recommendations and
-// replies, those the journal holds among them. Pure but for loadCompanionOpen and saveCompanionOpen.
+// replies, those the journal holds among them. Pure but for loadCompanionPanel
+// and saveCompanionPanel.
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
@@ -470,11 +471,30 @@ export function popupText(card: RecommendationCard): string | null {
 
 const KEY = 'companion'
 
-export function loadCompanionOpen(): boolean {
-  const kept = prefs.get(KEY)
-  return typeof kept === 'object' && kept !== null && (kept as { open?: unknown }).open === true
+// The least the panel is wide, and the most of the window
+const MIN_WIDTH = 280
+const MAX_SHARE = 0.6
+const DEFAULT_WIDTH = 320
+
+/** The panel's state kept: whether it's open and how wide. */
+export type CompanionPanelState = { open: boolean; width: number }
+
+/** A width as the panel can be: whole pixels, at least the least and at most 60 % of the window. */
+export function clampCompanionWidth(width: number, windowWidth: number): number {
+  const most = Math.max(MIN_WIDTH, Math.floor(windowWidth * MAX_SHARE))
+  return Math.max(MIN_WIDTH, Math.min(Math.round(width), most))
 }
 
-export function saveCompanionOpen(open: boolean) {
-  prefs.set(KEY, { version: 1, open })
+export function loadCompanionPanel(): CompanionPanelState {
+  const value = prefs.get(KEY)
+  const kept = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const { width } = kept
+  return {
+    open: kept.open === true,
+    width: typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : DEFAULT_WIDTH,
+  }
+}
+
+export function saveCompanionPanel(state: CompanionPanelState) {
+  prefs.set(KEY, { version: 1, ...state })
 }

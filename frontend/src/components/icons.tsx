@@ -16,6 +16,25 @@ const TOP_BAR_ICON = 14
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 } as const
 
+/** The companion: a little robot, in its colors while it is on and in grays while off. */
+export function RobotGlyph({ active }: { active: boolean }) {
+  return (
+    <span className={active ? 'robot' : 'robot robot-off'}>
+      <Icon size={18}>
+        <path d="M10 5V2.8" stroke="#9aa4b8" strokeWidth="1.4" />
+        <circle cx="10" cy="2.4" r="1.6" fill="#ffb020" />
+        <rect x="1" y="9" width="2.4" height="4.5" rx="1" fill="#7c6cf0" />
+        <rect x="16.6" y="9" width="2.4" height="4.5" rx="1" fill="#7c6cf0" />
+        <rect x="3" y="5" width="14" height="12.5" rx="3.5" fill="#2fbfd4" />
+        <rect x="5" y="7.2" width="10" height="6" rx="2" fill="#14202e" />
+        <circle cx="7.8" cy="10.2" r="1.4" fill="#5dffa0" />
+        <circle cx="12.2" cy="10.2" r="1.4" fill="#5dffa0" />
+        <path d="M7.5 15.3h5" stroke="#14202e" strokeWidth="1.3" strokeLinecap="round" />
+      </Icon>
+    </span>
+  )
+}
+
 /** The ticker: a magnifier, since its button opens the launcher. */
 export function SearchGlyph() {
   return (
