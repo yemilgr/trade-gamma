@@ -166,7 +166,9 @@ Judge the market briefing strictly by the user's playbook and cite the id of the
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
 Never invent data the briefing says is missing or stale. Answer in English, briefly.
 If no rule applies, recommend nothing: an empty list.
+"""
 
+SCHEMA_OF = """
 Reply with only a JSON object matching this schema, no code fence:
 """
 
@@ -181,10 +183,6 @@ QUESTION_TASK = """Answer the user's `question`; `earlier_questions` are what th
 """
 
 BRIEF_TASK = """The market has not opened. Give the pre-market brief of the ticker: the key levels, the gamma regime and the plan for the open.
-"""
-
-SCHEMA_OF = """
-Reply with only a JSON object matching this schema, no code fence:
 """
 
 
@@ -371,7 +369,7 @@ class Companion:
         return briefing.model_copy(update={"holdings": holdings, "missing": missing, "price": price})
 
     async def _recommend(self, briefing: Briefing) -> Answer:
-        return await self._ask(INSTRUCTIONS, briefing.model_dump_json(), Answer)
+        return await self._ask(INSTRUCTIONS + SCHEMA_OF, briefing.model_dump_json(), Answer)
 
     async def _ask[A: BaseModel](self, instructions: str, prompt: str, shape: type[A]) -> A:
         """The engine's answer to prompt, told instructions, the schema of

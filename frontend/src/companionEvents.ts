@@ -34,9 +34,12 @@ export function heldTickers(account: AccountMessage | null): string[] {
 // An execution older than this was recorded late (the app opened, or IB came back)
 const FILL_AGE_MS = 10 * 60_000
 
-/** What an execution's mark wakes the companion with at now (ms), if it is recent. */
-export function fillWake(mark: FillMark, now: number): Happened | null {
-  if (now - mark.time * 1000 > FILL_AGE_MS) return null
+/**
+ * What an execution's mark wakes the companion with at now (ms), if the
+ * execution (executed, Unix seconds) is recent.
+ */
+export function fillWake(mark: FillMark, executed: number, now: number): Happened | null {
+  if (now - executed * 1000 > FILL_AGE_MS) return null
   const { symbol, sec_type, expiry, strike, right, action, shares, price } = mark
   const name = sec_type === 'OPT' ? `${symbol} ${expiry} ${strike} ${right}` : symbol
   return { symbol, key: `fill:${mark.id}:${shares}`, text: `an execution: ${action} ${shares} ${name} at ${price}` }
@@ -74,7 +77,10 @@ export class Proximity {
       const marked = row.market_value !== null && row.cost ? (row.avg_price * row.market_value) / row.cost : null
       const price = row.sec_type === 'STK' ? (priceOf(symbol) ?? marked) : marked
       if (price === null) continue
+      // A leg of an entry still to fill (its parent is alive) protects nothing yet
+      const parents = new Set(account.orders.flatMap((one) => (one.con_id === row.id && one.order_id ? [one.order_id] : [])))
       for (const order of account.orders) {
+        if (order.parent_id !== null && parents.has(order.parent_id)) continue
         const exit = exitOf(order, row)
         if (!exit) continue
         const way = Math.abs(exit.price - row.avg_price)
@@ -140,7 +146,10 @@ export class WakeQueue {
   next(held: readonly string[], now: number): Asking | null {
     const review: Wake = { key: REVIEW, text: REVIEW_TEXT, age: 0 }
     for (const [symbol, ticker] of this.tickers) {
-      for (const [key, { at }] of ticker.events) if (now - at > EVENT_AGE_MS) ticker.events.delete(key)
+      // Its age doesn't count while the backend had it wait
+      for (const [key, { at }] of ticker.events) {
+        if (now - Math.max(at, ticker.eventsAt) > EVENT_AGE_MS) ticker.events.delete(key)
+      }
       if (ticker.events.size === 0 || now < ticker.eventsAt) continue
       const wakes = [...ticker.events].map(([key, { text, at }]) => ({ key, text, age: Math.round((now - at) / 1000) }))
       ticker.events.clear()
@@ -174,9 +183,5 @@ export class WakeQueue {
   failed({ symbol }: Asking, now: number) {
     const ticker = this.of(symbol)
     ticker.eventsAt = ticker.reviewAt = now + MAX_WAIT_SECONDS * 1000
-  }
-
-  clear() {
-    this.tickers.clear()
   }
 }

@@ -101,6 +101,25 @@ const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 const candleRow = ({ time, open, high, low, close, volume }: Candle) =>
   `${dateET(new Date(time * 1000)).slice(5)} ${timeET(time)},${open},${high},${low},${close},${volume ?? ''}`
 
+// The ticker's last recommendations, of the cards (the newest first)
+function previousOf(cards: readonly Card[], symbol: string) {
+  return cards
+    .flatMap((card) => (card.kind === 'recommendation' && card.symbol === symbol ? [card] : []))
+    .slice(0, PREVIOUS)
+    .map((card) => ({
+      time: `${timeET(card.time / 1000)} ET`,
+      price: card.price,
+      action: card.action,
+      entry: card.entry,
+      stop: card.stop,
+      target: card.target,
+      invalidation: card.invalidation,
+      rule: card.rule,
+      confidence: card.confidence,
+      why: card.why,
+    }))
+}
+
 // The high and low of the last regular session before today (ET)
 function previousDay(candles: readonly Candle[], today: string) {
   const dayOf = (candle: Candle) => dateET(new Date(candle.time * 1000))
@@ -242,33 +261,20 @@ export function buildBriefing(
         ? [{ kind: one.kind, entry: one.entry, stop: one.stop, target: one.target }]
         : [],
     ),
-    previous_recommendations: source.previous
-      .flatMap((card) => (card.kind === 'recommendation' && card.symbol === symbol ? [card] : []))
-      .slice(0, PREVIOUS)
-      .map((card) => ({
-        time: `${timeET(card.time / 1000)} ET`,
-        price: card.price,
-        action: card.action,
-        entry: card.entry,
-        stop: card.stop,
-        target: card.target,
-        invalidation: card.invalidation,
-        rule: card.rule,
-        confidence: card.confidence,
-        why: card.why,
-      })),
+    previous_recommendations: previousOf(source.previous, symbol),
     missing,
   }
 }
 
 /** What is known of a ticker no chart shows live: the backend has its holdings. */
-export function accountBriefing(symbol: string, now: number) {
+export function accountBriefing(symbol: string, now: number, previous: readonly Card[] = []) {
   return {
     symbol,
     price: null,
     time: `${timeET(now / 1000)} ET`,
     woken_by: '',
     missing: [`Market data: none, ${symbol} is on no live chart; judge from the holdings alone`],
+    previous_recommendations: previousOf(previous, symbol),
   }
 }
 

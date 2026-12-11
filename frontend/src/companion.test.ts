@@ -291,7 +291,13 @@ describe('accountBriefing', () => {
       time: '10:42 ET',
       woken_by: '',
       missing: ['Market data: none, SPY is on no live chart; judge from the holdings alone'],
+      previous_recommendations: [],
     })
+  })
+
+  it("carries the ticker's earlier recommendations too", () => {
+    const previous = cardsOf('SPY', 600, NOW, [wait('earlier')])
+    expect(accountBriefing('SPY', NOW, previous).previous_recommendations.map((one) => one.why)).toEqual(['earlier'])
   })
 })
 

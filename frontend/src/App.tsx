@@ -1371,7 +1371,7 @@ function App() {
     }
     else if (message.type === 'fill_mark') {
       setFillMarks((before) => withMark(before, message.mark))
-      companion.onFill(message.mark)
+      companion.onFill(message.mark, message.executed)
     }
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))

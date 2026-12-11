@@ -98,19 +98,24 @@ describe('fillWake', () => {
     price: 600.1,
     time: NOW / 1000 - 3,
   }
+  const executed = NOW / 1000 - 3
 
   it("says an execution of the account, under the underlying's ticker", () => {
-    expect(fillWake(mark, NOW)).toEqual({
+    expect(fillWake(mark, executed, NOW)).toEqual({
       symbol: 'SPY',
       key: 'fill:77:1:100',
       text: 'an execution: BUY 100 SPY at 600.1',
     })
     const option = { ...mark, sec_type: 'OPT', expiry: '20261106', strike: 600, right: 'C', shares: 2 }
-    expect(fillWake(option, NOW)?.text).toBe('an execution: BUY 2 SPY 20261106 600 C at 600.1')
+    expect(fillWake(option, executed, NOW)?.text).toBe('an execution: BUY 2 SPY 20261106 600 C at 600.1')
   })
 
   it('takes none of long ago, which the backend records late', () => {
-    expect(fillWake({ ...mark, time: NOW / 1000 - 3600 }, NOW)).toBeNull()
+    expect(fillWake(mark, NOW / 1000 - 3600, NOW)).toBeNull()
+  })
+
+  it('takes a later execution of an order that began long ago', () => {
+    expect(fillWake({ ...mark, time: NOW / 1000 - 3600 }, executed, NOW)).not.toBeNull()
   })
 })
 
@@ -143,6 +148,12 @@ describe('Proximity', () => {
     const option = position({ sec_type: 'OPT', avg_price: 4, cost: 800, market_value: 640, qty: 2 })
     const stop = order({ sec_type: 'OPT', stop: 3 })
     expect(new Proximity().look(account([option], [stop]), () => 600)).toHaveLength(1)
+  })
+
+  it('takes no leg of an entry still to fill', () => {
+    const entry = order({ id: 12, order_id: 9, side: 'BUY', type: 'LMT', stop: null, limit: 580 })
+    const leg = order({ id: 13, order_id: 10, parent_id: 9, stop: 590 })
+    expect(new Proximity().look(account([position()], [entry, leg]), () => 591)).toEqual([])
   })
 
   it('takes no order that adds to the holding', () => {
@@ -198,6 +209,15 @@ describe('WakeQueue', () => {
     queue.add(cross, NOW)
     queue.answered(queue.next([], NOW)!, { retry_in: 60, paused: 'Daily limit' }, NOW)
     expect(queue.next([], NOW + 61_000)).toBeNull()
+  })
+
+  it('keeps what waits for the backend, however long', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    for (let minute = 0; minute < 30; minute++) {
+      queue.answered(queue.next([], NOW + minute * 60_000)!, { retry_in: 1800, paused: null }, NOW + minute * 60_000)
+    }
+    expect(queue.next([], NOW + 30 * 60_000)?.wakes).toEqual([{ key: cross.key, text: cross.text, age: 1800 }])
   })
 
   it('forgets what is a quarter of an hour old', () => {

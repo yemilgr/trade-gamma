@@ -96,23 +96,31 @@ export function useCompanion(args: Args) {
     fetchCompanionStatus().then(setSpent, () => {})
   }, [on])
 
-  const [queue] = useState(() => new WakeQueue())
+  // Replaced when switched off, so what was still on its way goes to the old one
+  const queue = useRef(new WakeQueue())
   const [proximity] = useState(() => new Proximity())
   const autoBusy = useRef(false)
-  // IB's market hours of the ET date they were asked on; null until answered, when the fixed ones are used
-  const market = useRef<{ date: string; hours: Hours | null }>({ date: '', hours: null })
+  // IB's market hours of the ET date they were asked on. Nothing is asked until
+  // they are answered, lest it be a holiday; with none given, the fixed ones are used
+  const market = useRef<{ date: string; hours: Hours | null; answered: boolean }>({
+    date: '',
+    hours: null,
+    answered: false,
+  })
   const inSession = (now: number) => {
     const date = dateET(new Date(now))
     if (status === 'active' && market.current.date !== date) {
-      market.current = { date, hours: null }
+      market.current = { date, hours: null, answered: false }
       fetchMarketHours().then(
         (hours) => {
-          market.current = { date, hours }
+          market.current = { date, hours, answered: true }
         },
-        () => {},
+        () => {
+          market.current = { date, hours: null, answered: true }
+        },
       )
     }
-    return alerting(status, now, market.current.hours)
+    return market.current.answered && alerting(status, now, market.current.hours)
   }
 
   const watch = useAlerts({
@@ -123,7 +131,7 @@ export function useCompanion(args: Args) {
       // Which opening range it was that was crossed
       const minutes = /or[hl]:(\d+)/.exec(key)?.[1]
       const said = minutes ? `${text} (${minutes}-minute opening range)` : text
-      queue.add({ symbol, key, text: said }, Date.now())
+      queue.current.add({ symbol, key, text: said }, Date.now())
     },
   })
 
@@ -158,15 +166,15 @@ export function useCompanion(args: Args) {
   }
 
   // Asks what waits, one at a time
-  const ask = async (asked: Asking) => {
+  const ask = async (waiting: WakeQueue, asked: Asking) => {
     const now = Date.now()
     const charted = briefingOf(asked.symbol, now)
     // A chart with no candle yet has no price to judge
-    if (charted && charted.price === null) return queue.failed(asked, now)
-    const briefing = charted ?? accountBriefing(asked.symbol, now)
+    if (charted && charted.price === null) return waiting.failed(asked, now)
+    const briefing = charted ?? accountBriefing(asked.symbol, now, todaysCards(cards, now))
     try {
       const answer = await wakeCompanion(briefing, asked.wakes)
-      queue.answered(asked, answer, Date.now())
+      waiting.answered(asked, answer, Date.now())
       setSpent(answer.status)
       setPaused(answer.paused)
       if (answer.retry_in !== null) return
@@ -174,7 +182,7 @@ export function useCompanion(args: Args) {
       const { price, stale, recommendations } = answer
       add(cardsOf(asked.symbol, price, Date.now(), recommendations, { stale, accountOnly: !charted }))
     } catch (failure) {
-      queue.failed(asked, Date.now())
+      waiting.failed(asked, Date.now())
       setError(reasonOf(failure))
     }
   }
@@ -183,13 +191,14 @@ export function useCompanion(args: Args) {
     const now = Date.now()
     if (!on || !inSession(now)) return
     const priceOf = (ticker: string) => args.tickers[ticker]?.spot ?? null
-    for (const near of proximity.look(args.account, priceOf)) queue.add(near, now)
+    for (const near of proximity.look(args.account, priceOf)) queue.current.add(near, now)
     if (autoBusy.current) return
-    const next = queue.next(heldTickers(args.account), now)
+    const waiting = queue.current
+    const next = waiting.next(heldTickers(args.account), now)
     if (!next) return
     autoBusy.current = true
     try {
-      await ask(next)
+      await ask(waiting, next)
     } finally {
       autoBusy.current = false
     }
@@ -201,6 +210,8 @@ export function useCompanion(args: Args) {
   })
   useEffect(() => {
     if (!on) return
+    // Asks for the market's hours ahead of the first tick
+    void latest.current()
     const timer = window.setInterval(() => void latest.current(), TICK_MS)
     return () => window.clearInterval(timer)
   }, [on])
@@ -208,7 +219,7 @@ export function useCompanion(args: Args) {
   // Off, nothing waits: what happened meanwhile is not asked about when back on
   const turn = (next: boolean) => {
     if (!next) {
-      queue.clear()
+      queue.current = new WakeQueue()
       proximity.reset()
       setPaused(null)
     }
@@ -216,10 +227,11 @@ export function useCompanion(args: Args) {
   }
 
   /** An execution of the account, as its fill mark says. */
-  const onFill = (mark: FillMark) => {
+  const onFill = (mark: FillMark, executed: number) => {
     const now = Date.now()
-    const happened = on && inSession(now) ? fillWake(mark, now) : null
-    if (happened) window.setTimeout(() => queue.add(happened, now), FILL_SETTLES_MS)
+    const happened = on && inSession(now) ? fillWake(mark, executed, now) : null
+    const waiting = queue.current
+    if (happened) window.setTimeout(() => waiting.add(happened, now), FILL_SETTLES_MS)
   }
 
   // One of the user's requests about the active chart's ticker: refused, or

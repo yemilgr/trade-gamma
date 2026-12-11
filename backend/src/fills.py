@@ -203,7 +203,8 @@ class Fills:
             log.exception("The fill %s could not be kept for the chart", execution.execId)
             return
         for mark in marks:
-            self.notify({"type": "fill_mark", "mark": mark})
+            # The mark's time is its order's first execution: this one's apart
+            self.notify({"type": "fill_mark", "mark": mark, "executed": int(at.timestamp())})
 
     async def _underlying_at(self, order: tuple, symbol: str, at: datetime) -> float | None:
         """The underlying's price when the order was first filled; None, with a

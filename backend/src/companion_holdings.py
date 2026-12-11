@@ -3,7 +3,7 @@ field by field from the account message, so no account number or balance goes.""
 
 # Closing orders that stop a loss, and those that take a profit; MIT and LIT
 # trigger as a take profit, at their stop price
-STOP_TYPES = ("STP", "STP LMT", "TRAIL", "TRAIL LIMIT")
+LOSS_STOP_TYPES = ("STP", "STP LMT", "TRAIL", "TRAIL LIMIT")
 TOUCH_TYPES = ("MIT", "LIT")
 
 
@@ -32,7 +32,7 @@ def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
         if order["con_id"] != held["id"] or order["side"] != closing or order["parent_id"] in pending:
             continue
         quantity = order["remaining"]
-        if order["type"] in STOP_TYPES:
+        if order["type"] in LOSS_STOP_TYPES:
             trailing = order["type"].startswith("TRAIL")
             stops.append({"price": order["stop"], "quantity": quantity, "trailing": trailing})
         elif order["type"] == "LMT" or order["type"] in TOUCH_TYPES:

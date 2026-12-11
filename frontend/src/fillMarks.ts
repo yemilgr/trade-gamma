@@ -27,7 +27,8 @@ export type FillMark = {
   underlying?: number | null
 }
 
-export type FillMarkMessage = { type: 'fill_mark'; mark: FillMark }
+// executed: when the execution that made or grew the mark happened, Unix seconds
+export type FillMarkMessage = { type: 'fill_mark'; mark: FillMark; executed: number }
 
 /** What a chart shows: a ticker's shares, or one option contract. */
 export type MarkTarget = { kind: 'ticker'; symbol: string } | { kind: 'contract'; conId: number }
