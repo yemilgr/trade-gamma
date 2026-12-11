@@ -206,6 +206,28 @@ _Evitar_: toque, ruptura (que da a entender que se mantiene al otro lado)
 De los gráficos que muestran un ticker en vivo, el de menor intervalo: de sus velas y sus capas salen las Alertas de ese ticker.
 _Evitar_: gráfico activo (que es otro)
 
+### Compañero
+
+**Compañero (Companion)**:
+El agente de IA que, encendido, mira los tickers de los gráficos y las tenencias y hace Recomendaciones según el Playbook. Solo aconseja: no envía, cambia ni cancela órdenes (ADR 0024).
+_Evitar_: bot, robot, señales, copiloto
+
+**Recomendación**:
+La tarjeta del Compañero: una acción (esperar, Apertura larga o corta, parcial, Cierre, mover el stop), sus precios, qué la invalida, la regla del Playbook y la confianza. Nunca lleva cantidad.
+_Evitar_: señal, Alerta (que es un hecho del mercado, sin criterio), orden
+
+**Playbook**:
+El documento del usuario con sus reglas de trading, cada una con su identificador, que el Compañero sigue y cita.
+_Evitar_: estrategia, prompt, skill
+
+**Resumen de mercado (briefing)**:
+Lo que se manda al Compañero en cada llamada: precio, velas, niveles, volumen, muros y tenencias de un ticker, diciendo lo que falta o está viejo.
+_Evitar_: foto (que es la de la cadena de opciones), contexto
+
+**Diario del compañero**:
+El registro de las Recomendaciones y de lo que hizo el precio después. No es un diario de las operaciones del usuario.
+_Evitar_: diario de operaciones, historial
+
 ### Dibujos
 
 **Dibujo**:

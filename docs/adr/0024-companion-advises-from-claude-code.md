@@ -1,0 +1,30 @@
+# 24. The companion only advises, through the user's Claude Code, and its advice is recorded
+
+Date: 2026-12-11 · Status: accepted · Amends 0003: the companion's recommendations are recorded, and holdings are sent to Anthropic
+
+## Context
+
+The user wants an AI companion that watches price, gamma, volume and holdings and recommends entries, partials and exits. The user has a Claude Pro subscription, no Max plan and so no included API credit, and does not want to pay per token.
+
+## Decision
+
+- It advises only. It has no tools, no MCP servers and none of the user's Claude Code settings, so it cannot reach an order, the account or the machine. The user's connectors include order tools.
+- It runs on the user's subscription login through the Agent SDK, behind an interface that an API key engine can replace.
+- Events wake it, with limits the backend enforces; it is not a loop that asks all the time.
+- The page builds the market briefing (as in 0023); the backend adds the holdings, without account number or balances.
+- Recommendations are recorded in SQLite with what the price did next. Quantity, average price and P&L are not recorded, and no session transcript is written.
+
+## Considered options
+
+- **Looping `claude -p` every minute**: about 390 calls a session, out of the same limits the user codes and chats with.
+- **API key**: the documented way for apps, but billed apart from the subscription.
+- **Letting it trade, or prepare orders**: nothing yet shows its advice is any good.
+- **Installing claude-trading-skills**: written for swing and long-term investing over files and screenshots, not live intraday gamma.
+- **Not recording**: no way to tell whether the companion helps.
+
+## Consequences
+
+- Heavy use eats into the user's Claude limits; when they run out the companion stops.
+- Anthropic's docs neither allow nor forbid a personal app on one's own subscription login (read 2026-12-11); the terms may change.
+- Holdings leave the machine each time the companion looks at them.
+- No advice with the app closed.
