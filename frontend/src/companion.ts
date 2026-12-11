@@ -391,6 +391,29 @@ export function withCards(cards: readonly Card[], added: readonly Card[]): Card[
   return [...added, ...cards.filter((card) => !ids.has(card.id))]
 }
 
+type Panel = {
+  on: boolean
+  // The ticker the user's request is about
+  asking: string | null
+  // The tickers it looks at by itself
+  watching: readonly string[]
+  // The active chart's ticker, if a chart shows it live
+  symbol: string | null
+}
+
+/** What the panel says under its buttons, a line at a time. */
+export function panelLines({ on, asking, watching, symbol }: Panel): string[] {
+  if (!on) return ['Off: nothing is asked']
+  return [
+    watching.length ? `Watching ${watching.join(', ')} (9:30–16:00 ET)` : 'Watching nothing: no live chart or holding',
+    asking !== null
+      ? `Analyzing ${asking}…`
+      : symbol !== null
+        ? `Buttons and questions: ${symbol}`
+        : 'The active chart shows no live ticker',
+  ]
+}
+
 /** The day's summary, a line at a time, of its cards; none with no recommendation. */
 export function daySummary(cards: readonly Card[]): string[] {
   const recommended = cards.flatMap((card) => (card.kind === 'recommendation' ? [card] : []))

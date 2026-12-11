@@ -2126,6 +2126,7 @@ function App() {
           onWidth={(width) => setCompanionPanel((before) => ({ ...before, width }))}
           on={companion.on}
           symbol={companion.symbol}
+          watching={companion.watching}
           asking={companion.asking}
           error={companion.error}
           paused={companion.paused}

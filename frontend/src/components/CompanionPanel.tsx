@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { clampCompanionWidth, daySummary, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { clampCompanionWidth, daySummary, panelLines, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 import { RobotGlyph } from './icons.tsx'
 
@@ -10,6 +10,8 @@ type Props = {
   on: boolean
   // The active chart's ticker, if a chart shows it live
   symbol: string | null
+  // The tickers it looks at by itself
+  watching: readonly string[]
   // The ticker the user's request is about
   asking: string | null
   error: string | null
@@ -155,7 +157,7 @@ function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }
 
 /** The trading companion (spec 57, ADR 0024), right of the charts: it only advises. */
 export function CompanionPanel(props: Props) {
-  const { on, symbol, asking, error, paused, spent, cards, onOn, onClose } = props
+  const { on, symbol, watching, asking, error, paused, spent, cards, onOn, onClose } = props
   const [question, setQuestion] = useState('')
   const { shown, edge } = useResize(props.width, props.onWidth)
   const unable = !on || asking !== null || symbol === null
@@ -203,13 +205,11 @@ export function CompanionPanel(props: Props) {
           Pre-market brief
         </button>
       </div>
-      <p className="companion-status companion-note" role="status">
-        {asking !== null
-          ? `Analyzing ${asking}…`
-          : !on
-            ? 'Off: nothing is asked'
-            : (symbol ?? 'The active chart shows no live ticker')}
-      </p>
+      <div className="companion-status companion-note" role="status">
+        {panelLines({ on, asking, watching, symbol }).map((line) => (
+          <div key={line}>{line}</div>
+        ))}
+      </div>
       {error && (
         <p className="companion-error" role="alert">
           {error}

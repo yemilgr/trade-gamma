@@ -8,6 +8,7 @@ import {
   daySummary,
   earlierQuestions,
   loadCompanionPanel,
+  panelLines,
   popupText,
   premarketRefusal,
   replyCard,
@@ -406,6 +407,29 @@ describe('withCards', () => {
     const read = withJournal([], [row(7)])
     const arrived = cardsOf('SPY', 600, NOW, [{ ...wait('row 7'), id: 7 }])
     expect(withCards(read, arrived)).toEqual(arrived)
+  })
+})
+
+describe('panelLines', () => {
+  const on = { on: true, asking: null, watching: ['QQQ', 'SPY'], symbol: 'QQQ' }
+
+  it('says what it watches apart from what the buttons are about', () => {
+    expect(panelLines(on)).toEqual(['Watching QQQ, SPY (9:30–16:00 ET)', 'Buttons and questions: QQQ'])
+  })
+
+  it('says when it has nothing to watch or to be asked about', () => {
+    expect(panelLines({ ...on, watching: [], symbol: null })).toEqual([
+      'Watching nothing: no live chart or holding',
+      'The active chart shows no live ticker',
+    ])
+  })
+
+  it('says what it is analyzing', () => {
+    expect(panelLines({ ...on, asking: 'SPY' })).toEqual(['Watching QQQ, SPY (9:30–16:00 ET)', 'Analyzing SPY…'])
+  })
+
+  it('says nothing is asked while off', () => {
+    expect(panelLines({ ...on, on: false })).toEqual(['Off: nothing is asked'])
   })
 })
 

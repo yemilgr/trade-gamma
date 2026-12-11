@@ -177,6 +177,8 @@ export function useCompanion(args: Args) {
     },
   })
 
+  // What it looks at by itself: the tickers the charts show live, and those held
+  const watching = [...new Set([...watchedCharts(charts).map((chart) => chart.symbol), ...heldTickers(args.account)])]
   const shown = charts[active]?.shownSymbol ?? null
   const symbol = shown !== null && sourceChart(watchedCharts(charts), shown) ? shown : null
 
@@ -336,6 +338,7 @@ export function useCompanion(args: Args) {
     on,
     setOn: turn,
     symbol,
+    watching,
     asking,
     error,
     paused,
