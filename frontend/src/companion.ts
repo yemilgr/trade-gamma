@@ -1,7 +1,7 @@
 // The trading companion's page side (spec 57, ADR 0024): the market briefing
 // it is asked to judge, built here since the candle levels and walls are only
 // worked out in the page (as in ADR 0023), and its cards: recommendations and
-// replies. Pure but for loadCompanionOpen and saveCompanionOpen.
+// replies, those the journal holds among them. Pure but for loadCompanionOpen and saveCompanionOpen.
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
@@ -12,7 +12,7 @@ import type { LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { regularCandles } from './premarket.ts'
-import { dateET, timeET } from './time.ts'
+import { clockET, dateET, timeET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -38,12 +38,35 @@ type Shown = {
   stale: boolean
 }
 
+// Which of the stop and the target the price touched first, as the journal says
+export type Touched = 'target' | 'stop' | 'both' | 'neither'
+
+/** A recommendation as the backend gives it: id is its place in the journal. */
+export type Recorded = Recommendation & { id?: number | null }
+
 export type RecommendationCard = Shown &
   Recommendation & {
     kind: 'recommendation'
     // The ticker was on no chart: judged from the holdings alone
     accountOnly: boolean
+    // None if it couldn't be recorded: it can't be marked then
+    journalId: number | null
+    useful: boolean | null
+    firstTouch: Touched | null
   }
+
+/** A recommendation as the journal holds it. */
+export type JournalRow = Recommendation & {
+  id: number
+  symbol: string
+  // ms
+  time: number
+  price: number | null
+  stale: boolean
+  account_only: boolean
+  first_touch: Touched | null
+  useful: boolean | null
+}
 
 /** A reply in words: to a question (title), or the pre-market brief. */
 export type ReplyCard = Shown & { kind: 'reply'; title: string; text: string; question: boolean }
@@ -303,6 +326,9 @@ export function premarketRefusal(asked: Asked): string | null {
   return unready(asked) ?? (session === 'open' || session === 'post' ? 'The pre-market brief is for before the open' : null)
 }
 
+/** A price as the companion's cards and popups say it. */
+export const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
+
 let cardsMade = 0
 
 const shownAs = (symbol: string, price: number | null, time: number, stale: boolean): Shown => ({
@@ -318,15 +344,59 @@ export function cardsOf(
   symbol: string,
   price: number | null,
   time: number,
-  recommendations: readonly Recommendation[],
+  recommendations: readonly Recorded[],
   { stale = false, accountOnly = false } = {},
 ): RecommendationCard[] {
-  return recommendations.map((one) => ({
+  return recommendations.map(({ id = null, ...one }) => ({
     ...one,
     ...shownAs(symbol, price, time, stale),
+    // The same card as the journal's row, when that comes
+    ...(id === null ? {} : { id: journalKey(id) }),
     kind: 'recommendation',
     accountOnly,
+    journalId: id,
+    useful: null,
+    firstTouch: null,
   }))
+}
+
+const journalKey = (id: number) => `journal-${id}`
+
+const cardOfRow = (row: JournalRow): RecommendationCard => {
+  const { id, symbol, time, price, stale, account_only, first_touch, useful, ...recommendation } = row
+  const [card] = cardsOf(symbol, price, time, [{ ...recommendation, id }], { stale, accountOnly: account_only })
+  return { ...card, useful, firstTouch: first_touch }
+}
+
+/**
+ * The cards with the journal's rows: one already shown takes its mark and
+ * outcome, one not shown (after a reload, or answered to another page) is
+ * added. The newest first.
+ */
+export function withJournal(cards: readonly Card[], rows: readonly JournalRow[]): Card[] {
+  const byKey = new Map(rows.map((row) => [journalKey(row.id), row]))
+  const shown = cards.map((card) => {
+    const row = byKey.get(card.id)
+    byKey.delete(card.id)
+    if (!row || card.kind !== 'recommendation') return card
+    return { ...card, useful: row.useful, firstTouch: row.first_touch }
+  })
+  return [...shown, ...[...byKey.values()].map(cardOfRow)].sort((a, b) => b.time - a.time)
+}
+
+/** The day's summary, a line at a time, of its cards; none with no recommendation. */
+export function daySummary(cards: readonly Card[]): string[] {
+  const recommended = cards.flatMap((card) => (card.kind === 'recommendation' ? [card] : []))
+  const count = recommended.length
+  if (count === 0) return []
+  const touched = (one: Touched) => recommended.filter((card) => card.firstTouch === one).length
+  const marked = (useful: boolean) => recommended.filter((card) => card.useful === useful).length
+  const both = touched('both')
+  return [
+    `Today: ${count} recommendation${count === 1 ? '' : 's'}`,
+    `${touched('target')} target · ${touched('stop')} stop · ${touched('neither')} neither${both ? ` · ${both} both` : ''}`,
+    `${marked(true)} useful · ${marked(false)} not useful`,
+  ]
 }
 
 export function replyCard(
@@ -373,6 +443,23 @@ export function statusLines({ automatic_calls, daily_calls, usage }: CompanionSt
     usage.seven_day && `${usage.seven_day.percent}% of the week`,
   ].filter(Boolean)
   return [`${automatic_calls} / ${daily_calls} automatic calls`, ...(used.length ? [`Used: ${used.join(' · ')}`] : [])]
+}
+
+// The actions on a holding, and where each one's price is said
+const ON_A_HOLDING: Partial<Record<Recommendation['action'], (card: Recommendation) => [string, number | null]>> = {
+  'Take partial': ({ target }) => ['at', target],
+  'Move stop': ({ stop }) => ['to', stop],
+  Close: () => ['', null],
+}
+
+/** What pops up of a recommendation about a holding; null for any other, which stays in the panel. */
+export function popupText(card: RecommendationCard): string | null {
+  const priceOf = ON_A_HOLDING[card.action]
+  if (!priceOf) return null
+  const [word, price] = priceOf(card)
+  const at = price === null ? '' : ` ${word} ${priceText(price)}`
+  const rule = card.rule && ` (${card.rule})`
+  return `${card.symbol}: ${card.action}${at}${rule} · ${clockET(card.time / 1000)} ET${card.stale ? ' · stale' : ''}`
 }
 
 const KEY = 'companion'

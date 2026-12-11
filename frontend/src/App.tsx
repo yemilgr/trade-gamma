@@ -1340,6 +1340,7 @@ function App() {
     tickers,
     loaded,
     drawingsOf,
+    onHolding: noticeAlert,
   })
   // After the machine slept, or the page was out of sight a while, the charts
   // may have missed candles: load them again
@@ -2128,6 +2129,7 @@ function App() {
           paused={companion.paused}
           spent={companion.spent}
           cards={companion.cards}
+          onMark={companion.mark}
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}
           onPremarket={() => void companion.premarket()}

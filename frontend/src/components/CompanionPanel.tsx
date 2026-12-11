@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { daySummary, priceText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 
 type Props = {
@@ -15,6 +15,8 @@ type Props = {
   spent: CompanionStatus | null
   // The day's, the newest first
   cards: readonly Card[]
+  // Marks a recommendation useful or not; null unmarks it
+  onMark: (card: Recommended, useful: boolean | null) => void
   onOn: (on: boolean) => void
   onAnalyze: () => void
   onPremarket: () => void
@@ -28,20 +30,23 @@ const TONES: Partial<Record<Recommended['action'], string>> = {
   'Open Short': 'companion-short',
 }
 
-const price = (value: number) => value.toFixed(value < 1 ? 4 : 2)
-
 function CardHead({ card, title, tone }: { card: Card; title: string; tone?: string }) {
   return (
     <div className="companion-card-head">
       <strong className={tone}>{title}</strong>
       <span>
-        {card.symbol} {card.price !== null && price(card.price)} · {timeET(card.time / 1000)} ET
+        {card.symbol} {card.price !== null && priceText(card.price)} · {timeET(card.time / 1000)} ET
       </span>
     </div>
   )
 }
 
-function CompanionCard({ card }: { card: Card }) {
+const MARKS = [
+  ['Useful', true],
+  ['Not useful', false],
+] as const
+
+function CompanionCard({ card, onMark }: { card: Card; onMark: Props['onMark'] }) {
   const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
   if (card.kind === 'reply') {
     return (
@@ -67,7 +72,7 @@ function CompanionCard({ card }: { card: Card }) {
               value !== null && (
                 <div key={name}>
                   <dt>{name}</dt>
-                  <dd>{price(value)}</dd>
+                  <dd>{priceText(value)}</dd>
                 </div>
               ),
           )}
@@ -83,6 +88,21 @@ function CompanionCard({ card }: { card: Card }) {
         <p className="companion-note">From the account alone: {card.symbol} is on no live chart</p>
       )}
       {stale}
+      {card.journalId !== null && (
+        <div className="companion-marks">
+          {MARKS.map(([name, useful]) => (
+            <button
+              key={name}
+              type="button"
+              className="menu-button"
+              aria-pressed={card.useful === useful}
+              onClick={() => onMark(card, card.useful === useful ? null : useful)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
     </li>
   )
 }
@@ -144,7 +164,7 @@ export function CompanionPanel(props: Props) {
       ) : (
         <ul className="companion-cards">
           {cards.map((card) => (
-            <CompanionCard key={card.id} card={card} />
+            <CompanionCard key={card.id} card={card} onMark={props.onMark} />
           ))}
         </ul>
       )}
@@ -162,12 +182,11 @@ export function CompanionPanel(props: Props) {
             Ask
           </button>
         </form>
-        {spent &&
-          statusLines(spent).map((line) => (
-            <p key={line} className="companion-note">
-              {line}
-            </p>
-          ))}
+        {[...daySummary(cards), ...(spent ? statusLines(spent) : [])].map((line) => (
+          <p key={line} className="companion-note">
+            {line}
+          </p>
+        ))}
       </div>
     </aside>
   )

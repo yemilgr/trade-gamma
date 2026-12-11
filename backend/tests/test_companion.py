@@ -26,6 +26,8 @@ TAKE_PARTIAL = {
 
 
 class FakeEngine:
+    model = "fake-model"
+
     def __init__(self, *answers):
         self.answers = list(answers)
         # What its last answer said of the subscription's windows
@@ -61,6 +63,11 @@ def answer_with(*recommendations) -> str:
     return json.dumps({"recommendations": list(recommendations)})
 
 
+def recommended(answer: dict) -> list[dict]:
+    """The recommendations of an answer, without their place in the journal."""
+    return [{key: value for key, value in one.items() if key != "id"} for one in answer["recommendations"]]
+
+
 BRIEFING = {"symbol": "SPY", "price": 599.9, "vwap": 598.2}
 
 
@@ -77,7 +84,7 @@ def test_analyze_gives_what_the_engine_recommends_of_the_briefing(analyze):
     engine = FakeEngine(answer_with(TAKE_PARTIAL))
     response = analyze(engine)
     assert response.status_code == 200
-    assert response.json()["recommendations"] == [TAKE_PARTIAL]
+    assert recommended(response.json()) == [TAKE_PARTIAL]
     system, prompt = engine.calls[0]
     assert "E1." in system  # the playbook
     assert json.loads(prompt).items() >= BRIEFING.items()
@@ -97,7 +104,7 @@ def test_the_playbook_is_made_from_the_default_and_read_again_at_each_call(analy
 
 def test_a_fenced_answer_is_read(analyze):
     response = analyze(FakeEngine(f"```json\n{answer_with(TAKE_PARTIAL)}\n```"))
-    assert response.json()["recommendations"] == [TAKE_PARTIAL]
+    assert recommended(response.json()) == [TAKE_PARTIAL]
 
 
 @pytest.mark.parametrize(
@@ -281,7 +288,7 @@ def wake(client, *wakes, briefing=BRIEFING) -> dict:
 def test_an_event_is_judged_and_said_what_woke_it(app):
     client, engine = app()
     answer = wake(client, CROSS, WALL)
-    assert answer["recommendations"] == [TAKE_PARTIAL]
+    assert recommended(answer) == [TAKE_PARTIAL]
     assert (answer["retry_in"], answer["paused"], answer["stale"]) == (None, None, False)
     assert sent(engine)["woken_by"] == f"{CROSS['text']}; {WALL['text']}"
 

@@ -4,14 +4,18 @@ import {
   buildBriefing,
   accountBriefing,
   cardsOf,
+  daySummary,
   earlierQuestions,
   loadCompanionOpen,
+  popupText,
   premarketRefusal,
   replyCard,
   saveCompanionOpen,
   statusLines,
   todaysCards,
+  withJournal,
   type BriefingSource,
+  type JournalRow,
   type Recommendation,
 } from './companion.ts'
 import { NOTHING_LOADED } from './loaded.ts'
@@ -343,6 +347,85 @@ describe('todaysCards', () => {
   it('gives each card its own id', () => {
     const cards = cardsOf('SPY', 600, NOW, [wait('a'), wait('b')])
     expect(new Set(cards.map((card) => card.id)).size).toBe(2)
+  })
+})
+
+describe('popupText', () => {
+  const popped = (action: Recommendation['action'], prices: Partial<Recommendation> = {}, stale = false) =>
+    popupText(cardsOf('SPY', 600, NOW, [{ ...wait('why'), rule: 'S1', ...prices, action }], { stale })[0])
+
+  it("says what to do with a holding, at what price and by which rule", () => {
+    expect(popped('Take partial', { target: 600.5 })).toBe('SPY: Take partial at 600.50 (S1) · 10:42:07 ET')
+    expect(popped('Move stop', { stop: 598 })).toBe('SPY: Move stop to 598.00 (S1) · 10:42:07 ET')
+    expect(popped('Close', { rule: '' })).toBe('SPY: Close · 10:42:07 ET')
+  })
+
+  it('says when it is over an old price', () => {
+    expect(popped('Close', {}, true)).toBe('SPY: Close (S1) · 10:42:07 ET · stale')
+  })
+
+  it('is nothing for what is not about a holding', () => {
+    for (const action of ['Wait', 'Open Long', 'Open Short'] as const) expect(popped(action)).toBeNull()
+  })
+})
+
+const row = (id: number, extra: Partial<JournalRow> = {}): JournalRow => ({
+  ...wait(`row ${id}`),
+  id,
+  symbol: 'SPY',
+  time: NOW,
+  price: 600,
+  stale: false,
+  account_only: false,
+  first_touch: null,
+  useful: null,
+  ...extra,
+})
+
+describe("the journal's rows", () => {
+  it('are the cards again after a reload, the newest first', () => {
+    const cards = withJournal([], [row(1, { time: NOW - 60_000 }), row(2, { account_only: true })])
+    expect(cards.map((card) => card.symbol)).toEqual(['SPY', 'SPY'])
+    expect(cards[0]).toMatchObject({ kind: 'recommendation', journalId: 2, why: 'row 2', accountOnly: true })
+    expect(cards[1]).toMatchObject({ journalId: 1, time: NOW - 60_000 })
+  })
+
+  it('bring what is new of a card already shown, which stays as it was, and keep the replies', () => {
+    const shown = cardsOf('SPY', 600, NOW + 5000, [{ ...wait('shown'), id: 7 }])
+    const reply = replyCard('SPY', 600, NOW + 9000, 'Pre-market brief', 'plan', {})
+    const cards = withJournal([reply, ...shown], [row(7, { useful: true, first_touch: 'target' })])
+    expect(cards).toEqual([reply, { ...shown[0], useful: true, firstTouch: 'target' }])
+    expect(withJournal(cards, [row(7)]).map((card) => card.id)).toEqual(cards.map((card) => card.id))
+  })
+})
+
+describe('daySummary', () => {
+  it('counts the recommendations, what was touched first and the marks', () => {
+    const rows = [
+      row(1, { first_touch: 'target', useful: true }),
+      row(2, { first_touch: 'target', useful: false }),
+      row(3, { first_touch: 'stop', useful: true }),
+      row(4, { first_touch: 'neither' }),
+      row(5),
+    ]
+    const reply = replyCard('SPY', 600, NOW, 'Pre-market brief', 'plan', {})
+    expect(daySummary(withJournal([reply], rows))).toEqual([
+      'Today: 5 recommendations',
+      '2 target · 1 stop · 1 neither',
+      '2 useful · 1 not useful',
+    ])
+  })
+
+  it('says both only when there is one', () => {
+    expect(daySummary(withJournal([], [row(1, { first_touch: 'both' })]))).toEqual([
+      'Today: 1 recommendation',
+      '0 target · 0 stop · 0 neither · 1 both',
+      '0 useful · 0 not useful',
+    ])
+  })
+
+  it('is nothing with no recommendation', () => {
+    expect(daySummary([])).toEqual([])
   })
 })
 

@@ -4,4 +4,8 @@
 
 **Blocked by:** 04, 05, 06, 07
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11.

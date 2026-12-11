@@ -67,6 +67,8 @@ def windows_of(event: RateLimitEvent) -> dict[str, Window]:
 
 
 class ClaudeEngine:
+    model = MODEL
+
     def __init__(self, cwd: Path):
         self.cwd = cwd
         self.usage: dict[str, Window] = {}

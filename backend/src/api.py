@@ -31,6 +31,7 @@ from .companion import (
     UnreadableAnswer,
     Wakes,
 )
+from .companion_journal import Journal, Mark
 from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
@@ -357,12 +358,14 @@ def create_app(
     account = AccountStream(
         connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
     )
+    journal = Journal(store, candle_cache, now=now)
     companion = Companion(
         engine or ClaudeEngine(config.db_path.with_name("companion")),
         config.db_path.with_name("playbook.md"),
         account.last,
         lambda: settings.effective,
         now,
+        journal,
     )
     closer = Closer(
         connection.ib,
@@ -986,6 +989,19 @@ def create_app(
     async def wake_companion(woken: Wakes):
         """What happened to a ticker, judged if the limits allow a call."""
         return await companion.wake(woken)
+
+    @app.get("/api/companion/journal")
+    async def companion_journal():
+        """The day's recommendations; what the price did since is worked out
+        after answering."""
+        journal.settle_soon()
+        return await journal.today()
+
+    @app.put("/api/companion/journal/{recommendation_id}", status_code=204, response_model=None)
+    async def mark_recommendation(recommendation_id: int, mark: Mark):
+        """Whether the user found a recommendation useful; null unmarks it."""
+        if not await journal.mark(recommendation_id, mark.useful):
+            return JSONResponse({"error": "No such recommendation"}, status_code=404)
 
     @app.get("/api/companion/status")
     async def companion_status():

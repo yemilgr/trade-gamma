@@ -4127,3 +4127,8 @@ tr:hover .account-close button:disabled {
 .companion-prices dd {
   margin: 0;
 }
+
+.companion-marks {
+  display: flex;
+  gap: 8px;
+}

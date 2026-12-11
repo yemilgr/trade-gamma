@@ -1,8 +1,9 @@
 // The page's asking of the companion (spec 57): what the user asks about the
 // active chart's ticker, and what wakes it by itself about the tickers the
-// charts show and the account holds. A ticker is briefed from its source chart,
-// and the day's cards are in memory. The rules are in companion.ts and
-// companionEvents.ts, the limits in the backend.
+// charts show and the account holds. A ticker is briefed from its source chart.
+// The day's recommendations come back from the backend's journal; the replies
+// are in memory. The rules are in companion.ts and companionEvents.ts, the
+// limits in the backend.
 
 import { useEffect, useRef, useState } from 'react'
 import { alerting, sourceChart, watchedCharts, type ShownChart } from './alerts.ts'
@@ -10,7 +11,9 @@ import {
   analyzeBriefing,
   askCompanion,
   fetchCompanionStatus,
+  fetchJournal,
   fetchMarketHours,
+  markRecommendation,
   premarketBrief,
   reasonOf,
   wakeCompanion,
@@ -21,11 +24,14 @@ import {
   buildBriefing,
   cardsOf,
   earlierQuestions,
+  popupText,
   premarketRefusal,
   replyCard,
   todaysCards,
+  withJournal,
   type Card,
   type CompanionStatus,
+  type RecommendationCard,
 } from './companion.ts'
 import {
   COMPANION_WATCH,
@@ -67,6 +73,8 @@ type Args = {
   tickers: TickersData
   loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
+  // Pops up and sounds what is recommended about a holding, as an alert does
+  onHolding: (text: string) => void
 }
 
 export function useCompanion(args: Args) {
@@ -81,17 +89,44 @@ export function useCompanion(args: Args) {
   const [paused, setPaused] = useState<string | null>(null)
   const [spent, setSpent] = useState<CompanionStatus | null>(null)
   const [cards, setCards] = useState<Card[]>([])
-  const add = (added: Card[]) => setCards((before) => todaysCards([...added, ...before], Date.now()))
-  // Yesterday's go, with the app left open overnight
+  const add = (added: Card[]) => {
+    setCards((before) => todaysCards([...added, ...before], Date.now()))
+    for (const card of added) {
+      const popup = card.kind === 'recommendation' ? popupText(card) : null
+      if (popup) args.onHolding(popup)
+    }
+  }
+  // Each minute the journal is read again, for the cards after a reload and
+  // what the price did since; yesterday's cards go, with the app left open
+  // overnight
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const read = () => {
       setCards((before) => {
         const today = todaysCards(before, Date.now())
         return today.length === before.length ? before : today
       })
-    }, 60_000)
+      fetchJournal().then(
+        (rows) => setCards((before) => todaysCards(withJournal(before, rows), Date.now())),
+        () => {},
+      )
+    }
+    read()
+    const timer = window.setInterval(read, 60_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  const setUseful = (id: string, useful: boolean | null) =>
+    setCards((before) =>
+      before.map((card) => (card.id === id && card.kind === 'recommendation' ? { ...card, useful } : card)),
+    )
+  const mark = (card: RecommendationCard, useful: boolean | null) => {
+    if (card.journalId === null) return
+    setUseful(card.id, useful)
+    markRecommendation(card.journalId, useful).catch((failure: unknown) => {
+      setUseful(card.id, card.useful)
+      setError(reasonOf(failure))
+    })
+  }
   useEffect(() => {
     fetchCompanionStatus().then(setSpent, () => {})
   }, [on])
@@ -299,6 +334,7 @@ export function useCompanion(args: Args) {
     paused,
     spent,
     cards,
+    mark,
     analyzeNow,
     premarket,
     question,

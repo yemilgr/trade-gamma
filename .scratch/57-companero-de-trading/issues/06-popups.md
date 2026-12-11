@@ -4,4 +4,9 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. The popup goes through the alerts' own path (`noticeAlert`), so it follows their Sound and notification switches too.
+- Not seen popping up in the running app: that needs an answer over live data (ticket 09).

@@ -4,4 +4,11 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. The outcomes are worked out when a page reads the journal (each minute while the app is open), at most every 5 minutes.
+- Only a stop and target on either side of the ticker's price are followed: an option's premium is not.
+- An execution is recorded as `an execution`, without its text. The model is told not to say quantity, average price or P&L in `why`, which nothing enforces.
+- The journal's restore, marks and summary were checked in a browser with seeded rows; the outcomes only against the fake IB.

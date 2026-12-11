@@ -13,6 +13,7 @@ from typing import Annotated, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
 
 from .companion_holdings import holdings_of
+from .companion_journal import Journal
 from .config import Config
 from .models import ET
 
@@ -52,6 +53,8 @@ class Window:
 
 
 class Engine(Protocol):
+    # The model it asks, as the journal notes it
+    model: str
     # What the last answer said of the subscription, by window (WINDOWS)
     usage: dict[str, Window]
 
@@ -137,9 +140,17 @@ class Status(BaseModel):
     usage: dict[str, Usage | None]
 
 
-class Analysis(Answer):
+class Recorded(Recommendation):
+    """A recommendation as the page gets it, with its place in the journal;
+    None if it couldn't be written there."""
+
+    id: int | None = None
+
+
+class Analysis(BaseModel):
     """An answer as the page gets it, with the price it was judged at."""
 
+    recommendations: list[Recorded]
     price: float | None
     stale: bool = False
     status: Status
@@ -165,6 +176,8 @@ INSTRUCTIONS = """You are an intraday trading companion. You only advise: you ca
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
 Never invent data the briefing says is missing or stale. Answer in English, briefly.
+The entry, stop and target are prices of the ticker, never of an option.
+Your words are kept: never say in them a holding's quantity, average price or P&L.
 If no rule applies, recommend nothing: an empty list.
 """
 
@@ -204,6 +217,12 @@ def _unfenced(text: str) -> str:
     if text.startswith("```"):
         text = text.partition("\n")[2].removesuffix("```")
     return text
+
+
+def _kept(wake: Wake) -> str:
+    """What the journal says of a wake: an execution's text has the quantity
+    and the price, which are not recorded (ADR 0024)."""
+    return "an execution" if wake.key.startswith("fill:") else wake.text
 
 
 class CallCount:
@@ -249,7 +268,9 @@ class Companion:
         account: Callable[[], dict | None],
         limits: Callable[[], Config],
         now: Callable[[], datetime],
+        journal: Journal,
     ):
+        self.journal = journal
         self.engine = engine
         self.playbook = playbook
         self.account = account
@@ -277,14 +298,24 @@ class Companion:
 
     async def analyze(self, briefing: Briefing) -> Analysis:
         received = self.now()
+        account_only = briefing.price is None
         briefing = self._with_holdings(briefing)
         async with self._calling:
             answer = await self._recommend(briefing)
+        stale = self._stale(received)
         # What the user asks for always gets an answer
+        recommendations = await self._record(
+            answer.recommendations or [NOTHING_TO_DO],
+            briefing,
+            received,
+            woken_by=str((briefing.model_extra or {}).get("woken_by") or ""),
+            stale=stale,
+            account_only=account_only,
+        )
         return Analysis(
-            recommendations=answer.recommendations or [NOTHING_TO_DO],
+            recommendations=recommendations,
             price=briefing.price,
-            stale=self._stale(received),
+            stale=stale,
             status=self.status(),
         )
 
@@ -341,13 +372,39 @@ class Companion:
         what = "; ".join(wake.text for wake in events or [review])
         async with self._calling:
             answer = await self._recommend(briefing.model_copy(update={"woken_by": what}))
+        stale = self._stale(received)
         # By itself it says nothing unless there is something to do
+        recommendations = await self._record(
+            [r for r in answer.recommendations if r.action != "Wait" and r.rule.strip()],
+            briefing,
+            received,
+            woken_by="; ".join(_kept(wake) for wake in events or [review]),
+            stale=stale,
+            account_only=woken.briefing.price is None,
+        )
         return Woken(
-            recommendations=[r for r in answer.recommendations if r.action != "Wait" and r.rule.strip()],
+            recommendations=recommendations,
             price=briefing.price,
-            stale=self._stale(received),
+            stale=stale,
             status=self.status(),
         )
+
+    async def _record(
+        self,
+        recommendations: list[Recommendation],
+        briefing: Briefing,
+        received: datetime,
+        **noted,
+    ) -> list[Recorded]:
+        ids = await self.journal.record(
+            [one.model_dump() for one in recommendations],
+            symbol=briefing.symbol,
+            price=briefing.price,
+            at=received,
+            model=self.engine.model,
+            **noted,
+        )
+        return [Recorded(**one.model_dump(), id=i) for one, i in zip(recommendations, ids, strict=True)]
 
     def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
         served = self._served.get((symbol, wake.key))

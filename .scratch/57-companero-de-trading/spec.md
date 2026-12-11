@@ -1,6 +1,6 @@
 # 57. Compañero de trading
 
-Estado: implementados los tickets 02 a 05; faltan los popups, el diario, la documentación y la prueba con mercado abierto (06 a 09).
+Estado: implementados los tickets 02 a 08; falta la prueba con mercado abierto (09).
 
 Un agente de IA en un panel lateral que mira el precio, el GEX, el volumen y las tenencias abiertas, y recomienda entradas, parciales, cierres y cambios de stop según el playbook del usuario. Solo aconseja: nunca envía, cambia ni cancela una orden. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Compañero**, **Recomendación**, **Playbook**, **Resumen de mercado**, **Diario del compañero**, **Alerta**, **Gráfico fuente**, **Tenencia**, **Ticker cargado**). ADR: [0024](../../docs/adr/0024-companion-advises-from-claude-code.md); también 0001, 0003, 0013 y 0023. UI en inglés (ADR 0001).
 

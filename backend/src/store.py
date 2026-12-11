@@ -129,6 +129,35 @@ CREATE TABLE IF NOT EXISTS watchlist (
   position INTEGER NOT NULL
 );
 
+-- The companion's journal (spec 57, ADR 0024): never a quantity, an average
+-- price or a P&L. time is Unix milliseconds; settled, that nothing more of
+-- its outcome is to be learnt
+CREATE TABLE IF NOT EXISTS recommendation (
+  id           INTEGER PRIMARY KEY,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  symbol       TEXT NOT NULL,
+  price        REAL,
+  action       TEXT NOT NULL,
+  entry        REAL,
+  stop         REAL,
+  target       REAL,
+  invalidation TEXT NOT NULL,
+  rule         TEXT NOT NULL,
+  confidence   TEXT NOT NULL,
+  why          TEXT NOT NULL,
+  woken_by     TEXT NOT NULL,
+  model        TEXT NOT NULL,
+  stale        INTEGER NOT NULL,
+  account_only INTEGER NOT NULL,
+  price_15     REAL,
+  price_60     REAL,
+  first_touch  TEXT,
+  useful       INTEGER,
+  settled      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS recommendation_session ON recommendation (session_date);
+
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -237,6 +266,24 @@ class Store:
     async def delete_drawing(self, symbol: str, drawing_id: str):
         """Delete a drawing of symbol, if there is one with this id."""
         await asyncio.to_thread(self._delete_drawings, symbol, drawing_id)
+
+    async def record_recommendations(self, rows: list[dict]) -> list[int]:
+        """Record rows (the recommendation table's columns), and return their ids."""
+        return await asyncio.to_thread(self._record_recommendations, rows)
+
+    async def recommendations(self, session: date) -> list[dict]:
+        """The recommendations of an ET day, the newest first."""
+        return await asyncio.to_thread(
+            self._recommendations, "session_date = ?", (session.isoformat(),)
+        )
+
+    async def unsettled_recommendations(self) -> list[dict]:
+        """Those whose outcome is still to be learnt, of any day."""
+        return await asyncio.to_thread(self._recommendations, "settled = 0", ())
+
+    async def update_recommendation(self, recommendation_id: int, values: dict) -> bool:
+        """Set values (columns) of a recommendation; False if there is none."""
+        return await asyncio.to_thread(self._update_recommendation, recommendation_id, values)
 
     async def kept_state(self) -> dict[str, object]:
         """The kept state (ADR 0013): every key held, with its JSON value."""
@@ -613,6 +660,34 @@ class Store:
                 db.execute(
                     "DELETE FROM drawing WHERE symbol = ? AND id = ?", (symbol, drawing_id)
                 )
+
+    def _record_recommendations(self, rows: list[dict]) -> list[int]:
+        with closing(self._connect()) as db, db:
+            return [
+                db.execute(
+                    f"INSERT INTO recommendation ({', '.join(row)})"
+                    f" VALUES ({', '.join('?' * len(row))})",
+                    tuple(row.values()),
+                ).lastrowid
+                for row in rows
+            ]
+
+    def _recommendations(self, where: str, values: tuple) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            found = db.execute(
+                f"SELECT * FROM recommendation WHERE {where} ORDER BY time DESC, id DESC", values
+            ).fetchall()
+        return [dict(row) for row in found]
+
+    def _update_recommendation(self, recommendation_id: int, values: dict) -> bool:
+        with closing(self._connect()) as db, db:
+            updated = db.execute(
+                f"UPDATE recommendation SET {', '.join(f'{name} = ?' for name in values)}"
+                " WHERE id = ?",
+                (*values.values(), recommendation_id),
+            )
+            return updated.rowcount > 0
 
     def _kept_state(self) -> dict[str, object]:
         with closing(self._connect()) as db:

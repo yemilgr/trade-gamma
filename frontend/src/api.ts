@@ -1,4 +1,4 @@
-import type { Briefing, CompanionStatus, Recommendation } from './companion.ts'
+import type { Briefing, CompanionStatus, JournalRow, Recorded } from './companion.ts'
 import type { Wake } from './companionEvents.ts'
 import type { Hours } from './marketStatus.ts'
 import type {
@@ -389,7 +389,7 @@ export function placeBracket(
 type CompanionAnswer = { price: number | null; stale: boolean; status: CompanionStatus }
 
 /** What the companion recommends of a ticker's briefing (spec 57). */
-export function analyzeBriefing(briefing: Briefing): Promise<CompanionAnswer & { recommendations: Recommendation[] }> {
+export function analyzeBriefing(briefing: Briefing): Promise<CompanionAnswer & { recommendations: Recorded[] }> {
   return post('/api/companion/analyze', briefing)
 }
 
@@ -397,7 +397,7 @@ export function analyzeBriefing(briefing: Briefing): Promise<CompanionAnswer & {
 export function wakeCompanion(
   briefing: Briefing,
   wakes: Wake[],
-): Promise<CompanionAnswer & { recommendations: Recommendation[]; retry_in: number | null; paused: string | null }> {
+): Promise<CompanionAnswer & { recommendations: Recorded[]; retry_in: number | null; paused: string | null }> {
   return post('/api/companion/wake', { briefing, wakes })
 }
 
@@ -411,6 +411,15 @@ export function askCompanion(
 
 export function premarketBrief(briefing: Briefing): Promise<CompanionAnswer & { answer: string }> {
   return post('/api/companion/premarket', briefing)
+}
+
+/** The day's recommendations, with what the price did since as far as known. */
+export function fetchJournal(): Promise<JournalRow[]> {
+  return get('/api/companion/journal')
+}
+
+export function markRecommendation(id: number, useful: boolean | null): Promise<void> {
+  return write('PUT', `/api/companion/journal/${id}`, { useful })
 }
 
 export function fetchCompanionStatus(): Promise<CompanionStatus> {

@@ -15,6 +15,7 @@ Backend en FastAPI con [ib_async](https://ib-async.readthedocs.io/); frontend en
 - Suscripciones de datos de mercado en IB para lo que quieras ver. El mapa de liquidez necesita datos de profundidad (Level 2) y solo muestra la liquidez de las bolsas contratadas.
 - [uv](https://docs.astral.sh/uv/) (instala Python 3.13) y Node.js con npm.
 - macOS, para la app de escritorio.
+- Para el **Companion**, [Claude Code](https://claude.com/claude-code) instalado y con la sesión iniciada en tu suscripción. Es opcional: sin él, el resto funciona igual.
 
 ## Primeros pasos
 
@@ -118,6 +119,19 @@ Antes de enviar, el diálogo de apertura muestra el precio, el coste y, si está
 | Open Long (`Ctrl L`) | Buy Call (`Ctrl C`) |
 | --- | --- |
 | ![Diálogo Open Long de QQQ](docs/screenshots/open-long.png) | ![Diálogo Buy Call de QQQ](docs/screenshots/buy-call.png) |
+
+### Companion
+
+Un panel a la derecha en el que Claude mira el precio, el GEX, el volumen, los muros y tus tenencias, y recomienda según tu **playbook**. Solo aconseja: no tiene herramientas y no puede enviar, cambiar ni cancelar órdenes.
+
+- **Gasta los límites de tu suscripción de Claude**, los mismos que usas para chatear o programar. No usa API key ni factura por tokens.
+- Arranca apagado cada vez que abres la app. Apagado no hace ninguna llamada.
+- Encendido, se despierta solo en la sesión regular con cruces de niveles, muros nuevos, RVOL alto, ejecuciones, el precio cerca de un stop o take profit y una revisión periódica de lo que tienes abierto. También puedes pedirle **Analyze now**, un **Pre-market brief** o preguntarle.
+- Los límites de las llamadas automáticas están en **Settings → Companion**.
+- Las recomendaciones sobre una tenencia (`Take partial`, `Close`, `Move stop`) suenan y salen como popup, según los ajustes de **Alerts**.
+- El playbook es `playbook.md`, junto a la base de datos (`backend/data/`, o `~/Library/Application Support/TradeGamma` en la app de escritorio). Edítalo con tu editor; se relee en cada llamada.
+- Cada recomendación queda registrada con lo que hizo el precio después, sin cantidades ni P&L. Márcala como **Useful** o **Not useful** para ver al final del día si ayuda.
+- Cada vez que mira una tenencia, sus datos (sin número de cuenta ni saldos) se envían a Anthropic.
 
 ### Ajustes
 
