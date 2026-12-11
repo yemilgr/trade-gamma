@@ -5,6 +5,7 @@ import {
   instrumentName,
   pnlTone,
   rowTicker,
+  type PositionDirection,
   type RowTarget,
 } from "../account.ts";
 import { isOwnChartClick, OWN_CHART_CLICK } from "../shortcut.ts";
@@ -54,6 +55,7 @@ export function InstrumentRow({
   onLoadContract,
   className,
   icon,
+  direction,
   rowProps,
   children,
 }: {
@@ -65,6 +67,8 @@ export function InstrumentRow({
   className?: string;
   // Shown before the symbol, outside its button
   icon?: ReactNode;
+  // Which way a holding bets: its symbol's color
+  direction?: PositionDirection | null;
   // What else the row listens to (a holding's menu and drag)
   rowProps?: HTMLAttributes<HTMLTableRowElement>;
   children: ReactNode;
@@ -91,7 +95,9 @@ export function InstrumentRow({
         {icon}
         <button
           type="button"
-          className="account-row-button"
+          className={
+            direction ? `account-row-button account-symbol-${direction}` : "account-row-button"
+          }
           disabled={!loads}
           title={!loads ? undefined : `Load ${contract?.name ?? ticker} (${OWN_CHART_CLICK.hint}: its own chart)`}
         >

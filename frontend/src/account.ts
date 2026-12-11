@@ -451,6 +451,19 @@ export function sortTrades(trades: TradeSummaryRow[]): TradeSummaryRow[] {
 }
 
 /** What tints the Net cell: long, short, or flat. */
+export type PositionDirection = "bullish" | "bearish";
+
+/**
+ * Which way a holding bets, for its symbol's color: shares bought, calls
+ * bought and puts sold gain with a rise; the opposite ones with a fall. Null
+ * with nothing held.
+ */
+export function positionDirection(position: PositionRow): PositionDirection | null {
+  if (position.qty === 0) return null;
+  const put = position.sec_type === "OPT" && position.right === "P";
+  return (position.qty < 0) === put ? "bullish" : "bearish";
+}
+
 export type NetTone = "long" | "short" | "flat";
 
 export function netTone(net: number): NetTone {

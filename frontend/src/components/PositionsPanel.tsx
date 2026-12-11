@@ -11,6 +11,7 @@ import {
   formatAmount,
   formatQty,
   instrumentName,
+  positionDirection,
   positionTarget,
   sortPositions,
   type PositionAction,
@@ -222,6 +223,7 @@ export function PositionsPanel({
               <InstrumentRow
                 key={row.id}
                 instrument={row}
+                direction={positionDirection(row)}
                 onLoad={onLoad}
                 target={positionTarget(row)}
                 onLoadContract={onLoadContract}

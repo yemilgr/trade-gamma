@@ -11,6 +11,8 @@
   --negative: #e05561;
   --warning: #e0a030;
   --spot: #5bc0de;
+  --position-bullish: #7cc4ff;
+  --position-bearish: #c19cff;
   --zero-gamma: #e8eaed;
   /* The expected move's edges: gray, apart from every level */
   --expected-move: #6b7280;
@@ -142,6 +144,8 @@
   --negative: #f23645;
   --warning: #b7791f;
   --spot: #0b8fb3;
+  --position-bullish: #1c7ed6;
+  --position-bearish: #8e44c9;
   --zero-gamma: #131722;
   --expected-move: #6b7280;
   --bar-positive: rgba(8, 153, 129, 0.75);
@@ -214,6 +218,8 @@
   --negative: #f23645;
   --warning: #b7791f;
   --spot: #0b8fb3;
+  --position-bullish: #1c7ed6;
+  --position-bearish: #8e44c9;
   --zero-gamma: #131722;
   --expected-move: #6b7280;
   --bar-positive: rgba(8, 153, 129, 0.75);
@@ -287,6 +293,8 @@
   --negative: #f23645;
   --warning: #b7791f;
   --spot: #0b8fb3;
+  --position-bullish: #1c7ed6;
+  --position-bearish: #8e44c9;
   --zero-gamma: #131722;
   --expected-move: #6b7280;
   --bar-positive: rgba(8, 153, 129, 0.75);
@@ -2778,6 +2786,16 @@ kbd {
 
 .account-row-button:disabled {
   color: var(--text-muted);
+}
+
+/* A holding's symbol, by which way it bets. Both classes, to win over
+   :disabled (a future has no ticker to load) */
+.account-row-button.account-symbol-bullish {
+  color: var(--position-bullish);
+}
+
+.account-row-button.account-symbol-bearish {
+  color: var(--position-bearish);
 }
 
 .account-row-loads:focus-within {

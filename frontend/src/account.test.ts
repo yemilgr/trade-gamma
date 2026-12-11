@@ -22,6 +22,7 @@ import {
   orderPrice,
   pnlTone,
   rowTicker,
+  positionDirection,
   positionTarget,
   orderTarget,
   tradeTarget,
@@ -855,5 +856,30 @@ describe("heldPosition: the holding of the active chart", () => {
     expect(heldPosition(message([shares], { stale: true }), null, "SPY")).toBeNull();
     expect(heldPosition(null, null, "SPY")).toBeNull();
     expect(heldPosition({ type: "account", available: false, stale: false, account: null }, null, "SPY")).toBeNull();
+  });
+});
+
+describe("positionDirection", () => {
+  const held = (qty: number, right: "C" | "P" | null = null): PositionRow => ({
+    ...position("SPY", 0),
+    ...(right ? { ...CALL, right } : STOCK),
+    qty,
+  });
+
+  test("shares go the way they're held", () => {
+    expect(positionDirection(held(100))).toBe("bullish");
+    expect(positionDirection(held(-100))).toBe("bearish");
+  });
+
+  test("an option goes by its right, turned around when sold", () => {
+    expect(positionDirection(held(1, "C"))).toBe("bullish");
+    expect(positionDirection(held(1, "P"))).toBe("bearish");
+    expect(positionDirection(held(-1, "C"))).toBe("bearish");
+    expect(positionDirection(held(-1, "P"))).toBe("bullish");
+  });
+
+  test("nothing held has none", () => {
+    expect(positionDirection(held(0))).toBeNull();
+    expect(positionDirection(held(0, "P"))).toBeNull();
   });
 });
