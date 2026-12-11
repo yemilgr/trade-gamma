@@ -1,6 +1,6 @@
 # 57. Compañero de trading
 
-Estado: especificado; el [ticket 01](issues/01-engine-spike.md) (prueba del motor) decide si las cifras y el motor de este spec se mantienen.
+Estado: especificado; el motor está probado ([ticket 01](issues/01-engine-spike.md)), sin implementar.
 
 Un agente de IA en un panel lateral que mira el precio, el GEX, el volumen y las tenencias abiertas, y recomienda entradas, parciales, cierres y cambios de stop según el playbook del usuario. Solo aconseja: nunca envía, cambia ni cancela una orden. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Compañero**, **Recomendación**, **Playbook**, **Resumen de mercado**, **Diario del compañero**, **Alerta**, **Gráfico fuente**, **Tenencia**, **Ticker cargado**). ADR: [0024](../../docs/adr/0024-companion-advises-from-claude-code.md); también 0001, 0003, 0013 y 0023. UI en inglés (ADR 0001).
 
@@ -16,11 +16,12 @@ Un agente de IA en un panel lateral que mira el precio, el GEX, el volumen y las
 
 - Claude Code con el login de la suscripción del usuario (Pro), desde el backend, con el Agent SDK de Python. Detrás de una interfaz, para poder pasar a API key sin tocar el resto.
 - **Sin herramientas, sin servidores MCP y sin la configuración del usuario** (CLAUDE.md, skills, hooks, conectores). El usuario tiene conectores con herramientas de órdenes: que no se carguen es un requisito de seguridad, con un test.
-- Sin `ANTHROPIC_API_KEY` en el entorno del proceso (cambiaría a facturación por tokens) y sin `--bare` (no usa el login de la suscripción).
+- `ANTHROPIC_API_KEY` vacía en el `env` de las opciones (si el backend la tiene, se usaría en vez del login y facturaría por tokens) y sin `--bare` (no usa el login de la suscripción).
+- El `claude` instalado del usuario (`cli_path`), no el que trae el SDK (318 MB). La app de escritorio no lo encuentra en su `PATH`: se busca también en `~/.local/bin`.
 - Sin transcripciones de sesión en disco: llevan datos de la cuenta.
 - Cada llamada es independiente: lleva el Playbook, el Resumen de mercado y las últimas Recomendaciones del ticker. El contexto no crece durante el día.
-- Responde con un JSON con esquema; una respuesta que no lo cumple se descarta y se anota en el log.
-- Modelo ligero (Haiku) para las llamadas automáticas; uno mejor (Sonnet) para las que pide el usuario.
+- Responde con un JSON simple (el esquema va en las instrucciones, sin la salida estructurada del SDK, que añade una herramienta y un turno) que el backend valida; una respuesta que no lo cumple se descarta y se anota en el log.
+- Sonnet con esfuerzo bajo en todas las llamadas (medido: unos 5 s, más rápido y estable que Haiku).
 
 ## Resumen de mercado
 
@@ -53,9 +54,11 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 | Mínimo entre llamadas automáticas de un ticker | 3 min |
 | Revisión periódica con tenencia abierta | 10 min |
 | Llamadas automáticas al día | 60 |
+| Consumo de la ventana de 5 h a partir del cual no hay llamadas automáticas | 80 % |
 
 - Un evento que llega antes del mínimo espera y se junta con los siguientes en una sola llamada.
-- Lo pedido por el usuario no cuenta para el tope ni espera.
+- Lo pedido por el usuario no cuenta para el tope ni espera, tampoco por encima del 80 %.
+- El consumo es el que trae la última respuesta (`RateLimitEvent`); pasada la hora de reinicio de la ventana, deja de contar.
 - Con dos clientes abiertos (navegador y app de escritorio) el backend atiende un evento una sola vez.
 - Una llamada a la vez; una respuesta sobre un precio de hace más de 60 s se muestra marcada como vieja.
 - Si falla la llamada, se llega al límite de la suscripción o no hay `claude`, el panel lo dice. Nada más de la app cambia.
@@ -67,14 +70,14 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 - Recomendaciones del día, la más reciente arriba, con su hora y su ticker.
 - **Analyze now** y **Pre-market brief**, sobre el ticker del Gráfico activo.
 - Una caja de pregunta (se puede escribir en español; responde en inglés). La conversación lleva las preguntas anteriores del ticker y no se guarda.
-- Contador de llamadas del día (`23 / 60 automatic calls`).
+- Contador de llamadas del día (`23 / 60 automatic calls`) y el consumo de la suscripción, de la ventana de 5 h y de la semanal, tal como lo trae la última respuesta.
 
 ## Recomendación
 
 - Acción: `Wait`, `Open Long`, `Open Short`, `Take partial`, `Close`, `Move stop`.
 - Precio de entrada, stop y objetivo (los que correspondan), qué la invalida, la regla del Playbook que aplica y confianza (`low`, `medium`, `high`), con una explicación corta.
 - Nunca propone cantidad: sale del Riesgo y el Presupuesto.
-- Una llamada automática sin regla que aplique no crea tarjeta. Una pedida por el usuario siempre responde, aunque sea `Wait`.
+- Una llamada automática sin regla que aplique, o que solo diga `Wait`, no crea tarjeta. Una pedida por el usuario siempre responde, aunque sea `Wait`.
 - Las de una tenencia (`Take partial`, `Close`, `Move stop`) suenan y salen como popup (toasts, con las mismas reglas que las Alertas: nunca sacan un rechazo de IB). Las demás se quedan en el panel.
 
 ## Playbook
@@ -92,6 +95,6 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **Companion**
 
 ## Por comprobar
 
-- [Ticket 01](issues/01-engine-spike.md): tiempo y consumo de una llamada por modelo, que no cargue herramientas ni configuración, que no escriba transcripciones y que la app de escritorio encuentre `claude`.
+- La app de escritorio empaquetada: el [ticket 01](issues/01-engine-spike.md) solo simuló su entorno.
 - Con mercado abierto ([ticket 09](issues/09-live-market-check.md)): que las cifras de la tabla no se comen el límite de Pro ni callan cuando importa.
 - La documentación de Anthropic no prohíbe ni autoriza expresamente una app personal con el login propio (revisado 2026-12-11). Si cambia, el motor pasa a API key.
