@@ -1307,6 +1307,9 @@ function App() {
     }
   }, [backendBacks, comebacks, watchlistReloads, watchlistQueue, watchlistFlushed])
 
+  // What the chart at a place has, for the alerts and the companion
+  const candlesOf = (index: number) => chartRefs.current[index]?.candles() ?? []
+  const samplesOf = (index: number, symbol: string) => chartRefs.current[index]?.samples(symbol) ?? null
   // The alerts of the live data, of the tickers the charts show
   const {
     onPrice: alertOnPrice,
@@ -1317,8 +1320,8 @@ function App() {
     status: heard,
     charts: reports,
     configs: layout.charts,
-    candlesOf: (index) => chartRefs.current[index]?.candles() ?? [],
-    samplesOf: (index, symbol) => chartRefs.current[index]?.samples(symbol) ?? null,
+    candlesOf,
+    samplesOf,
     recorded: keptRecorded,
     tickers,
     loaded,
@@ -1330,8 +1333,8 @@ function App() {
     charts: reports,
     configs: layout.charts,
     active,
-    candlesOf: (index) => chartRefs.current[index]?.candles() ?? [],
-    samplesOf: (index, symbol) => chartRefs.current[index]?.samples(symbol) ?? null,
+    candlesOf,
+    samplesOf,
     tickers,
     loaded,
     drawingsOf,

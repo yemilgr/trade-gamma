@@ -9,6 +9,7 @@ import {
   type BriefingSource,
   type Recommendation,
 } from './companion.ts'
+import { NOTHING_LOADED } from './loaded.ts'
 import { stubStorage } from './prefsTestStorage.ts'
 import type { Candle } from './types.ts'
 
@@ -44,7 +45,10 @@ const source = (more: Partial<BriefingSource> = {}): BriefingSource => ({
   price: 600.4,
   orShown: false,
   orMinutes: 5,
-  gex: null,
+  profile: null,
+  metric: 'VOL',
+  latestSession: '2026-12-11',
+  loaded: NOTHING_LOADED,
   samples: null,
   wallOptions: { floor: 0.6, minSeconds: 60 },
   drawings: [],
@@ -52,8 +56,9 @@ const source = (more: Partial<BriefingSource> = {}): BriefingSource => ({
   ...more,
 })
 
-const profile = (ts: string) => ({
+const profile = (ts: string, session_date = '2026-12-11') => ({
   ts,
+  session_date,
   expirations: [{ expected_move: 3.9 }],
   metrics: {
     VOL: {
@@ -72,6 +77,56 @@ describe('buildBriefing', () => {
     expect(briefing.candles).toHaveLength(6)
     expect(briefing.candles.at(-1)).toBe('12-11 09:45,600,601,599,600,1000')
     expect(briefing.woken_by).toBe('the user asked (Analyze now)')
+  })
+
+  it('marks the candle still forming, which has not closed', () => {
+    // 9:47 ET, inside the 9:45 candle
+    const briefing = buildBriefing(source(), Date.parse('2026-12-11T14:47:00Z'))
+    expect(briefing.candles.at(-1)).toBe('12-11 09:45,600,601,599,600,1000,forming')
+    expect(briefing.candles.at(-2)).toBe('12-11 09:40,600,601,599,600,1000')
+  })
+
+  it("has the RVOL of the last closed candle apart from the forming one's", () => {
+    // The 9:30 and 9:35 candles of six sessions of 1000 shares, then today's
+    const day = (date: string, first: number, second: number) => [
+      candle(`${date}T14:30:00Z`, 600, 601, 599, first),
+      candle(`${date}T14:35:00Z`, 600, 601, 599, second),
+    ]
+    const candles = [
+      ...['01', '02', '03', '04', '07'].flatMap((d) => day(`2026-12-${d}`, 1000, 1000)),
+      ...day('2026-12-11', 2000, 100),
+    ]
+    // 9:36 ET: the 9:35 candle is forming
+    const briefing = buildBriefing(source({ candles }), Date.parse('2026-12-11T14:36:00Z'))
+    expect(briefing.rvol).toEqual({ last_closed: 2, forming: 0.1 })
+  })
+
+  it('says it when the price is the last candle close, not a live one', () => {
+    expect(buildBriefing(source({ price: null }), NOW).missing).toContain(
+      "Live price: none, the price is the last candle's close",
+    )
+  })
+
+  it("says why there is no opening range of the candles' interval", () => {
+    expect(buildBriefing(source({ interval: '2m' }), NOW).missing).toContain(
+      "Opening range (15m): doesn't fit 2m candles",
+    )
+  })
+
+  it('tells GEX not loaded from GEX of an earlier session and from a daily chart', () => {
+    const old = profile('2026-12-10T21:00:00Z', '2026-12-10')
+    expect(buildBriefing(source({ profile: old }), NOW).missing).toContain("GEX: only an earlier session's")
+    const live = profile('2026-12-11T15:41:00Z')
+    expect(buildBriefing(source({ profile: live, interval: '1d' }), NOW).missing).toContain(
+      'GEX: not on a daily chart',
+    )
+  })
+
+  it('says when the options give no expected move and there is no previous close', () => {
+    const live = { ...profile('2026-12-11T15:41:00Z'), expirations: [{ expected_move: null }] }
+    const briefing = buildBriefing(source({ profile: live, candles: CANDLES.slice(2) }), NOW)
+    expect(briefing.missing).toContain('Expected move: not available')
+    expect(briefing.missing).toContain('Previous close: not available')
   })
 
   it('keeps the last 60 candles', () => {
@@ -100,8 +155,7 @@ describe('buildBriefing', () => {
   })
 
   it('has the GEX levels of the chart metric, the net GEX and the expected move', () => {
-    const gex = { metric: 'VOL' as const, profile: profile('2026-12-11T15:41:00Z') }
-    const briefing = buildBriefing(source({ gex }), NOW)
+    const briefing = buildBriefing(source({ profile: profile('2026-12-11T15:41:00Z') }), NOW)
     expect(briefing.gex).toEqual({
       metric: 'VOL',
       zero_gamma: 598.4,
@@ -114,17 +168,17 @@ describe('buildBriefing', () => {
   })
 
   it('says how old a GEX older than 5 minutes is', () => {
-    const gex = { metric: 'VOL' as const, profile: profile('2026-12-11T15:30:00Z') }
-    expect(buildBriefing(source({ gex }), NOW).missing).toContain('GEX is stale: 12 minutes old')
+    const old = profile('2026-12-11T15:30:00Z')
+    expect(buildBriefing(source({ profile: old }), NOW).missing).toContain('GEX is stale: 12 minutes old')
   })
 
   it('says what it lacks instead of leaving it out in silence', () => {
     const briefing = buildBriefing(source(), NOW)
-    expect(briefing).toMatchObject({ gex: null, walls: null, rvol: null })
+    expect(briefing).toMatchObject({ gex: null, walls: null, rvol: { last_closed: null, forming: null } })
     expect(briefing.missing).toEqual([
       'GEX: not loaded',
       'Liquidity walls: not loaded',
-      'RVOL: not available',
+      'RVOL of the last closed candle: not available',
       'ATR: needs 15 sessions',
       'Holdings: not included, so do not assume there are none',
     ])
@@ -174,7 +228,13 @@ describe('buildBriefing', () => {
       'why 4',
       'why 3',
     ])
-    expect(briefing.previous_recommendations[0]).toMatchObject({ time: '10:41 ET', price: 607 })
+    expect(briefing.previous_recommendations[0]).toMatchObject({
+      time: '10:41 ET',
+      price: 607,
+      // What a later call needs to say the idea is invalidated
+      invalidation: '',
+      confidence: 'low',
+    })
   })
 })
 

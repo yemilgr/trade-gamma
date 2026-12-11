@@ -4,4 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- Done 2026-12-11. The default playbook moved to `backend/src/playbook_default.md`; the user's is `playbook.md` next to `DB_PATH` (`backend/data/` in development).
+- `claude-agent-sdk` is a backend dependency; the installed `claude` is run, not its bundled one.
+- Real calls with an invented briefing answered in 6-7 s. Not tried: with live market data, and the packaged desktop app.
+- For ticket 03: the page puts `Holdings: not included` in the briefing's `missing`; remove it when the backend adds them.
+- For ticket 04: `Companion.analyze` turns an empty answer into a `Wait`, right only for what the user asks; `woken_by` is fixed in `buildBriefing`.

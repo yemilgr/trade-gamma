@@ -47,6 +47,10 @@ def engine_options(cli_path: str, cwd: Path, system: str) -> ClaudeAgentOptions:
             # Either would be used instead of the subscription, and billed
             "ANTHROPIC_API_KEY": "",
             "ANTHROPIC_AUTH_TOKEN": "",
+            # These would send the calls elsewhere
+            "ANTHROPIC_BASE_URL": "",
+            "CLAUDE_CODE_USE_BEDROCK": "",
+            "CLAUDE_CODE_USE_VERTEX": "",
         },
     )
 

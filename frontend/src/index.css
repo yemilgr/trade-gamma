@@ -4012,6 +4012,10 @@ tr:hover .account-close button:disabled {
   font-weight: 600;
 }
 
+.menu-button[aria-pressed='true'] {
+  border-color: var(--spot);
+}
+
 .companion-tools .menu-button:disabled {
   opacity: 0.4;
   cursor: default;

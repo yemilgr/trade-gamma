@@ -13,7 +13,7 @@ import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
 import { GexMenu } from './GexMenu.tsx'
-import { SearchGlyph } from './icons.tsx'
+import { CompanionGlyph, SearchGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
@@ -202,8 +202,15 @@ export function TopBar({
         onFillMarks={onFillMarks}
       />
       <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
-      <button type="button" className="menu-button" aria-pressed={companionOpen} onClick={onCompanion}>
-        Companion
+      <button
+        type="button"
+        className="menu-button"
+        aria-label="Companion"
+        title="Companion"
+        aria-pressed={companionOpen}
+        onClick={onCompanion}
+      >
+        <CompanionGlyph />
       </button>
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}

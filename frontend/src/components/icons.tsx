@@ -98,6 +98,15 @@ export function AlertsGlyph() {
   )
 }
 
+/** The companion: a speech bubble. */
+export function CompanionGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M3.5 4.5h13v9h-7l-3.5 3v-3H3.5z" {...stroke} strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 // The legend's maximize button, on a 12 × 12 grid
 
 /** Maximize: two corners out, to the whole layout. */

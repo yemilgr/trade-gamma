@@ -85,6 +85,9 @@ async def test_it_runs_on_the_subscription_whatever_keys_the_backend_has(claude,
     # The options' env is laid over the backend's
     assert options.env["ANTHROPIC_API_KEY"] == ""
     assert options.env["ANTHROPIC_AUTH_TOKEN"] == ""
+    # Nor sent elsewhere than Anthropic's own service
+    for name in ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"):
+        assert options.env[name] == ""
 
 
 @pytest.mark.parametrize(

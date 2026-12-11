@@ -3,11 +3,12 @@
 // worked out in the page (as in ADR 0023), and its recommendation cards. Pure
 // but for loadCompanionOpen and saveCompanionOpen.
 
-import { alerting, candleLevels, sideAt } from './alerts.ts'
+import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
-import { atr, rvol, type OrMinutes } from './indicators.ts'
-import type { Interval } from './interval.ts'
+import { atr, openingRange, rvol, type OrMinutes } from './indicators.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
 import { walls, type WallOptions } from './liquidity.ts'
+import type { LoadedState } from './loaded.ts'
 import type { Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { regularCandles } from './premarket.ts'
@@ -32,6 +33,7 @@ export type Card = Recommendation & { id: string; symbol: string; time: number; 
 // What of a GEX profile goes in the briefing
 type GexProfile = {
   ts: string
+  session_date: string
   expirations: readonly { expected_move: number | null }[]
   metrics: Record<Metric, Pick<MetricProfile, 'zero_gamma' | 'majors'> & { net_gex: { total: number } }>
 }
@@ -46,8 +48,11 @@ export type BriefingSource = {
   // Whether the chart shows an opening range, and of how many minutes
   orShown: boolean
   orMinutes: OrMinutes
-  // As alertGex gives it: null with no GEX of this session
-  gex: { metric: Metric; profile: GexProfile } | null
+  // Its live GEX profile, the chart's metric and latest session, and the tickers loaded
+  profile: GexProfile | null
+  metric: Metric
+  latestSession: string
+  loaded: LoadedState
   // Its book's samples, recorded plus live; null with none
   samples: readonly BookSample[] | null
   wallOptions: WallOptions
@@ -71,7 +76,7 @@ const NO_LEVEL_SWITCHES = {
   rvol: false,
 }
 
-const cents = (value: number) => Math.round(value * 10_000) / 10_000
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 
 const candleRow = ({ time, open, high, low, close, volume }: Candle) =>
   `${dateET(new Date(time * 1000)).slice(5)} ${timeET(time)},${open},${high},${low},${close},${volume ?? ''}`
@@ -81,9 +86,12 @@ const candleRow = ({ time, open, high, low, close, volume }: Candle) =>
  * said in missing: nothing is left out in silence.
  */
 export function buildBriefing(source: BriefingSource, now: number) {
-  const { symbol, interval, candles, gex, samples, drawings } = source
+  const { symbol, interval, candles, profile, samples, drawings } = source
   const missing: string[] = []
   const price = source.price ?? candles.at(-1)?.close ?? null
+  if (source.price === null) missing.push("Live price: none, the price is the last candle's close")
+  // A candle is forming until its interval is over: a daily one, all day
+  const forming = (candle: Candle) => (candle.time + intervalSeconds(interval)) * 1000 > now
 
   const minutes = source.orShown ? source.orMinutes : DEFAULT_RANGE
   const levelsOf = new Map(
@@ -91,12 +99,13 @@ export function buildBriefing(source: BriefingSource, now: number) {
       { ...NO_LEVEL_SWITCHES, vwap: true, openingRange: true, previousDay: true },
       { candles, interval, orMinutes: minutes },
       now,
-    ).map((level) => [level.name, cents(level.price)]),
+    ).map((level) => [level.name, round4(level.price)]),
   )
   const level = (name: string) => levelsOf.get(name) ?? null
   const today = dateET(new Date(now))
   const previousClose = regularCandles(candles).findLast((one) => dateET(new Date(one.time * 1000)) < today)?.close
 
+  const gex = alertGex({ symbol, interval }, profile, source.metric, source.latestSession, source.loaded)
   let gexLevels = null
   if (gex) {
     const { zero_gamma, majors, net_gex } = gex.profile.metrics[gex.metric]
@@ -109,8 +118,10 @@ export function buildBriefing(source: BriefingSource, now: number) {
     }
     const age = Math.floor((now - Date.parse(gex.profile.ts)) / 60_000)
     if (age >= STALE_GEX_MINUTES) missing.push(`GEX is stale: ${age} minutes old`)
+    if (gex.profile.expirations[0]?.expected_move == null) missing.push('Expected move: not available')
   } else {
-    missing.push('GEX: not loaded')
+    const why = interval === '1d' ? 'not on a daily chart' : profile ? "only an earlier session's" : 'not loaded'
+    missing.push(`GEX: ${why}`)
   }
 
   let bookWalls = null
@@ -131,13 +142,29 @@ export function buildBriefing(source: BriefingSource, now: number) {
       }))
   }
 
-  const volume = rvol(candles)[0]?.at(-1)
-  const relativeVolume = volume && volume.time === candles.at(-1)?.time ? cents(volume.value) : null
-  if (relativeVolume === null) missing.push('RVOL: not available')
+  const volumes = new Map((rvol(candles)[0] ?? []).map((point) => [point.time, round4(point.value)]))
+  const newest = candles.at(-1)
+  const open = newest && forming(newest) ? newest : undefined
+  const closed = candles.at(open ? -2 : -1)
+  const relativeVolume = {
+    last_closed: (closed && volumes.get(closed.time)) ?? null,
+    forming: (open && volumes.get(open.time)) ?? null,
+  }
+  if (relativeVolume.last_closed === null) missing.push('RVOL of the last closed candle: not available')
 
   const range = atr(candles)
   if (level('VWAP') === null) missing.push('VWAP: not available')
-  if (level('ORH') === null) missing.push(`Opening range (${minutes}m): not available`)
+  if (level('ORH') === null) {
+    const { status } = openingRange(candles, minutes, interval)
+    const why =
+      status.state === 'not-divisible'
+        ? `doesn't fit ${interval} candles`
+        : status.state === 'forming'
+          ? `forming until ${status.until} ET`
+          : 'not available'
+    missing.push(`Opening range (${minutes}m): ${why}`)
+  }
+  if (previousClose === undefined) missing.push('Previous close: not available')
   if (level('PDH') === null) missing.push("Previous day's high and low: not available")
   if (range === null) missing.push('ATR: needs 15 sessions')
   if (drawings === undefined) missing.push('Drawings: not loaded')
@@ -149,7 +176,7 @@ export function buildBriefing(source: BriefingSource, now: number) {
     time: `${timeET(now / 1000)} ET`,
     interval,
     woken_by: 'the user asked (Analyze now)',
-    candles: candles.slice(-CANDLES).map(candleRow),
+    candles: candles.slice(-CANDLES).map((one) => candleRow(one) + (forming(one) ? ',forming' : '')),
     gex: gexLevels,
     levels: {
       vwap: level('VWAP'),
@@ -158,7 +185,7 @@ export function buildBriefing(source: BriefingSource, now: number) {
       previous_day_high: level('PDH'),
       previous_day_low: level('PDL'),
       previous_close: previousClose ?? null,
-      atr: range === null ? null : cents(range),
+      atr: range === null ? null : round4(range),
       expected_move: gex?.profile.expirations[0]?.expected_move ?? null,
     },
     rvol: relativeVolume,
@@ -172,15 +199,17 @@ export function buildBriefing(source: BriefingSource, now: number) {
     previous_recommendations: source.previous
       .filter((card) => card.symbol === symbol)
       .slice(0, PREVIOUS)
-      .map(({ action, entry, stop, target, rule, why, price: then, time }) => ({
-        time: `${timeET(time / 1000)} ET`,
-        price: then,
-        action,
-        entry,
-        stop,
-        target,
-        rule,
-        why,
+      .map((card) => ({
+        time: `${timeET(card.time / 1000)} ET`,
+        price: card.price,
+        action: card.action,
+        entry: card.entry,
+        stop: card.stop,
+        target: card.target,
+        invalidation: card.invalidation,
+        rule: card.rule,
+        confidence: card.confidence,
+        why: card.why,
       })),
     missing,
   }

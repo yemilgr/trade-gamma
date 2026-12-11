@@ -100,6 +100,23 @@ def test_what_stops_the_engine_is_said(analyze):
     assert response.json() == {"error": "Claude Code isn't installed"}
 
 
+def test_a_playbook_that_cant_be_read_is_said(analyze, db_path):
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db_path.with_name("playbook.md").write_bytes(b"Regla \xe9")
+    engine = FakeEngine()
+    response = analyze(engine)
+    assert response.status_code == 503
+    assert response.json()["error"].startswith("The playbook couldn't be read")
+    assert engine.calls == []
+
+
+def test_an_unreadable_answer_is_logged_without_what_it_said(analyze, caplog):
+    # It may carry the holdings, which are not recorded (ADR 0024)
+    analyze(FakeEngine('{"recommendations": [{"action": "Hold 137 shares"}]}'))
+    analyze(FakeEngine("You hold 137 shares"))
+    assert not any("137" in message for message in warnings(caplog))
+
+
 def test_a_briefing_with_no_ticker_asks_nothing(analyze):
     engine = FakeEngine()
     assert analyze(engine, {"price": 1}).status_code == 422

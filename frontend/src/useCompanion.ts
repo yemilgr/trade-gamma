@@ -2,8 +2,8 @@
 // briefed from its source chart, and the day's cards, in memory. The briefing
 // and its rules are in companion.ts.
 
-import { useRef, useState } from 'react'
-import { alertGex, sourceChart, watchedCharts, type ShownChart } from './alerts.ts'
+import { useEffect, useRef, useState } from 'react'
+import { sourceChart, watchedCharts, type ShownChart } from './alerts.ts'
 import { analyzeBriefing, fetchMarketHours, reasonOf } from './api.ts'
 import { analyzeRefusal, buildBriefing, cardsOf, todaysCards, type Card } from './companion.ts'
 import type { Drawing } from './drawings.ts'
@@ -45,6 +45,16 @@ export function useCompanion({
   const busy = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [cards, setCards] = useState<Card[]>([])
+  // Yesterday's go, with the app left open overnight
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCards((before) => {
+        const today = todaysCards(before, Date.now())
+        return today.length === before.length ? before : today
+      })
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const shown = charts[active]?.shownSymbol ?? null
   const symbol = shown !== null && sourceChart(watchedCharts(charts), shown) ? shown : null
@@ -68,17 +78,14 @@ export function useCompanion({
           price: tickers[symbol]?.spot ?? null,
           orShown: config.indicators.openingRange,
           orMinutes: config.orMinutes,
-          gex: alertGex(
-            source,
-            tickers[symbol]?.profile,
-            config.metric,
-            charts[source.index]!.latestSession,
-            loaded,
-          ),
+          profile: tickers[symbol]?.profile ?? null,
+          metric: config.metric,
+          latestSession: charts[source.index]!.latestSession,
+          loaded,
           samples: samplesOf(source.index, symbol),
           wallOptions: { floor: config.liquidity.wallFloor, minSeconds: config.liquidity.wallSeconds },
           drawings: drawingsOf[symbol],
-          previous: cards,
+          previous: todaysCards(cards, now),
         },
         now,
       )

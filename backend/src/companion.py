@@ -91,14 +91,19 @@ class Companion:
         try:
             answer = Answer.model_validate_json(_unfenced(text))
         except ValidationError as error:
-            log.warning("The companion's answer couldn't be read: %s: %.500r", error, text)
+            # Only what is wrong with it: what it said may carry the holdings
+            wrong = [(one["type"], one["loc"]) for one in error.errors()]
+            log.warning("The companion's answer couldn't be read: %s", wrong)
             raise UnreadableAnswer("The companion's answer couldn't be read") from None
         # What the user asks for always gets an answer
         return answer if answer.recommendations else Answer(recommendations=[NOTHING_TO_DO])
 
     def _playbook(self) -> str:
         """The user's playbook, read again at each call."""
-        if not self.playbook.exists():
-            self.playbook.parent.mkdir(parents=True, exist_ok=True)
-            self.playbook.write_bytes(DEFAULT_PLAYBOOK.read_bytes())
-        return self.playbook.read_text(encoding="utf-8")
+        try:
+            if not self.playbook.exists():
+                self.playbook.parent.mkdir(parents=True, exist_ok=True)
+                self.playbook.write_bytes(DEFAULT_PLAYBOOK.read_bytes())
+            return self.playbook.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise EngineError(f"The playbook couldn't be read: {error}") from error
