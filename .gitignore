@@ -32,3 +32,6 @@ data/
 # build-app.sh: the desktop app and PyInstaller's work
 /dist/
 /.build/
+
+# tradingview/: the built extension
+tradingview/dist/

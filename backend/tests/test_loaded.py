@@ -57,6 +57,15 @@ def test_loading_through_the_api_is_told_to_every_page(serve, ports, ib):
         assert ws.receive_json()["liquidity"] == []
 
 
+def test_what_is_loaded_can_be_asked_without_a_socket(serve, ports, ib):
+    with serve(ports.listen(), gex_watchlist=("SPY",)) as client:
+        assert client.put("/api/loaded/tsla/gex").status_code == 204
+
+        loaded = client.get("/api/loaded").json()
+
+        assert loaded["gex"] == ["TSLA"] and loaded["recorded_gex"] == ["SPY"]
+
+
 def test_an_unknown_kind_is_a_422_and_an_index_has_no_liquidity(serve, ports, ib):
     with serve(ports.listen()) as client:
         assert client.put("/api/loaded/SPY/options").status_code == 422

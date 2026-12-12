@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "TradeGamma GEX for TradingView",
+  "version": "0.1.0",
+  "description": "TradeGamma's gamma exposure map on TradingView's charts, from its backend on this computer.",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "sw.js" },
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://*.tradingview.com/chart/*"],
+      "js": ["main.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*.tradingview.com/chart/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

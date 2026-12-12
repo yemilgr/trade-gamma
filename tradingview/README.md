@@ -1,0 +1,18 @@
+# TradeGamma GEX for TradingView
+
+A Chrome extension that shows TradeGamma's gamma exposure on tradingview.com's charts, from the backend running on this computer (`http://127.0.0.1:8000`). Spec: `.scratch/59-gex-en-tradingview/plan.md`.
+
+So far (phases 1 and 2) it shows a pill in the top right of the active chart with what the backend has of the chart's ticker: its spot, the first expiration's major levels and zero gamma, and the snapshot's time, or why there's nothing. A ticker whose GEX isn't loaded gets a **Load** button. The levels and bars on the chart come in phases 3 and 4.
+
+## Install
+
+```bash
+npm install
+npm run build
+```
+
+Then in Chrome: `chrome://extensions` → **Developer mode** → **Load unpacked** → `tradingview/dist`. After a rebuild, press the extension's reload button and reload the TradingView tab.
+
+The backend (`./app.sh start --no-open`, or TradeGamma.app) must be running; with TWS closed it still shows the latest recording.
+
+TradingView's chart API (`window.TradingViewApi`) is internal and undocumented: if an update of TradingView changes it, the pill says the API wasn't found, and `src/tv.ts` is where to look.

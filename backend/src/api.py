@@ -832,6 +832,12 @@ def create_app(
     async def not_loaded(_, error: NotLoaded):
         return JSONResponse({"error": str(error), "not_loaded": True}, status_code=404)
 
+    @app.get("/api/loaded")
+    async def loaded_now():
+        """What's loaded and what's recorded, as /ws's watch_loaded tells it:
+        for a client with no socket, the TradingView extension (spec 59)."""
+        return loaded.message()
+
     @app.put("/api/loaded/{symbol}/{kind}", status_code=204, response_model=None)
     async def load(symbol: str, kind: str):
         """Load the ticker's GEX or liquidity (spec 26). With IB up it must
