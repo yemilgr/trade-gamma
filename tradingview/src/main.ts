@@ -1,11 +1,13 @@
 // The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the active
 // chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it.
 
+import { barRects } from './bars'
+import { Overlay } from './overlay'
 import { Pill } from './pill'
-import { type ExtensionMessage, type GexState, type PageMessage, type Request, SOURCE } from './protocol'
+import { type ExtensionMessage, type GexState, type PageMessage, type Profile, type Request, SOURCE } from './protocol'
 import { statusOf, type View } from './status'
 import { tickerOf } from './symbol'
-import { activePane, activeSymbol, chartApi } from './tv'
+import { activePane, activeScale, activeSymbol, chartApi, type TvApi } from './tv'
 
 /** How often the active chart's symbol is read, and the pill put back on its pane */
 const WATCH_MS = 1_000
@@ -35,10 +37,33 @@ function ask(request: Request): Promise<GexState> {
 
 const view: View = { api: false, metric: 'VOL' }
 let symbol: string | null = null
+let api: TvApi | null = null
 const pill = new Pill(() => void load())
+const overlay = new Overlay()
 
 function render() {
-  pill.show(statusOf(view), activePane())
+  pill.show(statusOf(view), activePane(api))
+}
+
+/** The profile the pill sums up, which the bars draw: also a ticker's latest recording if it isn't loaded */
+function shownProfile(): Profile | null {
+  const state = view.state
+  const profile = state?.kind === 'ready' || state?.kind === 'not-loaded' ? state.profile : null
+  return profile && profile.symbol === currentTicker() ? profile : null
+}
+
+/** Each frame: the bars follow the price scale as the chart scrolls, zooms or rescales */
+function paint() {
+  requestAnimationFrame(paint)
+  const profile = shownProfile()
+  const pane = api ? activePane(api) : null
+  const scale = api && pane && profile ? activeScale(api, pane) : null
+  if (!profile || !pane || !scale) {
+    overlay.clear()
+    return
+  }
+  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${scale.key}`
+  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, pane.clientWidth, pane.clientHeight), key)
 }
 
 /** The ticker the pill is about, if it's one the backend can have */
@@ -69,8 +94,8 @@ async function load() {
   render()
 }
 
-function watch(api: NonNullable<ReturnType<typeof chartApi>>) {
-  const now = activeSymbol(api)
+function watch(found: TvApi) {
+  const now = activeSymbol(found)
   if (now !== symbol) {
     symbol = now
     view.ticker = now === null ? undefined : tickerOf(now)
@@ -84,19 +109,20 @@ function watch(api: NonNullable<ReturnType<typeof chartApi>>) {
 
 async function start() {
   const since = Date.now()
-  let api = chartApi()
-  while (!api && Date.now() - since < API_WAIT_MS) {
+  let found = chartApi()
+  while (!found && Date.now() - since < API_WAIT_MS) {
     await new Promise((resolve) => setTimeout(resolve, 500))
-    api = chartApi()
+    found = chartApi()
   }
-  if (!api) {
+  if (!found) {
     render()
     return
   }
-  const found = api
+  api = found
   view.api = true
   watch(found)
   setInterval(() => watch(found), WATCH_MS)
+  requestAnimationFrame(paint)
   setInterval(() => {
     // A hidden tab needn't keep the backend busy
     if (document.visibilityState === 'visible') void refresh()

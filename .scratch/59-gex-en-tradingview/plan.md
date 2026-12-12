@@ -91,6 +91,8 @@ Una carpeta nueva `tradingview/` en la raíz, como `wrun/`: TypeScript, construi
    Hecho así (fases 1 y 2): sin `/ws`, porque suscribirse a un ticker abre en IB su línea de precio y su stream de velas. En su lugar, cada 10 s con la pestaña visible, `GET /api/health`, `GET /api/loaded` (nuevo en el backend) y `GET /api/profile/{symbol}?snapshot=latest`, que lee la última grabación sin pedir nada a IB (sin `snapshot`, el endpoint toma una instantánea nueva en horario regular: caro). El ciclo del backend graba cada periodo los tickers cargados. Cargar no es automático: la pastilla ofrece **Load**, porque cada ticker cargado pide su cadena a IB en cada ciclo.
 3. **Niveles** (1 día): position lines de mayores, zero gamma y movimiento esperado, actualizadas en sitio (`setPrice`/`setText`) en vez de borrar y crear; quitarlas todas al cambiar de símbolo o descargar la extensión.
 4. **Barras y zonas** (1 día): overlay, repintado por cambio de escala, tooltip, colores por métrica.
+
+   Barras hechas (12 dic 2026), antes que la fase 3, a petición: `bars.ts` y `overlay.ts`, repintadas en cada frame solo si cambia el rango de precios, el modo de escala, el tamaño del panel o el perfil. También se dibujan las de la última grabación de un ticker sin cargar, la que resume la pastilla. Quedan las zonas.
 5. **Ajustes y pulido** (½ día): popup, layouts de varios gráficos (`chartsCount()`), escala logarítmica, tema claro/oscuro de TradingView.
 6. **Opcional**: una segunda fuente (Schwab) detrás de la misma interfaz, con el cálculo de `gex.py` portado a TS (wrun ya es casi ese port), para usarlo sin TWS.
 

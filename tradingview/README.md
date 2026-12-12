@@ -2,7 +2,9 @@
 
 A Chrome extension that shows TradeGamma's gamma exposure on tradingview.com's charts, from the backend running on this computer (`http://127.0.0.1:8000`). Spec: `.scratch/59-gex-en-tradingview/plan.md`.
 
-So far (phases 1 and 2) it shows a pill in the top right of the active chart with what the backend has of the chart's ticker: its spot, the first expiration's major levels and zero gamma, and the snapshot's time, or why there's nothing. A ticker whose GEX isn't loaded gets a **Load** button. The levels and bars on the chart come in phases 3 and 4.
+So far (phases 1 and 2) it shows a pill in the top right of the active chart with what the backend has of the chart's ticker: its spot, the first expiration's major levels and zero gamma, and the snapshot's time, or why there's nothing. A ticker whose GEX isn't loaded gets a **Load** button.
+
+On the chart, docked to the price scale, the bars of each strike's net GEX of the first expiration (phase 4), as in wrun's indicator: green above zero and red below (VOL), the two majors thicker, and a tooltip with the net, calls and puts. The level lines come in phase 3.
 
 ## Install
 
