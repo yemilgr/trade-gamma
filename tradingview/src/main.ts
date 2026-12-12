@@ -2,12 +2,14 @@
 // chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it.
 
 import { barRects } from './bars'
+import { levelsOf } from './levels'
+import { Lines } from './lines'
 import { Overlay } from './overlay'
 import { Pill } from './pill'
 import { type ExtensionMessage, type GexState, type PageMessage, type Profile, type Request, SOURCE } from './protocol'
 import { statusOf, type View } from './status'
 import { tickerOf } from './symbol'
-import { activePane, activeScale, activeSymbol, chartApi, type TvApi } from './tv'
+import { activePane, activeScale, activeSymbol, chartApi, isDarkTheme, type TvApi } from './tv'
 
 /** How often the active chart's symbol is read, and the pill put back on its pane */
 const WATCH_MS = 1_000
@@ -40,9 +42,16 @@ let symbol: string | null = null
 let api: TvApi | null = null
 const pill = new Pill(() => void load())
 const overlay = new Overlay()
+const lines = new Lines()
 
+/** The pill and the level lines, as the view is now: run on each answer and each second */
 function render() {
   pill.show(statusOf(view), activePane(api))
+  if (api) {
+    const profile = shownProfile()
+    const dark = isDarkTheme()
+    lines.show(api, profile ? levelsOf(profile, view.metric, dark) : [], dark)
+  }
 }
 
 /** The profile the pill sums up, which the bars draw: also a ticker's latest recording if it isn't loaded */

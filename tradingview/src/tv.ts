@@ -13,9 +13,31 @@ interface TvPane {
   getMainSourcePriceScale(): TvPriceScale | null
 }
 
+/** A price line of TradingView's trading module: a line with a text box and its price on the scale */
+export interface TvPriceLine {
+  setPrice(price: number): TvPriceLine
+  setText(text: string): TvPriceLine
+  setQuantity(quantity: string): TvPriceLine
+  setExtendLeft(extend: boolean): TvPriceLine
+  setLineLength(length: number, unit: 'percentage' | 'pixel'): TvPriceLine
+  setLineColor(color: string): TvPriceLine
+  /** 0 solid, 1 dotted, 2 dashed */
+  setLineStyle(style: number): TvPriceLine
+  setLineWidth(width: number): TvPriceLine
+  setBodyTextColor(color: string): TvPriceLine
+  setBodyBorderColor(color: string): TvPriceLine
+  setBodyBackgroundColor(color: string): TvPriceLine
+  setBodyFont(font: string): TvPriceLine
+  setQuantityBorderColor(color: string): TvPriceLine
+  setQuantityBackgroundColor(color: string): TvPriceLine
+  remove(): void
+}
+
 interface TvChart {
+  id(): string
   symbol(): string
   getPanes(): TvPane[]
+  createPositionLine(): TvPriceLine | Promise<TvPriceLine>
 }
 
 export interface TvApi {
@@ -88,4 +110,28 @@ export function activeScale(api: TvApi, pane: HTMLElement): Scale | null {
   } catch {
     return null
   }
+}
+
+/** The active chart, which the level lines are drawn on, and its id among a layout's charts */
+export function activeChart(api: TvApi): { chart: TvChart; id: string } | null {
+  try {
+    const chart = api.activeChart()
+    return { chart, id: String(chart.id()) }
+  } catch {
+    return null
+  }
+}
+
+/** A new price line on chart; it draws nothing until given a price */
+export async function createPriceLine(chart: TvChart): Promise<TvPriceLine | null> {
+  try {
+    return await chart.createPositionLine()
+  } catch {
+    return null
+  }
+}
+
+/** Whether TradingView shows its dark theme */
+export function isDarkTheme(): boolean {
+  return document.documentElement.classList.contains('theme-dark')
 }

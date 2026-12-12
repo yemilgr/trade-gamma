@@ -90,6 +90,8 @@ Una carpeta nueva `tradingview/` en la raíz, como `wrun/`: TypeScript, construi
 
    Hecho así (fases 1 y 2): sin `/ws`, porque suscribirse a un ticker abre en IB su línea de precio y su stream de velas. En su lugar, cada 10 s con la pestaña visible, `GET /api/health`, `GET /api/loaded` (nuevo en el backend) y `GET /api/profile/{symbol}?snapshot=latest`, que lee la última grabación sin pedir nada a IB (sin `snapshot`, el endpoint toma una instantánea nueva en horario regular: caro). El ciclo del backend graba cada periodo los tickers cargados. Cargar no es automático: la pastilla ofrece **Load**, porque cada ticker cargado pide su cadena a IB en cada ciclo.
 3. **Niveles** (1 día): position lines de mayores, zero gamma y movimiento esperado, actualizadas en sitio (`setPrice`/`setText`) en vez de borrar y crear; quitarlas todas al cambiar de símbolo o descargar la extensión.
+
+   Hecho (12 dic 2026) con position lines, que funcionan sin cuenta; `createShape` no hizo falta. Texto a la izquierda del gráfico y precio en la escala; los mayores del 1.er vencimiento se crean los últimos para que su etiqueta quede encima; un mayor del siguiente vencimiento en el mismo strike y signo que el del 1.º es una sola línea (`VOL− 0DTE·3DTE 700`).
 4. **Barras y zonas** (1 día): overlay, repintado por cambio de escala, tooltip, colores por métrica.
 
    Barras hechas (12 dic 2026), antes que la fase 3, a petición: `bars.ts` y `overlay.ts`, repintadas en cada frame solo si cambia el rango de precios, el modo de escala, el tamaño del panel o el perfil. También se dibujan las de la última grabación de un ticker sin cargar, la que resume la pastilla. Quedan las zonas.
