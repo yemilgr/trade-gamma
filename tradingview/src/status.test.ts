@@ -8,15 +8,10 @@ const SPY = { ticker: 'SPY' }
 describe('statusOf', () => {
   it("sums up a loaded ticker's profile", () => {
     expect(statusOf({ api: true, ticker: SPY, state: { kind: 'ready', profile: PROFILE, ib: 'connected' }, metric: 'VOL', now })).toEqual({
-      text: 'GEX · SPY 705.29 · VOL +710 −700 · ZG 704.30 · 15:44:12 ET',
+      text: 'GEX · SPY 705.29 · 15:44:12 ET',
       tone: 'ok',
       canLoad: false,
     })
-  })
-
-  it('leaves out what a metric has none of', () => {
-    const status = statusOf({ api: true, ticker: SPY, state: { kind: 'ready', profile: PROFILE, ib: 'connected' }, metric: 'OI', now })
-    expect(status.text).toBe('GEX · SPY 705.29 · 15:44:12 ET')
   })
 
   it('warns that IB is disconnected', () => {

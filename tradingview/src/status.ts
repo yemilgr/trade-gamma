@@ -29,25 +29,9 @@ export interface View {
   now?: Date
 }
 
-function strike(price: number): string {
-  return Number.isInteger(price) ? String(price) : price.toFixed(2)
-}
-
-/** "SPY 705.29 · VOL +710 −700 · ZG 704.30 · 15:44:12 ET" */
-function summary(profile: Profile, metric: Metric, now?: Date): string {
-  const parts = [`${profile.symbol} ${profile.spot.toFixed(2)}`]
-  const first = profile.metrics[metric].majors[0]
-  if (first) {
-    const majors = [
-      first.positive === null ? null : `+${strike(first.positive)}`,
-      first.negative === null ? null : `−${strike(first.negative)}`,
-    ].filter(Boolean)
-    if (majors.length) parts.push(`${metric} ${majors.join(' ')}`)
-  }
-  const zeroGamma = profile.metrics[metric].zero_gamma
-  if (zeroGamma !== null) parts.push(`ZG ${zeroGamma.toFixed(2)}`)
-  parts.push(formatEt(profile.ts, now))
-  return `GEX · ${parts.join(' · ')}`
+/** "GEX · SPY 705.29 · 15:44:12 ET": no levels, the lines on the chart carry them */
+function summary(profile: Profile, now?: Date): string {
+  return `GEX · ${profile.symbol} ${profile.spot.toFixed(2)} · ${formatEt(profile.ts, now)}`
 }
 
 function ibNote(ib: string): string {
@@ -75,11 +59,11 @@ export function statusOf(view: View): Status {
       return none(`GEX · ${ticker} · taking its first snapshot…${ibNote(state.ib)}`, state.ib === 'connected' ? 'muted' : 'warn')
     case 'not-loaded':
       return state.profile
-        ? { text: `${summary(state.profile, view.metric, view.now)} · not loaded`, tone: 'warn', canLoad: true }
+        ? { text: `${summary(state.profile, view.now)} · not loaded`, tone: 'warn', canLoad: true }
         : { text: `GEX · ${ticker} isn't loaded`, tone: 'warn', canLoad: true }
     case 'ready':
       return {
-        text: summary(state.profile, view.metric, view.now) + ibNote(state.ib),
+        text: summary(state.profile, view.now) + ibNote(state.ib),
         tone: state.ib === 'connected' ? 'ok' : 'warn',
         canLoad: false,
       }
