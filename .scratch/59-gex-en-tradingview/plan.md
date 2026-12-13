@@ -105,7 +105,7 @@ Una carpeta nueva `tradingview/` en la raíz, como `wrun/`: TypeScript, construi
 - `TradingViewApi` es interno: una actualización de TradingView puede romperlo. Mitigación: todo el acceso en un único módulo adaptador, detección de lo que falte y aviso claro.
 - Términos de uso de TradingView: modificar su página con una extensión propia para uso personal es habitual, pero no está contemplado; no publicarla.
 - Position lines: forman parte del módulo de trading; si TradingView las limita a usuarios con bróker conectado, el plan B es `createShape` con cuenta, o dibujar también los niveles en el overlay (perdiendo la etiqueta en la escala).
-- Solo en Chrome, no en la app de escritorio de TradingView ni en el móvil. Para esos, la alternativa es un Pine Script con los niveles escritos (actualizado por el conector de TradingView desde el backend), estático entre actualizaciones.
+- Solo en Chrome, no en la app de escritorio de TradingView ni en el móvil. Para la app de escritorio (Electron, sin extensiones) se comprobó el 13 dic 2026 que el mismo `main.js` se puede inyectar por su puerto de depuración (`--remote-debugging-port`): plan en `issues/01-app-de-escritorio.md`, aplazado. Para el móvil, la alternativa es un Pine Script con los niveles escritos (actualizado por el conector de TradingView desde el backend), estático entre actualizaciones.
 
 ## Preguntas abiertas
 
