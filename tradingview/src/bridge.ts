@@ -19,26 +19,37 @@ function postSettings(settings: Settings) {
   post({ source: SOURCE, to: 'page', kind: 'settings', settings })
 }
 
+/**
+ * call's promise, a throw as a rejection: once the extension is reloaded, the bridge left on an open
+ * page can no longer reach it, and its chrome calls throw "Extension context invalidated" rather
+ * than reject
+ */
+function attempt<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return call()
+  } catch (error) {
+    return Promise.reject(error)
+  }
+}
+
 window.addEventListener('message', (event) => {
   if (event.source !== window || !isPageMessage(event.data)) return
   const message = event.data
   switch (message.kind) {
     case 'request':
-      chrome.runtime
-        .sendMessage(message.request)
+      attempt((): Promise<GexState> => chrome.runtime.sendMessage(message.request))
         .catch((): GexState => ({ kind: 'error', message: 'the extension was reloaded: reload this page' }))
-        .then((state: GexState) => post({ source: SOURCE, to: 'page', kind: 'reply', id: message.id, state }))
+        .then((state) => post({ source: SOURCE, to: 'page', kind: 'reply', id: message.id, state }))
       return
     case 'get-settings':
-      chrome.storage.local
-        .get(SETTINGS_KEY)
+      attempt(() => chrome.storage.local.get(SETTINGS_KEY))
         .then((stored) => postSettings(settingsOf(stored[SETTINGS_KEY])))
         // The extension was reloaded: the page keeps what it has
         .catch(() => undefined)
       return
     case 'save-settings':
       // Its change comes back through onChanged, as to every tab
-      chrome.storage.local.set({ [SETTINGS_KEY]: settingsOf(message.settings) }).catch(() => undefined)
+      attempt(() => chrome.storage.local.set({ [SETTINGS_KEY]: settingsOf(message.settings) })).catch(() => undefined)
       return
   }
 })
