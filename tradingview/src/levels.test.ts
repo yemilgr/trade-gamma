@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { PROFILE } from './fixtures'
-import { levelsOf, zeroGammaColor } from './levels'
+import { levelsOf, type Shown, zeroGammaColor } from './levels'
 import type { Profile } from './protocol'
+import { DEFAULT_SETTINGS } from './settings'
 
 const simple = (levels: ReturnType<typeof levelsOf>) => levels.map(({ key, price, text, style }) => [key, price, text, style])
 
@@ -45,6 +46,39 @@ describe('levelsOf', () => {
     expect([color('first+'), color('first−'), color('em+')]).toEqual(['#3fb68b', '#e05561', '#6b7280'])
     expect(color('zg')).toBe(zeroGammaColor(false))
     expect(zeroGammaColor(true)).not.toBe(zeroGammaColor(false))
+  })
+
+  it('leaves out the lines not shown', () => {
+    const keys = (shown: Partial<Shown>) => levelsOf(PROFILE, 'VOL', true, { ...DEFAULT_SETTINGS, ...shown }).map((level) => level.key)
+    expect(keys({ expectedMove: false })).toEqual(['zg', 'first+', 'first−'])
+    expect(keys({ zeroGamma: false })).toEqual(['em+', 'em−', 'first+', 'first−'])
+    expect(keys({ firstMajors: false, nextMajors: false })).toEqual(['em+', 'em−', 'zg'])
+  })
+
+  it("draws a next expiration's major on its own when the 1st's aren't shown, and the 1st's with their DTE alone when the next's aren't", () => {
+    const profile: Profile = {
+      ...PROFILE,
+      expirations: [],
+      metrics: {
+        ...PROFILE.metrics,
+        VOL: {
+          ...PROFILE.metrics.VOL,
+          zero_gamma: null,
+          majors: [
+            { dte: 0, positive: 710, negative: 700 },
+            { dte: 3, positive: 715, negative: 700 },
+          ],
+        },
+      },
+    }
+    expect(simple(levelsOf(profile, 'VOL', true, { ...DEFAULT_SETTINGS, firstMajors: false }))).toEqual([
+      ['next+', 715, 'VOL+ 3DTE 715', 'dotted'],
+      ['next−', 700, 'VOL− 3DTE 700', 'dotted'],
+    ])
+    expect(simple(levelsOf(profile, 'VOL', true, { ...DEFAULT_SETTINGS, nextMajors: false }))).toEqual([
+      ['first+', 710, 'VOL+ 0DTE 710', 'dashed'],
+      ['first−', 700, 'VOL− 0DTE 700', 'dashed'],
+    ])
   })
 
   it('leaves out what the metric has none of', () => {

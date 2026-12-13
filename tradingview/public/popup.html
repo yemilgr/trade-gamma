@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>TradeGamma GEX</title>
+    <style>
+      body {
+        margin: 0;
+        width: 240px;
+        padding: 12px 14px 14px;
+        background: #131722;
+        color: #e8eaed;
+        font: 12px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      h2 {
+        margin: 12px 0 6px;
+        color: #9aa0a6;
+        font-size: 11px;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .segmented {
+        display: flex;
+        border: 1px solid #363a45;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .segmented label {
+        flex: 1;
+        text-align: center;
+        padding: 4px 0;
+        cursor: pointer;
+        color: #9aa0a6;
+      }
+      .segmented input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .segmented label:has(input:checked) {
+        color: #131722;
+        font-weight: 600;
+      }
+      .segmented label.vol:has(input:checked) {
+        background: #3fb68b;
+      }
+      .segmented label.oi:has(input:checked) {
+        background: #4d84f0;
+      }
+      .segmented label:has(input:focus-visible) {
+        outline: 2px solid #e8eaed;
+        outline-offset: -2px;
+      }
+      .switch {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 3px 0;
+        cursor: pointer;
+      }
+      .switch input {
+        margin: 0;
+        accent-color: #3fb68b;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TradeGamma GEX</h1>
+    <form id="settings">
+      <h2>Profile</h2>
+      <div class="segmented" role="radiogroup" aria-label="Profile">
+        <label class="vol" title="Gamma exposure by today's volume"><input type="radio" name="metric" value="VOL" />VOL</label>
+        <label class="oi" title="Gamma exposure by open interest"><input type="radio" name="metric" value="OI" />OI</label>
+      </div>
+      <h2>Show</h2>
+      <label class="switch"><input type="checkbox" name="bars" />Bars</label>
+      <label class="switch"><input type="checkbox" name="firstMajors" />Major levels · 1st expiration</label>
+      <label class="switch"><input type="checkbox" name="nextMajors" />Major levels · next expiration</label>
+      <label class="switch"><input type="checkbox" name="zeroGamma" />Zero gamma</label>
+      <label class="switch"><input type="checkbox" name="expectedMove" />Expected move</label>
+    </form>
+    <script src="popup.js"></script>
+  </body>
+</html>

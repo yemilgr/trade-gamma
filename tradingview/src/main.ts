@@ -1,5 +1,6 @@
 // The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the active
-// chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it.
+// chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it as the
+// settings say (the popup's, or the pill's VOL/OI chip).
 
 import { barRects } from './bars'
 import { levelsOf } from './levels'
@@ -7,6 +8,7 @@ import { Lines } from './lines'
 import { Overlay } from './overlay'
 import { Pill } from './pill'
 import { type ExtensionMessage, type GexState, type PageMessage, type Profile, type Request, SOURCE } from './protocol'
+import { DEFAULT_SETTINGS, otherMetric, type Settings } from './settings'
 import { statusOf, type View } from './status'
 import { tickerOf } from './symbol'
 import { activePane, activeScale, activeSymbol, chartApi, isDarkTheme, type TvApi } from './tv'
@@ -24,33 +26,51 @@ const waiting = new Map<number, (state: GexState) => void>()
 window.addEventListener('message', (event) => {
   const message = event.data as ExtensionMessage | null
   if (event.source !== window || message?.source !== SOURCE || message.to !== 'page') return
+  if (message.kind === 'settings') {
+    applySettings(message.settings)
+    return
+  }
   waiting.get(message.id)?.(message.state)
   waiting.delete(message.id)
 })
 
+function post(message: PageMessage) {
+  window.postMessage(message, window.location.origin)
+}
+
 function ask(request: Request): Promise<GexState> {
   const id = nextId++
-  const message: PageMessage = { source: SOURCE, to: 'extension', id, request }
   return new Promise((resolve) => {
     waiting.set(id, resolve)
-    window.postMessage(message, window.location.origin)
+    post({ source: SOURCE, to: 'extension', kind: 'request', id, request })
   })
 }
 
-const view: View = { api: false, metric: 'VOL' }
+let settings: Settings = DEFAULT_SETTINGS
+const view: View = { api: false, metric: settings.metric }
 let symbol: string | null = null
 let api: TvApi | null = null
-const pill = new Pill(() => void load())
+const pill = new Pill(
+  () => void load(),
+  // Saved, it comes back as a change, to this tab as to every other
+  () => post({ source: SOURCE, to: 'extension', kind: 'save-settings', settings: { ...settings, metric: otherMetric(settings.metric) } }),
+)
 const overlay = new Overlay()
 const lines = new Lines()
 
-/** The pill and the level lines, as the view is now: run on each answer and each second */
+function applySettings(next: Settings) {
+  settings = next
+  view.metric = next.metric
+  render()
+}
+
+/** The pill and the level lines, as the view is now: run on each answer, each second and each change of the settings */
 function render() {
-  pill.show(statusOf(view), activePane(api))
+  const profile = shownProfile()
+  pill.show(statusOf(view), activePane(api), profile ? view.metric : null)
   if (api) {
-    const profile = shownProfile()
     const dark = isDarkTheme()
-    lines.show(api, profile ? levelsOf(profile, view.metric, dark) : [], dark)
+    lines.show(api, profile ? levelsOf(profile, view.metric, dark, settings) : [], dark)
   }
 }
 
@@ -67,7 +87,7 @@ function paint() {
   const profile = shownProfile()
   const pane = api ? activePane(api) : null
   const scale = api && pane && profile ? activeScale(api, pane) : null
-  if (!profile || !pane || !scale) {
+  if (!settings.bars || !profile || !pane || !scale) {
     overlay.clear()
     return
   }
@@ -117,6 +137,7 @@ function watch(found: TvApi) {
 }
 
 async function start() {
+  post({ source: SOURCE, to: 'extension', kind: 'get-settings' })
   const since = Date.now()
   let found = chartApi()
   while (!found && Date.now() - since < API_WAIT_MS) {

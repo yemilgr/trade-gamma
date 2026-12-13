@@ -43,7 +43,7 @@ npm install
 npm run build          # into tradingview/dist/: chrome://extensions → Developer mode → Load unpacked
 npm run watch          # rebuilds on each change; reload the extension and the tab
 npm run typecheck
-npm test               # vitest: the symbol's ticker (src/symbol.ts), the times (src/time.ts), the backend's answers (src/backend.ts), the status pill (src/status.ts), the GEX bars (src/bars.ts) and the level lines (src/levels.ts)
+npm test               # vitest: the symbol's ticker (src/symbol.ts), the times (src/time.ts), the backend's answers (src/backend.ts), the status pill (src/status.ts), the GEX bars (src/bars.ts), the level lines (src/levels.ts) and the settings (src/settings.ts)
 ```
 
 ## Architecture

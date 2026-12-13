@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "TradeGamma GEX for TradingView",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TradeGamma's gamma exposure map on TradingView's charts, from its backend on this computer.",
   "minimum_chrome_version": "120",
+  "permissions": ["storage"],
+  "action": { "default_popup": "popup.html", "default_title": "TradeGamma GEX" },
   "background": { "service_worker": "sw.js" },
   "host_permissions": ["http://127.0.0.1:8000/*"],
   "content_scripts": [

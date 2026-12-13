@@ -4,6 +4,10 @@
 // the chart's left and its price on the scale.
 
 import type { Metric, Profile } from './protocol'
+import { DEFAULT_SETTINGS, type Settings } from './settings'
+
+/** Which lines are drawn */
+export type Shown = Pick<Settings, 'firstMajors' | 'nextMajors' | 'zeroGamma' | 'expectedMove'>
 
 export type LineStyle = 'solid' | 'dotted' | 'dashed'
 
@@ -32,14 +36,15 @@ function strike(price: number): string {
 }
 
 /**
- * The lines of profile's metric, in the order they're drawn, so that where two labels meet the
- * major levels' are on top: the expected move, the zero gamma, the next expiration's majors, the
- * 1st's. A major of the next expiration at the same strike and sign as the 1st's is one line of both.
+ * The lines of profile's metric that are shown, in the order they're drawn, so that where two labels
+ * meet the major levels' are on top: the expected move, the zero gamma, the next expiration's majors,
+ * the 1st's. A major of the next expiration at the same strike and sign as the 1st's is one line of
+ * both, when both are shown.
  */
-export function levelsOf(profile: Profile, metric: Metric, dark: boolean): Level[] {
+export function levelsOf(profile: Profile, metric: Metric, dark: boolean, shown: Shown = DEFAULT_SETTINGS): Level[] {
   const levels: Level[] = []
   const first = profile.expirations[0]
-  if (first && first.expected_move !== null) {
+  if (shown.expectedMove && first && first.expected_move !== null) {
     const move = first.expected_move
     for (const [sign, side] of [['+', 1], ['−', -1]] as const) {
       levels.push({
@@ -52,7 +57,7 @@ export function levelsOf(profile: Profile, metric: Metric, dark: boolean): Level
     }
   }
   const { majors, zero_gamma } = profile.metrics[metric]
-  if (zero_gamma !== null) {
+  if (shown.zeroGamma && zero_gamma !== null) {
     levels.push({
       key: 'zg',
       price: zero_gamma,
@@ -64,8 +69,8 @@ export function levelsOf(profile: Profile, metric: Metric, dark: boolean): Level
   const [firstMajors, nextMajors] = majors
   for (const side of ['positive', 'negative'] as const) {
     const sign = side === 'positive' ? '+' : '−'
-    const now = firstMajors?.[side] ?? null
-    const next = nextMajors?.[side] ?? null
+    const now = shown.firstMajors ? (firstMajors?.[side] ?? null) : null
+    const next = shown.nextMajors ? (nextMajors?.[side] ?? null) : null
     const color = MAJOR_COLORS[metric][side]
     if (next !== null && next !== now) {
       levels.push({ key: `next${sign}`, price: next, text: `${metric}${sign} ${nextMajors.dte}DTE ${strike(next)}`, color, style: 'dotted' })

@@ -2,6 +2,8 @@
 // the page's script (TradingView's world) ⇄ the bridge (window.postMessage) ⇄ the service worker
 // (chrome.runtime.sendMessage), which alone can reach the backend.
 
+import type { Settings } from './settings'
+
 /** Tags the extension's window messages, among TradingView's own */
 export const SOURCE = 'tradegamma-gex'
 
@@ -56,17 +58,16 @@ export type GexState =
 /** The page's script asks: what's there of a ticker, or to load its GEX */
 export type Request = { type: 'state'; ticker: string } | { type: 'load'; ticker: string }
 
-/** A request as the page sends it through the bridge, numbered to match its reply */
-export interface PageMessage {
-  source: typeof SOURCE
-  to: 'extension'
-  id: number
-  request: Request
-}
+/** What the page's script posts to the bridge: a request for the service worker, numbered to match
+ * its reply; or about the settings, which the bridge keeps in chrome.storage.local */
+export type PageMessage = { source: typeof SOURCE; to: 'extension' } & (
+  | { kind: 'request'; id: number; request: Request }
+  | { kind: 'get-settings' }
+  | { kind: 'save-settings'; settings: Settings }
+)
 
-export interface ExtensionMessage {
-  source: typeof SOURCE
-  to: 'page'
-  id: number
-  state: GexState
-}
+/** What the bridge posts to the page's script: a request's reply, or the settings, on asking and on each change */
+export type ExtensionMessage = { source: typeof SOURCE; to: 'page' } & (
+  | { kind: 'reply'; id: number; state: GexState }
+  | { kind: 'settings'; settings: Settings }
+)

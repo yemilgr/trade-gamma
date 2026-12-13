@@ -6,6 +6,8 @@ So far (phases 1 and 2) it shows a pill in the top right of the active chart wit
 
 On the chart, docked to the price scale, the bars of each strike's net GEX of the first expiration (phase 4), as in wrun's indicator: green above zero and red below (VOL), the two majors thicker, and a tooltip with the net, calls and puts. And the level lines (phase 3), with their price on the scale: the major levels of the first expiration (dashed) and the next (dotted), the zero gamma and the edges of the first expiration's expected move.
 
+The extension's popup, from its button in Chrome's toolbar, picks the profile (**VOL** or **OI**) and which of its parts are drawn: the bars, the 1st expiration's major levels, the next's, the zero gamma and the expected move. The **VOL**/**OI** chip on the pill switches the profile too. The settings are kept in the extension (`chrome.storage.local`) and apply to every TradingView tab at once.
+
 ## Install
 
 ```bash
