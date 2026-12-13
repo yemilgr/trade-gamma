@@ -2,6 +2,7 @@
 // keeps its own; the tooltip follows the pointer from a listener on the page.
 
 import { barAt, type BarRect } from './bars'
+import { PALETTE, type Theme } from './theme'
 
 export class Overlay {
   private readonly layer = document.createElement('div')
@@ -25,8 +26,6 @@ export class Overlay {
       zIndex: '11',
       padding: '3px 6px',
       borderRadius: '4px',
-      background: 'rgba(19, 23, 34, 0.92)',
-      color: '#e8eaed',
       font: '11px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif',
       whiteSpace: 'nowrap',
       pointerEvents: 'none',
@@ -36,11 +35,13 @@ export class Overlay {
 
   /** Draw the bars on pane, unless they're already drawn there with the same key: rects() is
    * only worked out when something changed */
-  draw(pane: HTMLElement | null, rects: () => BarRect[], key: string) {
+  draw(pane: HTMLElement | null, rects: () => BarRect[], key: string, theme: Theme) {
     if (!pane) {
       this.clear()
       return
     }
+    this.tooltip.style.background = PALETTE[theme].surface
+    this.tooltip.style.color = PALETTE[theme].text
     if (this.layer.parentElement !== pane) {
       pane.append(this.layer, this.tooltip)
       this.drawnKey = ''

@@ -1,8 +1,9 @@
-// What the extension draws: the profile's metric and which of its parts are shown. Kept in
-// chrome.storage.local, shared by every TradingView tab and the popup; the popup sets all of it and
-// the pill's chip switches the metric.
+// What the extension draws: the profile's metric, which of its parts are shown and in which look.
+// Kept in chrome.storage.local, shared by every TradingView tab and the popup; the popup sets all of
+// it and the pill's chip switches the metric.
 
 import type { Metric } from './protocol'
+import type { ThemeSetting } from './theme'
 
 export interface Settings {
   metric: Metric
@@ -13,12 +14,14 @@ export interface Settings {
   nextMajors: boolean
   zeroGamma: boolean
   expectedMove: boolean
+  /** Light or dark, or auto: from the chart's background */
+  theme: ThemeSetting
 }
 
 /** Where chrome.storage.local keeps them */
 export const SETTINGS_KEY = 'settings'
 
-/** VOL, everything shown */
+/** VOL, everything shown, the look from the chart's background */
 export const DEFAULT_SETTINGS: Settings = {
   metric: 'VOL',
   bars: true,
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nextMajors: true,
   zeroGamma: true,
   expectedMove: true,
+  theme: 'auto',
 }
 
 const SWITCHES = ['bars', 'firstMajors', 'nextMajors', 'zeroGamma', 'expectedMove'] as const
@@ -35,6 +39,7 @@ export function settingsOf(stored: unknown): Settings {
   const value = (typeof stored === 'object' && stored !== null ? stored : {}) as Record<string, unknown>
   const settings: Settings = { ...DEFAULT_SETTINGS }
   if (value.metric === 'VOL' || value.metric === 'OI') settings.metric = value.metric
+  if (value.theme === 'auto' || value.theme === 'light' || value.theme === 'dark') settings.theme = value.theme
   for (const key of SWITCHES) {
     if (typeof value[key] === 'boolean') settings[key] = value[key]
   }

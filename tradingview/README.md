@@ -8,6 +8,8 @@ On the chart, docked to the price scale, the bars of each strike's net GEX of th
 
 The extension's popup, from its button in Chrome's toolbar, picks the profile (**VOL** or **OI**) and which of its parts are drawn: the bars, the 1st expiration's major levels, the next's, the zero gamma and the expected move. The **VOL**/**OI** chip on the pill switches the profile too. The settings are kept in the extension (`chrome.storage.local`) and apply to every TradingView tab at once.
 
+It has two looks, light and dark. With **Theme · Auto** (the default) it picks the one that fits the chart's own background, which a chart can have apart from TradingView's theme, and follows it within a second of a change; **Light** or **Dark** forces one. On a light chart the level labels are filled with their color and white text, and the colors are darker shades, so they read on white.
+
 ## Install
 
 ```bash

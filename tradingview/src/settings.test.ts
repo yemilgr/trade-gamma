@@ -9,12 +9,12 @@ describe('settingsOf', () => {
   })
 
   it('keeps what was stored', () => {
-    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true }
+    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light' }
     expect(settingsOf(stored)).toEqual(stored)
   })
 
   it('takes each missing or malformed field from the defaults', () => {
-    expect(settingsOf({ metric: 'GEX', bars: 'no', zeroGamma: false, other: 1 })).toEqual({
+    expect(settingsOf({ metric: 'GEX', bars: 'no', zeroGamma: false, theme: 'sepia', other: 1 })).toEqual({
       ...DEFAULT_SETTINGS,
       zeroGamma: false,
     })

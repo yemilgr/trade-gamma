@@ -1,18 +1,15 @@
 // The GEX bars on the chart, as wrun's indicator and the app draw them: each strike's net GEX of the
 // first expiration, a horizontal bar docked to the right of the pane at the strike's height, as long
-// as its share of the largest; the two majors thicker. Green and red for VOL, blue and orange for OI.
+// as its share of the largest; the two majors thicker. Green and red for VOL, blue and orange for OI,
+// in the theme's shades (theme.ts).
 
 import type { Metric, Profile } from './protocol'
+import { PALETTE, type Theme } from './theme'
 
 /** The share of the pane's width the largest bar takes */
 export const WIDTH_SHARE = 0.25
 export const THICKNESS = 4
 export const MAJOR_THICKNESS = 7
-
-const COLORS: Record<Metric, { positive: string; negative: string }> = {
-  VOL: { positive: '#3fb68bbf', negative: '#e05561bf' },
-  OI: { positive: '#4d84f0bf', negative: '#f0883ebf' },
-}
 
 /** A bar as the pane draws it, in pixels from its top right corner */
 export interface BarRect {
@@ -48,7 +45,9 @@ export function barRects(
   y: (price: number) => number | null,
   width: number,
   height: number,
+  theme: Theme = 'dark',
 ): BarRect[] {
+  const { majors: colors, barAlpha } = PALETTE[theme]
   const { bars, majors } = profile.metrics[metric]
   const largest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
   if (largest === 0) return []
@@ -65,7 +64,7 @@ export function barRects(
       // Both signs grow the same way: the color is the sign
       width: Math.max(1, (Math.abs(bar.net) / largest) * width * WIDTH_SHARE),
       thickness: major ? MAJOR_THICKNESS : THICKNESS,
-      color: bar.net > 0 ? COLORS[metric].positive : COLORS[metric].negative,
+      color: (bar.net > 0 ? colors[metric].positive : colors[metric].negative) + barAlpha,
       tooltip: `${strike(bar.strike)} · Net ${money(bar.net)} · C ${money(bar.call)} / P ${money(bar.put)}`,
     })
   }

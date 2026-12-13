@@ -1,5 +1,5 @@
-// The extension's popup, from Chrome's toolbar: the profile's metric and which of its parts are
-// drawn, saved in chrome.storage.local on each change. The bridge tells every TradingView tab.
+// The extension's popup, from Chrome's toolbar: the profile's metric, which of its parts are drawn
+// and in which look, saved in chrome.storage.local on each change. The bridge tells every TradingView tab.
 
 import { type Settings, SETTINGS_KEY, settingsOf } from './settings'
 
@@ -13,12 +13,13 @@ function input(name: string, value?: string): HTMLInputElement {
 
 function show(settings: Settings) {
   input('metric', settings.metric).checked = true
+  input('theme', settings.theme).checked = true
   for (const key of SWITCHES) input(key).checked = settings[key]
 }
 
 function read(): Settings {
-  const metric = (form.querySelector('input[name="metric"]:checked') as HTMLInputElement | null)?.value
-  const settings: Record<string, unknown> = { metric }
+  const checked = (name: string) => (form.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null)?.value
+  const settings: Record<string, unknown> = { metric: checked('metric'), theme: checked('theme') }
   for (const key of SWITCHES) settings[key] = input(key).checked
   return settingsOf(settings)
 }

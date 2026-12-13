@@ -3,21 +3,11 @@
 
 import type { Metric } from './protocol'
 import { otherMetric } from './settings'
-import type { Status, Tone } from './status'
-
-const INK: Record<Tone, string> = {
-  ok: '#3fb68b',
-  muted: '#9aa0a6',
-  warn: '#f0b429',
-  error: '#e05561',
-}
-
-/** Each metric's color, as its positive bars */
-const METRIC_INK: Record<Metric, string> = { VOL: '#3fb68b', OI: '#4d84f0' }
+import type { Status } from './status'
+import { PALETTE, type Theme } from './theme'
 
 const BUTTON = {
   font: 'inherit',
-  color: '#131722',
   border: 'none',
   borderRadius: '8px',
   padding: '1px 8px',
@@ -45,7 +35,6 @@ export class Pill {
       padding: '3px 8px',
       borderRadius: '10px',
       border: '1px solid',
-      background: 'rgba(19, 23, 34, 0.85)',
       font: '11px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif',
       whiteSpace: 'nowrap',
       pointerEvents: 'auto',
@@ -54,7 +43,7 @@ export class Pill {
     Object.assign(this.text.style, { overflow: 'hidden', textOverflow: 'ellipsis' })
     this.button.textContent = 'Load'
     this.button.title = "Load this ticker's GEX in TradeGamma"
-    Object.assign(this.button.style, { ...BUTTON, background: INK.warn })
+    Object.assign(this.button.style, BUTTON)
     this.button.addEventListener('click', onLoad)
     Object.assign(this.chip.style, { ...BUTTON, fontWeight: '600' })
     this.chip.addEventListener('click', onMetric)
@@ -66,7 +55,8 @@ export class Pill {
   }
 
   /** metric: the profile drawn, which the chip switches; null when none is */
-  show(status: Status, pane: HTMLElement | null, metric: Metric | null) {
+  show(status: Status, pane: HTMLElement | null, metric: Metric | null, theme: Theme) {
+    const palette = PALETTE[theme]
     if (pane && this.element.parentElement !== pane) pane.append(this.element)
     if (!pane) {
       // No pane to sit on: over the page, so the reason still shows
@@ -77,13 +67,19 @@ export class Pill {
     }
     this.text.textContent = status.text
     this.element.title = status.text
-    this.element.style.color = INK[status.tone]
-    this.element.style.borderColor = INK[status.tone]
+    this.element.style.background = palette.surface
+    this.element.style.color = palette.tones[status.tone]
+    this.element.style.borderColor = palette.tones[status.tone]
+    // The buttons' text on their own color: the light theme's are dark enough for white
+    const ink = theme === 'light' ? '#ffffff' : '#131722'
+    this.button.style.background = palette.tones.warn
+    this.button.style.color = ink
     this.button.style.display = status.canLoad ? '' : 'none'
     this.chip.style.display = metric ? '' : 'none'
     if (metric) {
       this.chip.textContent = metric
-      this.chip.style.background = METRIC_INK[metric]
+      this.chip.style.background = palette.majors[metric].positive
+      this.chip.style.color = ink
       this.chip.title = `Show ${otherMetric(metric)}'s profile`
     }
   }

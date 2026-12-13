@@ -33,7 +33,14 @@ export interface TvPriceLine {
   remove(): void
 }
 
+/** What the extension reads of a chart's look: private (_chartWidget), so each read may fail */
+interface TvChartWidget {
+  model(): { model(): { backgroundColor(): { value(): string } } }
+  backgroundBasedTheme(): { value(): string }
+}
+
 interface TvChart {
+  _chartWidget?: TvChartWidget
   id(): string
   symbol(): string
   getPanes(): TvPane[]
@@ -128,6 +135,32 @@ export async function createPriceLine(chart: TvChart): Promise<TvPriceLine | nul
     return await chart.createPositionLine()
   } catch {
     return null
+  }
+}
+
+/**
+ * The active chart's background color and TradingView's light/dark reading of it. Both come from the
+ * chart's private widget (_chartWidget), not the API: each is null if TradingView changed it, and the
+ * theme falls back on the site's (isDarkTheme).
+ */
+export function chartBackground(api: TvApi | null): { background: string | null; basedTheme: string | null } {
+  let widget: TvChartWidget | undefined
+  try {
+    widget = api?.activeChart()._chartWidget
+  } catch {
+    // A chart being built or torn down
+  }
+  const read = (get: () => unknown): string | null => {
+    try {
+      const value = get()
+      return typeof value === 'string' && value ? value : null
+    } catch {
+      return null
+    }
+  }
+  return {
+    background: read(() => widget?.model().model().backgroundColor().value()),
+    basedTheme: read(() => widget?.backgroundBasedTheme().value()),
   }
 }
 

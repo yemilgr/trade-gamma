@@ -1,10 +1,11 @@
 // The level lines on the chart, as the app (frontend/src/chart/levels.ts) and wrun's indicator draw
 // them: each of the first two expirations' major levels, dashed for the 1st and dotted for the next,
 // the zero gamma and the edges of the 1st expiration's expected move, dotted. Each line has its text at
-// the chart's left and its price on the scale.
+// the chart's left and its price on the scale. The colors are the theme's (theme.ts).
 
 import type { Metric, Profile } from './protocol'
 import { DEFAULT_SETTINGS, type Settings } from './settings'
+import { PALETTE, type Theme } from './theme'
 
 /** Which lines are drawn */
 export type Shown = Pick<Settings, 'firstMajors' | 'nextMajors' | 'zeroGamma' | 'expectedMove'>
@@ -20,17 +21,6 @@ export interface Level {
   style: LineStyle
 }
 
-const MAJOR_COLORS: Record<Metric, { positive: string; negative: string }> = {
-  VOL: { positive: '#3fb68b', negative: '#e05561' },
-  OI: { positive: '#4d84f0', negative: '#f0883e' },
-}
-const EXPECTED_MOVE_COLOR = '#6b7280'
-
-/** The zero gamma's color: light on a dark chart, dark on a light one */
-export function zeroGammaColor(dark: boolean): string {
-  return dark ? '#e8eaed' : '#131722'
-}
-
 function strike(price: number): string {
   return Number.isInteger(price) ? String(price) : price.toFixed(2)
 }
@@ -41,7 +31,8 @@ function strike(price: number): string {
  * the 1st's. A major of the next expiration at the same strike and sign as the 1st's is one line of
  * both, when both are shown.
  */
-export function levelsOf(profile: Profile, metric: Metric, dark: boolean, shown: Shown = DEFAULT_SETTINGS): Level[] {
+export function levelsOf(profile: Profile, metric: Metric, theme: Theme, shown: Shown = DEFAULT_SETTINGS): Level[] {
+  const palette = PALETTE[theme]
   const levels: Level[] = []
   const first = profile.expirations[0]
   if (shown.expectedMove && first && first.expected_move !== null) {
@@ -51,7 +42,7 @@ export function levelsOf(profile: Profile, metric: Metric, dark: boolean, shown:
         key: `em${sign}`,
         price: profile.spot + side * move,
         text: `EM ${first.dte}DTE ${sign}${move.toFixed(2)}`,
-        color: EXPECTED_MOVE_COLOR,
+        color: palette.expectedMove,
         style: 'dotted',
       })
     }
@@ -62,7 +53,7 @@ export function levelsOf(profile: Profile, metric: Metric, dark: boolean, shown:
       key: 'zg',
       price: zero_gamma,
       text: `ZG ${metric} · ${zero_gamma.toFixed(2)}`,
-      color: zeroGammaColor(dark),
+      color: palette.zeroGamma,
       style: 'dotted',
     })
   }
@@ -71,7 +62,7 @@ export function levelsOf(profile: Profile, metric: Metric, dark: boolean, shown:
     const sign = side === 'positive' ? '+' : '−'
     const now = shown.firstMajors ? (firstMajors?.[side] ?? null) : null
     const next = shown.nextMajors ? (nextMajors?.[side] ?? null) : null
-    const color = MAJOR_COLORS[metric][side]
+    const color = palette.majors[metric][side]
     if (next !== null && next !== now) {
       levels.push({ key: `next${sign}`, price: next, text: `${metric}${sign} ${nextMajors.dte}DTE ${strike(next)}`, color, style: 'dotted' })
     }

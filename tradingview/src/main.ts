@@ -10,8 +10,9 @@ import { Pill } from './pill'
 import { type ExtensionMessage, type GexState, type PageMessage, type Profile, type Request, SOURCE } from './protocol'
 import { DEFAULT_SETTINGS, otherMetric, type Settings } from './settings'
 import { statusOf, type View } from './status'
+import { type Theme, themeOf } from './theme'
 import { tickerOf } from './symbol'
-import { activePane, activeScale, activeSymbol, chartApi, isDarkTheme, type TvApi } from './tv'
+import { activePane, activeScale, activeSymbol, chartApi, chartBackground, isDarkTheme, type TvApi } from './tv'
 
 /** How often the active chart's symbol is read, and the pill put back on its pane */
 const WATCH_MS = 1_000
@@ -64,14 +65,18 @@ function applySettings(next: Settings) {
   render()
 }
 
-/** The pill and the level lines, as the view is now: run on each answer, each second and each change of the settings */
+/** The look the active chart gets: the setting's, or its background's */
+function currentTheme(): Theme {
+  return themeOf(settings.theme, { ...chartBackground(api), siteDark: isDarkTheme() })
+}
+
+/** The pill and the level lines, as the view is now: run on each answer, each second and each change
+ * of the settings, so a chart's new background shows within a second */
 function render() {
   const profile = shownProfile()
-  pill.show(statusOf(view), activePane(api), profile ? view.metric : null)
-  if (api) {
-    const dark = isDarkTheme()
-    lines.show(api, profile ? levelsOf(profile, view.metric, dark, settings) : [], dark)
-  }
+  const theme = currentTheme()
+  pill.show(statusOf(view), activePane(api), profile ? view.metric : null, theme)
+  if (api) lines.show(api, profile ? levelsOf(profile, view.metric, theme, settings) : [], theme)
 }
 
 /** The profile the pill sums up, which the bars draw: also a ticker's latest recording if it isn't loaded */
@@ -91,8 +96,9 @@ function paint() {
     overlay.clear()
     return
   }
-  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${scale.key}`
-  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, pane.clientWidth, pane.clientHeight), key)
+  const theme = currentTheme()
+  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${theme}:${scale.key}`
+  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, pane.clientWidth, pane.clientHeight, theme), key, theme)
 }
 
 /** The ticker the pill is about, if it's one the backend can have */

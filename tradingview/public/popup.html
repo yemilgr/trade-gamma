@@ -53,6 +53,9 @@
       .segmented label.oi:has(input:checked) {
         background: #4d84f0;
       }
+      .segmented label.theme:has(input:checked) {
+        background: #e8eaed;
+      }
       .segmented label:has(input:focus-visible) {
         outline: 2px solid #e8eaed;
         outline-offset: -2px;
@@ -77,6 +80,12 @@
       <div class="segmented" role="radiogroup" aria-label="Profile">
         <label class="vol" title="Gamma exposure by today's volume"><input type="radio" name="metric" value="VOL" />VOL</label>
         <label class="oi" title="Gamma exposure by open interest"><input type="radio" name="metric" value="OI" />OI</label>
+      </div>
+      <h2>Theme</h2>
+      <div class="segmented" role="radiogroup" aria-label="Theme">
+        <label class="theme" title="Light or dark, from the chart's background"><input type="radio" name="theme" value="auto" />Auto</label>
+        <label class="theme" title="For a light chart"><input type="radio" name="theme" value="light" />Light</label>
+        <label class="theme" title="For a dark chart"><input type="radio" name="theme" value="dark" />Dark</label>
       </div>
       <h2>Show</h2>
       <label class="switch"><input type="checkbox" name="bars" />Bars</label>

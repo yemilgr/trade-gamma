@@ -46,6 +46,11 @@ describe('barRects', () => {
     expect(barRects(noMajors, 'VOL', y, 400, 600).every((rect) => rect.thickness === THICKNESS)).toBe(true)
   })
 
+  it("takes the light theme's darker shades on a light chart", () => {
+    const [negative, positive] = barRects(p, 'VOL', y, 400, 600, 'light')
+    expect([negative.color, positive.color]).toEqual(['#d1343fcc', '#0b8a5ccc'])
+  })
+
   it('tells net, calls and puts in the tooltip', () => {
     expect(barRects(p, 'VOL', y, 400, 600)[0].tooltip).toBe('700 · Net −2.00B · C 500.0M / P −2.50B')
   })
