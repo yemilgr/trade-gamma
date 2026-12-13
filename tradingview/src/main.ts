@@ -2,7 +2,7 @@
 // chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it as the
 // settings say (the popup's, or the pill's VOL/OI chip).
 
-import { barRects } from './bars'
+import { barRects, placementKey } from './bars'
 import { levelsOf } from './levels'
 import { Lines } from './lines'
 import { Overlay } from './overlay'
@@ -91,14 +91,22 @@ function paint() {
   requestAnimationFrame(paint)
   const profile = shownProfile()
   const pane = api ? activePane(api) : null
-  const scale = api && pane && profile ? activeScale(api, pane) : null
+  const scale = api && pane && profile ? activeScale(api) : null
   if (!settings.bars || !profile || !pane || !scale) {
     overlay.clear()
     return
   }
+  const { clientWidth: width, clientHeight: height } = pane
+  // Where the strikes are now, read each frame: a frame whose heights caught up with TradingView's
+  // range draws the bars again, so they stay on the level lines
+  const placement = placementKey(profile, view.metric, scale.y, width, height)
+  if (placement === null) {
+    overlay.clear()
+    return
+  }
   const theme = currentTheme()
-  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${theme}:${scale.key}`
-  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, pane.clientWidth, pane.clientHeight, theme), key, theme)
+  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${theme}:${placement}`
+  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, width, height, theme), key, theme)
 }
 
 /** The ticker the pill is about, if it's one the backend can have */

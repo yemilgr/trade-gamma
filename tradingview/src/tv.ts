@@ -4,7 +4,6 @@
 
 interface TvPriceScale {
   getVisiblePriceRange(): { from: number; to: number } | null
-  getMode(): number
   priceToCoordinate(price: number): number | null
 }
 
@@ -93,19 +92,16 @@ export function activePane(api: TvApi | null): HTMLElement | null {
 
 /** The price scale of the active chart's candles: where a price is, from the pane's top */
 export interface Scale {
-  /** Changes whenever the prices' heights do: the range shown, linear or log, the pane's size */
-  key: string
   y(price: number): number | null
 }
 
-export function activeScale(api: TvApi, pane: HTMLElement): Scale | null {
+/** The active chart's price scale, null until it shows a range of prices */
+export function activeScale(api: TvApi): Scale | null {
   const scale = mainPane(api)?.pane.getMainSourcePriceScale()
   if (!scale) return null
   try {
-    const range = scale.getVisiblePriceRange()
-    if (!range) return null
+    if (!scale.getVisiblePriceRange()) return null
     return {
-      key: `${range.from}:${range.to}:${scale.getMode()}:${pane.clientWidth}x${pane.clientHeight}`,
       y: (price) => {
         try {
           return scale.priceToCoordinate(price)

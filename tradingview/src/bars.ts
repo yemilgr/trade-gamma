@@ -71,6 +71,28 @@ export function barRects(
   return rects
 }
 
+/**
+ * What sets where profile's bars are in a pane width wide and height high: the heights y() gives the
+ * lowest and highest strike, and the pane's size; null with no bars or no height for them. A price's
+ * height is affine in it (or in its log) on every scale, so two strikes pin every other one down: the
+ * key changes whenever a bar would move. It's read off y() itself, not the visible range, because
+ * TradingView doesn't always update the range and y() in the same frame.
+ */
+export function placementKey(
+  profile: Profile,
+  metric: Metric,
+  y: (price: number) => number | null,
+  width: number,
+  height: number,
+): string | null {
+  const strikes = profile.metrics[metric].bars.map((bar) => bar.strike)
+  if (!strikes.length) return null
+  const low = y(Math.min(...strikes))
+  const high = y(Math.max(...strikes))
+  if (low === null || high === null || !Number.isFinite(low) || !Number.isFinite(high)) return null
+  return `${low}:${high}:${width}x${height}`
+}
+
 /** The bar under a point of the pane (x from its left), if any: the nearest of those it touches */
 export function barAt(rects: BarRect[], x: number, yAt: number, width: number): BarRect | null {
   let best: BarRect | null = null

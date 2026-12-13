@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barAt, barRects, MAJOR_THICKNESS, money, THICKNESS } from './bars'
+import { barAt, barRects, MAJOR_THICKNESS, money, placementKey, THICKNESS } from './bars'
 import type { Profile } from './protocol'
 
 function profile(bars: Profile['metrics']['VOL']['bars'], positive: number | null, negative: number | null): Profile {
@@ -89,6 +89,40 @@ describe('barAt', () => {
   it('finds none left of a bar or between them', () => {
     expect(barAt(rects, 340, 95, 400)).toBeNull()
     expect(barAt(rects, 390, 110, 400)).toBeNull()
+  })
+})
+
+describe('placementKey', () => {
+  const p = profile(
+    [
+      { strike: 700, net: -2e9, call: 0, put: -2e9 },
+      { strike: 705, net: 0, call: 0, put: 0 },
+      { strike: 710, net: 1e9, call: 1e9, put: 0 },
+    ],
+    null,
+    null,
+  )
+
+  it('stays the same while the strikes stay where they are', () => {
+    expect(placementKey(p, 'VOL', y, 400, 600)).toBe(placementKey(p, 'VOL', (price) => 800 - price, 400, 600))
+  })
+
+  it('changes when the strikes move, though the range shown might not have yet', () => {
+    // The range already new, the heights a frame behind: the next frame's heights must redraw
+    const before = placementKey(p, 'VOL', y, 400, 600)
+    expect(placementKey(p, 'VOL', (price) => y(price) + 33, 400, 600)).not.toBe(before)
+    expect(placementKey(p, 'VOL', (price) => 2 * y(price), 400, 600)).not.toBe(before)
+  })
+
+  it('changes with the pane', () => {
+    expect(placementKey(p, 'VOL', y, 500, 600)).not.toBe(placementKey(p, 'VOL', y, 400, 600))
+    expect(placementKey(p, 'VOL', y, 400, 700)).not.toBe(placementKey(p, 'VOL', y, 400, 600))
+  })
+
+  it('is null with no bars, or where the scale tells nothing', () => {
+    expect(placementKey(profile([], null, null), 'VOL', y, 400, 600)).toBeNull()
+    expect(placementKey(p, 'VOL', () => null, 400, 600)).toBeNull()
+    expect(placementKey(p, 'VOL', () => Number.NaN, 400, 600)).toBeNull()
   })
 })
 
