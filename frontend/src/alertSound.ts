@@ -27,6 +27,12 @@ export const DEFAULT_ALERT_TONE: AlertTone = 'beep'
 
 export const isAlertTone = (value: unknown): value is AlertTone => ALERT_TONES.some((t) => t.id === value)
 
+/** How long a tone lasts, in seconds. */
+export function toneSeconds(tone: AlertTone): number {
+  const { notes } = ALERT_TONES.find((t) => t.id === tone)!
+  return Math.max(...notes.map((note: Note) => note.at + note.seconds))
+}
+
 export class AlertSound {
   private context: AudioContext | null = null
   private last = -Infinity

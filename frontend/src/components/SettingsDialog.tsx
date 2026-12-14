@@ -54,9 +54,10 @@ type Props = {
   overrides: Overrides
   // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
   onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
-  // The alerts' sound and their tone, which is the one chosen here
+  // The alerts' sound, their tone and their voice, which are chosen here
   alertPrefs: AlertPrefs
-  onAlertTone: (tone: AlertTone) => void
+  // The tone and the voice of an alert, together: they are kept together
+  onAlertSaid: (tone: AlertTone, voice: string | undefined) => void
   // Where the popups show, how big and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
@@ -81,6 +82,7 @@ const CHART = 'Chart'
 // Its limits are the backend's settings; the voice is the browser's
 const COMPANION = 'AI Companion'
 const VOICE_SAMPLE = 'SPY. Open Long. Bounce off the VWAP. Invalid if: 5 minute close below 599.'
+const ALERT_SAMPLE = 'Preview: SPY crossed above V WAP, 598.42'
 const SECTION_NAMES = [...SECTIONS.map((s) => s.name), CHART, NOTIFICATIONS]
 const COLOR_LABELS: Record<ChartColorField, string> = {
   bg: 'Background',
@@ -108,6 +110,29 @@ function templateColor(token: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(token).trim()
 }
 
+/** Says text in place of what was being said. */
+function previewVoice(text: string, voice: string) {
+  window.speechSynthesis.cancel()
+  speak(text, voice)
+}
+
+function VoiceOptions({ voices, chosen }: { voices: SpeechSynthesisVoice[]; chosen: string }) {
+  const choices = voiceChoices(voices)
+  return (
+    <>
+      <option value="">Automatic</option>
+      {/* One chosen in another browser, which this one hasn't */}
+      {chosen && !choices.some((one) => one.name === chosen) && <option value={chosen}>{chosen} (not available here)</option>}
+      {choices.map((one) => (
+        <option key={`${one.name} ${one.lang}`} value={one.name}>
+          {one.name} · {one.lang}
+          {one.localService ? '' : ' · online'}
+        </option>
+      ))}
+    </>
+  )
+}
+
 /**
  * The settings dialog (spec 24): the sections in a column on the left, a row
  * per field with its control (the environment's value as placeholder), Reset
@@ -119,7 +144,7 @@ export function SettingsDialog({
   overrides,
   onSave,
   alertPrefs,
-  onAlertTone,
+  onAlertSaid,
   toastPrefs,
   onToastPrefs,
   voice,
@@ -141,6 +166,7 @@ export function SettingsDialog({
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
   const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
+  const [alertVoiceDraft, setAlertVoiceDraft] = useState(alertPrefs.voice ?? '')
   const [voiceDraft, setVoiceDraft] = useState(voice ?? '')
   const [autoReadDraft, setAutoReadDraft] = useState(autoRead === true)
   // The browser may list its voices only after being asked
@@ -270,7 +296,7 @@ export function SettingsDialog({
       (refused) => {
         setSaving(false)
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, style, seconds: parsedSeconds.value })
-        if (!refused) onAlertTone(tone)
+        if (!refused) onAlertSaid(tone, alertVoiceDraft || undefined)
         if (!refused) onVoice(voiceDraft || undefined)
         if (!refused) onAutoRead(autoReadDraft)
         if (!refused) onChartColors(theme, colorDraft)
@@ -468,6 +494,31 @@ export function SettingsDialog({
                       Applies when saved
                     </p>
                   </div>
+                  {canSpeak() && (
+                    <div className="settings-field">
+                      <label htmlFor="alert-voice">Alert voice</label>
+                      <div className="settings-control">
+                        <select
+                          id="alert-voice"
+                          value={alertVoiceDraft}
+                          onChange={(event) => setAlertVoiceDraft(event.target.value)}
+                        >
+                          <VoiceOptions voices={voices} chosen={alertVoiceDraft} />
+                        </select>
+                        <button
+                          type="button"
+                          className="settings-reset"
+                          onClick={() => previewVoice(ALERT_SAMPLE, alertVoiceDraft)}
+                        >
+                          Preview
+                        </button>
+                      </div>
+                      <p className="settings-note">
+                        {alertPrefs.speak ? 'Who says an alert' : 'Speaking is off: turn it on in the Alerts menu'}. An
+                        online voice sends its text to its provider · Applies when saved
+                      </p>
+                    </div>
+                  )}
                   <div className="settings-field">
                     <label htmlFor="toast-style">Popup design</label>
                     <div className="settings-control">
@@ -586,19 +637,9 @@ export function SettingsDialog({
                   <label htmlFor="companion-voice">Reading voice</label>
                   <div className="settings-control">
                     <select id="companion-voice" value={voiceDraft} onChange={(event) => setVoiceDraft(event.target.value)}>
-                      <option value="">Automatic</option>
-                      {/* One chosen in another browser, which this one hasn't */}
-                      {voiceDraft && !voiceChoices(voices).some((one) => one.name === voiceDraft) && (
-                        <option value={voiceDraft}>{voiceDraft} (not available here)</option>
-                      )}
-                      {voiceChoices(voices).map((one) => (
-                        <option key={`${one.name} ${one.lang}`} value={one.name}>
-                          {one.name} · {one.lang}
-                          {one.localService ? '' : ' · online'}
-                        </option>
-                      ))}
+                      <VoiceOptions voices={voices} chosen={voiceDraft} />
                     </select>
-                    <button type="button" className="settings-reset" onClick={() => speak(VOICE_SAMPLE, voiceDraft)}>
+                    <button type="button" className="settings-reset" onClick={() => previewVoice(VOICE_SAMPLE, voiceDraft)}>
                       Preview
                     </button>
                   </div>

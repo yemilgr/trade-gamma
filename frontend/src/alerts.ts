@@ -4,7 +4,7 @@
 
 import type { Drawing } from './drawings.ts'
 import { DEFAULT_INDICATOR_SETTINGS, INDICATORS, OPEN_MINUTE, rvol, type IndicatorId, type OrMinutes, type Segment } from './indicators.ts'
-import { intervalSeconds, type Interval } from './interval.ts'
+import { intervalName, intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { isPremarket } from './premarket.ts'
@@ -43,6 +43,10 @@ export type AlertPrefs = AlertSwitches & {
   tone: AlertTone
   // A system notification too, with the window away (notification.ts); off at first
   notify: boolean
+  // The alert said aloud too, after its tone (spec 62); off at first
+  speak: boolean
+  // The voice that says it, chosen in the settings; none is the automatic one
+  voice?: string
 }
 
 const KEY = 'alerts'
@@ -57,6 +61,8 @@ export function alertPrefsOf(value: unknown): AlertPrefs {
     sound: kept.sound !== false,
     tone: isAlertTone(kept.tone) ? kept.tone : DEFAULT_ALERT_TONE,
     notify: kept.notify === true,
+    speak: kept.speak === true,
+    ...(typeof kept.voice === 'string' && kept.voice ? { voice: kept.voice } : {}),
   }
 }
 
@@ -264,6 +270,29 @@ export function crossingText({ symbol, direction, levels }: CrossingAlert, now: 
   return `${symbol} crossed ${direction} ${passed} · ${timeText(now)}`
 }
 
+// A level's name as it is said; any other is said as it is written
+const SPOKEN_NAMES: Record<string, string> = {
+  'ZG VOL': 'zero gamma vol',
+  'ZG OI': 'zero gamma O I',
+  'VOL+': 'positive vol level',
+  'VOL−': 'negative vol level',
+  'OI+': 'positive O I level',
+  'OI−': 'negative O I level',
+  VWAP: 'V WAP',
+  ORH: 'opening range high',
+  ORL: 'opening range low',
+  PDH: 'previous day high',
+  PDL: 'previous day low',
+  PMH: 'pre-market high',
+  PML: 'pre-market low',
+}
+
+/** What the voice says of a crossing (spec 62): the popup's, in words and without the time. */
+export function crossingSpeech({ symbol, direction, levels }: CrossingAlert): string {
+  const passed = levels.map(({ name, price }) => `${SPOKEN_NAMES[name] ?? name}, ${priceText(price)}`)
+  return `${symbol} crossed ${direction} ${passed.join(', and ')}`
+}
+
 // A level that alerted does so again once the price has been this far from it
 // (a fraction of the level) and this long has passed
 export const REARM_DISTANCE = 0.0005
@@ -459,6 +488,13 @@ export function wallText({ symbol, side, price, size, gone }: WallAlert, now: nu
   return `${symbol} ${what} ${priceText(price)} · ${wallSize(size)} · ${timeText(now)}`
 }
 
+/** What the voice says of a wall, new or gone. */
+export function wallSpeech({ symbol, side, price, size, gone }: WallAlert): string {
+  const what = gone ? `${side} wall gone` : `new ${side} wall`
+  const said = wallSize(size).replace('k', ' thousand').replace('M', ' million')
+  return `${symbol} ${what} at ${priceText(price)}, ${said}`
+}
+
 // The RVOL of the candle in progress that alerts
 export const RVOL_ALERT = 2
 
@@ -503,4 +539,9 @@ export class RvolAlerts extends Remembered<Loud> {
 /** What the popup says of an RVOL at now (ms). */
 export function rvolText(symbol: string, value: number, interval: Interval, now: number): string {
   return `${symbol} RVOL ${value.toFixed(1)}× (${interval}) · ${timeText(now)}`
+}
+
+/** What the voice says of an RVOL. */
+export function rvolSpeech(symbol: string, value: number, interval: Interval): string {
+  return `${symbol} relative volume ${value.toFixed(1)} times, ${intervalName(interval)}`
 }

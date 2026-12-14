@@ -9,12 +9,15 @@ import {
   alertLevels,
   CandleLevels,
   Crossings,
+  crossingSpeech,
   crossingText,
   RvolAlerts,
+  rvolSpeech,
   rvolText,
   showsPremarket,
   sourceChart,
   WallChanges,
+  wallSpeech,
   wallText,
   watchedCharts,
   type AlertPrefs,
@@ -53,8 +56,9 @@ type Args = {
   drawingsOf: Record<string, Drawing[]>
   // The opening range's minutes of a source chart; those it is set to, if not given
   orMinutesOf?: (config: ChartConfig) => OrMinutes
-  // Hears each alert's text, its ticker and a key that tells what happened
-  onAlert: (text: string, symbol: string, key: string) => void
+  // Hears each alert's text, its ticker, a key that tells what happened and
+  // what a voice says of it
+  onAlert: (text: string, symbol: string, key: string, spoken: string) => void
 }
 
 /**
@@ -150,7 +154,7 @@ export function useAlerts({
       }
       for (const wall of wallChanges.look(symbol, source, now)) {
         if (!(wall.gone ? prefs.wallsGone : prefs.walls)) continue
-        onAlert(wallText(wall, now), symbol, `${wall.gone ? 'wallgone' : 'wall'}:${wall.price}`)
+        onAlert(wallText(wall, now), symbol, `${wall.gone ? 'wallgone' : 'wall'}:${wall.price}`, wallSpeech(wall))
       }
     }
   })
@@ -162,7 +166,7 @@ export function useAlerts({
     const source = sourceChart(watched, symbol)
     if (source?.interval !== interval) return
     const value = rvolAlerts.look(symbol, interval, () => candlesOf(source.index), now)
-    if (value !== null) onAlert(rvolText(symbol, value, interval, now), symbol, 'rvol')
+    if (value !== null) onAlert(rvolText(symbol, value, interval, now), symbol, 'rvol', rvolSpeech(symbol, value, interval))
   }
 
   const onPrice = (symbol: string, price: number) => {
@@ -179,7 +183,8 @@ export function useAlerts({
     const crossed = crossings.price(symbol, price, levels, now)
     if (!crossed) return
     const levelKeys = crossed.levels.map((level) => level.key).join(',')
-    onAlert(crossingText(crossed, now), symbol, `cross:${crossed.direction}:${levelKeys}`)
+    const key = `cross:${crossed.direction}:${levelKeys}`
+    onAlert(crossingText(crossed, now), symbol, key, crossingSpeech(crossed))
   }
 
   return { onPrice, onCandle, reset }

@@ -46,8 +46,8 @@ export function useReadAloud(voice?: string) {
   const toggle = (id: string, text: string) => {
     current.current = null
     queue.current = []
+    window.speechSynthesis.cancel()
     if (reading === id) {
-      window.speechSynthesis.cancel()
       return setReading(null)
     }
     const utterance = speak(text, voice)

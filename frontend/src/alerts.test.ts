@@ -7,12 +7,15 @@ import {
   CandleLevels,
   candleLevels,
   Crossings,
+  crossingSpeech,
   crossingText,
   loadAlertPrefs,
   WallChanges,
   RvolAlerts,
+  rvolSpeech,
   rvolText,
   showsPremarket,
+  wallSpeech,
   wallText,
   saveAlertPrefs,
   sourceChart,
@@ -44,6 +47,34 @@ const OFF = {
   wallsGone: false,
   rvol: false,
 }
+
+describe('what a voice says of an alert', () => {
+  it("is a crossing with its levels' names in words and no time", () => {
+    const levels = [
+      { key: 'vwap', name: 'VWAP', price: 597.1 },
+      { key: 'pdl', name: 'PDL', price: 597.08 },
+    ]
+    expect(crossingSpeech({ symbol: 'SPY', direction: 'below', levels })).toBe(
+      'SPY crossed below V WAP, 597.10, and previous day low, 597.08',
+    )
+    expect(crossingSpeech({ symbol: 'SPY', direction: 'above', levels: [line(598.4)] })).toBe(
+      'SPY crossed above line, 598.40',
+    )
+  })
+
+  it('is a wall with its size in words', () => {
+    expect(wallSpeech({ symbol: 'SPY', side: 'bid', price: 600, size: 12_000 })).toBe(
+      'SPY new bid wall at 600.00, 12 thousand',
+    )
+    expect(wallSpeech({ symbol: 'SPY', side: 'ask', price: 601, size: 1_200_000, gone: true })).toBe(
+      'SPY ask wall gone at 601.00, 1.2 million',
+    )
+  })
+
+  it('is an RVOL with its interval in words', () => {
+    expect(rvolSpeech('SPY', 2.4, '5m')).toBe('SPY relative volume 2.4 times, 5 minutes')
+  })
+})
 
 describe('crossingText', () => {
   it('says the ticker, the way, each level with its price and the time in ET', () => {
@@ -94,12 +125,19 @@ describe('the switches', () => {
     expect(alertPrefsOf({ version: 1, notify: true }).notify).toBe(true)
   })
 
+  it('are not spoken unless it was turned on, by the automatic voice', () => {
+    expect(alertPrefsOf(undefined).speak).toBe(false)
+    expect(alertPrefsOf({ version: 1, speak: 'yes', voice: 3 })).toMatchObject({ speak: false })
+    expect(alertPrefsOf({ version: 1, voice: 3 }).voice).toBeUndefined()
+    expect(alertPrefsOf({ version: 1, speak: true, voice: 'Daniel' })).toMatchObject({ speak: true, voice: 'Daniel' })
+  })
+
   it('are kept under alerts', () => {
     const data: Record<string, string> = {}
     stubStorage(data)
-    saveAlertPrefs({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
-    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
-    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true })
+    saveAlertPrefs({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true, speak: true, voice: 'Daniel' })
+    expect(loadAlertPrefs()).toEqual({ ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true, speak: true, voice: 'Daniel' })
+    expect(JSON.parse(data['trade-gamma.alerts'])).toEqual({ version: 1, ...OFF, lines: true, premarket: true, sound: false, tone: 'bell', notify: true, speak: true, voice: 'Daniel' })
   })
 })
 

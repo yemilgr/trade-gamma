@@ -19,6 +19,8 @@ import { useCompanion } from './useCompanion.ts'
 import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
 import { CompanionPanel } from './components/CompanionPanel.tsx'
 import { useAlertSound } from './useAlertSound.ts'
+import { toneSeconds } from './alertSound.ts'
+import { installedVoices, speakAlert } from './speech.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
 import {
   changeOrderPrice,
@@ -342,12 +344,25 @@ function App() {
     saveAlertPrefs(prefs)
   }, [])
   const soundAlert = useAlertSound(alertPrefs.sound, alertPrefs.tone)
+  // A browser may list its voices only some time after being asked: before the first alert
+  useEffect(() => {
+    if (alertPrefs.speak) installedVoices()
+  }, [alertPrefs.speak])
   const noticeAlert = useCallback((text: string) => {
     const serial = fillSerial.current++
     setToasts((shown) => toastsAfter(shown, { key: `alert:${serial}`, kind: 'alert', text }))
     if (alertPrefs.notify) notifyIfAway(text)
     soundAlert()
   }, [alertPrefs.notify, soundAlert])
+  // A market alert, said aloud too if wanted (spec 62); the companion's are not
+  const noticeMarketAlert = useCallback(
+    (text: string, _symbol: string, _key: string, spoken: string) => {
+      noticeAlert(text)
+      const { speak, voice, sound, tone } = alertPrefs
+      if (speak) speakAlert(spoken, voice, sound ? toneSeconds(tone) * 1000 : 0)
+    },
+    [alertPrefs, noticeAlert],
+  )
   // The candle and background colors each theme overrides, kept
   const [chartColors, setChartColors] = useState<ChartColorOverrides>(loadChartColors)
   const chooseChartColors = useCallback(
@@ -1363,7 +1378,7 @@ function App() {
     tickers,
     loaded,
     drawingsOf,
-    onAlert: noticeAlert,
+    onAlert: noticeMarketAlert,
   })
   const companion = useCompanion({
     status: heard,
@@ -1909,7 +1924,7 @@ function App() {
         <SettingsDialog
           overrides={settings}
           alertPrefs={alertPrefs}
-          onAlertTone={(tone) => chooseAlertPrefs({ ...alertPrefs, tone })}
+          onAlertSaid={(tone, voice) => chooseAlertPrefs({ ...alertPrefs, tone, voice })}
           toastPrefs={toastPrefs}
           onToastPrefs={chooseToastPrefs}
           voice={companionPanel.voice}

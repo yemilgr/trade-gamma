@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ALERT_SWITCHES, type AlertPrefs, type AlertSwitch } from '../alerts.ts'
 import { notifierOf, permissionNotice, type Permission } from '../notification.ts'
+import { canSpeak } from '../speech.ts'
 import { useSoundBlocked } from '../useAlertSound.ts'
 import { AlertsGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
@@ -94,6 +95,12 @@ export function AlertsMenu({ prefs, onPrefs }: Props) {
           <span className="menu-switch-text">
             Sound
             {prefs.sound && soundBlocked && <span className="menu-note">Blocked until you click on the page</span>}
+          </span>
+        </MenuSwitch>
+        <MenuSwitch checked={prefs.speak} onChange={(speak) => onPrefs({ ...prefs, speak })} sample={null}>
+          <span className="menu-switch-text">
+            Speak
+            {!canSpeak() && <span className="menu-note">Not available here</span>}
           </span>
         </MenuSwitch>
         <NotificationSwitch checked={prefs.notify} onChange={(notify) => onPrefs({ ...prefs, notify })} />

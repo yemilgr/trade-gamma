@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_TONES, AlertSound } from './alertSound.ts'
+import { ALERT_TONES, AlertSound, toneSeconds } from './alertSound.ts'
 
 // Web Audio as far as a tone needs it. Like a browser's, a context made before
 // a click is suspended until resumed after one
@@ -35,6 +35,11 @@ describe('the sound of an alert', () => {
     const { audio, sound } = fakeAudio()
     sound.play(10_000)
     expect(audio.tones).toBe(1)
+  })
+
+  it('lasts until its last note ends', () => {
+    expect(toneSeconds('beep')).toBe(0.25)
+    expect(toneSeconds('chime')).toBeCloseTo(0.6)
   })
 
   it('is one a second at most, however many alerts arrive', () => {
