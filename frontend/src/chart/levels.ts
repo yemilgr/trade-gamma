@@ -10,15 +10,20 @@ export type Level = {
   // VOL+ 0DTE 765, ZG VOL · 763.04, or EM 0DTE +3.92
   label: string
   // The label without its price, which the axis shows next to it (the zero
-  // gamma's and the expected move's: a major level's is in its pill)
+  // gamma's: a major level's and the expected move's are in their pills)
   title: string
   // The CSS variable with its color, for the line, the pill and the legend
   color: string
   style: 'dashed' | 'dotted' | 'sparse-dotted'
 }
 
+/** Whether a line has its label in a pill at the chart's left edge. */
+export function hasPill(level: Level): boolean {
+  return level.kind === 'major' || level.kind === 'expected-move'
+}
+
 /**
- * Whether a line has its label on the price axis. A major level's is in its
+ * Whether a line has its price on the axis. A major level's is in its
  * pill, and the average entry's isn't wanted: the fill marks show where the
  * entries were (spec 33), and the legend still says the price.
  */

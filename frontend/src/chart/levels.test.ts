@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { GexLayers } from '../gexLayers.ts'
 import type { MetricProfile, Profile } from '../types.ts'
-import { gexLevels } from './levels.ts'
+import { gexLevels, hasAxisLabel, hasPill } from './levels.ts'
 
 const ALL_ON: GexLayers = { bars: true, composite: false, majors: [true, true], zeroGamma: true, expectedMove: true }
 
@@ -68,6 +68,19 @@ describe('the lines of the GEX layers on', () => {
 
   test('the bars being off leaves the lines alone', () => {
     expect(labels({ ...ALL_ON, bars: false })).toEqual(labels(ALL_ON))
+  })
+})
+
+describe('a line’s labels', () => {
+  test('the majors and the expected move have a pill; all but the majors, their price on the axis', () => {
+    expect(gexLevels(PROFILE, 'VOL', ALL_ON).map((level) => [level.kind, hasPill(level), hasAxisLabel(level)])).toEqual([
+      ['major', true, false],
+      ['major', true, false],
+      ['major', true, false],
+      ['zero-gamma', false, true],
+      ['expected-move', true, true],
+      ['expected-move', true, true],
+    ])
   })
 })
 

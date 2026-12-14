@@ -104,7 +104,7 @@ import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
-import { hasAxisLabel, type Level } from './levels.ts'
+import { hasAxisLabel, hasPill, type Level } from './levels.ts'
 
 // Live candles go straight to the chart, one by one: as state, React could
 // batch two into one render and drop the first
@@ -1846,16 +1846,17 @@ export function GexChart({
         lineStyle: LEVEL_LINE_STYLES[level.style],
         // The major levels' labels are in their pills, not again on the axis; the entry's isn't wanted
         axisLabelVisible: hasAxisLabel(level),
-        title: level.title,
+        // A pill's text isn't said again by the axis, over the GEX bars
+        title: hasPill(level) ? '' : level.title,
       }),
     )
     // The background is tinted on each side of the zero gamma, while it's shown
     const zeroGamma = levels.find((level) => level.kind === 'zero-gamma')
     current.gammaZones.setZeroGamma(zeroGamma?.price ?? null)
-    // The major levels also have a pill at the left edge, as in the reference
+    // The major levels and the expected move have a pill at the left edge
     current.levelLabels.setLabels(
       levels
-        .filter((level) => level.kind === 'major')
+        .filter(hasPill)
         .map((level) => ({
           price: level.price,
           text: level.label,
