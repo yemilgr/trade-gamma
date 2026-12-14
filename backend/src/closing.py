@@ -189,6 +189,7 @@ class Closer:
             )
         action = "SELL" if quantity > 0 else "BUY"
         size = abs(int(quantity))
+        before = self._executed(contract)
         await self._refuse_if_outside_legs(contract, action, name)
 
         # Half is 50 %; a percent (10–90 from the Shift+digit shortcuts) rounds up
@@ -216,6 +217,16 @@ class Closer:
             label = "Close Half" if percent == 50 else f"Close {percent}%"
         timing.what = f"{label} {name}"
         timing.planned()
+        # `amount` is sized for the holding as it was: an order that filled
+        # meanwhile (a stop, before its cancel reached IB) has changed it, and
+        # the market on top of that would reverse it
+        if any(
+            filled > before.get(key, 0) for key, filled in self._executed(contract).items()
+        ):
+            raise Refused(
+                f"An order on {name} filled while it was being closed; the market order "
+                "was not sent: check the holding and its SL/TP"
+            )
         order = MarketOrder(action, amount)
         # Said outright: with no TIF, TWS applies its order preset and cancels
         # the order with error 10349 ("TIF was set to DAY based on order preset")
@@ -1610,6 +1621,15 @@ class Closer:
                 or (order.ocaGroup and t.order.ocaGroup == order.ocaGroup)
             )
         ]
+
+    def _executed(self, contract) -> dict[int, float]:
+        """What each order of this client on the contract has filled, the
+        finished ones included."""
+        return {
+            id(t): t.orderStatus.filled or 0
+            for t in self.ib.trades()
+            if t.contract.conId == contract.conId and self._manageable(t)
+        }
 
     async def _cancel_bracket(self, contract, name: str):
         """Cancel the holding's resting legs first: a stop left behind would

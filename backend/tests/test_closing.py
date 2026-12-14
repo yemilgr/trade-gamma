@@ -502,3 +502,58 @@ async def test_a_close_half_with_no_shrink_is_not_resent(ib):
 
     assert len(sent(ib)) == 1
     assert [n["code"] for n in notices] == [201]
+
+
+def fills(trade, quantity: int):
+    """IB reports that much of the order filled, all of it if it is its size."""
+    trade.orderStatus.filled = quantity
+    if quantity == trade.order.totalQuantity:
+        trade.orderStatus.status = "Filled"
+
+
+@pytest.mark.parametrize("filled", [10, 4])
+def test_close_is_not_sent_if_the_stop_fills_while_it_is_cancelled(api, ib, monkeypatch, filled):
+    ib.set_holding(SPY, 10)
+    stop = leg(ib, SPY, "STP", 10)
+    cancel = ib.cancelOrder
+
+    def filled_first(order):
+        cancel(order)
+        stop.orderStatus.status = "Cancelled"
+        fills(stop, filled)
+
+    monkeypatch.setattr(ib, "cancelOrder", filled_first)
+
+    response = close(api, SPY, 10)
+
+    assert response.status_code == 409
+    assert "filled" in response.json()["error"]
+    assert sent(ib) == []
+
+
+@pytest.mark.parametrize("half", [False, True])
+def test_close_is_not_sent_if_the_stop_fills_while_the_orders_are_asked(api, ib, monkeypatch, half):
+    ib.set_holding(SPY, 10)
+    stop = leg(ib, SPY, "STP", 10)
+    ask = ib.reqAllOpenOrdersAsync
+
+    async def fills_meanwhile():
+        fills(stop, 10)
+        return await ask()
+
+    monkeypatch.setattr(ib, "reqAllOpenOrdersAsync", fills_meanwhile)
+
+    response = close(api, SPY, 10, half)
+
+    assert response.status_code == 409
+    assert "filled" in response.json()["error"]
+    assert sent(ib) == []
+
+
+def test_an_order_filled_before_the_close_does_not_refuse_it(api, ib):
+    ib.set_holding(SPY, 10)
+    entry = leg(ib, SPY, "LMT", 10, action="BUY")
+    fills(entry, 10)
+
+    assert close(api, SPY, 10).status_code == 200
+    assert sent(ib) == [("SPY", "SELL", 10)]
