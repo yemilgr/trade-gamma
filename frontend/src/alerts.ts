@@ -12,7 +12,7 @@ import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
 import { clockET, dateET, minuteET } from './time.ts'
-import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
+import { METRICS, type BookSample, type Candle, type Metric, type MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 // The Alerts menu's switches, one for each kind of alert, in its order. All off at first
@@ -143,8 +143,9 @@ type GexProfile = { metrics: Record<Metric, Pick<MetricProfile, 'zero_gamma' | '
 export type LevelSources = {
   // Its drawings; undefined until they load
   drawings: readonly Drawing[] | undefined
-  // Its live GEX profile and its source chart's metric; none without one
-  gex?: { metric: Metric; profile: GexProfile } | null
+  // Its live GEX profile and its source chart's metric, and whether that
+  // chart has composite bars; none without one
+  gex?: { metric: Metric; composite?: boolean; profile: GexProfile } | null
   // Those of its source chart's candles (candleLevels)
   candle?: readonly AlertLevel[]
 }
@@ -165,14 +166,19 @@ export function alertGex<P extends GexProfile & { session_date: string }>(
   return { metric, profile }
 }
 
-// The zero gamma, and the major levels of the 1st expiration
-function gexAlertLevels(on: AlertSwitches, { metric, profile }: NonNullable<LevelSources['gex']>): AlertLevel[] {
-  const { zero_gamma, majors } = profile.metrics[metric]
+// The zero gamma, and the major levels of the 1st expiration; with composite
+// bars, those of both metrics and no zero gamma, as the chart draws them
+function gexAlertLevels(on: AlertSwitches, { metric, composite, profile }: NonNullable<LevelSources['gex']>): AlertLevel[] {
   const levels: { key: string; name: string; price: number | null | undefined }[] = []
-  if (on.zeroGamma) levels.push({ key: `zg:${metric}`, name: `ZG ${metric}`, price: zero_gamma })
+  if (on.zeroGamma && !composite) {
+    levels.push({ key: `zg:${metric}`, name: `ZG ${metric}`, price: profile.metrics[metric].zero_gamma })
+  }
   if (on.majors) {
-    for (const [sign, price] of [['+', majors[0]?.positive], ['−', majors[0]?.negative]] as const) {
-      levels.push({ key: `major:${metric}${sign}`, name: `${metric}${sign}`, price })
+    for (const each of composite ? METRICS : [metric]) {
+      const { majors } = profile.metrics[each]
+      for (const [sign, price] of [['+', majors[0]?.positive], ['−', majors[0]?.negative]] as const) {
+        levels.push({ key: `major:${each}${sign}`, name: `${each}${sign}`, price })
+      }
     }
   }
   return levels.filter((level): level is AlertLevel => level.price != null)

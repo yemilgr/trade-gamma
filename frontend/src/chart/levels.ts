@@ -1,5 +1,5 @@
 import type { GexLayers } from '../gexLayers.ts'
-import type { Metric, MetricProfile, Profile } from '../types.ts'
+import { METRICS, type Metric, type MetricProfile, type Profile } from '../types.ts'
 
 // A price line over the chart: an expiration's major level, the zero gamma,
 // or an edge of the 1st expiration's expected move
@@ -100,12 +100,44 @@ export function expectedMoveLevels({ spot, expirations }: Profile): Level[] {
 }
 
 /**
- * The lines a profile draws with a metric: its levels and the expected
- * move's edges, those of the layers on.
+ * The lines of composite bars: both metrics' major levels, those of the
+ * layers on, and no zero gamma. Those at a strike are one line, named after
+ * each, by DTE (`VOL+ OI+ 0DTE 640`), styled as the first of them: the 1st
+ * expiration's before the 2nd's, VOL before OI.
+ */
+export function compositeLevels(metrics: Profile['metrics'], layers: GexLayers): Level[] {
+  const majors = METRICS.flatMap((metric) =>
+    metrics[metric].majors.flatMap(({ dte, positive, negative }, index) =>
+      (layers.majors[index] ?? true)
+        ? bySide(positive, negative).flatMap(([strike, sign, side]) =>
+            strike === null
+              ? []
+              : [{ index, dte, strike, name: `${metric}${sign}`, color: MAJOR_COLORS[metric][side] }],
+          )
+        : [],
+    ),
+  ).sort((a, b) => a.index - b.index)
+  return [...new Set(majors.map((major) => major.strike))].map((strike) => {
+    const here = majors.filter((major) => major.strike === strike)
+    const title = [...new Set(here.map((major) => major.dte))]
+      .map((dte) => `${here.filter((major) => major.dte === dte).map((major) => major.name).join(' ')} ${dte}DTE`)
+      .join(' · ')
+    const { index, color } = here[0]!
+    const style = index === 0 ? 'dashed' : 'dotted'
+    return { kind: 'major', price: strike, label: `${title} ${strike}`, title, color, style }
+  })
+}
+
+/**
+ * The lines a profile draws with a metric, or with composite bars those of
+ * both (compositeLevels): its levels and the expected move's edges, those of
+ * the layers on.
  */
 export function gexLevels(profile: Profile, metric: Metric, layers: GexLayers): Level[] {
   return [
-    ...profileLevels(metric, profile.metrics[metric], layers),
+    ...(layers.composite
+      ? compositeLevels(profile.metrics, layers)
+      : profileLevels(metric, profile.metrics[metric], layers)),
     ...(layers.expectedMove ? expectedMoveLevels(profile) : []),
   ]
 }

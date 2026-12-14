@@ -29,21 +29,25 @@ Medido el 2026-12-14 sobre 715 fotos grabadas en horario regular (1.er vencimien
 - El extremo redondeado es solo el exterior de la barra entera; la unión entre tramos es recta.
 - El orden de los tramos y sus escalas no dependen de la métrica elegida.
 
-## Lo que no cambia
+## Niveles y lo demás
 
-La métrica elegida (VOL u OI) sigue mandando en:
+(Cambiado el 2026-12-14: antes seguían la métrica marcada antes de añadir la otra, así que dependían del orden de los clics.)
 
-- las barras gruesas de los niveles mayores (los dos strikes son los de la métrica elegida; la barra entera es gruesa);
-- las líneas de mayores, la zero gamma, las zonas de gamma, el Net GEX y la leyenda;
-- las alertas y el compañero;
-- el aviso `no VOL data` / `no OI data`.
+Con las barras compuestas, el orden en que se marcaron VOL y OI no cambia nada:
 
-El movimiento esperado y el alcance de la escala de precios (todos los strikes) tampoco cambian. No hay cambios en el backend: el perfil ya trae las dos métricas, también en una sesión o un perfil pasados.
+- **Mayores**: los de las dos métricas, de los vencimientos encendidos. Los que coinciden en un strike son una sola línea y píldora, que los nombra por DTE (`VOL+ OI+ 0DTE 640`, `VOL+ 0DTE · OI+ 1DTE 640`), con el color y el trazo del primero (1.er vencimiento antes que el 2.º, VOL antes que OI). Las barras gruesas son las de los mayores del 1.er vencimiento de ambas.
+- **Zero gamma y zonas de gamma**: no se dibujan, para no añadir líneas; su interruptor del menú queda desactivado.
+- **Net GEX** de la leyenda: el de VOL, y lo dice (`Net GEX VOL`).
+- **Alertas**: los mayores del 1.er vencimiento de las dos métricas; ninguna de zero gamma.
+- **Compañero**: VOL.
+- El aviso `no VOL data` / `no OI data` sale de cada métrica sin datos.
+
+El movimiento esperado y el alcance de la escala de precios (todos los strikes) no cambian. No hay cambios en el backend: el perfil ya trae las dos métricas, también en una sesión o un perfil pasados.
 
 ## Activación
 
 - Sin interruptor propio: los botones **VOL** y **OI** de la métrica, en el menú **gex**, pueden estar marcados a la vez, y entonces las barras son compuestas. Con una marcada, pulsar la otra la añade; con las dos, pulsar una la quita; siempre queda una. (Cambiado el 2026-12-14: antes era un interruptor **composite bars**.)
-- La métrica elegida (la de «Lo que no cambia») es la que estaba marcada antes de añadir la otra. El botón del menú resume `VOL+OI`, y la muestra de **bars** es de dos colores.
+- La métrica elegida pasa a ser VOL, se hubiera marcado antes la que fuera. El botón del menú resume `VOL+OI`, y la muestra de **bars** es de dos colores.
 - Es una capa más del GEX (`GexLayers.composite`): se guarda por gráfico en la disposición y la sincroniza **Sync charts → GEX**. A diferencia de las demás capas, lo que no tenga valor guardado queda apagado.
 - Apagado, las barras se dibujan como hoy.
 
@@ -70,4 +74,4 @@ Actualizar `docs/SPEC.md` (§8, Perfil de GEX y menú **gex**), `GLOSSARY.md` (*
 
 - La extensión de TradingView. (Ya no: las dibuja desde el 14 dic 2026, con las mismas reglas.)
 - Una tercera métrica `VOL+OI` y la suma en dólares.
-- Que la zero gamma o los niveles mayores combinen las dos métricas.
+- Que la zero gamma o los niveles mayores sumen o mezclen las dos métricas.

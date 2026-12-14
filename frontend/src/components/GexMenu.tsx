@@ -116,10 +116,12 @@ export function GexMenu({
         ))}
         <MenuSwitch
           checked={layers.zeroGamma}
+          // Not drawn with both metrics
+          disabled={layers.composite}
           onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
           sample={<LineSample color="--zero-gamma" style="dotted" />}
         >
-          zero gamma and zones
+          zero gamma and zones{layers.composite && ' · one metric only'}
         </MenuSwitch>
         <MenuSwitch
           checked={layers.expectedMove}

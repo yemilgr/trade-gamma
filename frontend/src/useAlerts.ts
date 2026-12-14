@@ -174,12 +174,12 @@ export function useAlerts({
     if (!inSession(symbol, now)) return
     const source = sourceChart(watched, symbol)
     if (!source) return
-    const { metric } = configs[source.index]
+    const { metric, gex: { composite } } = configs[source.index]
     const orMinutes = orMinutesOf(configs[source.index])
     const { latestSession } = charts[source.index]!
     const gex = alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
     const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)
-    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex, candle })
+    const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex: gex && { ...gex, composite }, candle })
     const crossed = crossings.price(symbol, price, levels, now)
     if (!crossed) return
     const levelKeys = crossed.levels.map((level) => level.key).join(',')

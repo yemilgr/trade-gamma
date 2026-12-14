@@ -21,9 +21,10 @@ const KEY = 'gex-layers'
 
 /**
  * The metrics once the menu's button of one of them is pressed. VOL and OI can
- * both be on, for composite bars: the other one joins `metric`, which stays the
- * one the levels and the rest are of; with both, the one pressed goes. One is
- * always on.
+ * both be on, for composite bars: then the metric is VOL, whichever was on
+ * first, so what is of one metric (the net GEX, the companion) doesn't depend
+ * on the order of the presses. With both, the one pressed goes. One is always
+ * on.
  */
 export function pressMetric(
   metric: Metric,
@@ -31,7 +32,7 @@ export function pressMetric(
   pressed: Metric,
 ): { metric: Metric; composite: boolean } {
   if (composite) return { metric: pressed === 'VOL' ? 'OI' : 'VOL', composite: false }
-  return { metric, composite: pressed !== metric }
+  return pressed === metric ? { metric, composite: false } : { metric: 'VOL', composite: true }
 }
 
 /**

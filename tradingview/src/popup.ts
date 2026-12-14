@@ -50,6 +50,8 @@ function show(settings: Settings) {
   input('theme', settings.theme).checked = true
   input('charts', settings.charts).checked = true
   for (const key of SWITCHES) input(key).checked = settings[key]
+  // Not drawn with both metrics
+  input('zeroGamma').disabled = settings.composite
   for (const { id, bounds } of UNITS) {
     const { on, from, to } = settings.intervals[id]
     input(`${id}-on`).checked = on

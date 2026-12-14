@@ -70,3 +70,41 @@ describe('the lines of the GEX layers on', () => {
     expect(labels({ ...ALL_ON, bars: false })).toEqual(labels(ALL_ON))
   })
 })
+
+describe('the lines of composite bars', () => {
+  const profile: Profile = {
+    ...PROFILE,
+    metrics: {
+      VOL,
+      OI: {
+        ...VOL,
+        majors: [
+          { dte: 0, positive: 765, negative: 750 },
+          { dte: 1, positive: 775, negative: 755 },
+        ],
+        zero_gamma: 758.5,
+      },
+    },
+  }
+  const layers: GexLayers = { ...ALL_ON, composite: true, expectedMove: false }
+
+  test('both metrics’ majors, one line per strike, and no zero gamma, whatever the metric', () => {
+    const lines = gexLevels(profile, 'VOL', layers)
+    expect(lines.map((level) => [level.label, level.color, level.style])).toEqual([
+      ['VOL+ OI+ 0DTE 765', '--positive', 'dashed'],
+      ['VOL− 0DTE · OI− 1DTE 755', '--negative', 'dashed'],
+      ['OI− 0DTE 750', '--oi-negative', 'dashed'],
+      ['VOL+ 1DTE 770', '--positive', 'dotted'],
+      ['OI+ 1DTE 775', '--oi-positive', 'dotted'],
+    ])
+    expect(gexLevels(profile, 'OI', layers)).toEqual(lines)
+  })
+
+  test('none of an expiration that is off', () => {
+    expect(gexLevels(profile, 'VOL', { ...layers, majors: [false, true] }).map((level) => level.label)).toEqual([
+      'VOL+ 1DTE 770',
+      'OI+ 1DTE 775',
+      'OI− 1DTE 755',
+    ])
+  })
+})

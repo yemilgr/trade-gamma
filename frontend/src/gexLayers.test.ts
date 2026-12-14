@@ -59,15 +59,14 @@ describe('the GEX layers kept in the browser', () => {
 })
 
 describe('the metric buttons', () => {
-  test('the other metric joins the chosen one, which stays the chosen one', () => {
+  test('with both, the metric is VOL, whichever was on first', () => {
     expect(pressMetric('VOL', false, 'OI')).toEqual({ metric: 'VOL', composite: true })
-    expect(pressMetric('OI', false, 'VOL')).toEqual({ metric: 'OI', composite: true })
+    expect(pressMetric('OI', false, 'VOL')).toEqual({ metric: 'VOL', composite: true })
   })
 
   test('with both, the one pressed goes and the other is left', () => {
     expect(pressMetric('VOL', true, 'VOL')).toEqual({ metric: 'OI', composite: false })
     expect(pressMetric('VOL', true, 'OI')).toEqual({ metric: 'VOL', composite: false })
-    expect(pressMetric('OI', true, 'OI')).toEqual({ metric: 'VOL', composite: false })
   })
 
   test('the only one pressed stays', () => {

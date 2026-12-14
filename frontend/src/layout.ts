@@ -649,12 +649,14 @@ const isKept = (value: unknown): value is Kept => typeof value === 'object' && v
 function chartOf(value: unknown): ChartConfig | null {
   if (!isKept(value) || Array.isArray(value)) return null
   const { symbol, interval, metric } = value
+  const gex = gexLayersOf(value.gex)
   return {
     // An empty chart (no ticker) stays empty; only a non-string is SPY
     symbol: typeof symbol === 'string' ? symbol.trim().toUpperCase() : 'SPY',
     interval: INTERVALS.includes(interval as Interval) ? (interval as Interval) : '5m',
-    metric: metric === 'OI' ? 'OI' : 'VOL',
-    gex: gexLayersOf(value.gex),
+    // Composite bars are of VOL (pressMetric)
+    metric: metric === 'OI' && !gex.composite ? 'OI' : 'VOL',
+    gex,
     liquidity: layersOf(value.liquidity),
     indicators: indicatorLayersOf(value.indicators),
     rvolMode: rvolModeOf(value.rvolMode),

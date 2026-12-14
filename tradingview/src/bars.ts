@@ -84,7 +84,7 @@ function amounts(bar: Bar | undefined): string {
 /**
  * The bars in a pane width wide and height high, where y(price) is a price's height from the pane's
  * top (null if the scale can't tell); those off the pane are left out. Of metric alone, or
- * composite, of VOL and OI: then metric still gives the strikes and the thick bars.
+ * composite, of VOL and OI: then metric still gives the strikes, and both metrics' majors are thick.
  */
 export function barRects(
   profile: Profile,
@@ -96,21 +96,26 @@ export function barRects(
   composite = false,
 ): BarRect[] {
   const { majors: colors, barAlpha } = PALETTE[theme]
-  const { bars, majors } = profile.metrics[metric]
+  const { bars } = profile.metrics[metric]
   const shown: Metric[] = composite ? ['VOL', 'OI'] : [metric]
   const nets = shown.map((each) => new Map(profile.metrics[each].bars.map((bar) => [bar.strike, bar])))
   const lengths = segmentLengths(
     shown.map((each) => profile.metrics[each].bars),
     width * WIDTH_SHARE,
   )
-  const first = majors[0]
+  const thick = new Set(
+    shown.flatMap((each) => {
+      const first = profile.metrics[each].majors[0]
+      return [first?.positive, first?.negative]
+    }),
+  )
   const rects: BarRect[] = []
   for (const bar of bars) {
     const parts = lengths.get(bar.strike)
     if (!parts) continue
     const at = y(bar.strike)
     if (at === null || !Number.isFinite(at) || at < 0 || at > height) continue
-    const major = bar.strike === first?.positive || bar.strike === first?.negative
+    const major = thick.has(bar.strike)
     // Both signs grow the same way: the color is the sign
     const segments = parts.flatMap((length, index) => {
       if (!length) return []

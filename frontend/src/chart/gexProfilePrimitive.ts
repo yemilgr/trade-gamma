@@ -142,8 +142,8 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   /**
    * Draw these segments instead of the last ones: a metric's alone, or one per
    * metric of the composite bars, from the edge outwards. `bars` are the chosen
-   * metric's, in strike order: they give the strikes, the major levels and the
-   * bar under the pointer.
+   * metric's, in strike order: they give the strikes and the bar under the
+   * pointer. The major levels of every segment's metric are thick.
    */
   setBars(bars: ProfileBar[], segments: BarSegments[]) {
     this.bars = bars
@@ -152,8 +152,9 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
       nets: new Map(segment.bars.map((bar) => [bar.strike, bar.net])),
     }))
     this.gap = strikeGap(bars)
-    const { positive, negative } = majorStrikes(bars)
-    this.majors = [positive, negative].filter((strike) => strike !== null)
+    this.majors = segments
+      .flatMap((segment) => Object.values(majorStrikes(segment.bars)))
+      .filter((strike) => strike !== null)
     this.requestUpdate?.()
   }
 

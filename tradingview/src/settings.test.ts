@@ -10,7 +10,7 @@ describe('settingsOf', () => {
 
   it('keeps what was stored', () => {
     const intervals = { ...DEFAULT_SETTINGS.intervals, days: { on: false, from: 1, to: 5 } }
-    const stored = { metric: 'OI', composite: true, bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals, charts: 'active' }
+    const stored = { metric: 'VOL', composite: true, bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals, charts: 'active' }
     expect(settingsOf(stored)).toEqual(stored)
   })
 
@@ -33,7 +33,7 @@ const oi = { metric: 'OI', composite: false } as const
 describe('pressMetric', () => {
   it('adds the other metric, keeping the one the lines are of', () => {
     expect(pressMetric(vol, 'OI')).toEqual({ metric: 'VOL', composite: true })
-    expect(pressMetric(oi, 'VOL')).toEqual({ metric: 'OI', composite: true })
+    expect(pressMetric(oi, 'VOL')).toEqual({ metric: 'VOL', composite: true })
   })
 
   it('takes the pressed one away when both are on', () => {

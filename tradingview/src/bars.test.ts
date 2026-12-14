@@ -114,11 +114,11 @@ describe('composite barRects', () => {
     expect(high.segments).toEqual([{ width: 25, color: '#3fb68bbf' }])
   })
 
-  it("keeps the chosen metric's majors thick, and tells both in the tooltip", () => {
+  it("keeps both metrics' majors thick, and tells both in the tooltip", () => {
     const [low] = barRects(p, 'OI', y, 400, 600, 'dark', true)
     expect(low.thickness).toBe(MAJOR_THICKNESS)
     expect(low.segments[0].color).toBe('#e05561bf')
-    expect(barRects(p, 'OI', y, 400, 600, 'dark', true)[1].thickness).toBe(THICKNESS)
+    expect(barRects(p, 'OI', y, 400, 600, 'dark', true)[1].thickness).toBe(MAJOR_THICKNESS)
     expect(low.tooltip).toBe('700\nVOL · Net −2.00B · C 0.0K / P 0.0K\nOI · Net 4.0M · C 0.0K / P 0.0K')
   })
 })

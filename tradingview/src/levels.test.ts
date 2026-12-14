@@ -85,6 +85,22 @@ describe('levelsOf', () => {
     ])
   })
 
+  it("draws with composite bars both metrics' majors, one line per strike, and no zero gamma", () => {
+    const profile: Profile = {
+      ...PROFILE,
+      expirations: [],
+      metrics: {
+        VOL: { ...PROFILE.metrics.VOL, majors: [{ dte: 0, positive: 710, negative: 700 }] },
+        OI: { ...PROFILE.metrics.OI, zero_gamma: 702, majors: [{ dte: 0, positive: 710, negative: 695 }] },
+      },
+    }
+    expect(simple(levelsOf(profile, 'VOL', 'dark', { ...DEFAULT_SETTINGS, composite: true }))).toEqual([
+      ['firstOI−', 695, 'OI− 0DTE 695', 'dashed'],
+      ['firstVOL−', 700, 'VOL− 0DTE 700', 'dashed'],
+      ['firstVOL+', 710, 'VOL+ OI+ 0DTE 710', 'dashed'],
+    ])
+  })
+
   it('leaves out what the metric has none of', () => {
     expect(levelsOf({ ...PROFILE, expirations: [] }, 'OI', 'dark')).toEqual([])
   })

@@ -1,4 +1,4 @@
-import type { NetGex } from './types.ts'
+import type { Metric, NetGex } from './types.ts'
 
 // The market's gamma regime from the sign of the net GEX: positive, dealers'
 // hedging steadies the price; negative, it amplifies the moves
@@ -26,10 +26,16 @@ export function formatNetGex(net: number): string {
   return `${net > 0 ? '+' : '−'}$${text}${suffix}`
 }
 
-/** The chart legend's Net GEX line: the total first, then each expiration by its DTE. */
-export function netGexRows(netGex: NetGex): { label: string; value: string; regime: GexRegime }[] {
+/**
+ * The chart legend's Net GEX line: the total first, then each expiration by its
+ * DTE. The total names metric, if given: with composite bars.
+ */
+export function netGexRows(
+  netGex: NetGex,
+  metric: Metric | null = null,
+): { label: string; value: string; regime: GexRegime }[] {
   return [
-    { label: 'Net GEX', value: formatNetGex(netGex.total), regime: regimeOf(netGex.total) },
+    { label: metric ? `Net GEX ${metric}` : 'Net GEX', value: formatNetGex(netGex.total), regime: regimeOf(netGex.total) },
     ...netGex.by_expiration.map((expiration) => ({
       label: `${expiration.dte}DTE`,
       value: formatNetGex(expiration.net),

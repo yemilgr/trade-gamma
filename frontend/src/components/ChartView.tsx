@@ -29,16 +29,17 @@ import type { ChartColorOverrides } from '../chartColors.ts'
 import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
 import { candlesEndET, dateET, guessLatestSession } from '../time.ts'
-import type {
-  BookSample,
-  Candle,
-  ContractGreeks,
-  Group,
-  Market,
-  Profile,
-  ProfileBar,
-  ProfileChoice,
-  ProfileStrike,
+import {
+  METRICS,
+  type BookSample,
+  type Candle,
+  type ContractGreeks,
+  type Group,
+  type Market,
+  type Profile,
+  type ProfileBar,
+  type ProfileChoice,
+  type ProfileStrike,
 } from '../types.ts'
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import type { BracketOnChart } from './PendingBracketBar.tsx'
@@ -759,7 +760,10 @@ export function ChartView({
   const profileNotices = [
     shownProfile?.data_mode === 'frozen' && 'close',
     shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
-    shownProfile && !gexHidden && !bars.some((bar) => bar.net !== 0) && `no ${metric} data`,
+    // With composite bars, each metric that has none
+    ...(shownProfile && !gexHidden ? (composite ? METRICS : [metric]) : []).map(
+      (each) => !shownProfile!.metrics[each].bars.some((bar) => bar.net !== 0) && `no ${each} data`,
+    ),
   ]
   // Earlier candles only count for the view they were loaded for
   const earlier =
@@ -1164,6 +1168,7 @@ export function ChartView({
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
         netGex={inContract || gexHidden ? null : netGex}
+        netGexMetric={composite ? metric : null}
         levels={majors}
         maximize={maximize}
         greeks={inContract ? contractGreeks : undefined}

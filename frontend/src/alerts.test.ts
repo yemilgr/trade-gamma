@@ -171,6 +171,19 @@ describe('the GEX levels', () => {
     expect(levels({ zeroGamma: true }, 'OI')).toEqual([{ key: 'zg:OI', name: 'ZG OI', price: 597 }])
   })
 
+  it('are with composite bars the majors of both metrics, and no zero gamma', () => {
+    const levels = alertLevels(
+      { ...OFF, zeroGamma: true, majors: true },
+      { drawings: undefined, gex: { metric: 'VOL', composite: true, profile } },
+    )
+    expect(levels.map((level) => [level.name, level.price])).toEqual([
+      ['VOL+', 600],
+      ['VOL−', 595],
+      ['OI+', 605],
+      ['OI−', 585],
+    ])
+  })
+
   it('are the majors of the 1st expiration of the metric', () => {
     expect(levels({ majors: true })).toEqual([
       { key: 'major:VOL+', name: 'VOL+', price: 600 },

@@ -17,7 +17,7 @@ El GEX neto por strike del 1.er vencimiento.
 _Evitar_: niveles (los niveles son los mayores y la zero gamma)
 
 **Barras compuestas**:
-Las barras con las dos métricas de su strike a la vez: un tramo de VOL pegado al borde y uno de OI en la punta, cada uno con su signo y en la escala de su métrica. Su largo no son dólares.
+Las barras con las dos métricas de su strike a la vez: un tramo de VOL pegado al borde y uno de OI en la punta, cada uno con su signo y en la escala de su métrica. Su largo no son dólares. Con ellas se dibujan los niveles mayores de las dos métricas y no la zero gamma.
 _Evitar_: VOL+OI (no se suman)
 
 **Nivel mayor (Major)**:
