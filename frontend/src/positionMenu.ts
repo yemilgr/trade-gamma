@@ -9,8 +9,7 @@ export const ITEM_HEIGHT = 28
 
 export type PositionMenuItem = {
   label: string
-  // A partial is a shortcut's only
-  kind: Exclude<PositionAction['kind'], 'partial'>
+  kind: PositionAction['kind']
   // Why it can't be done now, null if it can
   reason: string | null
 }

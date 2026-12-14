@@ -385,11 +385,11 @@ export const BREAK_EVEN_STOP: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyB',
 }
 
-// Close Half of the active chart's holding, as the row's button: the dialog asks first
+// The close list on Close Half (spec 61): every holding, the active chart's selected
 export const CLOSE_HALF: Shortcut = {
   hint: IS_MAC ? '⇧Esc' : 'Shift Esc',
   keys: 'Shift+Escape',
-  description: "Close Half the active chart's holding",
+  description: 'Close Half a position (pick it from a list)',
   matches: (event) =>
     event.key === 'Escape' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey,
 }
@@ -401,22 +401,20 @@ export function partialPercent(event: KeyboardEvent): number | null {
   return shiftOnly && !event.repeat && digit ? Number(digit[1]) * 10 : null
 }
 
-// A partial of the active chart's holding: the dialog asks first. Its keys are
-// a range: no button has it
+// The close list on a partial. Its keys are a range: no button has it
 export const CLOSE_PARTIAL: Shortcut = {
   hint: IS_MAC ? '⇧1–⇧9' : 'Shift 1–9',
   keys: 'Shift+1 Shift+2 Shift+3 Shift+4 Shift+5 Shift+6 Shift+7 Shift+8 Shift+9',
-  description: "Close 10–90% of the active chart's holding",
+  description: 'Close 10–90% of a position (pick it from a list)',
   matches: (event) => partialPercent(event) !== null,
 }
 
-// Close of the active chart's holding: Escape twice, as the row's button (the
-// dialog asks first). A single Escape is every other Escape's; whether this
+// The close list on a whole close: Escape twice. A single Escape is every other Escape's; whether this
 // press is the second is isDoubleEscape's
 export const CLOSE_ALL: Shortcut = {
   hint: 'Esc Esc',
   keys: 'Escape Escape',
-  description: "Close the active chart's holding (press Escape twice)",
+  description: 'Close a position (press Escape twice, pick it from a list)',
   matches: (event) =>
     event.key === 'Escape' &&
     !event.repeat &&

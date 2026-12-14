@@ -259,9 +259,7 @@ export type BreakEvenKind = "stop" | "trail";
 export type PositionAction =
   | { row: PositionRow; kind: "close" | "half" | "be-stop" | "be-trail" }
   // No dialog: a pending Bracket on its chart (spec 55)
-  | { row: PositionRow; kind: "bracket" }
-  // A Shift+digit partial: 10–90 % of the holding
-  | { row: PositionRow; kind: "partial"; percent: number };
+  | { row: PositionRow; kind: "bracket" };
 
 /**
  * Why BE Stop and BE Trail are disabled on a holding, null if they are not.

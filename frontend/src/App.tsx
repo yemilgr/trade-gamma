@@ -91,6 +91,8 @@ import type { ReconnectState } from './components/StatusBadge.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { CloseDialog } from './components/CloseDialog.tsx'
+import { CloseListDialog } from './components/CloseListDialog.tsx'
+import { openCloseList, type CloseList } from './closeList.ts'
 import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -405,6 +407,8 @@ function App() {
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The holding a Close, Close Half or BE button, or its shortcut, asks about
   const [positionAction, setPositionAction] = useState<DialogAction | null>(null)
+  // The holdings a close shortcut lists (spec 61)
+  const [closeList, setCloseList] = useState<CloseList | null>(null)
   // The one pending Bracket of the app (spec 55), on one of the charts
   const [bracket, setBracket] = useState<PlacedBracket | null>(null)
   // A Transmit is in flight: no second one, and no other Bracket is started
@@ -550,6 +554,7 @@ function App() {
     quantityAsk !== null ||
     protectAsk !== null ||
     positionAction !== null ||
+    closeList !== null ||
     closeDialogOpen ||
     tabDialogOpen
 
@@ -945,6 +950,7 @@ function App() {
       intervalDialog === null &&
       !confirmRemoveAll &&
       openOrder === null &&
+      closeList === null &&
       !inTextField(event.target)
     // A liquidity layer of the active chart switched
     const toggle = (layer: 'map' | 'bubbles') =>
@@ -966,6 +972,7 @@ function App() {
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setOpenOrder(null)
+        setCloseList(null)
         setSettingsOpen((open) => !open)
       } else if (LAUNCHER.matches(event)) {
         event.preventDefault()
@@ -974,6 +981,7 @@ function App() {
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setOpenOrder(null)
+        setCloseList(null)
         setAdding(false)
         setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
@@ -984,6 +992,7 @@ function App() {
         setIntervalDialog(null)
         setConfirmRemoveAll(false)
         setOpenOrder(null)
+        setCloseList(null)
         setShortcutsOpen((open) => !open)
       } else if (
         OPEN_LONG.matches(event) ||
@@ -1034,7 +1043,7 @@ function App() {
           lastEscape.current = null
           return
         }
-        let kind: DialogAction['kind']
+        let kind: 'close' | 'half' | 'partial' | 'be-stop'
         if (CLOSE_ALL.matches(event)) {
           // Escape discards a pending Bracket first (not one being sent), and
           // doesn't count as the first of two. An armed order bar, a drawing
@@ -1059,13 +1068,24 @@ function App() {
         event.preventDefault()
         const target = contractTargets[active] ?? null
         const row = heldPosition(account, target, activeSymbol)
-        if (row === null) {
-          noticeMove(`No ${target?.name ?? (activeSymbol || 'ticker')} position to ${kind === 'be-stop' ? 'BE Stop' : 'close'}`)
+        if (kind !== 'be-stop') {
+          // A close lists every holding (spec 61), on the active chart's
+          if (!account?.available || account.stale) {
+            noticeMove('Account data is not available')
+            return
+          }
+          const percent = kind === 'close' ? 100 : kind === 'half' ? 50 : partialPercent(event)!
+          const list = openCloseList(account.positions, row?.id ?? null, percent)
+          if (list === null) noticeMove('No open positions')
+          else setCloseList(list)
           return
         }
-        const reason = kind === 'be-stop' && account?.available ? breakEvenDisabled(row, account.orders) : null
+        if (row === null) {
+          noticeMove(`No ${target?.name ?? (activeSymbol || 'ticker')} position to BE Stop`)
+          return
+        }
+        const reason = account?.available ? breakEvenDisabled(row, account.orders) : null
         if (reason !== null) noticeMove(`BE Stop: ${reason}`)
-        else if (kind === 'partial') setPositionAction({ row, kind, percent: partialPercent(event)! })
         else setPositionAction({ row, kind })
       } else if (MAXIMIZE_CHART.matches(event)) {
         event.preventDefault()
@@ -1137,6 +1157,7 @@ function App() {
     intervalDialog,
     confirmRemoveAll,
     openOrder,
+    closeList,
     closeDialogOpen,
     activeSymbol,
     settingsOpen,
@@ -2101,10 +2122,10 @@ function App() {
         }
       />
       {positionAction !== null && account?.available && (
-        positionAction.kind === 'close' || positionAction.kind === 'half' || positionAction.kind === 'partial' ? (
+        positionAction.kind === 'close' || positionAction.kind === 'half' ? (
           <CloseDialog
             position={positionAction.row}
-            percent={positionAction.kind === 'partial' ? positionAction.percent : positionAction.kind === 'half' ? 50 : 100}
+            percent={positionAction.kind === 'half' ? 50 : 100}
             mode={account.mode}
             onDone={() => setPositionAction(null)}
             onCancel={() => setPositionAction(null)}
@@ -2118,6 +2139,14 @@ function App() {
             onCancel={() => setPositionAction(null)}
           />
         )
+      )}
+      {closeList !== null && (
+        <CloseListDialog
+          list={closeList}
+          account={account}
+          onChange={setCloseList}
+          onClose={() => setCloseList(null)}
+        />
       )}
       </div>
       {sidebar.open && (
