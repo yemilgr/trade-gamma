@@ -33,7 +33,7 @@ export function ShortcutsHelp({ onClose }: Props) {
           }
         }}
       >
-        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <h2 id="shortcuts-title" data-dialog-handle>Keyboard shortcuts</h2>
         <dl className="shortcuts-list">
           {SHORTCUTS.map((shortcut) => (
             <div key={shortcut.description} className="shortcuts-row">
@@ -44,7 +44,7 @@ export function ShortcutsHelp({ onClose }: Props) {
             </div>
           ))}
         </dl>
-        <div className="launcher-foot">
+        <div className="launcher-foot" data-dialog-handle>
           <span>
             <kbd>Esc</kbd> close
           </span>

@@ -137,7 +137,7 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
   return (
     <DialogBackdrop onClose={onClose} field={input}>
       <div className="launcher" role="dialog" aria-modal="true" aria-label={mode === 'add' ? 'Add to watchlist' : 'Change ticker'}>
-        <div className="launcher-search">
+        <div className="launcher-search" data-dialog-handle>
           <input
             ref={input}
             role="combobox"
@@ -215,7 +215,7 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
             )
           })}
         </ul>
-        <div className="launcher-foot">
+        <div className="launcher-foot" data-dialog-handle>
           <span>
             <kbd>↑</kbd>
             <kbd>↓</kbd> navigate

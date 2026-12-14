@@ -460,6 +460,27 @@ kbd {
   background: var(--backdrop);
 }
 
+/* Moved by its handle (DialogBackdrop): from where it opens */
+.dialog-backdrop > * {
+  translate: var(--dialog-x, 0) var(--dialog-y, 0);
+}
+
+[data-dialog-handle] {
+  cursor: grab;
+}
+
+/* Its controls aren't grabbed (dialogDrag.ts's CONTROLS); those that set
+   their own cursor keep it */
+[data-dialog-handle] :where(button, input, select, textarea, a[href], [role='option'], [contenteditable]) {
+  cursor: auto;
+}
+
+.dialog-backdrop.dragging,
+.dialog-backdrop.dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .launcher {
   display: flex;
   flex-direction: column;

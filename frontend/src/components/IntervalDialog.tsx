@@ -31,7 +31,7 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
   return (
     <DialogBackdrop onClose={onClose} field={input}>
       <div className="interval-dialog" role="dialog" aria-modal="true" aria-label="Interval">
-        <label htmlFor={`${id}-field`} className="interval-dialog-title">
+        <label htmlFor={`${id}-field`} className="interval-dialog-title" data-dialog-handle>
           Interval
         </label>
         <input

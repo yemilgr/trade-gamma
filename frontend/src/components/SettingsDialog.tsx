@@ -305,7 +305,7 @@ export function SettingsDialog({
             }
           }}
         >
-          <h2 id="settings-title">Settings</h2>
+          <h2 id="settings-title" data-dialog-handle>Settings</h2>
           <div className="settings-body">
             <nav className="settings-sections" aria-label="Settings sections">
               {SECTION_NAMES.map((name) => (

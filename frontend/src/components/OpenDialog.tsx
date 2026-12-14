@@ -248,7 +248,7 @@ export function OpenDialog({
           }
         }}
       >
-        <div className="open-dialog-head">
+        <div className="open-dialog-head" data-dialog-handle>
           <h2 id={`${id}-title`}>
             {action.verb} <span className={`term term-${action.tone}`}>{action.term}</span> {symbol}
           </h2>
