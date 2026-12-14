@@ -88,7 +88,8 @@ describe('segmentLengths', () => {
     )
   })
 
-  // The pixel is added to the bar, not taken from the other segment
+  // A tiny VOL segment takes its pixel from OI, which ends where the bar does;
+  // a tiny OI one, after VOL, lengthens the bar by it
   test('a segment with a net is at least 1 px', () => {
     expect(segmentLengths([bars(1000, 1), bars(1, 1000)], 100)).toEqual(
       new Map([

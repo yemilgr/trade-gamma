@@ -1,5 +1,6 @@
+import { Fragment } from 'react'
 import { bubbleTooltip, volumeTooltip } from '../liquidity.ts'
-import type { Group, Metric, ProfileBar, ProfileStrike } from '../types.ts'
+import { METRICS, type Group, type Metric, type ProfileBar, type ProfileStrike } from '../types.ts'
 
 // Gap, in pixels, between the pointer and the tooltip
 const OFFSET = 12
@@ -35,8 +36,7 @@ function iv(value: number | null): string {
 // left, to its left or right and above or below it, so it stays on the chart
 export type Placement = { x: number; y: number; left: boolean; above: boolean }
 
-// The composite bars' columns, and the rows of a strike's GEX
-const METRICS: Metric[] = ['VOL', 'OI']
+// The rows of a strike's GEX
 const GEX_ROWS = [
   ['net', 'net'],
   ['calls', 'call'],
@@ -67,7 +67,7 @@ export function Tooltip({ bar, composite, sides, x, y, left, above }: Props) {
     >
       <div className="gex-tooltip-strike">strike {bar.strike}</div>
       {composite ? (
-        <table className="gex-tooltip-sides">
+        <table className="gex-tooltip-table">
           <thead>
             <tr>
               <th />
@@ -91,16 +91,16 @@ export function Tooltip({ bar, composite, sides, x, y, left, above }: Props) {
         </table>
       ) : (
         <dl className="gex-tooltip-gex">
-          <dt>net</dt>
-          <dd>{gex(bar.net)}</dd>
-          <dt>calls</dt>
-          <dd>{gex(bar.call)}</dd>
-          <dt>puts</dt>
-          <dd>{gex(bar.put)}</dd>
+          {GEX_ROWS.map(([label, field]) => (
+            <Fragment key={field}>
+              <dt>{label}</dt>
+              <dd>{gex(bar[field])}</dd>
+            </Fragment>
+          ))}
         </dl>
       )}
       {sides && (
-        <table className="gex-tooltip-sides">
+        <table className="gex-tooltip-table">
           <thead>
             <tr>
               <th />

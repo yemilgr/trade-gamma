@@ -17,6 +17,9 @@ export type BarColors = { positive: string; negative: string }
 // A metric's bars, and the colors of the segments it gives the profile's bars
 export type BarSegments = { bars: ProfileBar[]; colors: BarColors }
 
+// The same, with its net by strike, which picks each segment's color
+type Segment = BarSegments & { nets: Map<number, number> }
+
 // The share of the pane's width the bars' strip takes at its right edge, and
 // the least it takes, in pixels
 const STRIP_SHARE = 0.25
@@ -124,9 +127,7 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private shown = true
   private bars: ProfileBar[] = []
   // What each bar is made of, from the pane's edge outwards
-  private segments: BarSegments[] = []
-  // Each segment's metric's net by strike, which colors it
-  private nets: Map<number, number>[] = []
+  private segments: Segment[] = []
   private gap: number | null = null
   private majors: number[] = []
   private drawn: DrawnBar[] = []
@@ -146,8 +147,10 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
    */
   setBars(bars: ProfileBar[], segments: BarSegments[]) {
     this.bars = bars
-    this.segments = segments
-    this.nets = segments.map(({ bars }) => new Map(bars.map((bar) => [bar.strike, bar.net])))
+    this.segments = segments.map((segment) => ({
+      ...segment,
+      nets: new Map(segment.bars.map((bar) => [bar.strike, bar.net])),
+    }))
     this.gap = strikeGap(bars)
     const { positive, negative } = majorStrikes(bars)
     this.majors = [positive, negative].filter((strike) => strike !== null)
@@ -237,8 +240,8 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
             index === outer
               ? Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
               : 0
-          const { positive, negative } = this.segments[index].colors
-          context.fillStyle = this.nets[index].get(bar.strike)! > 0 ? positive : negative
+          const { colors, nets } = this.segments[index]
+          context.fillStyle = nets.get(bar.strike)! > 0 ? colors.positive : colors.negative
           context.beginPath()
           context.roundRect(left, top, length, height, [radius, 0, 0, radius])
           context.fill()

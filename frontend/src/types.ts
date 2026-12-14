@@ -219,6 +219,10 @@ export type CandleMessage = { type: 'candle'; symbol: string; interval: Interval
 // N in the GEX formula: the day's volume, or the open interest
 export type Metric = 'VOL' | 'OI'
 
+// Both, VOL first: the order of the menu's buttons, of the composite bars'
+// segments from the edge out and of the tooltip's columns
+export const METRICS: Metric[] = ['VOL', 'OI']
+
 // IB's live data, or the last values at the close ("cierre" in the UI)
 export type DataMode = 'live' | 'frozen'
 

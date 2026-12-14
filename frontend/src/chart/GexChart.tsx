@@ -68,6 +68,7 @@ import type {
   ProfileBar,
   ProfileStrike,
 } from '../types.ts'
+import { METRICS } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
 import { loadDrawingStyles, rememberStyle, withLastStyle } from '../drawingStyles.ts'
 import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
@@ -138,7 +139,8 @@ type Props = {
   snapshotAt: number | null
   // The GEX profile's bars, in strike order; none until it loads
   bars: ProfileBar[]
-  // What the bars are of, which sets their colors
+  // The chosen metric, which `bars` are of; without composite bars it sets
+  // their colors
   metric: Metric
   // Both metrics' bars, for composite bars; null to draw `bars` alone
   composite: Record<Metric, ProfileBar[]> | null
@@ -1817,7 +1819,7 @@ export function GexChart({
       bars,
       // VOL on the edge and OI at the tip, whichever the metric
       composite
-        ? [segments('VOL', composite.VOL), segments('OI', composite.OI)]
+        ? METRICS.map((each) => segments(each, composite[each]))
         : [segments(metric, bars)],
     )
   }, [bars, metric, composite, theme])

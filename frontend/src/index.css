@@ -2474,7 +2474,7 @@ kbd {
 }
 
 .gex-tooltip-gex dt,
-.gex-tooltip-sides th {
+.gex-tooltip-table th {
   color: var(--text-muted);
   font-weight: normal;
 }
@@ -2484,18 +2484,18 @@ kbd {
   text-align: right;
 }
 
-.gex-tooltip-sides {
+.gex-tooltip-table {
   margin-top: 4px;
   border-collapse: collapse;
 }
 
-.gex-tooltip-sides th,
-.gex-tooltip-sides td {
+.gex-tooltip-table th,
+.gex-tooltip-table td {
   padding: 0 0 0 12px;
   text-align: right;
 }
 
-.gex-tooltip-sides th:first-child {
+.gex-tooltip-table th:first-child {
   padding-left: 0;
   text-align: left;
 }

@@ -1,9 +1,7 @@
 import type { GexLayers } from '../gexLayers.ts'
-import type { Metric } from '../types.ts'
+import { METRICS, type Metric } from '../types.ts'
 import { GexGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
-
-const METRICS: Metric[] = ['VOL', 'OI']
 
 // The CSS variables with each metric's colors: its positive bars' and
 // major levels', for the samples beside their switches
