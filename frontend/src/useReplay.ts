@@ -7,6 +7,9 @@ import { useAskEach } from './useAskEach.ts'
 
 // How often the clock moves while it plays
 const TICK_MS = 250
+// The first trades and snapshot of a session come some 40 s after its open: at
+// 1x a replay just started would look stuck
+const FIRST_SPEED: ReplaySpeed = 15
 
 /** What a replay has of a ticker's session: its 1-minute candles and its recorded snapshots. */
 export type ReplayTicker = { minutes: Candle[]; snapshots: SnapshotAt[]; error: string | null }
@@ -74,7 +77,7 @@ export function useReplay(symbols: readonly string[], comebacks: number) {
   }, [playing, bounds])
 
   const enter = useCallback((session: string) => {
-    setState((before) => ({ session, clock: null, playing: false, speed: before?.speed ?? 1 }))
+    setState((before) => ({ session, clock: null, playing: false, speed: before?.speed ?? FIRST_SPEED }))
   }, [])
   const exit = useCallback(() => {
     setState(null)
@@ -110,7 +113,7 @@ export function useReplay(symbols: readonly string[], comebacks: number) {
     bounds,
     clock: whole,
     playing,
-    speed: state?.speed ?? 1,
+    speed: state?.speed ?? FIRST_SPEED,
     // Tickers still loading their session
     loading: Object.values(tickers).some((ticker) => ticker === undefined),
     errors,

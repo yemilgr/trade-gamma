@@ -19,7 +19,6 @@ import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { MarketStatus } from './MarketStatus.tsx'
-import { keepFocus } from './keepFocus.ts'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge, type ReconnectState } from './StatusBadge.tsx'
 import { ThemeMenu } from './ThemeMenu.tsx'
@@ -187,7 +186,6 @@ export function TopBar({
         aria-keyshortcuts={REPLAY_TOGGLE.keys}
         title={`${replaying ? 'Back to live' : 'Replay this session'} (${REPLAY_TOGGLE.hint})`}
         aria-pressed={replaying}
-        onMouseDown={keepFocus}
         onClick={onReplay}
       >
         <ReplayGlyph />

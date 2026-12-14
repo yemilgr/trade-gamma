@@ -1,7 +1,6 @@
 import { MINUTE, REPLAY_SPEEDS, type Bounds, type ReplaySpeed } from '../replay.ts'
 import { REPLAY_BACK, REPLAY_FORWARD, REPLAY_PLAY, REPLAY_TOGGLE } from '../shortcut.ts'
 import { clockET, sessionLabelOf } from '../time.ts'
-import { keepFocus } from './keepFocus.ts'
 
 type Props = {
   session: string
@@ -27,7 +26,6 @@ export function ReplayBar(props: Props) {
       <span className="replay-badge">REPLAY</span>
       <span className="replay-session">{sessionLabelOf(session)}</span>
       <button
-        onMouseDown={keepFocus}
         type="button"
         aria-label="back one minute"
         title={`Back one minute (${REPLAY_BACK.hint})`}
@@ -37,7 +35,6 @@ export function ReplayBar(props: Props) {
         −1m
       </button>
       <button
-        onMouseDown={keepFocus}
         type="button"
         className="replay-play"
         aria-label={playing ? 'pause' : 'play'}
@@ -48,7 +45,6 @@ export function ReplayBar(props: Props) {
         {playing ? '❚❚' : '▶'}
       </button>
       <button
-        onMouseDown={keepFocus}
         type="button"
         aria-label="forward one minute"
         title={`Forward one minute (${REPLAY_FORWARD.hint})`}
@@ -88,7 +84,7 @@ export function ReplayBar(props: Props) {
           {errors.join(' · ')}
         </span>
       )}
-      <button type="button" onMouseDown={keepFocus} title={`Back to live (${REPLAY_TOGGLE.hint})`} onClick={props.onExit}>
+      <button type="button" title={`Back to live (${REPLAY_TOGGLE.hint})`} onClick={props.onExit}>
         Exit replay
       </button>
     </div>

@@ -6,7 +6,7 @@ Reproducir una sesión grabada (velas, GEX, burbujas y libro) para practicar. So
 
 ## Comportamiento
 
-- Se entra con el botón **Replay**, junto al selector de sesión (⌥⇧P / Alt+Shift+P). Reproduce la sesión que muestra el gráfico activo (hoy incluida) y arranca en pausa a las 9:30 ET.
+- Se entra con el botón **Replay**, junto al selector de sesión (⌥⇧P / Alt+Shift+P). Reproduce la sesión que muestra el gráfico activo (hoy incluida) y arranca en pausa a las 9:30 ET, a 15× (los primeros datos de una sesión llegan unos 40 s después de la apertura).
 - **Todos los gráficos** comparten sesión y reloj. El selector de sesión cambia la sesión reproducida; el desplegable de perfil queda deshabilitado.
 - Barra sobre los gráficos, marcada **REPLAY**: −1m, play/pausa, +1m, velocidad 1× 5× 15× 60× 300×, deslizador, hora ET y **Exit replay**. Espacio es play/pausa y ⇧← / ⇧→ saltan un minuto.
 - A la hora T cada gráfico muestra solo lo que se sabía:

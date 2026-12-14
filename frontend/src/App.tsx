@@ -821,6 +821,8 @@ function App() {
   // was being done about an order is left: nothing orders from a replay
   const toggleReplay = () => {
     if (replaying) return replay.exit()
+    // Space is the transport's from here, not that of the button clicked last
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
     setOpenOrder(null)
     setPositionAction(null)
     setCloseList(null)
@@ -832,6 +834,19 @@ function App() {
   useEffect(() => {
     toggleReplayRef.current = toggleReplay
   })
+
+  // While replaying, a button clicked with the pointer gives the focus up, so
+  // Space goes on playing and pausing instead of pressing it again. One
+  // reached with the keyboard keeps it, and in a dialog they all do
+  useEffect(() => {
+    if (!replaying) return
+    const drop = (event: MouseEvent) => {
+      const button = event.detail > 0 && event.target instanceof Element ? event.target.closest('button') : null
+      if (button && !button.closest('[role="dialog"]')) button.blur()
+    }
+    window.addEventListener('click', drop)
+    return () => window.removeEventListener('click', drop)
+  }, [replaying])
 
   // The shortcuts arm the active chart: the same one again cancels, another
   // switches. Not where it can't be placed, which says why
