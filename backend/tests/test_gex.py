@@ -117,9 +117,8 @@ def test_the_bars_are_the_first_expirations_only():
 
     bars = profile(snapshot(*rows, spot=100.0))["metrics"]["VOL"]["bars"]
 
-    assert [(bar["strike"], bar["net"]) for bar in bars] == pytest.approx(
-        [(100, -100_000), (101, 100_000)]
-    )
+    assert [bar["strike"] for bar in bars] == [100, 101]
+    assert [bar["net"] for bar in bars] == pytest.approx([-100_000, 100_000])
 
 
 def test_contracts_without_gamma_are_left_out_of_the_bars():
