@@ -4,6 +4,8 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Comments
+
+Implemented as specced, with tests for `gexLayers` and `segmentLengths`. The 1 px minimum is one device pixel (as the bars' was), and it lengthens the bar rather than taking from the other segment. The drawing and the tooltip were checked in a throwaway page with made-up data, not in the running app against IB.

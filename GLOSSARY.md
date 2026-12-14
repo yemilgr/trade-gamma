@@ -16,6 +16,10 @@ Gamma exposure en dólares por cada 1% de movimiento del subyacente (fórmula en
 El GEX neto por strike del 1.er vencimiento.
 _Evitar_: niveles (los niveles son los mayores y la zero gamma)
 
+**Barras compuestas**:
+Las barras con las dos métricas de su strike a la vez: un tramo de VOL pegado al borde y uno de OI en la punta, cada uno con su signo y en la escala de su métrica. Su largo no son dólares.
+_Evitar_: VOL+OI (no se suman)
+
 **Nivel mayor (Major)**:
 El strike con mayor GEX neto positivo (`VOL+`) y el de mayor negativo (`VOL−`) de un vencimiento.
 

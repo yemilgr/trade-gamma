@@ -677,6 +677,13 @@ export function ChartView({
   const gexHidden = overlaysHidden || (loaded?.interval ?? requested.interval) === '1d'
   const bars = shownProfile && !gexHidden ? shownProfile.metrics[metric].bars : NO_BARS
   const strikes = shownProfile && !gexHidden ? shownProfile.strikes : NO_STRIKES
+  const composite = useMemo(
+    () =>
+      gexLayers.composite && shownProfile && !gexHidden
+        ? { VOL: shownProfile.metrics.VOL.bars, OI: shownProfile.metrics.OI.bars }
+        : null,
+    [gexLayers.composite, shownProfile, gexHidden],
+  )
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
   const levels = useMemo(
@@ -1049,6 +1056,7 @@ export function ChartView({
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
+        composite={composite}
         barsShown={gexLayers.bars && !gexHidden && !inContract}
         strikes={strikes}
         levels={chartLevels}

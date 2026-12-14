@@ -14,6 +14,9 @@ type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
 export type BarColors = { positive: string; negative: string }
 
+// A metric's bars, and the colors of the segments it gives the profile's bars
+export type BarSegments = { bars: ProfileBar[]; colors: BarColors }
+
 // The share of the pane's width the bars' strip takes at its right edge, and
 // the least it takes, in pixels
 const STRIP_SHARE = 0.25
@@ -63,6 +66,46 @@ export function majorStrikes(bars: ProfileBar[]): {
   return { positive: top?.strike ?? null, negative: bottom?.strike ?? null }
 }
 
+/**
+ * The length of each segment of each strike's bar, one per metric given, from
+ * the pane's edge outwards. A segment is its net's share of its metric's
+ * largest one, so each metric has a scale of its own, and the longest bar is
+ * the reach long. A segment with a net is at least 1 long; a strike with none
+ * in any metric has no bar.
+ */
+export function segmentLengths(metrics: ProfileBar[][], reach: number): Map<number, number[]> {
+  const shares = new Map<number, number[]>()
+  metrics.forEach((bars, metric) => {
+    const largest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
+    for (const bar of bars) {
+      if (!bar.net) continue
+      const share = shares.get(bar.strike) ?? metrics.map(() => 0)
+      share[metric] = Math.abs(bar.net) / largest
+      shares.set(bar.strike, share)
+    }
+  })
+
+  const total = (share: number[]) => share.reduce((sum, part) => sum + part, 0)
+  const longest = Math.max(0, ...[...shares.values()].map(total))
+  const lengths = new Map<number, number[]>()
+  for (const [strike, share] of shares) {
+    // Each segment ends where the shares so far do, so the rounding doesn't add up
+    let sum = 0
+    let end = 0
+    lengths.set(
+      strike,
+      share.map((part) => {
+        if (!part) return 0
+        sum += part
+        const length = Math.max(1, Math.round((sum / longest) * reach) - end)
+        end += length
+        return length
+      }),
+    )
+  }
+  return lengths
+}
+
 /** The width, in CSS pixels, of the strip the bars take at the right of a pane this wide. */
 function fullStripWidth(paneWidth: number): number {
   return Math.min(paneWidth, Math.max(paneWidth * STRIP_SHARE, MIN_STRIP_WIDTH))
@@ -71,16 +114,19 @@ function fullStripWidth(paneWidth: number): number {
 /**
  * The GEX profile beside a series' chart, like a volume profile: a bar per
  * strike out of the pane's right edge, positive and negative ones alike
- * growing to the left, in a strip of their own. Bars sit at their strike on
- * the series' price scale, so they follow its zoom and scroll. The two of the
+ * growing to the left, in a strip of their own. A composite bar is two
+ * segments, one per metric, each on its metric's own scale. Bars sit at their
+ * strike on the series' price scale, so they follow its zoom and scroll. The two of the
  * major levels are thicker than the rest, drawn over them. Hidden, it draws
  * nothing, takes no strip and gives the price scale nothing.
  */
 export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
   private shown = true
   private bars: ProfileBar[] = []
-  private colors: BarColors = { positive: '', negative: '' }
-  private longest = 0
+  // What each bar is made of, from the pane's edge outwards
+  private segments: BarSegments[] = []
+  // Each segment's metric's net by strike, which colors it
+  private nets: Map<number, number>[] = []
   private gap: number | null = null
   private majors: number[] = []
   private drawn: DrawnBar[] = []
@@ -92,12 +138,16 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     this.views = [{ renderer: () => ({ draw: (target) => this.draw(target) }) }]
   }
 
-  /** Draw these bars, in strike order and in these colors, instead of the last ones. */
-  setBars(bars: ProfileBar[], colors: BarColors) {
+  /**
+   * Draw these segments instead of the last ones: a metric's alone, or one per
+   * metric of the composite bars, from the edge outwards. `bars` are the chosen
+   * metric's, in strike order: they give the strikes, the major levels and the
+   * bar under the pointer.
+   */
+  setBars(bars: ProfileBar[], segments: BarSegments[]) {
     this.bars = bars
-    this.colors = colors
-    // Lengths are relative to the longest bar
-    this.longest = Math.max(0, ...bars.map((bar) => Math.abs(bar.net)))
+    this.segments = segments
+    this.nets = segments.map(({ bars }) => new Map(bars.map((bar) => [bar.strike, bar.net])))
     this.gap = strikeGap(bars)
     const { positive, negative } = majorStrikes(bars)
     this.majors = [positive, negative].filter((strike) => strike !== null)
@@ -156,35 +206,48 @@ export class GexProfilePrimitive implements ISeriesPrimitive<Time> {
     this.drawn = []
     target.useBitmapCoordinateSpace((scope) => {
       const { context, bitmapSize, horizontalPixelRatio, verticalPixelRatio } = scope
-      if (!this.shown || !this.longest) return
+      if (!this.shown || !this.bars.length) return
 
       const edge = bitmapSize.width
       const strip = fullStripWidth(bitmapSize.width / horizontalPixelRatio)
       const reach = Math.max(0, strip - EDGE_MARGIN) * horizontalPixelRatio
+      const lengths = segmentLengths(
+        this.segments.map((segment) => segment.bars),
+        reach,
+      )
       const thickness = this.thickness(series)
       // The major levels' bars last, so they're over any they touch
       const isMajor = (bar: ProfileBar) => this.majors.includes(bar.strike)
       const ordered = [...this.bars.filter((bar) => !isMajor(bar)), ...this.bars.filter(isMajor)]
       for (const bar of ordered) {
         const y = series.priceToCoordinate(bar.strike)
-        if (y === null || bar.net === 0) continue
+        const parts = lengths.get(bar.strike)
+        if (y === null || !parts) continue
         const barThickness = (isMajor(bar) ? thickness.major : thickness.normal) * verticalPixelRatio
-        const length = Math.max(1, Math.round((Math.abs(bar.net) / this.longest) * reach))
         const top = Math.round(y * verticalPixelRatio - barThickness / 2)
-        const left = edge - length
         const height = Math.round(barThickness)
-        // Rounded at the outer, left end only: the end on the edge stays square
-        const radius = Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
-        const corners = [radius, 0, 0, radius]
-        context.fillStyle = bar.net > 0 ? this.colors.positive : this.colors.negative
-        context.beginPath()
-        context.roundRect(left, top, length, height, corners)
-        context.fill()
+        const outer = parts.findLastIndex((length) => length > 0)
+        let left = edge
+        parts.forEach((length, index) => {
+          if (!length) return
+          left -= length
+          // Only the whole bar's outer, left end is rounded: the segments meet
+          // square, as does the end on the edge
+          const radius =
+            index === outer
+              ? Math.min(CORNER_RADIUS * horizontalPixelRatio, height / 2, length)
+              : 0
+          const { positive, negative } = this.segments[index].colors
+          context.fillStyle = this.nets[index].get(bar.strike)! > 0 ? positive : negative
+          context.beginPath()
+          context.roundRect(left, top, length, height, [radius, 0, 0, radius])
+          context.fill()
+        })
         this.drawn.push({
           bar,
           left: left / horizontalPixelRatio,
           top: top / verticalPixelRatio,
-          right: (left + length) / horizontalPixelRatio,
+          right: edge / horizontalPixelRatio,
           bottom: (top + height) / verticalPixelRatio,
         })
       }

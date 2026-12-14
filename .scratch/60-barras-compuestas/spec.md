@@ -1,6 +1,6 @@
 # 60. Barras compuestas VOL + OI
 
-Estado: sin implementar.
+Estado: implementado (2026-12-14).
 
 Una opción del perfil de GEX en la que cada barra muestra a la vez las dos métricas de su strike: un tramo de VOL y otro de OI. Cada métrica se mide en su propia escala. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Barras**, **Métrica**, **Nivel mayor**, **Zero gamma**). UI en inglés (ADR 0001).
 

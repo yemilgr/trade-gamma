@@ -140,6 +140,8 @@ type Props = {
   bars: ProfileBar[]
   // What the bars are of, which sets their colors
   metric: Metric
+  // Both metrics' bars, for composite bars; null to draw `bars` alone
+  composite: Record<Metric, ProfileBar[]> | null
   // Whether the bars are drawn: hidden, the candles take their strip
   barsShown: boolean
   // What IB sent of each strike's call and put, for the tooltip
@@ -712,6 +714,7 @@ export function GexChart({
   snapshotAt,
   bars,
   metric,
+  composite,
   barsShown,
   strikes,
   levels,
@@ -1803,12 +1806,21 @@ export function GexChart({
   }, [symbol, interval, loading, idle, theme])
 
   useEffect(() => {
-    const colors = BAR_COLORS[metric]
-    chartRef.current!.profile.setBars(bars, {
-      positive: cssColor(colors.positive),
-      negative: cssColor(colors.negative),
+    const segments = (metric: Metric, bars: ProfileBar[]) => ({
+      bars,
+      colors: {
+        positive: cssColor(BAR_COLORS[metric].positive),
+        negative: cssColor(BAR_COLORS[metric].negative),
+      },
     })
-  }, [bars, metric, theme])
+    chartRef.current!.profile.setBars(
+      bars,
+      // VOL on the edge and OI at the tip, whichever the metric
+      composite
+        ? [segments('VOL', composite.VOL), segments('OI', composite.OI)]
+        : [segments(metric, bars)],
+    )
+  }, [bars, metric, composite, theme])
 
   // Hidden bars give their strip to the candles, and the strikes no longer
   // stretch the price scale
@@ -1947,6 +1959,12 @@ export function GexChart({
       {hoveredBar && (
         <Tooltip
           {...hoveredBar}
+          composite={
+            composite && {
+              VOL: composite.VOL.find((bar) => bar.strike === hoveredBar.bar.strike),
+              OI: composite.OI.find((bar) => bar.strike === hoveredBar.bar.strike),
+            }
+          }
           sides={strikes.find((entry) => entry.strike === hoveredBar.bar.strike)}
         />
       )}

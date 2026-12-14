@@ -1659,6 +1659,11 @@ kbd {
   border-radius: 2px 0 0 2px;
 }
 
+/* A composite bar's: OI at the tip, VOL on the edge */
+.menu-bar-composite {
+  background: linear-gradient(to right, var(--oi-bar-positive) 50%, var(--bar-positive) 50%);
+}
+
 .menu-switch kbd {
   margin-left: auto;
 }

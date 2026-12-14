@@ -91,6 +91,14 @@ export function GexMenu({
         >
           bars
         </MenuSwitch>
+        <MenuSwitch
+          checked={layers.composite}
+          disabled={!layers.bars}
+          onChange={(composite) => onLayers({ ...layers, composite })}
+          sample={<span className="menu-bar menu-bar-composite" />}
+        >
+          composite bars
+        </MenuSwitch>
         {MAJOR_STYLES.map((style, index) => (
           <MenuSwitch
             key={style}

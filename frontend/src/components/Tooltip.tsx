@@ -1,5 +1,5 @@
 import { bubbleTooltip, volumeTooltip } from '../liquidity.ts'
-import type { Group, ProfileBar, ProfileStrike } from '../types.ts'
+import type { Group, Metric, ProfileBar, ProfileStrike } from '../types.ts'
 
 // Gap, in pixels, between the pointer and the tooltip
 const OFFSET = 12
@@ -35,14 +35,24 @@ function iv(value: number | null): string {
 // left, to its left or right and above or below it, so it stays on the chart
 export type Placement = { x: number; y: number; left: boolean; above: boolean }
 
+// The composite bars' columns, and the rows of a strike's GEX
+const METRICS: Metric[] = ['VOL', 'OI']
+const GEX_ROWS = [
+  ['net', 'net'],
+  ['calls', 'call'],
+  ['puts', 'put'],
+] as const
+
 type Props = Placement & {
   bar: ProfileBar
+  // The strike's bar in each metric, with composite bars; null without them
+  composite: Record<Metric, ProfileBar | undefined> | null
   // What IB sent of the strike's call and put, if the profile has it
   sides: ProfileStrike | undefined
 }
 
-/** A bar's strike, its GEX in $M, and the volume, OI and IV of its call and put. */
-export function Tooltip({ bar, sides, x, y, left, above }: Props) {
+/** A bar's strike, its GEX in $M (of each metric with composite bars), and the volume, OI and IV of its call and put. */
+export function Tooltip({ bar, composite, sides, x, y, left, above }: Props) {
   const shift = `translate(${left ? '-100%' : '0'}, ${above ? '-100%' : '0'})`
 
   return (
@@ -56,14 +66,39 @@ export function Tooltip({ bar, sides, x, y, left, above }: Props) {
       }}
     >
       <div className="gex-tooltip-strike">strike {bar.strike}</div>
-      <dl className="gex-tooltip-gex">
-        <dt>net</dt>
-        <dd>{gex(bar.net)}</dd>
-        <dt>calls</dt>
-        <dd>{gex(bar.call)}</dd>
-        <dt>puts</dt>
-        <dd>{gex(bar.put)}</dd>
-      </dl>
+      {composite ? (
+        <table className="gex-tooltip-sides">
+          <thead>
+            <tr>
+              <th />
+              {METRICS.map((metric) => (
+                <th key={metric}>{metric}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {GEX_ROWS.map(([label, field]) => (
+              <tr key={field}>
+                <th>{label}</th>
+                {METRICS.map((metric) => (
+                  <td key={metric}>
+                    {composite[metric] ? gex(composite[metric][field]) : '—'}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <dl className="gex-tooltip-gex">
+          <dt>net</dt>
+          <dd>{gex(bar.net)}</dd>
+          <dt>calls</dt>
+          <dd>{gex(bar.call)}</dd>
+          <dt>puts</dt>
+          <dd>{gex(bar.put)}</dd>
+        </dl>
+      )}
       {sides && (
         <table className="gex-tooltip-sides">
           <thead>
