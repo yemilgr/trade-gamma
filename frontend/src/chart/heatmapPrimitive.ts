@@ -25,6 +25,7 @@ import {
   type WallOptions,
 } from '../liquidity.ts'
 import { DEFAULT_THEME, themeOf } from '../theme.ts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -36,7 +37,6 @@ const WALL_HEIGHT = 4
 const MIN_WALL_WIDTH = 2
 // An alive wall's size: its font, its line's height, the space either side of
 // it, and its gap from the bar or the strip, in pixels
-const SIZE_FONT = "10px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 const SIZE_HEIGHT = 12
 const SIZE_PADDING = 2
 const SIZE_GAP = 4
@@ -213,7 +213,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private drawSizes(target: Target) {
     if (this.sizes.length === 0) return
     target.useMediaCoordinateSpace(({ context }) => {
-      context.font = SIZE_FONT
+      context.font = canvasFont(400, 10)
       context.textBaseline = 'middle'
       const drawn: number[] = []
       for (const { size, x, y, limit } of [...this.sizes].sort((a, b) => b.size - a.size)) {

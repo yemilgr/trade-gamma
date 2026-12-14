@@ -34,6 +34,7 @@ import {
 } from '../drawings.ts'
 import { fillColor, lineColor } from '../drawingPalette.ts'
 import type { TimeAxis } from '../liquidity.ts'
+import { canvasFont } from '../font.ts'
 
 // A box on the pane, in CSS pixels, and the pane's width
 export type Box = { left: number; right: number; top: number; bottom: number; pane: number }
@@ -49,7 +50,6 @@ export type DrawingColors = { line: string; rect: string; target: string; stop: 
 const HANDLE_SIZE = 7
 // A position's labels: their font, and the R:R's pill's height and the space
 // either side of its text, in CSS pixels
-const LABEL_FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 const PILL_HEIGHT = 18
 const PILL_PADDING = 7
 
@@ -418,7 +418,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     arrow(x1, middleY, x2, middleY)
     // The labels
     const labels = measureLabels(measure, axis)
-    context.font = LABEL_FONT
+    context.font = canvasFont(600, 11)
     context.textBaseline = 'middle'
     context.textAlign = 'center'
     const lines = [labels.change, labels.span]
@@ -451,7 +451,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   ) {
     if (shown.right <= shown.left) return
     const labels = positionLabels(position)
-    context.font = LABEL_FONT
+    context.font = canvasFont(600, 11)
     context.textBaseline = 'middle'
     context.textAlign = 'center'
     context.fillStyle = this.colors.line

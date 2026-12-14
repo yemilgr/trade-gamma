@@ -7,12 +7,12 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
 /** Room, in px, from the middle of the price label to where the counter's text starts. */
 const BELOW_LABEL = 17
-const FONT = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
 
 /** Where the counter's text goes: under the label at `y`, kept inside the pane. */
 export function counterY(y: number, height: number): number {
@@ -75,7 +75,7 @@ export class CountdownPrimitive implements ISeriesPrimitive<Time> {
     const y = series.priceToCoordinate(price)
     if (y === null) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      context.font = FONT
+      context.font = canvasFont(600, 10)
       context.fillStyle = this.color
       context.textAlign = 'center'
       context.textBaseline = 'middle'

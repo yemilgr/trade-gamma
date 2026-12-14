@@ -9,6 +9,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import type { PlacedMark } from '../fillMarks.ts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -18,7 +19,6 @@ export type FillMarkColors = { buy: string; sell: string; outline: string }
 // A triangle's size, the gap between stacked ones, and its label's
 const SIZE = 20
 const GAP = 4
-const FONT = "600 14px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 /**
  * The corners of a mark's triangle with its apex at (x, y), the price: a
@@ -86,7 +86,7 @@ export class FillMarksPrimitive implements ISeriesPrimitive<Time> {
     const { series, chart } = this
     if (!series || !chart || this.marks.length === 0) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      context.font = FONT
+      context.font = canvasFont(600, 14)
       context.textBaseline = 'middle'
       for (const mark of this.marks) {
         const x = chart.timeScale().timeToCoordinate(mark.time as Time)

@@ -52,6 +52,7 @@ import { isDuplicateDrag } from '../shortcut.ts'
 import type { Bubbles } from '../liquidity.ts'
 import { resolveChartColors, type ChartColorOverrides } from '../chartColors.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
+import { fontFamily, type FontId } from '../font.ts'
 import {
   dayET,
   isDaily,
@@ -160,6 +161,8 @@ type Props = {
   theme: ThemeId
   // What the user changed of the theme's candle and background colors (kept, per theme)
   chartColors: ChartColorOverrides
+  // The app's font, applied already: the axes and the canvas write with it
+  font: FontId
   // The liquidity map as its walls or as points
   mapMode: MapMode
   // The intensity under which the map's points are not painted
@@ -465,7 +468,7 @@ function showDrawings(
 }
 
 function watermarkLine(text: string) {
-  return { text, color: cssColor('--watermark'), fontSize: 72 }
+  return { text, color: cssColor('--watermark'), fontSize: 72, fontFamily: fontFamily() }
 }
 
 function bar({ time, open, high, low, close }: Candle) {
@@ -727,6 +730,7 @@ export function GexChart({
   samples,
   theme,
   chartColors,
+  font,
   mapMode,
   mapFloor,
   wallFloor,
@@ -858,6 +862,7 @@ export function GexChart({
       layout: {
         background: { color: resolveChartColors(themeRef.current, chartColorsRef.current, cssColor).bg },
         textColor: cssColor('--text-muted'),
+        fontFamily: fontFamily(),
         // Lightweight Charts' licence asks for its logo
         attributionLogo: true,
       },
@@ -1610,7 +1615,7 @@ export function GexChart({
     if (!pressingOrderRef.current) chartRef.current?.orderLines.setDrag(null)
   }, [orderPending])
 
-  // Another theme: the colors read again and given to the chart as it is,
+  // Another theme or font: the colors read again and given to the chart as it is,
   // which neither reloads nor moves the view. The ones the data effects
   // below read each time they run have theme among their dependencies
   useEffect(() => {
@@ -1620,7 +1625,7 @@ export function GexChart({
     const muted = cssColor('--text-muted')
     const grid = cssColor('--grid')
     current.chart.applyOptions({
-      layout: { background: { color: background }, textColor: muted },
+      layout: { background: { color: background }, textColor: muted, fontFamily: fontFamily() },
       grid: { vertLines: { color: grid }, horzLines: { color: grid } },
       rightPriceScale: { borderColor: cssColor('--border') },
       timeScale: { borderColor: cssColor('--border') },
@@ -1649,7 +1654,7 @@ export function GexChart({
     current.pendingBracket.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     tintSpot(current, true)
-  }, [theme, chartColors])
+  }, [theme, chartColors, font])
 
   useEffect(() => {
     const current = chartRef.current!
@@ -1808,7 +1813,7 @@ export function GexChart({
   useEffect(() => {
     const lines = loading || idle ? [] : [watermarkLine(`${symbol} ${interval}`)]
     chartRef.current!.watermark.applyOptions({ lines })
-  }, [symbol, interval, loading, idle, theme])
+  }, [symbol, interval, loading, idle, theme, font])
 
   useEffect(() => {
     const segments = (metric: Metric, bars: ProfileBar[]) => ({

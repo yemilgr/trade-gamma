@@ -17,6 +17,7 @@ KEPT_STATE_KEYS = frozenset(
     {
         "settings",
         "theme",
+        "font",
         "layout",
         "liquidity-layers",
         "gex-layers",

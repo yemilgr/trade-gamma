@@ -213,6 +213,7 @@ import {
   type TickersData,
 } from './tickerData.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
+import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile } from './types.ts'
@@ -283,6 +284,13 @@ function App() {
     applyTheme(id)
     saveTheme(id)
     setTheme(id)
+  }, [])
+  // The font kept, applied before the first render (main.tsx). The state
+  // changes once it's applied, so the charts write with it as they hear of it
+  const [font, setFont] = useState(loadFont)
+  const chooseFont = useCallback((id: FontId) => {
+    saveFont(id)
+    void applyFont(id).then(() => setFont(id))
   }, [])
   // The tickers last loaded, kept (ADR 0013)
   const [recents, setRecents] = useState(loadRecents)
@@ -601,6 +609,9 @@ function App() {
           applyTheme(id)
           cacheTheme(id)
           setTheme(id)
+        } else if (key === 'font') {
+          const id = loadFont()
+          void applyFont(id).then(() => setFont(id))
         } else if (key === 'layout') setLayout(loadLayout())
         else if (key === 'recents') setRecents(loadRecents())
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
@@ -1938,6 +1949,8 @@ function App() {
           theme={theme}
           chartColors={chartColors}
           onChartColors={chooseChartColors}
+          font={font}
+          onFont={chooseFont}
           onClose={() => setSettingsOpen(false)}
           onSave={saveOverrides}
         />
@@ -2080,6 +2093,7 @@ function App() {
                 config={config}
                 theme={theme}
                 chartColors={chartColors}
+                font={font}
                 initialTicker={
                   recents.find((ticker) => ticker.symbol === config.symbol) ??
                   typedTicker(config.symbol)

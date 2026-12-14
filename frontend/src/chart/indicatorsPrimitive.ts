@@ -23,6 +23,7 @@ import {
 } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
 import type { Candle } from '../types.ts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -41,7 +42,6 @@ type Line = {
   label?: string
 }
 
-const END_LABEL_FONT = "600 10px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 const END_LABEL_HEIGHT = 12
 const END_LABEL_MARGIN = 4
 
@@ -354,7 +354,7 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
         if (label && ends.length > 0) {
           context.globalAlpha = 1
           context.setLineDash([])
-          context.font = END_LABEL_FONT
+          context.font = canvasFont(600, 10)
           context.textAlign = 'left'
           context.textBaseline = 'bottom'
           context.fillStyle = color

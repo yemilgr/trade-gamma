@@ -7,6 +7,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -20,7 +21,6 @@ const GAP = 4
 // A pill's height and the space either side of its text, in pixels
 const HEIGHT = 18
 const PADDING = 7
-const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 /**
  * Labels for price lines on the left edge of a series' chart, as pills over
@@ -71,7 +71,7 @@ export class LevelLabelsPrimitive implements ISeriesPrimitive<Time> {
     const series = this.series
     if (!series) return
     target.useMediaCoordinateSpace(({ context }) => {
-      context.font = FONT
+      context.font = canvasFont(600, 11)
       context.textBaseline = 'middle'
       context.lineWidth = 1
       // Pills that would overlap go side by side, in order

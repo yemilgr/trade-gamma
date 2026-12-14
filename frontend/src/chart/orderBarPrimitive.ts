@@ -9,7 +9,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import type { Bar } from '../protectiveOrders.ts'
-import { FONT, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
+import { font, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -68,7 +68,7 @@ export class OrderBarPrimitive implements ISeriesPrimitive<Time> {
     const color = bar.valid && bar.kind === 'take_profit' ? this.colors.profit : this.colors.loss
     const text = bar.valid ? bar.label : `${bar.label} ✕`
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      context.font = FONT
+      context.font = font()
       context.textBaseline = 'middle'
       context.lineWidth = 1
       const row = Math.round(y) + 0.5

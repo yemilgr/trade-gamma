@@ -6,7 +6,7 @@ import type {
 import type { LegKind } from '../bracket.ts'
 import type { LegView } from '../pendingBracket.ts'
 import { AnchoredPrimitive } from './entryAnchor.ts'
-import { CROSS, drawCross, FONT, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
+import { CROSS, drawCross, font, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -106,7 +106,7 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
     if (!bracket) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       context.save()
-      context.font = FONT
+      context.font = font()
       context.textBaseline = 'middle'
       context.globalAlpha = bracket.sending ? 0.5 : 1
       for (const { leg, y, left, top, width, text } of this.place()) {

@@ -9,6 +9,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import { lineLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
+import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -30,15 +31,19 @@ const LOCK = 10
 // The cancel cross at a pill's right end: its glyph size and the space before it
 export const CROSS = 7
 const CROSS_GAP = 6
-export const FONT = "600 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 type Box = { left: number; top: number; width: number }
+
+/** The pills' font, the order bar's and the pending Bracket's too. */
+export function font(): string {
+  return canvasFont(600, 11)
+}
 
 let measuring: CanvasRenderingContext2D | null = null
 export function textWidth(text: string): number {
   measuring ??= document.createElement('canvas').getContext('2d')
   if (!measuring) return text.length * 7
-  measuring.font = FONT
+  measuring.font = font()
   return Math.ceil(measuring.measureText(text).width)
 }
 
@@ -187,7 +192,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     if (!this.series || this.lines.length === 0) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      context.font = FONT
+      context.font = font()
       context.textBaseline = 'middle'
       context.lineWidth = 1
       // The held line last, over the rest

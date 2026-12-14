@@ -11,6 +11,7 @@ import {
   type ChartColorOverrides,
   type ThemeColors,
 } from '../chartColors.ts'
+import { DEFAULT_FONT, fontOf, FONTS, type FontId } from '../font.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import {
   draftsOf,
@@ -71,6 +72,9 @@ type Props = {
   theme: ThemeId
   chartColors: ChartColorOverrides
   onChartColors: (theme: ThemeId, colors: ThemeColors) => void
+  // The app's font
+  font: FontId
+  onFont: (font: FontId) => void
   onClose: () => void
 }
 
@@ -79,11 +83,14 @@ const SECTIONS = sections()
 const NOTIFICATIONS = 'Notifications'
 // The chart's colors are the browser's alone too
 const CHART = 'Chart'
+// And so is the app's font
+const APPEARANCE = 'Appearance'
+const FONT_SAMPLE = 'SPY 598.42 +0.35% · Call wall 600 · 0123456789'
 // Its limits are the backend's settings; the voice is the browser's
 const COMPANION = 'AI Companion'
 const VOICE_SAMPLE = 'SPY. Open Long. Bounce off the VWAP. Invalid if: 5 minute close below 599.'
 const ALERT_SAMPLE = 'Preview: SPY crossed above V WAP, 598.42'
-const SECTION_NAMES = [...SECTIONS.map((s) => s.name), CHART, NOTIFICATIONS]
+const SECTION_NAMES = [...SECTIONS.map((s) => s.name), APPEARANCE, CHART, NOTIFICATIONS]
 const COLOR_LABELS: Record<ChartColorField, string> = {
   bg: 'Background',
   upBody: 'Up candle body',
@@ -154,6 +161,8 @@ export function SettingsDialog({
   theme,
   chartColors,
   onChartColors,
+  font,
+  onFont,
   onClose,
 }: Props) {
   const panel = useRef<HTMLDivElement>(null)
@@ -187,6 +196,7 @@ export function SettingsDialog({
   // The sample popups on screen, and how many times Preview was pressed: new keys restart their time
   const [previews, setPreviews] = useState<Toast[]>([])
   const previewCount = useRef(0)
+  const [fontDraft, setFontDraft] = useState<FontId>(font)
   // The active theme's colors being edited: only the ones that differ from its template
   const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
   // The hex fields being typed in or left invalid; the others show their color
@@ -232,7 +242,8 @@ export function SettingsDialog({
   const invalid = withErrors.length > 0
   const notifications = sectionName === NOTIFICATIONS
   const chartSection = sectionName === CHART
-  const own = notifications || chartSection
+  const appearance = sectionName === APPEARANCE
+  const own = notifications || chartSection || appearance
   const templates = resolveChartColors(theme, {}, templateColor)
   const section = SECTIONS.find((s) => s.name === sectionName) ?? SECTIONS[0]
   const tabs = own ? [] : tabsOf(section.name)
@@ -300,6 +311,7 @@ export function SettingsDialog({
         if (!refused) onVoice(voiceDraft || undefined)
         if (!refused) onAutoRead(autoReadDraft)
         if (!refused) onChartColors(theme, colorDraft)
+        if (!refused && fontDraft !== font) onFont(fontDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
         if (at) showSection(at, refused?.field ? tabOf(refused.field) : undefined)
@@ -386,6 +398,34 @@ export function SettingsDialog({
                       )}
                     </button>
                   ))}
+                </div>
+              )}
+              {appearance && (
+                <div className="settings-field">
+                  <label htmlFor="app-font">Font</label>
+                  <div className="settings-control">
+                    <select id="app-font" value={fontDraft} onChange={(event) => setFontDraft(event.target.value as FontId)}>
+                      {FONTS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                    {fontDraft !== DEFAULT_FONT && (
+                      <button
+                        type="button"
+                        className="settings-reset"
+                        aria-label="Reset Font to its default"
+                        onClick={() => setFontDraft(DEFAULT_FONT)}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <p className="settings-font-sample" style={{ fontFamily: fontOf(fontDraft).family }}>
+                    {FONT_SAMPLE}
+                  </p>
+                  <p className="settings-note">The text of the whole app, the charts included · Applies when saved</p>
                 </div>
               )}
               {chartSection && (
