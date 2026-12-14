@@ -89,7 +89,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     symbol,
     interval,
     metric: 'VOL',
-    gex: { bars: true, majors: [true, true], zeroGamma: true, expectedMove: true },
+    gex: { bars: true, composite: false, majors: [true, true], zeroGamma: true, expectedMove: true },
     liquidity: {
       map: true,
       bubbles: true,

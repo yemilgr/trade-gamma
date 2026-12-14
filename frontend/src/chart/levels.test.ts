@@ -3,7 +3,7 @@ import type { GexLayers } from '../gexLayers.ts'
 import type { MetricProfile, Profile } from '../types.ts'
 import { gexLevels } from './levels.ts'
 
-const ALL_ON: GexLayers = { bars: true, majors: [true, true], zeroGamma: true, expectedMove: true }
+const ALL_ON: GexLayers = { bars: true, composite: false, majors: [true, true], zeroGamma: true, expectedMove: true }
 
 const VOL: MetricProfile = {
   bars: [],

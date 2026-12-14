@@ -4,37 +4,56 @@ import { stubStorage } from './prefsTestStorage.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
-
-const ALL_ON: GexLayers = { bars: true, majors: [true, true], zeroGamma: true, expectedMove: true }
+// Every layer on, but the composite bars, off at first
+const AT_FIRST: GexLayers = {
+  bars: true,
+  composite: false,
+  majors: [true, true],
+  zeroGamma: true,
+  expectedMove: true,
+}
 
 describe('the GEX layers kept in the browser', () => {
   test('come back as they were left', () => {
     stubStorage({})
-    const layers: GexLayers = { bars: false, majors: [true, false], zeroGamma: false, expectedMove: true }
+    const layers: GexLayers = {
+      bars: false,
+      composite: true,
+      majors: [true, false],
+      zeroGamma: false,
+      expectedMove: true,
+    }
     saveGexLayers(layers)
     expect(loadGexLayers()).toEqual(layers)
   })
 
-  test('all on with nothing kept', () => {
+  test('at first with nothing kept', () => {
     stubStorage({})
-    expect(loadGexLayers()).toEqual(ALL_ON)
+    expect(loadGexLayers()).toEqual(AT_FIRST)
   })
 
   test('a layer kept with no value is on', () => {
     stubStorage({ 'trade-gamma.gex-layers': '{"bars":false,"majors":[false]}' })
-    expect(loadGexLayers()).toEqual({ ...ALL_ON, bars: false, majors: [false, true] })
+    expect(loadGexLayers()).toEqual({ ...AT_FIRST, bars: false, majors: [false, true] })
   })
 
-  test('all on if what was kept is not layers', () => {
+  test('as at first if what was kept is not layers', () => {
     stubStorage({ 'trade-gamma.gex-layers': '[1' })
-    expect(loadGexLayers()).toEqual(ALL_ON)
+    expect(loadGexLayers()).toEqual(AT_FIRST)
     stubStorage({ 'trade-gamma.gex-layers': '{"bars":"no","majors":"no"}' })
-    expect(loadGexLayers()).toEqual(ALL_ON)
+    expect(loadGexLayers()).toEqual(AT_FIRST)
   })
 
-  test('all on, and nothing fails, if the browser keeps nothing', () => {
+  test('composite bars stay off unless what was kept for them is a boolean', () => {
+    stubStorage({ 'trade-gamma.gex-layers': '{"composite":"yes"}' })
+    expect(loadGexLayers().composite).toBe(false)
+    stubStorage({ 'trade-gamma.gex-layers': '{"composite":1}' })
+    expect(loadGexLayers().composite).toBe(false)
+  })
+
+  test('as at first, and nothing fails, if the browser keeps nothing', () => {
     stubStorage('throws')
-    expect(loadGexLayers()).toEqual(ALL_ON)
-    expect(() => saveGexLayers(ALL_ON)).not.toThrow()
+    expect(loadGexLayers()).toEqual(AT_FIRST)
+    expect(() => saveGexLayers(AT_FIRST)).not.toThrow()
   })
 })

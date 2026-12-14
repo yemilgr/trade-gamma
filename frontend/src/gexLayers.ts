@@ -1,11 +1,14 @@
 import { prefs } from './prefs.ts'
 
-// What the GEX profile draws over the chart, each on or off: its bars, each
+// What the GEX profile draws over the chart, each on or off: its bars (and
+// whether they're composite), each
 // expiration's major levels, the zero gamma (with its zones) and the 1st
 // expiration's expected move
 
 export type GexLayers = {
   bars: boolean
+  // The bars show VOL and OI at once, a segment each; off unless turned on
+  composite: boolean
   // The 1st expiration's and the 2nd's
   majors: [boolean, boolean]
   zeroGamma: boolean
@@ -13,12 +16,12 @@ export type GexLayers = {
 }
 
 // The kept state's key (ADR 0013)
-// The kept state's key (ADR 0013)
 const KEY = 'gex-layers'
 
 /**
- * The layers kept: all on if it keeps nothing (a private window)
- * or what it kept isn't layers. A layer it kept no value for is on.
+ * The layers kept: as at first (all on but the composite bars) if it keeps
+ * nothing (a private window) or what it kept isn't layers. A layer it kept no
+ * value for is as at first.
  */
 export function loadGexLayers(): GexLayers {
   return gexLayersOf(prefs.get(KEY))
@@ -31,6 +34,7 @@ export function gexLayersOf(value: unknown): GexLayers {
   const majors = Array.isArray(kept?.majors) ? kept.majors : []
   return {
     bars: on(kept?.bars),
+    composite: kept?.composite === true,
     majors: [on(majors[0]), on(majors[1])],
     zeroGamma: on(kept?.zeroGamma),
     expectedMove: on(kept?.expectedMove),
