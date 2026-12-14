@@ -20,7 +20,9 @@ export function loadIndicatorLayers(): IndicatorLayers {
 /** Value read as the indicators on, as loadIndicatorLayers reads what's kept. */
 export function indicatorLayersOf(value: unknown): IndicatorLayers {
   const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
-  return perIndicator(({ id }) => kept?.[id] === true)
+  // PDH and PDL had a switch each: either one kept on turns on the one for both
+  const hadPreviousDay = kept?.previousDay === undefined && (kept?.pdh === true || kept?.pdl === true)
+  return perIndicator(({ id }) => kept?.[id] === true || (id === 'previousDay' && hadPreviousDay))
 }
 
 /** Keeps them in this browser, if it lets them be kept. */

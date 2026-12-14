@@ -11,7 +11,8 @@ const SAMPLES: Record<AlertSwitch, ReactNode> = {
   majors: <LineSample color="--positive" style="dashed" />,
   vwap: <LineSample color="--indicator-vwap" style="solid" />,
   openingRange: <LineSample color="--indicator-or" style="dashed" />,
-  previousDay: <LineSample color="--indicator-pdh" style="dashed" />,
+  previousDay: <LineSample color="--indicator-pd" style="dashed" />,
+  premarketRange: <LineSample color="--indicator-pm" style="dashed" />,
   lines: <LineSample color="--text" style="solid" />,
   walls: <LineSample color="--text-muted" style="solid" />,
   wallsGone: <LineSample color="--text-muted" style="dashed" />,
@@ -20,6 +21,7 @@ const SAMPLES: Record<AlertSwitch, ReactNode> = {
 
 // What a switch needs that a ticker may not have, said under it
 const NEEDS: Partial<Record<AlertSwitch, string>> = {
+  premarketRange: 'Needs pre-market candles on the chart',
   zeroGamma: 'Needs GEX loaded',
   majors: 'Needs GEX loaded',
   walls: 'Needs liquidity loaded',

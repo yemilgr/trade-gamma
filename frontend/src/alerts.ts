@@ -3,7 +3,7 @@
 // saveAlertPrefs.
 
 import type { Drawing } from './drawings.ts'
-import { DEFAULT_INDICATOR_SETTINGS, INDICATORS, rvol, type IndicatorId, type OrMinutes, type Segment } from './indicators.ts'
+import { DEFAULT_INDICATOR_SETTINGS, INDICATORS, OPEN_MINUTE, rvol, type IndicatorId, type OrMinutes, type Segment } from './indicators.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { isStaleProfile, type LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
@@ -11,7 +11,7 @@ import { isPremarket } from './premarket.ts'
 import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts'
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
-import { clockET, dateET } from './time.ts'
+import { clockET, dateET, minuteET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -22,6 +22,7 @@ export const ALERT_SWITCHES = [
   { id: 'vwap', name: 'VWAP' },
   { id: 'openingRange', name: 'Opening range' },
   { id: 'previousDay', name: 'Previous day high/low' },
+  { id: 'premarketRange', name: 'Pre-market high/low' },
   { id: 'lines', name: 'Horizontal lines' },
   { id: 'walls', name: 'New liquidity wall' },
   { id: 'wallsGone', name: 'Liquidity wall gone' },
@@ -175,8 +176,9 @@ function gexAlertLevels(on: AlertSwitches, { metric, profile }: NonNullable<Leve
 export type CandleSource = { candles: readonly Candle[]; interval: Interval; orMinutes: OrMinutes }
 
 /**
- * The VWAP, opening range and previous day's levels of the switches that are
- * on: the last value indicators.ts gives of each, whether or not the chart
+ * The VWAP, opening range, previous day's and pre-market's levels of the
+ * switches that are on (the pre-market's from the 9:30 open: before it they
+ * move with the price, which would cross them at each new extreme): the last value indicators.ts gives of each, whether or not the chart
  * draws it. Only those that reach now's day (ET): of candles that stop at an
  * earlier one, they are that day's levels.
  */
@@ -189,6 +191,10 @@ export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }
     return last && dateET(new Date(last.time * 1000)) === today ? [{ key, name, price: last.value }] : []
   }
   const of = (key: string, name: string, id: IndicatorId) => level(key, name, indicator(id).segments(candles, context))
+  const pair = (id: IndicatorId, high: [string, string], low: [string, string]) => [
+    ...of(...high, id),
+    ...level(...low, indicator(id).lower!(candles, context)),
+  ]
   return [
     ...(on.vwap ? of('vwap', 'VWAP', 'vwap') : []),
     // The minutes are in the keys: another range is another level
@@ -198,12 +204,15 @@ export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }
           ...level(`orl:${orMinutes}`, 'ORL', indicator('openingRange').lower!(candles, context)),
         ]
       : []),
-    ...(on.previousDay ? [...of('pdh', 'PDH', 'pdh'), ...of('pdl', 'PDL', 'pdl')] : []),
+    ...(on.previousDay ? pair('previousDay', ['pdh', 'PDH'], ['pdl', 'PDL']) : []),
+    ...(on.premarketRange && minuteET(now / 1000) >= OPEN_MINUTE
+      ? pair('premarketRange', ['pmh', 'PMH'], ['pml', 'PML'])
+      : []),
   ]
 }
 
 // The switches whose levels come from the candles
-const CANDLE_SWITCHES = ['vwap', 'openingRange', 'previousDay'] as const
+const CANDLE_SWITCHES = ['vwap', 'openingRange', 'previousDay', 'premarketRange'] as const
 
 // How often a ticker's candles are read, for their levels and for its RVOL
 const CANDLE_READ_MS = 1000

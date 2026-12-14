@@ -19,12 +19,14 @@ import {
   ema,
   emaCloud,
   vwap,
+  premarketLevels,
   previousDayLevels,
   rvol,
   rvolBucket,
   vwapBands,
   withLiveCandle,
 } from './indicators.ts'
+import type { Interval } from './interval.ts'
 import type { Candle } from './types.ts'
 
 // 2026-10-22 and 2026-10-23, 9:30 ET (13:30 UTC)
@@ -360,8 +362,8 @@ describe("the dropdown's summary", () => {
     sma20: true,
     sma50: true,
     sma200: true,
-    pdh: false,
-    pdl: false,
+    previousDay: false,
+    premarketRange: false,
     openingRange: false,
     atr: false,
   }
@@ -381,8 +383,8 @@ describe("the dropdown's summary", () => {
           sma20: true,
           sma50: false,
           sma200: true,
-          pdh: false,
-          pdl: false,
+          previousDay: false,
+          premarketRange: false,
           openingRange: false,
           atr: false,
         },
@@ -404,8 +406,8 @@ describe("the dropdown's summary", () => {
           sma20: false,
           sma50: false,
           sma200: false,
-          pdh: false,
-          pdl: false,
+          previousDay: false,
+          premarketRange: false,
           openingRange: false,
           atr: false,
         },
@@ -461,10 +463,44 @@ describe('the previous day high and low', () => {
       pdh: [],
       pdl: [],
     })
-    expect(indicatorLines(candles.slice(0, 2), '5m').pdh.notice).toEqual({
+    expect(indicatorLines(candles.slice(0, 2), '5m').previousDay.notice).toEqual({
       text: 'no previous session',
       disables: true,
     })
+  })
+})
+
+describe('the pre-market high and low', () => {
+  const PRE = Date.UTC(2026, 9, 23, 8, 0) / 1000
+  const early = (time: number, high: number, low: number): Candle => ({ ...bar(time, high, low, low, 10), premarket: true })
+  const yesterday = [early(PRE - 86400, 90, 10), bar(THU_OPEN, 55, 40, 45, 10)]
+  const premarket = [early(PRE, 52, 48), early(PRE + 300, 54, 49)]
+
+  test("are those of the last session's pre-market, from its first candle to its last, as it runs", () => {
+    const { pmh, pml } = premarketLevels([...yesterday, ...premarket])
+    expect(pmh).toEqual([
+      [
+        { time: PRE, value: 54 },
+        { time: PRE + 300, value: 54 },
+      ],
+    ])
+    expect(pml[0].map((p) => p.value)).toEqual([48, 48])
+  })
+
+  test('stay as they were after the open, whatever the regular hours reach', () => {
+    const { pmh, pml } = premarketLevels([...yesterday, ...premarket, bar(FRI_OPEN, 99, 1, 50, 10)])
+    expect([pmh[0].at(-1), pml[0].at(-1)]).toEqual([
+      { time: FRI_OPEN, value: 54 },
+      { time: FRI_OPEN, value: 48 },
+    ])
+  })
+
+  test("are none without the last session's pre-market candles, and say why", () => {
+    const candles = [...yesterday, bar(FRI_OPEN, 52, 48, 50, 10)]
+    expect(premarketLevels(candles)).toEqual({ pmh: [], pml: [] })
+    const notice = (interval: Interval) => indicatorLines(candles, interval).premarketRange.notice
+    expect(notice('5m')).toEqual({ text: 'needs pre-market candles', disables: true })
+    expect(notice('1h')).toEqual({ text: 'not on 1h', disables: true })
   })
 })
 
@@ -841,8 +877,8 @@ describe('the pre-market candles', () => {
     expect(withPremarket.openingRange.segments).toEqual(without.openingRange.segments)
     expect(without.openingRange.segments.length).toBeGreaterThan(0)
     // The levels are of Thursday's regular hours, drawn from the Friday's first candle, the pre-market's
-    expect(withPremarket.pdh.segments[0][0].value).toBe(without.pdh.segments[0][0].value)
-    expect(withPremarket.pdh.segments[0][0].time).toBe(PRE_FRI)
+    expect(withPremarket.previousDay.segments[0][0].value).toBe(without.previousDay.segments[0][0].value)
+    expect(withPremarket.previousDay.segments[0][0].time).toBe(PRE_FRI)
   })
 
   test('are the same as no candles of them: without any, nothing changes', () => {
@@ -935,7 +971,7 @@ describe('a moving average on the daily source', () => {
 
   test('draws no PDH, PDL or ATR levels on a 1d chart, with the "not on 1d" notice', () => {
     const lines = indicatorLines(daily, '1d', base, daily)
-    for (const id of ['pdh', 'pdl', 'atr'] as const) {
+    for (const id of ['previousDay', 'premarketRange', 'atr'] as const) {
       expect(lines[id].segments).toEqual([])
       expect(lines[id].notice).toEqual({ text: 'not on 1d', disables: true })
     }

@@ -170,6 +170,17 @@ describe('buildBriefing', () => {
     expect(levels).toMatchObject({ previous_day_high: 603, previous_day_low: 594, previous_close: 597 })
   })
 
+  it("has today's pre-market high and low, before the open too, and says when there are none", () => {
+    const early = { ...candle('2026-12-11T12:55:00Z', 598, 599, 597), premarket: true }
+    const candles = [...CANDLES.slice(0, 2), early]
+    const before = Date.parse('2026-12-11T13:00:00Z')
+    const { levels } = buildBriefing(source({ candles }), before, { premarket: true })
+    expect(levels).toMatchObject({ premarket_high: 599, premarket_low: 597 })
+    const without = buildBriefing(source(), NOW)
+    expect(without.levels).toMatchObject({ premarket_high: null, premarket_low: null })
+    expect(without.missing).toContain('Pre-market high and low: not available')
+  })
+
   it('has the GEX levels of the chart metric, the net GEX and the expected move', () => {
     const briefing = buildBriefing(source({ profile: profile('2026-12-11T15:41:00Z') }), NOW)
     expect(briefing.gex).toEqual({
@@ -195,6 +206,7 @@ describe('buildBriefing', () => {
       'GEX: not loaded',
       'Liquidity walls: not loaded',
       'RVOL of the last closed candle: not available',
+      'Pre-market high and low: not available',
       'ATR: needs 15 sessions',
     ])
   })

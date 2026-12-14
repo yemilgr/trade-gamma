@@ -6,7 +6,7 @@
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
-import { atr, openingRange, rvol, type OrMinutes } from './indicators.ts'
+import { atr, openingRange, premarketLevels, rvol, type OrMinutes, type Segment } from './indicators.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { walls, type WallOptions } from './liquidity.ts'
 import type { LoadedState } from './loaded.ts'
@@ -119,6 +119,7 @@ const NO_LEVEL_SWITCHES = {
   walls: false,
   wallsGone: false,
   rvol: false,
+  premarketRange: false,
 }
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000
@@ -190,6 +191,13 @@ export function buildBriefing(
   const level = (name: string) => levelsOf.get(name) ?? null
   const today = dateET(new Date(now))
   const before = previousDay(candles, today)
+  // Not from candleLevels, which holds them back until the open: the pre-market brief wants them as they are
+  const premarketRange = premarketLevels(candles)
+  const ofToday = (segments: Segment[]) => {
+    const last = segments.at(-1)?.at(-1)
+    return last && dateET(new Date(last.time * 1000)) === today ? round4(last.value) : null
+  }
+  const premarketHigh = ofToday(premarketRange.pmh)
 
   // Before the open the last session's levels are the ones to plan by
   const latest = premarket ? '' : source.latestSession
@@ -257,6 +265,7 @@ export function buildBriefing(
   const previousLow = level('PDL') ?? before?.low ?? null
   if (!before) missing.push('Previous close: not available')
   if (previousHigh === null) missing.push("Previous day's high and low: not available")
+  if (premarketHigh === null) missing.push('Pre-market high and low: not available')
   if (range === null) missing.push('ATR: needs 15 sessions')
   if (drawings === undefined) missing.push('Drawings: not loaded')
 
@@ -275,6 +284,8 @@ export function buildBriefing(
       previous_day_high: previousHigh,
       previous_day_low: previousLow,
       previous_close: before?.close ?? null,
+      premarket_high: premarketHigh,
+      premarket_low: ofToday(premarketRange.pml),
       atr: range === null ? null : round4(range),
       expected_move: gex?.profile.expirations[0]?.expected_move ?? null,
     },

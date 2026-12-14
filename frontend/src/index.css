@@ -65,8 +65,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
-  --indicator-pdh: #fb923c;
-  --indicator-pdl: #2dd4bf;
+  --indicator-pd: #fb923c;
+  --indicator-pm: #2dd4bf;
   --indicator-or: #cbd5e1;
   --indicator-atr: #8b919a;
   /* Volume bars with an unusual relative volume (RVOL): from 1.5x and from 3x */
@@ -186,8 +186,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
-  --indicator-pdh: #c2410c;
-  --indicator-pdl: #0f766e;
+  --indicator-pd: #c2410c;
+  --indicator-pm: #0f766e;
   --indicator-or: #475569;
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
@@ -260,8 +260,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
-  --indicator-pdh: #c2410c;
-  --indicator-pdl: #0f766e;
+  --indicator-pd: #c2410c;
+  --indicator-pm: #0f766e;
   --indicator-or: #475569;
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
@@ -335,8 +335,8 @@
   --indicator-sma20: #2f6bff;
   --indicator-sma50: #f43f5e;
   --indicator-sma200: #a855f7;
-  --indicator-pdh: #c2410c;
-  --indicator-pdl: #0f766e;
+  --indicator-pd: #c2410c;
+  --indicator-pm: #0f766e;
   --indicator-or: #475569;
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);

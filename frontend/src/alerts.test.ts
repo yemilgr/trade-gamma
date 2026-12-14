@@ -38,6 +38,7 @@ const OFF = {
   vwap: false,
   openingRange: false,
   previousDay: false,
+  premarketRange: false,
   lines: false,
   walls: false,
   wallsGone: false,
@@ -229,6 +230,18 @@ describe('the levels of the candles', () => {
       { key: 'pdh', name: 'PDH', price: 596 },
       { key: 'pdl', name: 'PDL', price: 590 },
     ])
+  })
+
+  it("are the high and the low of today's pre-market, from the open", () => {
+    const early = { ...candle(11, '09:25', 599.5, 595, 596.5), premarket: true }
+    const candles = [...CANDLES, early].sort((a, b) => a.time - b.time)
+    expect(of({ premarketRange: true }, candles)).toEqual([
+      { key: 'pmh', name: 'PMH', price: 599.5 },
+      { key: 'pml', name: 'PML', price: 595 },
+    ])
+    // Before 9:30 they still move with the price
+    const before = Date.parse('2026-12-11T14:29:00Z')
+    expect(candleLevels({ ...OFF, premarketRange: true }, { candles: [early], interval: '5m', orMinutes: 15 }, before)).toEqual([])
   })
 
   it('are none with their switches off', () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
+  indicatorLayersOf,
   loadIndicatorLayers,
   saveIndicatorLayers,
   type IndicatorLayers,
@@ -18,8 +19,8 @@ const ALL_OFF: IndicatorLayers = {
   sma20: false,
   sma50: false,
   sma200: false,
-  pdh: false,
-  pdl: false,
+  previousDay: false,
+  premarketRange: false,
   openingRange: false,
   atr: false,
 }
@@ -36,8 +37,8 @@ describe('the indicators kept in the browser', () => {
       sma20: true,
       sma50: false,
       sma200: true,
-      pdh: false,
-      pdl: false,
+      previousDay: false,
+      premarketRange: false,
       openingRange: false,
       atr: false,
     }
@@ -51,11 +52,16 @@ describe('the indicators kept in the browser', () => {
       ...ALL_OFF,
       sma20: true,
       sma200: true,
-      pdh: false,
-      pdl: false,
+      previousDay: false,
+      premarketRange: false,
       openingRange: false,
       atr: false,
     })
+  })
+
+  test('the previous day on if PDH or PDL was, from when each had a switch', () => {
+    expect(indicatorLayersOf({ pdl: true })).toEqual({ ...ALL_OFF, previousDay: true })
+    expect(indicatorLayersOf({ pdh: true, previousDay: false })).toEqual(ALL_OFF)
   })
 
   test('all off with nothing kept', () => {

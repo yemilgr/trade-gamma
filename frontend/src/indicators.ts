@@ -4,7 +4,7 @@
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { dateET, lastSessionLength, minuteET } from './time.ts'
-import { isPremarket, regularCandles } from './premarket.ts'
+import { isPremarket, premarketAllowed, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -14,7 +14,7 @@ export type Point = { time: number; value: number }
 export type Segment = Point[]
 
 export type IndicatorId =
-  'vwap' | 'vwapBand' | 'cvd' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'pdh' | 'pdl' | 'openingRange' | 'atr'
+  'vwap' | 'vwapBand' | 'cvd' | 'rvol' | 'ema9' | 'ema21' | 'emaCloud' | 'sma20' | 'sma50' | 'sma200' | 'previousDay' | 'premarketRange' | 'openingRange' | 'atr'
 
 // The percents of the ATR the ATR levels can draw, each on or off
 export const ATR_PERCENTS = [25, 50, 75, 100] as const
@@ -96,8 +96,10 @@ export type Indicator = {
   pane?: true
   // What the dropdown says of it on hover
   tooltip?: string
-  // A filled band instead of a line: its upper edge is `segments`, its lower this
+  // A filled band's lower edge, `segments` its upper one; with `pair`, the low line
   lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
+  // Two lines instead of a band, the high (`segments`) and the low (`lower`): their labels
+  pair?: readonly [high: string, low: string]
   // Several lines, each with its own axis label, instead of one: `segments` is the main one
   levels?: (candles: readonly Candle[], context: IndicatorContext) => AtrLevel[]
   // A band that changes color: the CSS variable of its color while bearish
@@ -241,17 +243,34 @@ const EMA_CLOUD: Indicator = {
   notice: (interval, _candles, settings) => ({ ...averageNotice('emaCloud', interval, settings), disables: true }),
 }
 
-function previousDayLevel(id: 'pdh' | 'pdl'): Indicator {
-  const high = id === 'pdh'
-  return {
-    id,
-    name: high ? 'PDH' : 'PDL',
-    title: high ? 'PDH' : 'PDL',
-    color: `--indicator-${id}`,
-    dash: [6, 4],
-    segments: (candles, { interval }) => (interval === '1d' ? [] : previousDayLevels(candles)[id]),
-    notice: (interval) => intradayOnly(interval) ?? { text: 'no previous session', disables: true },
-  }
+// The high and the low of the session before the last one's
+const PREVIOUS_DAY: Indicator = {
+  id: 'previousDay',
+  name: 'PDH/PDL',
+  title: 'PDH/PDL',
+  color: '--indicator-pd',
+  dash: [6, 4],
+  pair: ['PDH', 'PDL'],
+  segments: (candles, { interval }) => (interval === '1d' ? [] : previousDayLevels(candles).pdh),
+  lower: (candles, { interval }) => (interval === '1d' ? [] : previousDayLevels(candles).pdl),
+  notice: (interval) => intradayOnly(interval) ?? { text: 'no previous session', disables: true },
+}
+
+// The high and the low of the last session's pre-market, there only while its candles are (spec 30)
+const PREMARKET_RANGE: Indicator = {
+  id: 'premarketRange',
+  name: 'PMH/PML',
+  title: 'PMH/PML',
+  color: '--indicator-pm',
+  dash: [6, 4],
+  pair: ['PMH', 'PML'],
+  segments: (candles) => premarketLevels(candles).pmh,
+  lower: (candles) => premarketLevels(candles).pml,
+  notice: (interval) =>
+    intradayOnly(interval) ?? {
+      text: premarketAllowed(interval) ? 'needs pre-market candles' : `not on ${interval}`,
+      disables: true,
+    },
 }
 
 const OPENING_RANGE: Indicator = {
@@ -260,6 +279,7 @@ const OPENING_RANGE: Indicator = {
   title: 'OR',
   color: '--indicator-or',
   dash: [6, 4],
+  pair: ['ORH', 'ORL'],
   segments: (candles, { orMinutes, interval }) =>
     interval === '1d' ? [] : openingRange(candles, orMinutes, interval).high,
   lower: (candles, { orMinutes, interval }) =>
@@ -307,8 +327,8 @@ export const INDICATORS: readonly Indicator[] = [
   movingAverage(20),
   movingAverage(50),
   movingAverage(200),
-  previousDayLevel('pdh'),
-  previousDayLevel('pdl'),
+  PREVIOUS_DAY,
+  PREMARKET_RANGE,
   OPENING_RANGE,
   ATR_LEVELS,
 ]
@@ -317,7 +337,7 @@ export const INDICATORS: readonly Indicator[] = [
 export const INDICATOR_GROUPS: readonly { title: string; ids: readonly IndicatorId[] }[] = [
   { title: 'Volume', ids: ['vwap', 'cvd', 'rvol'] },
   { title: 'Moving averages', ids: ['ema9', 'ema21', 'emaCloud', 'sma20', 'sma50', 'sma200'] },
-  { title: 'Levels', ids: ['pdh', 'pdl', 'openingRange', 'atr'] },
+  { title: 'Levels', ids: ['previousDay', 'premarketRange', 'openingRange', 'atr'] },
 ]
 
 // Something of each indicator
@@ -403,7 +423,8 @@ export function titleOf(indicator: Indicator, settings: IndicatorSettings = DEFA
   return indicator.id === 'openingRange' ? `${indicator.title} ${settings.orMinutes}` : indicator.title
 }
 
-const OPEN_MINUTE = 9 * 60 + 30
+// The 9:30 ET open, in minutes from midnight
+export const OPEN_MINUTE = 9 * 60 + 30
 
 export type OpeningRangeStatus =
   | { state: 'ready' }
@@ -738,6 +759,34 @@ export function previousDayLevels(candles: readonly Candle[]): {
       ],
   ]
   return { pdh: level(high), pdl: level(low) }
+}
+
+/**
+ * The high and the low of the last session's pre-market candles, each as a
+ * level from that session's first candle to its last: they move while the
+ * pre-market runs. None without them.
+ */
+export function premarketLevels(candles: readonly Candle[]): {
+  pmh: Segment[]
+  pml: Segment[]
+} {
+  const session = lastSession(candles)
+  const premarket = session.filter(isPremarket)
+  if (premarket.length === 0) return { pmh: [], pml: [] }
+  const from = session[0].time
+  const to = session[session.length - 1].time
+  const level = (value: number): Segment[] => [
+    from === to
+      ? [{ time: from, value }]
+      : [
+        { time: from, value },
+        { time: to, value },
+      ],
+  ]
+  return {
+    pmh: level(Math.max(...premarket.map((candle) => candle.high))),
+    pml: level(Math.min(...premarket.map((candle) => candle.low))),
+  }
 }
 
 // The ATR's period, in sessions

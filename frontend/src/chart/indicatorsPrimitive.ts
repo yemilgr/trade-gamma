@@ -37,7 +37,7 @@ type Line = {
   // Instead of the indicator's dash pattern and full opacity, for one of several lines
   dash?: readonly number[]
   alpha?: number
-  // A small text at the right end of the line, for the levels that are several: PDH, PDL, OR, ATR
+  // A small text at the right end of the line, for the levels that are several: PDH/PDL, PMH/PML, OR, ATR
   label?: string
 }
 
@@ -259,31 +259,17 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
             alpha: level.percent === null || level.percent === 100 ? 1 : 0.6,
           }))
         }
-        // The opening range is two lines, its high and its low, each with its own label
-        if (indicator.id === 'openingRange') {
+        // A high and a low (PDH/PDL, PMH/PML, the opening range): two lines, each with its own label
+        if (indicator.pair) {
+          const [high, low] = indicator.pair
           return [
-            {
-              indicator,
-              label: `${indicator.title}H`,
-              color,
-              segments: lines[indicator.id].segments,
-              lower: [],
-              tones: [],
-            },
-            {
-              indicator,
-              label: `${indicator.title}L`,
-              color,
-              segments: indicator.lower?.(candles, context) ?? [],
-              lower: [],
-              tones: [],
-            },
+            { indicator, label: high, color, segments: lines[indicator.id].segments, lower: [], tones: [] },
+            { indicator, label: low, color, segments: indicator.lower?.(candles, context) ?? [], lower: [], tones: [] },
           ]
         }
         return [
           {
             indicator,
-            label: indicator.id === 'pdh' || indicator.id === 'pdl' ? indicator.title : undefined,
             color,
             segments: lines[indicator.id].segments,
             lower: indicator.lower?.(candles, context) ?? [],
