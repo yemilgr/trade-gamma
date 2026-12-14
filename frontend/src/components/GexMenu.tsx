@@ -26,6 +26,8 @@ type Props = {
   layers: GexLayers
   // The DTE of each expiration of the profile shown; none without one
   dtes: number[]
+  // A replay (spec 64) chooses the profile by its clock
+  replaying: boolean
   onProfile: (label: string) => void
   // The chosen metric and whether both are on, as a press of their buttons leaves them
   onMetric: (metric: Metric, composite: boolean) => void
@@ -39,6 +41,7 @@ export function GexMenu({
   metric,
   layers,
   dtes,
+  replaying,
   onProfile,
   onMetric,
   onLayers,
@@ -51,16 +54,17 @@ export function GexMenu({
       label="gex"
       icon={<GexGlyph />}
       title="GEX"
-      summary={`${layers.composite ? METRICS.join('+') : metric} · ${profileLabel || 'latest'}`}
+      summary={`${layers.composite ? METRICS.join('+') : metric} · ${replaying ? 'replay' : profileLabel || 'latest'}`}
     >
       <div className="menu-row">
         <label htmlFor="profile">profile</label>
         <select
           id="profile"
-          value={profileLabel}
+          value={replaying ? '' : profileLabel}
+          disabled={replaying}
           onChange={(event) => onProfile(event.target.value)}
         >
-          <option value="">latest</option>
+          <option value="">{replaying ? 'replay clock' : 'latest'}</option>
           {profileLabels.map((label) => (
             <option key={label}>{label}</option>
           ))}

@@ -5,7 +5,7 @@ import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indica
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
-import { LAUNCHER } from '../shortcut.ts'
+import { LAUNCHER, REPLAY_TOGGLE } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
@@ -13,12 +13,13 @@ import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
 import { GexMenu } from './GexMenu.tsx'
-import { CompanionGlyph, SearchGlyph } from './icons.tsx'
+import { CompanionGlyph, SearchGlyph, ReplayGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
 import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { MarketStatus } from './MarketStatus.tsx'
+import { keepFocus } from './keepFocus.ts'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge, type ReconnectState } from './StatusBadge.tsx'
 import { ThemeMenu } from './ThemeMenu.tsx'
@@ -80,6 +81,9 @@ type Props = {
   // Opens the ticker launcher
   onLauncher: () => void
   onSession: (session: string) => void
+  // Whether the charts replay a session (spec 64), and entering or leaving it
+  replaying: boolean
+  onReplay: () => void
   onProfile: (label: string) => void
   onInterval: (interval: Interval) => void
   onMetric: (metric: Metric, composite: boolean) => void
@@ -132,6 +136,8 @@ export function TopBar({
   onReconnect,
   onLauncher,
   onSession,
+  replaying,
+  onReplay,
   onProfile,
   onInterval,
   onMetric,
@@ -174,6 +180,18 @@ export function TopBar({
         recorded={recordedSessions}
         onSession={onSession}
       />
+      <button
+        type="button"
+        className="menu-button replay-button"
+        aria-label="Replay"
+        aria-keyshortcuts={REPLAY_TOGGLE.keys}
+        title={`${replaying ? 'Back to live' : 'Replay this session'} (${REPLAY_TOGGLE.hint})`}
+        aria-pressed={replaying}
+        onMouseDown={keepFocus}
+        onClick={onReplay}
+      >
+        <ReplayGlyph />
+      </button>
       <IntervalMenu interval={interval} onInterval={onInterval} />
       <GexMenu
         profileLabels={profileLabels}
@@ -181,6 +199,7 @@ export function TopBar({
         metric={metric}
         layers={gexLayers}
         dtes={dtes}
+        replaying={replaying}
         onProfile={onProfile}
         onMetric={onMetric}
         onLayers={onGexLayers}

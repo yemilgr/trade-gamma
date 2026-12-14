@@ -424,6 +424,41 @@ export const CLOSE_ALL: Shortcut = {
     !event.altKey,
 }
 
+// The replay of a session (spec 64), entered or left. By the key's place
+export const REPLAY_TOGGLE: Shortcut = {
+  hint: IS_MAC ? '⌥⇧P' : 'Alt Shift P',
+  keys: 'Alt+Shift+P',
+  description: 'Replay the session, or back to live',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyP',
+}
+
+// The replay's transport: only while replaying, elsewhere these keys are the browser's
+export const REPLAY_PLAY: Shortcut = {
+  hint: 'Space',
+  keys: 'Space',
+  description: 'Replay: play or pause',
+  matches: (event) =>
+    event.code === 'Space' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat,
+}
+
+export const REPLAY_BACK: Shortcut = {
+  hint: '⇧←',
+  keys: 'Shift+ArrowLeft',
+  description: 'Replay: back one minute',
+  matches: (event) => shiftArrow(event, 'ArrowLeft'),
+}
+
+export const REPLAY_FORWARD: Shortcut = {
+  hint: '⇧→',
+  keys: 'Shift+ArrowRight',
+  description: 'Replay: forward one minute',
+  matches: (event) => shiftArrow(event, 'ArrowRight'),
+}
+
+function shiftArrow(event: KeyboardEvent, key: string): boolean {
+  return event.key === key && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+}
+
 /** Milliseconds within which a second Escape makes the double. */
 export const DOUBLE_ESCAPE_MS = 500
 
@@ -467,6 +502,10 @@ export const SHORTCUTS: Shortcut[] = [
   CLOSE_HALF,
   CLOSE_PARTIAL,
   CLOSE_ALL,
+  REPLAY_TOGGLE,
+  REPLAY_PLAY,
+  REPLAY_BACK,
+  REPLAY_FORWARD,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
   DUPLICATE_DRAG,

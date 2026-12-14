@@ -1,3 +1,4 @@
+import type { SnapshotAt } from './replay.ts'
 import type { Briefing, CompanionStatus, JournalRow, Recorded } from './companion.ts'
 import type { Wake } from './companionEvents.ts'
 import type { Hours } from './marketStatus.ts'
@@ -155,6 +156,14 @@ export function fetchProfile(symbol: string, snapshot?: number): Promise<Profile
 /** The dates (YYYY-MM-DD) the ticker has recordings of. */
 export function fetchSessions(symbol: string): Promise<string[]> {
   return get(`/api/sessions/${encodeURIComponent(symbol)}`)
+}
+
+/** Every snapshot recorded of a session, oldest first: what its replay goes through (spec 64). */
+export async function fetchSnapshots(symbol: string, session: string): Promise<SnapshotAt[]> {
+  const found = await get<{ id: number; ts: string }[]>(
+    `/api/snapshots/${encodeURIComponent(symbol)}?date=${session}`,
+  )
+  return found.map(({ id, ts }) => ({ id, time: Date.parse(ts) / 1000 }))
 }
 
 /** The profiles to choose from in a session: the latest, and one every 15 minutes. */

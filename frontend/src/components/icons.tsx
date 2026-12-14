@@ -79,6 +79,17 @@ export function CandlesGlyph() {
   )
 }
 
+/** A replay: the clock wound back. */
+export function ReplayGlyph() {
+  return (
+    <Icon size={TOP_BAR_ICON}>
+      <path d="M4.2 7.5A6.5 6.5 0 1 1 3.5 10.5" {...stroke} strokeLinecap="round" />
+      <path d="M3.2 3.5v4.3h4.3" {...stroke} strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.5 7.5l4.5 3-4.5 3z" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /** The GEX: bars growing out of the right edge, like its profile. */
 export function GexGlyph() {
   return (

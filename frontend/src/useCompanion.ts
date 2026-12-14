@@ -78,6 +78,8 @@ type Args = {
   drawingsOf: Record<string, Drawing[]>
   // Pops up and sounds what is recommended about a holding, as an alert does
   onHolding: (text: string) => void
+  // The charts show a replay (spec 64): nothing of it is judged
+  replaying: boolean
 }
 
 export function useCompanion(args: Args) {
@@ -289,6 +291,10 @@ export function useCompanion(args: Args) {
     send: (briefing: ReturnType<typeof buildBriefing>, ticker: string) => Promise<[CompanionStatus, Card[]]>,
   ): Promise<boolean> => {
     if (!on || busy.current) return false
+    if (args.replaying) {
+      setError('Not while replaying')
+      return false
+    }
     busy.current = true
     setError(null)
     try {

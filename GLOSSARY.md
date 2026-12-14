@@ -61,6 +61,10 @@ Los datos crudos de los contratos de la ventana de strikes de un ticker en un ci
 **Perfil**:
 Una foto elegida para mostrarla; "último" es la más reciente.
 
+**Replay**:
+La reproducción de una sesión sobre lo grabado de ella: cada gráfico enseña solo lo que se sabía a la hora del reloj del replay, uno para todos. No es en vivo: nada ordena ni alerta desde él.
+_Evitar_: playback, simulación (no hay órdenes simuladas)
+
 **Ticker activo**:
 El que tiene al menos una UI suscrita.
 

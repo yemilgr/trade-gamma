@@ -34,6 +34,10 @@ import {
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
   PREMARKET,
+  REPLAY_BACK,
+  REPLAY_FORWARD,
+  REPLAY_PLAY,
+  REPLAY_TOGGLE,
   OPEN_SHORT,
   RECONNECT,
   RESET_VIEW,
@@ -801,5 +805,21 @@ describe('isOwnChartClick', () => {
 
   test('is listed in the help', () => {
     expect(SHORTCUTS).toContain(OWN_CHART_CLICK)
+  })
+})
+
+describe('the replay', () => {
+  test('is entered and left with ⌥⇧P, by the key', () => {
+    expect(REPLAY_TOGGLE.matches(press('∏', 'KeyP', { altKey: true, shiftKey: true }))).toBe(true)
+    expect(REPLAY_TOGGLE.matches(press('π', 'KeyP', { altKey: true }))).toBe(false)
+    expect(SHORTCUTS).toContain(REPLAY_TOGGLE)
+  })
+
+  test('plays with Space and steps with Shift and an arrow, without other modifiers', () => {
+    expect(REPLAY_PLAY.matches(press(' ', 'Space'))).toBe(true)
+    expect(REPLAY_PLAY.matches(press(' ', 'Space', { metaKey: true }))).toBe(false)
+    expect(REPLAY_BACK.matches(press('ArrowLeft', 'ArrowLeft', { shiftKey: true }))).toBe(true)
+    expect(REPLAY_FORWARD.matches(press('ArrowRight', 'ArrowRight', { shiftKey: true }))).toBe(true)
+    expect(REPLAY_BACK.matches(press('ArrowLeft', 'ArrowLeft'))).toBe(false)
   })
 })

@@ -51,4 +51,4 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Otras ideas
 
-- [ ] **Replay de sesión:** reproducir una sesión grabada (velas, GEX, burbujas y libro) para practicar.
+- [x] **Replay de sesión:** reproducir una sesión grabada (velas, GEX, burbujas y libro) para practicar. (spec 64; solo reproducción: las órdenes simuladas quedan pendientes)

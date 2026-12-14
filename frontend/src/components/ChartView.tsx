@@ -29,6 +29,8 @@ import type { ChartColorOverrides } from '../chartColors.ts'
 import type { FontId } from '../font.ts'
 import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
+import { countUpTo, fold, historyBefore, piecesAt, sessionCandles, snapshotAt as snapshotBy } from '../replay.ts'
+import type { ChartReplay } from '../useReplay.ts'
 import { candlesEndET, dateET, guessLatestSession } from '../time.ts'
 import {
   METRICS,
@@ -169,6 +171,8 @@ const NO_BUBBLES: Bubbles = { groups: NO_GROUPS, maxVolume: 0 }
 const NO_SAMPLES: BookSample[] = []
 const NO_DRAWINGS: Drawing[] = []
 const NO_INDICATORS = perIndicator(() => false)
+// The most candles a replay's step adds one by one; more are drawn anew
+const REPLAY_STEP_CANDLES = 3
 
 function loadError(symbol: string, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -214,6 +218,8 @@ type Props = {
   drawingsFailed: string[]
   status: ConnectionStatus
   market: Market | null
+  // The replay (spec 64) every chart shows instead of the session chosen on it; null while not replaying
+  replay: ChartReplay | null
   // How many times the backend, or IB, came back: what's shown is asked again
   comebacks: number
   // Whether something besides the chart's own indicators needs the ticker's daily candles (the companion's ATR)
@@ -304,6 +310,7 @@ export function ChartView({
   drawingsFailed,
   status,
   market,
+  replay,
   comebacks,
   wantsDaily,
   drawingsHidden,
@@ -392,8 +399,11 @@ export function ChartView({
   // last one's (Friday's on a weekend). A guess until the backend says
   const [latestSession, setLatestSession] = useState(() => guessLatestSession(new Date()))
   // A past session (a date) or the latest (null); and a past profile of it,
-  // by its quarter hour, or the latest (null)
-  const [session, setSession] = useState<string | null>(null)
+  // by its quarter hour, or the latest (null). A replay's session is shown
+  // as a past one, today's too, so nothing live reaches it
+  const [chosenSession, setSession] = useState<string | null>(null)
+  const replaying = replay !== null
+  const session = replay ? replay.session : chosenSession
   const [profileLabel, setProfileLabel] = useState<string | null>(null)
   const [recordings, setRecordings] = useState<Recordings | null>(null)
   const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
@@ -507,11 +517,11 @@ export function ChartView({
   // The contract's greeks, for the legend's panel; those of another contract aren't shown
   const [greeksOf, setGreeksOf] = useState<{ conId: number; greeks: ContractGreeks } | null>(null)
   useEffect(() => {
-    if (contractId === null) return
+    if (contractId === null || replaying) return
     return candleListeners.listenContractGreeks(contractId, (greeks) => {
       setGreeksOf((was) => (was?.conId === contractId && sameGreeks(was.greeks, greeks) ? was : { conId: contractId, greeks }))
     })
-  }, [candleListeners, contractId])
+  }, [candleListeners, contractId, replaying])
   const contractGreeks = greeksOf !== null && greeksOf.conId === contractId ? greeksOf.greeks : null
   // Set when a live tick opens a candle the state doesn't have, so what is placed by the candles (the fill marks) follows
   const [foldedCandles, setFoldedCandles] = useState<readonly Candle[]>(NO_CANDLES)
@@ -520,7 +530,7 @@ export function ChartView({
     setFoldedCandles(foldedRef.current)
   }, [contractCandles])
   useEffect(() => {
-    if (contractId === null || contractCandles === null) return
+    if (contractId === null || contractCandles === null || replaying) return
     const interval = contractCandles.interval
     return candleListeners.listenContract(contractId, (price, ts) => {
       livePrice.current = { conId: contractId, price }
@@ -533,7 +543,7 @@ export function ChartView({
       const last = after.at(-1)
       if (last) chartRef.current?.updateCandle(last)
     })
-  }, [candleListeners, contractId, contractCandles])
+  }, [candleListeners, contractId, contractCandles, replaying])
 
   useEffect(() => {
     if (inContract || isEmptyChart(profileRequest)) return
@@ -559,9 +569,10 @@ export function ChartView({
   const frozen = session !== null || profileLabel !== null
   // Another ticker asked for whose candles haven't come yet: the chart is
   // cleared rather than showing the last one's
+  // A replay shows nothing of the live candles while its session's load
   const loading = inContract
-    ? error === null && contractCandles === null
-    : !idle && error === null && loaded?.symbol !== requested.symbol
+    ? !replaying && error === null && contractCandles === null
+    : !idle && error === null && (loaded?.symbol !== requested.symbol || (replaying && loaded?.session !== session))
   const symbol = loaded?.symbol
   const ofTicker = symbol === undefined ? undefined : tickers[symbol]
   // Each cycle's profile message means a new recording to list
@@ -628,7 +639,7 @@ export function ChartView({
   const ofSymbol = recordings && recordings.symbol === symbol ? recordings : null
   const listed = ofSymbol && ofSymbol.session === viewedSession ? ofSymbol.profiles : null
   let frozenId: number | null = null
-  if (frozen && listed) {
+  if (frozen && !replaying && listed) {
     const chosen =
       profileLabel === null ? listed[0] : listed.find((choice) => choice.label === profileLabel)
     frozenId = chosen?.id ?? null
@@ -670,6 +681,35 @@ export function ChartView({
     })
   }, [candleListeners, liveSymbol, liveInterval])
 
+  // The replay's profile: the last snapshot recorded by its clock, the one
+  // before staying while the next comes
+  const replayed = replay && symbol !== undefined && !inContract ? replay.tickers[symbol] : undefined
+  const snapshotId = replayed && replay ? (snapshotBy(replayed.snapshots, replay.clock)?.id ?? null) : null
+  const [replayProfile, setReplayProfile] = useState<Profile | null>(null)
+  // The requests' order: an answer outrun by a later one is dropped
+  const asked = useRef(0)
+  const answered = useRef(0)
+  useEffect(() => {
+    if (!symbol || snapshotId === null) return
+    const request = ++asked.current
+    fetchProfile(symbol, snapshotId).then(
+      (answer) => {
+        if (request < answered.current) return
+        answered.current = request
+        setReplayProfile(answer)
+      },
+      () => {},
+    )
+  }, [symbol, snapshotId])
+  const replayedProfile =
+    replay &&
+    snapshotId !== null &&
+    replayProfile?.symbol === symbol &&
+    replayProfile?.session_date === replay.session &&
+    Date.parse(replayProfile.ts) / 1000 <= replay.clock
+      ? replayProfile
+      : null
+
   // Not over the candles of another session, while theirs load or fail to,
   // nor the last ticker's while the next loads; a past profile, not
   // another one of before
@@ -680,8 +720,11 @@ export function ChartView({
     : liveProfile && symbol !== undefined && isStaleProfile(liveProfile, latestSession, loadedTickers, symbol)
       ? null
       : liveProfile
-  const shownProfile =
-    !loading &&
+  const shownProfile = replaying
+    ? loading
+      ? null
+      : replayedProfile
+    : !loading &&
       candidate &&
       candidate.symbol === symbol &&
       loaded?.session === session &&
@@ -695,8 +738,8 @@ export function ChartView({
       ? atrVsExpectedMove(indicatorStatuses.atr.value ?? null, shownProfile?.expirations[0]?.expected_move ?? null)
       : null
   // A past profile has its own SPOT
-  const spot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
-  const snapshotAt = frozen && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
+  const liveOrFrozenSpot = frozen ? (shownProfile?.spot ?? null) : (ofTicker?.spot ?? null)
+  const snapshotAt = frozen && !replaying && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
   // The GEX profile is of the day's levels: not drawn on daily candles
   const gexHidden = overlaysHidden || (loaded?.interval ?? requested.interval) === '1d'
   const bars = shownProfile && !gexHidden ? shownProfile.metrics[metric].bars : NO_BARS
@@ -732,12 +775,18 @@ export function ChartView({
   const profileShown = profileRequest.symbol === requested.symbol
   const profileAnswered = profileOutcome?.request === profileRequest
   const nothingRecorded = frozen && listed !== null && frozenId === null
-  const profileFailure = frozen
+  const profileFailure = replaying
+    ? replayed && replayed.snapshots.length === 0
+      ? `${symbol}: no recorded profile`
+      : null
+    : frozen
     ? (recordedFailure ?? (nothingRecorded ? `${symbol}: no recorded profile` : null))
     : profileShown && profileAnswered
       ? profileOutcome.error
       : null
-  const profileLoading = frozen
+  const profileLoading = replaying
+    ? false
+    : frozen
     ? shownProfile === null && profileFailure === null
     : !idle && profileShown && !profileAnswered
   // The last candle on the chart: loaded, or live since
@@ -786,9 +835,10 @@ export function ChartView({
   )
   const currentKey = loaded ? `${loaded.symbol}|${loaded.interval}|${loaded.session}` : null
   // What the chart shows: nothing of the last ticker while the next loads
-  const shown = loading ? null : loaded
+  // Nor, in a replay, anything of another session (its candles that failed to load)
+  const shown = loading || (replaying && loaded?.session !== session) ? null : loaded
   // The order lines (spec 34): on a contract, or on a ticker's latest session
-  const linesShown = linesDrawn(inContract, shown)
+  const linesShown = !replaying && linesDrawn(inContract, shown)
   // The held position's average entry, a line and a shade towards its profit:
   // on a ticker, on its latest session only. The same object, and levels,
   // until they change
@@ -803,6 +853,21 @@ export function ChartView({
     const base = inContract ? NO_LEVELS : levels
     return entryPrice === null ? base : [...base, entryLevel(entryPrice)]
   }, [inContract, levels, entryPrice])
+  // The replay's candles (spec 64): the history, then the session's folded
+  // from what was known by the clock
+  const replaySession = replay && shown ? shown.session : null
+  const history = useMemo(
+    () => (replaySession === null ? NO_CANDLES : historyBefore(candles, replaySession)),
+    [candles, replaySession],
+  )
+  const starts = useMemo(
+    () => (replaySession === null ? NO_NUMBERS : sessionCandles(candles, replaySession).map((candle) => candle.time)),
+    [candles, replaySession],
+  )
+  const clock = replay?.clock ?? 0
+  const end = replay?.end ?? 0
+  const step = intervalSeconds(shown?.interval ?? requested.interval)
+
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
   const recordedOfShown = shown ? recorded[sessionKey(shown.symbol, shown.session)] : undefined
@@ -812,16 +877,37 @@ export function ChartView({
   const recordedSamples = recordedOfShown?.samples ?? NO_SAMPLES
   const liveOfShown = shown && shown.session === null ? tickers[shown.symbol] : undefined
   const liveSamples = liveOfShown?.samples ?? NO_SAMPLES
+  // In a replay, only what had been recorded by its clock: a group is of a
+  // whole second, over once the clock is past it
+  const sortedGroups = useMemo(
+    () => (replaying ? [...recordedGroups].sort((a, b) => a.time - b.time) : NO_GROUPS),
+    [replaying, recordedGroups],
+  )
+  const sampleCount = replaying ? countUpTo(recordedSamples, clock, (sample) => sample.time) : 0
+  const groupCount = replaying ? countUpTo(sortedGroups, clock - 1, (group) => group.time) : 0
+  const knownSamples = useMemo(
+    () => (replaying ? recordedSamples.slice(0, sampleCount) : recordedSamples),
+    [replaying, recordedSamples, sampleCount],
+  )
+  const knownGroups = useMemo(
+    () => (replaying ? sortedGroups.slice(0, groupCount) : recordedGroups),
+    [replaying, sortedGroups, recordedGroups, groupCount],
+  )
+  const sessionSoFar = useMemo(
+    () =>
+      replayed ? fold(piecesAt(replayed.minutes, sortedGroups, recordedSamples, clock, end), starts, step) : NO_CANDLES,
+    [replayed, sortedGroups, recordedSamples, clock, end, starts, step],
+  )
   const mergedSamples = useMemo(
-    () => mergeSamples(recordedSamples, liveSamples),
-    [recordedSamples, liveSamples],
+    () => mergeSamples(knownSamples, liveSamples),
+    [knownSamples, liveSamples],
   )
   const samples = layers.map && !overlaysHidden ? mergedSamples : NO_SAMPLES
   const liveGroups = liveOfShown?.groups ?? NO_GROUPS
   // Switched off they aren't drawn, but the groups go on being kept
   const merged = useMemo(
-    () => mergeGroups(recordedGroups, liveGroups),
-    [recordedGroups, liveGroups],
+    () => mergeGroups(knownGroups, liveGroups),
+    [knownGroups, liveGroups],
   )
   const { bubbles: bubblesOn, bubblePercentile, kinds } = layers
   const bubbles = useMemo(
@@ -848,6 +934,7 @@ export function ChartView({
       : []),
   ]
   const notices = [
+    replaying && 'replay',
     candlesNotice,
     !loading && premarketNotice(loaded?.premarketError ?? null),
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
@@ -861,6 +948,7 @@ export function ChartView({
   // A contract chart has no GEX or liquidity to say anything of, but it has drawings
   const shownNotices = inContract
     ? [
+        ...(replaying ? ['no replay for option charts'] : []),
         ...contractNotices({ closed: contractClosed }),
         ...notices.filter((notice) => notice === 'drawings not loaded' || notice === 'drawings hidden'),
       ]
@@ -1041,16 +1129,54 @@ export function ChartView({
     },
   }))
 
+  // A replay's clock moves candle by candle as the live stream does, so the
+  // view stays put; a new set is drawn only for another view or a jump
+  const [replayBase, setReplayBase] = useState<{ key: string | null; candles: Candle[] }>({
+    key: null,
+    candles: NO_CANDLES,
+  })
+  const pushed = useRef<{ history: Candle[]; session: Candle[] } | null>(null)
+  useEffect(() => {
+    if (replaySession === null) {
+      pushed.current = null
+      return
+    }
+    const was = pushed.current
+    pushed.current = { history, session: sessionSoFar }
+    const last = was ? was.session.length - 1 : -1
+    const goesOn =
+      was !== null &&
+      was.history === history &&
+      sessionSoFar.length >= was.session.length &&
+      sessionSoFar.length - was.session.length <= REPLAY_STEP_CANDLES &&
+      (last < 0 || sessionSoFar[last].time === was.session[last].time)
+    if (!goesOn) setReplayBase({ key: currentKey, candles: [...history, ...sessionSoFar] })
+    else for (const candle of sessionSoFar.slice(Math.max(0, last))) chartRef.current?.updateCandle(candle)
+  }, [replaySession, history, sessionSoFar, currentKey])
+  const replayCandles = replayBase.key === currentKey ? replayBase.candles : NO_CANDLES
+  // Its spot, the close of the last candle by the clock
+  const replaySpot = sessionSoFar.at(-1)?.close ?? history.at(-1)?.close ?? null
+  const spot = replaying ? (shown ? replaySpot : null) : liveOrFrozenSpot
+
   // The fill marks (spec 33) on the candles drawn: of the option it shows, else
-  // of its ticker's shares, live only (a past session shows none)
-  const drawnCandles = contractCandles ? contractCandles.candles : shown ? candles : NO_CANDLES
+  // of its ticker's shares, live only (a past session shows none). An option
+  // has no replay: none of its candles, which would be the future
+  const drawnCandles = replaying
+    ? inContract || !shown
+      ? NO_CANDLES
+      : replayCandles
+    : contractCandles
+      ? contractCandles.candles
+      : shown
+        ? candles
+        : NO_CANDLES
   const markTicker = shown && shown.session === null ? shown.symbol : null
   const placedMarks = useMemo(() => {
-    if (!config.fillMarks) return NO_PLACED_MARKS
+    if (!config.fillMarks || replaying) return NO_PLACED_MARKS
     if (contractId === null && markTicker === null) return NO_PLACED_MARKS
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
     return placeMarks(marksOf(fillMarks, target), contractId !== null && contractCandles ? foldedCandles : drawnCandles)
-  }, [config.fillMarks, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles])
+  }, [config.fillMarks, replaying, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles])
   // The position of each entry of this ticker (its shares, or an option's, which has it as underlying)
   // drawn once on its live chart, where the order was filled; a drawing the user deletes stays deleted
   useEffect(() => {
@@ -1082,7 +1208,15 @@ export function ChartView({
             ? candlesThrough
             : null
         }
-        spot={inContract ? contractPrice(null, contractId, contractCandles?.candles ?? NO_CANDLES) : shown ? spot : null}
+        spot={
+          inContract
+            ? replaying
+              ? null
+              : contractPrice(null, contractId, contractCandles?.candles ?? NO_CANDLES)
+            : shown
+              ? spot
+              : null
+        }
         snapshotAt={snapshotAt}
         bars={bars}
         metric={metric}
@@ -1168,14 +1302,14 @@ export function ChartView({
         error={inContract ? error : (error ?? profileFailure)}
         notices={shownNotices}
         calculated={calculated ? cycles : null}
-        loadButtons={inContract || idle ? NO_BUTTONS : loadButtons}
+        loadButtons={inContract || idle || replaying ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
         netGex={inContract || gexHidden ? null : netGex}
         netGexMetric={composite ? metric : null}
         levels={majors}
         maximize={maximize}
-        greeks={inContract ? contractGreeks : undefined}
+        greeks={inContract && !replaying ? contractGreeks : undefined}
       />
     </div>
   )

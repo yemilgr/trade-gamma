@@ -16,6 +16,9 @@ import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
 import { notifyIfAway } from './notification.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
+import { useReplay } from './useReplay.ts'
+import { ReplayBar } from './components/ReplayBar.tsx'
+import { MINUTE } from './replay.ts'
 import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
 import { CompanionPanel } from './components/CompanionPanel.tsx'
 import { PlaybookDialog } from './components/PlaybookDialog.tsx'
@@ -166,6 +169,10 @@ import {
   OPEN_CALL_AUTO,
   OPEN_LONG,
   OPEN_LONG_AUTO,
+  REPLAY_BACK,
+  REPLAY_FORWARD,
+  REPLAY_PLAY,
+  REPLAY_TOGGLE,
   OPEN_PUT,
   OPEN_PUT_AUTO,
   OPEN_SHORT,
@@ -662,6 +669,13 @@ function App() {
   ].filter((symbol) => symbol !== '')
   const keptTickers = keepTickers(tickers, tickerSymbols)
   if (keptTickers !== tickers) setTickers(keptTickers)
+  // The replay (spec 64): every chart at one clock over one session
+  const replay = useReplay(tickerSymbols, comebacks)
+  const replaying = replay.chart !== null
+  const replayRef = useRef(replay)
+  useEffect(() => {
+    replayRef.current = replay
+  })
   // The drawings kept: those of each ticker on a chart, and of each contract
   // (`opt:<conId>`, apart from its underlying's)
   const drawingKeys = [
@@ -803,6 +817,22 @@ function App() {
     },
     [armedOnActive, account, noticeMove, sendProtect],
   )
+  // Into a replay of the session the active chart shows, or back to live. What
+  // was being done about an order is left: nothing orders from a replay
+  const toggleReplay = () => {
+    if (replaying) return replay.exit()
+    setOpenOrder(null)
+    setPositionAction(null)
+    setCloseList(null)
+    setArmed(null)
+    if (bracket !== null && !bracket.pending.sending) setBracket(null)
+    replay.enter(view.session)
+  }
+  const toggleReplayRef = useRef(toggleReplay)
+  useEffect(() => {
+    toggleReplayRef.current = toggleReplay
+  })
+
   // The shortcuts arm the active chart: the same one again cancels, another
   // switches. Not where it can't be placed, which says why
   const armRef = useRef<(kind: ProtectKind) => void>(() => {})
@@ -1005,7 +1035,37 @@ function App() {
           liquidity: { ...liquidity, [layer]: !liquidity[layer] },
         })
       })
+    // No order is opened, moved or closed from a key while the charts show a replay
+    const inReplay = (): boolean => {
+      if (replayRef.current.chart === null) return false
+      noticeMove('Not while replaying')
+      return true
+    }
     const onKey = (event: KeyboardEvent) => {
+      // The replay's slider takes no text: its keys work over it
+      const typing =
+        inTextField(event.target) && !(event.target instanceof HTMLInputElement && event.target.type === 'range')
+      if (REPLAY_TOGGLE.matches(event)) {
+        event.preventDefault()
+        if (!dialogOpen && !typing) toggleReplayRef.current()
+        return
+      }
+      // The transport: not over a control, where Space and the arrows are its own, but the slider
+      const transport =
+        replayRef.current.chart !== null &&
+        !dialogOpen &&
+        !typing &&
+        !(event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement)
+      if (transport && REPLAY_PLAY.matches(event)) {
+        event.preventDefault()
+        replayRef.current.toggle()
+        return
+      }
+      if (transport && (REPLAY_BACK.matches(event) || REPLAY_FORWARD.matches(event))) {
+        event.preventDefault()
+        replayRef.current.step(REPLAY_BACK.matches(event) ? -MINUTE : MINUTE)
+        return
+      }
       // Whatever else it does, Escape gives up on a Bracket not answered yet
       if (event.key === 'Escape') bracketAsks.drop()
       if (SETTINGS.matches(event)) {
@@ -1058,6 +1118,7 @@ function App() {
         })
         if (!free) return
         event.preventDefault()
+        if (inReplay()) return
         const opens: [Shortcut, Shortcut, OpenKind][] = [
           [OPEN_LONG, OPEN_LONG_AUTO, 'long'],
           [OPEN_SHORT, OPEN_SHORT_AUTO, 'short'],
@@ -1075,6 +1136,7 @@ function App() {
         // Nor does a Mac type ß, π or Í in the field focused
         event.preventDefault()
         if (dialogOpen || inTextField(event.target)) return
+        if (inReplay()) return
         armRef.current(PLACE_STOP.matches(event) ? 'stop' : PLACE_TAKE_PROFIT.matches(event) ? 'take_profit' : 'trail')
       } else if (
         BREAK_EVEN_STOP.matches(event) ||
@@ -1111,6 +1173,7 @@ function App() {
           kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : CLOSE_HALF.matches(event) ? 'half' : 'partial'
         }
         event.preventDefault()
+        if (inReplay()) return
         const target = contractTargets[active] ?? null
         const row = heldPosition(account, target, activeSymbol)
         if (kind !== 'be-stop') {
@@ -1384,7 +1447,8 @@ function App() {
     reset: resetAlerts,
   } = useAlerts({
     prefs: alertPrefs,
-    status: heard,
+    // Paused while replaying: back to live, everything takes its baseline again
+    status: replaying ? null : heard,
     charts: reports,
     configs: layout.charts,
     candlesOf,
@@ -1396,7 +1460,8 @@ function App() {
     onAlert: noticeMarketAlert,
   })
   const companion = useCompanion({
-    status: heard,
+    status: replaying ? null : heard,
+    replaying,
     account,
     charts: reports,
     configs: layout.charts,
@@ -1731,6 +1796,7 @@ function App() {
     legs: AskedLegs = { stop: null, take_profit: null },
     chart: number | null = null,
   ) => {
+    if (replaying) return refuseBracket(row, 'not while replaying')
     if (sendingBracket.current) return refuseBracket(row, 'another is being sent')
     const asked = bracketAsks.ask(row.id, chart, legs)
     fetchBracket(row.id).then(
@@ -1891,7 +1957,9 @@ function App() {
           reconnecting={reconnecting}
           onReconnect={() => reconnectRef.current()}
           onLauncher={() => setLauncher('')}
-          onSession={(date) => activeChart()?.showSession(date)}
+          onSession={(date) => (replaying ? replay.enter(date) : activeChart()?.showSession(date))}
+          replaying={replaying}
+          onReplay={toggleReplay}
           onProfile={(label) => activeChart()?.showProfile(label)}
           onInterval={applyInterval}
           onMetric={(metric, composite) =>
@@ -2048,6 +2116,22 @@ function App() {
       )}
       <div className="app-body">
       <div className="app-main">
+      {replay.chart && (
+        <ReplayBar
+          session={replay.chart.session}
+          clock={replay.clock}
+          bounds={replay.bounds}
+          playing={replay.playing}
+          speed={replay.speed}
+          loading={replay.loading}
+          errors={replay.errors}
+          onToggle={replay.toggle}
+          onStep={replay.step}
+          onSeek={replay.seek}
+          onSpeed={replay.setSpeed}
+          onExit={replay.exit}
+        />
+      )}
       <main className="chart-area">
         <DrawingToolbar
           tool={tool}
@@ -2108,6 +2192,7 @@ function App() {
                 overlaysHidden={overlaysHidden}
                 status={status}
                 market={market}
+                replay={replay.chart}
                 comebacks={comebacks}
                 wantsDaily={companion.on}
                 tool={isActive ? tool : 'cursor'}

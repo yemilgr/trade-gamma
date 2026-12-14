@@ -341,6 +341,7 @@ REST (JSON):
 | GET | `/api/profile/{symbol}?snapshot=latest\|<id>` | Perfil (ver abajo) |
 | GET | `/api/sessions/{symbol}` | `["2026-10-22", …]` (fechas con grabaciones) |
 | GET | `/api/profiles/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "label": "último" \| "10:15", "ts": "…"}]` |
+| GET | `/api/snapshots/{symbol}?date=YYYY-MM-DD` | `[{"id": 1842, "ts": "…"}]`: todas las fotos grabadas de la sesión (la de hoy sin `date`), la más antigua primero, sin pedir nada a IB: las que recorre el replay (§8.3) |
 | GET | `/api/candles/{symbol}?interval=1m\|2m\|…\|4h&date=YYYY-MM-DD` | `[{"time", "open", "high", "low", "close", "volume"}]`: la historia (20 sesiones) que acaba en `date`, o en la última sesión (`volume` `null` si no hay, §7.7); `interval` es uno de los de §7.7 (`5m` si no se da), y otro es un `422` |
 | GET | `/api/liquidity/{symbol}?date=YYYY-MM-DD` | `{"symbol", "session_date", "samples": [{"time", "bids": [[precio, tamaño]…], "asks": […]}], "groups": [{"time", "side", "venue", "price", "volume", "prints"}]}`: lo grabado de esa sesión (la de hoy sin `date`), sin pedir nada a IB (las muestras del libro, en orden de tiempo, y los grupos); listas vacías sin grabaciones o en un índice, 400 con una `date` mal escrita; va comprimida (gzip). |
 | GET | `/api/search?q=…` | `[{"symbol": "AAPL", "name": "APPLE INC", "kind": "stock" \| "index", "exchange": "NASDAQ"}]` (§7.9) |
@@ -562,6 +563,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - Las velas muestran la sesión completa, con una línea vertical en la hora de la foto.
   - El perfil no se actualiza hasta que se vuelve a "último".
 - **Sesión pasada:** igual que el perfil pasado, pero con las velas pedidas por REST.
+- **Replay** (spec 64, ADR 0025): el botón **Replay** (⌥⇧P / Alt+Shift+P) reproduce la sesión del gráfico activo con un reloj común a todos los gráficos, arrancando en pausa a las 9:30 ET. Cada gráfico enseña solo lo que se sabía a esa hora: las velas de la sesión (hechas con las de 1m cerradas, y el minuto en curso con las operaciones grabadas o el libro), la última foto del GEX grabada hasta entonces y las burbujas y el mapa hasta entonces. Barra sobre los gráficos con play/pausa (Espacio), ±1 min (⇧← / ⇧→), velocidad 1× a 300×, deslizador y **Exit replay**. No se ordena desde un replay, y las alertas y el companion quedan en pausa.
 
 ### 8.4 Estado de conexión
 
@@ -605,6 +607,9 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
 | Abrir en su propio gráfico | ⌘Clic | Ctrl+clic | En una fila de la Cuenta o de la watchlist: la enfoca o abre (§8.1). |
 | Activar un gráfico | ⌥1–⌥6 | Alt+1–Alt+6 | Activa ese gráfico, si la disposición lo enseña; con uno maximizado, maximiza el pedido. |
 | Gráfico siguiente | Tab · ⇧Tab | Tab · Shift+Tab | Con el foco en un gráfico y más de uno a la vista, activa y enfoca el siguiente (o el anterior), dando la vuelta. |
+| Replay | ⌥⇧P | Alt+Shift+P | Entra en el replay de la sesión del gráfico activo, o vuelve a vivo (§8.3). |
+| Play o pausa del replay | Espacio | Space | Solo en un replay, fuera de un campo, un botón o un desplegable. |
+| ±1 minuto del replay | ⇧← · ⇧→ | Shift+← · Shift+→ | Solo en un replay. |
 | Atajos de teclado | ⌘/ | Ctrl+/ | Abre y cierra la ayuda de atajos. |
 
 - **Restablecer el gráfico:**

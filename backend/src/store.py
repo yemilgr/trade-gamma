@@ -214,6 +214,11 @@ class Store:
             mark += timedelta(minutes=15)
         return profiles
 
+    async def snapshots(self, symbol: str, session: date) -> list[tuple[int, datetime]]:
+        """Every snapshot recorded of symbol in a session, its id and when it
+        was taken, oldest first: what a replay goes through."""
+        return await asyncio.to_thread(self._snapshots_of, symbol, session)
+
     async def save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
         """Record the groups of trades (liquidity.py) of symbol in a session."""
         await asyncio.to_thread(self._save_trade_groups, symbol, session, groups)

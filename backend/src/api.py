@@ -37,7 +37,7 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .ib_conn import IbStatus, IBConnection
 from .kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
-from .models import ET
+from .models import ET, iso_utc
 from .orders import (
     BreakEvenRequest,
     CloseRequest,
@@ -883,6 +883,15 @@ def create_app(
     async def profiles(symbol: str, date: date | None = None):
         """The recorded profiles of a session (today's by default) to choose from."""
         return await store.profiles(symbol.strip().upper(), date or now().astimezone(ET).date())
+
+    @app.get("/api/snapshots/{symbol}")
+    async def snapshots(symbol: str, date: date | None = None):
+        """Every snapshot recorded of a session (today's by default), its id
+        and when it was taken, oldest first, asking IB nothing: the replay
+        (spec 64) reads each with /api/profile as its clock reaches it."""
+        session = date or now().astimezone(ET).date()
+        found = await store.snapshots(symbol.strip().upper(), session)
+        return [{"id": snapshot_id, "ts": iso_utc(ts)} for snapshot_id, ts in found]
 
     @app.get("/api/liquidity/{symbol}")
     async def liquidity(symbol: str, day: str | None = Query(None, alias="date")):

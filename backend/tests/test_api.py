@@ -1087,6 +1087,23 @@ def test_profiles_of_a_session_with_no_recordings_are_none(serve, ports):
         assert client.get("/api/profiles/SPY", params={"date": "soon"}).status_code == 422
 
 
+def test_every_snapshot_of_a_session_is_listed_for_its_replay_without_ib(serve, ports, db_path):
+    # 14:00 and 15:00 ET
+    first = record(db_path, hour=18)
+    last = record(db_path, hour=19)
+    record(db_path, day=21, hour=19)
+    with serve(ports.free()) as client:
+        response = client.get("/api/snapshots/spy", params={"date": "2026-10-22"})
+
+        assert response.json() == [
+            {"id": first, "ts": "2026-10-22T18:00:00Z"},
+            {"id": last, "ts": "2026-10-22T19:00:00Z"},
+        ]
+        # The clock is on the 22nd
+        assert client.get("/api/snapshots/SPY").json() == response.json()
+        assert client.get("/api/snapshots/QQQ").json() == []
+
+
 def test_candles_of_a_past_session_end_at_its_close_and_are_not_kept_up_to_date(serve, ports, ib):
     ib.session_bars = [
         bar("2026-10-21T19:55:00Z", 760.00, 761.20, 759.50, 760.90, volume=1523400)

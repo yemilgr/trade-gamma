@@ -2055,6 +2055,68 @@ kbd {
   display: flex;
 }
 
+/* A replay's transport (spec 64), over the charts: amber, so it can't pass for live */
+.replay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 2px solid var(--warning);
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-bar button,
+.replay-bar select {
+  height: 26px;
+  min-width: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.replay-bar button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.replay-bar :focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.replay-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--warning);
+  color: var(--bg);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.replay-bar input[type='range'] {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--warning);
+}
+
+.replay-clock {
+  min-width: 11ch;
+  font-weight: 600;
+}
+
+.replay-error {
+  color: var(--warning);
+}
+
+.replay-button[aria-pressed='true'] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 /* The drawing tools: a narrow column left of the chart */
 .drawing-toolbar {
   display: flex;
