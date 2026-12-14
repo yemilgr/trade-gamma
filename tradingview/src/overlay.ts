@@ -28,7 +28,9 @@ export class Overlay {
       padding: '3px 6px',
       borderRadius: '4px',
       font: '11px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif',
-      whiteSpace: 'nowrap',
+      // A composite bar's has a line per metric
+      whiteSpace: 'pre',
+      transform: 'translateY(-100%)',
       pointerEvents: 'none',
     })
     document.addEventListener('mousemove', this.onMove, { passive: true })
@@ -52,15 +54,24 @@ export class Overlay {
     this.rects = rects()
     this.layer.replaceChildren(
       ...this.rects.map((rect) => {
+        // The segments from the pane's edge leftwards
         const bar = document.createElement('div')
         Object.assign(bar.style, {
           position: 'absolute',
           right: '0',
+          display: 'flex',
+          flexDirection: 'row-reverse',
           top: `${rect.y - rect.thickness / 2}px`,
           width: `${rect.width}px`,
           height: `${rect.thickness}px`,
-          background: rect.color,
         })
+        bar.append(
+          ...rect.segments.map((segment) => {
+            const part = document.createElement('div')
+            Object.assign(part.style, { width: `${segment.width}px`, background: segment.color })
+            return part
+          }),
+        )
         return bar
       }),
     )
@@ -98,6 +109,6 @@ export class Overlay {
     this.tooltip.style.display = 'block'
     // Left of the pointer, as the bars reach in from the right
     this.tooltip.style.right = `${box.width - x + 12}px`
-    this.tooltip.style.top = `${rect.y - 22}px`
+    this.tooltip.style.top = `${rect.y - 6}px`
   }
 }

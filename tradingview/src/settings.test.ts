@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, otherMetric, settingsOf } from './settings'
+import { DEFAULT_SETTINGS, metricsLabel, nextMetrics, pressMetric, settingsOf } from './settings'
 
 describe('settingsOf', () => {
   it('takes the defaults when nothing was stored', () => {
@@ -10,7 +10,7 @@ describe('settingsOf', () => {
 
   it('keeps what was stored', () => {
     const intervals = { ...DEFAULT_SETTINGS.intervals, days: { on: false, from: 1, to: 5 } }
-    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals, charts: 'active' }
+    const stored = { metric: 'OI', composite: true, bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals, charts: 'active' }
     expect(settingsOf(stored)).toEqual(stored)
   })
 
@@ -27,9 +27,34 @@ describe('settingsOf', () => {
   })
 })
 
-describe('otherMetric', () => {
-  it('switches VOL and OI', () => {
-    expect(otherMetric('VOL')).toBe('OI')
-    expect(otherMetric('OI')).toBe('VOL')
+const vol = { metric: 'VOL', composite: false } as const
+const oi = { metric: 'OI', composite: false } as const
+
+describe('pressMetric', () => {
+  it('adds the other metric, keeping the one the lines are of', () => {
+    expect(pressMetric(vol, 'OI')).toEqual({ metric: 'VOL', composite: true })
+    expect(pressMetric(oi, 'VOL')).toEqual({ metric: 'OI', composite: true })
+  })
+
+  it('takes the pressed one away when both are on', () => {
+    expect(pressMetric({ metric: 'VOL', composite: true }, 'VOL')).toEqual(oi)
+    expect(pressMetric({ metric: 'VOL', composite: true }, 'OI')).toEqual(vol)
+  })
+
+  it('leaves the only one on', () => {
+    expect(pressMetric(vol, 'VOL')).toEqual(vol)
+  })
+})
+
+describe('nextMetrics', () => {
+  it('goes through VOL, OI and both', () => {
+    expect(nextMetrics(vol)).toEqual(oi)
+    expect(nextMetrics(oi)).toEqual({ metric: 'VOL', composite: true })
+    expect(nextMetrics({ metric: 'VOL', composite: true })).toEqual(vol)
+    expect(nextMetrics({ metric: 'OI', composite: true })).toEqual(vol)
+  })
+
+  it('has a label each', () => {
+    expect([vol, oi, { metric: 'OI', composite: true } as const].map(metricsLabel)).toEqual(['VOL', 'OI', 'VOL+OI'])
   })
 })

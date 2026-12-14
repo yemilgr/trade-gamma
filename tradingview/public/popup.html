@@ -47,11 +47,28 @@
         color: #131722;
         font-weight: 600;
       }
-      .segmented label.vol:has(input:checked) {
+      .segmented button {
+        flex: 1;
+        padding: 4px 0;
+        border: none;
+        background: transparent;
+        color: #9aa0a6;
+        font: inherit;
+        cursor: pointer;
+      }
+      .segmented button[aria-pressed='true'] {
+        color: #131722;
+        font-weight: 600;
+      }
+      .segmented button.vol[aria-pressed='true'] {
         background: #3fb68b;
       }
-      .segmented label.oi:has(input:checked) {
+      .segmented button.oi[aria-pressed='true'] {
         background: #4d84f0;
+      }
+      .segmented button:focus-visible {
+        outline: 2px solid #e8eaed;
+        outline-offset: -2px;
       }
       .segmented label.plain:has(input:checked) {
         background: #e8eaed;
@@ -99,9 +116,9 @@
     <h1>TradeGamma GEX</h1>
     <form id="settings">
       <h2>Profile</h2>
-      <div class="segmented" role="radiogroup" aria-label="Profile">
-        <label class="vol" title="Gamma exposure by today's volume"><input type="radio" name="metric" value="VOL" />VOL</label>
-        <label class="oi" title="Gamma exposure by open interest"><input type="radio" name="metric" value="OI" />OI</label>
+      <div class="segmented" role="group" aria-label="Profile">
+        <button type="button" class="vol" data-metric="VOL" title="Gamma exposure by today's volume; with OI too, composite bars">VOL</button>
+        <button type="button" class="oi" data-metric="OI" title="Gamma exposure by open interest; with VOL too, composite bars">OI</button>
       </div>
       <h2>Theme</h2>
       <div class="segmented" role="radiogroup" aria-label="Theme">

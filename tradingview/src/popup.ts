@@ -1,9 +1,10 @@
-// The extension's popup, from Chrome's toolbar: the profile's metric, which of its parts are drawn,
+// The extension's popup, from Chrome's toolbar: the profile's metrics, which of its parts are drawn,
 // in which look and on which chart intervals, saved in chrome.storage.local on each change. The bridge
 // tells every TradingView tab.
 
 import { UNITS } from './intervals'
-import { type Settings, SETTINGS_KEY, settingsOf } from './settings'
+import type { Metric } from './protocol'
+import { DEFAULT_SETTINGS, pressMetric, type Settings, SETTINGS_KEY, settingsOf } from './settings'
 
 const form = document.getElementById('settings') as HTMLFormElement
 const SWITCHES = ['bars', 'firstMajors', 'nextMajors', 'zeroGamma', 'expectedMove'] as const
@@ -14,6 +15,9 @@ function input(name: string, value?: string): HTMLInputElement {
 }
 
 const rows = document.getElementById('intervals') as HTMLElement
+const metrics = [...form.querySelectorAll<HTMLButtonElement>('button[data-metric]')]
+/** The metrics on, which the buttons show */
+let current: Settings = DEFAULT_SETTINGS
 
 // A row per unit: its switch and, if it has a number, the range shown
 for (const { id, label, bounds } of UNITS) {
@@ -39,7 +43,10 @@ for (const { id, label, bounds } of UNITS) {
 }
 
 function show(settings: Settings) {
-  input('metric', settings.metric).checked = true
+  current = settings
+  for (const button of metrics) {
+    button.setAttribute('aria-pressed', String(settings.composite || settings.metric === button.dataset.metric))
+  }
   input('theme', settings.theme).checked = true
   input('charts', settings.charts).checked = true
   for (const key of SWITCHES) input(key).checked = settings[key]
@@ -56,7 +63,7 @@ function show(settings: Settings) {
 
 function read(): Settings {
   const checked = (name: string) => (form.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null)?.value
-  const settings: Record<string, unknown> = { metric: checked('metric'), theme: checked('theme'), charts: checked('charts') }
+  const settings: Record<string, unknown> = { metric: current.metric, composite: current.composite, theme: checked('theme'), charts: checked('charts') }
   for (const key of SWITCHES) settings[key] = input(key).checked
   settings.intervals = Object.fromEntries(
     UNITS.map(({ id, bounds }) => {
@@ -67,12 +74,17 @@ function read(): Settings {
   return settingsOf(settings)
 }
 
-form.addEventListener('change', () => {
-  const settings = read()
+function save(settings: Settings) {
   // A number out of its range shows as it was saved
   show(settings)
   void chrome.storage.local.set({ [SETTINGS_KEY]: settings })
-})
+}
+
+form.addEventListener('change', () => save(read()))
+
+for (const button of metrics) {
+  button.addEventListener('click', () => save({ ...read(), ...pressMetric(current, button.dataset.metric as Metric) }))
+}
 
 // The pill's chip can switch the metric while the popup is open
 chrome.storage.onChanged.addListener((changes, area) => {

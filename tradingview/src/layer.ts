@@ -76,7 +76,7 @@ export class Layer {
         loadError: data?.loadError,
         metric: settings.metric,
       }
-      this.pill.show(statusOf(view), pane, profile ? settings.metric : null, theme)
+      this.pill.show(statusOf(view), pane, profile ? settings : null, theme)
     } else {
       this.pill.remove()
     }
@@ -91,7 +91,7 @@ export class Layer {
       this.resolution = now
       this.render()
     }
-    const { bars, metric } = this.shared.settings()
+    const { bars, metric, composite } = this.shared.settings()
     const profile = bars && this.isShown(now) ? this.profile() : null
     const pane = profile ? chartPane(this.ref) : null
     const scale = pane ? chartScale(this.ref.chart) : null
@@ -109,8 +109,8 @@ export class Layer {
       return
     }
     const theme = this.theme()
-    const key = `${profile.symbol}:${profile.ts}:${metric}:${theme}:${placement}`
-    this.overlay.draw(pane, () => barRects(profile, metric, scale.y, width, height, theme), key, theme)
+    const key = `${profile.symbol}:${profile.ts}:${metric}:${composite}:${theme}:${placement}`
+    this.overlay.draw(pane, () => barRects(profile, metric, scale.y, width, height, theme, composite), key, theme)
   }
 
   remove() {

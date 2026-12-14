@@ -8,7 +8,10 @@ import type { Metric } from './protocol'
 import type { ThemeSetting } from './theme'
 
 export interface Settings {
+  /** The metric the lines, the thick bars and the rest are of */
   metric: Metric
+  /** VOL and OI both on: each bar has a segment of each */
+  composite: boolean
   bars: boolean
   /** The 1st expiration's major levels */
   firstMajors: boolean
@@ -30,6 +33,7 @@ export const SETTINGS_KEY = 'settings'
 /** VOL, everything shown on every interval, the look from the chart's background */
 export const DEFAULT_SETTINGS: Settings = {
   metric: 'VOL',
+  composite: false,
   bars: true,
   firstMajors: true,
   nextMajors: true,
@@ -49,13 +53,32 @@ export function settingsOf(stored: unknown): Settings {
   if (value.metric === 'VOL' || value.metric === 'OI') settings.metric = value.metric
   if (value.theme === 'auto' || value.theme === 'light' || value.theme === 'dark') settings.theme = value.theme
   if (value.charts === 'all' || value.charts === 'active') settings.charts = value.charts
+  if (typeof value.composite === 'boolean') settings.composite = value.composite
   for (const key of SWITCHES) {
     if (typeof value[key] === 'boolean') settings[key] = value[key]
   }
   return settings
 }
 
-/** The other metric: what the pill's chip switches to */
-export function otherMetric(metric: Metric): Metric {
-  return metric === 'VOL' ? 'OI' : 'VOL'
+type Metrics = Pick<Settings, 'metric' | 'composite'>
+
+/**
+ * The metrics once the popup's button of one of them is pressed, as the app's gex menu: VOL and OI
+ * can both be on, for composite bars, the other one joining `metric`, which stays the one the lines
+ * are of; with both, the one pressed goes. One is always on.
+ */
+export function pressMetric({ metric, composite }: Metrics, pressed: Metric): Metrics {
+  if (composite) return { metric: pressed === 'VOL' ? 'OI' : 'VOL', composite: false }
+  return { metric, composite: pressed !== metric }
+}
+
+/** What the pill's chip switches to: VOL, OI, both, and VOL again */
+export function nextMetrics({ metric, composite }: Metrics): Metrics {
+  if (composite) return { metric: 'VOL', composite: false }
+  return metric === 'VOL' ? { metric: 'OI', composite: false } : { metric: 'VOL', composite: true }
+}
+
+/** "VOL", "OI" or "VOL+OI" */
+export function metricsLabel({ metric, composite }: Metrics): string {
+  return composite ? 'VOL+OI' : metric
 }

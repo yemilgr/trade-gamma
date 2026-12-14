@@ -68,6 +68,6 @@ Actualizar `docs/SPEC.md` (§8, Perfil de GEX y menú **gex**), `GLOSSARY.md` (*
 
 ## Fuera
 
-- La extensión de TradingView.
+- La extensión de TradingView. (Ya no: las dibuja desde el 14 dic 2026, con las mismas reglas.)
 - Una tercera métrica `VOL+OI` y la suma en dólares.
 - Que la zero gamma o los niveles mayores combinen las dos métricas.

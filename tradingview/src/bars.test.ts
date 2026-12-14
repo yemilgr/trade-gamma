@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barAt, barRects, MAJOR_THICKNESS, money, placementKey, THICKNESS } from './bars'
+import { barAt, barRects, MAJOR_THICKNESS, money, placementKey, segmentLengths, THICKNESS } from './bars'
 import type { Profile } from './protocol'
 
 function profile(bars: Profile['metrics']['VOL']['bars'], positive: number | null, negative: number | null): Profile {
@@ -39,16 +39,16 @@ describe('barRects', () => {
 
   it('colors by sign and metric, and thickens the majors', () => {
     const [negative, positive] = barRects(p, 'VOL', y, 400, 600)
-    expect([negative.color, positive.color]).toEqual(['#e05561bf', '#3fb68bbf'])
+    expect([negative.segments[0].color, positive.segments[0].color]).toEqual(['#e05561bf', '#3fb68bbf'])
     expect(negative.thickness).toBe(MAJOR_THICKNESS)
-    expect(barRects(p, 'OI', y, 400, 600)[1].color).toBe('#4d84f0bf')
+    expect(barRects(p, 'OI', y, 400, 600)[1].segments).toEqual([{ width: 50, color: '#4d84f0bf' }])
     const noMajors = profile(p.metrics.VOL.bars, null, null)
     expect(barRects(noMajors, 'VOL', y, 400, 600).every((rect) => rect.thickness === THICKNESS)).toBe(true)
   })
 
   it("takes the light theme's darker shades on a light chart", () => {
     const [negative, positive] = barRects(p, 'VOL', y, 400, 600, 'light')
-    expect([negative.color, positive.color]).toEqual(['#d1343fcc', '#0b8a5ccc'])
+    expect([negative.segments[0].color, positive.segments[0].color]).toEqual(['#d1343fcc', '#0b8a5ccc'])
   })
 
   it('tells net, calls and puts in the tooltip', () => {
@@ -62,6 +62,64 @@ describe('barRects', () => {
 
   it('draws nothing with no net anywhere', () => {
     expect(barRects(profile([{ strike: 700, net: 0, call: 0, put: 0 }], null, null), 'VOL', y, 400, 600)).toEqual([])
+  })
+})
+
+const strikeOf = (strike: number, net: number) => ({ strike, net, call: 0, put: 0 })
+
+describe('segmentLengths', () => {
+  it('gives each metric a scale of its own, the longest bar reaching all the way', () => {
+    const vol = [strikeOf(700, -2e9), strikeOf(705, 1e9)]
+    const oi = [strikeOf(700, 10), strikeOf(705, -5)]
+    expect([...segmentLengths([vol, oi], 100)]).toEqual([
+      [700, [50, 50]],
+      [705, [25, 25]],
+    ])
+  })
+
+  it('has no segment for a strike with no net in a metric, and no bar with none in either', () => {
+    const vol = [strikeOf(700, 1), strikeOf(705, 0), strikeOf(710, 0)]
+    const oi = [strikeOf(700, 0), strikeOf(705, 4), strikeOf(710, 0)]
+    expect([...segmentLengths([vol, oi], 100)]).toEqual([
+      [700, [100, 0]],
+      [705, [0, 100]],
+    ])
+  })
+
+  it('leaves a metric with no net anywhere out of every bar', () => {
+    expect([...segmentLengths([[strikeOf(700, 0)], [strikeOf(700, 2)]], 100)]).toEqual([[700, [0, 100]]])
+  })
+
+  it('draws a segment with a net at least 1 long', () => {
+    const vol = [strikeOf(700, 1000), strikeOf(705, 1)]
+    expect(segmentLengths([vol], 100).get(705)).toEqual([1])
+  })
+})
+
+describe('composite barRects', () => {
+  const p = profile([strikeOf(700, -2e9), strikeOf(710, 1e9)], 710, 700)
+  p.metrics.OI = {
+    ...p.metrics.VOL,
+    bars: [strikeOf(700, 4e6), strikeOf(710, 0)],
+    majors: [{ dte: 0, positive: 700, negative: null }],
+  }
+
+  it("has VOL on the edge and OI beyond, each with its sign's color", () => {
+    const [low, high] = barRects(p, 'VOL', y, 400, 600, 'dark', true)
+    expect(low.segments).toEqual([
+      { width: 50, color: '#e05561bf' },
+      { width: 50, color: '#4d84f0bf' },
+    ])
+    expect(low.width).toBe(100)
+    expect(high.segments).toEqual([{ width: 25, color: '#3fb68bbf' }])
+  })
+
+  it("keeps the chosen metric's majors thick, and tells both in the tooltip", () => {
+    const [low] = barRects(p, 'OI', y, 400, 600, 'dark', true)
+    expect(low.thickness).toBe(MAJOR_THICKNESS)
+    expect(low.segments[0].color).toBe('#e05561bf')
+    expect(barRects(p, 'OI', y, 400, 600, 'dark', true)[1].thickness).toBe(THICKNESS)
+    expect(low.tooltip).toBe('700\nVOL · Net −2.00B · C 0.0K / P 0.0K\nOI · Net 4.0M · C 0.0K / P 0.0K')
   })
 })
 

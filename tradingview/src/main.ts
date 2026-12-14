@@ -1,12 +1,12 @@
 // The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the
 // layout's charts (or the active one, as the settings say) and their tickers, asks the extension what
 // TradeGamma's backend has of their GEX, and shows it on each as the settings say (the popup's, or a
-// pill's VOL/OI chip), on the chart intervals they show it on.
+// pill's metric chip), on the chart intervals they show it on.
 
 import { Layer, type Shared } from './layer'
 import { Pill } from './pill'
 import { type ExtensionMessage, type GexState, type PageMessage, type Request, SOURCE } from './protocol'
-import { DEFAULT_SETTINGS, otherMetric, type Settings } from './settings'
+import { DEFAULT_SETTINGS, nextMetrics, type Settings } from './settings'
 import { statusOf } from './status'
 import { themeOf } from './theme'
 import { Tickers } from './tickers'
@@ -56,7 +56,7 @@ const shared: Shared = {
   load: (ticker) => void tickers.load(ticker),
   // Saved, it comes back as a change, to this tab as to every other
   switchMetric: () =>
-    post({ source: SOURCE, to: 'extension', kind: 'save-settings', settings: { ...settings, metric: otherMetric(settings.metric) } }),
+    post({ source: SOURCE, to: 'extension', kind: 'save-settings', settings: { ...settings, ...nextMetrics(settings) } }),
 }
 
 function applySettings(next: Settings) {

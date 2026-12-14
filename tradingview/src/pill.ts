@@ -1,8 +1,7 @@
 // The status pill, in the top right corner of the active chart's pane, with the chip that switches
-// the profile between VOL and OI
+// the profile between VOL, OI and both
 
-import type { Metric } from './protocol'
-import { otherMetric } from './settings'
+import { metricsLabel, nextMetrics, type Settings } from './settings'
 import type { Status } from './status'
 import { PALETTE, type Theme } from './theme'
 
@@ -54,8 +53,8 @@ export class Pill {
     this.element.append(this.chip, this.text, this.button)
   }
 
-  /** metric: the profile drawn, which the chip switches; null when none is */
-  show(status: Status, pane: HTMLElement | null, metric: Metric | null, theme: Theme) {
+  /** drawn: the metrics of the profile drawn, which the chip switches; null when none is */
+  show(status: Status, pane: HTMLElement | null, drawn: Pick<Settings, 'metric' | 'composite'> | null, theme: Theme) {
     const palette = PALETTE[theme]
     if (pane && this.element.parentElement !== pane) pane.append(this.element)
     if (!pane) {
@@ -75,12 +74,16 @@ export class Pill {
     this.button.style.background = palette.tones.warn
     this.button.style.color = ink
     this.button.style.display = status.canLoad ? '' : 'none'
-    this.chip.style.display = metric ? '' : 'none'
-    if (metric) {
-      this.chip.textContent = metric
-      this.chip.style.background = palette.majors[metric].positive
+    this.chip.style.display = drawn ? '' : 'none'
+    if (drawn) {
+      const { VOL, OI } = palette.majors
+      this.chip.textContent = metricsLabel(drawn)
+      // Composite: both metrics' colors, half each
+      this.chip.style.background = drawn.composite
+        ? `linear-gradient(90deg, ${VOL.positive} 50%, ${OI.positive} 50%)`
+        : palette.majors[drawn.metric].positive
       this.chip.style.color = ink
-      this.chip.title = `Show ${otherMetric(metric)}'s profile`
+      this.chip.title = `Show ${metricsLabel(nextMetrics(drawn))}'s profile`
     }
   }
 
