@@ -1,6 +1,8 @@
-// The extension's popup, from Chrome's toolbar: the profile's metric, which of its parts are drawn
-// and in which look, saved in chrome.storage.local on each change. The bridge tells every TradingView tab.
+// The extension's popup, from Chrome's toolbar: the profile's metric, which of its parts are drawn,
+// in which look and on which chart intervals, saved in chrome.storage.local on each change. The bridge
+// tells every TradingView tab.
 
+import { UNITS } from './intervals'
 import { type Settings, SETTINGS_KEY, settingsOf } from './settings'
 
 const form = document.getElementById('settings') as HTMLFormElement
@@ -11,20 +13,65 @@ function input(name: string, value?: string): HTMLInputElement {
   return form.querySelector(selector) as HTMLInputElement
 }
 
+const rows = document.getElementById('intervals') as HTMLElement
+
+// A row per unit: its switch and, if it has a number, the range shown
+for (const { id, label, bounds } of UNITS) {
+  const row = document.createElement('div')
+  row.className = 'interval'
+  const toggle = document.createElement('label')
+  toggle.className = 'switch'
+  const box = document.createElement('input')
+  box.type = 'checkbox'
+  box.name = `${id}-on`
+  toggle.append(box, label)
+  row.append(toggle)
+  for (const end of bounds ? (['from', 'to'] as const) : []) {
+    const number = document.createElement('input')
+    number.type = 'number'
+    number.name = `${id}-${end}`
+    number.min = String(bounds?.[0])
+    number.max = String(bounds?.[1])
+    number.setAttribute('aria-label', `${label} ${end}`)
+    row.append(number)
+  }
+  rows.append(row)
+}
+
 function show(settings: Settings) {
   input('metric', settings.metric).checked = true
   input('theme', settings.theme).checked = true
   for (const key of SWITCHES) input(key).checked = settings[key]
+  for (const { id, bounds } of UNITS) {
+    const { on, from, to } = settings.intervals[id]
+    input(`${id}-on`).checked = on
+    if (!bounds) continue
+    for (const [end, value] of [['from', from], ['to', to]] as const) {
+      input(`${id}-${end}`).value = String(value)
+      input(`${id}-${end}`).disabled = !on
+    }
+  }
 }
 
 function read(): Settings {
   const checked = (name: string) => (form.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null)?.value
   const settings: Record<string, unknown> = { metric: checked('metric'), theme: checked('theme') }
   for (const key of SWITCHES) settings[key] = input(key).checked
+  settings.intervals = Object.fromEntries(
+    UNITS.map(({ id, bounds }) => {
+      const number = (end: string) => (bounds ? input(`${id}-${end}`).valueAsNumber : 0)
+      return [id, { on: input(`${id}-on`).checked, from: number('from'), to: number('to') }]
+    }),
+  )
   return settingsOf(settings)
 }
 
-form.addEventListener('change', () => void chrome.storage.local.set({ [SETTINGS_KEY]: read() }))
+form.addEventListener('change', () => {
+  const settings = read()
+  // A number out of its range shows as it was saved
+  show(settings)
+  void chrome.storage.local.set({ [SETTINGS_KEY]: settings })
+})
 
 // The pill's chip can switch the metric while the popup is open
 chrome.storage.onChanged.addListener((changes, area) => {

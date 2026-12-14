@@ -42,6 +42,7 @@ interface TvChart {
   _chartWidget?: TvChartWidget
   id(): string
   symbol(): string
+  resolution(): string
   getPanes(): TvPane[]
   createPositionLine(): TvPriceLine | Promise<TvPriceLine>
 }
@@ -68,6 +69,15 @@ export function activeSymbol(api: TvApi): string | null {
     return api.activeChart().symbol() || null
   } catch {
     // A chart being built or torn down
+    return null
+  }
+}
+
+/** The active chart's interval ("5", "240", "1D"), or null while it has none */
+export function activeResolution(api: TvApi): string | null {
+  try {
+    return api.activeChart().resolution() || null
+  } catch {
     return null
   }
 }

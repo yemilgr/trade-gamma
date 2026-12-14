@@ -8,6 +8,8 @@ On the chart, docked to the price scale, the bars of each strike's net GEX of th
 
 The extension's popup, from its button in Chrome's toolbar, picks the profile (**VOL** or **OI**) and which of its parts are drawn: the bars, the 1st expiration's major levels, the next's, the zero gamma and the expected move. The **VOL**/**OI** chip on the pill switches the profile too. The settings are kept in the extension (`chrome.storage.local`) and apply to every TradingView tab at once.
 
+**Visibility on intervals**, in the popup, chooses on which chart intervals anything is shown, as a TradingView drawing's Visibility tab: ticks, seconds, minutes, hours, days, weeks, months and ranges, each on or off and, for those with a number, from which to which (minutes 5 to 15, say). On an interval switched off the pill, the bars and the lines all go; on a layout of several charts the active chart's interval decides. All are on by default.
+
 It has two looks, light and dark. With **Theme · Auto** (the default) it picks the one that fits the chart's own background, which a chart can have apart from TradingView's theme, and follows it within a second of a change; **Light** or **Dark** forces one. On a light chart the level labels are filled with their color and white text, and the colors are darker shades, so they read on white.
 
 ## Install

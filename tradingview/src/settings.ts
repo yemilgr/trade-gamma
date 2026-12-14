@@ -2,6 +2,7 @@
 // Kept in chrome.storage.local, shared by every TradingView tab and the popup; the popup sets all of
 // it and the pill's chip switches the metric.
 
+import { type Visibility, visibilityOf } from './intervals'
 import type { Metric } from './protocol'
 import type { ThemeSetting } from './theme'
 
@@ -16,12 +17,14 @@ export interface Settings {
   expectedMove: boolean
   /** Light or dark, or auto: from the chart's background */
   theme: ThemeSetting
+  /** On which chart intervals anything is shown at all */
+  intervals: Visibility
 }
 
 /** Where chrome.storage.local keeps them */
 export const SETTINGS_KEY = 'settings'
 
-/** VOL, everything shown, the look from the chart's background */
+/** VOL, everything shown on every interval, the look from the chart's background */
 export const DEFAULT_SETTINGS: Settings = {
   metric: 'VOL',
   bars: true,
@@ -30,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   zeroGamma: true,
   expectedMove: true,
   theme: 'auto',
+  intervals: visibilityOf(undefined),
 }
 
 const SWITCHES = ['bars', 'firstMajors', 'nextMajors', 'zeroGamma', 'expectedMove'] as const
@@ -37,7 +41,7 @@ const SWITCHES = ['bars', 'firstMajors', 'nextMajors', 'zeroGamma', 'expectedMov
 /** The settings in what was stored, each field missing or not of its kind taken from the defaults */
 export function settingsOf(stored: unknown): Settings {
   const value = (typeof stored === 'object' && stored !== null ? stored : {}) as Record<string, unknown>
-  const settings: Settings = { ...DEFAULT_SETTINGS }
+  const settings: Settings = { ...DEFAULT_SETTINGS, intervals: visibilityOf(value.intervals) }
   if (value.metric === 'VOL' || value.metric === 'OI') settings.metric = value.metric
   if (value.theme === 'auto' || value.theme === 'light' || value.theme === 'dark') settings.theme = value.theme
   for (const key of SWITCHES) {

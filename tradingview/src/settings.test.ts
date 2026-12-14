@@ -9,7 +9,8 @@ describe('settingsOf', () => {
   })
 
   it('keeps what was stored', () => {
-    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light' }
+    const intervals = { ...DEFAULT_SETTINGS.intervals, days: { on: false, from: 1, to: 5 } }
+    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals }
     expect(settingsOf(stored)).toEqual(stored)
   })
 

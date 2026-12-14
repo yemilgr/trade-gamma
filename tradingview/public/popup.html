@@ -6,7 +6,7 @@
     <style>
       body {
         margin: 0;
-        width: 240px;
+        width: 260px;
         padding: 12px 14px 14px;
         background: #131722;
         color: #e8eaed;
@@ -71,6 +71,28 @@
         margin: 0;
         accent-color: #3fb68b;
       }
+      .interval {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 24px;
+      }
+      .interval .switch {
+        flex: 1;
+      }
+      .interval input[type='number'] {
+        width: 44px;
+        padding: 2px 4px;
+        background: transparent;
+        border: 1px solid #363a45;
+        border-radius: 4px;
+        color: inherit;
+        font: inherit;
+        color-scheme: dark;
+      }
+      .interval input[type='number']:disabled {
+        opacity: 0.4;
+      }
     </style>
   </head>
   <body>
@@ -93,6 +115,8 @@
       <label class="switch"><input type="checkbox" name="nextMajors" />Major levels · next expiration</label>
       <label class="switch"><input type="checkbox" name="zeroGamma" />Zero gamma</label>
       <label class="switch"><input type="checkbox" name="expectedMove" />Expected move</label>
+      <h2>Visibility on intervals</h2>
+      <div id="intervals"></div>
     </form>
     <script src="popup.js"></script>
   </body>

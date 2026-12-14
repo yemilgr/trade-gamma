@@ -1,8 +1,9 @@
 // The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the active
 // chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it as the
-// settings say (the popup's, or the pill's VOL/OI chip).
+// settings say (the popup's, or the pill's VOL/OI chip), on the chart intervals they show it on.
 
 import { barRects, placementKey } from './bars'
+import { isVisibleOn } from './intervals'
 import { levelsOf } from './levels'
 import { Lines } from './lines'
 import { Overlay } from './overlay'
@@ -12,7 +13,7 @@ import { DEFAULT_SETTINGS, otherMetric, type Settings } from './settings'
 import { statusOf, type View } from './status'
 import { type Theme, themeOf } from './theme'
 import { tickerOf } from './symbol'
-import { activePane, activeScale, activeSymbol, chartApi, chartBackground, isDarkTheme, type TvApi } from './tv'
+import { activePane, activeResolution, activeScale, activeSymbol, chartApi, chartBackground, isDarkTheme, type TvApi } from './tv'
 
 /** How often the active chart's symbol is read, and the pill put back on its pane */
 const WATCH_MS = 1_000
@@ -70,12 +71,19 @@ function currentTheme(): Theme {
   return themeOf(settings.theme, { ...chartBackground(api), siteDark: isDarkTheme() })
 }
 
-/** The pill and the level lines, as the view is now: run on each answer, each second and each change
- * of the settings, so a chart's new background shows within a second */
+/** Whether the active chart's interval is one the settings show the extension on */
+function isShown(resolution: string | null = api && activeResolution(api)): boolean {
+  return isVisibleOn(resolution, settings.intervals)
+}
+
+/** The pill and the level lines, as the view is now: run on each answer, each second, and each change
+ * of the settings or of the interval, so a chart's new background shows within a second */
 function render() {
-  const profile = shownProfile()
+  const shown = isShown()
+  const profile = shown ? shownProfile() : null
   const theme = currentTheme()
-  pill.show(statusOf(view), activePane(api), profile ? view.metric : null, theme)
+  if (shown) pill.show(statusOf(view), activePane(api), profile ? view.metric : null, theme)
+  else pill.remove()
   if (api) lines.show(api, profile ? levelsOf(profile, view.metric, theme, settings) : [], theme)
 }
 
@@ -86,13 +94,22 @@ function shownProfile(): Profile | null {
   return profile && profile.symbol === currentTicker() ? profile : null
 }
 
-/** Each frame: the bars follow the price scale as the chart scrolls, zooms or rescales */
+/** The interval of the last frame */
+let resolution: string | null = null
+
+/** Each frame: the bars follow the price scale as the chart scrolls, zooms or rescales, and a new
+ * interval shows or hides everything at once */
 function paint() {
   requestAnimationFrame(paint)
+  const now = api && activeResolution(api)
+  if (now !== resolution) {
+    resolution = now
+    render()
+  }
   const profile = shownProfile()
   const pane = api ? activePane(api) : null
   const scale = api && pane && profile ? activeScale(api) : null
-  if (!settings.bars || !profile || !pane || !scale) {
+  if (!isShown(now) || !settings.bars || !profile || !pane || !scale) {
     overlay.clear()
     return
   }
