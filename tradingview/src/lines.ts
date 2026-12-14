@@ -1,12 +1,12 @@
-// The level lines, drawn as TradingView's own price lines (createPositionLine): they move with the
+// A chart's level lines, drawn as TradingView's own price lines (createPositionLine): they move with the
 // chart by themselves and put their price on the scale. A level kept from one profile to the next
-// keeps its line, moved; the lines go with the active chart when a layout's active chart changes.
+// keeps its line, moved.
 // On a dark chart the label is the level's color on a dark box; on a light one, white on a box of
 // its color, which reads better on white than a colored text.
 
 import type { Level, LineStyle } from './levels'
 import type { Theme } from './theme'
-import { createPriceLine, type TvApi, activeChart, type TvPriceLine } from './tv'
+import { createPriceLine, type TvChart, type TvPriceLine } from './tv'
 
 const STYLES: Record<LineStyle, number> = { solid: 0, dotted: 1, dashed: 2 }
 /** The share of the chart the line runs right of its text: the text sits at the chart's left */
@@ -14,37 +14,34 @@ const LINE_LENGTH = 97
 
 export class Lines {
   private lines = new Map<string, TvPriceLine>()
-  private chartId: string | null = null
   private drawn = ''
   private wanted: { levels: Level[]; theme: Theme } | null = null
   private syncing = false
 
-  /** Draw levels on the active chart (none to take the lines away); a call while one is drawing waits for it */
-  show(api: TvApi, levels: Level[], theme: Theme) {
+  /** Draw levels on chart, always the same one (none to take the lines away); a call while one is
+   * drawing waits for it */
+  show(chart: TvChart, levels: Level[], theme: Theme) {
     this.wanted = { levels, theme }
-    if (!this.syncing) void this.sync(api)
+    if (!this.syncing) void this.sync(chart)
   }
 
-  private async sync(api: TvApi) {
+  private async sync(chart: TvChart) {
     this.syncing = true
     try {
       while (this.wanted) {
         const { levels, theme } = this.wanted
         this.wanted = null
-        await this.draw(api, levels, theme)
+        await this.draw(chart, levels, theme)
       }
+    } catch {
+      // The chart is gone, or going
+      this.drawn = ''
     } finally {
       this.syncing = false
     }
   }
 
-  private async draw(api: TvApi, levels: Level[], theme: Theme) {
-    const active = activeChart(api)
-    if (!active) return
-    if (active.id !== this.chartId) {
-      this.removeAll()
-      this.chartId = active.id
-    }
+  private async draw(chart: TvChart, levels: Level[], theme: Theme) {
     const signature = JSON.stringify([levels, theme])
     if (signature === this.drawn) return
     this.drawn = signature
@@ -57,25 +54,13 @@ export class Lines {
     for (const level of levels) {
       let line = this.lines.get(level.key)
       if (!line) {
-        const created = await createPriceLine(active.chart)
+        const created = await createPriceLine(chart)
         if (!created) continue
         line = created
         this.lines.set(level.key, line)
       }
       style(line, level, theme)
     }
-  }
-
-  private removeAll() {
-    for (const line of this.lines.values()) {
-      try {
-        line.remove()
-      } catch {
-        // Its chart is gone already
-      }
-    }
-    this.lines.clear()
-    this.drawn = ''
   }
 }
 

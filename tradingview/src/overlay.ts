@@ -9,6 +9,7 @@ export class Overlay {
   private readonly tooltip = document.createElement('div')
   private rects: BarRect[] = []
   private drawnKey = ''
+  private readonly onMove = (event: MouseEvent) => this.hover(event)
 
   constructor() {
     this.layer.dataset.tradegamma = 'bars'
@@ -30,7 +31,7 @@ export class Overlay {
       whiteSpace: 'nowrap',
       pointerEvents: 'none',
     })
-    document.addEventListener('mousemove', (event) => this.hover(event), { passive: true })
+    document.addEventListener('mousemove', this.onMove, { passive: true })
   }
 
   /** Draw the bars on pane, unless they're already drawn there with the same key: rects() is
@@ -71,6 +72,14 @@ export class Overlay {
     this.drawnKey = ''
     this.layer.replaceChildren()
     this.tooltip.style.display = 'none'
+  }
+
+  /** Off the page for good: its chart is no longer drawn on */
+  remove() {
+    document.removeEventListener('mousemove', this.onMove)
+    this.rects = []
+    this.layer.remove()
+    this.tooltip.remove()
   }
 
   private hover(event: MouseEvent) {

@@ -10,12 +10,12 @@ describe('settingsOf', () => {
 
   it('keeps what was stored', () => {
     const intervals = { ...DEFAULT_SETTINGS.intervals, days: { on: false, from: 1, to: 5 } }
-    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals }
+    const stored = { metric: 'OI', bars: false, firstMajors: true, nextMajors: false, zeroGamma: false, expectedMove: true, theme: 'light', intervals, charts: 'active' }
     expect(settingsOf(stored)).toEqual(stored)
   })
 
   it('takes each missing or malformed field from the defaults', () => {
-    expect(settingsOf({ metric: 'GEX', bars: 'no', zeroGamma: false, theme: 'sepia', other: 1 })).toEqual({
+    expect(settingsOf({ metric: 'GEX', bars: 'no', zeroGamma: false, theme: 'sepia', charts: 2, other: 1 })).toEqual({
       ...DEFAULT_SETTINGS,
       zeroGamma: false,
     })

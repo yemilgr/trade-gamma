@@ -1,21 +1,18 @@
-// The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the active
-// chart's ticker, asks the extension what TradeGamma's backend has of its GEX, and shows it as the
-// settings say (the popup's, or the pill's VOL/OI chip), on the chart intervals they show it on.
+// The page's script, in TradingView's own world (it reads window.TradingViewApi): follows the
+// layout's charts (or the active one, as the settings say) and their tickers, asks the extension what
+// TradeGamma's backend has of their GEX, and shows it on each as the settings say (the popup's, or a
+// pill's VOL/OI chip), on the chart intervals they show it on.
 
-import { barRects, placementKey } from './bars'
-import { isVisibleOn } from './intervals'
-import { levelsOf } from './levels'
-import { Lines } from './lines'
-import { Overlay } from './overlay'
+import { Layer, type Shared } from './layer'
 import { Pill } from './pill'
-import { type ExtensionMessage, type GexState, type PageMessage, type Profile, type Request, SOURCE } from './protocol'
+import { type ExtensionMessage, type GexState, type PageMessage, type Request, SOURCE } from './protocol'
 import { DEFAULT_SETTINGS, otherMetric, type Settings } from './settings'
-import { statusOf, type View } from './status'
-import { type Theme, themeOf } from './theme'
-import { tickerOf } from './symbol'
-import { activePane, activeResolution, activeScale, activeSymbol, chartApi, chartBackground, isDarkTheme, type TvApi } from './tv'
+import { statusOf } from './status'
+import { themeOf } from './theme'
+import { Tickers } from './tickers'
+import { chartApi, charts, isDarkTheme, type TvApi } from './tv'
 
-/** How often the active chart's symbol is read, and the pill put back on its pane */
+/** How often the layout's charts and their symbols are read, and the pills put back on their panes */
 const WATCH_MS = 1_000
 /** How often the backend is asked again: its cycle records a new snapshot every period */
 const REFRESH_MS = 10_000
@@ -49,122 +46,59 @@ function ask(request: Request): Promise<GexState> {
 }
 
 let settings: Settings = DEFAULT_SETTINGS
-const view: View = { api: false, metric: settings.metric }
-let symbol: string | null = null
 let api: TvApi | null = null
-const pill = new Pill(
-  () => void load(),
+/** What is drawn on each chart, by its id */
+const layers = new Map<string, Layer>()
+const tickers = new Tickers(ask, render)
+const shared: Shared = {
+  settings: () => settings,
+  data: (ticker) => tickers.get(ticker),
+  load: (ticker) => void tickers.load(ticker),
   // Saved, it comes back as a change, to this tab as to every other
-  () => post({ source: SOURCE, to: 'extension', kind: 'save-settings', settings: { ...settings, metric: otherMetric(settings.metric) } }),
-)
-const overlay = new Overlay()
-const lines = new Lines()
+  switchMetric: () =>
+    post({ source: SOURCE, to: 'extension', kind: 'save-settings', settings: { ...settings, metric: otherMetric(settings.metric) } }),
+}
 
 function applySettings(next: Settings) {
   settings = next
-  view.metric = next.metric
+  watch()
+}
+
+/** Every chart as things are now: run on each answer, and each second and on each change of the
+ * settings through watch, so a chart's new background shows within a second */
+function render() {
+  for (const layer of layers.values()) layer.render()
+}
+
+/** A layer for each chart to draw on, and the tickers on them */
+function watch() {
+  if (!api) return
+  const refs = charts(api, settings.charts === 'all')
+  const ids = new Set(refs.map((ref) => ref.id))
+  for (const [id, layer] of layers) {
+    if (ids.has(id)) continue
+    layer.remove()
+    layers.delete(id)
+  }
+  for (const ref of refs) {
+    const layer = layers.get(ref.id)
+    if (layer) layer.update(ref)
+    else layers.set(ref.id, new Layer(ref, shared))
+  }
+  tickers.keep([...layers.values()].flatMap((layer) => layer.ticker ?? []))
   render()
 }
 
-/** The look the active chart gets: the setting's, or its background's */
-function currentTheme(): Theme {
-  return themeOf(settings.theme, { ...chartBackground(api), siteDark: isDarkTheme() })
-}
-
-/** Whether the active chart's interval is one the settings show the extension on */
-function isShown(resolution: string | null = api && activeResolution(api)): boolean {
-  return isVisibleOn(resolution, settings.intervals)
-}
-
-/** The pill and the level lines, as the view is now: run on each answer, each second, and each change
- * of the settings or of the interval, so a chart's new background shows within a second */
-function render() {
-  const shown = isShown()
-  const profile = shown ? shownProfile() : null
-  const theme = currentTheme()
-  if (shown) pill.show(statusOf(view), activePane(api), profile ? view.metric : null, theme)
-  else pill.remove()
-  if (api) lines.show(api, profile ? levelsOf(profile, view.metric, theme, settings) : [], theme)
-}
-
-/** The profile the pill sums up, which the bars draw: also a ticker's latest recording if it isn't loaded */
-function shownProfile(): Profile | null {
-  const state = view.state
-  const profile = state?.kind === 'ready' || state?.kind === 'not-loaded' ? state.profile : null
-  return profile && profile.symbol === currentTicker() ? profile : null
-}
-
-/** The interval of the last frame */
-let resolution: string | null = null
-
-/** Each frame: the bars follow the price scale as the chart scrolls, zooms or rescales, and a new
- * interval shows or hides everything at once */
 function paint() {
   requestAnimationFrame(paint)
-  const now = api && activeResolution(api)
-  if (now !== resolution) {
-    resolution = now
-    render()
-  }
-  const profile = shownProfile()
-  const pane = api ? activePane(api) : null
-  const scale = api && pane && profile ? activeScale(api) : null
-  if (!isShown(now) || !settings.bars || !profile || !pane || !scale) {
-    overlay.clear()
-    return
-  }
-  const { clientWidth: width, clientHeight: height } = pane
-  // Where the strikes are now, read each frame: a frame whose heights caught up with TradingView's
-  // range draws the bars again, so they stay on the level lines
-  const placement = placementKey(profile, view.metric, scale.y, width, height)
-  if (placement === null) {
-    overlay.clear()
-    return
-  }
-  const theme = currentTheme()
-  const key = `${profile.symbol}:${profile.ts}:${view.metric}:${theme}:${placement}`
-  overlay.draw(pane, () => barRects(profile, view.metric, scale.y, width, height, theme), key, theme)
+  for (const layer of layers.values()) layer.paint()
 }
 
-/** The ticker the pill is about, if it's one the backend can have */
-function currentTicker(): string | null {
-  return view.ticker && 'ticker' in view.ticker ? view.ticker.ticker : null
-}
-
-/** Ask what there is of the ticker; an answer for a ticker since changed is dropped */
-async function refresh() {
-  const ticker = currentTicker()
-  if (!ticker) return
-  const state = await ask({ type: 'state', ticker })
-  if (ticker !== currentTicker()) return
-  view.state = state
-  render()
-}
-
-async function load() {
-  const ticker = currentTicker()
-  if (!ticker || view.loading) return
-  view.loading = true
-  render()
-  const state = await ask({ type: 'load', ticker })
-  if (ticker !== currentTicker()) return
-  view.loading = false
-  if (state.kind === 'error') view.loadError = state.message
-  else view.state = state
-  render()
-}
-
-function watch(found: TvApi) {
-  const now = activeSymbol(found)
-  if (now !== symbol) {
-    symbol = now
-    view.ticker = now === null ? undefined : tickerOf(now)
-    view.state = undefined
-    view.loading = false
-    view.loadError = undefined
-    void refresh()
-  }
-  render()
+/** Over the page, as there's no chart to put it on */
+function showNoApi() {
+  const theme = themeOf(settings.theme, { background: null, basedTheme: null, siteDark: isDarkTheme() })
+  const nothing = () => {}
+  new Pill(nothing, nothing).show(statusOf({ api: false, metric: settings.metric }), null, null, theme)
 }
 
 async function start() {
@@ -176,20 +110,19 @@ async function start() {
     found = chartApi()
   }
   if (!found) {
-    render()
+    showNoApi()
     return
   }
   api = found
-  view.api = true
-  watch(found)
-  setInterval(() => watch(found), WATCH_MS)
+  watch()
+  setInterval(watch, WATCH_MS)
   requestAnimationFrame(paint)
   setInterval(() => {
     // A hidden tab needn't keep the backend busy
-    if (document.visibilityState === 'visible') void refresh()
+    if (document.visibilityState === 'visible') tickers.refreshAll()
   }, REFRESH_MS)
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refresh()
+    if (document.visibilityState === 'visible') tickers.refreshAll()
   })
 }
 

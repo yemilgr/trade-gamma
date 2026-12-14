@@ -1,4 +1,5 @@
-// What the extension draws: the profile's metric, which of its parts are shown and in which look.
+// What the extension draws: the profile's metric, which of its parts are shown, in which look and on
+// which charts.
 // Kept in chrome.storage.local, shared by every TradingView tab and the popup; the popup sets all of
 // it and the pill's chip switches the metric.
 
@@ -19,6 +20,8 @@ export interface Settings {
   theme: ThemeSetting
   /** On which chart intervals anything is shown at all */
   intervals: Visibility
+  /** Every chart of a layout, or the active one alone */
+  charts: 'all' | 'active'
 }
 
 /** Where chrome.storage.local keeps them */
@@ -34,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   expectedMove: true,
   theme: 'auto',
   intervals: visibilityOf(undefined),
+  charts: 'all',
 }
 
 const SWITCHES = ['bars', 'firstMajors', 'nextMajors', 'zeroGamma', 'expectedMove'] as const
@@ -44,6 +48,7 @@ export function settingsOf(stored: unknown): Settings {
   const settings: Settings = { ...DEFAULT_SETTINGS, intervals: visibilityOf(value.intervals) }
   if (value.metric === 'VOL' || value.metric === 'OI') settings.metric = value.metric
   if (value.theme === 'auto' || value.theme === 'light' || value.theme === 'dark') settings.theme = value.theme
+  if (value.charts === 'all' || value.charts === 'active') settings.charts = value.charts
   for (const key of SWITCHES) {
     if (typeof value[key] === 'boolean') settings[key] = value[key]
   }

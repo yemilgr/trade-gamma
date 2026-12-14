@@ -41,6 +41,7 @@ for (const { id, label, bounds } of UNITS) {
 function show(settings: Settings) {
   input('metric', settings.metric).checked = true
   input('theme', settings.theme).checked = true
+  input('charts', settings.charts).checked = true
   for (const key of SWITCHES) input(key).checked = settings[key]
   for (const { id, bounds } of UNITS) {
     const { on, from, to } = settings.intervals[id]
@@ -55,7 +56,7 @@ function show(settings: Settings) {
 
 function read(): Settings {
   const checked = (name: string) => (form.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null)?.value
-  const settings: Record<string, unknown> = { metric: checked('metric'), theme: checked('theme') }
+  const settings: Record<string, unknown> = { metric: checked('metric'), theme: checked('theme'), charts: checked('charts') }
   for (const key of SWITCHES) settings[key] = input(key).checked
   settings.intervals = Object.fromEntries(
     UNITS.map(({ id, bounds }) => {

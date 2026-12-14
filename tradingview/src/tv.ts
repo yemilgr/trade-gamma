@@ -34,11 +34,13 @@ export interface TvPriceLine {
 
 /** What the extension reads of a chart's look: private (_chartWidget), so each read may fail */
 interface TvChartWidget {
+  /** The chart's own element, its panes inside */
+  _mainDiv?: HTMLElement
   model(): { model(): { backgroundColor(): { value(): string } } }
   backgroundBasedTheme(): { value(): string }
 }
 
-interface TvChart {
+export interface TvChart {
   _chartWidget?: TvChartWidget
   id(): string
   symbol(): string
@@ -49,6 +51,16 @@ interface TvChart {
 
 export interface TvApi {
   activeChart(): TvChart
+  /** A layout's charts, from 0 */
+  chartsCount(): number
+  chart(index: number): TvChart
+}
+
+/** A chart of the layout */
+export interface ChartRef {
+  id: string
+  chart: TvChart
+  active: boolean
 }
 
 declare global {
@@ -63,29 +75,51 @@ export function chartApi(): TvApi | null {
   return api && typeof api.activeChart === 'function' ? (api as TvApi) : null
 }
 
-/** The active chart's symbol ("BATS:SPY"), or null while it has none */
-export function activeSymbol(api: TvApi): string | null {
+/** The layout's charts, or the active one alone; also the active one alone if TradingView no longer
+ * gives the others */
+export function charts(api: TvApi, all: boolean): ChartRef[] {
+  let active: ChartRef
   try {
-    return api.activeChart().symbol() || null
+    const chart = api.activeChart()
+    active = { id: String(chart.id()), chart, active: true }
   } catch {
     // A chart being built or torn down
-    return null
+    return []
+  }
+  if (!all) return [active]
+  try {
+    return Array.from({ length: api.chartsCount() }, (_, index) => {
+      const chart = api.chart(index)
+      const id = String(chart.id())
+      return { id, chart, active: id === active.id }
+    })
+  } catch {
+    return [active]
   }
 }
 
-/** The active chart's interval ("5", "240", "1D"), or null while it has none */
-export function activeResolution(api: TvApi): string | null {
+/** A chart's symbol ("BATS:SPY"), or null while it has none */
+export function chartSymbol(chart: TvChart): string | null {
   try {
-    return api.activeChart().resolution() || null
+    return chart.symbol() || null
   } catch {
     return null
   }
 }
 
-/** The active chart's pane with the candles, and its place among the chart's panes */
-function mainPane(api: TvApi): { pane: TvPane; index: number } | null {
+/** A chart's interval ("5", "240", "1D"), or null while it has none */
+export function chartResolution(chart: TvChart): string | null {
   try {
-    const panes = api.activeChart().getPanes()
+    return chart.resolution() || null
+  } catch {
+    return null
+  }
+}
+
+/** A chart's pane with the candles, and its place among the chart's panes */
+function mainPane(chart: TvChart): { pane: TvPane; index: number } | null {
+  try {
+    const panes = chart.getPanes()
     const index = panes.findIndex((pane) => pane.hasMainSeries())
     return index < 0 ? null : { pane: panes[index], index }
   } catch {
@@ -93,21 +127,33 @@ function mainPane(api: TvApi): { pane: TvPane; index: number } | null {
   }
 }
 
-/** The element over the active chart's pane with the candles, where the extension draws */
-export function activePane(api: TvApi | null): HTMLElement | null {
+/**
+ * The element over a chart's pane with the candles, where the extension draws. It comes from the
+ * chart's private element (_mainDiv): should TradingView change it, the active chart is still found
+ * by the page's classes and the others get none.
+ */
+export function chartPane({ chart, active }: ChartRef): HTMLElement | null {
+  const index = mainPane(chart)?.index ?? 0
+  let own: NodeListOf<HTMLElement> | undefined
+  try {
+    own = chart._chartWidget?._mainDiv?.querySelectorAll<HTMLElement>('.chart-gui-wrapper')
+  } catch {
+    // Not an element any more
+  }
+  if (own?.length) return own[index] ?? own[0]
+  if (!active) return null
   const wrappers = document.querySelectorAll<HTMLElement>('.chart-container.active .chart-gui-wrapper')
-  const index = api ? (mainPane(api)?.index ?? 0) : 0
   return wrappers[index] ?? wrappers[0] ?? document.querySelector<HTMLElement>('.chart-gui-wrapper')
 }
 
-/** The price scale of the active chart's candles: where a price is, from the pane's top */
+/** The price scale of a chart's candles: where a price is, from the pane's top */
 export interface Scale {
   y(price: number): number | null
 }
 
-/** The active chart's price scale, null until it shows a range of prices */
-export function activeScale(api: TvApi): Scale | null {
-  const scale = mainPane(api)?.pane.getMainSourcePriceScale()
+/** A chart's price scale, null until it shows a range of prices */
+export function chartScale(chart: TvChart): Scale | null {
+  const scale = mainPane(chart)?.pane.getMainSourcePriceScale()
   if (!scale) return null
   try {
     if (!scale.getVisiblePriceRange()) return null
@@ -125,16 +171,6 @@ export function activeScale(api: TvApi): Scale | null {
   }
 }
 
-/** The active chart, which the level lines are drawn on, and its id among a layout's charts */
-export function activeChart(api: TvApi): { chart: TvChart; id: string } | null {
-  try {
-    const chart = api.activeChart()
-    return { chart, id: String(chart.id()) }
-  } catch {
-    return null
-  }
-}
-
 /** A new price line on chart; it draws nothing until given a price */
 export async function createPriceLine(chart: TvChart): Promise<TvPriceLine | null> {
   try {
@@ -145,14 +181,14 @@ export async function createPriceLine(chart: TvChart): Promise<TvPriceLine | nul
 }
 
 /**
- * The active chart's background color and TradingView's light/dark reading of it. Both come from the
- * chart's private widget (_chartWidget), not the API: each is null if TradingView changed it, and the
- * theme falls back on the site's (isDarkTheme).
+ * A chart's background color and TradingView's light/dark reading of it. Both come from the chart's
+ * private widget (_chartWidget), not the API: each is null if TradingView changed it, and the theme
+ * falls back on the site's (isDarkTheme).
  */
-export function chartBackground(api: TvApi | null): { background: string | null; basedTheme: string | null } {
+export function chartBackground(chart: TvChart | null): { background: string | null; basedTheme: string | null } {
   let widget: TvChartWidget | undefined
   try {
-    widget = api?.activeChart()._chartWidget
+    widget = chart?._chartWidget
   } catch {
     // A chart being built or torn down
   }
