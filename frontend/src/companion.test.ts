@@ -58,6 +58,7 @@ const source = (more: Partial<BriefingSource> = {}): BriefingSource => ({
   symbol: 'SPY',
   interval: '5m',
   candles: CANDLES,
+  daily: [],
   price: 600.4,
   orShown: false,
   orMinutes: 5,
@@ -199,6 +200,16 @@ describe('buildBriefing', () => {
     expect(buildBriefing(source({ profile: old }), NOW).missing).toContain('GEX is stale: 12 minutes old')
   })
 
+  it("has the ATR of the ticker's daily candles before the session, a 2 point range each day", () => {
+    const daily = Array.from({ length: 16 }, (_, n) => {
+      const time = Date.parse('2026-11-11T14:30:00Z') / 1000 + n * 86400
+      return { time, open: 600, high: 601, low: 599, close: 600, volume: 1000 }
+    })
+    const briefing = buildBriefing(source({ daily }), NOW)
+    expect(briefing.levels.atr).toBe(2)
+    expect(briefing.missing).not.toContain('ATR: needs 15 daily candles')
+  })
+
   it('says what it lacks instead of leaving it out in silence', () => {
     const briefing = buildBriefing(source(), NOW)
     expect(briefing).toMatchObject({ gex: null, walls: null, rvol: { last_closed: null, forming: null } })
@@ -207,7 +218,7 @@ describe('buildBriefing', () => {
       'Liquidity walls: not loaded',
       'RVOL of the last closed candle: not available',
       'Pre-market high and low: not available',
-      'ATR: needs 15 sessions',
+      'ATR: needs 15 daily candles',
     ])
   })
 

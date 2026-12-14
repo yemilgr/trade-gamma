@@ -96,3 +96,13 @@ Un indicador nuevo, **ATR levels**, en el desplegable **indicators**: la línea 
 
 - Al terminar, actualizar `CLAUDE.md` (`indicators.ts`, `indicatorsPrimitive.ts`, `layout.ts`, `theme.ts`, `Legend.tsx`) y `docs/SPEC.md` si lista los indicadores; `GLOSSARY.md` ya tiene los términos.
 - Marcar el punto de `TODO.md` ("ATR visual") como hecho.
+
+## Cambio (2026-12-14): el ATR y el PC salen de las barras diarias de IB
+
+Contra el script "ATR Levels" (Saty) de TradingView, el ATR de QQQ salía 20.83 en lugar de 17.62. Había dos causas: el rango de cada sesión incluía el pre-market (spec 30) y el suavizado de Wilder arrancaba con solo las ~20 sesiones cargadas. Además, el PC era el cierre de la última vela de 5 min, no el cierre oficial (640.39 frente a 640.57). Ahora:
+
+- `atr(daily, candles)` usa las barras diarias de IB (horario regular, ~1 año, las del `1d` del backend) anteriores a la fecha ET de la última sesión de `candles`, con Wilder sembrado con la media de los primeros 14 rangos y suavizado sobre todas las demás: es `ta.atr(14)` de TradingView sobre las diarias. El PC es el cierre de la última de esas barras. Ni el intervalo, ni el pre-market, ni la vela en vivo del gráfico lo cambian.
+- `ChartView` pide el `1d` (como para las medias en modo `daily`) cuando los niveles ATR están encendidos o el companion está activo, y lo vuelve a pedir al cambiar el día ET. El companion toma el mismo ATR (`BriefingSource.daily`; en un gráfico `1d`, sus propias velas).
+- El aviso pasa a `needs 15 daily candles`, sin desactivar la fila: también se muestra mientras cargan las diarias. `AtrStatus` pasa de `too-few-sessions` a `too-few-days`.
+
+Esto sustituye las historias 5 y 9, la decisión "Barras diarias derivadas de las velas intradía cargadas" y, para el ATR, lo que dice la spec 30 de contar el pre-market en el rango.

@@ -107,6 +107,7 @@ import {
   chartCount,
   destinationOf,
   MAX_CHARTS,
+  addChart,
   closeChart,
   keysAfterClose,
   loadLayout,
@@ -930,6 +931,20 @@ function App() {
     })
   }
 
+  // A chart added from the menu of the one at index, the launcher open to fill it
+  const addChartFrom = (index: number) => {
+    const next = addChart(layout, index)
+    if (!next) return
+    // The interval the chart it comes from is on, which its config has only
+    // once candles of it load (never, for a contract's)
+    const report = reports[index]
+    const interval = report && !report.failed ? report.requested.interval : layout.charts[index].interval
+    setLayout(updateChart(next, next.active, { interval }))
+    setMaximized(false)
+    putDrawingToolAway()
+    setLauncher('')
+  }
+
   const keepSizes = useCallback((sizes: Sizes) => {
     setLayout((before) => ({ ...before, sizes }))
   }, [])
@@ -1330,6 +1345,7 @@ function App() {
 
   // What the chart at a place has, for the alerts and the companion
   const candlesOf = (index: number) => chartRefs.current[index]?.candles() ?? []
+  const dailyOf = (index: number) => chartRefs.current[index]?.daily() ?? []
   const samplesOf = (index: number, symbol: string) => chartRefs.current[index]?.samples(symbol) ?? null
   // The alerts of the live data, of the tickers the charts show
   const {
@@ -1356,6 +1372,7 @@ function App() {
     configs: layout.charts,
     active,
     candlesOf,
+    dailyOf,
     samplesOf,
     recorded: keptRecorded,
     tickers,
@@ -2058,6 +2075,7 @@ function App() {
                 status={status}
                 market={market}
                 comebacks={comebacks}
+                wantsDaily={companion.on}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
                 contract={contractTargets[index] ?? null}
@@ -2098,6 +2116,7 @@ function App() {
                 onDrawingCreated={drawingCreated}
                 onDrawingSelect={setSelectedDrawing}
                 onRemoveAllDrawings={() => setConfirmRemoveAll(true)}
+                onAdd={shownCount < MAX_CHARTS ? addChartFrom : null}
                 onClose={shownCount > 1 ? closeChartAt : null}
               />
             )

@@ -85,7 +85,7 @@ El bloque de sesiones previas a la primera vela cargada que se pide al desplazar
 Hasta qué instante la caché de velas de un ticker e intervalo está completa, sin huecos, desde su primera vela.
 
 **Premarket**:
-Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta. Mientras se muestra, cuenta para los indicadores de todo el día (VWAP, medias, RVOL y el rango del ATR); no para los de la sesión regular (rango de apertura, máximo y mínimo del día anterior, cierre anterior). Apagado, no cuenta para ninguno. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
+Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta. Mientras se muestra, cuenta para los indicadores de todo el día (VWAP, medias y RVOL; no para el ATR, que sale de las barras diarias); no para los de la sesión regular (rango de apertura, máximo y mínimo del día anterior, cierre anterior). Apagado, no cuenta para ninguno. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
 _Evitar_: horario extendido (incluye también el after-hours, que no se muestra)
 
 ### Vista
@@ -189,11 +189,11 @@ El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), co
 _Evitar_: ORB (que es la ruptura del rango, no el rango), rango inicial
 
 **Cierre anterior (Previous Close, PC)**:
-El precio de cierre de la sesión regular anterior a la última que muestra el gráfico; el ancla de los niveles de ATR.
+El precio de cierre de la sesión regular anterior a la última que muestra el gráfico (para los niveles de ATR, el cierre oficial de la barra diaria); el ancla de los niveles de ATR.
 _Evitar_: cierre de ayer (con un fin de semana o festivo de por medio no es ayer)
 
 **ATR**:
-El rango verdadero medio de las últimas 14 sesiones diarias completas, en horario regular, calculado al cierre anterior con el suavizado de Wilder. El rango verdadero de una sesión incluye el hueco con el cierre de la sesión previa. Es un solo número para todo el día: la sesión en curso no entra. Necesita 15 sesiones cargadas; con menos no hay ATR.
+El rango verdadero medio de 14 sesiones, calculado al cierre anterior con el suavizado de Wilder sobre las barras diarias de IB (horario regular, alrededor de un año), como el `ta.atr(14)` de TradingView. El rango verdadero de una sesión incluye el hueco con el cierre de la sesión previa. Es un solo número para todo el día: la sesión en curso no entra, ni el pre-market. Necesita 15 barras diarias; con menos no hay ATR.
 _Evitar_: rango diario, volatilidad (que es la implícita de las opciones)
 
 **Niveles de ATR**:

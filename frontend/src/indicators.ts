@@ -306,13 +306,14 @@ const ATR_LEVELS: Indicator = {
   title: 'ATR',
   color: '--indicator-atr',
   dash: [6, 4],
-  segments: (candles, { atrPercents, interval }) =>
+  segments: (candles, { atrPercents, interval, daily = [] }) =>
     interval === '1d'
       ? []
-      : (atrLevels(candles, atrPercents).levels.find((level) => level.label === 'PC')?.segments ?? []),
-  levels: (candles, { atrPercents, interval }) =>
-    interval === '1d' ? [] : atrLevels(candles, atrPercents).levels,
-  notice: (interval) => intradayOnly(interval) ?? { text: 'needs 15 sessions', disables: true },
+      : (atrLevels(candles, daily, atrPercents).levels.find((level) => level.label === 'PC')?.segments ?? []),
+  levels: (candles, { atrPercents, interval, daily = [] }) =>
+    interval === '1d' ? [] : atrLevels(candles, daily, atrPercents).levels,
+  // Until the daily candles load, and for a ticker with less than 15 days of them
+  notice: (interval) => intradayOnly(interval) ?? { text: 'needs 15 daily candles', disables: false },
 }
 
 // In the dropdown's order, and its summary's
@@ -376,7 +377,7 @@ export function indicatorLines(
     const segments = indicator.segments(candles, context)
     const drawsNothing = candles.length > 0 && segments.length === 0
     // The ATR levels' headline number, for what's compared with it
-    const value = indicator.id === 'atr' && interval !== '1d' ? atr(candles) : null
+    const value = indicator.id === 'atr' && interval !== '1d' ? atr(daily ?? [], candles) : null
     return {
       segments,
       notice: drawsNothing ? indicator.notice(interval, candles, settings) : null,
@@ -789,43 +790,29 @@ export function premarketLevels(candles: readonly Candle[]): {
   }
 }
 
-// The ATR's period, in sessions
+// The ATR's period, in daily bars
 const ATR_PERIOD = 14
 
-// The high, low and close of a session
-type DailyBar = { high: number; low: number; close: number }
-
-// Of each session before the last one's (by ET date), in order: its range takes in the pre-market's
-// candles when they're there, its close is the last regular candle's
-function completedSessions(candles: readonly Candle[]): DailyBar[] {
-  const before = candles.slice(0, candles.length - lastSessionLength(candles.map((candle) => candle.time)))
-  const bars: DailyBar[] = []
-  let date = ''
-  for (const candle of before) {
-    const day = dateET(new Date(candle.time * 1000))
-    if (day !== date) {
-      bars.push({ high: candle.high, low: candle.low, close: candle.close })
-      date = day
-    } else {
-      const bar = bars[bars.length - 1]
-      bar.high = Math.max(bar.high, candle.high)
-      bar.low = Math.min(bar.low, candle.low)
-      if (!isPremarket(candle)) bar.close = candle.close
-    }
-
-  }
-  return bars
+// The ticker's daily bars before the last session of the candles (by ET date), in order: a session never sees
+// its own day, the one in progress included
+function dailiesBefore(daily: readonly Candle[], candles: readonly Candle[]): readonly Candle[] {
+  const last = candles.at(-1)
+  if (!last) return []
+  const date = dateET(new Date(last.time * 1000))
+  return daily.filter((bar) => dateET(new Date(bar.time * 1000)) < date)
 }
 
 /**
- * The average true range of the sessions before the last one's, as of the
- * previous close: each session's true range, its gap from the close before
- * it included, averaged by Wilder's smoothing seeded with the simple mean of
- * the first 14. None with fewer than 15 sessions (14 ranges and the close
- * the first of them gaps from).
+ * The average true range as of the previous close, as TradingView's
+ * `ta.atr(14)` on daily bars: from the ticker's daily bars (IB's, regular
+ * hours) before the last session of `candles`, each one's true range with its
+ * gap from the close before, seeded with the simple mean of the first 14 and
+ * smoothed by Wilder's over every bar after (about a year of them, so the seed
+ * no longer counts). None with fewer than 15 daily bars (14 ranges and the
+ * close the first of them gaps from).
  */
-export function atr(candles: readonly Candle[]): number | null {
-  const bars = completedSessions(candles)
+export function atr(daily: readonly Candle[], candles: readonly Candle[]): number | null {
+  const bars = dailiesBefore(daily, candles)
   if (bars.length < ATR_PERIOD + 1) return null
   const ranges = bars.slice(1).map((bar, i) => {
     const previous = bars[i].close
@@ -836,7 +823,7 @@ export function atr(candles: readonly Candle[]): number | null {
   return value
 }
 
-export type AtrStatus = 'ready' | 'too-few-sessions'
+export type AtrStatus = 'ready' | 'too-few-days'
 
 // One line of the ATR levels: the previous close or a percent of the ATR from it
 // (`percent` is null for the previous close itself)
@@ -849,19 +836,19 @@ export function atrLabel(percent: number, side: 'up' | 'down'): string {
 }
 
 /**
- * The previous close (the last close before the last session) and, for each
- * chosen percent, the levels that percent of the ATR above and below it,
- * from the top down. Each is a stretch from the last session's first candle
- * to its last. None without 15 earlier sessions.
+ * The previous close (the official close of the last daily bar before the
+ * last session) and, for each chosen percent, the levels that percent of the
+ * ATR above and below it, from the top down. Each is a stretch from the last
+ * session's first candle to its last. None without 15 daily bars before it.
  */
 export function atrLevels(
   candles: readonly Candle[],
+  daily: readonly Candle[],
   percents: readonly AtrPercent[],
 ): { status: AtrStatus; levels: AtrLevel[] } {
-  const range = atr(candles)
-  const bars = completedSessions(candles)
-  if (range === null) return { status: 'too-few-sessions', levels: [] }
-  const close = bars[bars.length - 1].close
+  const range = atr(daily, candles)
+  if (range === null) return { status: 'too-few-days', levels: [] }
+  const close = dailiesBefore(daily, candles).at(-1)!.close
   const session = lastSession(candles)
   const from = session[0].time
   const to = session[session.length - 1].time

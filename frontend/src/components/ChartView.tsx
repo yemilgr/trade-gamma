@@ -28,7 +28,7 @@ import { liquidityNotices } from '../liquidityStatus.ts'
 import type { ChartColorOverrides } from '../chartColors.ts'
 import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
-import { candlesEndET, guessLatestSession } from '../time.ts'
+import { candlesEndET, dateET, guessLatestSession } from '../time.ts'
 import type {
   BookSample,
   Candle,
@@ -139,6 +139,8 @@ export type ChartViewHandle = {
   resetView: () => void
   /** The candles on the chart, the live ones too. */
   candles: () => readonly Candle[]
+  /** The ticker's daily candles up to the session shown, for the ATR; none until loaded or if not needed. */
+  daily: () => readonly Candle[]
   /**
    * The book's samples of symbol, recorded plus live, whether or not the map
    * is on; null if it shows another one.
@@ -211,6 +213,8 @@ type Props = {
   market: Market | null
   // How many times the backend, or IB, came back: what's shown is asked again
   comebacks: number
+  // Whether something besides the chart's own indicators needs the ticker's daily candles (the companion's ATR)
+  wantsDaily: boolean
   // The drawing tool on, and the drawing selected
   tool: Tool
   selectedDrawing: string | null
@@ -270,6 +274,8 @@ type Props = {
   // The right click menu's "Remove all drawings" (the page asks to confirm)
   onRemoveAllDrawings: () => void
   // The right click menu's "Close chart", by its index; null for the only one
+  // Adds a chart to the layout from this one; null with no room
+  onAdd: ((index: number) => void) | null
   onClose: ((index: number) => void) | null
   ref?: Ref<ChartViewHandle>
 }
@@ -295,6 +301,7 @@ export function ChartView({
   status,
   market,
   comebacks,
+  wantsDaily,
   drawingsHidden,
   overlaysHidden,
   tool,
@@ -327,6 +334,7 @@ export function ChartView({
   onDrawingCreated,
   onDrawingSelect,
   onRemoveAllDrawings,
+  onAdd,
   onClose,
   ref,
 }: Props) {
@@ -385,7 +393,8 @@ export function ChartView({
   const [profileLabel, setProfileLabel] = useState<string | null>(null)
   const [recordings, setRecordings] = useState<Recordings | null>(null)
   const [recordedFailure, setRecordedFailure] = useState<string | null>(null)
-  // The ticker's daily candles up to the session shown, for the moving averages on the daily source
+  // The ticker's daily candles up to the session shown, for the moving averages on the daily source and the ATR
+  // levels
   const [daily, setDaily] = useState<{ symbol: string; session: string | null; candles: Candle[] } | null>(null)
   const chartRef = useRef<GexChartHandle>(null)
   // The ticker last chosen in the launcher (or the one the chart opened
@@ -421,8 +430,14 @@ export function ChartView({
     }
   }, [requested, session, comebacks, onLoaded, inContract, idle])
 
-  // The daily candles the moving averages on the daily source need; not on a 1d chart or a contract's
-  const needsDaily = MA_IDS.some((id) => config.maSources[id] === 'daily') && requested.interval !== '1d' && !inContract && !idle
+  // The daily candles the moving averages on the daily source, the ATR levels and the companion's ATR need; not on
+  // a 1d chart or a contract's. Asked again on a new ET day, when the bar of the session before is complete
+  const needsDaily =
+    (MA_IDS.some((id) => config.maSources[id] === 'daily') || config.indicators.atr || wantsDaily) &&
+    requested.interval !== '1d' &&
+    !inContract &&
+    !idle
+  const today = dateET(new Date())
   useEffect(() => {
     if (!needsDaily) return
     let current = true
@@ -431,15 +446,20 @@ export function ChartView({
         if (current) setDaily({ symbol: requested.symbol, session, candles })
       },
       () => {
-        // No daily candles: the averages say so
+        // No daily candles: the averages and the ATR say so
         if (current) setDaily({ symbol: requested.symbol, session, candles: [] })
       },
     )
     return () => {
       current = false
     }
-  }, [needsDaily, requested.symbol, session, comebacks])
-  const dailyShown = needsDaily && daily?.symbol === requested.symbol && daily.session === session ? daily.candles : NO_CANDLES
+  }, [needsDaily, requested.symbol, session, today, comebacks])
+  const dailyShown =
+    needsDaily && daily?.symbol === requested.symbol && daily.session === session ? daily.candles : NO_CANDLES
+  const dailyRef = useRef(dailyShown)
+  useEffect(() => {
+    dailyRef.current = dailyShown
+  }, [dailyShown])
 
   // A contract's candles (spec 31), by its id, at the chart's interval
   const contractInterval = requested.interval
@@ -1006,6 +1026,9 @@ export function ChartView({
     candles() {
       return chartRef.current?.candles() ?? NO_CANDLES
     },
+    daily() {
+      return dailyRef.current
+    },
     samples(symbol) {
       return shown?.symbol === symbol ? mergedSamples : null
     },
@@ -1096,6 +1119,7 @@ export function ChartView({
           onDrawingSelect(null)
         }}
         onRemoveAllDrawings={onRemoveAllDrawings}
+        onAddChart={onAdd && (() => onAdd(index))}
         onCloseChart={onClose && (() => onClose(index))}
         onNeedEarlier={needEarlier}
         orderLines={linesShown ? orderLines : NO_ORDER_LINES}

@@ -344,6 +344,16 @@ const GROWN: Partial<Record<number, LayoutKind>> = {
   5: '3x2',
 }
 
+/**
+ * Layout grown by one empty chart, with the settings of the chart at from and
+ * active (the chart menu's "New chart"); null with no room.
+ */
+export function addChart(layout: Layout, from: number): Layout | null {
+  const count = chartCount(layout.kind)
+  const grown = GROWN[count]
+  return grown ? setActive(setKind(setActive(layout, from), grown), count) : null
+}
+
 /** The tree without the chart's slot, a split left with one child being that child; null if none is left. */
 function without(node: Node, chart: number): Node | null {
   if (!isSplit(node)) return node.chart === chart ? null : node

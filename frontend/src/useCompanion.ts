@@ -69,6 +69,8 @@ type Args = {
   configs: readonly ChartConfig[]
   active: number
   candlesOf: (index: number) => readonly Candle[]
+  // The ticker's daily candles a chart has, for the ATR
+  dailyOf: (index: number) => readonly Candle[]
   samplesOf: (index: number, symbol: string) => readonly BookSample[] | null
   recorded: Record<string, { samples: readonly BookSample[] } | undefined>
   tickers: TickersData
@@ -192,6 +194,7 @@ export function useCompanion(args: Args) {
         symbol: ticker,
         interval: source.interval,
         candles: args.candlesOf(source.index),
+        daily: args.dailyOf(source.index),
         price: args.tickers[ticker]?.spot ?? null,
         orShown: config.indicators.openingRange,
         orMinutes: config.orMinutes,

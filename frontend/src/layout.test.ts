@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
+  addChart,
   chartCount,
   chartRects,
   closeChart,
@@ -119,6 +120,21 @@ const layout = (kind: LayoutKind, charts: ChartConfig[], active = 0): Layout => 
 })
 
 const symbols = (l: Layout) => l.charts.map((c) => `${c.symbol} ${c.interval}`)
+
+describe('addChart', () => {
+  test('grows by one empty chart with the settings of the one it comes from, and makes it active', () => {
+    const two = layout('2-cols', [chart('SPY', '1m'), chart('QQQ', '15m')])
+
+    const three = addChart(two, 1)!
+    expect(three.kind).toBe('3-cols')
+    expect(symbols(three)).toEqual(['SPY 1m', 'QQQ 15m', ' 15m'])
+    expect(three.active).toBe(2)
+  })
+
+  test('has no room past 6 charts', () => {
+    expect(addChart(setKind(layout('1', [chart('SPY')]), '3x2'), 0)).toBeNull()
+  })
+})
 
 describe('setKind', () => {
   test('from 4 charts to 2 lets go of the 3rd and 4th, and back to 4 makes two empty ones', () => {

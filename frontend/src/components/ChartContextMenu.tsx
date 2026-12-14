@@ -11,13 +11,15 @@ type Props = {
   hasDrawings: boolean
   onResetView: () => void
   onRemoveAll: () => void
+  // Adds a chart to the layout; null with no room
+  onAddChart: (() => void) | null
   // Closes the chart; null for the only one
   onCloseChart: (() => void) | null
   onClose: () => void
 }
 
-/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings, close it. */
-export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onCloseChart, onClose }: Props) {
+/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings, add a chart, close it. */
+export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onAddChart, onCloseChart, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const { left, top } = menuPosition(at, pane)
   const close = useCallback(() => onClose(), [onClose])
@@ -64,6 +66,17 @@ export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveA
         }}
       >
         <span>Remove all drawings</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={onAddChart === null}
+        onClick={() => {
+          onClose()
+          onAddChart?.()
+        }}
+      >
+        <span>New chart</span>
       </button>
       <button
         type="button"

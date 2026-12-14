@@ -202,6 +202,8 @@ type Props = {
   // The right click menu's "Remove all drawings", asked of the ticker's
   onRemoveAllDrawings: () => void
   // The right click menu's "Close chart"; null for the only chart
+  // Adds a chart to the layout; null with no room
+  onAddChart: (() => void) | null
   onCloseChart: (() => void) | null
   // Hears where the user's pointer is on the chart, the instant and the
   // price, to show on the others; null once it leaves
@@ -746,6 +748,7 @@ export function GexChart({
   onDrawingChange,
   onDrawingRemove,
   onRemoveAllDrawings,
+  onAddChart,
   onCloseChart,
   onCrosshair,
   onNeedEarlier,
@@ -1921,6 +1924,7 @@ export function GexChart({
           hasDrawings={drawings.length > 0}
           onResetView={() => chartRef.current && resetView(chartRef.current)}
           onRemoveAll={onRemoveAllDrawings}
+          onAddChart={onAddChart}
           onCloseChart={onCloseChart}
           onClose={() => setContextMenu(null)}
         />

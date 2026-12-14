@@ -710,35 +710,71 @@ describe('the opening range', () => {
   })
 })
 
-// One candle per session, at 10:00 ET of the n-th day after 2026-09-01, with these prices
-function day(n: number, high: number, low: number, close: number): Candle {
-  return { time: Date.UTC(2026, 8, 1 + n, 14, 0) / 1000, open: close, high, low, close, volume: 1000 }
+// A daily bar, as the backend times it (09:30 ET), of the n-th day after 2026-09-01, with these prices
+function dailyBar(n: number, high: number, low: number, close: number): Candle {
+  return { time: Date.UTC(2026, 8, 1 + n, 13, 30) / 1000, open: close, high, low, close, volume: 1000 }
 }
 
-// Sessions 0–14 closing at 100 in a 2 point range, then a day gapping up to 110, then the last session
-function gappedHistory(): Candle[] {
-  const flat = Array.from({ length: 15 }, (_, n) => day(n, 101, 99, 100))
-  return [...flat, day(15, 111, 109, 110), day(16, 112, 108, 111)]
+// Days 0–14 closing at 100 in a 2 point range, then a day gapping up to 110
+function gappedDailies(): Candle[] {
+  const flat = Array.from({ length: 15 }, (_, n) => dailyBar(n, 101, 99, 100))
+  return [...flat, dailyBar(15, 111, 109, 110)]
+}
+
+// The chart's candles of the n-th day: two 5 minute candles from 10:00 ET
+function sessionOf(n: number): Candle[] {
+  const time = Date.UTC(2026, 8, 1 + n, 14, 0) / 1000
+  return [
+    { time, open: 111, high: 112, low: 108, close: 111, volume: 1000 },
+    { time: time + 300, open: 111, high: 112, low: 110, close: 111, volume: 1000 },
+  ]
 }
 
 describe('the ATR', () => {
-  test('is the 14 session Wilder average of the true range, the gap included, the last session left out', () => {
+  test('is the 14 day Wilder average of the daily true range, the gap included', () => {
     // 14 ranges of 2, then 11 (the gap: 111 − 100): (2 × 13 + 11) / 14
-    expect(atr(gappedHistory())).toBeCloseTo(37 / 14, 10)
+    expect(atr(gappedDailies(), sessionOf(16))).toBeCloseTo(37 / 14, 10)
+  })
+
+  test('goes on smoothing every daily bar after the first 14 ranges', () => {
+    const daily = [...gappedDailies(), dailyBar(16, 111, 109, 110)]
+    expect(atr(daily, sessionOf(17))).toBeCloseTo(((37 / 14) * 13 + 2) / 14, 10)
+  })
+
+  test("leaves out the daily bars of the last session's day and after, so the one in progress counts for nothing", () => {
+    const daily = [...gappedDailies(), dailyBar(16, 300, 1, 250), dailyBar(17, 300, 1, 250)]
+    expect(atr(daily, sessionOf(16))).toBeCloseTo(37 / 14, 10)
+  })
+
+  test('needs 15 daily bars before the last session', () => {
+    const flat = Array.from({ length: 15 }, (_, n) => dailyBar(n, 101, 99, 100))
+    expect(atr(flat.slice(0, 14), sessionOf(16))).toBeNull()
+    expect(atrLevels(sessionOf(16), flat.slice(0, 14), [100])).toEqual({ status: 'too-few-days', levels: [] })
+    expect(atr(flat, sessionOf(16))).toBeCloseTo(2, 10)
+    expect(atr(gappedDailies(), [])).toBeNull()
+  })
+
+  test("is not changed by the chart's candles: their interval, pre-market or a live candle", () => {
+    const daily = gappedDailies()
+    const session = sessionOf(16)
+    const premarket: Candle = { ...session[0], time: session[0].time - 3600, high: 300, low: 1, premarket: true }
+    const live = withLiveCandle(session, { ...session[1], high: 300, low: 1, close: 250 })
+    for (const candles of [session.slice(0, 1), [premarket, ...session], live]) {
+      expect(atr(daily, candles)).toBeCloseTo(37 / 14, 10)
+    }
+  })
+
+  test('works without volume, as for an index', () => {
+    const daily = gappedDailies().map((c) => ({ ...c, volume: null }))
+    expect(atr(daily, sessionOf(16))).toBeCloseTo(37 / 14, 10)
   })
 })
 
 describe('the ATR levels', () => {
-  // The last session with a second candle five minutes after the first
-  const session = (): Candle[] => {
-    const candles = gappedHistory()
-    const last = candles[candles.length - 1]
-    return [...candles, { ...last, time: last.time + 300 }]
-  }
   const ATR = 37 / 14
 
-  test('are the previous close and the chosen percents of the ATR either side of it, from the top down', () => {
-    const { status, levels } = atrLevels(session(), [50, 100])
+  test("are the last daily bar's close and the chosen percents of the ATR either side of it, from the top down", () => {
+    const { status, levels } = atrLevels(sessionOf(16), gappedDailies(), [50, 100])
     expect(status).toBe('ready')
     expect(levels.map((level) => level.label)).toEqual(['+1 ATR', '+50%', 'PC', '−50%', '−1 ATR'])
     const prices = levels.map((level) => level.segments[0][0].value)
@@ -747,48 +783,16 @@ describe('the ATR levels', () => {
     })
   })
 
-  test("run over the last session, from its first candle to its last", () => {
-    const candles = session()
-    const { levels } = atrLevels(candles, [100])
-    const from = candles[candles.length - 2].time
-    const to = candles[candles.length - 1].time
-    for (const level of levels) expect(level.segments[0].map((p) => p.time)).toEqual([from, to])
-  })
-})
-
-describe('the ATR with few sessions, a live candle and other intervals', () => {
-  test('needs 15 sessions before the last one', () => {
-    const flat = Array.from({ length: 15 }, (_, n) => day(n, 101, 99, 100))
-    // 14 before the last: not enough
-    expect(atr([...flat.slice(0, 14), day(14, 111, 109, 110)])).toBeNull()
-    expect(atrLevels([...flat.slice(0, 14), day(14, 111, 109, 110)], [100])).toEqual({
-      status: 'too-few-sessions',
-      levels: [],
-    })
-    // 15 before the last: 14 ranges of 2
-    expect(atr([...flat, day(15, 111, 109, 110)])).toBeCloseTo(2, 10)
+  test('run over the last session, from its first candle to its last', () => {
+    const candles = [...sessionOf(15), ...sessionOf(16)]
+    const { levels } = atrLevels(candles, gappedDailies(), [100])
+    for (const level of levels) expect(level.segments[0].map((p) => p.time)).toEqual([candles[2].time, candles[3].time])
   })
 
-  test('is not moved by the session in progress, whatever its live candle does', () => {
-    const candles = gappedHistory()
-    const before = atrLevels(candles, [50])
-    const live = withLiveCandle(candles, { ...candles[candles.length - 1], high: 300, low: 1, close: 250 })
-    expect(atrLevels(live, [50])).toEqual(before)
-  })
-
-  test('is the same over the candles of the same sessions at any interval', () => {
-    const fine = gappedHistory()
-    // Each session as two 5 minute candles that together have the same high, low and close
-    const split = fine.flatMap((c) => [
-      { ...c, high: c.high, low: (c.high + c.low) / 2, close: (c.high + c.low) / 2 },
-      { ...c, time: c.time + 300, high: (c.high + c.low) / 2, low: c.low, close: c.close },
-    ])
-    expect(atr(split)).toBeCloseTo(atr(fine)!, 10)
-  })
-
-  test('works without volume, as for an index', () => {
-    const candles = gappedHistory().map((c) => ({ ...c, volume: null }))
-    expect(atr(candles)).toBeCloseTo(37 / 14, 10)
+  test("of a past session are its own: from the daily bars before its day, those after left out", () => {
+    // Day 15's: 14 ranges of 2 and day 14's close
+    const { levels } = atrLevels(sessionOf(15), gappedDailies(), [100])
+    expect(levels.map((level) => level.segments[0][0].value)).toEqual([102, 100, 98])
   })
 })
 
@@ -806,25 +810,28 @@ describe('the ATR levels as an indicator', () => {
   const settings = { orMinutes: 15 as const, atrPercents: [50, 100] as const, maSources: DEFAULT_MA_SOURCES }
 
   test('draw the previous close as their line, and are summarised as ATR when on', () => {
-    const candles = gappedHistory()
-    const lines = indicatorLines(candles, '5m', settings)
-    const last = candles[candles.length - 1].time
-    expect(lines.atr.segments).toEqual([[{ time: last, value: 110 }]])
+    const candles = sessionOf(16)
+    const lines = indicatorLines(candles, '5m', settings, gappedDailies())
+    expect(lines.atr.segments).toEqual([candles.map(({ time }) => ({ time, value: 110 }))])
     expect(lines.atr.notice).toBeNull()
     const statuses = indicatorStatuses(lines)
     const on = { ...Object.fromEntries(INDICATORS.map(({ id }) => [id, false])), atr: true } as never
     expect(indicatorSummary(on, statuses, settings)).toBe('ATR')
   })
 
-  test('say they need 15 sessions, and disable their switch, with fewer', () => {
-    const candles = gappedHistory().slice(3)
-    const { atr: line } = indicatorLines(candles, '5m', settings)
-    expect(line.segments).toEqual([])
-    expect(line.notice).toEqual({ text: 'needs 15 sessions', disables: true })
+  test('say they need 15 daily candles, while those load or if the ticker has fewer, without disabling their switch', () => {
+    for (const daily of [undefined, gappedDailies().slice(3)]) {
+      const { atr: line } = indicatorLines(sessionOf(16), '5m', settings, daily)
+      expect(line.segments).toEqual([])
+      expect(line.notice).toEqual({ text: 'needs 15 daily candles', disables: false })
+    }
   })
 
-  test('say nothing while a ticker loads', () => {
-    expect(indicatorLines([], '5m', settings).atr.notice).toBeNull()
+  test('say nothing while a ticker loads, and are not on 1d', () => {
+    expect(indicatorLines([], '5m', settings, gappedDailies()).atr.notice).toBeNull()
+    const daily = indicatorLines(gappedDailies(), '1d', settings, gappedDailies()).atr
+    expect(daily.segments).toEqual([])
+    expect(daily.notice).toEqual({ text: 'not on 1d', disables: true })
   })
 })
 
@@ -841,9 +848,9 @@ describe('the ATR against the expected move', () => {
   })
 
   test('has the ATR from the statuses of the candles on the chart', () => {
-    const statuses = indicatorStatuses(indicatorLines(gappedHistory(), '5m'))
+    const statuses = indicatorStatuses(indicatorLines(sessionOf(16), '5m', undefined, gappedDailies()))
     expect(statuses.atr.value).toBeCloseTo(37 / 14, 10)
-    expect(indicatorStatuses(indicatorLines(gappedHistory().slice(3), '5m')).atr.value ?? null).toBeNull()
+    expect(indicatorStatuses(indicatorLines(sessionOf(16), '5m')).atr.value ?? null).toBeNull()
   })
 })
 
@@ -883,21 +890,6 @@ describe('the pre-market candles', () => {
 
   test('are the same as no candles of them: without any, nothing changes', () => {
     expect(indicatorLines([...thursday, ...friday], '5m')).toEqual(without)
-  })
-
-  test('count in the range of a day for the ATR, not in its close', () => {
-    const day = (open: number, premarketHigh: boolean): Candle[] => {
-      const pre: Candle[] = premarketHigh
-        ? [{ time: open - 1800, open: 100, high: 130, low: 100, close: 125, volume: 1, premarket: true }]
-        : []
-      return [...pre, { time: open, open: 100, high: 110, low: 100, close: 105, volume: 1 }]
-    }
-    const days = (premarketHigh: boolean) =>
-      Array.from({ length: 16 }, (_, i) => day(THU_OPEN - 86400 * 7 + i * 86400 * 0 + i * 3600 * 24, premarketHigh)).flat()
-    const plain = atr(days(false))
-    const wide = atr(days(true))
-    expect(plain).not.toBeNull()
-    expect(wide!).toBeGreaterThan(plain!)
   })
 })
 

@@ -87,6 +87,8 @@ export type BriefingSource = {
   symbol: string
   interval: Interval
   candles: readonly Candle[]
+  // The ticker's daily candles, for the ATR (a 1d chart's are its candles)
+  daily: readonly Candle[]
   // Its last live price; null with none heard
   price: number | null
   // Whether the chart shows an opening range, and of how many minutes
@@ -249,7 +251,7 @@ export function buildBriefing(
   }
   if (relativeVolume.last_closed === null) missing.push('RVOL of the last closed candle: not available')
 
-  const range = atr(candles)
+  const range = atr(interval === '1d' ? candles : source.daily, candles)
   if (level('VWAP') === null) missing.push('VWAP: not available')
   if (level('ORH') === null) {
     const { status } = openingRange(candles, minutes, interval)
@@ -266,7 +268,7 @@ export function buildBriefing(
   if (!before) missing.push('Previous close: not available')
   if (previousHigh === null) missing.push("Previous day's high and low: not available")
   if (premarketHigh === null) missing.push('Pre-market high and low: not available')
-  if (range === null) missing.push('ATR: needs 15 sessions')
+  if (range === null) missing.push('ATR: needs 15 daily candles')
   if (drawings === undefined) missing.push('Drawings: not loaded')
 
   return {
