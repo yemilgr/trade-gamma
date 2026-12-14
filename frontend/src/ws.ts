@@ -4,6 +4,8 @@ import type { OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
 import { watchLogsMessage, type LogsMessage } from './logs.ts'
+import { fetchFrontendVersion } from './api.ts'
+import { VersionWatch } from './frontendVersion.ts'
 import { CLIENT_ID, prefs } from './prefs.ts'
 import { WATCH_LOADED_MESSAGE, type LoadedMessage } from './loaded.ts'
 import type {
@@ -23,7 +25,8 @@ export type ConnectionStatus = 'active' | 'ib-disconnected' | 'no-backend'
 
 // The indicator's state, and whether it's regular trading hours: null while
 // the backend hasn't said (or /ws is closed)
-export type BackendState = { status: ConnectionStatus; market: Market | null }
+// `outdated`: the frontend's code changed since this page loaded it
+export type BackendState = { status: ConnectionStatus; market: Market | null; outdated: boolean }
 
 // What the client watches: a ticker at a candle interval
 export type Subscription = { symbol: string; interval: Interval }
@@ -151,6 +154,8 @@ export function useBackendSocket(
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
+  const [outdated, setOutdated] = useState(false)
+  const [versions] = useState(() => new VersionWatch())
   const socketRef = useRef<WebSocket | null>(null)
   const subscriptionsRef = useRef<WatchSubscription[]>([])
   const onLiveRef = useRef(onLive)
@@ -173,8 +178,14 @@ export function useBackendSocket(
       socket = opened
       socketRef.current = opened
       opened.onopen = () => {
-        // What the other pages kept while this one wasn't listening, and what waits here
-        void prefs.refresh()
+        // What the other pages kept while this one wasn't listening, and what
+        // waits here; neither from a page of older code, which reloads
+        void fetchFrontendVersion()
+          .then(({ version }) => version, () => undefined)
+          .then((version) => {
+            if (versions.outdated(version)) setOutdated(true)
+            else void prefs.refresh()
+          })
         opened.send(WATCH_ACCOUNT_MESSAGE)
         opened.send(WATCH_LOADED_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
@@ -191,7 +202,8 @@ export function useBackendSocket(
           setStatus(message.ib === 'connected' ? 'active' : 'ib-disconnected')
           setMarket(message.market)
         } else if (message.type === 'kept_state') {
-          prefs.hear(message.key, message.value)
+          if (versions.outdated(message.frontend)) setOutdated(true)
+          else prefs.hear(message.key, message.value)
         } else {
           onLiveRef.current(message)
         }
@@ -217,7 +229,7 @@ export function useBackendSocket(
       }
       socketRef.current = null
     }
-  }, [])
+  }, [versions])
 
   // Opening or closing the sidebar; onopen asks when the socket isn't open yet
   useEffect(() => {
@@ -268,5 +280,5 @@ export function useBackendSocket(
     }
   }, [key])
 
-  return { status, market }
+  return { status, market, outdated }
 }

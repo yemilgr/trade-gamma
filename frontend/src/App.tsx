@@ -1357,7 +1357,7 @@ function App() {
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
-  const { status, market } = useBackendSocket(subscriptions, (message) => {
+  const { status, market, outdated } = useBackendSocket(subscriptions, (message) => {
     if (reloadsCharts(message)) {
       // The settings in force changed (by this page, another or a retry): the charts load again
       setComebacks((n) => n + 1)
@@ -1397,6 +1397,22 @@ function App() {
       setTickers((before) => receive(before, message))
     }
   }, sidebar.open, entryWatch, chainWatch, logsPanel.open)
+  // The frontend's code changed under this page (its hot reload dead): it
+  // reloads before it saves over what an up-to-date page kept, once the
+  // drawings and the watchlist it still holds are saved
+  useEffect(() => {
+    if (!outdated) return
+    const reload = () => {
+      if (drawingsQueue.waiting.length === 0 && watchlistQueue.waiting.length === 0) window.location.reload()
+      else {
+        void drawingsQueue.flush()
+        void watchlistQueue.flush()
+      }
+    }
+    reload()
+    const timer = window.setInterval(reload, 1000)
+    return () => window.clearInterval(timer)
+  }, [outdated, drawingsQueue, watchlistQueue])
   // The trading limits in effect are asked again each time /ws connects: the backend applies the
   // settings kept, with or without a page, so what was in force may have changed
   const previousStatus = useRef(status)

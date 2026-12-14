@@ -97,11 +97,13 @@ def test_the_table_is_added_to_an_existing_database(tmp_path):
 
 
 def kept_messages(ws, count):
-    """The next count kept_state messages heard, whatever else comes between."""
+    """The next count kept_state messages heard, whatever else comes between,
+    without the frontend's version each one carries."""
     found = []
     for _ in range(50):
         message = ws.receive_json()
         if message["type"] == "kept_state":
+            assert message.pop("frontend")
             found.append(message)
             if len(found) == count:
                 return found
@@ -123,6 +125,17 @@ def test_a_write_reaches_every_client_but_the_one_that_made_it(serve, ports):
             {"type": "kept_state", "key": "interval", "value": "5m"},
         ]
         assert kept_messages(a, 1) == [{"type": "kept_state", "key": "interval", "value": "5m"}]
+
+
+def test_a_message_carries_the_frontends_version_the_page_asks_for(serve, ports):
+    with serve(ports.free()) as client, client.websocket_connect("/ws") as ws:
+        version = client.get("/api/frontend-version").json()["version"]
+        put(client, "theme", "dark")
+
+        message = ws.receive_json()
+        while message["type"] != "kept_state":
+            message = ws.receive_json()
+        assert message["frontend"] == version
 
 
 def test_a_write_with_no_client_id_reaches_every_client(serve, ports):

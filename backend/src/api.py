@@ -49,6 +49,7 @@ from .orders import (
 )
 from .refused import Refused
 from .fills import Fills, price_at
+from .frontend_version import SOURCE, frontend_version
 from .rejections import Rejections
 from .loaded import KINDS, Loaded
 from .logbuffer import LogBuffer
@@ -444,8 +445,11 @@ def create_app(
     # not told back to the client that made it
     client_ids: dict[Callable[[dict], None], str] = {}
 
+    def current_frontend() -> str:
+        return frontend_version(frontend if frontend is not None else SOURCE)
+
     def notify_kept_state(key: str, value: Any, writer: str | None):
-        message = {"type": "kept_state", "key": key, "value": value}
+        message = {"type": "kept_state", "key": key, "value": value, "frontend": current_frontend()}
         for send in list(clients):
             if writer is None or client_ids.get(send) != writer:
                 send(message)
@@ -1067,6 +1071,12 @@ def create_app(
     async def delete_drawings(symbol: str):
         """Delete all of the ticker's drawings."""
         await store.delete_drawings(symbol.strip().upper())
+
+    @app.get("/api/frontend-version")
+    async def get_frontend_version() -> dict:
+        """The version of the frontend's code, the one each kept_state message
+        carries too."""
+        return {"version": current_frontend()}
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket, client_id: str | None = None):

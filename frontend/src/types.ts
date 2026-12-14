@@ -374,7 +374,8 @@ export type LiveMessage =
 export type SettingsMessage = { type: 'settings' }
 
 // Another page changed a key of the kept state (ADR 0013); value null: forgotten
-export type KeptStateMessage = { type: 'kept_state'; key: string; value: unknown }
+// `frontend` is the version of the frontend's code (frontendVersion.ts)
+export type KeptStateMessage = { type: 'kept_state'; key: string; value: unknown; frontend?: string }
 
 export type ServerMessage =
   | LoadedMessage

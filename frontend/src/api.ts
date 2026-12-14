@@ -201,6 +201,11 @@ export function fetchKeptState(): Promise<Record<string, unknown>> {
   return get('/api/kept-state')
 }
 
+/** The version of the frontend's code, the backend's read of it (frontendVersion.ts). */
+export function fetchFrontendVersion(): Promise<{ version: string }> {
+  return get('/api/frontend-version')
+}
+
 /** Keeps the value under the key, whole; `clientId` is this page, so the backend doesn't echo it back over /ws. */
 export function keepState(key: string, value: unknown, clientId: string): Promise<void> {
   return write('PUT', `/api/kept-state/${encodeURIComponent(key)}`, { value, client_id: clientId })
