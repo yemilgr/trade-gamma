@@ -4143,6 +4143,68 @@ tr:hover .account-close button:disabled {
   justify-content: flex-start;
 }
 
+.companion-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* The playbook's editor (spec 63) */
+.playbook-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, 100%);
+  height: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-dialog);
+}
+
+.playbook-dialog h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.playbook-dialog textarea {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+}
+
+.playbook-dialog textarea:focus-visible {
+  outline: 1px solid var(--spot);
+}
+
+.playbook-dialog .companion-error {
+  padding: 0;
+  border: none;
+}
+
+.playbook-dialog .confirm-actions {
+  align-items: center;
+}
+
+.playbook-dialog .confirm-actions .playbook-save {
+  border-color: var(--spot);
+  font-weight: 600;
+}
+
+.playbook-dialog .confirm-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* The left edge, dragged to resize; inside the panel, which clips */
 .companion-resize {
   position: absolute;

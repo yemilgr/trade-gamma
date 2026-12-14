@@ -18,6 +18,7 @@ import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
 import { CompanionPanel } from './components/CompanionPanel.tsx'
+import { PlaybookDialog } from './components/PlaybookDialog.tsx'
 import { useAlertSound } from './useAlertSound.ts'
 import { toneSeconds } from './alertSound.ts'
 import { installedVoices, speakAlert } from './speech.ts'
@@ -492,6 +493,8 @@ function App() {
   // The watchlist (spec 23): its sidebar, the symbols as last loaded with each
   // change since, and the changes waiting to be saved in the backend
   const [sidebar, setSidebar] = useState(loadSidebar)
+  // Whether its playbook is being edited (spec 63)
+  const [playbookOpen, setPlaybookOpen] = useState(false)
   // The trading companion's panel (spec 57)
   const [companionPanel, setCompanionPanel] = useState(loadCompanionPanel)
   // The backend's logs (spec 47): the panel, and the entries the backend sent while it's open
@@ -572,7 +575,8 @@ function App() {
     positionAction !== null ||
     closeList !== null ||
     closeDialogOpen ||
-    tabDialogOpen
+    tabDialogOpen ||
+    playbookOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
   const toggleMaximize = () => {
@@ -1940,6 +1944,7 @@ function App() {
       )}
       <ToastStack toasts={toasts} prefs={toastPrefs} onDismiss={dismissToast} />
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
+      {playbookOpen && <PlaybookDialog onClose={() => setPlaybookOpen(false)} />}
       {intervalDialog !== null && (
         <IntervalDialog
           initialText={intervalDialog}
@@ -2223,6 +2228,7 @@ function App() {
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}
           onPremarket={() => void companion.premarket()}
+          onPlaybook={() => setPlaybookOpen(true)}
           onQuestion={companion.question}
           onClose={() => setCompanionPanel((before) => ({ ...before, open: false }))}
         />

@@ -31,6 +31,7 @@ type Props = {
   onOn: (on: boolean) => void
   onAnalyze: () => void
   onPremarket: () => void
+  onPlaybook: () => void
   // Resolves to whether it was answered
   onQuestion: (question: string) => Promise<boolean>
   onClose: () => void
@@ -249,9 +250,14 @@ export function CompanionPanel(props: Props) {
           <RobotGlyph active={on} />
           Companion
         </label>
-        <button type="button" className="logs-button" aria-label="Close companion" onClick={onClose}>
-          ×
-        </button>
+        <div className="companion-head-actions">
+          <button type="button" className="logs-button" aria-haspopup="dialog" onClick={props.onPlaybook}>
+            Playbook
+          </button>
+          <button type="button" className="logs-button" aria-label="Close companion" onClick={onClose}>
+            ×
+          </button>
+        </div>
       </div>
       <div className="companion-tools">
         <button type="button" className="menu-button" disabled={unable} onClick={props.onAnalyze}>

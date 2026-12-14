@@ -25,6 +25,7 @@ from .closing import Closer
 from .companion import (
     Briefing,
     Companion,
+    Playbook,
     Engine,
     EngineError,
     Question,
@@ -1000,6 +1001,15 @@ def create_app(
     async def wake_companion(woken: Wakes):
         """What happened to a ticker, judged if the limits allow a call."""
         return await companion.wake(woken)
+
+    @app.get("/api/companion/playbook")
+    async def read_playbook():
+        """The rules the companion judges by, made from the default if missing."""
+        return Playbook.model_construct(text=companion.read_playbook())
+
+    @app.put("/api/companion/playbook", status_code=204, response_model=None)
+    async def save_playbook(playbook: Playbook):
+        companion.write_playbook(playbook.text)
 
     @app.get("/api/companion/journal")
     async def companion_journal():

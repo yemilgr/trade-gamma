@@ -102,6 +102,29 @@ def test_the_playbook_is_made_from_the_default_and_read_again_at_each_call(analy
     assert playbook.read_text() == "R9. Only sell on Fridays."
 
 
+def test_the_page_reads_the_playbook_and_its_save_is_judged_by(serve, ports, db_path):
+    playbook = db_path.with_name("playbook.md")
+    engine = FakeEngine()
+    with serve(ports.free(), engine=engine) as client:
+        assert "E1." in client.get("/api/companion/playbook").json()["text"]
+        text = "# Mine\n\nR9. Only sell on Fridays.\n"
+        assert client.put("/api/companion/playbook", json={"text": text}).status_code == 204
+        assert client.get("/api/companion/playbook").json() == {"text": text}
+        client.post("/api/companion/analyze", json=BRIEFING)
+    assert text in engine.calls[0][0]
+    assert playbook.read_text() == text
+    assert not playbook.with_name("playbook.md.tmp").exists()
+
+
+@pytest.mark.parametrize("text", ["", " \n\t", "x" * 64_001])
+def test_a_blank_or_huge_playbook_isnt_saved(serve, ports, db_path, text):
+    playbook = db_path.with_name("playbook.md")
+    with serve(ports.free(), engine=FakeEngine()) as client:
+        before = client.get("/api/companion/playbook").json()["text"]
+        assert client.put("/api/companion/playbook", json={"text": text}).status_code == 422
+    assert playbook.read_text(encoding="utf-8") == before
+
+
 def test_a_fenced_answer_is_read(analyze):
     response = analyze(FakeEngine(f"```json\n{answer_with(TAKE_PARTIAL)}\n```"))
     assert recommended(response.json()) == [TAKE_PARTIAL]
@@ -128,6 +151,15 @@ def test_what_stops_the_engine_is_said(analyze):
     response = analyze(FakeEngine(EngineError("Claude Code isn't installed")))
     assert response.status_code == 503
     assert response.json() == {"error": "Claude Code isn't installed"}
+
+
+def test_the_page_is_told_a_playbook_cant_be_read(serve, ports, db_path):
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db_path.with_name("playbook.md").write_bytes(b"Regla \xe9")
+    with serve(ports.free(), engine=FakeEngine()) as client:
+        response = client.get("/api/companion/playbook")
+    assert response.status_code == 503
+    assert response.json()["error"].startswith("The playbook couldn't be read")
 
 
 def test_a_playbook_that_cant_be_read_is_said(analyze, db_path):

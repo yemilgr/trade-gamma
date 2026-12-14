@@ -196,6 +196,15 @@ export function clearLogs(): Promise<void> {
   return write('DELETE', '/api/logs')
 }
 
+/** The rules the companion judges by (spec 63). */
+export function fetchPlaybook(): Promise<{ text: string }> {
+  return get('/api/companion/playbook')
+}
+
+export function savePlaybook(text: string): Promise<void> {
+  return write('PUT', '/api/companion/playbook', { text })
+}
+
 /** Everything the backend keeps for the page (ADR 0013): the kept state's keys and their values. */
 export function fetchKeptState(): Promise<Record<string, unknown>> {
   return get('/api/kept-state')

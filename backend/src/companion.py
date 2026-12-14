@@ -91,6 +91,13 @@ class Wakes(BaseModel):
     wakes: list[Wake] = Field(min_length=1)
 
 
+class Playbook(BaseModel):
+    """The playbook's text, as the page shows and saves it. It goes whole with
+    every call, so it's held to a size."""
+
+    text: Annotated[str, StringConstraints(max_length=64_000, pattern=r"\S")]
+
+
 class Exchange(BaseModel):
     """A question of the user's and the companion's answer."""
 
@@ -443,7 +450,7 @@ class Companion:
     async def _ask[A: BaseModel](self, instructions: str, prompt: str, shape: type[A]) -> A:
         """The engine's answer to prompt, told instructions, the schema of
         shape and the playbook; UnreadableAnswer if it isn't of that shape."""
-        system = f"{instructions}{json.dumps(shape.model_json_schema())}\n\n{self._playbook()}"
+        system = f"{instructions}{json.dumps(shape.model_json_schema())}\n\n{self.read_playbook()}"
         text = await self.engine.ask(system, prompt)
         try:
             return shape.model_validate_json(_unfenced(text))
@@ -453,7 +460,7 @@ class Companion:
             log.warning("The companion's answer couldn't be read: %s", wrong)
             raise UnreadableAnswer("The companion's answer couldn't be read") from None
 
-    def _playbook(self) -> str:
+    def read_playbook(self) -> str:
         """The user's playbook, read again at each call."""
         try:
             if not self.playbook.exists():
@@ -462,3 +469,13 @@ class Companion:
             return self.playbook.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise EngineError(f"The playbook couldn't be read: {error}") from error
+
+    def write_playbook(self, text: str):
+        """Replaces the user's playbook; the next call reads it."""
+        partial = self.playbook.with_name(f"{self.playbook.name}.tmp")
+        try:
+            self.playbook.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_text(text, encoding="utf-8")
+            partial.replace(self.playbook)
+        except OSError as error:
+            raise EngineError(f"The playbook couldn't be saved: {error}") from error

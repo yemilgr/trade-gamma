@@ -10,7 +10,7 @@ Un agente de IA en un panel lateral que mira el precio, el GEX, el volumen y las
 - Vigila los tickers que los gráficos muestran en vivo y las tenencias abiertas. El ticker de una opción es su subyacente.
 - Una tenencia cuyo ticker no está en ningún gráfico se analiza solo con los datos de la cuenta, y la Recomendación lo dice.
 - Solo funciona con la app abierta, en la sesión regular (9:30–16:00 ET) y con datos `live`. La excepción es el **Pre-market brief**, que se pide antes de la apertura.
-- **Fuera**: ejecutar órdenes, dibujar un Bracket pendiente desde una Recomendación, herramientas del agente, noticias, calendario económico, las skills de [claude-trading-skills](https://github.com/tradermonty/claude-trading-skills) (están pensadas para swing; solo se toman ideas para el Playbook), editor del Playbook dentro de la app, estadísticas del diario más allá del resumen del día, after-hours.
+- **Fuera**: ejecutar órdenes, dibujar un Bracket pendiente desde una Recomendación, herramientas del agente, noticias, calendario económico, las skills de [claude-trading-skills](https://github.com/tradermonty/claude-trading-skills) (están pensadas para swing; solo se toman ideas para el Playbook), editor del Playbook dentro de la app (llega después, en el [spec 63](../63-editor-del-playbook/spec.md)), estadísticas del diario más allá del resumen del día, after-hours.
 
 ## Motor
 
@@ -82,7 +82,7 @@ Límites, aplicados por el backend y ajustables en Settings (grupo **AI Companio
 
 ## Playbook
 
-- Un Markdown junto a la base de datos (`playbook.md`, en la carpeta de `DB_PATH`). El usuario lo edita con su editor y se relee en cada llamada.
+- Un Markdown junto a la base de datos (`playbook.md`, en la carpeta de `DB_PATH`). El usuario lo edita desde el panel (spec 63) o con su editor, y se relee en cada llamada.
 - Si no existe, se crea a partir del [borrador](../../backend/src/playbook_default.md).
 - Cada regla tiene un identificador (`E1`, `S2`…) que la Recomendación cita.
 
