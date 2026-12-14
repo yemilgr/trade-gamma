@@ -1,13 +1,14 @@
 import { prefs } from './prefs.ts'
+import type { Metric } from './types.ts'
 
 // What the GEX profile draws over the chart, each on or off: its bars (and
-// whether they're composite), each
-// expiration's major levels, the zero gamma (with its zones) and the 1st
-// expiration's expected move
+// whether they're composite), each expiration's major levels, the zero gamma
+// (with its zones) and the 1st expiration's expected move
 
 export type GexLayers = {
   bars: boolean
-  // The bars show VOL and OI at once, a segment each; off unless turned on
+  // Both metrics are chosen: the bars show VOL and OI at once, a segment each.
+  // Off unless turned on
   composite: boolean
   // The 1st expiration's and the 2nd's
   majors: [boolean, boolean]
@@ -17,6 +18,21 @@ export type GexLayers = {
 
 // The kept state's key (ADR 0013)
 const KEY = 'gex-layers'
+
+/**
+ * The metrics once the menu's button of one of them is pressed. VOL and OI can
+ * both be on, for composite bars: the other one joins `metric`, which stays the
+ * one the levels and the rest are of; with both, the one pressed goes. One is
+ * always on.
+ */
+export function pressMetric(
+  metric: Metric,
+  composite: boolean,
+  pressed: Metric,
+): { metric: Metric; composite: boolean } {
+  if (composite) return { metric: pressed === 'VOL' ? 'OI' : 'VOL', composite: false }
+  return { metric, composite: pressed !== metric }
+}
 
 /**
  * The layers kept: as at first (all on but the composite bars) if it keeps

@@ -1826,7 +1826,9 @@ function App() {
           onSession={(date) => activeChart()?.showSession(date)}
           onProfile={(label) => activeChart()?.showProfile(label)}
           onInterval={applyInterval}
-          onMetric={(metric) => changeActive({ metric })}
+          onMetric={(metric, composite) =>
+            changeActive({ metric, gex: { ...activeConfig.gex, composite } })
+          }
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}
           onIndicatorLayers={(indicators) => changeActive({ indicators })}

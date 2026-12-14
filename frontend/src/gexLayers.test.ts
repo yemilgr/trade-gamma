@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { loadGexLayers, saveGexLayers, type GexLayers } from './gexLayers.ts'
+import { loadGexLayers, pressMetric, saveGexLayers, type GexLayers } from './gexLayers.ts'
 import { stubStorage } from './prefsTestStorage.ts'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -55,5 +55,22 @@ describe('the GEX layers kept in the browser', () => {
     stubStorage('throws')
     expect(loadGexLayers()).toEqual(AT_FIRST)
     expect(() => saveGexLayers(AT_FIRST)).not.toThrow()
+  })
+})
+
+describe('the metric buttons', () => {
+  test('the other metric joins the chosen one, which stays the chosen one', () => {
+    expect(pressMetric('VOL', false, 'OI')).toEqual({ metric: 'VOL', composite: true })
+    expect(pressMetric('OI', false, 'VOL')).toEqual({ metric: 'OI', composite: true })
+  })
+
+  test('with both, the one pressed goes and the other is left', () => {
+    expect(pressMetric('VOL', true, 'VOL')).toEqual({ metric: 'OI', composite: false })
+    expect(pressMetric('VOL', true, 'OI')).toEqual({ metric: 'VOL', composite: false })
+    expect(pressMetric('OI', true, 'OI')).toEqual({ metric: 'VOL', composite: false })
+  })
+
+  test('the only one pressed stays', () => {
+    expect(pressMetric('OI', false, 'OI')).toEqual({ metric: 'OI', composite: false })
   })
 })

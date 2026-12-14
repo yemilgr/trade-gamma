@@ -42,8 +42,8 @@ El movimiento esperado y el alcance de la escala de precios (todos los strikes) 
 
 ## Activación
 
-- Interruptor **composite bars** en el menú **gex**, bajo **bars**, **apagado** por defecto. Su muestra es una barra de dos colores.
-- Con **bars** apagado, el interruptor se ve deshabilitado y conserva su valor.
+- Sin interruptor propio: los botones **VOL** y **OI** de la métrica, en el menú **gex**, pueden estar marcados a la vez, y entonces las barras son compuestas. Con una marcada, pulsar la otra la añade; con las dos, pulsar una la quita; siempre queda una. (Cambiado el 2026-12-14: antes era un interruptor **composite bars**.)
+- La métrica elegida (la de «Lo que no cambia») es la que estaba marcada antes de añadir la otra. El botón del menú resume `VOL+OI`, y la muestra de **bars** es de dos colores.
 - Es una capa más del GEX (`GexLayers.composite`): se guarda por gráfico en la disposición y la sincroniza **Sync charts → GEX**. A diferencia de las demás capas, lo que no tenga valor guardado queda apagado.
 - Apagado, las barras se dibujan como hoy.
 
