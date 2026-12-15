@@ -1,6 +1,6 @@
 # 01 — Barra superior en pantallas estrechas
 
-Status: needs-triage
+Status: wontfix
 Blocked by: —
 
 Vocabulario: [GLOSSARY.md](../../../GLOSSARY.md). Relacionado: `docs/SPEC.md` §8.1 (layout de la barra superior).
@@ -46,3 +46,7 @@ Se vio al comprobar el ticket 01 de la feature 04. Ya pasaba antes; no lo causó
 - [ ] Comprobado en el navegador a 1280 px, al ancho mínimo acordado y en uno intermedio, con un aviso largo y con un error.
 - [ ] `docs/SPEC.md` §8.1 actualizado.
 - [ ] Pasan `npm run typecheck` y `npm run lint`.
+
+## Comments
+
+- 2026-12-15: **Cerrado por el usuario, sin hacer.** No se llegó a decidir el ancho mínimo. Las medidas de arriba son de octubre; la barra ha cambiado desde entonces, así que habría que repetirlas si se retoma.
