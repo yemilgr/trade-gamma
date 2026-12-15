@@ -1,6 +1,6 @@
 # 43 — Market internals (TICK and TRIN)
 
-Date: 2026-11-17 · Status: implemented on branch `spec-43-market-internals` (tickets 01–07, 09); 08 pending the user's subscription
+Date: 2026-11-17 · Status: implemented (tickets 01–07, 09) and removed on 2026-11-19 (`ea3d19f`) because it slowed the charts down; 08 wontfix. Spec 65 takes the internals up again
 
 Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md) (**market internals**, **TICK**, **TRIN**, **ADD**, **VOLD**, **indicator**, **interval**, **session**). Model: [`12-indicadores`](../12-indicadores/spec.md) and RVOL's / CVD's own panes ([`42-cvd`](../42-cvd/spec.md)). Replaces the TODO items "Internos del mercado como indicador" and "Franja de internals".
 

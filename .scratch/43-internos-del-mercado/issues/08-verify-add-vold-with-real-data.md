@@ -4,10 +4,14 @@
 
 **Blocked by:** 04, 05, and the user having the subscription
 
-**Status:** ready-for-human
+**Status:** wontfix
 
 - [ ] The user has subscribed to whatever delivers `AD-NYSE` and `VOL-NYSE`, and says so.
 - [ ] With the market open, the probe prints `bid` and `ask` for both indices.
 - [ ] ADD and VOLD in the app match TWS's within a few seconds, during at least one session.
 - [ ] If not, the mapping or the units are corrected in 04 and 05 with tests that reproduce what IB really sends.
 - [ ] The spec's "unverified" notes and the glossary's "todavía no se muestra" are removed.
+
+## Comments
+
+Closed (2026-12-15) at the user's decision: ADD and VOLD left the app on 2026-11-19 with the rest of spec 43 (`ea3d19f`), so there is nothing in it to check. The question about IB's data is answered for the Market Internals Score in [65/01](../../65-puntuacion-de-internos/issues/01-comprobar-ad-y-vol.md): with the subscriptions in place, IB sends both, with advancing issues or up volume in `bid` and declining issues or down volume in `ask`, as its docs say.
