@@ -2057,6 +2057,7 @@ function App() {
           kind={openOrder.kind}
           auto={openOrder.auto}
           mode={account?.available ? account.mode : null}
+          riskSet={limits?.sharesRisk != null}
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}
           onWatch={watchEntry}

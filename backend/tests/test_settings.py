@@ -74,7 +74,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 
 def test_there_are_the_tables_31_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 35
+    assert len(FIELDS) == 37
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -193,10 +193,12 @@ def test_replace_says_which_fields_changed_in_effect():
 
 
 TRADING_PERCENTS = ["order_budget_percent", "daily_loss_percent", "order_sl_percent", "order_tp_percent",
-                    "opt_budget_percent", "opt_sl_percent", "opt_tp_percent"]
+                    "opt_budget_percent", "opt_sl_percent", "opt_tp_percent",
+                    "order_risk_percent", "order_tp_r"]
 
 
-@pytest.mark.parametrize("field", ["order_budget_percent", "daily_loss_percent", "opt_budget_percent"])
+@pytest.mark.parametrize("field", ["order_budget_percent", "daily_loss_percent", "opt_budget_percent",
+                                   "order_risk_percent", "order_tp_r"])
 def test_the_budget_and_the_loss_limit_are_over_0_up_to_100(field):
     assert validate({field: 0.1}) == {field: 0.1}
     assert validate({field: 100}) == {field: 100}
@@ -265,7 +267,7 @@ def test_no_trading_setting_reloads_the_charts_nor_refreshes_a_consumer():
     from src.api import GEX_FIELDS, VISIBLE_FIELDS
 
     trading = {name for name in FIELDS if name.startswith("order_") or name in TRADING_NAMES}
-    assert len(trading) == 12
+    assert len(trading) == 14
     assert not trading & VISIBLE_FIELDS
     assert not trading & GEX_FIELDS
 

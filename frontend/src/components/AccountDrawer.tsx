@@ -278,7 +278,7 @@ function AccountHeader({
         </Field>
         <Field
           label="Shares budget"
-          title="What a share order spends when no quantity is typed: a percent of cash"
+          title="What a share order spends when no quantity is typed (the most it spends, with a Risk % set): a percent of cash"
         >
           <LimitText
             percent={limits?.sharesBudget ?? null}

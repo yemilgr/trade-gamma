@@ -24,7 +24,13 @@ import {
   requestOf,
   sideOf,
   openAction,
+  describeCap,
   describeLeg,
+  describeRisk,
+  describeTarget,
+  liveProblem,
+  parseStop,
+  quantityPlaceholder,
   type Chain,
   chainConIds,
   chainDelta,
@@ -45,6 +51,8 @@ type Props = {
   auto?: boolean
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
+  // Whether a Risk is set (spec 51): it sizes a blank quantity of shares
+  riskSet: boolean
   onClose: () => void
   // The live quote of the instrument asked for through onWatch
   quote: EntryQuote | null
@@ -56,7 +64,7 @@ type Props = {
   onWatchChain: (target: ChainWatch | null) => void
 }
 
-// What the backend answered for the quantity typed (its text, trimmed)
+// What the backend answered for what's typed (its texts, trimmed, and the contract)
 type Answer = { key: string; preview: OpenPreview | null; refusal: string | null }
 
 // How long after the last key the preview is asked for
@@ -64,7 +72,8 @@ const PREVIEW_DELAY_MS = 250
 
 /**
  * The Open dialog (spec 25): the preview of what would be sent, a quantity
- * (blank is the Budget's) and Confirm, which places the order with its
+ * (blank is the Risk's or the Budget's), the price of the stop for shares
+ * (blank is the settings') and Confirm, which places the order with its
  * Bracket and closes once IB accepts it. The backend's refusals show under
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
@@ -74,6 +83,7 @@ export function OpenDialog({
   kind,
   auto = false,
   mode,
+  riskSet,
   onClose,
   quote,
   onWatch,
@@ -84,6 +94,7 @@ export function OpenDialog({
   const action = openAction(kind)
   const isOption = kind === 'call' || kind === 'put'
   const [text, setText] = useState('')
+  const [stopText, setStopText] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [sending, setSending] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
@@ -99,7 +110,16 @@ export function OpenDialog({
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const quantity = parseQuantity(text)
-  const key = text.trim()
+  const stop = parseStop(stopText)
+  const key = `${text.trim()}|${stopText.trim()}`
+  const requestNow = () =>
+    requestOf(
+      kind,
+      symbol,
+      quantity.type === 'quantity' ? quantity.value : null,
+      conId,
+      stop.type === 'price' ? stop.value : null,
+    )
 
   useEffect(() => {
     input.current?.focus()
@@ -139,13 +159,13 @@ export function OpenDialog({
   // A message heard for another underlying isn't this chain's
   const liveChain = chainQuotes?.symbol === symbol.trim().toUpperCase() ? chainQuotes : null
 
-  // The preview of the quantity typed, a moment after the last key; one
-  // that comes late for another quantity isn't shown
+  // The preview of the quantity and the stop typed, a moment after the last
+  // key; one that comes late for others isn't shown
   useEffect(() => {
-    if (quantity.type === 'invalid' || !ready || (manual && conId === undefined)) return
+    if (quantity.type === 'invalid' || stop.type === 'invalid' || !ready || (manual && conId === undefined)) return
     let current = true
     const asked = window.setTimeout(() => {
-      previewOpen(requestOf(kind, symbol, quantity.type === 'quantity' ? quantity.value : null, conId)).then(
+      previewOpen(requestNow()).then(
         (preview) => current && setAnswer({ key: `${key}|${conId ?? ''}`, preview, refusal: null }),
         (error) => current && setAnswer({ key: `${key}|${conId ?? ''}`, preview: null, refusal: reasonOf(error) }),
       )
@@ -154,7 +174,7 @@ export function OpenDialog({
       current = false
       window.clearTimeout(asked)
     }
-    // quantity is read through key
+    // quantity and stop are read through key
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, kind, key, ready, conId])
 
@@ -182,27 +202,30 @@ export function OpenDialog({
           delta: chainDelta(manual, liveChain?.quotes ?? null, preview.option.con_id) ?? preview.option.delta,
         }
       : preview?.option
+  const cap = preview && describeCap(preview)
   // The underlying's: the manual chain says it too, while a pick is previewed
   const iv = describeIv(symbol, recorded ?? manual)
   const stale = price !== null && live?.stale === true
   const problem =
     quantity.type === 'invalid'
       ? 'Quantity must be a whole number above 0'
-      : mode === null
-        ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
-        : (refusal ?? chain.failure ?? shown?.refusal)
-  const loading = quantity.type !== 'invalid' && chain.failure === null && shown === null
+      : stop.type === 'invalid'
+        ? 'Stop price must be a number above 0'
+        : mode === null
+          ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
+          : (refusal ?? chain.failure ?? shown?.refusal ?? (preview && liveProblem(preview)))
+  const loading = quantity.type !== 'invalid' && stop.type !== 'invalid' && chain.failure === null && shown === null
 
   const close = () => {
     if (!sendingRef.current) onClose()
   }
 
   const confirm = () => {
-    if (sendingRef.current || !canConfirm({ preview, quantity, sending, mode })) return
+    if (sendingRef.current || !canConfirm({ preview, quantity, stop, sending, mode })) return
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
-    placeOpen(requestOf(kind, symbol, quantity.type === 'quantity' ? quantity.value : null, conId)).then(
+    placeOpen(requestNow()).then(
       () => {
         sendingRef.current = false
         onClose()
@@ -217,7 +240,7 @@ export function OpenDialog({
 
   // Sends once the preview is valid; a refusal stays, with Cancel
   useEffect(() => {
-    if (!autoConfirms({ auto, fired: firedRef.current, refusal, preview, quantity, sending, mode })) return
+    if (!autoConfirms({ auto, fired: firedRef.current, refusal, preview, quantity, stop, sending, mode })) return
     firedRef.current = true
     confirm()
     // confirm reads the same state
@@ -275,7 +298,7 @@ export function OpenDialog({
             ref={input}
             id={`${id}-quantity`}
             value={text}
-            placeholder="from Budget"
+            placeholder={quantityPlaceholder(kind, riskSet)}
             inputMode="numeric"
             autoComplete="off"
             spellCheck={false}
@@ -284,6 +307,22 @@ export function OpenDialog({
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+        )}
+        {!auto && !isOption && (
+          <label className="open-dialog-field" htmlFor={`${id}-stop`}>
+            Stop price
+            <input
+              id={`${id}-stop`}
+              value={stopText}
+              placeholder="optional"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={sending}
+              aria-invalid={stop.type === 'invalid'}
+              onChange={(event) => setStopText(event.target.value)}
+            />
+          </label>
         )}
         <dl className="open-dialog-preview" aria-live="polite">
           {isOption && (
@@ -306,11 +345,26 @@ export function OpenDialog({
             )}
           </dd>
           <dt>Cost</dt>
-          <dd>{preview ? describeCost(preview) : loading ? 'loading…' : '--'}</dd>
+          <dd>
+            {preview ? describeCost(preview) : loading ? 'loading…' : '--'}
+            {cap && <div className="open-dialog-note">{cap}</div>}
+          </dd>
+          {!isOption && (
+            <>
+              <dt>Risk</dt>
+              <dd>{(preview && describeRisk(preview)) ?? '--'}</dd>
+            </>
+          )}
           <dt>Stop loss</dt>
           <dd>{describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}</dd>
           <dt>Take profit</dt>
-          <dd>{describeLeg(preview?.take_profit ?? null, preview?.take_profit_percent ?? null, 'target')}</dd>
+          <dd>{preview ? describeTarget(preview) : '--'}</dd>
+          {preview?.loss_at_stop != null && (
+            <>
+              <dt>Loss at stop</dt>
+              <dd>{formatDollars(preview.loss_at_stop)}</dd>
+            </>
+          )}
           {iv.measures.map((measure) => (
             <Fragment key={measure.label}>
               <dt>{measure.label}</dt>
@@ -336,7 +390,7 @@ export function OpenDialog({
             <button
               type="submit"
               className={`confirm-go open-${side}`}
-              disabled={!canConfirm({ preview, quantity, sending, mode })}
+              disabled={!canConfirm({ preview, quantity, stop, sending, mode })}
             >
               {sending ? 'Sending…' : 'Confirm'}
             </button>

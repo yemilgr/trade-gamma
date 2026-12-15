@@ -1,6 +1,6 @@
 # 51 · Riesgo en las Aperturas de acciones
 
-Status: ready-for-agent
+Status: implemented; the PAPER check (ticket 04) is pending
 
 Replica en trade-gamma el spec 05 de trade-kit (`../trade-kit/.scratch/05-risk-sizing-stocks/spec.md`), con lo que aquí ya hay: vista previa en vivo y Ajustes. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Riesgo**, **Cantidad por riesgo**, **Cantidad automática**, **Presupuesto**, **Apertura larga / corta**, **Bracket**, **Límite de pérdida diaria**). ADR: [0006](../../docs/adr/0006-trading-from-the-app.md) (reglas en el backend), [0011](../../docs/adr/0011-open-without-confirmation.md) (Ctrl+Shift), [0005](../../docs/adr/0005-settings-in-the-browser.md) (valor del entorno y anulación). Sin ADR nuevo: se desactiva dejando el ajuste vacío. Todo el texto de la UI en inglés (ADR 0001).
 

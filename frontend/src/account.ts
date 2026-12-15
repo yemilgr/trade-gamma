@@ -507,6 +507,8 @@ export function accountSummary(message: AccountMessage | null): string {
 export type TradingLimits = {
   dailyLoss: number | null;
   sharesBudget: number | null;
+  // What a share order with no quantity loses at its stop (spec 51)
+  sharesRisk: number | null;
   optionsBudget: number | null;
 };
 
@@ -519,6 +521,7 @@ export function limitsOf(effective: Values): TradingLimits {
   return {
     dailyLoss: percentOf(effective.daily_loss_percent),
     sharesBudget: percentOf(effective.order_budget_percent),
+    sharesRisk: percentOf(effective.order_risk_percent),
     optionsBudget: percentOf(effective.opt_budget_percent),
   };
 }

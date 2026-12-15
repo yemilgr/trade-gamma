@@ -66,6 +66,8 @@ Se quita `readonly=True`. Guardarraíl como trade-kit: con un puerto paper y uno
 | Order type (`ORDER_TYPE`) | `MKT`, `LMT` | por defecto `LMT` |
 | Stop loss % (`ORDER_SL_PERCENT`) | 0–100, opcional | |
 | Take profit % (`ORDER_TP_PERCENT`) | 0–100, opcional | |
+| Risk % (`ORDER_RISK_PERCENT`) | 0–100 (exclusive 0), opcional | solo acciones: dimensiona la cantidad en blanco por el stop ([spec 51](../51-riesgo-en-acciones/spec.md)) |
+| Take profit (× stop distance) (`ORDER_TP_R`) | 0–100 (exclusive 0), opcional | solo acciones: con un stop, sustituye a Take profit % (spec 51) |
 | Contract selection (`OPT_SELECTION`) | `auto`, `manual` | por defecto `auto` |
 
 Mismo mecanismo de valor del entorno y anulación (ADR 0005). Las reglas las aplica siempre el backend: la página solo envía el conjunto, como con los demás. Los ajustes viven en el navegador: en uno nuevo, sin Límite de pérdida diaria, no se abre nada.

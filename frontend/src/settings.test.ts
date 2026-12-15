@@ -50,9 +50,11 @@ describe('the table', () => {
       'log_level',
       'daily_loss_percent',
       'order_budget_percent',
+      'order_risk_percent',
       'order_type',
       'order_sl_percent',
       'order_tp_percent',
+      'order_tp_r',
       'opt_budget_percent',
       'opt_order_type',
       'opt_sl_percent',
@@ -153,7 +155,7 @@ describe('parseSetting', () => {
     expect(error('log_level', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
   })
 
-  it.each(['order_budget_percent', 'daily_loss_percent'] as const)('%s is over 0 up to 100', (key) => {
+  it.each(['order_budget_percent', 'daily_loss_percent', 'order_risk_percent', 'order_tp_r'] as const)('%s is over 0 up to 100', (key) => {
     expect(ok(key, '0.1')).toBe(0.1)
     expect(ok(key, '100')).toBe(100)
     const message = 'Enter a number over 0, up to 100'
@@ -202,7 +204,14 @@ describe('the Trading tabs', () => {
     expect(tabsOf('Trading')).toEqual(['General', 'Shares', 'Options'])
     const keysOf = (tab: string) => SETTINGS.filter((s) => s.section === 'Trading' && s.tab === tab).map((s) => s.key)
     expect(keysOf('General')).toEqual(['daily_loss_percent'])
-    expect(keysOf('Shares')).toEqual(['order_budget_percent', 'order_type', 'order_sl_percent', 'order_tp_percent'])
+    expect(keysOf('Shares')).toEqual([
+      'order_budget_percent',
+      'order_risk_percent',
+      'order_type',
+      'order_sl_percent',
+      'order_tp_percent',
+      'order_tp_r',
+    ])
     expect(keysOf('Options')).toEqual([
       'opt_budget_percent',
       'opt_order_type',
@@ -373,7 +382,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(35)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(37)
   })
 
   it('writes a value as a control holds it', () => {

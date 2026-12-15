@@ -80,6 +80,14 @@ def test_the_preview_sizes_a_long_open_from_the_budget_at_the_ask_and_sends_noth
         "stop_loss_percent": 1.0,
         "take_profit_percent": 2.0,
         "tick": 0.01,
+        # Spec 51: no Stop price typed and no Risk set
+        "stop_price": None,
+        "take_profit_multiple": None,
+        "loss_at_stop": 2.0,
+        "risk": None,
+        "sized_by": "budget",
+        "cap": None,
+        "caps": None,
     }
     assert ib.placed == []
 

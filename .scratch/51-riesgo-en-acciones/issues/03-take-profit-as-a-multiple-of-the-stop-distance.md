@@ -4,14 +4,14 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Setting `Take profit (× stop distance)` (`ORDER_TP_R`): number > 0 and ≤ 100, decimals, empty = off; environment value and override; options don't inherit it
-- [ ] Target for a long and a short at 2× from a typed stop and from a `Stop loss %` stop, on the tick, placed on IB as the TP leg
-- [ ] No stop → the `Take profit %` target, or none
-- [ ] A target ≤ 0 or under one tick (a short with a far stop) is refused and nothing is sent
-- [ ] The preview answers `take_profit_multiple` (the multiple applied, or null)
-- [ ] Dialog model: the target's description and its live recalculation from the entry (and from a `Stop loss %` stop that moves with it)
-- [ ] Option Opens keep their percent target
-- [ ] pytest (`test_risk_sizing.py` or its own file, `test_config.py`, `test_settings.py`) and vitest (`openOrder.test.ts`)
-- [ ] Docs: `docs/ARCHITECTURE.md`, `backend/.env.example` (commented out), spec 25's settings table
+- [x] Setting `Take profit (× stop distance)` (`ORDER_TP_R`): number > 0 and ≤ 100, decimals, empty = off; environment value and override; options don't inherit it
+- [x] Target for a long and a short at 2× from a typed stop and from a `Stop loss %` stop, on the tick, placed on IB as the TP leg
+- [x] No stop → the `Take profit %` target, or none
+- [x] A target ≤ 0 or under one tick (a short with a far stop) is refused and nothing is sent
+- [x] The preview answers `take_profit_multiple` (the multiple applied, or null)
+- [x] Dialog model: the target's description and its live recalculation from the entry (and from a `Stop loss %` stop that moves with it)
+- [x] Option Opens keep their percent target
+- [x] pytest (`test_risk_sizing.py` or its own file, `test_config.py`, `test_settings.py`) and vitest (`openOrder.test.ts`)
+- [x] Docs: `docs/ARCHITECTURE.md`, `backend/.env.example` (commented out), spec 25's settings table

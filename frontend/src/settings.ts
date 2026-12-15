@@ -25,6 +25,8 @@ export type SettingKey =
   | 'order_type'
   | 'order_sl_percent'
   | 'order_tp_percent'
+  | 'order_risk_percent'
+  | 'order_tp_r'
   | 'opt_budget_percent'
   | 'opt_order_type'
   | 'opt_sl_percent'
@@ -215,6 +217,18 @@ export const SETTINGS: readonly Setting[] = [
     effect: 'Read at each order · Unset: no opening by budget',
   },
   {
+    key: 'order_risk_percent', env: 'ORDER_RISK_PERCENT',
+    section: 'Trading',
+    tab: 'Shares',
+    label: 'Risk %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'What a blank quantity loses at its stop, of the net liquidation. The Budget is then the most the position costs',
+    effect: 'Read at each order · Unset: a blank quantity is sized by the Budget',
+  },
+  {
     key: 'order_type', env: 'ORDER_TYPE',
     section: 'Trading',
     tab: 'Shares',
@@ -242,6 +256,18 @@ export const SETTINGS: readonly Setting[] = [
     min: 0,
     max: 100,
     effect: 'Read at each order · Unset: no take profit',
+  },
+  {
+    key: 'order_tp_r', env: 'ORDER_TP_R',
+    section: 'Trading',
+    tab: 'Shares',
+    label: 'Take profit (× stop distance)',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'With a stop, instead of Take profit %: 2 puts the target twice as far from the entry as the stop',
+    effect: 'Read at each order · Unset: Take profit % is used',
   },
   {
     key: 'opt_budget_percent', env: 'OPT_BUDGET_PERCENT',

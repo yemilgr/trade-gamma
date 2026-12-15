@@ -34,6 +34,13 @@ import {
   watchTarget,
   legPrice,
   withLivePrice,
+  describeCap,
+  describeRisk,
+  describeTarget,
+  liveProblem,
+  parseStop,
+  quantityPlaceholder,
+  riskQuantity,
 } from "./openOrder.ts";
 
 const PREVIEW: OpenPreview = {
@@ -148,6 +155,7 @@ describe("autoConfirms", () => {
     refusal: null,
     preview: PREVIEW,
     quantity: { type: "blank" } as const,
+    stop: { type: "blank" } as const,
     sending: false,
     mode: "paper",
   } as const;
@@ -170,6 +178,7 @@ describe("canConfirm", () => {
   const ready = {
     preview: PREVIEW,
     quantity: { type: "blank" } as const,
+    stop: { type: "blank" } as const,
     sending: false,
     mode: "paper",
   } as const;
@@ -554,5 +563,166 @@ describe("the chain's volume and score", () => {
     const c = { ...row(3, 102), score: null };
     expect(sortedRows([a, c, b], "score").map((x) => x.con_id)).toEqual([2, 1, 3]);
     expect(sortedRows([a, c, b], "strike").map((x) => x.con_id)).toEqual([3, 2, 1]);
+  });
+});
+
+// Spec 51: a long of 50 at 200 with the stop typed at 198, 500 shares by the Risk, cut by the Budget
+const SIZED: OpenPreview = {
+  ...PREVIEW,
+  entry: 200,
+  quantity: 50,
+  cost: 10_000,
+  stop_loss: 198,
+  take_profit: 204,
+  stop_loss_percent: null,
+  take_profit_percent: null,
+  stop_price: 198,
+  take_profit_multiple: 2,
+  loss_at_stop: 100,
+  risk: { dollars: 1000, percent: 1 },
+  sized_by: "risk",
+  cap: { by: "budget", dollars: 10_000 },
+  caps: { budget: 10_000, buying_power: 50_000 },
+};
+
+describe("the Stop price field", () => {
+  test("blank, a price over 0, or invalid", () => {
+    expect(parseStop("  ")).toEqual({ type: "blank" });
+    expect(parseStop(" 198.5 ")).toEqual({ type: "price", value: 198.5 });
+    expect(parseStop("198.")).toEqual({ type: "price", value: 198 });
+    expect(parseStop(".5")).toEqual({ type: "price", value: 0.5 });
+    for (const bad of ["0", "0.00", "-5", "abc", "1,200", "1e3", ".", "1.2.3"])
+      expect(parseStop(bad)).toEqual({ type: "invalid" });
+  });
+
+  test("goes in the request of shares, and not at all when blank", () => {
+    expect(requestOf("long", "SPY", null, undefined, 198)).toEqual({
+      symbol: "SPY",
+      side: "long",
+      quantity: null,
+      stop_price: 198,
+    });
+    expect(requestOf("short", "SPY", 5)).not.toHaveProperty("stop_price");
+    expect(requestOf("call", "SPY", 1, 9, 198)).not.toHaveProperty("stop_price");
+  });
+
+  test("an invalid one disables Confirm", () => {
+    const ready = { preview: SIZED, quantity: { type: "blank" }, sending: false, mode: "paper" } as const;
+    expect(canConfirm({ ...ready, stop: { type: "price", value: 198 } })).toBe(true);
+    expect(canConfirm({ ...ready, stop: { type: "invalid" } })).toBe(false);
+  });
+});
+
+describe("the Risk in the dialog", () => {
+  test("the empty quantity says what sizes it, an option's always the Budget", () => {
+    expect(quantityPlaceholder("long", true)).toBe("auto (risk)");
+    expect(quantityPlaceholder("short", false)).toBe("from Budget");
+    expect(quantityPlaceholder("call", true)).toBe("from Budget");
+  });
+
+  test("its line: dollars, percent and distance, N/A, Off, or none for an option", () => {
+    expect(describeRisk(SIZED)).toBe("$1,000.00 (1%) · $2.00/share");
+    expect(describeRisk({ ...SIZED, stop_loss: null })).toBe("$1,000.00 (1%)");
+    expect(describeRisk({ ...SIZED, risk: { dollars: null, percent: 0.5 } })).toBe("N/A (0.5%, no net liquidation)");
+    expect(describeRisk({ ...SIZED, risk: null })).toBe("Off");
+    expect(describeRisk(PREVIEW)).toBeNull();
+  });
+
+  test("the cap that cut it", () => {
+    expect(describeCap(SIZED)).toBe("capped by Budget");
+    expect(describeCap({ ...SIZED, cap: { by: "buying_power", dollars: 5000 } })).toBe("capped by buying power");
+    expect(describeCap({ ...SIZED, cap: null })).toBeNull();
+  });
+
+  test("the target by its multiple, else by its percent", () => {
+    expect(describeTarget(SIZED)).toBe("$204.00 · 2× stop distance");
+    expect(describeTarget(PREVIEW)).toBe("$102.00 · +2%");
+    expect(describeTarget({ ...PREVIEW, take_profit: null, take_profit_percent: null })).toBe("--");
+  });
+});
+
+describe("riskQuantity", () => {
+  const none = { budget: null, buying_power: null };
+
+  test("the spec's table: the Risk over the distance, cut by the tighter cap", () => {
+    const caps = { budget: 10_000, buying_power: null };
+    expect(riskQuantity(1000, 200, 198, caps)).toEqual({ quantity: 50, cap: { by: "budget", dollars: 10_000 } });
+    expect(riskQuantity(1000, 300, 285, caps)).toEqual({ quantity: 33, cap: { by: "budget", dollars: 10_000 } });
+    expect(riskQuantity(1000, 20, 18, caps)).toEqual({ quantity: 500, cap: null });
+    expect(riskQuantity(1000, 200, 198, { budget: 10_000, buying_power: 5000 })).toEqual({
+      quantity: 25,
+      cap: { by: "buying_power", dollars: 5000 },
+    });
+  });
+
+  test("a short's too, and no share lost to the floats", () => {
+    expect(riskQuantity(1000, 20, 22, none).quantity).toBe(500);
+    expect(riskQuantity(0.3, 100.3, 100.2, none).quantity).toBe(3);
+  });
+});
+
+describe("the live entry with a stop (spec 51)", () => {
+  test("a typed stop stays: the quantity, the cost, the loss and the target follow", () => {
+    const loose = { ...SIZED, caps: { budget: null, buying_power: null } };
+    expect(withLivePrice(loose, 202)).toMatchObject({
+      entry: 202,
+      stop_loss: 198,
+      quantity: 250,
+      cost: 50_500,
+      loss_at_stop: 1000,
+      take_profit: 210,
+      cap: null,
+    });
+  });
+
+  test("the cap is worked out again at the live entry", () => {
+    // 10,000 / 202
+    expect(withLivePrice(SIZED, 202)).toMatchObject({ quantity: 49, loss_at_stop: 196, cap: { by: "budget" } });
+  });
+
+  test("the settings' stop moves with the entry, and the target with it", () => {
+    const moving = { ...SIZED, stop_price: null, stop_loss_percent: 1 };
+    expect(withLivePrice(moving, 300)).toMatchObject({ stop_loss: 297, take_profit: 306, quantity: 33 });
+  });
+
+  test("a typed or a Budget's quantity stays", () => {
+    for (const sized_by of ["typed", "budget"] as const)
+      expect(withLivePrice({ ...SIZED, sized_by, cap: null, caps: null }, 202)).toMatchObject({
+        quantity: 50,
+        loss_at_stop: 200,
+      });
+  });
+
+  test("a stop the entry went past disables Confirm and says so, until it comes back", () => {
+    const ready = { quantity: { type: "blank" }, stop: { type: "blank" }, sending: false, mode: "paper" } as const;
+    const past = withLivePrice(SIZED, 197.5);
+    expect(liveProblem(past)).toBe("Stop $198.00 must be below the entry $197.50 for a long");
+    expect(canConfirm({ ...ready, preview: past })).toBe(false);
+    expect(autoConfirms({ ...ready, preview: past, auto: true, fired: false, refusal: null })).toBe(false);
+    expect(liveProblem(withLivePrice(SIZED, 198))).toContain("must be below");
+    expect(canConfirm({ ...ready, preview: withLivePrice(SIZED, 199) })).toBe(true);
+    const short = { ...SIZED, side: "short" as const, stop_price: 202, stop_loss: 202 };
+    expect(liveProblem(withLivePrice(short, 203))).toBe("Stop $202.00 must be above the entry $203.00 for a short");
+  });
+
+  test("no share left, or a target under a tick, says so too", () => {
+    const far = { ...SIZED, risk: { dollars: 10, percent: 1 }, caps: { budget: null, buying_power: null } };
+    expect(liveProblem(withLivePrice(far, 210))).toBe("The Risk can't cover one share: its stop is $12.00 away");
+    const poor = { ...SIZED, caps: { budget: 201, buying_power: null } };
+    expect(liveProblem(withLivePrice(poor, 202))).toBe("Budget $201.00 can't afford one share at $202.00");
+    const deep = { ...SIZED, side: "short" as const, stop_price: 202, stop_loss: 202, take_profit_multiple: 2 };
+    expect(liveProblem(withLivePrice({ ...deep, sized_by: "typed" }, 100))).toContain("2× the stop distance");
+  });
+
+  test("an option has none of it", () => {
+    const option = {
+      ...PREVIEW,
+      entry: 0.03,
+      stop_loss: 0.03,
+      option: { expiration: "2026-12-18", strike: 600, right: "C" as const, delta: 0.1, con_id: 9 },
+    };
+    expect(liveProblem(option)).toBeNull();
+    expect(describeRisk(option)).toBeNull();
+    expect(withLivePrice(option, 0.05)).not.toHaveProperty("loss_at_stop");
   });
 });

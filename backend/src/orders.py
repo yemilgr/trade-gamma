@@ -52,6 +52,9 @@ Side = Literal["long", "short"]
 ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
 REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 
+# The tick of shares, whose prices under $1 aren't told apart
+SHARE_TICK = 0.01
+
 # How long the lines of the option contracts get to bring their quotes and greeks
 log = logging.getLogger(__name__)
 
@@ -72,14 +75,16 @@ WARM_JOIN_SECONDS = 8.0
 
 
 class OpenRequest(BaseModel):
-    """An Open as the page asks it: the quantity, if none, the Budget's. With
-    `option`, a Buy Call or Buy Put of the ticker's options (always a long
-    position: `side` is ignored), the contract the ranking's best unless
-    `con_id` names one."""
+    """An Open as the page asks it: the quantity, if none, the Risk's or the
+    Budget's, and the stop loss's price, if none, the settings' percent's
+    (shares only, spec 51). With `option`, a Buy Call or Buy Put of the
+    ticker's options (always a long position: `side` is ignored), the contract
+    the ranking's best unless `con_id` names one."""
 
     symbol: str
     side: Side = "long"
     quantity: int | None = None
+    stop_price: FiniteFloat | None = None
     option: Literal["call", "put"] | None = None
     con_id: int | None = None
 
@@ -137,6 +142,19 @@ class QuantityRequest(BaseModel):
 
 
 @dataclass(frozen=True)
+class Sizing:
+    """How the quantity of an Open of shares was decided (spec 51)."""
+
+    quantity: int
+    by: Literal["risk", "budget", "typed"]
+    # Sized by the Risk: what it alone would give, the dollars of each cap
+    # (None for one that doesn't apply) and the cap that cut it, if one did
+    uncapped: int | None = None
+    caps: dict[str, float | None] | None = None
+    cap: str | None = None
+
+
+@dataclass(frozen=True)
 class Plan:
     """What an Open would send."""
 
@@ -156,6 +174,12 @@ class Plan:
     stop_loss_percent: float | None = None
     take_profit_percent: float | None = None
     tick: float = 0.01
+    # An Open of shares' (spec 51): the stop typed, the stop distances the
+    # take profit is at, the Risk ({dollars, percent}, None when off) and the sizing
+    stop_price: float | None = None
+    take_profit_multiple: float | None = None
+    risk: dict | None = None
+    sizing: Sizing | None = None
     # An option's, what the IV filter says (`Orders._iv_report`)
     iv: dict = field(default_factory=dict)
 
@@ -178,46 +202,122 @@ class Plan:
             "take_profit_percent": self.take_profit_percent or None,
             "tick": self.tick,
         }
-        return told | {"option": self.option} | self.iv if self.option else told
+        if self.option:
+            return told | {"option": self.option} | self.iv
+        sizing = self.sizing
+        if sizing is None:
+            return told
+        distance = self.stop_distance
+        return told | {
+            "stop_price": self.stop_price,
+            "take_profit_multiple": self.take_profit_multiple,
+            "loss_at_stop": None if distance is None else round(self.quantity * distance, 2),
+            "risk": self.risk,
+            "sized_by": sizing.by,
+            "cap": sizing.cap and {"by": sizing.cap, "dollars": sizing.caps[sizing.cap]},
+            # For the page to size it again from the live entry
+            "caps": sizing.caps,
+        }
+
+    @property
+    def stop_distance(self) -> float | None:
+        return None if self.stop_loss is None else _distance(self.entry, self.stop_loss)
+
+    def risk_math(self) -> str | None:
+        """The Risk's sizing in a line, for the log; None if it wasn't used."""
+        sizing = self.sizing
+        if sizing is None or sizing.by != "risk":
+            return None
+        line = (
+            f"Risk ${self.risk['dollars']:,.2f} ({self.risk['percent']:g}%)"
+            f" / ${self.stop_distance:,.2f} per share = {sizing.uncapped} sh"
+        )
+        if sizing.cap:
+            line += f"; capped by {CAP_NAMES[sizing.cap]} ${sizing.caps[sizing.cap]:,.2f}"
+            line += f" to {sizing.quantity} sh"
+        return line
 
 
 def options_config(config: Config) -> Config:
     """The config an Open of options reads: its own Budget, order type, stop
     loss and take profit in the fields the shares' are in, so the rest of the
-    planning is the same."""
+    planning is the same; the Risk and the take profit as a multiple of the
+    stop distance are the shares' alone."""
     return replace(
         config,
         order_budget_percent=config.opt_budget_percent,
         order_type=config.opt_order_type,
         order_sl_percent=config.opt_sl_percent,
         order_tp_percent=config.opt_tp_percent,
+        order_risk_percent=None,
+        order_tp_r=None,
     )
+
+
+CAP_NAMES = {"budget": "Budget", "buying_power": "buying power"}
+
+
+def _distance(entry: float, stop: float) -> float:
+    """The dollars per share between the entry and the stop, without the
+    noise of the subtraction (300.1 - 300 isn't 0.1)."""
+    return round(abs(entry - stop), 4)
+
+
+def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None):
+    """Refuse a stop at or past the entry: it would fire at once."""
+    if stop is None or (stop < entry if side == "long" else stop > entry):
+        return
+    where = "below" if side == "long" else "above"
+    raise Refused(
+        f"{symbol}: stop ${stop:,.2f} must be {where} the entry ${entry:,.2f} for a {side}"
+    )
+
+
+def _percent_leg(
+    side: Side, entry: float, percent: float | None, direction: int, what: str, tick: float
+) -> float | None:
+    """The price `percent` away from the entry, on the tick: with the trade
+    (`direction` 1) or against it (-1). None for no percent; under one tick
+    (a stop of 100 % under a long) is refused."""
+    if not percent:
+        return None
+    sign = 1 if side == "long" else -1
+    price = on_tick(entry * (1 + direction * sign * percent / 100), tick)
+    if price < tick:
+        raise Refused(
+            f"{what} of {percent:g}% from {entry:,.2f} gives {price:.2f}: "
+            "lower it in Settings, Trading"
+        )
+    return price
+
+
+def target_price(
+    side: Side, entry: float, stop: float | None, config: Config, tick: float = 0.01
+) -> float | None:
+    """The take profit of an Open at entry: with `order_tp_r` and a stop, that
+    many stop distances from the entry (spec 51), else the settings'
+    percentage; None with neither."""
+    if stop is None or not config.order_tp_r:
+        return _percent_leg(side, entry, config.order_tp_percent, 1, "Take profit", tick)
+    sign = 1 if side == "long" else -1
+    target = on_tick(entry + sign * config.order_tp_r * _distance(entry, stop), tick)
+    if target < tick:
+        raise Refused(
+            f"Take profit of {config.order_tp_r:g}× the stop distance from ${entry:,.2f}"
+            f" gives {target:.2f}: lower it in Settings, Trading, or bring the stop closer"
+        )
+    return target
 
 
 def leg_prices(
     side: Side, entry: float, config: Config, tick: float = 0.01
 ) -> tuple[float | None, float | None]:
-    """The stop loss and the take profit prices of an Open at entry, the
-    percentages of the settings away from it (stop under a long's, over a
-    short's), each on the instrument's `tick` like the entry (IB turns down
-    a leg off it after the parent was sent); None for each one unset. A
-    price under one tick (a stop of 100 % under a long) is refused."""
-    sign = 1 if side == "long" else -1
-
-    def price(percent: float | None, direction: int, what: str) -> float | None:
-        if not percent:
-            return None
-        price = on_tick(entry * (1 + direction * sign * percent / 100), tick)
-        if price < tick:
-            raise Refused(
-                f"{what} of {percent:g}% from {entry:,.2f} gives {price:.2f}: "
-                "lower it in Settings, Trading"
-            )
-        return price
-
-    return price(config.order_sl_percent, -1, "Stop loss"), price(
-        config.order_tp_percent, 1, "Take profit"
-    )
+    """The stop loss and the take profit prices of an Open at entry that the
+    settings give (stop under a long's, over a short's), each on the
+    instrument's `tick` like the entry (IB turns down a leg off it after the
+    parent was sent); None for each one unset."""
+    stop = _percent_leg(side, entry, config.order_sl_percent, -1, "Stop loss", tick)
+    return stop, target_price(side, entry, stop, config, tick)
 
 
 # The orderRef of an Open's parent order
@@ -356,6 +456,8 @@ class Orders:
             message = self._account()
             plan = await self._plan(request, message)
             timing.planned()
+            if math_line := plan.risk_math():
+                log.info("%s %s: %s", plan.symbol, plan.side, math_line)
             trades = [
                 self.ib.placeOrder(plan.contract, order) for order in bracket(self.ib, plan)
             ]
@@ -385,6 +487,8 @@ class Orders:
         config = self.config()
         symbol = request.symbol.strip().upper()
         if request.option is not None:
+            if request.stop_price is not None:
+                raise Refused("A Stop price is for shares only: this is an Open of options")
             return await self._plan_option(request, message, options_config(config), symbol)
         if symbol in INDICES:
             raise Refused(f"{symbol} is an index: it has no shares to open")
@@ -393,22 +497,109 @@ class Orders:
         self._opposite(symbol, 1 if request.side == "long" else -1, request.side, message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
-        budget = None if request.quantity is not None else self._budget(config, message)
+        typed_stop = request.stop_price
+        if typed_stop is not None:
+            if typed_stop <= 0:
+                raise Refused(f"Stop price must be positive (got {typed_stop:g})")
+            typed_stop = on_tick(typed_stop, SHARE_TICK)
+            if typed_stop < SHARE_TICK:
+                raise Refused(f"Stop price must be at least ${SHARE_TICK:.2f}")
+        blank = request.quantity is None
+        risk = self._risk(config, message)
+        if blank and risk and risk["dollars"] is None:
+            raise Refused("Net liquidation is unknown: no Risk to size the order")
+        # With a Risk the Budget is only a cap: unset, there's none
+        budget = None
+        if blank and (not risk or config.order_budget_percent):
+            budget = self._budget(config, message)
         entry = await self._entry(contract, request.side)
-        quantity = request.quantity
-        if quantity is None:
-            quantity = math.floor(budget / entry)
-            if quantity <= 0:
-                raise Refused(
-                    f"Budget ${budget:,.2f} can't afford one share of {symbol} at ${entry:,.2f}"
-                )
-        stop_loss, take_profit = leg_prices(request.side, entry, config)
+        stop_loss = typed_stop
+        if stop_loss is None:
+            stop_loss = _percent_leg(
+                request.side, entry, config.order_sl_percent, -1, "Stop loss", SHARE_TICK
+            )
+        _refuse_wrong_side(symbol, request.side, entry, stop_loss)
+        if not blank:
+            sizing = Sizing(request.quantity, "typed")
+        elif risk:
+            sizing = self._sized_by_risk(
+                symbol, entry, stop_loss, risk, budget, message["buying_power"]
+            )
+        else:
+            sizing = Sizing(self._affordable("Budget", budget, symbol, entry), "budget")
+        take_profit = target_price(request.side, entry, stop_loss, config, SHARE_TICK)
+        multiple = (config.order_tp_r or None) if stop_loss is not None else None
         return Plan(
-            contract, symbol, request.side, config.order_type, entry, quantity,
+            contract, symbol, request.side, config.order_type, entry, sizing.quantity,
             stop_loss, take_profit,
-            stop_loss_percent=config.order_sl_percent,
-            take_profit_percent=config.order_tp_percent,
+            stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
+            take_profit_percent=config.order_tp_percent if multiple is None else None,
+            tick=SHARE_TICK,
+            stop_price=typed_stop,
+            take_profit_multiple=multiple,
+            risk=risk,
+            sizing=sizing,
         )  # fmt: skip
+
+    @staticmethod
+    def _risk(config: Config, message: dict) -> dict | None:
+        """What an Open of shares may lose at its stop (spec 51): the percent
+        of net liquidation and its dollars (None if it's unknown or not
+        positive); None with no Risk set."""
+        percent = config.order_risk_percent
+        if not percent:
+            return None
+        net_liquidation = message["net_liquidation"]
+        known = net_liquidation is not None and net_liquidation > 0
+        dollars = round(net_liquidation * percent / 100, 2) if known else None
+        return {"dollars": dollars, "percent": percent}
+
+    @staticmethod
+    def _affordable(what: str, dollars: float, symbol: str, entry: float) -> int:
+        """The whole shares the dollars of the Budget, or of the buying power, pay for."""
+        quantity = math.floor(dollars / entry)
+        if quantity <= 0:
+            raise Refused(
+                f"{what} ${dollars:,.2f} can't afford one share of {symbol} at ${entry:,.2f}"
+            )
+        return quantity
+
+    @classmethod
+    def _sized_by_risk(
+        cls,
+        symbol: str,
+        entry: float,
+        stop: float | None,
+        risk: dict,
+        budget: float | None,
+        buying_power: float | None,
+    ) -> Sizing:
+        """The Risk Quantity (spec 51): the shares that lose the Risk at the
+        stop, cut to what the Budget (if set) and the buying power (if IB says
+        it) pay for."""
+        if stop is None:
+            raise Refused(
+                "A Risk-sized Open needs a stop: type a Stop price or set Stop loss % "
+                "in Settings, Trading"
+            )
+        distance = _distance(entry, stop)
+        # Rounded first: 0.3 / 0.1 is 2.9999999999999996
+        uncapped = math.floor(round(risk["dollars"] / distance, 6))
+        if uncapped <= 0:
+            raise Refused(
+                f"Risk ${risk['dollars']:,.2f} can't cover one share of {symbol}: "
+                f"its stop is ${distance:,.2f} away"
+            )
+        caps = {"budget": budget, "buying_power": buying_power}
+        quantity, cut = uncapped, None
+        for name, dollars in caps.items():
+            if dollars is None:
+                continue
+            what = CAP_NAMES[name][0].upper() + CAP_NAMES[name][1:]
+            pays = cls._affordable(what, dollars, symbol, entry)
+            if pays < quantity:
+                quantity, cut = pays, name
+        return Sizing(quantity, "risk", uncapped, caps, cut)
 
     async def _plan_option(
         self, request: OpenRequest, message: dict, config: Config, symbol: str

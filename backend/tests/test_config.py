@@ -199,3 +199,28 @@ def test_an_iv_cap_unset_or_valid_warns_of_nothing(monkeypatch, value):
     iv_caps(monkeypatch, value, value)
 
     assert Config.from_env(Path("/nonexistent")).env_warnings == ()
+
+
+def test_the_risk_and_the_target_multiple_are_read_with_decimals_and_off_by_default(monkeypatch):
+    monkeypatch.delenv("ORDER_RISK_PERCENT", raising=False)
+    monkeypatch.delenv("ORDER_TP_R", raising=False)
+    off = Config.from_env(Path("/nonexistent"))
+    monkeypatch.setenv("ORDER_RISK_PERCENT", "0.5")
+    monkeypatch.setenv("ORDER_TP_R", "2.5")
+    on = Config.from_env(Path("/nonexistent"))
+
+    assert (off.order_risk_percent, off.order_tp_r, off.env_warnings) == (None, None, ())
+    assert (on.order_risk_percent, on.order_tp_r) == (0.5, 2.5)
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "100.5", "lots", "nan"])
+def test_a_risk_or_a_target_multiple_out_of_range_is_off_and_said(monkeypatch, bad):
+    monkeypatch.setenv("ORDER_RISK_PERCENT", bad)
+    monkeypatch.setenv("ORDER_TP_R", bad)
+    config = Config.from_env(Path("/nonexistent"))
+
+    assert (config.order_risk_percent, config.order_tp_r) == (None, None)
+    assert config.env_warnings == (
+        f"ORDER_RISK_PERCENT={bad!r} is not a number over 0, up to 100: that setting is disabled",
+        f"ORDER_TP_R={bad!r} is not a number over 0, up to 100: that setting is disabled",
+    )

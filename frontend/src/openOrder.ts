@@ -43,23 +43,43 @@ export type OpenPreview = IvReport & {
   tick: number
   // Only for an option
   option?: OpenOption
+} & Partial<SharesPreview>
+
+/** What limits a Risk Quantity: the Budget, or the buying power. */
+export type Cap = 'budget' | 'buying_power'
+
+/** What the preview of an Open of shares says besides (spec 51), absent for an option. */
+export type SharesPreview = {
+  // The stop typed, which doesn't move with the entry; null for the settings' percent's, or none
+  stop_price: number | null
+  // The stop distances the take profit is at, null when it's the settings' percent's
+  take_profit_multiple: number | null
+  loss_at_stop: number | null
+  // null with no Risk set; its dollars, without net liquidation
+  risk: { dollars: number | null; percent: number } | null
+  sized_by: 'risk' | 'budget' | 'typed'
+  // The one that cut the Risk Quantity, and the dollars of both (only when the Risk sizes it)
+  cap: { by: Cap; dollars: number } | null
+  caps: Record<Cap, number | null> | null
 }
 
-/** An Open as asked: no quantity is the Budget's; `con_id` names the option's contract. */
+/** An Open as asked: no quantity is the Risk's or the Budget's, no `stop_price` the settings' stop; `con_id` names the option's contract. */
 export type OpenRequest = {
   symbol: string
   side: Side
   quantity: number | null
+  stop_price?: number
   option?: 'call' | 'put'
   con_id?: number
 }
 
-/** The request for what kind of Open, a quantity (null: the Budget's) and, for an option, its contract. */
+/** The request for what kind of Open, a quantity (null: an automatic one), for an option its contract and for shares the stop typed. */
 export function requestOf(
   kind: OpenKind,
   symbol: string,
   quantity: number | null,
   conId?: number,
+  stopPrice: number | null = null,
 ): OpenRequest {
   if (kind === 'call' || kind === 'put') {
     return {
@@ -70,7 +90,7 @@ export function requestOf(
       ...(conId === undefined ? {} : { con_id: conId }),
     }
   }
-  return { symbol, side: kind, quantity }
+  return { symbol, side: kind, quantity, ...(stopPrice === null ? {} : { stop_price: stopPrice }) }
 }
 
 /** The side of the position an Open takes, which colors Confirm: a call is long, a put short. */
@@ -101,6 +121,22 @@ export function parseQuantity(text: string): ParsedQuantity {
   return value > 0 ? { type: 'quantity', value } : { type: 'invalid' }
 }
 
+export type ParsedStop = { type: 'blank' } | { type: 'price'; value: number } | { type: 'invalid' }
+
+/** The Stop price field's text: blank (the settings' stop, or none), a price over 0, or invalid. */
+export function parseStop(text: string): ParsedStop {
+  const trimmed = text.trim()
+  if (trimmed === '') return { type: 'blank' }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(trimmed)) return { type: 'invalid' }
+  const value = Number(trimmed)
+  return value > 0 && Number.isFinite(value) ? { type: 'price', value } : { type: 'invalid' }
+}
+
+/** What the empty quantity field says: what will size the Open. */
+export function quantityPlaceholder(kind: OpenKind, riskSet: boolean): string {
+  return riskSet && (kind === 'long' || kind === 'short') ? 'auto (risk)' : 'from Budget'
+}
+
 /** The dialog's title split for coloring: the verb, the uppercase term and the side's tone. */
 export function openAction(kind: OpenKind): { verb: 'Buy' | 'Open'; term: 'LONG' | 'SHORT' | 'CALL' | 'PUT'; tone: Side } {
   const verb = kind === 'call' || kind === 'put' ? 'Buy' : 'Open'
@@ -118,6 +154,35 @@ export function describeLeg(price: number | null, percent: number | null, leg: '
   if (price === null) return '--'
   if (!percent) return formatDollars(price)
   return `${formatDollars(price)} · ${leg === 'stop' ? '−' : '+'}${Number(percent.toFixed(2))}%`
+}
+
+/** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg. */
+export function describeTarget(preview: OpenPreview): string {
+  const multiple = preview.take_profit_multiple
+  if (!multiple || preview.take_profit === null)
+    return describeLeg(preview.take_profit, preview.take_profit_percent, 'target')
+  return `${formatDollars(preview.take_profit)} · ${Number(multiple.toFixed(2))}× stop distance`
+}
+
+/**
+ * The Risk of an Open of shares: `$1,000.00 (1%) · $2.00/share` (the distance
+ * to the stop, if it has one), `N/A (1%, no net liquidation)` or `Off`; null
+ * for an option, which has none.
+ */
+export function describeRisk(preview: OpenPreview): string | null {
+  if (preview.option || preview.risk === undefined) return null
+  if (preview.risk === null) return 'Off'
+  const percent = `${Number(preview.risk.percent.toFixed(2))}%`
+  if (preview.risk.dollars === null) return `N/A (${percent}, no net liquidation)`
+  const share = preview.stop_loss === null ? '' : ` · ${formatDollars(stopDistance(preview.entry, preview.stop_loss))}/share`
+  return `${formatDollars(preview.risk.dollars)} (${percent})${share}`
+}
+
+const CAP_NAMES: Record<Cap, string> = { budget: 'Budget', buying_power: 'buying power' }
+
+/** `capped by Budget` when that's why there are fewer shares than the Risk gives, else null. */
+export function describeCap(preview: OpenPreview): string | null {
+  return preview.cap ? `capped by ${CAP_NAMES[preview.cap.by]}` : null
 }
 
 const MONEY = new Intl.NumberFormat('en-US', {
@@ -163,18 +228,22 @@ export function describeContract(option: OpenOption): string {
 }
 
 /**
- * Whether Confirm is enabled: a preview of what's typed, no order in flight
- * and the account's PAPER / LIVE badge known, so no order goes without it.
+ * Whether Confirm is enabled: a preview of what's typed that the live entry
+ * hasn't spoiled (`liveProblem`), no order in flight and the account's PAPER /
+ * LIVE badge known, so no order goes without it.
  */
 export function canConfirm(state: {
   preview: OpenPreview | null
   quantity: ParsedQuantity
+  stop: ParsedStop
   sending: boolean
   mode: 'paper' | 'live' | null
 }): boolean {
   return (
     state.preview !== null &&
+    liveProblem(state.preview) === null &&
     state.quantity.type !== 'invalid' &&
+    state.stop.type !== 'invalid' &&
     !state.sending &&
     state.mode !== null
   )
@@ -190,6 +259,7 @@ export function autoConfirms(state: {
   refusal: string | null
   preview: OpenPreview | null
   quantity: ParsedQuantity
+  stop: ParsedStop
   sending: boolean
   mode: 'paper' | 'live' | null
 }): boolean {
@@ -451,20 +521,96 @@ export function legPrice(
   return price < tick ? null : price
 }
 
+/** The dollars per share between the entry and the stop, without the subtraction's noise. */
+function stopDistance(entry: number, stop: number): number {
+  return Math.round(Math.abs(entry - stop) * 10_000) / 10_000
+}
+
+/** Whether the stop is at or past the entry, where it would fire at once. */
+function stopIsWrong(side: Side, entry: number, stop: number): boolean {
+  return side === 'long' ? stop >= entry : stop <= entry
+}
+
+/**
+ * The Risk Quantity at an entry, as the backend works it out: the shares that
+ * lose the Risk at the stop, cut to what the tighter cap pays for. 0 when the
+ * Risk doesn't cover one, or (with `cap`) when a cap doesn't pay for one.
+ */
+export function riskQuantity(
+  risk: number,
+  entry: number,
+  stop: number,
+  caps: Record<Cap, number | null>,
+): { quantity: number; cap: { by: Cap; dollars: number } | null } {
+  // Rounded first: 0.3 / 0.1 is 2.9999999999999996
+  let quantity = Math.floor(Number((risk / stopDistance(entry, stop)).toFixed(6)))
+  let cap: { by: Cap; dollars: number } | null = null
+  for (const by of ['budget', 'buying_power'] as const) {
+    const dollars = caps[by]
+    if (dollars === null) continue
+    const pays = Math.max(Math.floor(dollars / entry), 0)
+    if (pays < quantity) {
+      quantity = pays
+      cap = { by, dollars }
+    }
+  }
+  return { quantity, cap }
+}
+
+/**
+ * Why an Open of shares can't go at the live entry, though the backend took
+ * the one it previewed: the stop on the wrong side of it, a Risk that no
+ * longer gives a share, or a take profit under one tick. null if it can.
+ */
+export function liveProblem(preview: OpenPreview): string | null {
+  if (preview.option) return null
+  const { side, entry, stop_loss: stop } = preview
+  if (stop === null) return null
+  if (stopIsWrong(side, entry, stop))
+    return `Stop ${formatDollars(stop)} must be ${side === 'long' ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
+  if (preview.quantity <= 0) {
+    if (preview.cap)
+      return `${CAP_NAMES[preview.cap.by].replace(/^b/, 'B')} ${formatDollars(preview.cap.dollars)} can't afford one share at ${formatDollars(entry)}`
+    return `The Risk can't cover one share: its stop is ${formatDollars(stopDistance(entry, stop))} away`
+  }
+  if (preview.take_profit_multiple && preview.take_profit === null)
+    return `Take profit of ${preview.take_profit_multiple}× the stop distance falls under $0.01: bring the stop closer`
+  return null
+}
+
 /**
  * The preview with the live price in place of its entry (an option's on its
  * tick, as the backend takes it), its cost and its legs worked out again.
+ * Of shares (spec 51), a typed stop stays where it is, and the quantity the
+ * Risk sized, the target at a multiple of the stop distance and the loss at
+ * the stop follow the entry.
  */
 export function withLivePrice(preview: OpenPreview, price: number | null): OpenPreview {
   if (price === null) return preview
   const entry = preview.option ? onTick(price, preview.tick) : price
   if (entry === preview.entry) return preview
+  const { side, tick, risk, caps, take_profit_multiple: multiple } = preview
   const multiplier = preview.option ? 100 : 1
+  const stop = preview.stop_price ?? legPrice(side, entry, preview.stop_loss_percent, -1, tick)
+  const distance = stop === null ? null : stopDistance(entry, stop)
+  let target = legPrice(side, entry, preview.take_profit_percent, 1, tick)
+  if (multiple && distance !== null) {
+    const price = onTick(entry + (side === 'long' ? 1 : -1) * multiple * distance, tick)
+    target = price < tick ? null : price
+  }
+  let { quantity, cap } = preview
+  // With the stop on the wrong side there's no distance to size it by: `liveProblem` says so
+  if (preview.sized_by === 'risk' && risk?.dollars != null && caps && stop !== null && !stopIsWrong(side, entry, stop))
+    ({ quantity, cap } = riskQuantity(risk.dollars, entry, stop, caps))
   return {
     ...preview,
     entry,
-    cost: Math.round(preview.quantity * entry * multiplier * 100) / 100,
-    stop_loss: legPrice(preview.side, entry, preview.stop_loss_percent, -1, preview.tick),
-    take_profit: legPrice(preview.side, entry, preview.take_profit_percent, 1, preview.tick),
+    quantity,
+    cost: Math.round(quantity * entry * multiplier * 100) / 100,
+    stop_loss: stop,
+    take_profit: target,
+    ...(preview.sized_by === undefined
+      ? {}
+      : { cap, loss_at_stop: distance === null ? null : Math.round(quantity * distance * 100) / 100 }),
   }
 }

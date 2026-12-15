@@ -34,7 +34,11 @@ def _env_optional_number(name: str) -> float | None:
 
 
 def _env_cap(
-    name: str, valid: Callable[[float], bool], wanted: str, warnings: list[str]
+    name: str,
+    valid: Callable[[float], bool],
+    wanted: str,
+    warnings: list[str],
+    what: str = "cap",
 ) -> float | None:
     """Like `_env_optional_number`, None too for a number that isn't valid as
     a cap. One set but not valid adds to warnings: its cap is off unnoticed."""
@@ -42,7 +46,7 @@ def _env_cap(
     if value is not None and valid(value):
         return value
     if text := os.getenv(name, "").strip():
-        warnings.append(f"{name}={text!r} is not {wanted}: that cap is disabled")
+        warnings.append(f"{name}={text!r} is not {wanted}: that {what} is disabled")
     return None
 
 
@@ -110,6 +114,10 @@ class Config:
     order_type: str = "LMT"
     order_sl_percent: float | None = None
     order_tp_percent: float | None = None
+    # The shares' only (spec 51): the % of net liquidation a blank quantity
+    # risks at the stop, and the take profit as that many stop distances
+    order_risk_percent: float | None = None
+    order_tp_r: float | None = None
     # The same four for options, apart from the shares' (they don't inherit
     # ORDER_*)
     opt_budget_percent: float | None = None
@@ -151,6 +159,13 @@ class Config:
         max_iv_hv_ratio = _env_cap(
             "OPT_MAX_IV_HV_RATIO", lambda cap: cap > 0, "a number over 0", warnings
         )
+        # Out of range they'd size an order, or place a leg, nobody asked for
+        risk_percent, tp_r = (
+            _env_cap(
+                name, lambda n: 0 < n <= 100, "a number over 0, up to 100", warnings, "setting"
+            )
+            for name in ("ORDER_RISK_PERCENT", "ORDER_TP_R")
+        )
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
@@ -171,6 +186,8 @@ class Config:
             order_type=_env_choice("ORDER_TYPE", ORDER_TYPES, cls.order_type),
             order_sl_percent=_env_optional_number("ORDER_SL_PERCENT"),
             order_tp_percent=_env_optional_number("ORDER_TP_PERCENT"),
+            order_risk_percent=risk_percent,
+            order_tp_r=tp_r,
             opt_budget_percent=_env_optional_number("OPT_BUDGET_PERCENT"),
             opt_order_type=_env_choice("OPT_ORDER_TYPE", ORDER_TYPES, cls.opt_order_type),
             opt_sl_percent=_env_optional_number("OPT_SL_PERCENT"),
