@@ -1,6 +1,6 @@
 # 62. Alertas dictadas
 
-Estado: implementado; pendiente la comprobación en la app de escritorio.
+Estado: implementado y aceptado por el usuario (2026-12-15).
 
 Que una **Alerta** ([spec 56](../56-alertas-sobre-niveles/spec.md)) se oiga dicha, además del popup, para saber qué pasó sin mirar. UI y voz en inglés (ADR 0001).
 
@@ -12,6 +12,8 @@ Que una **Alerta** ([spec 56](../56-alertas-sobre-niveles/spec.md)) se oiga dich
 - Parar la lectura de una tarjeta del companion descarta también las alertas en espera.
 - Se guarda en la clave `alerts` del estado guardado (`speak`, `voice`).
 
-## Por comprobar
+## Comprobado
+
+El usuario lo dio por cerrado (2026-12-15), sin detalle de la prueba:
 
 - En la app de escritorio: que la voz suena, también con la ventana detrás o minimizada.

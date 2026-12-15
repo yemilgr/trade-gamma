@@ -1,6 +1,6 @@
 # 06 — Índices: SPX, NDX y RUT
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 03
 
 Spec: [docs/SPEC.md](../../../docs/SPEC.md), §7.2 (resolución del ticker, cadena, vencimientos) y §11 (puntos 1, 3 y 6). Vocabulario: SPEC §2.
@@ -60,3 +60,7 @@ SPX, NDX y RUT se cargan igual que una acción: velas, spot y perfil.
     - Que SPX cargue y sus barras cuadren con TWS.
     - El `liquidHours` de SPX (§11.6), que usará el ticket 07.
   - **Para `/domain-modeling`:** el código y SPEC §7.2 usan "serie AM / PM", "mensual" y "trading class", que no están en el glosario (SPEC §2).
+- 2026-12-15: **Cerrado por el usuario.** No dio detalle de las comprobaciones, así que las dos casillas abiertas quedan sin marcar. No consta en este ticket que se hayan visto con datos reales:
+  - que las barras de SPX cuadren con la cadena de TWS;
+  - el `liquidHours` de SPX (§11.6);
+  - que el `lastTradeDateOrContractMonth` de los contratos de un mensual AM sea el jueves. Si fuera el viernes, sus filas caerían en el sábado y faltarían en el perfil: es lo primero que mirar si un mensual de SPX, NDX o RUT sale corto.
