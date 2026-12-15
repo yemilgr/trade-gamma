@@ -36,14 +36,36 @@ import type { TimeAxis } from './liquidity.ts'
 const times = [1000, 1300, 1600, 5000, 5300]
 const axis: TimeAxis = {
   times,
+  ends: times.map((time) => time + 300),
   interval: 300,
   barSpacing: 10,
   xOf: (time) => (times.includes(time) ? 100 + times.indexOf(time) * 10 : null),
 }
 // No candles: nothing places an instant
-const noCandles: TimeAxis = { ...axis, times: [], xOf: () => null }
+const noCandles: TimeAxis = { ...axis, times: [], ends: [], xOf: () => null }
 
 describe('an instant’s x, and an x’s instant', () => {
+
+  test('when the last candle is shorter than its interval, by its own length and then by whole ones', () => {
+    // The 1h candle of 9:30, alone: it ends at 10:00
+    const open: TimeAxis = {
+      times: [34_200],
+      ends: [36_000],
+      interval: 3600,
+      barSpacing: 10,
+      xOf: (time) => (time === 34_200 ? 100 : null),
+    }
+    expect(drawingX(35_100, open)).toBe(105)
+    expect(drawingX(36_000, open)).toBe(110)
+    expect(drawingX(37_800, open)).toBe(115)
+    expect(drawingX(30_600, open)).toBe(90)
+    for (const time of [30_600, 34_200, 35_100, 36_000, 37_800]) {
+      expect(drawingTime(drawingX(time, open)!, open)).toBeCloseTo(time)
+    }
+    expect(candleStart(35_999, open)).toBe(34_200)
+    expect(candleStart(39_599, open)).toBe(36_000)
+    expect(candleStart(39_600, open)).toBe(39_600)
+  })
 
   test('inside a candle, its start’s plus the share of it gone by', () => {
     expect(drawingX(1150, axis)).toBe(105)
@@ -702,6 +724,7 @@ describe('a position placed by a fill', () => {
   const fill: Position = { id: 'p', kind: 'long', entry: 100, stop: 99, target: 102, start: 36200, end: 42200, onCandle: true }
   const axis = (interval: number) => ({
     times: [36000, 36000 + interval, 36000 + 2 * interval],
+    ends: [36000 + interval, 36000 + 2 * interval, 36000 + 3 * interval],
     interval,
     barSpacing: 10,
     xOf: (time: number) => ((time - 36000) / interval) * 10,

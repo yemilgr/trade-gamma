@@ -10,6 +10,7 @@ import {
   contractTargetOf,
   type ChartContract,
 } from "./contractChart.ts";
+import type { Interval } from "./interval.ts";
 import type { AccountMessage, Candle, PositionRow } from "./types.ts";
 
 const TARGET: ChartContract = {
@@ -65,6 +66,20 @@ describe("foldSpot", () => {
   test("skips empty candles to the one the price falls in", () => {
     const folded = foldSpot([candle(OPEN, 4)], 4.8, OPEN + 17 * 60, "5m");
     expect(folded.at(-1)?.time).toBe(OPEN + 900);
+  });
+
+  test("opens the next candle where IB does, on the clock and not an interval after the 9:30 one", () => {
+    const first = [candle(OPEN, 4)];
+    const next = (minutes: number, interval: Interval) =>
+      foldSpot(first, 5, OPEN + minutes * 60, interval).map((c) => (c.time - OPEN) / 60);
+    expect(next(29, "1h")).toEqual([0]);
+    expect(next(31, "1h")).toEqual([0, 30]);
+    expect(next(11, "20m")).toEqual([0, 10]);
+    expect(next(100, "4h")).toEqual([0, 90]);
+    // A later day's first is the open's, then the clock's
+    expect(next(24 * 60 + 5, "1h")).toEqual([0, 24 * 60]);
+    expect(next(24 * 60 + 45, "1h")).toEqual([0, 24 * 60 + 30]);
+    expect(next(300, "1d")).toEqual([0]);
   });
 
   test("ignores a price after the close", () => {

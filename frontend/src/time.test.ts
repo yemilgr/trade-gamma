@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
+import { intervalSeconds, type Interval } from './interval.ts'
 import {
+  candleEnd,
   candlesEndET,
   isDaily,
   lastSessionLength,
@@ -8,6 +10,7 @@ import {
   opensSession,
   secondsLeftInCandle,
   sessionStarts,
+  timeET,
 } from './time.ts'
 
 // Unix seconds of an ISO-8601 time
@@ -120,31 +123,77 @@ describe('candlesEndET', () => {
   })
 })
 
-describe('secondsLeftInCandle', () => {
-  test('counts down to the end of the candle in progress, from its start', () => {
-    // The 5-minute candle of 10:05 ET on the 28th, at 10:07:48 ET
-    const start = at('2026-10-28T14:05:00Z')
-    expect(secondsLeftInCandle(start, 300, new Date('2026-10-28T14:07:48Z'))).toBe(132)
+describe('candleEnd', () => {
+  // The hours each candle of a day starts at, and the last one's end, in ET
+  const chain = (day: string, offset: string, interval: Interval, hours: string[]) => {
+    const times = hours.map((hour) => at(`${day}T${hour}:00${offset}`))
+    for (const [index, start] of times.slice(0, -1).entries()) {
+      expect([interval, hours[index], timeET(candleEnd(start, interval))]).toEqual([interval, hours[index], hours[index + 1]])
+    }
+  }
+
+  test("is where IB starts the next candle, or the close, in winter", () => {
+    const winter = (interval: Interval, hours: string[]) => chain('2026-11-25', '-05:00', interval, hours)
+    winter('20m', ['09:30', '09:40', '10:00'])
+    winter('1h', ['09:30', '10:00', '11:00'])
+    winter('1h', ['15:00', '16:00'])
+    winter('2h', ['09:30', '11:00', '13:00', '15:00', '16:00'])
+    winter('3h', ['09:30', '10:00', '13:00', '16:00'])
+    winter('4h', ['09:30', '11:00', '15:00', '16:00'])
   })
 
-  test('goes by the candle, not by multiples of the interval since midnight', () => {
-    // Candles of 9:30 ET, at 9:45 ET: midnight's multiples would end them at 9:40 and 10:00
+  test('and in summer, an hour of UTC apart', () => {
+    const summer = (interval: Interval, hours: string[]) => chain('2026-07-15', '-04:00', interval, hours)
+    summer('20m', ['09:30', '09:40', '10:00'])
+    summer('1h', ['09:30', '10:00', '11:00'])
+    summer('2h', ['09:30', '10:00', '12:00', '14:00', '16:00'])
+    summer('3h', ['09:30', '11:00', '14:00', '16:00'])
+    summer('4h', ['09:30', '12:00', '16:00'])
+  })
+
+  test('is 13:00 at most on a half day', () => {
+    chain('2026-11-27', '-05:00', '2h', ['09:30', '11:00', '13:00'])
+    chain('2026-11-27', '-05:00', '3h', ['09:30', '10:00', '13:00'])
+    chain('2026-11-27', '-05:00', '4h', ['09:30', '11:00', '13:00'])
+    chain('2026-12-24', '-05:00', '4h', ['11:00', '13:00'])
+    chain('2025-07-03', '-04:00', '4h', ['12:00', '13:00'])
+    // Other Fridays of November are whole
+    chain('2026-11-20', '-05:00', '4h', ['11:00', '15:00'])
+  })
+
+  test('is a whole interval on for those that divide the open, and the session for a day', () => {
+    const start = at('2026-11-25T09:30:00-05:00')
+    for (const interval of ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '1d'] as const) {
+      expect(candleEnd(start, interval)).toBe(start + intervalSeconds(interval))
+    }
+  })
+})
+
+describe('secondsLeftInCandle', () => {
+  test('counts down to the end of the candle in progress', () => {
+    // The 5-minute candle of 10:05 ET on the 28th, at 10:07:48 ET
+    const start = at('2026-10-28T14:05:00Z')
+    expect(secondsLeftInCandle(start, '5m', new Date('2026-10-28T14:07:48Z'))).toBe(132)
+  })
+
+  test("goes by when the session's first candle ends, not by its interval", () => {
+    // Candles of 9:30 ET, at 9:35 ET
     const start = at('2026-10-28T13:30:00Z')
-    const now = new Date('2026-10-28T13:45:00Z')
-    expect(secondsLeftInCandle(start, 1200, now)).toBe(5 * 60)
-    expect(secondsLeftInCandle(start, 3600, now)).toBe(45 * 60)
+    const now = new Date('2026-10-28T13:35:00Z')
+    expect(secondsLeftInCandle(start, '20m', now)).toBe(5 * 60)
+    expect(secondsLeftInCandle(start, '1h', now)).toBe(25 * 60)
   })
 
   test('ends at 16:00 ET, the close, if the candle would go past it', () => {
-    // The 1-hour candle of 15:30 ET, at 15:50 ET
-    const start = at('2026-10-28T19:30:00Z')
-    expect(secondsLeftInCandle(start, 3600, new Date('2026-10-28T19:50:00Z'))).toBe(10 * 60)
+    // The 4-hour candle of 15:00 ET, at 15:50 ET
+    const start = at('2026-11-25T20:00:00Z')
+    expect(secondsLeftInCandle(start, '4h', new Date('2026-11-25T20:50:00Z'))).toBe(10 * 60)
   })
 
   test('is 0 once the candle has ended and the next one has not come', () => {
     // The 5-minute candle of 10:05 ET, at 10:10:03 ET
     const start = at('2026-10-28T14:05:00Z')
-    const left = secondsLeftInCandle(start, 300, new Date('2026-10-28T14:10:03Z'))
+    const left = secondsLeftInCandle(start, '5m', new Date('2026-10-28T14:10:03Z'))
     expect(minutesSeconds(left)).toBe('00:00')
   })
 })

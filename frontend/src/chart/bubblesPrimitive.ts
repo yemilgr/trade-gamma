@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { bubbleKind, bubbleRadius, timeX, type Bubbles, type Group } from '../liquidity.ts'
+import { bubbleKind, bubbleRadius, timeX, type Bubbles, type CandleTimes, type Group } from '../liquidity.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -26,8 +26,7 @@ type DrawnBubble = { group: Group; x: number; y: number; radius: number }
 export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private bubbles: Bubbles = { groups: [], maxVolume: 0 }
   private colors: BubbleColors = { buy: '', sell: '', mid: '', off: '' }
-  private candleTimes: readonly number[] = []
-  private interval = 0
+  private candles: CandleTimes = { times: [], ends: [], interval: 0 }
   private drawn: DrawnBubble[] = []
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
@@ -45,10 +44,9 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
-  /** The candles' start times in Unix seconds, in order, and their length in seconds. */
-  setCandles(times: readonly number[], interval: number) {
-    this.candleTimes = times
-    this.interval = interval
+  /** When the candles are (candleEnd), which places each instant among them. */
+  setCandles(candles: CandleTimes) {
+    this.candles = candles
     this.requestUpdate?.()
   }
 
@@ -80,11 +78,10 @@ export class BubblesPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     const { chart, series } = this
     this.drawn = []
-    if (!chart || !series || !this.interval || this.bubbles.groups.length === 0) return
+    if (!chart || !series || !this.candles.interval || this.bubbles.groups.length === 0) return
     const timeScale = chart.timeScale()
     const axis = {
-      times: this.candleTimes,
-      interval: this.interval,
+      ...this.candles,
       barSpacing: timeScale.options().barSpacing,
       xOf: (time: number) => timeScale.timeToCoordinate(time as Time),
     }

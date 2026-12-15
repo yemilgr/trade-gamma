@@ -122,6 +122,7 @@ describe('timeX', () => {
   // Candles of 5 minutes at x = 100, 110 and 120, 10 px apart
   const axis: TimeAxis = {
     times: [1000, 1300, 1600],
+    ends: [1300, 1600, 1900],
     interval: 300,
     barSpacing: 10,
     xOf: (time) => 100 + ((time - 1000) / 300) * 10,
@@ -147,10 +148,25 @@ describe('timeX', () => {
     const gapped: TimeAxis = {
       ...axis,
       times: [1000, 1300, 2000],
+      ends: [1300, 1600, 2300],
       xOf: (time) => ({ 1000: 100, 1300: 110, 2000: 120 })[time] ?? null,
     }
     expect(timeX(1700, gapped)).toBe(120)
     expect(timeX(1600, gapped)).toBe(120)
+  })
+
+  test('goes by how long its candle lasts, which the first of a session may do less than its interval', () => {
+    // 1h candles: 9:30 to 10:00 and 10:00 to 11:00
+    const hours: TimeAxis = {
+      times: [34_200, 36_000],
+      ends: [36_000, 39_600],
+      interval: 3600,
+      barSpacing: 10,
+      xOf: (time) => ({ 34200: 100, 36000: 110 })[time] ?? null,
+    }
+    expect(timeX(35_100, hours)).toBe(105)
+    expect(timeX(35_999, hours)).toBeCloseTo(110, 1)
+    expect(timeX(37_800, hours)).toBe(115)
   })
 
   test('is none before the first candle', () => {

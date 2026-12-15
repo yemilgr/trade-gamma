@@ -2,7 +2,7 @@
 // chart, anchored to prices and instants, so it follows the zoom and scroll
 // and is the same at every interval
 
-import { timeX, type TimeAxis } from './liquidity.ts'
+import { timeX, type CandleTimes, type TimeAxis } from './liquidity.ts'
 
 // The smallest price step: prices are kept to it
 export const TICK = 0.01
@@ -89,12 +89,14 @@ export type Anchor = { time: number | null; price: number }
  * None with no candles.
  */
 export function drawingX(time: number, axis: TimeAxis): number | null {
-  const { times, interval, barSpacing } = axis
+  const { times, ends, interval, barSpacing } = axis
   if (times.length === 0) return null
-  const edge = time < times[0] ? times[0] : time >= times.at(-1)! ? times.at(-1)! : null
-  if (edge === null) return timeX(time, axis)
-  const x = axis.xOf(edge)
-  return x === null ? null : x + ((time - edge) / interval) * barSpacing
+  const last = times.at(-1)!
+  const end = ends.at(-1)!
+  if (time >= times[0] && time < end) return timeX(time, axis)
+  const x = axis.xOf(time < end ? times[0] : last)
+  if (x === null) return null
+  return x + (time < end ? (time - times[0]) / interval : 1 + (time - end) / interval) * barSpacing
 }
 
 /**
@@ -102,9 +104,10 @@ export function drawingX(time: number, axis: TimeAxis): number | null {
  * the first, by whole intervals from it; in a gap, the candle before it. The
  * instant itself with no candles.
  */
-export function candleStart(time: number, { times, interval }: Pick<TimeAxis, 'times' | 'interval'>): number {
+export function candleStart(time: number, { times, ends, interval }: CandleTimes): number {
   if (times.length === 0) return time
-  const edge = time < times[0] ? times[0] : time >= times.at(-1)! ? times.at(-1)! : null
+  const end = ends.at(-1)!
+  const edge = time < times[0] ? times[0] : time >= end ? end : null
   if (edge !== null) return edge + Math.floor((time - edge) / interval) * interval
   return times.findLast((start) => start <= time)!
 }
@@ -116,14 +119,15 @@ export function candleStart(time: number, { times, interval }: Pick<TimeAxis, 't
  * them all. None with no candles.
  */
 export function drawingTime(x: number, axis: TimeAxis): number | null {
-  const { times, interval, barSpacing } = axis
+  const { times, ends, interval, barSpacing } = axis
   if (times.length === 0) return null
   const firstX = axis.xOf(times[0])
   if (firstX === null) return null
   const bars = (x - firstX) / barSpacing
   if (bars < 0) return times[0] + bars * interval
   const index = Math.min(Math.floor(bars), times.length - 1)
-  return times[index] + (bars - index) * interval
+  const into = bars - index
+  return into < 1 ? times[index] + into * (ends[index] - times[index]) : ends[index] + (into - 1) * interval
 }
 
 /** A price to the tick. */

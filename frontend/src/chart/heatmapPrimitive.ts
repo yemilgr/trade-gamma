@@ -23,6 +23,7 @@ import {
   type Sample,
   type Wall,
   type WallOptions,
+  type CandleTimes,
 } from '../liquidity.ts'
 import { DEFAULT_THEME, themeOf } from '../theme.ts'
 import { canvasFont } from '../font.ts'
@@ -65,8 +66,7 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   // the bottom) fills them, and the sizes' view (normal, so drawn after it in
   // the same frame) draws them over the candles, under what's attached later
   private sizes: SizeLabel[] = []
-  private candleTimes: readonly number[] = []
-  private interval = 0
+  private candles: CandleTimes = { times: [], ends: [], interval: 0 }
   private colors: string[] = []
   private ramp: Ramp = themeOf(DEFAULT_THEME).ramp
   private chart: IChartApi | null = null
@@ -130,10 +130,9 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
-  /** The candles' start times in Unix seconds, in order, and their length in seconds. */
-  setCandles(times: readonly number[], interval: number) {
-    this.candleTimes = times
-    this.interval = interval
+  /** When the candles are (candleEnd), which places each instant among them. */
+  setCandles(candles: CandleTimes) {
+    this.candles = candles
     this.requestUpdate?.()
   }
 
@@ -161,11 +160,10 @@ export class HeatmapPrimitive implements ISeriesPrimitive<Time> {
   private draw(target: Target) {
     const { chart, series } = this
     this.sizes = []
-    if (!chart || !series || !this.interval || this.samples.length === 0) return
+    if (!chart || !series || !this.candles.interval || this.samples.length === 0) return
     const timeScale = chart.timeScale()
     const axis = {
-      times: this.candleTimes,
-      interval: this.interval,
+      ...this.candles,
       barSpacing: timeScale.options().barSpacing,
       xOf: (time: number) => timeScale.timeToCoordinate(time as Time),
     }

@@ -77,12 +77,18 @@ export function bubbleRadius(volume: number, maxVolume: number): number {
   return Math.max(MIN_RADIUS, MAX_RADIUS * Math.sqrt(volume / maxVolume))
 }
 
-// The candles' time axis as the chart has it
-export type TimeAxis = {
-  // The candles' start times in Unix seconds, in order
+// When a chart's candles are, in Unix seconds
+export type CandleTimes = {
+  // Their starts, in order
   times: readonly number[]
-  // A candle's length in seconds
+  // When each ends (candleEnd): a session's first may be shorter than the interval
+  ends: readonly number[]
+  // The interval in seconds: the length of the candles before and after them
   interval: number
+}
+
+// The candles' time axis as the chart has it
+export type TimeAxis = CandleTimes & {
   // The distance in pixels between candles
   barSpacing: number
   // The x of a candle by its start time, null if it's not on the chart
@@ -99,7 +105,7 @@ export type TimeAxis = {
  * candle.
  */
 export function timeX(time: number, axis: TimeAxis): number | null {
-  const { times, interval } = axis
+  const { times, ends } = axis
   // The last candle that started at or before it
   let low = 0
   let high = times.length
@@ -114,7 +120,7 @@ export function timeX(time: number, axis: TimeAxis): number | null {
   const elapsed = time - start
   const x = axis.xOf(start)
   if (x === null) return null
-  return x + Math.min(elapsed / interval, 1) * axis.barSpacing
+  return x + Math.min(elapsed / (ends[index] - start), 1) * axis.barSpacing
 }
 
 /**

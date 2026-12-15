@@ -54,6 +54,7 @@ import { resolveChartColors, type ChartColorOverrides } from '../chartColors.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import { fontFamily, type FontId } from '../font.ts'
 import {
+  candleEnd,
   dayET,
   isDaily,
   lastSessionLength,
@@ -659,9 +660,11 @@ function markSessions({ series, sessionLines }: Chart) {
 /** The candles' times to the bubbles, the map and the drawings, which place each instant among them. */
 function placeCandleTimes({ series, bubbles, heatmap, drawings }: Chart, interval: Interval) {
   const times = series.data().map((candle) => candle.time as number)
-  bubbles.setCandles(times, intervalSeconds(interval))
-  heatmap.setCandles(times, intervalSeconds(interval))
-  drawings.setCandles(times, intervalSeconds(interval))
+  const ends = times.map((time) => candleEnd(time, interval))
+  const candles = { times, ends, interval: intervalSeconds(interval) }
+  bubbles.setCandles(candles)
+  heatmap.setCandles(candles)
+  drawings.setCandles(candles)
 }
 
 /** The spot label's color: that of the candle in progress, up or down, as TradingView's last price. */
@@ -1787,12 +1790,8 @@ export function GexChart({
   useEffect(() => {
     const current = chartRef.current!
     if (spot === null) return
-    const moved = followSpot(
-      current.allCandles.at(-1),
-      spot,
-      Date.now() / 1000,
-      intervalSeconds(intervalRef.current),
-    )
+    const last = current.allCandles.at(-1)
+    const moved = last && followSpot(last, spot, Date.now() / 1000, candleEnd(last.time, intervalRef.current))
     if (moved) updateCandle(current, moved, intervalRef.current)
   }, [spot])
 

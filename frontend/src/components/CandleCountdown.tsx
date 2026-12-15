@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { intervalSeconds, type Interval } from '../interval.ts'
+import type { Interval } from '../interval.ts'
 import { minutesSeconds, secondsLeftInCandle } from '../time.ts'
 
 /** The time now, updated at the start of each second. */
@@ -25,5 +25,5 @@ function useNow(): Date {
 export function useCandleCountdown(start: number | null, interval: Interval): string | null {
   const now = useNow()
   if (start === null) return null
-  return minutesSeconds(secondsLeftInCandle(start, intervalSeconds(interval), now))
+  return minutesSeconds(secondsLeftInCandle(start, interval, now))
 }

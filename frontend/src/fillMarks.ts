@@ -2,7 +2,8 @@
 // of the account was executed, one per order. Pure.
 
 import { newPosition, type Position } from './drawings.ts'
-import { dayET } from './time.ts'
+import { intervalSeconds, type Interval } from './interval.ts'
+import { candleEnd, dayET } from './time.ts'
 import type { Candle } from './types.ts'
 
 /** An order's executions together, as the backend sends them (`/api/fill-marks`, `fill_mark`). */
@@ -140,7 +141,7 @@ export function entryPositionId(mark: FillMark): string {
 export function entryPosition(
   mark: FillMark,
   candles: readonly Candle[],
-  interval: number,
+  interval: Interval,
 ): Position | null {
   if (!mark.opens) return null
   let kind: Position['kind']
@@ -153,12 +154,12 @@ export function entryPosition(
   const candle = candleAt(candles, mark.time)
   if (candle === null) return null
   // The candles loaded stop at the load: one before the fill's says nothing of its price
-  const own = mark.time < candle.time + interval ? candle.close : null
+  const own = mark.time < candleEnd(candle.time, interval) ? candle.close : null
   const price = mark.sec_type === 'OPT' ? (mark.underlying ?? own) : mark.price
   if (price === null) return null
   const around = candles.slice(-ENTRY_VIEW_CANDLES)
   const low = Math.min(...around.map((c) => c.low), price)
   const high = Math.max(...around.map((c) => c.high), price)
-  const view = { low, high, interval }
+  const view = { low, high, interval: intervalSeconds(interval) }
   return { ...newPosition(entryPositionId(mark), kind, { time: mark.time, price }, view), onCandle: true }
 }

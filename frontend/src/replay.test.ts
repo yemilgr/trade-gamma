@@ -104,24 +104,30 @@ describe("the candles of a chart's interval", () => {
   ]
 
   it('gathers the minutes of each, where IB starts them', () => {
-    expect(fold(pieces, [OPEN, OPEN + 300], 300)).toEqual([
+    expect(fold(pieces, [OPEN, OPEN + 300], '5m')).toEqual([
       candle(OPEN, 10, 15, 9, 14, 150),
       candle(OPEN + 300, 14, 14, 8, 9, null),
     ])
     // IB's hours start on the hour: 9:30 is a candle of its own
-    const hour = fold([candle(OPEN + 60, 1), candle(OPEN + 1800, 2)], [OPEN, OPEN + 1800], 3600)
+    const hour = fold([candle(OPEN + 60, 1), candle(OPEN + 1800, 2)], [OPEN, OPEN + 1800], '1h')
     expect(hour.map((c) => c.time)).toEqual([OPEN, OPEN + 1800])
   })
 
+  it('goes on from a short first candle where IB starts the next', () => {
+    // Only 9:30's is known: the next 1h one is 10:00's, not 10:30's
+    const hour = fold([candle(OPEN + 60, 1), candle(OPEN + 2400, 2), candle(OPEN + 5400, 3)], [OPEN], '1h')
+    expect(hour.map((c) => c.time)).toEqual([OPEN, OPEN + 1800, OPEN + 5400])
+  })
+
   it('goes on past the last start it has, and makes a single day of them', () => {
-    expect(fold(pieces, [OPEN], 300).map((c) => c.time)).toEqual([OPEN, OPEN + 300])
-    expect(fold(pieces, [OPEN], 23_400)).toEqual([candle(OPEN, 10, 15, 8, 9, 150)])
+    expect(fold(pieces, [OPEN], '5m').map((c) => c.time)).toEqual([OPEN, OPEN + 300])
+    expect(fold(pieces, [OPEN], '1d')).toEqual([candle(OPEN, 10, 15, 8, 9, 150)])
     // Before the first it has, as a daily candle timed after the open
-    expect(fold(pieces, [OPEN + 60], 23_400).map((c) => c.time)).toEqual([OPEN + 60])
+    expect(fold(pieces, [OPEN + 60], '1d').map((c) => c.time)).toEqual([OPEN + 60])
   })
 
   it('leaves the pieces as they were', () => {
-    fold(pieces, [OPEN], 300)
+    fold(pieces, [OPEN], '5m')
     expect(pieces[0]).toEqual(candle(OPEN, 10, 12, 9, 11, 100))
   })
 })

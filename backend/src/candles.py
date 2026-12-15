@@ -172,6 +172,19 @@ def _close(session: date) -> datetime:
     return datetime.combine(session, time(16), ET)
 
 
+def candle_end(start: datetime, interval: Interval) -> datetime:
+    """When the candle that starts at start ends. IB aligns its bars to
+    multiples of the interval since midnight UTC, not to the 9:30 open (spec
+    11, ticket 05): a session's first 1h candle is 9:30 to 10:00, and none
+    goes past the close."""
+    length = INTERVALS[interval].length
+    if interval == "1d":
+        return start + length
+    seconds = length.total_seconds()
+    end = datetime.fromtimestamp((start.timestamp() // seconds + 1) * seconds, UTC)
+    return min(end, _close(start.astimezone(ET).date()))
+
+
 def _weekdays(first: date, last: date) -> int:
     """How many weekdays there are from first to last, both included: the
     most sessions there can be (holidays aren't known ahead)."""
@@ -490,7 +503,7 @@ class CandleCache:
             symbol,
             interval,
             [closed],
-            start + INTERVALS[interval].length,
+            candle_end(start, interval),
             since=start,
             premarket=bool(closed.get("premarket")),
         )

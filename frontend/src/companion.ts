@@ -7,13 +7,13 @@
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
 import type { Drawing } from './drawings.ts'
 import { atr, openingRange, premarketLevels, rvol, type OrMinutes, type Segment } from './indicators.ts'
-import { intervalSeconds, type Interval } from './interval.ts'
+import type { Interval } from './interval.ts'
 import { walls, type WallOptions } from './liquidity.ts'
 import type { LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { regularCandles } from './premarket.ts'
-import { clockET, dateET, timeET } from './time.ts'
+import { candleEnd, clockET, dateET, timeET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -179,8 +179,8 @@ export function buildBriefing(
   const missing: string[] = []
   const price = source.price ?? candles.at(-1)?.close ?? null
   if (source.price === null) missing.push("Live price: none, the price is the last candle's close")
-  // A candle is forming until its interval is over: a daily one, all day
-  const forming = (candle: Candle) => (candle.time + intervalSeconds(interval)) * 1000 > now
+  // A candle is forming until it ends: a daily one, all day
+  const forming = (candle: Candle) => candleEnd(candle.time, interval) * 1000 > now
 
   const minutes = source.orShown ? source.orMinutes : DEFAULT_RANGE
   const levelsOf = new Map(

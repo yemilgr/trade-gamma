@@ -80,15 +80,48 @@ function secondsSinceMidnightET(now: Date): number {
   return Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)
 }
 
+// The hour a session (2026-11-27) closes at, ET: 13:00 on NYSE's half days
+// (July 3, the day after Thanksgiving and December 24), else 16:00
+function closeHour(session: string): number {
+  const [, month, day] = session.split('-').map(Number)
+  const afterThanksgiving = month === 11 && day >= 23 && day <= 29 && sessionDay(session).getUTCDay() === 5
+  return afterThanksgiving || (month === 7 && day === 3) || (month === 12 && day === 24) ? 13 : 16
+}
+
 /**
- * Seconds until the candle in progress, by its start in Unix seconds and its
- * length, closes: never past 16:00 ET of its session, and 0 from the very
- * second it does (the next one hasn't come yet).
+ * The multiple of the interval, counted from midnight UTC as IB aligns its
+ * candles, at or before an instant in Unix seconds: where the candle it falls
+ * in starts, but for a session's first, which starts at the 9:30 open.
  */
-export function secondsLeftInCandle(start: number, length: number, now: Date): number {
+export function alignedStart(time: number, interval: Interval): number {
+  const length = intervalSeconds(interval)
+  return Math.floor(time / length) * length
+}
+
+/**
+ * When the candle that starts at start ends, both in Unix seconds. IB aligns
+ * candles to the clock and not to the 9:30 open (spec 11, ticket 05): a
+ * session's first 1h one is 9:30 to 10:00, and none goes past the close. A
+ * daily one lasts its session's 6.5 hours.
+ */
+export function candleEnd(start: number, interval: Interval): number {
+  const length = intervalSeconds(interval)
+  if (interval === '1d') return start + length
+  const end = alignedStart(start, interval) + length
+  // Those of up to an hour end on the close by themselves
+  if (length <= 3600) return end
   // No clock change between a candle's start and the close
-  const close = start - secondsSinceMidnightET(new Date(start * 1000)) + 16 * 3600
-  return Math.max(0, Math.min(start + length, close) - Math.floor(now.getTime() / 1000))
+  const day = new Date(start * 1000)
+  const close = start - secondsSinceMidnightET(day) + closeHour(dateET(day)) * 3600
+  return start < close ? Math.min(end, close) : end
+}
+
+/**
+ * Seconds until the candle in progress, by its start in Unix seconds, ends: 0
+ * from the very second it does (the next one hasn't come yet).
+ */
+export function secondsLeftInCandle(start: number, interval: Interval, now: Date): number {
+  return Math.max(0, candleEnd(start, interval) - Math.floor(now.getTime() / 1000))
 }
 
 /** 03:12 */
@@ -122,7 +155,7 @@ export function dayET(unixSeconds: number): string {
 
 /** Oct 24, 15:55, in ET: when the candle at a time in Unix seconds ends */
 export function candlesEndET(lastCandle: number, interval: Interval): string {
-  const end = lastCandle + intervalSeconds(interval)
+  const end = candleEnd(lastCandle, interval)
   return `${dayET(end)}, ${timeET(end)}`
 }
 

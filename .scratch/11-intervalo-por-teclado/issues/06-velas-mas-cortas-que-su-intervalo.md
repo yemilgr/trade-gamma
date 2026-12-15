@@ -1,6 +1,6 @@
 # 06 — Velas más cortas que su intervalo
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Bloqueado por:** —
 
@@ -28,8 +28,16 @@ Vale igual para 1m–30m, en los que da inicio + intervalo. La vela de 1d no ent
 
 ## Criterios de aceptación
 
-- [ ] El fin de la vela, puro y con tests, en invierno y en verano: 20m (9:30–9:40), 1h (9:30–10:00), 2h (9:30–11:00 en invierno, 9:30–10:00 en verano), 3h (9:30–10:00 y 9:30–11:00), 4h (9:30–11:00 y 9:30–12:00), y la última de 2h y 4h (15:00–16:00 en invierno).
-- [ ] En un medio día, la última acaba a las 13:00 (4h: 11:00–13:00).
-- [ ] La cuenta atrás, `timeX`, `foldSpot` y `save_closed` usan ese fin; los demás sitios de la lista, revisados.
-- [ ] En 1m–30m, salvo 20m, nada cambia.
-- [ ] `docs/ARCHITECTURE.md` al día en los módulos tocados.
+- [x] El fin de la vela, puro y con tests, en invierno y en verano: 20m (9:30–9:40), 1h (9:30–10:00), 2h (9:30–11:00 en invierno, 9:30–10:00 en verano), 3h (9:30–10:00 y 9:30–11:00), 4h (9:30–11:00 y 9:30–12:00), y la última de 2h y 4h (15:00–16:00 en invierno).
+- [x] En un medio día, la última acaba a las 13:00 (4h: 11:00–13:00).
+- [x] La cuenta atrás, `timeX`, `foldSpot` y `save_closed` usan ese fin; los demás sitios de la lista, revisados.
+- [x] En 1m–30m, salvo 20m, nada cambia.
+- [x] `docs/ARCHITECTURE.md` al día en los módulos tocados.
+
+## Comments
+
+- 2026-12-15: Hecho. La regla está en `candleEnd` (`frontend/src/time.ts`) y `candle_end` (`backend/src/candles.py`), con tests que recorren las horas que dio IB en invierno, en verano y, en el frontend, en un medio día.
+  - **Usan ese fin:** la cuenta atrás, `timeX` (burbujas y mapa), los dibujos (`drawingX`, `drawingTime`, `candleStart`), `foldSpot`, `save_closed`, `candlesEndET`, `forming` del companion, el RVOL de las alertas, el replay y `entryPosition`. Faltaba en la lista `followSpot` (`liveCandle.ts`), que movía la primera vela con el precio hasta media hora después de cerrar; también corregido.
+  - **Medios días:** el cierre a las 13:00 sale de una regla fija en el frontend (3 de julio, el viernes tras Acción de Gracias y 24 de diciembre), que vale también para sesiones pasadas. El backend corta a las 16:00: su última vela del medio día se guarda al llegar la de la sesión siguiente, cuando esa cobertura ya pasó.
+  - **Sin tocar:** `candleAt` (`crosshair.ts`) sigue con el intervalo entero. Solo cuenta tras la última vela o en un hueco, donde no hay velas que señalar.
+  - **Visto en el navegador** con datos grabados y sin IB: en QQQ a 1h, un rectángulo de 9:30 a 9:59 llena la primera vela; con el código de antes llenaba la mitad. La cuenta atrás y las velas en vivo solo están probadas con tests.

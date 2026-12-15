@@ -33,7 +33,7 @@ import {
   type Styleable,
 } from '../drawings.ts'
 import { fillColor, lineColor } from '../drawingPalette.ts'
-import type { TimeAxis } from '../liquidity.ts'
+import type { CandleTimes, TimeAxis } from '../liquidity.ts'
 import { canvasFont } from '../font.ts'
 
 // A box on the pane, in CSS pixels, and the pane's width
@@ -73,8 +73,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private boxListener: ((box: Box | null) => void) | null = null
   private lastBox: Box | null = null
   private axisViews: ISeriesPrimitiveAxisView[] = []
-  private times: readonly number[] = []
-  private interval = 0
+  private candles: CandleTimes = { times: [], ends: [], interval: 0 }
   private chart: IChartApi | null = null
   private series: ISeriesApi<SeriesType, Time> | null = null
   private requestUpdate: (() => void) | null = null
@@ -110,10 +109,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
-  /** The candles' start times, in order, and their length in seconds, which place each instant. */
-  setCandles(times: readonly number[], interval: number) {
-    this.times = times
-    this.interval = interval
+  /** When the candles are (candleEnd), which places each instant among them. */
+  setCandles(candles: CandleTimes) {
+    this.candles = candles
     this.requestUpdate?.()
   }
 
@@ -143,8 +141,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     if (!chart) return null
     const timeScale = chart.timeScale()
     return {
-      times: this.times,
-      interval: this.interval,
+      ...this.candles,
       barSpacing: timeScale.options().barSpacing,
       xOf: (time: number) => timeScale.timeToCoordinate(time as Time),
     }

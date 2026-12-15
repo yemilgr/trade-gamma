@@ -20,7 +20,7 @@ import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
-import { intervalSeconds, type Interval } from '../interval.ts'
+import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
@@ -866,7 +866,7 @@ export function ChartView({
   )
   const clock = replay?.clock ?? 0
   const end = replay?.end ?? 0
-  const step = intervalSeconds(shown?.interval ?? requested.interval)
+  const foldInterval = shown?.interval ?? requested.interval
 
   // The bubbles: what was recorded of the session, plus in the live view
   // (a past profile of today's included) what has come since
@@ -895,8 +895,8 @@ export function ChartView({
   )
   const sessionSoFar = useMemo(
     () =>
-      replayed ? fold(piecesAt(replayed.minutes, sortedGroups, recordedSamples, clock, end), starts, step) : NO_CANDLES,
-    [replayed, sortedGroups, recordedSamples, clock, end, starts, step],
+      replayed ? fold(piecesAt(replayed.minutes, sortedGroups, recordedSamples, clock, end), starts, foldInterval) : NO_CANDLES,
+    [replayed, sortedGroups, recordedSamples, clock, end, starts, foldInterval],
   )
   const mergedSamples = useMemo(
     () => mergeSamples(knownSamples, liveSamples),
@@ -1183,7 +1183,7 @@ export function ChartView({
     if (markTicker === null || inContract || !drawingsReady || !loaded || loaded.interval === '1d') return
     for (const mark of fillMarks) {
       if (!mark.opens || mark.symbol !== markTicker || entriesDone.has(mark.id)) continue
-      const position = entryPosition(mark, candles, intervalSeconds(loaded.interval))
+      const position = entryPosition(mark, candles, loaded.interval)
       if (position === null) continue
       entriesDone.add(mark.id)
       if (!shownDrawings.some((drawing) => drawing.id === entryPositionId(mark)))

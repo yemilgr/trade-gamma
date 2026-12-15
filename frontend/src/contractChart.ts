@@ -2,8 +2,8 @@
 // holds rather than a ticker. Kept with the chart in the layout. Pure.
 
 import type { Level } from './chart/levels.ts'
-import { intervalSeconds, type Interval } from './interval.ts'
-import { dayET, minuteET } from './time.ts'
+import type { Interval } from './interval.ts'
+import { alignedStart, minuteET } from './time.ts'
 import type { AccountMessage, Candle } from './types.ts'
 
 // The option a chart shows: IB's contract id (the position row's id), its
@@ -56,27 +56,21 @@ export function foldSpot(
   const last = candles.at(-1)
   if (last === undefined || ts < last.time) return candles
   if (minuteET(ts) >= CLOSE_MINUTE) return candles
-  const step = intervalSeconds(interval)
   // A TRADES history has volume: the new candle has none counted yet (a bar
   // of 0, not a hole). A MIDPOINT one has none, and stays so
   const volume = last.volume === null ? null : 0
-  if (dayET(ts) !== dayET(last.time)) {
-    // A later day: its first candle, if the price is within its regular hours
-    const sinceOpen = (minuteET(ts) - OPEN_MINUTE) * 60 + (ts % 60)
-    if (sinceOpen < 0) return candles
-    const open = ts - sinceOpen
-    const time = open + Math.floor(sinceOpen / step) * step
-    return [...candles, { time, open: price, high: price, low: price, close: price, volume }]
-  }
-  const index = Math.floor((ts - last.time) / step)
-  if (index === 0) {
+  const sinceOpen = (minuteET(ts) - OPEN_MINUTE) * 60 + (ts % 60)
+  // Before the open of a later day
+  if (sinceOpen < 0) return candles
+  // The candle it falls in, as IB has it: the session's first starts at the open
+  const open = Math.round(ts - sinceOpen)
+  const time = interval === '1d' ? open : Math.max(open, alignedStart(ts, interval))
+  if (time <= last.time) {
     return [
       ...candles.slice(0, -1),
       { ...last, high: Math.max(last.high, price), low: Math.min(last.low, price), close: price },
     ]
   }
-  const time = last.time + index * step
-  if (dayET(time) !== dayET(last.time) || minuteET(time) >= CLOSE_MINUTE) return candles
   return [...candles, { time, open: price, high: price, low: price, close: price, volume }]
 }
 

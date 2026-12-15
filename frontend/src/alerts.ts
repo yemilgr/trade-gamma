@@ -11,7 +11,7 @@ import { isPremarket } from './premarket.ts'
 import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts'
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
-import { clockET, dateET, minuteET } from './time.ts'
+import { candleEnd, clockET, dateET, minuteET } from './time.ts'
 import { METRICS, type BookSample, type Candle, type Metric, type MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -523,7 +523,7 @@ export class RvolAlerts extends Remembered<Loud> {
     const list = candles()
     const start = list.at(-1)?.time ?? Infinity
     // Without the candle in progress there is nothing to look at yet
-    if (now / 1000 < start || now / 1000 >= start + intervalSeconds(interval)) return null
+    if (now / 1000 < start || now / 1000 >= candleEnd(start, interval)) return null
     const values = new Map(rvol(list)[0]?.map(({ time, value }) => [time, value]))
     const value = values.get(start) ?? 0
     const high = value >= RVOL_ALERT

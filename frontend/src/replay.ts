@@ -1,7 +1,8 @@
 // The replay of a session (spec 64, ADR 0025): a clock over what was recorded
 // of it, and what was known at each instant. Pure. Times are Unix seconds.
 
-import { dateET } from './time.ts'
+import type { Interval } from './interval.ts'
+import { alignedStart, candleEnd, dateET } from './time.ts'
 import type { BookSample, Candle, Group } from './types.ts'
 
 export const REPLAY_SPEEDS = [1, 5, 15, 60, 300] as const
@@ -126,14 +127,14 @@ export function piecesAt(
 }
 
 /**
- * The pieces gathered into the candles of a chart's interval, step seconds
- * long. starts are the times IB gave the session's candles, so they line up
- * as its own do; past the last of them they go on every step.
+ * The pieces gathered into the candles of a chart's interval. starts are the
+ * times IB gave the session's candles, so they line up as its own do; past the
+ * last of them they go on as IB aligns them.
  */
-export function fold(pieces: readonly Candle[], starts: readonly number[], step: number): Candle[] {
+export function fold(pieces: readonly Candle[], starts: readonly number[], interval: Interval): Candle[] {
   const out: Candle[] = []
   for (const piece of pieces) {
-    const time = bucketOf(piece.time, starts, step)
+    const time = bucketOf(piece.time, starts, interval)
     const last = out.at(-1)
     if (last?.time !== time) {
       out.push({ ...piece, time })
@@ -147,11 +148,11 @@ export function fold(pieces: readonly Candle[], starts: readonly number[], step:
   return out
 }
 
-function bucketOf(time: number, starts: readonly number[], step: number): number {
-  if (starts.length === 0) return time - (time % step)
+function bucketOf(time: number, starts: readonly number[], interval: Interval): number {
+  if (starts.length === 0) return alignedStart(time, interval)
   const index = countUpTo(starts, time, (start) => start) - 1
   // Before the first of them: it's of the first
   if (index < 0) return starts[0]
   const start = starts[index]
-  return index === starts.length - 1 && time >= start + step ? start + Math.floor((time - start) / step) * step : start
+  return index === starts.length - 1 && time >= candleEnd(start, interval) ? alignedStart(time, interval) : start
 }
