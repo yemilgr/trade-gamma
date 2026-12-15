@@ -1,6 +1,6 @@
 # 55. El Bracket de una tenencia, en el gráfico
 
-Estado: implementado; pendiente de probar en PAPER.
+Estado: implementado y aceptado en PAPER (2026-12-15).
 
 El stop loss y el take profit de una tenencia abierta se previsualizan y ajustan en el gráfico y se envían con **Transmit**, como en TradingView. Sustituye al modal de la spec 45. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Bracket**, **Bracket pendiente**, **Tenencia**, **Línea de orden**, **Orden de protección**). ADR: [0022](../../docs/adr/0022-bracket-previewed-on-the-chart.md); también 0007, 0010, 0013, 0019 y 0020. UI en inglés (ADR 0001).
 
@@ -52,7 +52,9 @@ Sin cambios.
 - El dibujo y el ratón, junto a las líneas de orden (`chart/orderLinesPrimitive.ts`, `GexChart`).
 - `docs/ARCHITECTURE.md` y `CLAUDE.md` (los tests de `npm test`) se actualizan con el código.
 
-## Por comprobar en PAPER
+## Comprobado en PAPER
+
+El usuario lo dio por correcto (2026-12-15), sin detalle de cada prueba:
 
 - Dos patas desde la previsualización, en una opción y en acciones: nacen en un grupo OCA.
 - Añadir el take profit a un stop parcial desde el botón **TP**: IB acepta el par.

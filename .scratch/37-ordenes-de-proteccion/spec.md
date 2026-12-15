@@ -33,6 +33,8 @@ Los mismos sitios que dibujan líneas de orden (`linesDrawn`): el gráfico de co
 
 ## Suposiciones a comprobar en PAPER
 
+Aceptado en PAPER (2026-12-15).
+
 Como los códigos de error del ADR 0006, hasta comprobarlo con TWS:
 
 - que IB acepta un `TRAIL` con `auxPrice` sobre opciones;

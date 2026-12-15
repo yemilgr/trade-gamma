@@ -23,5 +23,5 @@ A Bracket was only born with an Open (0006). ADR 0010 let a stop or a take profi
 ## Consequences
 
 - The Daily Loss Limit and the Budget don't apply, as in 0010.
-- The guesses of 0009 and 0010 (OCA regrouping on live orders, a `TRAIL` on options) apply until checked in PAPER.
+- The guesses of 0009 and 0010 are settled: IB refuses regrouping a live order (0017) and accepts a `TRAIL` on options (PAPER, 2026-12-15).
 - A stop above the average price but under the market (locking profit) is allowed, so the slider's percent can be positive for a long's stop.

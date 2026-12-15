@@ -4,10 +4,14 @@
 
 **Blocked by:** 01, 02
 
-**Status:** needs-info
+**Status:** wontfix
 
 - [ ] With the timing from ticket 01, say in Comments where an option Open's time goes (spot, window, quotes, the re-quote on placement) before building anything
 - [ ] If the quotes: ask for candidates in order of closeness to the target delta and decide as soon as enough of them have sent, keeping `rank`'s result for the same data
 - [ ] If the re-quote on placement: reuse the quote of the preview when it is younger than a constant and still passes the filters; the price is the order's own, taken from the live line
 - [ ] Same contract chosen for the same quotes (existing `test_options.py` cases pass untouched)
 - [ ] Docs: `docs/ARCHITECTURE.md` (options), spec 48 and 49's notes
+
+## Comments
+
+Not built (2026-12-15): the user closed the spec. This was the lowest priority and depended on ticket 01's numbers showing that an option Open spends its time on the quotes; nobody measured it. Reopen it if an option Open feels slow. Spec 50's ticket 01 waits for the same measurement and stays open.

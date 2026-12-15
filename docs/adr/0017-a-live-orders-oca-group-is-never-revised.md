@@ -28,5 +28,6 @@ ADR 0009 (BE Trail) and ADR 0010 (protective orders from the chart) put a holdin
 
 - The window of 0009 / 0010 in which the stop and the take profit were in different groups is gone. In its place, an adopted order is briefly absent: the take profit while a stop is added, and the stop while a take profit is added over a loose stop. The window of 0009 without a stop now also covers a take profit added over a loose stop.
 - After a take profit fails, a holding can be left with a stop and no take profit. The refusal says so.
-- Guesses until checked in PAPER: that IB accepts a new order in a group that has a live order, and in one whose others were cancelled; that a `STP` and a `LMT` in one `ocaType` 1 group cancel each other; whether a Bracket's legs already exclude each other without an `ocaGroup`; that a copy of a Bracket leg without `parentId` is accepted; and that IB updates a `TRAIL`'s `trailStopPrice` as it trails.
+- Checked in PAPER by the user (2026-12-15), who reports that it works, with no detail per check; taken from that: IB accepts a new order in a group that has a live order, and in one whose others were cancelled; a `STP` and a `LMT` in one `ocaType` 1 group cancel each other; a copy of a Bracket leg without `parentId` is accepted.
+- Still not known: whether a Bracket's legs already exclude each other without an `ocaGroup` (they are adopted either way), and whether IB updates a `TRAIL`'s `trailStopPrice` as it trails.
 - The tests' `FakeIB` refuses any change of `ocaGroup` or `ocaType` of a live order with `10327`.

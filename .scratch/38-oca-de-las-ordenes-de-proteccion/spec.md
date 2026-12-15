@@ -39,6 +39,8 @@ Agrupar órdenes sueltas ya existentes sin que el usuario pida nada más; cancel
 
 ## Suposiciones a comprobar en PAPER
 
+Aceptado en PAPER (2026-12-15); lo que queda sin saber está en el [ticket 03](issues/03-docs-and-paper-check.md).
+
 - que IB acepta una orden nueva en un `ocaGroup` donde ya hay otra viva, y en uno cuyas otras órdenes se cancelaron;
 - que un `STP` y un `LMT` en el mismo grupo `ocaType` 1 se cancelan entre sí (la del spec 37, aún abierta);
 - que las patas de un Bracket (sin `ocaGroup` desde la app) ya se excluyen entre sí por IB, o no: de ello depende si basta con adoptar solo la compañera;

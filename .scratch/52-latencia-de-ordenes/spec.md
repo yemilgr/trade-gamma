@@ -1,6 +1,6 @@
 # 52 · Latencia de las órdenes
 
-Status: ready-for-agent
+Status: implemented, closed by the user (2026-12-15); ticket 07 not built (wontfix)
 
 Las órdenes de la app tardan más que las de otra terminal del usuario que usa la misma librería (`ib_async`) contra el mismo TWS. La diferencia no está en la librería sino en lo que la app hace antes y alrededor de cada orden. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Apertura**, **Bracket**, **Cierre**, **Presupuesto**). ADR: [0006](../../docs/adr/0006-trading-from-the-app.md) (las órdenes salen por el backend, que aplica los límites). Sin ADR nuevo salvo que el ticket 02 cambie cómo se conecta el cliente (entonces, uno corto). Todo el texto de la UI en inglés (ADR 0001).
 

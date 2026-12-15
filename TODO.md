@@ -24,8 +24,8 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [ ] **Enviar la orden desde un dibujo Long/Short position:** botón "Place this" que cree el bracket con su entry, stop y target.
 - [x] **Tamaño por riesgo:** cantidad calculada desde la distancia al stop (p. ej. arriesgar el 0,5 % de la cuenta), no solo por presupuesto. Hecho para acciones (spec 51: `Risk %` y Stop price en el diálogo); falta comprobarlo en PAPER (ticket 04). Las opciones irán en su propia spec.
 - [x] **Stop a break-even y trailing stop** con un clic.
-- [x] **Órdenes de protección desde el gráfico:** stop, take profit limit o trail con un atajo y un clic (spec 37). Hecho; falta comprobarlo en PAPER (ticket 04).
-- [ ] **Grupo OCA de las órdenes de protección:** IB rechaza (10327) meter en un grupo una orden viva, así que un stop y un take profit sueltos no conviven; las órdenes nacen agrupadas y la compañera sin grupo se sustituye (spec 38, ADR 0017). Hecho; falta comprobarlo en PAPER (ticket 03) para marcarlo.
+- [x] **Órdenes de protección desde el gráfico:** stop, take profit limit o trail con un atajo y un clic (spec 37). Comprobado en PAPER.
+- [x] **Grupo OCA de las órdenes de protección:** IB rechaza (10327) meter en un grupo una orden viva, así que un stop y un take profit sueltos no conviven; las órdenes nacen agrupadas y la compañera sin grupo se sustituye (spec 38, ADR 0017). Comprobado en PAPER.
 - [x] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
 - [ ] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary.
 

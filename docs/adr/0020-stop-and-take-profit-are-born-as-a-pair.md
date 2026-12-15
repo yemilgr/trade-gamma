@@ -16,4 +16,4 @@ With a stop resting for 3 of 5 puts, a take profit for the 5 joined the stop's O
 ## Consequences
 
 - Every pairing has the window of 0017 without the resent order.
-- **Not checked against IB**: whether it accepts the second order of a pair on a long option, with a quantity equal to the first or below the holding. If it refuses the take profit, the stop stays (0017).
+- IB accepts the second order of a pair, also below the holding (the user accepted spec 55 in PAPER, 2026-12-15, with no detail per check). If it refuses the take profit, the stop stays (0017).

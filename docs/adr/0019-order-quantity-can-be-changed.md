@@ -24,4 +24,4 @@ ADR 0007 let a live order's price be dragged and left quantity out. Changing how
 ## Consequences
 
 - A stop can be left smaller than the holding; the dialog says how much.
-- Guesses until checked in PAPER: that IB accepts a new size for an order in an OCA group, for a `TRAIL` and for a Bracket's resting legs, and that a stop and a take profit of one group can be resized one after the other.
+- Confirmed (the user accepted spec 53 in PAPER, 2026-12-15, with no detail per check): IB accepts a new size for an order in an OCA group, for a `TRAIL` and for a Bracket's resting legs, and a stop and a take profit of one group can be resized one after the other.

@@ -34,6 +34,8 @@ Sin take profit, el `TRAIL` va solo (sin `ocaGroup`). Sin patas de stop previas,
 
 ## Suposiciones a comprobar en PAPER
 
+Aceptado en PAPER (2026-12-15), salvo el cambio de `ocaGroup`, que IB rechaza (spec 38, ADR 0017).
+
 Como los códigos de error del ADR 0006, hasta comprobarlo con TWS: que IB acepta cambiar el `ocaGroup` de una orden viva, que acepta un `TRAIL` con `auxPrice` sobre opciones, y que sus avisos no son un rechazo. Si el cambio de `ocaGroup` falla, el paso 1 rechaza antes de tocar nada.
 
 ## Confirmación

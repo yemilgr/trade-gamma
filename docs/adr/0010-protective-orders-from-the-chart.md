@@ -28,6 +28,6 @@ ADR 0007 let a live order's price be dragged; ADR 0009 let the app create a stop
 - Moving a stop towards the loss side is allowed: it is an explicit action, and the wrong-side rule still bounds it.
 - The relaxation of 0009 (a `TRAIL` no longer blocks BE Stop and BE Trail) applies to the chart's shortcuts only; the buttons keep refusing.
 - The window without a stop while a stop is replaced by a trail (and the one with the stop and take profit in different OCA groups) are those of 0009.
-- That IB revises a live order's group was wrong (10327, see 0017). That IB accepts a `TRAIL` on options, that a loose `STP` and a loose `LMT` cancel each other through OCA, that replacing a stop by a trail (and back) never leaves two live, and what IB's default trigger method does on options are guesses until checked in PAPER.
+- That IB revises a live order's group was wrong (10327, see 0017). Confirmed (the user accepted it in PAPER, 2026-12-15, with no detail per check): IB accepts a `TRAIL` on options, a loose `STP` and a loose `LMT` cancel each other through OCA, replacing a stop by a trail (and back) never leaves two live, and IB's default trigger method on options behaves as expected.
 - Cancelling a loose protective order has no button yet (`DELETE /api/orders/{id}` cancels a whole Bracket); it is done from TWS until then.
 - LIVE asks a second confirm click, as 0007.

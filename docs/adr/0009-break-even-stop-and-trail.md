@@ -24,10 +24,10 @@ ADR 0007 let a live order's price be dragged and nothing else: no new type, no n
 ## Consequences
 
 - The app now changes an order's type and creates stops outside an Open.
-- That IB accepts a changed `ocaGroup` on a live order was a guess, and it was wrong: IB refuses it (10327, spec 38), see 0017. That it accepts a `TRAIL` on options is still a guess until checked in PAPER (like the error codes in 0006).
+- That IB accepts a changed `ocaGroup` on a live order was a guess, and it was wrong: IB refuses it (10327, spec 38), see 0017. That it accepts a `TRAIL` on options is confirmed (the user accepted it in PAPER, 2026-12-15, with no detail per check).
 - Between cancelling the stop and the `TRAIL` being accepted the holding has no stop for a moment; the restore step covers a failure, not a crash.
 - Between regrouping the take profit and IB confirming the stop's cancel, the stop and the take profit are in different OCA groups and could both fill. The order in the spec cannot close that window: cancelling the stop first would leave the holding without one. (0017 removes this window: nothing is regrouped.)
-- BE Trail also sets `trailStopPrice` (the break-even, as the starting stop) and `ocaType` 1 on the take profit and the `TRAIL`; both are guesses until checked in PAPER.
+- BE Trail also sets `trailStopPrice` (the break-even, as the starting stop) and `ocaType` 1 on the take profit and the `TRAIL`; IB takes both (the user accepted it in PAPER, 2026-12-15, with no detail per check).
 - LIVE asks a second confirm click (`Yes, BE Stop on LIVE`), as 0007.
 - A trailing stop with a distance smaller than the cushion would stop out sooner, which is why the distance is not asked.
 - If one of several stops is rejected while moving them to the break-even, the ones already moved are sent back to their old trigger.
