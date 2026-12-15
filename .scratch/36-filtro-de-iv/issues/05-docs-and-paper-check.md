@@ -4,11 +4,11 @@
 
 **Blocked by:** 01, 02, 03, 04
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] ARCHITECTURE.md, GLOSSARY.md and CLAUDE.md up to date
 - [x] Both histories checked in PAPER on an ETF, a stock and an index
-- [ ] What IB actually did recorded in the spec, replacing the assumptions
+- [x] What IB actually did recorded in the spec, replacing the assumptions
 
 ## Comments
 
@@ -55,3 +55,14 @@ Con conexiones aparte de solo lectura y el propio `IvHistory` / `_context`. No s
 | QQQ | 53 % | **14** | 51.46 % |
 
 En SPY las tres coinciden, con las diferencias de usar cada una su propia IV. En QQQ, TWS da casi lo mismo que la app antes del arreglo (12 %): arrastra el mismo dato falso del 30 nov. Barchart, que no usa la serie de IB, da lo que la app con el arreglo. Así que en QQQ la app **no debe** coincidir con TWS.
+
+**Cerrado (2026-12-15):** el usuario probó los topes en la app y los da por buenos, sin detalle de cada paso (aviso en manual, rechazo en automática, `off`). Sigue sin verse qué error da IB sin la suscripción, y nada depende de ello: la medida que falta solo se avisa.
+
+Días del último año en que habría saltado cada tope, con las series de IB y el cálculo de la app:
+
+| Tope | SPY | QQQ |
+|---|---|---|
+| IV Rank 0.5 | 4 % | 26 % |
+| IV Rank 0.7 | 1 % | 11 % |
+| IV / HV 1.3 | 24 % | 8 % |
+| IV / HV 1.5 | 6 % | 2 % |

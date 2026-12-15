@@ -1,5 +1,7 @@
 # 36 · Filtro de IV inflado en Buy Call / Buy Put
 
+Estado: implementado y aceptado en PAPER (2026-12-15).
+
 Rechazar (o avisar de) la compra de una opción cuando la volatilidad implícita del subyacente está alta respecto a su propio historial, en vez de comparar solo entre los candidatos. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Presupuesto**, **Selección**, **Rechazo**); la selección actual está en spec 25 (ticket 04, `backend/src/options.py`). Cuentan ADR 0006 (las órdenes pasan por el camino del backend que aplica los límites) y 0001 (todo el texto de la UI en inglés). Términos nuevos para el glosario: **IV Rank**, **IV / HV**, **Filtro de IV**.
 
 ## Problema
