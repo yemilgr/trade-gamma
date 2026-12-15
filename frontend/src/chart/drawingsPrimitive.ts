@@ -51,7 +51,9 @@ const HANDLE_SIZE = 7
 // Chart label dimensions in CSS pixels
 const PILL_HEIGHT = 18
 const PILL_PADDING = 7
-const POSITION_PILL_HEIGHT = 24
+const POSITION_PILL_HEIGHT = 22
+const POSITION_PILL_INSET = 10
+const POSITION_LABEL_FONT = 12
 
 /**
  * The user's drawings (spec 15), over everything else on the chart but the
@@ -348,7 +350,6 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
               this.drawPositionLabels(context, drawing, pixels, {
                 left: Math.max(left, 0),
                 right: Math.min(right, width),
-                width,
               })
               for (const [, { x, y }] of positionHandles(pixels)) {
                 context.beginPath()
@@ -446,23 +447,28 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     context: CanvasRenderingContext2D,
     position: Position,
     { targetY, stopY, entryY }: NonNullable<ReturnType<typeof positionPixels>>,
-    shown: { left: number; right: number; width: number },
+    shown: { left: number; right: number },
   ) {
-    if (shown.right <= shown.left) return
+    const availableWidth = shown.right - shown.left - 2 * POSITION_PILL_INSET
+    if (availableWidth <= 0) return
     const labels = positionLabels(position)
     // Keep the pills clear of the entry pill even when the price levels are close.
     const levelY = (y: number) => entryY + Math.sign(y - entryY) * Math.max(Math.abs(y - entryY), POSITION_PILL_HEIGHT + 2)
     const pill = (text: string, y: number, surface: string, accent: string, prefix: string, prefixFill = accent, prefixText = '#101519') => {
-      const [value, detail = ''] = text.slice(prefix.length).split(' · ')
-      const suffix = detail ? ` · ${detail}` : ''
+      const [value, detail] = text.slice(prefix.length).split(' · ')
       context.textAlign = 'left'
       context.textBaseline = 'middle'
-      context.font = canvasFont(700, 14)
-      const prefixWidth = prefix ? Math.ceil(context.measureText(prefix.trimEnd()).width) + 2 * PILL_PADDING : 0
+      context.font = canvasFont(700, POSITION_LABEL_FONT)
+      const prefixWidth = Math.ceil(context.measureText(prefix.trimEnd()).width) + 2 * PILL_PADDING
       const valueWidth = context.measureText(value).width
-      context.font = canvasFont(500, 14)
-      const width = Math.ceil(prefixWidth + valueWidth + context.measureText(suffix).width) + 2 * PILL_PADDING
-      const x = Math.max(0, shown.right - 10 - width)
+      const compactWidth = Math.ceil(prefixWidth + valueWidth) + 2 * PILL_PADDING
+      context.font = canvasFont(500, POSITION_LABEL_FONT)
+      const suffix = detail ? ` · ${detail}` : ''
+      const fullWidth = compactWidth + Math.ceil(context.measureText(suffix).width)
+      const showDetail = fullWidth <= availableWidth
+      const width = showDetail ? fullWidth : compactWidth
+      if (width > availableWidth) return
+      const x = shown.right - POSITION_PILL_INSET - width
       const top = y - POSITION_PILL_HEIGHT / 2
 
       context.save()
@@ -471,20 +477,19 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       context.fillStyle = surface
       context.fill()
       context.clip()
-      if (prefix) {
-        context.fillStyle = prefixFill
-        context.fillRect(x, top, prefixWidth, POSITION_PILL_HEIGHT)
-        context.font = canvasFont(700, 14)
-        context.fillStyle = prefixText
-        context.fillText(prefix.trimEnd(), x + PILL_PADDING, y)
-      }
+      context.fillStyle = prefixFill
+      context.fillRect(x, top, prefixWidth, POSITION_PILL_HEIGHT)
+      context.font = canvasFont(700, POSITION_LABEL_FONT)
+      context.fillStyle = prefixText
+      context.fillText(prefix.trimEnd(), x + PILL_PADDING, y)
       const valueX = x + prefixWidth + PILL_PADDING
-      context.font = canvasFont(700, 14)
       context.fillStyle = accent
       context.fillText(value, valueX, y)
-      context.font = canvasFont(500, 14)
-      context.globalAlpha = 0.8
-      context.fillText(suffix, valueX + valueWidth, y)
+      if (showDetail && detail) {
+        context.font = canvasFont(500, POSITION_LABEL_FONT)
+        context.globalAlpha = 0.8
+        context.fillText(suffix, valueX + valueWidth, y)
+      }
       context.restore()
     }
     pill(labels.target, levelY(targetY), '#34494d', '#93d3c7', 'TP ')
