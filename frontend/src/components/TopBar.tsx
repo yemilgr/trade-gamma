@@ -63,11 +63,11 @@ type Props = {
   orMinutes: OrMinutes
   atrPercents: readonly AtrPercent[]
   maSources: MaSources
-  // Whether the fill marks are drawn
   // The Market Internals Score: the Indicators menu's
   mis: boolean
   misOffer: ReturnType<typeof misMenu>
   misPrefs: MisPrefs
+  // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
   // What pops up an alert, one for the whole app

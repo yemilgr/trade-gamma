@@ -199,6 +199,7 @@ describe('the notice', () => {
     expect(notice({ notice: 'subscription' }, [])).toBe('No internals from IB: market data subscription')
     expect(notice({ notice: 'other_session' }, [])).toBe('No internals from IB: market data in use by another session')
     expect(notice({ notice: 'disconnected' }, [])).toBe('No internals from IB: TWS or Gateway disconnected')
+    expect(notice({ notice: 'history' }, [])).toBe("No internals from IB: trying IB's history again")
     expect(notice({ notice: 'no_backend' }, [])).toBe('No internals: the backend is down')
     expect(notice({}, [])).toBe('No internals from IB')
   })
@@ -221,6 +222,12 @@ describe('the notice', () => {
     expect(notice({ session: both, notice: 'subscription' }, [])).toBe(
       'Some internals missing: market data subscription',
     )
+  })
+
+  it('says a history is missing however whole the last minute is: it lacks those before', () => {
+    const missing = "Some internals missing: trying IB's history again"
+    expect(notice({ notice: 'history' }, [minute(150, whole)])).toBe(missing)
+    expect(notice({ notice: 'history' }, [minute(0, whole), minute(389, whole)], CLOSE)).toBe(missing)
   })
 
   it('is there as soon as a minute comes with nothing in it', () => {

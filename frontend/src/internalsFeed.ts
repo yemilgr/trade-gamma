@@ -4,6 +4,7 @@
 // and a price tick never gets here. Pure but for the request it's given.
 
 import { scoreSession, withMinute, type MisMarket, type ScoreSession } from './internals.ts'
+import { MINUTE } from './replay.ts'
 import type { Internals, InternalsMessage, InternalsNotice } from './types.ts'
 
 /** A session as it's known now; another object each time it changes. */
@@ -38,9 +39,13 @@ const RETRY_SECONDS = 15
 // How long with nothing heard before it's asked for again: in the session the
 // backend sends a minute at least each time one ends
 const QUIET_SECONDS = 75
-// And after an answer some of which IB refused: each takes four of the few
-// histories IB gives in ten minutes
+// And after an answer some of which IB refused, or failed to give: each takes
+// up to four of the few histories IB gives in ten minutes
 const REFUSED_SECONDS = 180
+
+/** Whether some of the histories are missing, which no minute that comes brings. */
+const lacksHistory = (notice: InternalsView['notice']) =>
+  notice === 'subscription' || notice === 'other_session' || notice === 'history'
 
 /** The session in progress, or the last one: what the charts in the live view draw. Or, if past, a past one. */
 export class InternalsFeed implements InternalsSource {
@@ -115,7 +120,7 @@ export class InternalsFeed implements InternalsSource {
 
   /**
    * One look at the clock, every few seconds: ask for the session again if
-   * the last request failed, if IB refused some of it, or if nothing comes
+   * the last request failed, if a history is missing, or if nothing comes
    * and something is amiss: the session is open by its bounds (a half day's
    * can be wrong until IB tells its hours), or there's a notice, which out of
    * the session no message takes down.
@@ -129,7 +134,7 @@ export class InternalsFeed implements InternalsSource {
     }
     if (!this.current) return
     const { session, notice } = this.current
-    if (notice === 'subscription' || notice === 'other_session') {
+    if (lacksHistory(notice)) {
       if (now - this.askedAt >= REFUSED_SECONDS) this.load()
       return
     }
@@ -152,6 +157,8 @@ export class InternalsFeed implements InternalsSource {
     const { time } = message.minute
     const session = this.current?.session
     if (this.current && session && time >= session.open && time < session.close) {
+      // What was missing can be had now, or the backend has it: another page asked
+      const given = lacksHistory(this.current.notice) && message.notice === null
       this.show(
         {
           ...this.current,
@@ -161,6 +168,10 @@ export class InternalsFeed implements InternalsSource {
         },
         time,
       )
+      if (given && !this.request) {
+        this.load()
+        this.heard.push(message)
+      }
     } else if (!this.request && this.askedFor !== time) {
       // Another day's, or none is held: once a minute at most, whatever the answer
       this.askedFor = time
@@ -200,5 +211,5 @@ export class InternalsFeed implements InternalsSource {
 
 /** The minute a session over is read at: its last one with a score. */
 function lastMinute({ points, close }: ScoreSession): number {
-  return (points.findLast(({ score }) => score !== null) ?? points.at(-1))?.time ?? close - 60
+  return (points.findLast(({ score }) => score !== null) ?? points.at(-1))?.time ?? close - MINUTE
 }

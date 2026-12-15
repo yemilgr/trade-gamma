@@ -19,6 +19,7 @@ import {
 import type { InternalsView } from './internalsFeed.ts'
 import type { Interval } from './interval.ts'
 import { prefs } from './prefs.ts'
+import { MINUTE } from './replay.ts'
 import { timeET } from './time.ts'
 import type { InternalsNotice } from './types.ts'
 
@@ -100,14 +101,13 @@ function readingOf(score: number): Reading {
   return { text: formatScore(score), tone: rounded > 0 ? 'positive' : rounded < 0 ? 'negative' : 'flat' }
 }
 
-// How long the session goes on with no minute after the last one, or none at
-// all, before there's no data: the backend sends each as it ends
-const MINUTE_SECONDS = 60
-
-/** When the last minute is no longer the market's now; with none, when the first one was due. */
+/**
+ * When the last minute is no longer the market's now; with none, when the
+ * first one was due: the backend sends each as it ends.
+ */
 function oldFrom({ open, points }: ScoreSession): number {
   const last = points.at(-1)
-  return last ? last.time + 2 * MINUTE_SECONDS : open + MINUTE_SECONDS
+  return last ? last.time + 2 * MINUTE : open + MINUTE
 }
 
 /** What the legend says before a session loads and can't: it's asked for again by itself. */
@@ -117,6 +117,7 @@ const CAUSES: Record<InternalsNotice, string> = {
   subscription: 'market data subscription',
   other_session: 'market data in use by another session',
   disconnected: 'TWS or Gateway disconnected',
+  history: "trying IB's history again",
 }
 
 /** Whether a minute has none of some internal of the market's, or of either of both. */
@@ -131,14 +132,15 @@ function noticeOf({ session, notice }: InternalsView, point: MinutePoint | undef
   if (point && point.score !== null) {
     // Once closed, the day is whole without the backend
     if (notice === null || notice === 'no_backend') return null
-    // What IB refuses may be of the other market; gone, it left minutes out of any
-    return notice === 'disconnected' || lacksSome(point, market) ? `Some internals missing: ${CAUSES[notice]}` : null
+    // What IB refuses may be of the other market; gone, or with no history, it left minutes before this one out
+    const before = notice === 'disconnected' || notice === 'history'
+    return before || lacksSome(point, market) ? `Some internals missing: ${CAUSES[notice]}` : null
   }
   if (notice === 'no_backend') return 'No internals: the backend is down'
   if (notice !== null) return `No internals from IB: ${CAUSES[notice]}`
   if (now < open) return 'Market closed'
   // The first ones take a moment to come
-  return now < open + MINUTE_SECONDS ? null : 'No internals from IB'
+  return now < open + MINUTE ? null : 'No internals from IB'
 }
 
 /**

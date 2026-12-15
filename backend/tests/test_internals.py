@@ -365,19 +365,31 @@ def test_no_data_is_not_a_missing_subscription(api, ib):
     assert api.get("/api/internals").json()["notice"] is None
 
 
-def test_a_history_ib_doesnt_answer_ends_and_is_asked_again(api, ib, quick_answers, caplog):
-    ib.index_bars = everywhere({"09:30": 1})
+def test_a_history_ib_doesnt_answer_is_told_and_asked_again_every_3_minutes_at_most(
+    api, ib, clock, quick_answers, caplog
+):
+    ib.index_bars = everywhere({"09:30": 1}, day="2026-10-20")
     ib.unanswered_history.add("TRIN-NASD")
+    past = "/api/internals?session=2026-10-20"
 
-    response = api.get("/api/internals")
+    response = api.get(past)
 
     assert response.status_code == 200
-    assert response.json()["notice"] is None
+    assert response.json()["notice"] == "history"
     assert response.json()["minutes"][0]["NASDAQ"] == NOTHING | {"tick": 1}
     assert [w for w in warnings(caplog) if "TRIN-NASD" in w]
 
+    # However many ask meanwhile
     ib.unanswered_history.clear()
-    assert api.get("/api/internals").json()["minutes"][0]["NASDAQ"]["trin"] == 1
+    clock.advance(179)
+    assert api.get(past).json()["notice"] == api.get(past).json()["notice"] == "history"
+    assert sorted(asked(ib)) == ALL
+
+    clock.advance(1)
+    answer = api.get(past).json()
+    assert (answer["notice"], answer["minutes"][0]["NASDAQ"]["trin"]) == (None, 1)
+    # It alone
+    assert asked(ib)[4:] == ["TRIN-NASD"]
 
 
 def test_an_error_after_the_close_keeps_what_there_was_and_asks_again(api, ib, clock):
@@ -387,13 +399,53 @@ def test_an_error_after_the_close_keeps_what_there_was_and_asks_again(api, ib, c
     ib.index_bars = everywhere({"13:59": 1, "15:59": 2})
     ib.history_refusals["TICK-NYSE"] = (162, "HMDS connection error")
 
-    failed = api.get("/api/internals").json()["minutes"]
+    failed = api.get("/api/internals").json()
     ib.history_refusals.clear()
-    clock.advance(20)
-    again = api.get("/api/internals").json()["minutes"]
+    clock.advance(180)
+    again = api.get("/api/internals").json()
 
-    assert [m["NYSE"]["tick"] for m in failed] == [1, None]
-    assert [m["NYSE"]["tick"] for m in again] == [1, 2]
+    assert [m["NYSE"]["tick"] for m in failed["minutes"]] == [1, None]
+    assert [m["NYSE"]["tick"] for m in again["minutes"]] == [1, 2]
+    assert (failed["notice"], again["notice"]) == ("history", None)
+
+
+async def test_a_failed_history_is_the_notice_of_its_session_alone_until_its_asked_again(
+    internals, ib, heard, clock
+):
+    ib.index_bars = everywhere({"13:59": 1})
+    ib.history_refusals["TRIN-NYSE"] = (162, "Historical data request pacing violation")
+    await watching(internals, ib, heard.append)
+    assert (await internals.session())["notice"] == "history"
+    ib.tick("TRIN-NYSE", last=0.8)
+    await until(lambda: heard)
+    # Its live value doesn't bring the minutes before
+    assert heard[-1]["notice"] == "history"
+    ib.history_refusals.clear()
+    other = await internals.session(datetime(2026, 10, 21).date())
+    assert other["notice"] is None
+
+    clock.advance(180)
+    answer = await internals.session()
+    assert (answer["notice"], answer["minutes"][0]["NYSE"]["trin"]) == (None, 1)
+    ib.tick("TRIN-NYSE", last=0.9)
+    await until(lambda: heard[-1]["notice"] is None)
+
+
+async def test_a_failed_history_is_asked_again_at_once_when_ib_is_back(
+    internals, subscriptions, ib
+):
+    ib.index_bars = everywhere({"13:59": 1})
+    ib.history_refusals["TRIN-NYSE"] = (162, "HMDS connection error")
+    await internals.session()
+    ib.history_refusals.clear()
+
+    ib.drop()
+    internals.interrupt()
+    ib.connected = True
+    await subscriptions.resubscribe()
+
+    answer = await internals.session()
+    assert (answer["notice"], answer["minutes"][0]["NYSE"]["trin"]) == (None, 1)
 
 
 def test_an_index_ib_doesnt_know_is_left_out(api, ib, caplog):
@@ -783,6 +835,137 @@ async def test_a_market_that_goes_quiet_with_ib_up_has_no_value_rather_than_its_
     ib.tick("TICK-NYSE", last=-50.0)
     clock.advance(1)
     await until(lambda: progress(heard)[-1]["minute"]["NYSE"] == NOTHING | {"tick": -50})
+
+
+async def test_the_minutes_the_feed_was_lost_with_ib_up_are_asked_of_ib(
+    internals, ib, heard, clock
+):
+    ib.index_bars = everywhere({"13:59": 1})
+    await watching(internals, ib, heard.append)
+    await internals.session()
+
+    async def streamed(value: float):
+        await asyncio.sleep(0.03)
+        for symbol in ALL:
+            ib.tick(symbol, last=value)
+        clock.advance(1)
+        await until(lambda: heard and heard[-1]["minute"]["NYSE"]["tick"] == value)
+
+    await streamed(10.0)
+    assert heard[-1]["notice"] is None
+
+    # TWS loses its data feed from 14:00:01 to 14:09
+    clock.at = datetime(2026, 10, 22, 14, 5, 0, tzinfo=ET)
+    await until(lambda: heard[-1]["notice"] == "history")
+    clock.at = datetime(2026, 10, 22, 14, 9, 10, tzinfo=ET)
+    await streamed(20.0)
+    assert heard[-1]["notice"] == "history"
+    ib.index_bars = everywhere({"13:59": 1, "14:00": 11, "14:04": 12, "14:08": 13})
+
+    answer = await internals.session()
+
+    assert [m["NYSE"]["tick"] for m in answer["minutes"]] == [1, 11, 12, 13, 20]
+    assert answer["notice"] is None
+    assert len(asked(ib)) == 8
+    # And from there on it's followed
+    await streamed(30.0)
+    assert heard[-1]["notice"] is None
+    clock.advance(20)
+    await internals.session()
+    assert len(asked(ib)) == 8
+
+
+async def test_while_the_feed_is_lost_ib_is_asked_every_3_minutes_at_most(
+    internals, ib, heard, clock
+):
+    ib.index_bars = everywhere({"13:59": 1})
+    await watching(internals, ib, heard.append)
+    await internals.session()
+    for symbol in ALL:
+        ib.tick(symbol, last=10.0)
+    await until(lambda: heard)
+    clock.at = datetime(2026, 10, 22, 14, 3, 0, tzinfo=ET)
+    await until(lambda: heard[-1]["notice"] == "history")
+
+    for _ in range(18):
+        await asyncio.gather(internals.session(), internals.session())
+        clock.advance(20)
+
+    assert len(asked(ib)) == 4 + 2 * 4
+
+
+async def test_a_trin_that_stays_as_it_was_is_one_until_half_an_hour_with_the_tick_going_on(
+    internals, ib, heard, clock
+):
+    await watching(internals, ib, heard.append)
+    ib.tick("TRIN-NASD", last=0.53)
+
+    async def tick_goes_on(minutes: float):
+        for value in range(int(minutes * 2)):
+            clock.advance(30)
+            ib.tick("TICK-NASD", last=float(value))
+            await internals.look()
+
+    ib.tick("TICK-NASD", last=1.0)
+    await tick_goes_on(29.5)
+    values = [m["minute"]["NASDAQ"]["trin"] for m in heard]
+    assert len(values) > 29 and set(values) == {0.53}
+    assert heard[-1]["notice"] is None
+
+    await tick_goes_on(1.5)
+    assert heard[-1]["minute"]["NASDAQ"]["trin"] is None
+    assert heard[-1]["minute"]["NASDAQ"]["tick"] is not None
+    # IB's bars are to replace what it only carried
+    assert heard[-1]["notice"] == "history"
+    ib.index_bars = everywhere({"14:00": 1, "14:20": 0.7})
+    [late] = [m for m in (await internals.session())["minutes"] if m["time"] == at("14:20")]
+    assert late["NASDAQ"]["trin"] == 0.7
+
+
+async def test_a_tick_that_goes_quiet_alone_has_no_value_though_the_trin_goes_on(
+    internals, ib, heard, clock
+):
+    await watching(internals, ib, heard.append)
+    ib.tick("TICK-NYSE", last=100.0)
+    for value in (0.8, 0.81, 0.82):
+        ib.tick("TRIN-NYSE", last=value)
+        clock.advance(30)
+        await internals.look()
+
+    assert progress(heard)[-1]["minute"]["NYSE"] == NOTHING | {"trin": 0.82}
+
+
+async def test_a_trin_alone_the_tick_refused_stays_too(internals, ib, heard, clock):
+    ib.market_data_refusals["TICK-NASD"] = (354, "Requested market data is not subscribed.")
+    await watching(internals, ib, heard.append)
+    ib.tick("TRIN-NASD", last=0.53)
+    for _ in range(10):
+        clock.advance(60)
+        await internals.look()
+
+    assert heard[-1]["minute"]["NASDAQ"]["trin"] == 0.53
+
+
+async def test_yesterday_is_asked_of_ib_again_once_its_live_minutes_are_gone(
+    internals, ib, heard, clock
+):
+    ib.index_bars = everywhere({"13:59": 1})
+    await watching(internals, ib, heard.append)
+    await internals.session()
+    clock.at = datetime(2026, 10, 22, 15, 59, 50, tzinfo=ET)
+    ib.tick("TICK-NYSE", last=10.0)
+    await until(lambda: heard)
+    clock.at = datetime(2026, 10, 22, 16, 0, tzinfo=ET)
+    await until(lambda: ended(heard) and ended(heard)[-1]["minute"]["time"] == at("15:59"))
+    ib.index_bars = everywhere({"13:59": 1, "14:00": 11, "15:59": 12})
+
+    # Left on overnight, with no cut
+    clock.at = datetime(2026, 10, 23, 0, 5, tzinfo=ET)
+    await asyncio.sleep(0.05)
+    answer = await internals.session(datetime(2026, 10, 22).date())
+
+    assert [m["NYSE"]["tick"] for m in answer["minutes"]] == [1, 11, 12]
+    assert answer["notice"] is None
 
 
 async def test_ib_down_is_the_notice_and_its_minutes_a_gap(internals, subscriptions, ib, heard, clock):

@@ -24,7 +24,7 @@ function heard(of: InternalMinute, closed = false, more: Partial<InternalsMessag
 }
 
 /** A feed whose requests are answered by hand, in any order, and whose clock goes to so many seconds after the open. */
-function feedOf() {
+function feedOf(past = false) {
   let now = OPEN
   const requests: { answer: (internals: Internals) => Promise<void>; fail: () => Promise<void> }[] = []
   const feed = new InternalsFeed(
@@ -36,7 +36,7 @@ function feedOf() {
           fail: () => (reject(new Error('down')), settled()),
         })
       }),
-    false,
+    past,
     () => now,
   )
   const look = (after: number) => {
@@ -273,6 +273,46 @@ describe('asking again by itself', () => {
     await requests[1].answer(internals([minute(0, 50), minute(62, 20)]))
     feed.receive(heard(minute(63, 20)))
     look(3600 + 185)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('does every few minutes while a history is missing, in a past session too', async () => {
+    for (const past of [false, true]) {
+      const { feed, requests, look } = feedOf(past)
+      look(3600)
+      feed.load()
+      await requests[0].answer(internals([minute(0, 50)], { notice: 'history' }))
+      look(3600 + 179)
+      if (!past) feed.receive(heard(minute(62, 20), false, { notice: 'history' }))
+      expect(requests).toHaveLength(1)
+      look(3600 + 180)
+      expect(requests).toHaveLength(2)
+      await requests[1].answer(internals([minute(0, 50)]))
+      look(3600 + 240)
+      expect(requests).toHaveLength(2)
+    }
+  })
+
+  it('does soon once the feed was lost for a while, though every minute came', async () => {
+    const { feed, requests, look } = feedOf()
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50)]))
+    look(600)
+    feed.receive(heard(minute(10, 20), false, { notice: 'history' }))
+    look(605)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('does once, at once, when what kept some from it is gone: another page had it asked for', async () => {
+    const { feed, requests, scores } = feedOf()
+    feed.load()
+    await requests[0].answer(internals([minute(1, 20)], { notice: 'history' }))
+    feed.receive(heard(minute(2, 30)))
+    feed.receive(heard(minute(2, 40)))
+    expect(requests).toHaveLength(2)
+    await requests[1].answer(internals([minute(0, 50), minute(1, 20)]))
+    feed.receive(heard(minute(2, 45)))
+    expect(scores()).toEqual([50, 20, 45])
     expect(requests).toHaveLength(2)
   })
 
