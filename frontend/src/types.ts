@@ -431,6 +431,7 @@ export type ServerMessage =
   | AccountMessage
   | WatchlistMessage
   | LogsMessage
+  | InternalsMessage
   | EntryQuoteMessage
   | ChainQuotesMessage
   | ContractSpotMessage

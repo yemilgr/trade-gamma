@@ -8,6 +8,8 @@ import type { LoadButton } from '../loaded.ts'
 import { REGIME_TITLES, netGexRows } from '../netGex.ts'
 import type { ContractGreeks, Metric, NetGex } from '../types.ts'
 import { GreeksPanel } from './GreeksPanel.tsx'
+import { MisReadout } from './MisReadout.tsx'
+import type { InternalsSource } from '../internalsFeed.ts'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
 export type Maximize = { maximized: boolean; onToggle: () => void }
@@ -33,6 +35,9 @@ type Props = {
   netGex: NetGex | null
   // With composite bars, whose metric the net GEX is, to say it; else null
   netGexMetric: Metric | null
+  // Where the Market Internals Score is read from (spec 65), null with it off, and whether its components have lines
+  mis: InternalsSource | null
+  misComponents: boolean
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -47,7 +52,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, levels, maximize, greeks }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, mis, misComponents, levels, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -111,6 +116,7 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           ))}
         </div>
       )}
+      {mis && <MisReadout source={mis} lines={misComponents} />}
       {greeks !== undefined && <GreeksPanel greeks={greeks} />}
       {levels.length > 0 && (
         <ul className="legend-levels">

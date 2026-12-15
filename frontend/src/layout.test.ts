@@ -107,6 +107,7 @@ function chart(symbol: string, interval: ChartConfig['interval'] = '5m'): ChartC
     atrPercents: [25, 50, 75, 100],
     maSources: { ema9: 'current', ema21: 'current', emaCloud: 'current', sma20: 'current', sma50: 'current', sma200: 'current' },
     fillMarks: true,
+    mis: false,
     contract: null,
   }
 }
@@ -290,6 +291,14 @@ describe('syncChange', () => {
     expect(loadLayout().charts.map((c) => c.fillMarks)).toEqual([false, true])
     const changed = syncChange(three({ indicators: true }), 1, { fillMarks: false })
     expect(changed.charts.map((c) => c.fillMarks)).toEqual([false, false, false])
+  })
+
+  test('reads whether the MIS is shown, off at first, and spreads it with the indicators', () => {
+    stubStorage(kept({ kind: '3-cols', charts: [{ symbol: 'SPY', mis: true }, { symbol: 'QQQ', mis: 1 }, { symbol: 'IWM' }] }))
+    expect(loadLayout().charts.map((c) => c.mis)).toEqual([true, false, false])
+    const changed = syncChange(three({ indicators: true }), 1, { mis: true })
+    expect(changed.charts.map((c) => c.mis)).toEqual([true, true, true])
+    expect(syncChange(three({}), 1, { mis: true }).charts.map((c) => c.mis)).toEqual([false, true, false])
   })
 
   test('reads kept ATR percents, all four for ones it cannot read, and spreads them with the indicators', () => {

@@ -8,6 +8,7 @@ import type {
   BookSample,
   Candle,
   Group,
+  Internals,
   Profile,
   ProfileChoice,
   SearchMatch,
@@ -130,6 +131,11 @@ export async function fetchLiquidity(
     `/api/liquidity/${encodeURIComponent(symbol)}${date}`,
   )
   return { groups: answer.groups, samples: answer.samples }
+}
+
+/** The market internals by minute (spec 65) of today's regular session, or the last one's if today has none. */
+export function fetchInternals(): Promise<Internals> {
+  return get<Internals>('/api/internals')
 }
 
 /**

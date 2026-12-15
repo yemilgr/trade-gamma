@@ -116,6 +116,31 @@ describe("THEMES", () => {
     }
   });
 
+  test("the MIS's colors are its own in the base theme and in each light one (the other dark ones inherit Midnight's)", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    for (const selector of [":root,\n[data-theme='midnight']", "[data-theme='daylight']", "[data-theme='sora']", "[data-theme='pastel']"]) {
+      const start = css.indexOf(selector);
+      const block = css.slice(start, css.indexOf("}", start));
+      const tokens = [...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6}|rgba?\([^)]*\));/g)];
+      const mis = tokens.filter(([, name]) => name.startsWith("--mis-"));
+      expect(mis.map(([, name]) => name), selector).toEqual([
+        "--mis-up",
+        "--mis-fading-up",
+        "--mis-down",
+        "--mis-fading-down",
+        "--mis-warm",
+        "--mis-signal",
+        "--mis-tick",
+        "--mis-add",
+        "--mis-vold",
+        "--mis-trin",
+      ]);
+      // No other token of the theme has any of them
+      for (const [, name, color] of mis)
+        expect(tokens.filter((other) => other[2] === color).map((other) => other[1]), selector).toEqual([name]);
+    }
+  });
+
   test("each has a block of tokens in index.css", () => {
     const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
     for (const { id } of THEMES) expect(css).toContain(`[data-theme='${id}']`);

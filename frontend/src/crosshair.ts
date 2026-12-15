@@ -27,8 +27,8 @@ export function candleAt(time: number, times: readonly number[], interval: numbe
 export type CrosshairPoint = { time: number; price: number | null }
 
 // Where the pointer is on a chart: the instant, in Unix seconds, its
-// ticker and the price; null once it's left
-export type CrosshairAt = { time: number; symbol: string; price: number } | null
+// ticker and the price, null in a pane under the candles'; null once it's left
+export type CrosshairAt = { time: number; symbol: string; price: number | null } | null
 
 /** Hands the crosshair of the chart under the pointer to the other charts. */
 export class CrosshairSync {

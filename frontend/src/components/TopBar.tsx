@@ -10,6 +10,7 @@ import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Session } from '../marketStatus.ts'
+import type { MisPrefs, misMenu } from '../mis.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
@@ -63,6 +64,10 @@ type Props = {
   atrPercents: readonly AtrPercent[]
   maSources: MaSources
   // Whether the fill marks are drawn
+  // The Market Internals Score: the Indicators menu's
+  mis: boolean
+  misOffer: ReturnType<typeof misMenu>
+  misPrefs: MisPrefs
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
   // What pops up an alert, one for the whole app
@@ -93,6 +98,8 @@ type Props = {
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void
   onRvolMode: (mode: RvolMode) => void
+  onMis: (on: boolean) => void
+  onMisPrefs: (prefs: MisPrefs) => void
   onOrMinutes: (minutes: OrMinutes) => void
   onAtrPercents: (percents: readonly AtrPercent[]) => void
   onMaSource: (id: MaId, source: MaSource) => void
@@ -126,6 +133,9 @@ export function TopBar({
   orMinutes,
   atrPercents,
   maSources,
+  mis,
+  misOffer,
+  misPrefs,
   fillMarks,
   indicatorStatuses,
   alertPrefs,
@@ -148,6 +158,8 @@ export function TopBar({
   onLayers,
   onIndicatorLayers,
   onRvolMode,
+  onMis,
+  onMisPrefs,
   onOrMinutes,
   onAtrPercents,
   onMaSource,
@@ -219,6 +231,11 @@ export function TopBar({
         onAtrPercents={onAtrPercents}
         maSources={maSources}
         onMaSource={onMaSource}
+        mis={mis}
+        misOffer={misOffer}
+        onMis={onMis}
+        misPrefs={misPrefs}
+        onMisPrefs={onMisPrefs}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
       />

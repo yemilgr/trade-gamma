@@ -67,7 +67,8 @@ export type MisState = 'BULL' | 'BEAR' | 'NEUTRAL' | 'WARM-UP' | 'CLOSED' | 'NO 
 export const MIS_THRESHOLD = 60
 export const MIS_NEUTRAL = 20
 
-const WARM_UP_SECONDS = 5 * 60
+/** How long after the open the score is warming up. */
+export const WARM_UP_SECONDS = 5 * 60
 
 // How many minutes the TICK and the signal average
 const TICK_MINUTES = 5
@@ -158,7 +159,10 @@ function pointOf(market: MisMarket, minute: InternalMinute, before: MinutePoint 
 }
 
 /** The score of a session as the backend gives it, of one market or of both. */
-export function scoreSession({ open, close, minutes }: Internals, market: MisMarket): ScoreSession {
+export function scoreSession(
+  { open, close, minutes }: Pick<Internals, 'open' | 'close' | 'minutes'>,
+  market: MisMarket,
+): ScoreSession {
   const points: MinutePoint[] = []
   for (const minute of minutes) {
     if (minute.time >= open && minute.time < close) points.push(pointOf(market, minute, points.at(-1)))

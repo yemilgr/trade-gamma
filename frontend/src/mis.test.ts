@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest'
+import { scoreSession } from './internals.ts'
+import type { InternalsView } from './internalsFeed.ts'
+import { drawOn, loadMisPrefs, misMenu, misReading, misShown, nextChange, saveMisPrefs } from './mis.ts'
+import { stubStorage } from './prefsTestStorage.ts'
+import type { InternalMinute, MarketMinute } from './types.ts'
+
+// 2026-12-15, 9:30 to 16:00 ET
+const OPEN = Date.UTC(2026, 11, 15, 14, 30) / 1000
+const CLOSE = OPEN + 390 * 60
+const NOON = OPEN + 150 * 60
+
+const NOTHING: MarketMinute = { tick: null, trin: null, adv: null, dec: null, up_vol: null, down_vol: null }
+
+function minute(after: number, nyse: Partial<MarketMinute>): InternalMinute {
+  return { time: OPEN + after * 60, NYSE: { ...NOTHING, ...nyse }, NASDAQ: NOTHING }
+}
+
+// What a minute scoring so much has, out of its ADD alone
+const scoring = (score: number) => ({ adv: 2000 + score * 10, dec: 2000 - score * 10 })
+
+const scored = (...scores: (number | null)[]) =>
+  scoreSession(
+    { open: OPEN, close: CLOSE, minutes: scores.map((score, after) => minute(after, score === null ? {} : scoring(score))) },
+    'NYSE',
+  )
+
+function view(minutes: InternalMinute[], more: Partial<InternalsView> = {}): InternalsView {
+  const session = scoreSession({ open: OPEN, close: CLOSE, minutes }, 'NYSE')
+  return { date: '2026-12-15', session, recordedFrom: null, notice: null, ...more }
+}
+
+describe('the kept state', () => {
+  it('is the NYSE with no component lines at first, or for what it has no valid value for', () => {
+    stubStorage({})
+    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
+    stubStorage({ 'trade-gamma.internals': JSON.stringify({ market: 'LSE', components: 'yes' }) })
+    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
+    stubStorage({ 'trade-gamma.internals': '7' })
+    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
+  })
+
+  it('is read as it was saved', () => {
+    stubStorage({})
+    saveMisPrefs({ market: 'Both', components: true })
+    expect(loadMisPrefs()).toEqual({ market: 'Both', components: true })
+  })
+})
+
+describe('whether a chart draws it', () => {
+  const live = { on: true, contract: false, empty: false, interval: '5m', past: false, hidden: false } as const
+
+  it('does with the switch on, in the live view of a ticker', () => {
+    expect(misShown(live)).toBe(true)
+    expect(misShown({ ...live, on: false })).toBe(false)
+  })
+
+  it("doesn't on a contract's chart, an empty one, a daily one, a past session or a replay, or with the overlays hidden", () => {
+    expect(misShown({ ...live, contract: true })).toBe(false)
+    expect(misShown({ ...live, empty: true })).toBe(false)
+    expect(misShown({ ...live, interval: '1d' })).toBe(false)
+    expect(misShown({ ...live, past: true })).toBe(false)
+    expect(misShown({ ...live, hidden: true })).toBe(false)
+  })
+})
+
+describe('the menu', () => {
+  it('has the switch, and with it on the rest', () => {
+    expect(misMenu({ on: false, contract: false, interval: '5m' })).toEqual({
+      disabled: false,
+      note: null,
+      optionsDisabled: true,
+    })
+    expect(misMenu({ on: true, contract: false, interval: '5m' })).toMatchObject({ optionsDisabled: false })
+  })
+
+  it('is disabled on 1d, saying so', () => {
+    expect(misMenu({ on: true, contract: false, interval: '1d' })).toEqual({
+      disabled: true,
+      note: 'not on 1d',
+      optionsDisabled: true,
+    })
+  })
+
+  it("isn't there on a contract's chart", () => {
+    expect(misMenu({ on: true, contract: true, interval: '5m' })).toBeNull()
+  })
+})
+
+describe('the reading', () => {
+  const whole = { tick: 720, adv: 2550, dec: 1450, up_vol: 683, down_vol: 317, trin: 0.717 }
+
+  it('has the state, the score and each component, over 100', () => {
+    const reading = misReading(view([minute(150, whole)]), NOON)
+    expect(reading).toEqual({
+      market: 'NYSE',
+      state: 'BULL',
+      tone: 'positive',
+      score: { text: '+59', tone: 'positive' },
+      components: [
+        { id: 'tick', label: 'TICK', text: '+72', tone: 'positive' },
+        { id: 'add', label: 'ADD', text: '+55', tone: 'positive' },
+        { id: 'vold', label: 'VOLD', text: '+61', tone: 'positive' },
+        { id: 'trin', label: 'TRIN', text: '+48', tone: 'positive' },
+      ],
+      note: null,
+    })
+  })
+
+  it('tells a negative number by its sign, and rounds to a zero with none', () => {
+    const { state, tone, score, components } = misReading(
+      view([minute(150, { tick: -900, adv: 1999, dec: 2001, trin: 2 })]),
+      NOON,
+    )
+    expect([state, tone, score]).toEqual(['BEAR', 'negative', { text: '−63', tone: 'negative' }])
+    expect(components.map(({ text, tone }) => [text, tone])).toEqual([
+      ['−90', 'negative'],
+      ['0', 'flat'],
+      ['n/a', 'none'],
+      ['−100', 'negative'],
+    ])
+  })
+
+  it('is of both markets', () => {
+    const { date, recordedFrom, notice, session } = view([minute(150, whole)])
+    const both = scoreSession({ ...session, minutes: [minute(150, whole)] }, 'Both')
+    expect(misReading({ date, recordedFrom, notice, session: both }, NOON).market).toBe('NYSE+NASDAQ')
+  })
+
+  it('is neither way in the neutral band nor warming up', () => {
+    expect(misReading(view([minute(150, scoring(12))]), NOON)).toMatchObject({ state: 'NEUTRAL', tone: 'flat' })
+    expect(misReading(view([minute(1, scoring(80))]), OPEN + 90)).toMatchObject({
+      state: 'WARM-UP',
+      tone: 'flat',
+      score: { text: '+80', tone: 'positive' },
+    })
+  })
+
+  it('has no score, and every component n/a, with no data in the session', () => {
+    const { state, score, components } = misReading(view([minute(149, scoring(40)), minute(150, {})]), NOON)
+    expect([state, score]).toEqual(['NO DATA', null])
+    expect(components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a', 'n/a'])
+  })
+
+  it('once closed has the last score there was, and before the open only says so', () => {
+    const closed = misReading(view([minute(388, scoring(40)), minute(389, {})]), CLOSE)
+    expect(closed).toMatchObject({ state: 'CLOSED', tone: 'flat', score: { text: '+40' } })
+    expect(closed.components).toHaveLength(4)
+    expect(misReading(view([]), OPEN - 60)).toMatchObject({ state: 'CLOSED', score: null, components: [], note: null })
+  })
+
+  it('says since when the ADD and VOLD are there, if not since the open', () => {
+    const note = (recordedFrom: number | null) => misReading(view([minute(150, whole)], { recordedFrom }), NOON).note
+    expect(note(OPEN + 72 * 60)).toBe('ADD/VOLD since 10:42')
+    expect(note(OPEN)).toBeNull()
+    expect(note(null)).toBeNull()
+  })
+})
+
+describe('the next change of the state by the clock alone', () => {
+  it('is the open, the end of the warm-up, then the close', () => {
+    const bounds = { open: OPEN, close: CLOSE }
+    expect(nextChange(bounds, OPEN - 10)).toBe(OPEN)
+    expect(nextChange(bounds, OPEN)).toBe(OPEN + 300)
+    expect(nextChange(bounds, NOON)).toBe(CLOSE)
+    expect(nextChange(bounds, CLOSE)).toBeNull()
+  })
+})
+
+describe('what to draw', () => {
+  const candles = (...afters: number[]) => afters.map((after) => ({ time: OPEN + after * 60 }))
+  const afters = (points: { time: number }[]) => points.map((point) => (point.time - OPEN) / 60)
+
+  it('is every candle at first, or when the whole session changed', () => {
+    const whole = drawOn(scored(10, 20, 30), '1m', candles(-5, 0, 1, 2), { drawn: null, from: OPEN + 120 })
+    expect(whole.anew).toBe(true)
+    expect(afters(whole.points)).toEqual([0, 1, 2])
+    expect(drawOn(scored(10, 20, 30), '1m', candles(0, 1, 2), { drawn: OPEN + 120, from: null }).anew).toBe(true)
+  })
+
+  it('is the last candle after a minute, and the new one with it', () => {
+    const same = drawOn(scored(10, 20, 30), '1m', candles(0, 1, 2), { drawn: OPEN + 120, from: OPEN + 120 })
+    expect([same.anew, afters(same.points)]).toEqual([false, [2]])
+    const next = drawOn(scored(10, 20, 30), '1m', candles(0, 1, 2), { drawn: OPEN + 60, from: OPEN + 120 })
+    expect([next.anew, afters(next.points)]).toEqual([false, [1, 2]])
+  })
+
+  it("holds a point whose candle the chart doesn't have yet, until it does", () => {
+    const early = drawOn(scored(10, 20, 30), '1m', candles(0, 1), { drawn: OPEN + 60, from: OPEN + 120 })
+    expect(afters(early.points)).toEqual([1])
+    const then = drawOn(scored(10, 20, 30, 40), '1m', candles(0, 1, 2, 3), { drawn: OPEN + 60, from: OPEN + 180 })
+    expect([then.anew, afters(then.points)]).toEqual([false, [1, 2, 3]])
+  })
+
+  it('is every candle after a minute older than the last one drawn', () => {
+    const late = drawOn(scored(10, 20, 30), '1m', candles(0, 1, 2), { drawn: OPEN + 120, from: OPEN + 60 })
+    expect([late.anew, afters(late.points)]).toEqual([true, [0, 1, 2]])
+    // Not one inside the candle drawn
+    const inside = drawOn(scored(10, 20, 30), '5m', candles(0), { drawn: OPEN, from: OPEN + 60 })
+    expect([inside.anew, afters(inside.points)]).toEqual([false, [0]])
+  })
+
+  it('is nothing on candles of another day', () => {
+    expect(drawOn(scored(10, 20), '1m', candles(-1440, -1439), { drawn: null, from: null }).points).toEqual([])
+  })
+})

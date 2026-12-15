@@ -18,6 +18,7 @@ import type {
   ChainQuotesMessage,
   EntryQuoteMessage,
   ContractSpotMessage,
+  InternalsMessage,
 } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
@@ -116,6 +117,11 @@ export function chainWatchMessage(watch: ChainWatch | null): string {
   )
 }
 
+/** What tells the backend to stream the market internals (spec 65), or to stop. */
+export function watchInternalsMessage(on: boolean): string {
+  return JSON.stringify({ type: on ? 'watch_internals' : 'unwatch_internals' })
+}
+
 /** The same for the same subscriptions, whatever their order or repeats. */
 export function subscriptionsKey(subscriptions: WatchSubscription[]): string {
   return JSON.stringify(distinctSubscriptions(subscriptions).map(subscriptionKey).sort())
@@ -129,7 +135,7 @@ export function subscriptionsKey(subscriptions: WatchSubscription[]): string {
  * reports them, or no-backend while /ws is closed, which is reopened with
  * growing waits, subscribing again once it is. While watchlist is true the
  * backend is asked for the watchlist's quotes (spec 23), and to stop when
- * it turns false.
+ * it turns false; the same with internals, the market's (spec 65).
  */
 export function useBackendSocket(
   subscriptions: WatchSubscription[],
@@ -146,12 +152,14 @@ export function useBackendSocket(
       | OrderRejectedMessage
       | OrderDelayedMessage
       | FillMarkMessage
-      | LogsMessage,
+      | LogsMessage
+      | InternalsMessage,
   ) => void,
   watchlist = false,
   entryWatch: EntryWatch | null = null,
   chainWatch: ChainWatch | null = null,
   logs = false,
+  internals = false,
 ): BackendState {
   const [status, setStatus] = useState<ConnectionStatus>('no-backend')
   const [market, setMarket] = useState<Market | null>(null)
@@ -162,6 +170,7 @@ export function useBackendSocket(
   const onLiveRef = useRef(onLive)
   const watchlistRef = useRef(watchlist)
   const logsRef = useRef(logs)
+  const internalsRef = useRef(internals)
   const entryWatchRef = useRef(entryWatch)
   const chainWatchRef = useRef(chainWatch)
 
@@ -191,6 +200,7 @@ export function useBackendSocket(
         opened.send(WATCH_LOADED_MESSAGE)
         if (watchlistRef.current) opened.send(watchMessage(true))
         if (logsRef.current) opened.send(watchLogsMessage(true))
+        if (internalsRef.current) opened.send(watchInternalsMessage(true))
         if (entryWatchRef.current) opened.send(entryWatchMessage(entryWatchRef.current))
         if (chainWatchRef.current) opened.send(chainWatchMessage(chainWatchRef.current))
         opened.send(subscribeMessage(subscriptionsRef.current))
@@ -245,6 +255,14 @@ export function useBackendSocket(
     const socket = socketRef.current
     if (socket?.readyState === WebSocket.OPEN) socket.send(watchLogsMessage(logs))
   }, [logs])
+
+  // The first chart with the MIS, or no more of them; onopen asks when the socket isn't open yet
+  useEffect(() => {
+    if (internalsRef.current === internals) return
+    internalsRef.current = internals
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) socket.send(watchInternalsMessage(internals))
+  }, [internals])
 
   // The Open dialog's instrument; onopen asks when the socket isn't open yet
   const entryKey = entryWatch ? JSON.stringify(entryWatch) : null

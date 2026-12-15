@@ -17,6 +17,8 @@ import { notifyIfAway } from './notification.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
+import { useInternals } from './useInternals.ts'
+import { loadMisPrefs, misMenu, saveMisPrefs, type MisPrefs } from './mis.ts'
 import { ReplayBar } from './components/ReplayBar.tsx'
 import { MINUTE } from './replay.ts'
 import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
@@ -393,6 +395,12 @@ function App() {
       }),
     [],
   )
+  // The Market Internals Score's market and component lines, for every chart, kept
+  const [misPrefs, setMisPrefs] = useState(loadMisPrefs)
+  const chooseMisPrefs = (prefs: MisPrefs) => {
+    setMisPrefs(prefs)
+    saveMisPrefs(prefs)
+  }
   const chooseToastPrefs = useCallback((prefs: ToastPrefs) => {
     setToastPrefs(prefs)
     saveToastPrefs(prefs)
@@ -628,6 +636,7 @@ function App() {
         else if (key === 'recents') setRecents(loadRecents())
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
         else if (key === 'alerts') setAlertPrefs(loadAlertPrefs())
+        else if (key === 'internals') setMisPrefs(loadMisPrefs())
         else if (key === 'chart-colors') setChartColors(loadChartColors())
         else if (key === 'account') setDrawer(loadDrawer())
         else if (key === 'position-tabs') setPositionTabs(loadPositionTabs())
@@ -654,6 +663,7 @@ function App() {
     dtes: NO_NUMBERS,
     indicatorStatuses: NOTHING_DRAWN,
     linesShown: true,
+    misShown: false,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
@@ -1508,6 +1518,11 @@ function App() {
     }, [resetAlerts, resetCompanion]),
   )
 
+  // The market internals (spec 65), only while some chart draws them. Asked
+  // for again when the backend or IB is back
+  const internalsWanted = shownReports.some((report) => report.misShown)
+  const internals = useInternals(internalsWanted, misPrefs.market, `${backendBacks} ${comebacks}`)
+
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
   const { status, market, outdated } = useBackendSocket(subscriptions, (message) => {
@@ -1529,6 +1544,8 @@ function App() {
       setFillMarks((before) => withMark(before, message.mark))
       companion.onFill(message.mark, message.executed)
     }
+    // Straight to who draws them: the page isn't rendered again each second
+    else if (message.type === 'internals') internals.receive(message)
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
@@ -1551,7 +1568,7 @@ function App() {
       }
       setTickers((before) => receive(before, message))
     }
-  }, sidebar.open, entryWatch, chainWatch, logsPanel.open)
+  }, sidebar.open, entryWatch, chainWatch, logsPanel.open, internalsWanted)
   // The frontend's code changed under this page (its hot reload dead): it
   // reloads before it saves over what an up-to-date page kept, once the
   // drawings and the watchlist it still holds are saved
@@ -1975,6 +1992,13 @@ function App() {
           orMinutes={activeConfig.orMinutes}
           atrPercents={activeConfig.atrPercents}
           maSources={activeConfig.maSources}
+          mis={activeConfig.mis}
+          misOffer={misMenu({
+            on: activeConfig.mis,
+            contract: activeContract !== null,
+            interval: view.requested.interval,
+          })}
+          misPrefs={misPrefs}
           fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
@@ -1998,6 +2022,8 @@ function App() {
           onLayers={(liquidity) => changeActive({ liquidity })}
           onIndicatorLayers={(indicators) => changeActive({ indicators })}
           onRvolMode={(rvolMode) => changeActive({ rvolMode })}
+          onMis={(mis) => changeActive({ mis })}
+          onMisPrefs={chooseMisPrefs}
           onOrMinutes={(orMinutes) => changeActive({ orMinutes })}
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
@@ -2208,6 +2234,8 @@ function App() {
                 market={market}
                 replay={replay.chart}
                 comebacks={comebacks}
+                internals={internals}
+                misComponents={misPrefs.components}
                 wantsDaily={companion.on}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}

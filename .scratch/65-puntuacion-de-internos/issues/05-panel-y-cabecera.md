@@ -4,10 +4,10 @@
 
 **Bloqueado por:** 02, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Nada del MIS en `indicators.ts` ni en `IndicatorsPrimitive`; las series se crean al encender y se quitan al apagar.
-- [ ] Un tick de precio no toca el panel; solo `internals` lo actualiza.
-- [ ] Estado guardado por `prefs.ts`: el interruptor por gráfico, el mercado y las líneas de componentes globales.
-- [ ] Tokens de color nuevos en todos los temas (`--mis-*`).
-- [ ] UI en inglés.
+- [x] Nada del MIS en `indicators.ts` ni en `IndicatorsPrimitive`; las series se crean al encender y se quitan al apagar.
+- [x] Un tick de precio no toca el panel; solo `internals` lo actualiza.
+- [x] Estado guardado por `prefs.ts`: el interruptor por gráfico, el mercado y las líneas de componentes globales.
+- [x] Tokens de color nuevos en todos los temas (`--mis-*`).
+- [x] UI en inglés.

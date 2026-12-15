@@ -1,4 +1,6 @@
 import type { IndicatorLayers } from '../indicatorLayers.ts'
+import { MIS_MARKETS } from '../internals.ts'
+import { misMenu, type MisPrefs } from '../mis.ts'
 import { RVOL_MODES, type RvolMode } from '../rvolMode.ts'
 import {
   ATR_PERCENTS,
@@ -52,6 +54,13 @@ type Props = {
   // What the moving averages are worked out from
   maSources: MaSources
   onMaSource: (id: MaId, source: MaSource) => void
+  // The Market Internals Score (spec 65): the chart's switch, what's of it
+  // where it can be shown, and what's chosen for every chart
+  mis: boolean
+  misOffer: ReturnType<typeof misMenu>
+  onMis: (on: boolean) => void
+  misPrefs: MisPrefs
+  onMisPrefs: (prefs: MisPrefs) => void
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
   onFillMarks: (on: boolean) => void
@@ -70,6 +79,11 @@ export function IndicatorsMenu({
   onAtrPercents,
   maSources,
   onMaSource,
+  mis,
+  misOffer,
+  onMis,
+  misPrefs,
+  onMisPrefs,
   fillMarks,
   onFillMarks,
 }: Props) {
@@ -231,6 +245,50 @@ export function IndicatorsMenu({
           })}
         </fieldset>
       ))}
+      {misOffer && (
+        <fieldset className="menu-group">
+          <legend>Internals</legend>
+          <MenuSwitch
+            checked={mis}
+            disabled={misOffer.disabled}
+            onChange={onMis}
+            sample={<LineSample color="--mis-up" style="band" />}
+          >
+            <span
+              className="menu-switch-text"
+              title="Market Internals Score, from −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD, VOLD and TRIN"
+            >
+              MIS
+              {misOffer.note && <span className="menu-note">{misOffer.note}</span>}
+            </span>
+          </MenuSwitch>
+          <div className="menu-row menu-row-options">
+            Market
+            <div className="menu-segmented menu-segmented-names" role="group" aria-label="MIS market">
+              {MIS_MARKETS.map((market) => (
+                <button
+                  type="button"
+                  key={market}
+                  title={market === 'Both' ? 'NYSE and NASDAQ, half each' : market}
+                  aria-pressed={market === misPrefs.market}
+                  disabled={misOffer.optionsDisabled}
+                  onClick={() => onMisPrefs({ ...misPrefs, market })}
+                >
+                  {market}
+                </button>
+              ))}
+            </div>
+          </div>
+          <MenuSwitch
+            checked={misPrefs.components}
+            disabled={misOffer.optionsDisabled}
+            onChange={(components) => onMisPrefs({ ...misPrefs, components })}
+            sample={<LineSample color="--mis-tick" style="solid" />}
+          >
+            Component lines
+          </MenuSwitch>
+        </fieldset>
+      )}
       <fieldset className="menu-group">
         <legend>Trades</legend>
         <MenuSwitch checked={fillMarks} onChange={onFillMarks} sample={<FillMarkSample />}>

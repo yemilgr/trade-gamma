@@ -85,6 +85,19 @@ textarea {
   /* Volume bars with an unusual relative volume (RVOL): from 1.5x and from 3x */
   --rvol-elevated: rgba(245, 158, 11, 0.55);
   --rvol-high: rgba(245, 158, 11, 0.95);
+  /* The Market Internals Score (spec 65), in a pane of its own: cyan and blue
+     over zero, red and maroon under it, the stronger one while it goes on; gray
+     warming up, its signal orange and a line for each component */
+  --mis-up: #22d3ee;
+  --mis-fading-up: #3b6fd4;
+  --mis-down: #ff4d4d;
+  --mis-fading-down: #a8354b;
+  --mis-warm: #767d8c;
+  --mis-signal: #ff9f1c;
+  --mis-tick: #fde68a;
+  --mis-add: #4ade80;
+  --mis-vold: #f0abfc;
+  --mis-trin: #a3acc9;
   /* The user's drawings: a soft white for lines, apart from the SPOT's cyan
      and the zero gamma's brighter white; a position's target and stop, a
      green and a red apart from VOL's and the candles' */
@@ -205,6 +218,16 @@ textarea {
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
+  --mis-up: #0092b3;
+  --mis-fading-up: #2a3f9f;
+  --mis-down: #e11d2e;
+  --mis-fading-down: #7d1a33;
+  --mis-warm: #9aa1ad;
+  --mis-signal: #e8710a;
+  --mis-tick: #7a6a00;
+  --mis-add: #3f9142;
+  --mis-vold: #9d174d;
+  --mis-trin: #46557a;
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(8, 153, 129, 0.18);
@@ -279,6 +302,16 @@ textarea {
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
+  --mis-up: #0092b3;
+  --mis-fading-up: #2a3f9f;
+  --mis-down: #e11d2e;
+  --mis-fading-down: #7d1a33;
+  --mis-warm: #9aa1ad;
+  --mis-signal: #e8710a;
+  --mis-tick: #7a6a00;
+  --mis-add: #3f9142;
+  --mis-vold: #9d174d;
+  --mis-trin: #46557a;
   --drawing-line: #1c1f26;
   --drawing-rect: rgba(28, 31, 38, 0.08);
   --drawing-target: rgba(85, 117, 190, 0.19);
@@ -354,6 +387,16 @@ textarea {
   --indicator-atr: #8b919a;
   --rvol-elevated: rgba(217, 119, 6, 0.5);
   --rvol-high: rgba(194, 65, 12, 0.9);
+  --mis-up: #0092b3;
+  --mis-fading-up: #2a3f9f;
+  --mis-down: #e11d2e;
+  --mis-fading-down: #7d1a33;
+  --mis-warm: #9aa1ad;
+  --mis-signal: #e8710a;
+  --mis-tick: #7a6a00;
+  --mis-add: #3f9142;
+  --mis-vold: #9d174d;
+  --mis-trin: #46557a;
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(137, 184, 245, 0.25);
@@ -1557,6 +1600,10 @@ kbd {
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow-popup);
+  /* The indicators' is as long as a low window is tall */
+  max-height: calc(100vh - 56px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .menu-row {
@@ -1600,6 +1647,14 @@ kbd {
 .menu-segmented-compact button {
   width: 28px;
   height: 22px;
+  font-size: 11px;
+}
+
+/* As wide as their names: the MIS's markets, on a line of their own */
+.menu-segmented-names button {
+  width: auto;
+  height: 22px;
+  padding: 0 8px;
   font-size: 11px;
 }
 
@@ -1758,6 +1813,11 @@ kbd {
 
 .menu-switch-pair .menu-switch:last-child {
   padding: 0 8px;
+}
+
+/* What goes with the switch over it, level with its name */
+.menu-row-options {
+  padding: 0 4px;
 }
 
 /* A bar's sample, growing left out of the right, like the profile's */
@@ -4211,6 +4271,38 @@ tr:hover .account-close button:disabled {
   font-size: 12px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* The Market Internals Score's reading, boxed like the net GEX's line; it wraps in a narrow chart */
+.legend-mis {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-mis-name,
+.legend-mis-score {
+  font-weight: 600;
+}
+
+.mis-positive {
+  color: var(--mis-up);
+}
+
+.mis-negative {
+  color: var(--mis-down);
+}
+
+.mis-flat,
+.mis-none {
+  color: var(--text-muted);
 }
 
 .net-gex-positive {

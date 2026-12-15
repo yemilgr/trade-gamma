@@ -6,6 +6,7 @@ import {
   hear,
   subscribeMessage,
   subscriptionsKey,
+  watchInternalsMessage,
 } from "./ws.ts";
 
 describe("contract subscriptions", () => {
@@ -176,5 +177,12 @@ describe("chainWatchMessage", () => {
     expect(JSON.parse(chainWatchMessage(null))).toEqual({
       type: "unwatch_chain_quotes",
     });
+  });
+});
+
+describe("watchInternalsMessage", () => {
+  test("asks for the market internals, or to stop", () => {
+    expect(JSON.parse(watchInternalsMessage(true))).toEqual({ type: "watch_internals" });
+    expect(JSON.parse(watchInternalsMessage(false))).toEqual({ type: "unwatch_internals" });
   });
 });

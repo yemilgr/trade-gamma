@@ -27,6 +27,7 @@ export const KEPT_KEYS = [
   'chart-colors', // chartColors.ts: the candle and background colors each theme overrides
   'alerts', // alerts.ts: the Alerts menu's switches
   'companion', // companion.ts: whether its panel is open, its width and the voice that reads its cards
+  'internals', // mis.ts: the market of the Market Internals Score and whether its components have lines
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

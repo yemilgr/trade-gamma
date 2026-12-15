@@ -45,6 +45,7 @@ import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
+import type { InternalsSource } from '../internalsFeed.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
@@ -103,6 +104,7 @@ import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
 import { ChartContextMenu } from '../components/ChartContextMenu.tsx'
 import { DrawingStyleBar } from '../components/DrawingStyleBar.tsx'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
+import { MisPane, type MisColors } from './misPane.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
@@ -183,6 +185,10 @@ type Props = {
   // What each moving average is worked out from, and the daily candles for "daily"
   maSources: MaSources
   dailyCandles: readonly Candle[]
+  // Where the Market Internals Score is drawn from (spec 65), null with no
+  // panel, and whether its components have lines in it
+  mis: InternalsSource | null
+  misComponents: boolean
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -210,8 +216,9 @@ type Props = {
   onAddChart: (() => void) | null
   onCloseChart: (() => void) | null
   // Hears where the user's pointer is on the chart, the instant and the
-  // price, to show on the others; null once it leaves
-  onCrosshair: (at: { time: number; price: number } | null) => void
+  // price (none in a pane under the candles', whose scale is another), to
+  // show on the others; null once it leaves
+  onCrosshair: (at: CrosshairPoint | null) => void
   // The view has reached the first candle loaded: earlier ones are wanted
   // (entering: it came to the edge from farther off, not moving on along it)
   onNeedEarlier: (entering: boolean) => void
@@ -252,6 +259,8 @@ type Chart = {
   rvolSeries: ISeriesApi<'Histogram'> | null
   // The CVD's line, in a pane of its own under RVOL's (or the volume's), while it is shown
   cvdSeries: ISeriesApi<'Line'> | null
+  // The Market Internals Score's pane, the last one, while it is shown
+  mis: MisPane | null
   // How RVOL is shown; whether the candles hold its colors
   rvolMode: RvolMode
   candlesTinted: boolean
@@ -442,6 +451,24 @@ function showBracket(
   primitive.setBracket({ id, average, sending, legs: legViews(shown) }, held)
 }
 
+function misColors(): MisColors {
+  return {
+    up: cssColor('--mis-up'),
+    'fading-up': cssColor('--mis-fading-up'),
+    down: cssColor('--mis-down'),
+    'fading-down': cssColor('--mis-fading-down'),
+    warm: cssColor('--mis-warm'),
+    signal: cssColor('--mis-signal'),
+    tick: cssColor('--mis-tick'),
+    add: cssColor('--mis-add'),
+    vold: cssColor('--mis-vold'),
+    trin: cssColor('--mis-trin'),
+    threshold: cssColor('--text-muted'),
+    neutral: cssColor('--session-line'),
+    zero: cssColor('--border'),
+  }
+}
+
 function fillMarkColors() {
   return { buy: cssColor('--positive'), sell: cssColor('--negative'), outline: cssColor('--bg') }
 }
@@ -519,11 +546,21 @@ function rvolBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData 
   return { time, value: rvol, color }
 }
 
+/**
+ * Room for a pane at index: the one there, the Market Internals Score's, which
+ * is the last, goes under it. Swapped, since IPaneApi.moveTo refuses a pane
+ * that hasn't been painted yet.
+ */
+function makePane(chart: IChartApi, index: number) {
+  if (index < chart.panes().length) chart.swapPanes(index, chart.addPane().paneIndex())
+}
+
 /** The histogram's series, in a pane of its own below the volume, made if there is none. */
 function rvolHistogram(current: Chart): ISeriesApi<'Histogram'> {
   if (current.rvolSeries) return current.rvolSeries
   // RVOL's pane is the one under the volume: CVD's, if there, is remade under it
   dropCvd(current)
+  makePane(current.chart, 1)
   const series = current.chart.addSeries(
     HistogramSeries,
     {
@@ -567,6 +604,7 @@ function cvdLine(current: Chart, color: string): ISeriesApi<'Line'> {
     return current.cvdSeries
   }
   const pane = current.rvolSeries ? 2 : 1
+  makePane(current.chart, pane)
   const series = current.chart.addSeries(
     LineSeries,
     {
@@ -744,6 +782,8 @@ export function GexChart({
   atrPercents,
   maSources,
   dailyCandles,
+  mis,
+  misComponents,
   onIndicatorStatuses,
   loading,
   idle = false,
@@ -961,6 +1001,7 @@ export function GexChart({
       volume,
       rvolSeries: null,
       cvdSeries: null,
+      mis: null,
       rvolMode: 'volume',
       candlesTinted: false,
       watermark,
@@ -1042,7 +1083,9 @@ export function GexChart({
       container.style.cursor = ''
       showBracket(bracketPrimitive, bracketRef.current?.pending ?? null, null)
     }
-    const onCrosshairMove = ({ point, time, sourceEvent }: MouseEventParams<Time>) => {
+    const onCrosshairMove = ({ point, time, paneIndex, sourceEvent }: MouseEventParams<Time>) => {
+      // A point is in its own pane's pixels: the prices and what has a tooltip are the candles'
+      const offCandles = point !== undefined && paneIndex !== undefined && paneIndex > 0
       // The user's pointer, moved or gone, is told to the other charts, and
       // takes the crosshair back from them. Lightweight Charts tells again
       // where the crosshair is, with no event, as the candles change: not
@@ -1052,17 +1095,16 @@ export function GexChart({
         showHorizontal(current, true)
         const at = point && drawingsPrimitive.anchorAt(point.x, point.y)
         const instant = at?.time ?? (typeof time === 'number' ? time : null)
-        const price = point && series.coordinateToPrice(point.y)
-        onCrosshairRef.current(
-          instant !== null && price !== null && price !== undefined ? { time: instant, price } : null,
-        )
+        const price = point && !offCandles ? series.coordinateToPrice(point.y) : null
+        onCrosshairRef.current(instant !== null && (price !== null || offCandles) ? { time: instant, price } : null)
       } else if (current.synced) {
         setHover(null)
         return
       }
       // A drawing under the pointer is there to be grabbed: no tooltip of
-      // what's under it
+      // what's under it. Nor out of the candles' pane
       if (
+        offCandles ||
         dragging ||
         draftRef.current ||
         (point && drawingsPrimitive.drawingAt(point.x, point.y))
@@ -1659,8 +1701,24 @@ export function GexChart({
     tintSpot(current, true)
   }, [theme, chartColors, font])
 
+  // The Market Internals Score's pane, made when it's turned on and taken away
+  // with it. Before the candles' effect, which empties it
+  const misOn = mis !== null
   useEffect(() => {
     const current = chartRef.current!
+    if (!misOn) return
+    const pane = new MisPane(current.chart, misColors())
+    current.mis = pane
+    return () => {
+      current.mis = null
+      // Gone with its chart
+      if (chartRef.current === current) pane.remove()
+    }
+  }, [misOn])
+
+  useEffect(() => {
+    const current = chartRef.current!
+    current.mis?.clear()
     const added = prependedCount(shownCandlesRef.current, candles)
     shownCandlesRef.current = candles
     lastFromRef.current = null
@@ -1731,6 +1789,22 @@ export function GexChart({
   useEffect(() => {
     chartRef.current!.indicators.setDailyCandles(dailyCandles)
   }, [dailyCandles])
+
+  // The whole score on each load of the candles and change of its look, then
+  // only what each message of the internals changes: no price tick gets here
+  useEffect(() => {
+    const current = chartRef.current!
+    const pane = current.mis
+    if (!mis || !pane) return
+    pane.setLook(misColors(), misComponents)
+    const draw = (from: number | null) => {
+      const view = mis.view()
+      if (view) pane.draw(view.session, interval, current.allCandles, from)
+      else pane.clear()
+    }
+    draw(null)
+    return mis.subscribe(draw)
+  }, [mis, misComponents, candles, interval, theme])
 
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out

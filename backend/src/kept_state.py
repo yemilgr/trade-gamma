@@ -34,6 +34,7 @@ KEPT_STATE_KEYS = frozenset(
         "position-tabs",
         "alerts",
         "companion",
+        "internals",
     }
 )
 # The most a value's JSON takes, in bytes
