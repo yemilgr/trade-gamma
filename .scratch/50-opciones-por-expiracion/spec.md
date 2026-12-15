@@ -1,5 +1,7 @@
 # 50 · Cotizar las opciones expiración por expiración
 
+Estado: descartado por el usuario (2026-12-15), sin construir.
+
 Tras el [spec 49](../49-apertura-de-opciones-sin-repetir-trabajo/spec.md), con `OPT_ALLOW_0DTE` en true el plan de Buy Call / Buy Put abre las líneas de las dos primeras expiraciones a la vez (hasta 20) y las rankea juntas. Aquí, la opción de cotizarlas por etapas. UI en inglés (ADR 0001).
 
 ## Alcance

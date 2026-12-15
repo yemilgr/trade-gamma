@@ -14,4 +14,4 @@
 
 ## Comments
 
-Not built (2026-12-15): the user closed the spec. This was the lowest priority and depended on ticket 01's numbers showing that an option Open spends its time on the quotes; nobody measured it. Reopen it if an option Open feels slow. Spec 50's ticket 01 waits for the same measurement and stays open.
+Not built (2026-12-15): the user closed the spec. This was the lowest priority and depended on ticket 01's numbers showing that an option Open spends its time on the quotes; nobody measured it. Reopen it if an option Open feels slow. Spec 50's ticket 01 waited for the same measurement; also wontfix.

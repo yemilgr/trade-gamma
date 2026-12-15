@@ -4,7 +4,7 @@
 
 **Blocked by:** a measurement with the market open (spec 48 ticket 01's log): drop the ticket if `quotes` is already fast.
 
-**Status:** needs-triage
+**Status:** wontfix
 
 - [ ] Off: the same 20 lines and the best of both expirations, as today
 - [ ] On, the first expiration has a qualifying contract: only its lines are requested (fake `IB` counts `reqMktData`) and it is chosen even if the second would rank better
@@ -12,3 +12,7 @@
 - [ ] On, none of either qualifies: the refusal tallies both
 - [ ] With `OPT_ALLOW_0DTE` false it has nothing to stage (one expiration)
 - [ ] The new setting is in the settings table, `.env.example` and `docs/ARCHITECTURE.md`
+
+## Comments
+
+Not built (2026-12-15): the user doesn't need it. The measurement it waited for was never taken. Reopen it if choosing an option's contract feels slow.
