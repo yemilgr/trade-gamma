@@ -351,16 +351,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
                 left: Math.max(left, 0),
                 right: Math.min(right, width),
               })
-              for (const [, { x, y }] of positionHandles(pixels)) {
-                context.beginPath()
-                context.arc(x, y, 5, 0, 2 * Math.PI)
-                context.fillStyle = '#9babb4'
-                context.fill()
-                context.lineWidth = 2
-                context.strokeStyle = '#4984a4'
-                context.stroke()
-              }
               context.restore()
+              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y, this.colors.line)
             }
             break
           }
