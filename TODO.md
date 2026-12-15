@@ -17,6 +17,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
   Calcular el GEX total del snapshot (suma con signo de call GEX menos put GEX de todos los strikes, por expiración y acumulado) y el gamma neto del mercado, y mostrarlos como cifras en el menú **gex** o en la leyenda del gráfico (`Net GEX +$2.1B`, positivo o negativo con su color), para saber de un vistazo si el régimen es de gamma positivo (dealers estabilizan) o negativo (amplifican). Puro en`gex.py` sobre `models.Snapshot`, como las barras y el zero gamma, así que las grabaciones también lo tendrían; a decidir: unidades ($ por 1 % de movimiento, como las barras), si incluye las dos expiraciones o solo la 1.ª, y verlo a lo largo del día junto a la "Evolución del GEX".
 - [ ] **Skew e IV:** IV rank, skew call/put, put/call ratio y volumen/OI inusual por strike (la cadena ya se descarga).
 - [ ] **Greeks de la cartera:** delta, theta y gamma netos de las posiciones abiertas, con simulador de P&L por precio.
+- [ ] **Vanna y charm:** exposición por strike, como las barras del GEX; interesa sobre todo en 0DTE. Después de la "Evolución del GEX".
 - [x] **Chequeo de IV antes de comprar:** en Buy Call / Buy Put, avisar si la IV está inflada, además de delta y spread. Hecho como el Filtro de IV (IV Rank e IV / HV, spec 36). Comprobado en PAPER.
 
 ## Ejecución y riesgo
@@ -28,6 +29,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [x] **Grupo OCA de las órdenes de protección:** IB rechaza (10327) meter en un grupo una orden viva, así que un stop y un take profit sueltos no conviven; las órdenes nacen agrupadas y la compañera sin grupo se sustituye (spec 38, ADR 0017). Comprobado en PAPER.
 - [x] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
 - [ ] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary.
+- [ ] **Freno anti-tilt:** una pausa tras N pérdidas seguidas o un máximo de Aperturas al día, que complemente el Límite de pérdida diaria. La regla va en el backend, como las demás (ADR 0006), y nunca frena un Cierre.
 
 ## Contexto de mercado
 
@@ -52,3 +54,5 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 ## Otras ideas
 
 - [x] **Replay de sesión:** reproducir una sesión grabada (velas, GEX, burbujas y libro) para practicar. (spec 64; solo reproducción: las órdenes simuladas quedan pendientes)
+- [ ] **Órdenes simuladas en el replay:** abrir y cerrar sobre la sesión reproducida, con su P&L, para practicar sin enviar nada a IB. La spec 64 las dejó fuera.
+- [ ] **Estadísticas de los niveles:** con las fotos y velas grabadas, medir cuántas veces el precio rebota o rompe en un nivel mayor, y qué rango hace por encima y por debajo del zero gamma. A mediados de diciembre de 2026 había unas 35 sesiones de SPY y de QQQ: orientativo, no concluyente. A decidir: qué cuenta como rebote y como ruptura.
