@@ -86,7 +86,7 @@ Muros de órdenes en espera detrás de las velas (o mapa de puntos) y burbujas c
 - Indicadores: VWAP y sus bandas, medias móviles, EMA Cloud, CVD, RVOL, máximo y mínimo del día anterior, rango de apertura y niveles de ATR.
 - Velas de pre-market (desde las 4:00 ET) opcionales.
 - Dibujos: línea horizontal, línea de tendencia, rectángulo, regla y posición larga o corta (un plan, no una orden).
-- Temas: Midnight, Slate, Mono, Daylight, Sora y Pastel.
+- Temas: Midnight, Slate, Mono, Daylight, Sora, Pastel y Deep.
 
 ![Dos gráficos, QQQ y SPY](docs/screenshots/layout.png)
 

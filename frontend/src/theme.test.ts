@@ -194,6 +194,7 @@ describe("THEMES", () => {
       "daylight",
       "sora",
       "pastel",
+      "deep",
     ]);
     const pastel = themeOf("pastel");
     expect(pastel.name).toBe("Pastel");
@@ -206,5 +207,18 @@ describe("THEMES", () => {
     for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
       expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#414141;`));
     expect(block).toMatch(/color-scheme:\s*light;/);
+  });
+
+  test("Deep follows Pastel, dark with Midnight's ramp, neon green and purple candles and gray wicks", () => {
+    const deep = themeOf("deep");
+    expect(deep.name).toBe("Deep");
+    expect(deep.ramp).toEqual(themeOf("midnight").ramp);
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    const block = /\[data-theme='deep'\] \{([^}]*)\}/.exec(css)![1];
+    expect(block).toMatch(/--bg:\s*#0d0d0d;/);
+    expect(block).toMatch(/--candle-up-body:\s*#03d600;/);
+    expect(block).toMatch(/--candle-down-body:\s*#5c2698;/);
+    for (const token of ["up-border", "up-wick", "down-border", "down-wick"])
+      expect(block).toMatch(new RegExp(`--candle-${token}:\\s*#808080;`));
   });
 });

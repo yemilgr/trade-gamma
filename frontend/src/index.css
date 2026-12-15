@@ -367,6 +367,26 @@ textarea {
   color-scheme: light;
 }
 
+/* Deep: near black, with neon green up candles and purple down ones, gray wicks
+   and borders and no grid (DeepCharts' palette). Its volume is in the candles'
+   colors; the rest carries meaning and keeps Midnight's */
+[data-theme='deep'] {
+  --bg: #0d0d0d;
+  --panel: #141414;
+  --border: #2a2a2e;
+  --text: #e4e4e7;
+  --text-muted: #b2b5be;
+  --volume-positive: rgba(3, 214, 0, 0.35);
+  --volume-negative: rgba(92, 38, 152, 0.6);
+  --candle-up-body: #03d600;
+  --candle-up-border: #808080;
+  --candle-up-wick: #808080;
+  --candle-down-body: #5c2698;
+  --candle-down-border: #808080;
+  --candle-down-wick: #808080;
+  --grid: transparent;
+}
+
 *,
 *::before,
 *::after {

@@ -3,7 +3,7 @@
 import type { Ramp } from './liquidity.ts'
 import { prefs } from './prefs.ts'
 
-export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora' | 'pastel'
+export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora' | 'pastel' | 'deep'
 
 export interface Theme {
   id: ThemeId
@@ -67,6 +67,13 @@ export const THEMES: readonly Theme[] = [
     id: 'pastel',
     name: 'Pastel',
     ramp: LIGHT_RAMP,
+  },
+  // Near black, with neon green up candles and purple down ones, gray wicks
+  // and borders (DeepCharts' palette): Midnight's ramp
+  {
+    id: 'deep',
+    name: 'Deep',
+    ramp: DARK_RAMP,
   },
 ]
 
