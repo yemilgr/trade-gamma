@@ -1,6 +1,6 @@
 # 65. Market Internals Score (MIS)
 
-Fecha: 2026-12-15 · Estado: diseñado; ticket 01 hecho (ADD y VOLD entran), el resto sin empezar.
+Fecha: 2026-12-15 · Estado: implementado (tickets 01 a 07); falta la comprobación en vivo del [ticket 08](issues/08-rendimiento-y-documentacion.md).
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**internos del mercado**, **TICK**, **TRIN**, **ADD**, **VOLD**, **Market Internals Score**, **indicador**, **intervalo**, **sesión**). Modelo: el indicador de TradingView `market_internals_score.pine` del proyecto hermano `../tradingview/internals` (fuera de este repo), adaptado a lo que da IB. Antecedentes: [`43-internos-del-mercado`](../43-internos-del-mercado/spec.md) y [`46-internos-linea-velas`](../46-internos-linea-velas/spec.md), construidos y **quitados el 2026-11-19** (commit `ea3d19f`) porque ralentizaban los gráficos: cada tick de precio recalculaba todos los indicadores, los carriles de internos incluidos, estuvieran encendidos o no. La UI está en inglés (ADR 0001).
 
@@ -115,6 +115,18 @@ Cada componente se lleva a −1…+1 (dividido por su tope y limitado) y el scor
 - Un ADD o VOLD aproximado con una cesta de acciones si IB no da avances y retrocesos por separado.
 - Elegir el mercado automáticamente por ticker.
 - El VIX y demás índices de CBOE (suscripción aparte que el usuario no tiene).
+
+## Cómo quedó (2026-12-15)
+
+Lo que se decidió al construirlo, o cambió respecto a lo de arriba:
+
+- En el cable los campos van en snake_case, como el resto de la API: `up_vol`, `down_vol`, `recorded_from`.
+- La señal es la EMA 9 de los **minutos**, no de las velas del gráfico como en el Pine: se lee igual a cualquier intervalo, y por encima de 1 minuto no coincide con la de TradingView.
+- Una vela enseña su último minuto con score, y sale en gris solo si ese minuto es de los 5 primeros: la primera vela de 15 minutos, ya cerrada, va en color.
+- Una sesión pasada, y el replay al final, dicen en la cabecera cómo acabó el día (`BULL +27`), no `CLOSED`.
+- El aviso (`notice`) tiene dos causas más: `other_session` (otra sesión de IB se lleva los datos) y `history` (un histórico que falló, o minutos que el vivo perdió; se vuelve a pedir cada 3 minutos como mucho).
+- Un TICK sin nada nuevo en 60 s deja de contar, y el TRIN con él si lleva callado lo mismo; el TRIN solo, a los 30 minutos. El límite del TRIN sale de las velas de 1 minuto de TradingView (hasta 13 minutos sin cambiar en el NASDAQ), no de IB: se comprueba en el ticket 08.
+- De una fecha pasada IB no da el horario: si no hay velas desde las 13:00 ET, se toma por media sesión.
 
 ## Notas
 

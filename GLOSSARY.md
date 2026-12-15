@@ -218,7 +218,7 @@ _Evitar_: tick (que es un cambio de precio de un ticker)
 `(avanzan / bajan) / (volumen al alza / volumen a la baja)`. Por debajo de 1 el volumen acompaña a las que suben; por encima, a las que bajan.
 
 **ADD**:
-Las acciones del mercado que avanzan en el día menos las que bajan. Acumulado desde la apertura. El MIS usa su ratio, `(avanzan − bajan) / (avanzan + bajan)`, no el neto.
+Las acciones del mercado que en ese momento suben respecto al cierre anterior menos las que bajan. El MIS usa su ratio, `(avanzan − bajan) / (avanzan + bajan)`, no el neto.
 _Evitar_: A/D line (que es su suma de un día a otro)
 
 **VOLD**:

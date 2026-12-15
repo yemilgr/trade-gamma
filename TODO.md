@@ -35,7 +35,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 - [ ] **Calendario económico y de resultados (earnings)** en la barra o el sidebar (hay datos vía FMP / TradingView).
 - [ ] **Escáner del watchlist:** columnas con RVOL, gap %, distancia al zero gamma y fuerza relativa frente a SPY.
-- [ ] **Franja de internals:** los market internals (spec 43) se quitaron de la app (nov 2026) porque ralentizaban el gráfico; si vuelven, que no recalculen todos los indicadores en cada tick.
+- [ ] **Franja de internals:** los market internals (spec 43) se quitaron de la app (nov 2026) porque ralentizaban el gráfico; si vuelven, que no recalculen todos los indicadores en cada tick. El MIS (spec 65) ya trae los datos, por minuto y sin ese coste: la franja sería otra forma de enseñarlos.
 
 ## Gráfico
 
@@ -44,7 +44,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Indicadores
 
-- [wontfix] **Internos del mercado (market internals) como indicador del gráfico.** (spec 43 y 46, hechos y quitados en nov 2026: con los cuatro lanes la app iba lenta y no compensaba.)
+- [wontfix] **Internos del mercado (market internals) como indicador del gráfico.** (spec 43 y 46, hechos y quitados en nov 2026: con los cuatro lanes la app iba lenta y no compensaba. Vuelven resumidos en un score, el MIS: spec 65.)
   Panel bajo las velas (como el histograma de RVOL) con $TICK, $ADD, $VOLD y $TRIN de NYSE, más VIX. Interpretación: TICK sostenido por encima de +600 o por debajo de −600 marca tendencia del día; ADD y VOLD confirman la amplitud; divergencias frente a SPY avisan de agotamiento. Líneas de referencia en 0 y ±600 y color por tramo.
   Comprobar primero con IB qué suscripciones entregan estos índices (si no, calcular una aproximación desde el watchlist). Relacionado con la "Franja de internals" de Contexto de mercado: la franja sería el resumen y este indicador el detalle sobre el tiempo.
 - [x] **ATR visual (niveles de ATR sobre el cierre anterior).** (spec 29)
