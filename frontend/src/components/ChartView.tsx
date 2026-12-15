@@ -20,7 +20,6 @@ import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
-import type { InternalsSource } from '../internalsFeed.ts'
 import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
@@ -32,6 +31,7 @@ import type { FontId } from '../font.ts'
 import type { ThemeId } from '../theme.ts'
 import { sessionKey, type TickersData, type CandleListeners } from '../tickerData.ts'
 import { countUpTo, fold, historyBefore, piecesAt, sessionCandles, snapshotAt as snapshotBy } from '../replay.ts'
+import type { PageInternals } from '../useInternals.ts'
 import type { ChartReplay } from '../useReplay.ts'
 import { candlesEndET, dateET, guessLatestSession } from '../time.ts'
 import {
@@ -132,6 +132,9 @@ export type ChartReport = {
   // Whether it draws the Market Internals Score of the session in progress:
   // with none that does, App asks for nothing of it
   misShown: boolean
+  // The past session, a replay's too, whose score it draws: App loads it once
+  // for every chart that does. null with none
+  misPast: string | null
 }
 
 // What the top bar and the shortcuts do to the chart
@@ -227,9 +230,9 @@ type Props = {
   replay: ChartReplay | null
   // How many times the backend, or IB, came back: what's shown is asked again
   comebacks: number
-  // The market internals of the session in progress (spec 65), the same for
-  // every chart, and whether the score's components have lines
-  internals: InternalsSource
+  // The market internals (spec 65), the same for every chart that shows the
+  // same session, and whether the score's components have lines
+  internals: PageInternals
   misComponents: boolean
   // Whether something besides the chart's own indicators needs the ticker's daily candles (the companion's ATR)
   wantsDaily: boolean
@@ -965,16 +968,24 @@ export function ChartView({
       ]
     : notices
 
-  // The Market Internals Score (spec 65), of the live view alone
-  const misShown = isMisShown({
+  // The Market Internals Score (spec 65) of the session shown, or what was
+  // known of it at the replay's clock
+  const misDrawn = isMisShown({
     on: config.mis,
     contract: inContract,
     empty: idle,
     interval: loaded?.interval ?? requested.interval,
-    past: session !== null,
     hidden: overlaysHidden,
   })
-  const mis = misShown ? internals : null
+  const misShown = misDrawn && session === null
+  const misPast = misDrawn ? session : null
+  const mis = !misDrawn
+    ? null
+    : replaying
+      ? internals.replay
+      : session !== null
+        ? internals.past.of(session)
+        : internals.live
 
   // What the top bar shows of it, and the app needs: told on each change
   const loadedSymbol = loaded?.symbol
@@ -1001,6 +1012,7 @@ export function ChartView({
       indicatorStatuses,
       linesShown,
       misShown,
+      misPast,
     }),
     [
       requested.symbol,
@@ -1020,6 +1032,7 @@ export function ChartView({
       indicatorStatuses,
       linesShown,
       misShown,
+      misPast,
     ],
   )
   useEffect(() => onReport(index, report), [index, report, onReport])

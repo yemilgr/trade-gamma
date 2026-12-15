@@ -4,8 +4,8 @@
 
 **Bloqueado por:** 03, 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `GET /api/internals?session=` con una fecha pasada pide el histórico de esa fecha y lee lo grabado.
-- [ ] El replay corta los minutos a T y no escucha `internals`.
-- [ ] Una sesión sin nada grabado se dibuja con TICK y TRIN solos.
+- [x] `GET /api/internals?session=` con una fecha pasada pide el histórico de esa fecha y lee lo grabado.
+- [x] El replay corta los minutos a T y no escucha `internals`.
+- [x] Una sesión sin nada grabado se dibuja con TICK y TRIN solos.

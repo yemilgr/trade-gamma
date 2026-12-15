@@ -406,6 +406,43 @@ async def test_a_past_session_has_both(started, internals, ib, clock):
     assert answer["recorded_from"] == at("14:00")
 
 
+async def test_a_past_half_day_has_both_up_to_its_close(started, store, ib):
+    ib.index_bars["TICK-NYSE"] = closes({"09:30": 7, "12:59": 9}, day="2026-10-20")
+    await store.save_internal_minutes(
+        [
+            row("NYSE", at("12:58", "2026-10-20"), adv=1, dec=2),
+            row("NYSE", at("12:59", "2026-10-20"), adv=3, dec=4),
+        ]
+    )
+
+    answer = await started().session(date(2026, 10, 20))
+
+    assert (answer["close"], answer["recorded_from"]) == (
+        at("13:00", "2026-10-20"),
+        at("12:58", "2026-10-20"),
+    )
+    assert [(m["time"], m["NYSE"]["tick"], m["NYSE"]["adv"]) for m in answer["minutes"]] == [
+        (at("09:30", "2026-10-20"), 7, None),
+        (at("12:58", "2026-10-20"), None, 1),
+        (at("12:59", "2026-10-20"), 9, 3),
+    ]
+
+
+async def test_a_past_session_never_recorded_has_tick_and_trin_alone(started, internals, ib):
+    # Today's is being recorded: nothing of it is of another day
+    ib.tick("AD-NYSE", bid=844.0, ask=1896.0)
+    ib.index_bars["TICK-NYSE"] = closes({"09:30": 7, "15:59": 9}, day="2026-10-20")
+    ib.index_bars["TRIN-NYSE"] = closes({"09:30": 0.9, "15:59": 1.1}, day="2026-10-20")
+
+    answer = await internals.session(date(2026, 10, 20))
+
+    assert [m["NYSE"] for m in answer["minutes"]] == [
+        dict.fromkeys(("adv", "dec", "up_vol", "down_vol")) | {"tick": tick, "trin": trin}
+        for tick, trin in ((7, 0.9), (9, 1.1))
+    ]
+    assert (answer["recorded_from"], answer["notice"]) == (None, None)
+
+
 async def test_a_session_recorded_only_in_the_morning_is_not_a_half_day(started, store, clock):
     await store.save_internal_minutes([row("NYSE", at("10:00", "2026-10-20"), adv=1, dec=2)])
 
@@ -489,8 +526,12 @@ def test_the_backend_records_by_itself_and_lets_go_when_it_stops(serve, ports, i
     assert sorted(ib.market_data_log[4:]) == [f"-{line}" for line in LINES]
 
     clock.at = et("14:00", "2026-10-23")
+    ib.index_bars["TICK-NYSE"] = closes({"09:30": 7, "14:00": 8})
     with serve(ports.listen(), recording=True) as api:
         answer = api.get("/api/internals?session=2026-10-22").json()
 
-    assert ad_nyse(answer) == [(at("14:00"), 844, 1896)]
+    assert ad_nyse(answer) == [(at("09:30"), None, None), (at("14:00"), 844, 1896)]
+    assert [m["NYSE"]["tick"] for m in answer["minutes"]] == [7, 8]
     assert answer["recorded_from"] == at("14:00")
+    ends = {request.endDateTime for request in ib.historical_requests}
+    assert "20261022 16:00:00 US/Eastern" in ends

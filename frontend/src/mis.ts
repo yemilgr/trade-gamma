@@ -45,19 +45,17 @@ export function saveMisPrefs(misPrefs: MisPrefs) {
 /** What each component is called. */
 export const MIS_LABELS: Record<MisComponent, string> = { tick: 'TICK', add: 'ADD', vold: 'VOLD', trin: 'TRIN' }
 
-/** Whether a chart draws the session in progress's: until then it costs nothing, not even being asked for. */
+/** Whether a chart draws it, of the session it shows: until then it costs nothing, not even being asked for. */
 export function misShown(chart: {
   on: boolean
   contract: boolean
   // With no ticker yet
   empty: boolean
   interval: Interval
-  // Of a past session, or in a replay: not today's minutes
-  past: boolean
   // The overlays are hidden
   hidden: boolean
 }): boolean {
-  return chart.on && !chart.contract && !chart.empty && chart.interval !== '1d' && !chart.past && !chart.hidden
+  return chart.on && !chart.contract && !chart.empty && chart.interval !== '1d' && !chart.hidden
 }
 
 /** The menu's switch and what's under it, of a chart; null where it isn't offered. */
@@ -96,10 +94,14 @@ function readingOf(score: number): Reading {
   return { text: formatScore(score), tone: rounded > 0 ? 'positive' : rounded < 0 ? 'negative' : 'flat' }
 }
 
-/** What the legend says at now, in Unix seconds: in the session, of its last minute; else, of the last one with a score. */
-export function misReading({ session, recordedFrom }: InternalsView, now: number): MisReading {
-  const last = session.points.at(-1)
-  const state = stateOf(last?.score ?? null, now, session)
+/**
+ * What the legend says at now, in Unix seconds: in the session, of its last
+ * minute; else, of the last one with a score. Of a session not followed live,
+ * of the minute it stands at, whatever the time now.
+ */
+export function misReading({ session, recordedFrom, at }: InternalsView, now: number): MisReading {
+  const last = at === undefined ? session.points.at(-1) : session.points.findLast(({ time }) => time === at)
+  const state = stateOf(last?.score ?? null, at ?? now, session)
   const point: MinutePoint | undefined =
     state === 'CLOSED' ? session.points.findLast(({ score }) => score !== null) : last
   const components = MIS_COMPONENTS.map((id) => {

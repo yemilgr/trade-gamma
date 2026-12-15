@@ -664,6 +664,7 @@ function App() {
     indicatorStatuses: NOTHING_DRAWN,
     linesShown: true,
     misShown: false,
+    misPast: null,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
@@ -1521,7 +1522,12 @@ function App() {
   // The market internals (spec 65), only while some chart draws them. Asked
   // for again when the backend or IB is back
   const internalsWanted = shownReports.some((report) => report.misShown)
-  const internals = useInternals(internalsWanted, misPrefs.market, `${backendBacks} ${comebacks}`)
+  const internals = useInternals(
+    { live: internalsWanted, past: shownReports.flatMap((report) => report.misPast ?? []) },
+    replay.chart,
+    misPrefs.market,
+    `${backendBacks} ${comebacks}`,
+  )
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
@@ -1545,7 +1551,7 @@ function App() {
       companion.onFill(message.mark, message.executed)
     }
     // Straight to who draws them: the page isn't rendered again each second
-    else if (message.type === 'internals') internals.receive(message)
+    else if (message.type === 'internals') internals.live.receive(message)
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)

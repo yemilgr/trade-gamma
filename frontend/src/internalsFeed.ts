@@ -14,6 +14,9 @@ export type InternalsView = {
   // The first minute with its ADD and VOLD recorded, null with none
   recordedFrom: number | null
   notice: InternalsNotice | null
+  // The minute it's read at, of a session not followed live: a past one's, or
+  // where a replay is. Absent, the time now
+  at?: number
 }
 
 /** Hears the time of the first minute that changed, or null: the whole session did. */
@@ -27,9 +30,10 @@ export type InternalsSource = {
   subscribe: (listener: InternalsListener) => () => void
 }
 
-/** The session in progress, or the last one: what the charts in the live view draw. */
+/** The session in progress, or the last one: what the charts in the live view draw. Or, if past, a past one. */
 export class InternalsFeed implements InternalsSource {
   private readonly fetch: () => Promise<Internals>
+  private readonly past: boolean
   private readonly listeners = new Set<InternalsListener>()
   private market: MisMarket = 'NYSE'
   private current: InternalsView | null = null
@@ -40,8 +44,9 @@ export class InternalsFeed implements InternalsSource {
   // The last minute out of the session held that had it asked for again
   private askedFor: number | null = null
 
-  constructor(fetch: () => Promise<Internals>) {
+  constructor(fetch: () => Promise<Internals>, past = false) {
     this.fetch = fetch
+    this.past = past
   }
 
   readonly view = () => this.current
@@ -124,7 +129,12 @@ export class InternalsFeed implements InternalsSource {
   }
 
   private show(view: InternalsView, from: number | null) {
-    this.current = view
+    this.current = this.past ? { ...view, at: lastMinute(view.session) } : view
     for (const listener of [...this.listeners]) listener(from)
   }
+}
+
+/** The minute a session over is read at: its last one with a score. */
+function lastMinute({ points, close }: ScoreSession): number {
+  return (points.findLast(({ score }) => score !== null) ?? points.at(-1))?.time ?? close - 60
 }

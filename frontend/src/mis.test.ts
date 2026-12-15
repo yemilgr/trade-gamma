@@ -48,19 +48,18 @@ describe('the kept state', () => {
 })
 
 describe('whether a chart draws it', () => {
-  const live = { on: true, contract: false, empty: false, interval: '5m', past: false, hidden: false } as const
+  const chart = { on: true, contract: false, empty: false, interval: '5m', hidden: false } as const
 
-  it('does with the switch on, in the live view of a ticker', () => {
-    expect(misShown(live)).toBe(true)
-    expect(misShown({ ...live, on: false })).toBe(false)
+  it('does with the switch on, on a ticker', () => {
+    expect(misShown(chart)).toBe(true)
+    expect(misShown({ ...chart, on: false })).toBe(false)
   })
 
-  it("doesn't on a contract's chart, an empty one, a daily one, a past session or a replay, or with the overlays hidden", () => {
-    expect(misShown({ ...live, contract: true })).toBe(false)
-    expect(misShown({ ...live, empty: true })).toBe(false)
-    expect(misShown({ ...live, interval: '1d' })).toBe(false)
-    expect(misShown({ ...live, past: true })).toBe(false)
-    expect(misShown({ ...live, hidden: true })).toBe(false)
+  it("doesn't on a contract's chart, an empty one, a daily one, or with the overlays hidden", () => {
+    expect(misShown({ ...chart, contract: true })).toBe(false)
+    expect(misShown({ ...chart, empty: true })).toBe(false)
+    expect(misShown({ ...chart, interval: '1d' })).toBe(false)
+    expect(misShown({ ...chart, hidden: true })).toBe(false)
   })
 })
 
@@ -154,6 +153,24 @@ describe('the reading', () => {
     expect(note(OPEN + 72 * 60)).toBe('ADD/VOLD since 10:42')
     expect(note(OPEN)).toBeNull()
     expect(note(null)).toBeNull()
+  })
+})
+
+describe('the reading of a session that is not followed live', () => {
+  // Years after it
+  const later = CLOSE + 900 * 86400
+
+  it('is of the minute it stands at, whatever the time now', () => {
+    const session = [minute(2, scoring(80)), minute(150, scoring(40)), minute(151, scoring(-70))]
+    const reading = (at: number) => misReading(view(session, { at: OPEN + at * 60 }), later)
+    expect(reading(151)).toMatchObject({ state: 'BEAR', tone: 'negative', score: { text: '−70' } })
+    expect(reading(150)).toMatchObject({ state: 'BULL', score: { text: '+40' } })
+    expect(reading(2)).toMatchObject({ state: 'WARM-UP', score: { text: '+80' } })
+  })
+
+  it('has no data in a minute that has none, not what the one before had', () => {
+    const { state, score, components } = misReading(view([minute(150, scoring(40))], { at: OPEN + 155 * 60 }), later)
+    expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a', 'n/a']])
   })
 })
 

@@ -40,7 +40,8 @@ type Props = {
  */
 export const MisReadout = memo(function MisReadout({ source, lines }: Props) {
   const view = useSyncExternalStore(source.subscribe, source.view)
-  const now = useSessionClock(view?.session ?? null)
+  // A session not followed live stands at a minute of its own: no clock changes it
+  const now = useSessionClock(view && view.at === undefined ? view.session : null)
   if (!view) {
     return (
       <div className="legend-mis">
