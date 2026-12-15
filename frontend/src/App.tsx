@@ -1569,6 +1569,12 @@ function App() {
     previousStatus.current = status
     if (connected) refreshLimits()
   }, [status, refreshLimits])
+  // And each time the Open dialog opens: another page may have saved trading settings, which the
+  // backend tells no page of
+  const opening = openOrder !== null
+  useEffect(() => {
+    if (opening) refreshLimits()
+  }, [opening, refreshLimits])
   useEffect(() => {
     premarketRef.current = () => {
       // The environment's value is the base when nothing overrides it; without an answer, off
