@@ -46,6 +46,7 @@ import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
 import type { InternalsSource } from '../internalsFeed.ts'
+import type { MisNotice } from '../mis.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
@@ -186,9 +187,11 @@ type Props = {
   maSources: MaSources
   dailyCandles: readonly Candle[]
   // Where the Market Internals Score is drawn from (spec 65), null with no
-  // panel, and whether its components have lines in it
+  // panel, whether its components have lines in it, and what it says: why
+  // there's nothing to draw, or what's missing
   mis: InternalsSource | null
   misComponents: boolean
+  misNotice: MisNotice | null
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -464,6 +467,8 @@ function misColors(): MisColors {
     vold: cssColor('--mis-vold'),
     trin: cssColor('--mis-trin'),
     threshold: cssColor('--text-muted'),
+    text: cssColor('--text'),
+    panel: cssColor('--panel'),
     neutral: cssColor('--session-line'),
     zero: cssColor('--border'),
   }
@@ -784,6 +789,7 @@ export function GexChart({
   dailyCandles,
   mis,
   misComponents,
+  misNotice,
   onIndicatorStatuses,
   loading,
   idle = false,
@@ -1805,6 +1811,10 @@ export function GexChart({
     draw(null)
     return mis.subscribe(draw)
   }, [mis, misComponents, candles, interval, theme])
+
+  useEffect(() => {
+    chartRef.current!.mis?.setNotice(misNotice, fontFamily())
+  }, [misNotice, misOn, theme, font])
 
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out

@@ -202,6 +202,38 @@ def test_a_holiday_has_no_session_either(api, ib, clock):
     assert api.get("/api/internals").json()["session"] == "2026-10-21"
 
 
+def test_a_half_day_is_taken_for_a_whole_one_until_ib_tells_its_hours(api, ib, clock):
+    clock.at = datetime(2026, 10, 23, 12, 59, tzinfo=ET)
+    ib.index_bars = everywhere({"12:58": 1}, "2026-10-23")
+    ib.contract_details_errors = 100
+
+    answer = api.get("/api/internals").json()
+    assert (answer["open"], answer["close"]) == (
+        at("09:30", "2026-10-23"),
+        at("16:00", "2026-10-23"),
+    )
+    assert times(answer) == [at("12:58", "2026-10-23")]
+
+    ib.contract_details_errors = 0
+    answer = api.get("/api/internals").json()
+    assert answer["close"] == at("13:00", "2026-10-23")
+
+
+def test_a_holiday_is_taken_for_a_session_with_nothing_until_ib_tells_its_hours(api, ib):
+    ib.liquid_hours["SPY"] = "20261022:CLOSED;20261023:0930-20261023:1600"
+    ib.index_bars = everywhere({"09:30": 1, "15:59": 2}, "2026-10-21")
+    ib.contract_details_errors = 100
+
+    answer = api.get("/api/internals").json()
+    assert (answer["session"], answer["minutes"]) == ("2026-10-22", [])
+    assert answer["open"] == at("09:30")
+
+    ib.contract_details_errors = 0
+    answer = api.get("/api/internals").json()
+    assert answer["session"] == "2026-10-21"
+    assert times(answer) == [at("09:30", "2026-10-21"), at("15:59", "2026-10-21")]
+
+
 def test_a_session_to_come_asks_ib_nothing(api, ib):
     answer = api.get("/api/internals?session=2026-10-23").json()
 
@@ -297,6 +329,21 @@ def test_a_history_ib_refuses_is_the_notice_and_the_others_are_served(api, ib, r
     [minute] = answer["minutes"]
     assert minute["NYSE"] == NOTHING | {"trin": 1}
     assert minute["NASDAQ"] == NOTHING | {"tick": 1, "trin": 1}
+
+
+def test_market_data_taken_by_another_session_is_a_notice_of_its_own(api, ib, clock):
+    ib.index_bars = everywhere({"09:30": 1})
+    ib.history_refusals["TICK-NYSE"] = (
+        162,
+        "Historical Market Data Service error message:Trading TWS session is connected from a "
+        "different IP address",
+    )
+
+    assert api.get("/api/internals").json()["notice"] == "other_session"
+
+    ib.history_refusals.clear()
+    clock.advance(20)
+    assert api.get("/api/internals").json()["notice"] is None
 
 
 def test_once_subscribed_the_notice_goes(api, ib, clock):
@@ -493,14 +540,17 @@ async def test_a_value_that_doesnt_change_goes_on_into_the_next_minute(internals
     ib.tick("TRIN-NYSE", last=0.83)
     await until(lambda: heard)
 
-    clock.advance(60)
+    # The market's others go on
+    clock.advance(30)
+    ib.tick("TICK-NYSE", last=-147.0)
+    clock.advance(30)
     await until(lambda: ended(heard))
     clock.advance(1)
     await until(lambda: len(progress(heard)) == 2)
 
     assert heard[-1]["minute"] == {
         "time": at("14:01"),
-        "NYSE": NOTHING | {"trin": 0.83},
+        "NYSE": NOTHING | {"tick": -147, "trin": 0.83},
         "NASDAQ": NOTHING,
     }
 
@@ -521,6 +571,7 @@ async def test_nothing_is_sent_outside_the_session(internals, ib, heard, clock):
 
     clock.at = datetime(2026, 10, 22, 15, 59, 30, tzinfo=ET)
     await until(lambda: ended(heard))
+    ib.tick("TICK-NYSE", last=413.0)
     clock.advance(1)
     await until(lambda: len(progress(heard)) == 2)
     heard.clear()
@@ -532,7 +583,7 @@ async def test_nothing_is_sent_outside_the_session(internals, ib, heard, clock):
 
     [end] = heard
     assert (end["closed"], end["minute"]["time"]) == (True, at("15:59"))
-    assert end["minute"]["NYSE"]["tick"] == 412
+    assert end["minute"]["NYSE"]["tick"] == 413
 
 
 async def test_a_half_day_ends_early(internals, ib, heard, clock):
@@ -548,6 +599,40 @@ async def test_a_half_day_ends_early(internals, ib, heard, clock):
     await asyncio.sleep(0.03)
 
     assert heard[-1]["closed"] and heard[-1]["minute"]["NYSE"]["tick"] == 5
+
+
+async def test_with_ibs_hours_unknown_it_goes_by_the_fixed_ones_until_it_tells_them(
+    internals, ib, heard, clock
+):
+    clock.at = datetime(2026, 10, 23, 13, 5, 30, tzinfo=ET)
+    ib.contract_details_errors = 1
+    await watching(internals, ib, heard.append)
+    ib.tick("TICK-NYSE", last=5.0)
+    await until(lambda: heard)
+    assert heard[0]["minute"]["time"] == at("13:05", "2026-10-23")
+
+    # Asked for again with the next minute: it closed at 13:00
+    clock.at = datetime(2026, 10, 23, 13, 6, 0, tzinfo=ET)
+    await until(lambda: ended(heard))
+    await asyncio.sleep(0.03)
+    heard.clear()
+    for _ in range(3):
+        clock.advance(30)
+        ib.tick("TICK-NYSE", last=6.0)
+        await asyncio.sleep(0.03)
+
+    assert [m for m in heard if m["minute"]["time"] > at("13:06", "2026-10-23")] == []
+    answer = await internals.session()
+    assert (answer["close"], answer["minutes"]) == (at("13:00", "2026-10-23"), [])
+
+
+async def test_nothing_is_sent_on_a_holiday(internals, ib, heard):
+    ib.liquid_hours["SPY"] = "20261022:CLOSED;20261023:0930-20261023:1600"
+    await watching(internals, ib, heard.append)
+    ib.tick("TICK-NYSE", last=5.0)
+    await asyncio.sleep(0.05)
+
+    assert heard == []
 
 
 async def test_one_who_comes_later_is_sent_the_minute_too(internals, ib, heard, clock):
@@ -637,6 +722,67 @@ async def test_a_line_ib_refuses_is_the_notice_until_it_brings_a_value(
     ib.tick("TICK-NYSE", last=5.0)
     await until(lambda: len(heard) == 2)
     assert heard[1]["notice"] is None
+
+
+async def test_a_line_refused_for_another_session_is_asked_for_again_until_its_gone(
+    internals, ib, heard, clock, caplog
+):
+    ib.market_data_refusals["TICK-NYSE"] = (
+        10197,
+        "No market data during competing live session",
+    )
+    await watching(internals, ib, heard.append)
+    await until(lambda: heard)
+    assert heard[0]["notice"] == "other_session"
+
+    clock.advance(61)
+    await until(lambda: ib.market_data_log.count("+TICK-NYSE") == 2)
+    assert len([w for w in warnings(caplog) if "TICK-NYSE" in w]) == 1
+
+    ib.market_data_refusals.clear()
+    clock.advance(61)
+    await until(lambda: ib.market_data_log.count("+TICK-NYSE") == 3)
+    # One line at a time, and the others' left alone
+    assert ib.market_data_log.count("-TICK-NYSE") == 2
+    assert ib.market_data_log.count("+TRIN-NYSE") == 1
+    ib.tick("TICK-NYSE", last=5.0)
+    clock.advance(1)
+    await until(lambda: progress(heard)[-1]["minute"]["NYSE"]["tick"] == 5)
+    assert heard[-1]["notice"] is None
+
+
+async def test_a_market_that_goes_quiet_with_ib_up_has_no_value_rather_than_its_last(
+    internals, ib, heard, clock
+):
+    await watching(internals, ib, heard.append)
+    clock.at = datetime(2026, 10, 22, 14, 0, 40, tzinfo=ET)
+    for symbol, last in (("TICK-NYSE", 100.0), ("TRIN-NYSE", 0.8), ("TICK-NASD", 300.0)):
+        ib.tick(symbol, last=last)
+    await until(lambda: heard)
+
+    clock.at = datetime(2026, 10, 22, 14, 1, 0, tzinfo=ET)
+    await until(lambda: ended(heard))
+    # The NASDAQ's go on; the last of the NYSE's is under a minute old
+    clock.at = datetime(2026, 10, 22, 14, 1, 30, tzinfo=ET)
+    ib.tick("TICK-NASD", last=310.0)
+    await until(lambda: progress(heard)[-1]["minute"]["NASDAQ"]["tick"] == 310)
+    assert progress(heard)[-1]["minute"]["NYSE"] == NOTHING | {"tick": 100, "trin": 0.8}
+
+    clock.at = datetime(2026, 10, 22, 14, 1, 41, tzinfo=ET)
+    await until(lambda: progress(heard)[-1]["minute"]["NYSE"] == NOTHING)
+    assert heard[-1]["minute"]["NASDAQ"]["tick"] == 310
+
+    clock.at = datetime(2026, 10, 22, 14, 2, 0, tzinfo=ET)
+    await until(lambda: len(ended(heard)) == 2)
+    assert [m["minute"]["NYSE"]["tick"] for m in ended(heard)] == [100, None]
+    assert [m["NYSE"]["tick"] for m in (await internals.session())["minutes"]] == [100, None, None]
+
+    # Both quiet: told too, and then it goes on from the first value that comes
+    clock.at = datetime(2026, 10, 22, 14, 2, 35, tzinfo=ET)
+    await until(lambda: progress(heard)[-1]["minute"]["NASDAQ"] == NOTHING)
+    ib.tick("TICK-NYSE", last=-50.0)
+    clock.advance(1)
+    await until(lambda: progress(heard)[-1]["minute"]["NYSE"] == NOTHING | {"tick": -50})
 
 
 async def test_ib_down_is_the_notice_and_its_minutes_a_gap(internals, subscriptions, ib, heard, clock):

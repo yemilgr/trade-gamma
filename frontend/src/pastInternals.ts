@@ -11,10 +11,12 @@ export class PastInternals {
   private readonly feeds = new Map<string, InternalsFeed>()
   // The sessions held, or on their way, each with the token it was asked for with
   private readonly asked = new Map<string, string>()
+  private readonly now: (() => number) | undefined
   private market: MisMarket = 'NYSE'
 
-  constructor(fetch: (date: string) => Promise<Internals>) {
+  constructor(fetch: (date: string) => Promise<Internals>, now?: () => number) {
     this.fetch = fetch
+    this.now = now
   }
 
   /** The session of a date, always the same source: empty until it's shown and loads. */
@@ -45,10 +47,15 @@ export class PastInternals {
     }
   }
 
+  /** One look at the clock: ask again for those that failed, or that IB left with something missing. */
+  look() {
+    for (const date of this.asked.keys()) this.feedOf(date).look()
+  }
+
   private feedOf(date: string): InternalsFeed {
     let feed = this.feeds.get(date)
     if (!feed) {
-      feed = new InternalsFeed(() => this.fetch(date), true)
+      feed = new InternalsFeed(() => this.fetch(date), true, this.now)
       feed.setMarket(this.market)
       this.feeds.set(date, feed)
     }

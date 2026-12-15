@@ -390,8 +390,9 @@ export type MarketMinute = {
 /** Both markets' internals of the minute that starts at time, in Unix seconds. */
 export type InternalMinute = { time: number; NYSE: MarketMinute; NASDAQ: MarketMinute }
 
-// Why the internals are missing: no market data subscription for them, or no IB
-export type InternalsNotice = 'subscription' | 'disconnected'
+// Why internals are missing: no market data subscription for them, another session of the user's taking the
+// market data (the mobile app, another TWS), or no IB
+export type InternalsNotice = 'subscription' | 'other_session' | 'disconnected'
 
 // GET /api/internals: a regular session's, open and close its bounds (a half day closes at 13:00)
 export type Internals = {

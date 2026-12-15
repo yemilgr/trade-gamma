@@ -14,7 +14,12 @@ export class ReplayInternals implements InternalsSource {
   private minute = 0
   private current: InternalsView | null = null
 
+  // Whether who listens was told that it can't be loaded
+  private toldFailed = false
+
   readonly view = () => this.current
+
+  readonly failed = () => this.current === null && (this.source?.failed() ?? false)
 
   readonly subscribe = (listener: InternalsListener) => {
     this.listeners.add(listener)
@@ -48,7 +53,9 @@ export class ReplayInternals implements InternalsSource {
     const whole = this.minute > 0 ? this.source?.view() : null
     const before = this.current
     this.current = whole ? this.upToClock(whole) : null
-    if (this.current === before) return
+    const failed = this.failed()
+    if (this.current === before && failed === this.toldFailed) return
+    this.toldFailed = failed
     for (const listener of [...this.listeners]) listener(from)
   }
 

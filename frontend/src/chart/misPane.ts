@@ -10,10 +10,14 @@ import {
   type AutoscaleInfo,
   type HistogramData,
   type IChartApi,
+  type IPanePrimitive,
+  type IPanePrimitivePaneView,
   type IPriceLine,
   type ISeriesApi,
   type LineData,
   type UTCTimestamp,
+  type PaneAttachedParameter,
+  type Time,
   type WhitespaceData,
 } from 'lightweight-charts'
 import {
@@ -26,9 +30,9 @@ import {
   type Tone,
 } from '../internals.ts'
 import type { Interval } from '../interval.ts'
-import { drawOn, formatScore } from '../mis.ts'
+import { drawOn, formatScore, type MisNotice } from '../mis.ts'
 
-export type MisColors = Record<Tone | 'signal' | MisComponent | 'threshold' | 'neutral' | 'zero', string>
+export type MisColors = Record<Tone | 'signal' | MisComponent | 'threshold' | 'neutral' | 'zero' | 'text' | 'panel', string>
 
 // The pane's height, of the candles'
 const HEIGHT = 0.3
@@ -55,11 +59,64 @@ const LINE_OPTIONS = {
 
 type Drawn<Data> = Data | WhitespaceData
 
+const NOTICE_FONT = 12
+const NOTICE_PADDING = { x: 10, y: 6 }
+
+/** A line of text in a box in the middle of a pane, over what it draws. */
+class NoticePrimitive implements IPanePrimitive<Time> {
+  private said: { text: string; fontFamily: string; colors: MisColors } | null = null
+  private requestUpdate: (() => void) | null = null
+  private readonly views: readonly IPanePrimitivePaneView[] = [
+    {
+      zOrder: () => 'top',
+      renderer: () => ({
+        draw: (target) => {
+          const said = this.said
+          if (!said) return
+          target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+            context.font = `500 ${NOTICE_FONT}px ${said.fontFamily}`
+            const width = Math.min(context.measureText(said.text).width + 2 * NOTICE_PADDING.x, mediaSize.width)
+            const height = NOTICE_FONT + 2 * NOTICE_PADDING.y
+            context.beginPath()
+            context.roundRect((mediaSize.width - width) / 2, (mediaSize.height - height) / 2, width, height, 6)
+            context.fillStyle = said.colors.panel
+            context.fill()
+            context.strokeStyle = said.colors.zero
+            context.stroke()
+            context.fillStyle = said.colors.text
+            context.textAlign = 'center'
+            context.textBaseline = 'middle'
+            context.fillText(said.text, mediaSize.width / 2, mediaSize.height / 2, width - 2 * NOTICE_PADDING.x)
+          })
+        },
+      }),
+    },
+  ]
+
+  attached({ requestUpdate }: PaneAttachedParameter<Time>) {
+    this.requestUpdate = requestUpdate
+  }
+
+  detached() {
+    this.requestUpdate = null
+  }
+
+  paneViews() {
+    return this.views
+  }
+
+  say(said: NoticePrimitive['said']) {
+    this.said = said
+    this.requestUpdate?.()
+  }
+}
+
 export class MisPane {
   private readonly chart: IChartApi
   private readonly score: ISeriesApi<'Histogram'>
   private readonly signal: ISeriesApi<'Line'>
   private readonly levels: IPriceLine[]
+  private readonly notice = new NoticePrimitive()
   private components: Record<MisComponent, ISeriesApi<'Line'>> | null = null
   private colors: MisColors
   // The time of the last point on the chart, null with none
@@ -90,6 +147,7 @@ export class MisPane {
     )
     this.signal = pane.addSeries(LineSeries, { ...LINE_OPTIONS, color: colors.signal, lineWidth: 2 })
     pane.setStretchFactor(HEIGHT)
+    pane.attachPrimitive(this.notice)
   }
 
   /** The theme's colors, and whether the components have lines: seen once it's drawn anew. */
@@ -108,6 +166,12 @@ export class MisPane {
     } else if (this.components) {
       for (const id of MIS_COMPONENTS) this.components[id].applyOptions({ color: colors[id] })
     }
+  }
+
+  /** Say something over it, in setLook's colors, or nothing. With no score now, the axis hasn't the last one either. */
+  setNotice(notice: MisNotice | null, fontFamily: string) {
+    this.notice.say(notice && { text: notice.text, fontFamily, colors: this.colors })
+    this.score.applyOptions({ lastValueVisible: notice === null || notice.scored })
   }
 
   /** Draw the session on the chart's candles: what changed from a minute on, or all of it (null). */

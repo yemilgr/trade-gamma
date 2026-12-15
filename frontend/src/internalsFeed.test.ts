@@ -23,8 +23,9 @@ function heard(of: InternalMinute, closed = false, more: Partial<InternalsMessag
   return { type: 'internals', minute: of, closed, recorded_from: null, notice: null, ...more }
 }
 
-/** A feed whose requests are answered by hand, in any order. */
+/** A feed whose requests are answered by hand, in any order, and whose clock goes to so many seconds after the open. */
 function feedOf() {
+  let now = OPEN
   const requests: { answer: (internals: Internals) => Promise<void>; fail: () => Promise<void> }[] = []
   const feed = new InternalsFeed(
     () =>
@@ -35,9 +36,15 @@ function feedOf() {
           fail: () => (reject(new Error('down')), settled()),
         })
       }),
+    false,
+    () => now,
   )
+  const look = (after: number) => {
+    now = OPEN + after
+    feed.look()
+  }
   const scores = () => feed.view()?.session.points.map((point) => point.score && Math.round(point.score))
-  return { feed, requests, scores }
+  return { feed, requests, scores, look }
 }
 
 describe('a session', () => {
@@ -154,6 +161,143 @@ describe('loading again', () => {
     feed.load()
     await requests[1].fail()
     expect(scores()).toEqual([50])
+  })
+})
+
+describe('a connection that comes back', () => {
+  it('goes on live with each minute once, the missed ones from the new answer', async () => {
+    const { feed, requests } = feedOf()
+    const at = () => feed.view()?.session.points.map((point) => (point.time - OPEN) / 60)
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50), minute(1, 20)]))
+    feed.receive(heard(minute(1, 30)))
+    feed.load()
+    feed.receive(heard(minute(4, 60)))
+    await requests[1].answer(internals([minute(0, 50), minute(1, 35), minute(2, 10), minute(3, 10), minute(4, 55)]))
+    feed.receive(heard(minute(4, 70), true))
+    feed.receive(heard(minute(5, 80)))
+    expect(at()).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('has the backend gone as its notice until something comes', async () => {
+    const { feed, requests } = feedOf()
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50)]))
+    const listener = vi.fn()
+    feed.subscribe(listener)
+    feed.backendGone()
+    expect(feed.view()).toMatchObject({ notice: 'no_backend' })
+    expect(listener.mock.calls).toEqual([[null]])
+    feed.load()
+    await requests[1].answer(internals([minute(0, 50)]))
+    expect(feed.view()?.notice).toBeNull()
+    feed.backendGone()
+    feed.receive(heard(minute(1, 20)))
+    expect(feed.view()?.notice).toBeNull()
+  })
+})
+
+describe('asking again by itself', () => {
+  it('does after a first request that fails, saying so meanwhile', async () => {
+    const { feed, requests, look } = feedOf()
+    const listener = vi.fn()
+    feed.subscribe(listener)
+    feed.load()
+    expect(feed.failed()).toBe(false)
+    await requests[0].fail()
+    expect([feed.failed(), feed.view()]).toEqual([true, null])
+    expect(listener.mock.calls).toEqual([[null]])
+    look(14)
+    expect(requests).toHaveLength(1)
+    look(15)
+    look(16)
+    expect(requests).toHaveLength(2)
+    expect(feed.failed()).toBe(true)
+    await requests[1].answer(internals([minute(0, 50)]))
+    expect(feed.failed()).toBe(false)
+  })
+
+  it('does after one that fails with a session held, which has a gap', async () => {
+    const { feed, requests, look } = feedOf()
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50)]))
+    feed.load()
+    await requests[1].fail()
+    expect(feed.failed()).toBe(false)
+    look(15)
+    expect(requests).toHaveLength(3)
+  })
+
+  it('does in the session once nothing is heard, not while each minute comes', async () => {
+    const { feed, requests, look } = feedOf()
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50)]))
+    look(60)
+    feed.receive(heard(minute(1, 20), true))
+    look(130)
+    expect(requests).toHaveLength(1)
+    look(135)
+    expect(requests).toHaveLength(2)
+    // A half day taken for a whole one: it's closed
+    await requests[1].answer(internals([minute(0, 50)], { close: OPEN + 120 }))
+    look(1000)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('does out of the session only while there is a notice, so one with its cause gone goes', async () => {
+    const { feed, requests, look } = feedOf()
+    const night = 12 * 3600
+    look(night)
+    feed.load()
+    await requests[0].answer(internals([minute(0, 50)], { notice: 'disconnected' }))
+    look(night + 74)
+    expect(requests).toHaveLength(1)
+    look(night + 75)
+    expect(requests).toHaveLength(2)
+    await requests[1].answer(internals([minute(0, 50)]))
+    expect(feed.view()?.notice).toBeNull()
+    look(night + 1000)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('does every few minutes while IB refuses some, though minutes come: their history is still missing', async () => {
+    const { feed, requests, look } = feedOf()
+    look(3600)
+    feed.load()
+    await requests[0].answer(internals([], { notice: 'other_session' }))
+    look(3600 + 179)
+    feed.receive(heard(minute(62, 20), false, { notice: 'other_session' }))
+    expect(requests).toHaveLength(1)
+    look(3600 + 180)
+    expect(requests).toHaveLength(2)
+    await requests[1].answer(internals([minute(0, 50), minute(62, 20)]))
+    feed.receive(heard(minute(63, 20)))
+    look(3600 + 185)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('gives the first minute after the open its time', async () => {
+    const { feed, requests, look } = feedOf()
+    look(-3600)
+    feed.load()
+    await requests[0].answer(internals([]))
+    look(74)
+    expect(requests).toHaveLength(1)
+    look(75)
+    expect(requests).toHaveLength(2)
+  })
+
+  it("doesn't while it's stopped, or an answer is waited for", async () => {
+    const { feed, requests, look } = feedOf()
+    look(1000)
+    expect(requests).toHaveLength(0)
+    feed.load()
+    look(2000)
+    expect(requests).toHaveLength(1)
+    await requests[0].fail()
+    feed.stop()
+    look(3000)
+    expect([requests.length, feed.failed()]).toEqual([1, false])
   })
 })
 

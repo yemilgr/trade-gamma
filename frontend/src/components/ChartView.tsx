@@ -24,7 +24,7 @@ import type { Interval } from '../interval.ts'
 import { typedTicker, type Ticker } from '../launcher.ts'
 import { isEmptyChart, type ChartConfig } from '../layout.ts'
 import { mergeGroups, mergeSamples, visibleBubbles, type Bubbles } from '../liquidity.ts'
-import { misShown as isMisShown } from '../mis.ts'
+import { misShown as isMisShown, type MisNotice } from '../mis.ts'
 import { liquidityNotices } from '../liquidityStatus.ts'
 import type { ChartColorOverrides } from '../chartColors.ts'
 import type { FontId } from '../font.ts'
@@ -986,6 +986,8 @@ export function ChartView({
       : session !== null
         ? internals.past.of(session)
         : internals.live
+  // What its panel says, worked out with its reading in the legend
+  const [misNotice, setMisNotice] = useState<MisNotice | null>(null)
 
   // What the top bar shows of it, and the app needs: told on each change
   const loadedSymbol = loaded?.symbol
@@ -1279,6 +1281,7 @@ export function ChartView({
         dailyCandles={dailyShown}
         mis={mis}
         misComponents={misComponents}
+        misNotice={misNotice}
         onIndicatorStatuses={setIndicatorStatuses}
         loading={loading}
         idle={idle}
@@ -1348,6 +1351,7 @@ export function ChartView({
         netGexMetric={composite ? metric : null}
         mis={mis}
         misComponents={misComponents}
+        onMisNotice={setMisNotice}
         levels={majors}
         maximize={maximize}
         greeks={inContract && !replaying ? contractGreeks : undefined}

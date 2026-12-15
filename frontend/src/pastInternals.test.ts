@@ -29,11 +29,11 @@ function internals(minutes: InternalMinute[], more: Partial<Internals> = {}): In
 const settled = () => new Promise<void>((done) => setTimeout(done))
 
 /** The store over a backend that has these sessions, by date. */
-function storeOf(sessions: Record<string, Internals>) {
+function storeOf(sessions: Record<string, Internals>, now = () => LATER) {
   const fetch = vi.fn((date: string) =>
     sessions[date] ? Promise.resolve(sessions[date]) : Promise.reject(new Error('down')),
   )
-  const past = new PastInternals(fetch)
+  const past = new PastInternals(fetch, now)
   const scores = (date: string) =>
     past
       .of(date)
@@ -67,6 +67,25 @@ describe('the past sessions on the charts', () => {
     expect(asked()).toEqual([FRIDAY, FRIDAY])
   })
 
+  it('are asked for again by themselves after failing to load, not once loaded', async () => {
+    const sessions: Record<string, Internals> = {}
+    let now = LATER
+    const { past, asked, scores } = storeOf(sessions, () => now)
+    const heard = vi.fn()
+    past.of(FRIDAY).subscribe(heard)
+    past.show([FRIDAY], 'a')
+    await settled()
+    expect([past.of(FRIDAY).failed(), heard.mock.calls]).toEqual([true, [[null]]])
+    sessions[FRIDAY] = internals([minute(0, 50)])
+    now += 15
+    past.look()
+    await settled()
+    expect([past.of(FRIDAY).failed(), scores(FRIDAY)]).toEqual([false, [50]])
+    now += 3600
+    past.look()
+    expect(asked()).toHaveLength(2)
+  })
+
   it('are let go of once no chart shows them', async () => {
     const { past, asked } = storeOf({ [FRIDAY]: internals([minute(0, 50)]) })
     past.show([FRIDAY], 'a')
@@ -94,8 +113,8 @@ describe('the past sessions on the charts', () => {
 })
 
 describe("a past session's reading", () => {
-  const readingOf = async (minutes: InternalMinute[]) => {
-    const { past } = storeOf({ [FRIDAY]: internals(minutes) })
+  const readingOf = async (minutes: InternalMinute[], notice: Internals['notice'] = null) => {
+    const { past } = storeOf({ [FRIDAY]: internals(minutes, { notice }) })
     past.show([FRIDAY], 'a')
     await settled()
     return misReading(past.of(FRIDAY).view()!, LATER)
@@ -109,6 +128,17 @@ describe("a past session's reading", () => {
   it('has no data with no minute', async () => {
     const { state, score, components } = await readingOf([])
     expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a', 'n/a']])
+  })
+
+  it('says in the panel what is missing, or that there are none', async () => {
+    expect((await readingOf([minute(389, 20)])).notice).toBeNull()
+    expect((await readingOf([])).notice).toBe('No internals from IB')
+    expect((await readingOf([minute(389, 20)], 'disconnected')).notice).toBe(
+      'Some internals missing: TWS or Gateway disconnected',
+    )
+    expect((await readingOf([], 'other_session')).notice).toBe(
+      'No internals from IB: market data in use by another session',
+    )
   })
 
   it('goes on with the TICK and the TRIN alone if its ADD and VOLD were never recorded', async () => {

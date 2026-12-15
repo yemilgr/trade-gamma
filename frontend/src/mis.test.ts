@@ -16,6 +16,9 @@ function minute(after: number, nyse: Partial<MarketMinute>): InternalMinute {
   return { time: OPEN + after * 60, NYSE: { ...NOTHING, ...nyse }, NASDAQ: NOTHING }
 }
 
+// What a minute with all of them has: +59
+const whole = { tick: 720, adv: 2550, dec: 1450, up_vol: 683, down_vol: 317, trin: 0.717 }
+
 // What a minute scoring so much has, out of its ADD alone
 const scoring = (score: number) => ({ adv: 2000 + score * 10, dec: 2000 - score * 10 })
 
@@ -87,8 +90,6 @@ describe('the menu', () => {
 })
 
 describe('the reading', () => {
-  const whole = { tick: 720, adv: 2550, dec: 1450, up_vol: 683, down_vol: 317, trin: 0.717 }
-
   it('has the state, the score and each component, over 100', () => {
     const reading = misReading(view([minute(150, whole)]), NOON)
     expect(reading).toEqual({
@@ -103,6 +104,7 @@ describe('the reading', () => {
         { id: 'trin', label: 'TRIN', text: '+48', tone: 'positive' },
       ],
       note: null,
+      notice: null,
     })
   })
 
@@ -174,13 +176,93 @@ describe('the reading of a session that is not followed live', () => {
   })
 })
 
+describe('data that stops', () => {
+  const stopped = view([minute(149, whole), minute(150, whole)])
+
+  it('is no data once the minute after the last one has gone by, not its last value', () => {
+    expect(misReading(stopped, NOON + 119)).toMatchObject({ state: 'BULL', notice: null })
+    const reading = misReading(stopped, NOON + 120)
+    expect(reading).toMatchObject({ state: 'NO DATA', score: null, notice: 'No internals from IB' })
+    expect(reading.components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a', 'n/a'])
+  })
+
+  it('is the last score once closed, as on any day', () => {
+    expect(misReading(stopped, CLOSE)).toMatchObject({ state: 'CLOSED', score: { text: '+59' } })
+  })
+})
+
+describe('the notice', () => {
+  const notice = (more: Partial<InternalsView>, minutes: InternalMinute[], now = NOON) =>
+    misReading(view(minutes, more), now).notice
+
+  it('says why there are none in the session', () => {
+    expect(notice({ notice: 'subscription' }, [])).toBe('No internals from IB: market data subscription')
+    expect(notice({ notice: 'other_session' }, [])).toBe('No internals from IB: market data in use by another session')
+    expect(notice({ notice: 'disconnected' }, [])).toBe('No internals from IB: TWS or Gateway disconnected')
+    expect(notice({ notice: 'no_backend' }, [])).toBe('No internals: the backend is down')
+    expect(notice({}, [])).toBe('No internals from IB')
+  })
+
+  it("is there at once with nothing connected, the last score no longer the market's", () => {
+    for (const cause of ['disconnected', 'no_backend'] as const) {
+      const reading = misReading(view([minute(150, whole)], { notice: cause }), NOON)
+      expect(reading).toMatchObject({ state: 'NO DATA', score: null })
+      expect(reading.notice).not.toBeNull()
+    }
+  })
+
+  it("says only some are missing if there's a score, and nothing if the market shown has them all", () => {
+    expect(notice({ notice: 'subscription' }, [minute(150, { tick: 100 })])).toBe(
+      'Some internals missing: market data subscription',
+    )
+    expect(notice({ notice: 'subscription' }, [minute(150, whole)])).toBeNull()
+    // The NASDAQ's are missing
+    const both = scoreSession({ open: OPEN, close: CLOSE, minutes: [minute(150, whole)] }, 'Both')
+    expect(notice({ session: both, notice: 'subscription' }, [])).toBe(
+      'Some internals missing: market data subscription',
+    )
+  })
+
+  it('is there as soon as a minute comes with nothing in it', () => {
+    expect(notice({}, [minute(149, whole), minute(150, {})])).toBe('No internals from IB')
+  })
+
+  it('waits for the first minute after the open', () => {
+    expect(notice({}, [minute(0, {})], OPEN + 30)).toBeNull()
+    expect(notice({}, [], OPEN + 59)).toBeNull()
+    expect(notice({}, [], OPEN + 60)).toBe('No internals from IB')
+    expect(notice({ notice: 'disconnected' }, [], OPEN + 1)).toBe('No internals from IB: TWS or Gateway disconnected')
+  })
+
+  it('is that the market is closed before the open, unless something is wrong already', () => {
+    expect(notice({}, [], OPEN - 60)).toBe('Market closed')
+    expect(notice({ notice: 'no_backend' }, [], OPEN - 60)).toBe('No internals: the backend is down')
+  })
+
+  it('is none once closed with the whole day, and why if part of it is missing', () => {
+    const day = [minute(0, whole), minute(389, whole)]
+    expect(notice({}, day, CLOSE)).toBeNull()
+    expect(notice({ notice: 'no_backend' }, day, CLOSE)).toBeNull()
+    expect(notice({ notice: 'disconnected' }, day, CLOSE)).toBe('Some internals missing: TWS or Gateway disconnected')
+    expect(notice({ notice: 'subscription' }, day, CLOSE)).toBeNull()
+    expect(notice({}, [], CLOSE)).toBe('No internals from IB')
+  })
+})
+
 describe('the next change of the state by the clock alone', () => {
-  it('is the open, the end of the warm-up, then the close', () => {
-    const bounds = { open: OPEN, close: CLOSE }
-    expect(nextChange(bounds, OPEN - 10)).toBe(OPEN)
-    expect(nextChange(bounds, OPEN)).toBe(OPEN + 300)
-    expect(nextChange(bounds, NOON)).toBe(CLOSE)
-    expect(nextChange(bounds, CLOSE)).toBeNull()
+  it('is the open, its first minute, the end of the warm-up, then the close', () => {
+    const { session } = view([])
+    expect(nextChange(session, OPEN - 10)).toBe(OPEN)
+    expect(nextChange(session, OPEN)).toBe(OPEN + 60)
+    expect(nextChange(session, OPEN + 60)).toBe(OPEN + 300)
+    expect(nextChange(session, NOON)).toBe(CLOSE)
+    expect(nextChange(session, CLOSE)).toBeNull()
+  })
+
+  it('is when the last minute gets old, if nothing else is heard', () => {
+    const { session } = view([minute(150, whole)])
+    expect(nextChange(session, NOON + 5)).toBe(NOON + 120)
+    expect(nextChange(session, NOON + 120)).toBe(CLOSE)
   })
 })
 

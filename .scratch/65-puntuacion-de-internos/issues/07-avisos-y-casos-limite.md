@@ -4,9 +4,9 @@
 
 **Bloqueado por:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Cada aviso en el panel y el estado correspondiente en la cabecera.
-- [ ] Reconectar retoma el vivo sin duplicar minutos.
-- [ ] Cambiar de mercado recalcula la sesión una vez.
-- [ ] La sesión regular sale de las horas de mercado de IB (`market_hours`), no de 9:30–16:00 fijo, para los cierres anticipados.
+- [x] Cada aviso en el panel y el estado correspondiente en la cabecera.
+- [x] Reconectar retoma el vivo sin duplicar minutos.
+- [x] Cambiar de mercado recalcula la sesión una vez.
+- [x] La sesión regular sale de las horas de mercado de IB (`market_hours`), no de 9:30–16:00 fijo, para los cierres anticipados.

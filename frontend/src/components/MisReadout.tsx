@@ -1,27 +1,20 @@
 import { Fragment, memo, useEffect, useState, useSyncExternalStore } from 'react'
+import type { ScoreSession } from '../internals.ts'
 import type { InternalsSource } from '../internalsFeed.ts'
-import { misReading, nextChange } from '../mis.ts'
+import { MIS_NOT_LOADED, misReading, nextChange, type MisNotice } from '../mis.ts'
 
 const nowInSeconds = () => Date.now() / 1000
 
-/** The time now, as of the last change of the state by the clock in a session's bounds (nextChange). */
-function useSessionClock(bounds: { open: number; close: number } | null): number {
+/** The time now, as of the last change by the clock alone of what's read of a session (nextChange). */
+function useSessionClock(session: ScoreSession | null): number {
   const [now, setNow] = useState(nowInSeconds)
-  const open = bounds?.open
-  const close = bounds?.close
+  const next = session && nextChange(session, now)
   useEffect(() => {
-    if (open === undefined || close === undefined) return
-    let timer: number | undefined
-    const look = () => {
-      const at = nowInSeconds()
-      setNow(at)
-      const next = nextChange({ open, close }, at)
-      if (next !== null) timer = window.setTimeout(look, (next - at) * 1000)
-    }
-    // At once: the bounds may be of a session that opened since it last looked
-    timer = window.setTimeout(look)
+    if (next === null) return
+    // Already past in a session that opened since it last looked; and a timer can be early
+    const timer = window.setTimeout(() => setNow(Math.max(next, nowInSeconds())), (next - nowInSeconds()) * 1000)
     return () => window.clearTimeout(timer)
-  }, [open, close])
+  }, [next])
   return now
 }
 
@@ -30,6 +23,8 @@ type Props = {
   source: InternalsSource
   // The components have a line each in the panel: their names take its color
   lines: boolean
+  // Told what the panel is to say, null with nothing: the one the reading goes with
+  onNotice: (notice: MisNotice | null) => void
 }
 
 /**
@@ -38,18 +33,28 @@ type Props = {
  * color. Memoized, with props that don't change: a price tick, which
  * re-renders the chart's legend, doesn't reach it.
  */
-export const MisReadout = memo(function MisReadout({ source, lines }: Props) {
+export const MisReadout = memo(function MisReadout({ source, lines, onNotice }: Props) {
   const view = useSyncExternalStore(source.subscribe, source.view)
+  const failed = useSyncExternalStore(source.subscribe, source.failed)
   // A session not followed live stands at a minute of its own: no clock changes it
   const now = useSessionClock(view && view.at === undefined ? view.session : null)
-  if (!view) {
+  const reading = view && misReading(view, now)
+  const notice = reading ? reading.notice : failed ? MIS_NOT_LOADED : null
+  const scored = reading !== null && reading.score !== null
+  useEffect(() => {
+    if (notice === null) return
+    onNotice({ text: notice, scored })
+    return () => onNotice(null)
+  }, [notice, scored, onNotice])
+  if (!reading) {
     return (
       <div className="legend-mis">
-        <span className="legend-mis-name">MIS</span> <span className="mis-flat">loading…</span>
+        <span className="legend-mis-name">MIS</span>{' '}
+        <span className="mis-flat">{failed ? 'NO DATA' : 'loading…'}</span>
       </div>
     )
   }
-  const { market, state, tone, score, components, note } = misReading(view, now)
+  const { market, state, tone, score, components, note } = reading
   return (
     <div className="legend-mis">
       <span className="legend-mis-name">MIS {market}</span>

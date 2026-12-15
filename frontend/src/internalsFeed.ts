@@ -13,7 +13,8 @@ export type InternalsView = {
   session: ScoreSession
   // The first minute with its ADD and VOLD recorded, null with none
   recordedFrom: number | null
-  notice: InternalsNotice | null
+  // Why some are missing: what the backend says, or that it's gone
+  notice: InternalsNotice | 'no_backend' | null
   // The minute it's read at, of a session not followed live: a past one's, or
   // where a replay is. Absent, the time now
   at?: number
@@ -26,14 +27,27 @@ export type InternalsListener = (from: number | null) => void
 export type InternalsSource = {
   /** The session, null until it loads. */
   view: () => InternalsView | null
+  /** Whether none is held because it couldn't be loaded. */
+  failed: () => boolean
   /** Hear each change of it; returns what stops hearing them. */
   subscribe: (listener: InternalsListener) => () => void
 }
+
+// How long after a request that failed it's made again
+const RETRY_SECONDS = 15
+// How long with nothing heard before it's asked for again: in the session the
+// backend sends a minute at least each time one ends
+const QUIET_SECONDS = 75
+// And after an answer some of which IB refused: each takes four of the few
+// histories IB gives in ten minutes
+const REFUSED_SECONDS = 180
 
 /** The session in progress, or the last one: what the charts in the live view draw. Or, if past, a past one. */
 export class InternalsFeed implements InternalsSource {
   private readonly fetch: () => Promise<Internals>
   private readonly past: boolean
+  // The time, in Unix seconds
+  private readonly now: () => number
   private readonly listeners = new Set<InternalsListener>()
   private market: MisMarket = 'NYSE'
   private current: InternalsView | null = null
@@ -43,13 +57,20 @@ export class InternalsFeed implements InternalsSource {
   private heard: InternalsMessage[] = []
   // The last minute out of the session held that had it asked for again
   private askedFor: number | null = null
+  // Whether the last request failed, when it ended, and when something last came
+  private lost = false
+  private askedAt = 0
+  private heardAt = 0
 
-  constructor(fetch: () => Promise<Internals>, past = false) {
+  constructor(fetch: () => Promise<Internals>, past = false, now: () => number = () => Date.now() / 1000) {
     this.fetch = fetch
     this.past = past
+    this.now = now
   }
 
   readonly view = () => this.current
+
+  readonly failed = () => this.lost && this.current === null
 
   readonly subscribe = (listener: InternalsListener) => {
     this.listeners.add(listener)
@@ -78,17 +99,55 @@ export class InternalsFeed implements InternalsSource {
       (answer) => {
         if (this.request !== request) return
         this.request = null
+        this.lost = false
+        this.askedAt = this.heardAt = this.now()
         this.show(this.viewOf(answer), null)
       },
       () => {
-        if (this.request === request) this.request = null
+        if (this.request !== request) return
+        this.request = null
+        this.lost = true
+        this.askedAt = this.now()
+        if (!this.current) this.tell(null)
       },
     )
+  }
+
+  /**
+   * One look at the clock, every few seconds: ask for the session again if
+   * the last request failed, if IB refused some of it, or if nothing comes
+   * and something is amiss: the session is open by its bounds (a half day's
+   * can be wrong until IB tells its hours), or there's a notice, which out of
+   * the session no message takes down.
+   */
+  look() {
+    if (!this.on || this.request) return
+    const now = this.now()
+    if (this.lost) {
+      if (now - this.askedAt >= RETRY_SECONDS) this.load()
+      return
+    }
+    if (!this.current) return
+    const { session, notice } = this.current
+    if (notice === 'subscription' || notice === 'other_session') {
+      if (now - this.askedAt >= REFUSED_SECONDS) this.load()
+      return
+    }
+    const within = !this.past && now >= session.open && now < session.close
+    if (!within && notice === null) return
+    const since = within ? Math.max(this.heardAt, session.open) : this.heardAt
+    if (now - since >= QUIET_SECONDS) this.load()
+  }
+
+  /** The backend went away: nothing comes until it's back. */
+  backendGone() {
+    if (this.current) this.show({ ...this.current, notice: 'no_backend' }, null)
   }
 
   /** A minute heard live, in progress or closed. */
   receive(message: InternalsMessage) {
     if (!this.on) return
+    this.heardAt = this.now()
     if (this.request) this.heard.push(message)
     const { time } = message.minute
     const session = this.current?.session
@@ -117,6 +176,7 @@ export class InternalsFeed implements InternalsSource {
     this.request = null
     this.askedFor = null
     this.heard = []
+    this.lost = false
   }
 
   /** The session answered, with what was heard meanwhile, but for a minute in progress then and over in the answer. */
@@ -130,6 +190,10 @@ export class InternalsFeed implements InternalsSource {
 
   private show(view: InternalsView, from: number | null) {
     this.current = this.past ? { ...view, at: lastMinute(view.session) } : view
+    this.tell(from)
+  }
+
+  private tell(from: number | null) {
     for (const listener of [...this.listeners]) listener(from)
   }
 }

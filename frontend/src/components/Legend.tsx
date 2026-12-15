@@ -10,6 +10,7 @@ import type { ContractGreeks, Metric, NetGex } from '../types.ts'
 import { GreeksPanel } from './GreeksPanel.tsx'
 import { MisReadout } from './MisReadout.tsx'
 import type { InternalsSource } from '../internalsFeed.ts'
+import type { MisNotice } from '../mis.ts'
 
 // Whether a chart takes the whole layout, and what maximizes or restores it
 export type Maximize = { maximized: boolean; onToggle: () => void }
@@ -35,9 +36,11 @@ type Props = {
   netGex: NetGex | null
   // With composite bars, whose metric the net GEX is, to say it; else null
   netGexMetric: Metric | null
-  // Where the Market Internals Score is read from (spec 65), null with it off, and whether its components have lines
+  // Where the Market Internals Score is read from (spec 65), null with it off, whether its components have lines,
+  // and who is told what its panel is to say (MisReadout)
   mis: InternalsSource | null
   misComponents: boolean
+  onMisNotice: (notice: MisNotice | null) => void
   // The major levels on the chart
   levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
@@ -52,7 +55,7 @@ type Props = {
  * profile was taken, its error or notices, and a label for each major
  * level with a sample of its line.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, mis, misComponents, levels, maximize, greeks }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, mis, misComponents, onMisNotice, levels, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -116,7 +119,7 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           ))}
         </div>
       )}
-      {mis && <MisReadout source={mis} lines={misComponents} />}
+      {mis && <MisReadout source={mis} lines={misComponents} onNotice={onMisNotice} />}
       {greeks !== undefined && <GreeksPanel greeks={greeks} />}
       {levels.length > 0 && (
         <ul className="legend-levels">

@@ -1575,6 +1575,9 @@ function App() {
       setTickers((before) => receive(before, message))
     }
   }, sidebar.open, entryWatch, chainWatch, logsPanel.open, internalsWanted)
+  useEffect(() => {
+    if (status === 'no-backend') internals.live.backendGone()
+  }, [status, internals])
   // The frontend's code changed under this page (its hot reload dead): it
   // reloads before it saves over what an up-to-date page kept, once the
   // drawings and the watchlist it still holds are saved

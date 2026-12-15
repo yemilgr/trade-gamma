@@ -20,6 +20,7 @@ import type { InternalsView } from './internalsFeed.ts'
 import type { Interval } from './interval.ts'
 import { prefs } from './prefs.ts'
 import { timeET } from './time.ts'
+import type { InternalsNotice } from './types.ts'
 
 /** What's chosen of the score once for every chart; whether each one shows it is in its ChartConfig. */
 export type MisPrefs = {
@@ -78,7 +79,12 @@ export type MisReading = {
   score: Reading | null
   components: (Reading & { id: MisComponent; label: string })[]
   note: string | null
+  // What the panel says in its place, or of what's missing; null with nothing to say
+  notice: string | null
 }
+
+/** What the panel says, and whether there's a score with it. */
+export type MisNotice = { text: string; scored: boolean }
 
 const STATE_TONES: Partial<Record<MisState, ReadingTone>> = { BULL: 'positive', BEAR: 'negative' }
 
@@ -94,16 +100,64 @@ function readingOf(score: number): Reading {
   return { text: formatScore(score), tone: rounded > 0 ? 'positive' : rounded < 0 ? 'negative' : 'flat' }
 }
 
+// How long the session goes on with no minute after the last one, or none at
+// all, before there's no data: the backend sends each as it ends
+const MINUTE_SECONDS = 60
+
+/** When the last minute is no longer the market's now; with none, when the first one was due. */
+function oldFrom({ open, points }: ScoreSession): number {
+  const last = points.at(-1)
+  return last ? last.time + 2 * MINUTE_SECONDS : open + MINUTE_SECONDS
+}
+
+/** What the legend says before a session loads and can't: it's asked for again by itself. */
+export const MIS_NOT_LOADED = 'Internals not loaded: trying again'
+
+const CAUSES: Record<InternalsNotice, string> = {
+  subscription: 'market data subscription',
+  other_session: 'market data in use by another session',
+  disconnected: 'TWS or Gateway disconnected',
+}
+
+/** Whether a minute has none of some internal of the market's, or of either of both. */
+function lacksSome({ raw }: MinutePoint, market: MisMarket): boolean {
+  const exchanges = market === 'Both' ? [raw.NYSE, raw.NASDAQ] : [raw[market]]
+  return exchanges.some((exchange) => Object.values(exchange).some((value) => value === null))
+}
+
+/** What the panel says at now: point is the one the legend reads, with a score or none. */
+function noticeOf({ session, notice }: InternalsView, point: MinutePoint | undefined, now: number): string | null {
+  const { open, market } = session
+  if (point && point.score !== null) {
+    // Once closed, the day is whole without the backend
+    if (notice === null || notice === 'no_backend') return null
+    // What IB refuses may be of the other market; gone, it left minutes out of any
+    return notice === 'disconnected' || lacksSome(point, market) ? `Some internals missing: ${CAUSES[notice]}` : null
+  }
+  if (notice === 'no_backend') return 'No internals: the backend is down'
+  if (notice !== null) return `No internals from IB: ${CAUSES[notice]}`
+  if (now < open) return 'Market closed'
+  // The first ones take a moment to come
+  return now < open + MINUTE_SECONDS ? null : 'No internals from IB'
+}
+
 /**
- * What the legend says at now, in Unix seconds: in the session, of its last
- * minute; else, of the last one with a score. Of a session not followed live,
- * of the minute it stands at, whatever the time now.
+ * What the legend and the panel say at now, in Unix seconds: in the session,
+ * of its last minute; else, of the last one with a score. Of a session not
+ * followed live, of the minute it stands at, whatever the time now.
  */
-export function misReading({ session, recordedFrom, at }: InternalsView, now: number): MisReading {
-  const last = at === undefined ? session.points.at(-1) : session.points.findLast(({ time }) => time === at)
+export function misReading(view: InternalsView, now: number): MisReading {
+  const { session, recordedFrom, notice, at } = view
+  // With nothing connected, or no minute since, the last one isn't the market's now
+  const current = notice !== 'disconnected' && notice !== 'no_backend' && now < oldFrom(session)
+  const last =
+    at !== undefined
+      ? session.points.findLast(({ time }) => time === at)
+      : current
+        ? session.points.at(-1)
+        : undefined
   const state = stateOf(last?.score ?? null, at ?? now, session)
-  const point: MinutePoint | undefined =
-    state === 'CLOSED' ? session.points.findLast(({ score }) => score !== null) : last
+  const point = state === 'CLOSED' ? session.points.findLast(({ score }) => score !== null) : last
   const components = MIS_COMPONENTS.map((id) => {
     const value = point?.components[id] ?? null
     return { id, label: MIS_LABELS[id], ...(value === null ? { text: 'n/a', tone: 'none' as const } : readingOf(100 * value)) }
@@ -115,12 +169,15 @@ export function misReading({ session, recordedFrom, at }: InternalsView, now: nu
     score: point && point.score !== null ? readingOf(point.score) : null,
     components: state === 'CLOSED' && !point ? [] : components,
     note: recordedFrom !== null && recordedFrom > session.open ? `ADD/VOLD since ${timeET(recordedFrom)}` : null,
+    notice: noticeOf(view, point, at ?? now),
   }
 }
 
-/** When the state next changes by the clock alone, in Unix seconds; null once it won't. */
-export function nextChange({ open, close }: Pick<ScoreSession, 'open' | 'close'>, now: number): number | null {
-  return [open, open + WARM_UP_SECONDS, close].find((time) => time > now) ?? null
+/** When what's read next changes by the clock alone, in Unix seconds; null once it won't. */
+export function nextChange(session: ScoreSession, now: number): number | null {
+  const { open, close } = session
+  const changes = [open, open + WARM_UP_SECONDS, oldFrom(session), close].filter((time) => time > now && time <= close)
+  return changes.length > 0 ? Math.min(...changes) : null
 }
 
 /**

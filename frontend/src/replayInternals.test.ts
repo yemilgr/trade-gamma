@@ -73,6 +73,20 @@ describe('the internals known at an instant of a replay', () => {
     expect(replay.view()).toBeNull()
   })
 
+  it("say so if the session can't be loaded, once the clock is known or not", async () => {
+    const { past, load, clock, replay, fetch, heard } = replayOf(WHOLE)
+    fetch.mockImplementationOnce(() => Promise.reject(new Error('down')))
+    expect(replay.failed()).toBe(false)
+    await load()
+    expect([replay.failed(), replay.view()]).toEqual([true, null])
+    expect(heard.mock.calls).toEqual([[null]])
+    clock(3)
+    expect(replay.failed()).toBe(true)
+    past.show([DATE], 'back')
+    await new Promise((done) => setTimeout(done))
+    expect([replay.failed(), replay.view()?.session.points.length]).toEqual([false, 3])
+  })
+
   it('go back and forth over the session scored, with nothing scored or asked for again', async () => {
     const { past, load, clock, replay, fetch } = replayOf(WHOLE)
     await load()
