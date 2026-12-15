@@ -1,6 +1,6 @@
 # 56. Alertas sobre niveles
 
-Estado: implementado; pendiente la comprobación con mercado abierto ([ticket 07](issues/07-live-market-check.md)).
+Estado: implementado y aceptado por el usuario (2026-12-15, [ticket 07](issues/07-live-market-check.md)).
 
 Un popup y un sonido cuando el precio cruza un nivel, cuando aparece un muro en el libro o cuando el RVOL llega a 2×, para no tener que mirar todos los gráficos a la vez. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Alerta**, **Cruce**, **Gráfico fuente**, **Nivel mayor**, **Zero gamma**, **Muro**, **Línea horizontal**, **Ticker cargado**). ADR: [0023](../../docs/adr/0023-alerts-are-watched-in-the-page.md); también 0001 y 0013. UI en inglés (ADR 0001).
 
@@ -90,7 +90,9 @@ Añadido el 2026-12-11.
 - Quien evalúa no recalcula todos los indicadores en cada tick (los internos del mercado se quitaron por eso): los niveles de velas se recalculan como mucho una vez por segundo y solo los de los interruptores encendidos; con todo apagado no se calcula nada.
 - `docs/ARCHITECTURE.md` y `CLAUDE.md` (los tests de `npm test`) se actualizan con el código.
 
-## Por comprobar
+## Comprobado
+
+El usuario lo dio por correcto (2026-12-15), sin detalle de cada prueba:
 
 - Con mercado abierto: que el 0,05 % y los 60 s no hacen ruido ni se comen cruces en SPY y en una acción menos líquida.
 - En la app de escritorio: que suena y notifica con la ventana minimizada o detrás (macOS puede frenar una ventana oculta), y que macOS acepta notificaciones de un `.app` sin firma de desarrollador.
