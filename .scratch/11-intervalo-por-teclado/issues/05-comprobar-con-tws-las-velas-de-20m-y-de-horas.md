@@ -36,3 +36,5 @@ Comprobar contra TWS, con el mercado abierto, cómo da IB las velas cuyo interva
   El volumen de las velas de invierno y del medio día coincide con la suma de las de 10 minutos, así que las cortas lo son de verdad. Todas caben en una regla, múltiplos del intervalo desde la medianoche UTC cortados por la apertura y el cierre, que está en el [ticket 06](06-velas-mas-cortas-que-su-intervalo.md) con los sitios del código que suponen la vela entera.
 
   **`keepUpToDate`** (12:30–12:50 ET). En los cinco intervalos actualiza la vela en curso, unas 12 veces por minuto. En 20m abrió la siguiente a su hora, a las 12:40:06. En 1h, 2h, 3h y 4h **no se vio abrir la siguiente**: la grabación se paró antes de las 13:00. Por eso la tercera casilla queda sin marcar. Si una vela de horas no avanza sola en el gráfico, es lo primero que mirar.
+
+- 2026-12-15: El usuario da por cerrada también la comprobación en vivo que quedaba (la apertura de la vela siguiente en las de horas), sin detalle de lo visto.

@@ -1,6 +1,6 @@
 # 11 — Intervalo por teclado
 
-Fecha: 2026-10-29 · Status: ready-for-agent
+Fecha: 2026-10-29 · Status: implementado (tickets 01 a 06), cerrado por el usuario (2026-12-15)
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**intervalo**, **lanzador**, **caché de velas**, **historia**). Parte de [`docs/SPEC.md`](../../docs/SPEC.md) (v1), que se actualiza al terminar (§7.7, §7.8, §8.1, §8.2, §8.6). Modelo: el cambio de intervalo de TradingView (un número abre un cuadro donde se escribe el intervalo).
 

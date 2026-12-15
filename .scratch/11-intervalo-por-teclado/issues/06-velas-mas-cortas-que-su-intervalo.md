@@ -41,3 +41,5 @@ Vale igual para 1m–30m, en los que da inicio + intervalo. La vela de 1d no ent
   - **Medios días:** el cierre a las 13:00 sale de una regla fija en el frontend (3 de julio, el viernes tras Acción de Gracias y 24 de diciembre), que vale también para sesiones pasadas. El backend corta a las 16:00: su última vela del medio día se guarda al llegar la de la sesión siguiente, cuando esa cobertura ya pasó.
   - **Sin tocar:** `candleAt` (`crosshair.ts`) sigue con el intervalo entero. Solo cuenta tras la última vela o en un hueco, donde no hay velas que señalar.
   - **Visto en el navegador** con datos grabados y sin IB: en QQQ a 1h, un rectángulo de 9:30 a 9:59 llena la primera vela; con el código de antes llenaba la mitad. La cuenta atrás y las velas en vivo solo están probadas con tests.
+
+- 2026-12-15: El usuario da por cerrada también la comprobación en vivo que quedaba (la cuenta atrás y las velas en vivo), sin detalle de lo visto.
