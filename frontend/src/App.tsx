@@ -132,12 +132,15 @@ import {
 import { loadRecents, saveRecents } from './recents.ts'
 import { withMark, type FillMark } from './fillMarks.ts'
 import {
+  delayToast,
   fillToast,
+  isOrderDelayed,
   isOrderFilled,
   isOrderRejected,
   rejectionToast,
   shownByDialog,
 } from './orderNotices.ts'
+import type { Session } from './marketStatus.ts'
 import { SettingsQueue } from './settingsSync.ts'
 import { CLIENT_ID, areSettingsUnapplied, isPrefsUnsaved, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
@@ -455,6 +458,8 @@ function App() {
   const openSymbol = openOrder?.symbol ?? null
   // What the Open dialog quotes live, and the last quote heard of it
   const [entryWatch, setEntryWatch] = useState<EntryWatch | null>(null)
+  // The top bar's, which keeps IB's hours
+  const [marketSession, setMarketSession] = useState<Session>('open')
   const [entryQuote, setEntryQuote] = useState<EntryQuote | null>(null)
   const watchEntry = useCallback((target: EntryWatch | null) => {
     setEntryWatch(target)
@@ -1514,6 +1519,8 @@ function App() {
     else if (isOrderRejected(message)) {
       if (!shownByDialog(message, openSymbolRef.current))
         setToasts((shown) => toastsAfter(shown, rejectionToast(message)))
+    } else if (isOrderDelayed(message)) {
+      setToasts((shown) => toastsAfter(shown, delayToast(message)))
     } else if (isOrderFilled(message)) {
       const serial = fillSerial.current++
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
@@ -1949,6 +1956,7 @@ function App() {
         <TopBar
           layoutKind={layout.kind}
           onLayoutKind={chooseKind}
+          onMarketSession={setMarketSession}
           sync={layout.sync}
           onSync={chooseSync}
           symbol={activeContract?.name ?? view.requested.symbol}
@@ -2287,7 +2295,11 @@ function App() {
             position={positionAction.row}
             percent={positionAction.kind === 'half' ? 50 : 100}
             mode={account.mode}
-            onDone={() => setPositionAction(null)}
+            session={marketSession}
+            onDone={(notice) => {
+              setPositionAction(null)
+              if (notice) noticeMove(notice)
+            }}
             onCancel={() => setPositionAction(null)}
           />
         ) : (
@@ -2305,6 +2317,8 @@ function App() {
           list={closeList}
           account={account}
           onChange={setCloseList}
+          session={marketSession}
+          onNotice={noticeMove}
           onClose={() => setCloseList(null)}
         />
       )}

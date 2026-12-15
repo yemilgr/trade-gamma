@@ -1,5 +1,7 @@
 // The Open dialog's model (spec 25): pure, so vitest reads it.
 
+import type { Session } from './marketStatus.ts'
+
 export type Side = 'long' | 'short'
 
 /** What an Open buys: shares long or short, or a call or a put (always a long position). */
@@ -61,6 +63,10 @@ export type SharesPreview = {
   // The one that cut the Risk Quantity, and the dollars of both (only when the Risk sizes it)
   cap: { by: Cap; dollars: number } | null
   caps: Record<Cap, number | null> | null
+  // The market's session and, in the pre-market and the post-market, how far past its trigger the
+  // stop's limit is, in % (spec 66); null in any other
+  session: Session
+  outside_rth_offset: number | null
 }
 
 /** An Open as asked: no quantity is the Risk's or the Budget's, no `stop_price` the settings' stop; `con_id` names the option's contract. */
@@ -176,6 +182,20 @@ export function describeRisk(preview: OpenPreview): string | null {
   if (preview.risk.dollars === null) return `N/A (${percent}, no net liquidation)`
   const share = preview.stop_loss === null ? '' : ` · ${formatDollars(stopDistance(preview.entry, preview.stop_loss))}/share`
   return `${formatDollars(preview.risk.dollars)} (${percent})${share}`
+}
+
+/**
+ * What to know of an Open of shares sent out of regular hours (spec 66): in the
+ * pre-market and the post-market its stop is a stop limit, and with the market
+ * closed the order waits. Null in regular hours and for an option.
+ */
+export function describeSession(preview: OpenPreview): string | null {
+  if (preview.session === 'closed') return 'Market closed: the order waits for the next open'
+  if (preview.session !== 'pre' && preview.session !== 'post') return null
+  const name = preview.session === 'pre' ? 'Pre-market' : 'Post-market'
+  if (preview.stop_loss === null) return `${name}: sent as a limit that works outside regular hours`
+  const offset = Number((preview.outside_rth_offset ?? 0).toFixed(2))
+  return `${name}: sent as limits. The stop's limit is ${offset}% past its trigger: a jump past it leaves it unfilled`
 }
 
 const CAP_NAMES: Record<Cap, string> = { budget: 'Budget', buying_power: 'buying power' }

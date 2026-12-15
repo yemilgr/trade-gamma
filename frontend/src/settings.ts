@@ -27,6 +27,7 @@ export type SettingKey =
   | 'order_tp_percent'
   | 'order_risk_percent'
   | 'order_tp_r'
+  | 'order_outside_rth_offset_percent'
   | 'opt_budget_percent'
   | 'opt_order_type'
   | 'opt_sl_percent'
@@ -268,6 +269,17 @@ export const SETTINGS: readonly Setting[] = [
     exclusiveMin: true,
     hint: 'With a stop, instead of Take profit %: 2 puts the target twice as far from the entry as the stop',
     effect: 'Read at each order · Unset: Take profit % is used',
+  },
+  {
+    key: 'order_outside_rth_offset_percent', env: 'ORDER_OUTSIDE_RTH_OFFSET_PERCENT',
+    section: 'Trading',
+    tab: 'Shares',
+    label: 'Pre/post-market limit offset %',
+    kind: 'number',
+    min: 0.05,
+    max: 10,
+    hint: "Outside regular hours stops and closes are sent as limits: how far past the stop's trigger, or the quote when closing, the limit is",
+    effect: 'Read at each order',
   },
   {
     key: 'opt_budget_percent', env: 'OPT_BUDGET_PERCENT',

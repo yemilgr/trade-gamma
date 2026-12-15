@@ -88,6 +88,9 @@ def test_the_preview_sizes_a_long_open_from_the_budget_at_the_ask_and_sends_noth
         "sized_by": "budget",
         "cap": None,
         "caps": None,
+        # Spec 66: in regular hours nothing changes
+        "session": "open",
+        "outside_rth_offset": None,
     }
     assert ib.placed == []
 

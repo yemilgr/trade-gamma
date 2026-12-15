@@ -9,6 +9,7 @@ import { LAUNCHER, REPLAY_TOGGLE } from '../shortcut.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
+import type { Session } from '../marketStatus.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
@@ -29,6 +30,8 @@ type Props = {
   // The layout the page is split in, and choosing another
   layoutKind: LayoutKind
   onLayoutKind: (kind: LayoutKind) => void
+  // Told the market's session, which the top bar keeps
+  onMarketSession: (session: Session) => void
   // Which settings the charts share, and turning one on or off
   sync: Sync
   onSync: (group: SyncGroup, on: boolean) => void
@@ -106,6 +109,7 @@ export function TopBar({
   onSync,
   layoutKind,
   onLayoutKind,
+  onMarketSession,
   symbol,
   latestSession,
   session,
@@ -235,7 +239,7 @@ export function TopBar({
       {settingsUnsaved && <span className="top-bar-notice">settings not applied</span>}
       {prefsUnsaved && <span className="top-bar-notice">preferences not saved</span>}
       <div className="top-bar-end">
-        <MarketStatus connected={status === 'active'} />
+        <MarketStatus connected={status === 'active'} onSession={onMarketSession} />
         <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
       </div>
     </header>

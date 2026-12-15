@@ -387,6 +387,10 @@ Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrad
 El stop loss y el take profit de una tenencia, que quedan al otro lado de la entrada (el stop de una larga por debajo, el de una corta por encima). Nace con una Apertura o se pone después sobre una tenencia ya abierta, con las dos patas o con una sola; una tenencia no tiene nunca más de un stop ni más de un take profit.
 _Evitar_: OCO, órdenes asociadas
 
+**Fuera de horario (outside RTH)**:
+El premarket (4:00 a 9:30 ET) y el after-hours (16:00 a 20:00 ET) de un día de mercado, en los que las acciones se negocian pero IB solo trabaja órdenes límite. Una orden de acciones enviada entonces toma la forma que trabaja en esas horas: la entrada y el Cierre son límites, y el stop un stop límite. No incluye la noche ni los días sin mercado, en los que la orden espera a la apertura.
+_Evitar_: horario extendido
+
 **Bracket pendiente**:
 Las patas de un Bracket dibujadas en el gráfico y todavía sin enviar a IB: se arrastran para fijar su precio, se quitan una a una y se envían juntas con Transmit. Solo incluye las patas que la tenencia no tiene. Hay uno a la vez y no se guarda.
 _Evitar_: borrador, orden no transmitida (que en TWS ya existe en IB), Posición (que es el plan dibujado)

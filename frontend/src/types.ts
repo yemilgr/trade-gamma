@@ -1,7 +1,7 @@
 import type { LogsMessage } from './logs.ts'
 import type { LoadedMessage } from './loaded.ts'
 import type { FillMarkMessage } from './fillMarks.ts'
-import type { OrderRejectedMessage } from './orderNotices.ts'
+import type { OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
 import type { Interval } from './interval.ts'
@@ -81,8 +81,9 @@ export type BreakEvenPreview = {
   quantity: number
   last: number
   // BE Stop only: move the stop legs, or create one. uncovered (BE Trail too)
-  // is how much of the holding is left without the stop
-  action?: 'move' | 'create'
+  // is how much of the holding is left without the stop. replace: outside
+  // regular hours, a stop that only works in them gives way to one that works
+  action?: 'move' | 'replace' | 'create'
   uncovered?: number
   // BE Trail only: how far behind the last price the stop starts, and whether
   // a take profit stays
@@ -91,6 +92,8 @@ export type BreakEvenPreview = {
   // The orders cancelled and sent again in the stop's OCA group (spec 38):
   // ['take profit'], none for a move
   resends?: string[]
+  // What to know of the order outside regular hours (spec 66), null inside them
+  note?: string | null
 }
 
 // What a protective order would do to a holding now, from the backend (spec
@@ -111,6 +114,8 @@ export type ProtectPreview = {
   // The orders cancelled and sent again in the new order's OCA group (spec
   // 38): ['take profit'], ['stop', 'trailing stop'], none for a move
   resends?: string[]
+  // What to know of the order outside regular hours (spec 66), null inside them
+  note?: string | null
 }
 
 // What a protective order did: the same fields as the preview that matter
@@ -380,6 +385,7 @@ export type KeptStateMessage = { type: 'kept_state'; key: string; value: unknown
 export type ServerMessage =
   | LoadedMessage
   | OrderRejectedMessage
+  | OrderDelayedMessage
   | FillMarkMessage
   | StatusMessage
   | SettingsMessage

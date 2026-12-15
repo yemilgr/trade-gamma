@@ -13,13 +13,15 @@ const LABELS: Record<Session, string> = {
 type Props = {
   // Whether the backend is up and IB connected, when the hours can be asked
   connected: boolean
+  // Told the session at first and each time it changes
+  onSession: (session: Session) => void
 }
 
 /**
  * The US market's session and the time in ET (top bar). The sessions are IB's SPY hours,
  * asked of the backend when it's connected and again each ET date; with none, the fixed ones.
  */
-export function MarketStatus({ connected }: Props) {
+export function MarketStatus({ connected, onSession }: Props) {
   const [now, setNow] = useState(() => new Date())
   const [hours, setHours] = useState<{ hours: Hours; date: string } | null>(null)
   const today = dateET(now)
@@ -46,6 +48,8 @@ export function MarketStatus({ connected }: Props) {
   const known = hours?.date === today ? hours.hours : null
   const session = sessionAt(now, known)
   const note = nextChangeNote(now, known)
+
+  useEffect(() => onSession(session), [session, onSession])
 
   return (
     <span className={`market-status market-${session}`} role="status" title={`${clockLabel(now)}${note && ` · ${note}`}`}>

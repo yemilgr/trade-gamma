@@ -515,7 +515,7 @@ async def test_an_order_is_modifiable_when_priced_and_this_connection_may_change
     await stream.start()
 
     assert {row["id"]: row["modifiable"] for row in messages[-1]["orders"]} == {
-        1: True, 2: True, 3: False, 4: False, 5: False, 6: False,
+        1: True, 2: True, 3: False, 4: True, 5: False, 6: False,
     }
 
 

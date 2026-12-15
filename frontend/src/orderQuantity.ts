@@ -22,7 +22,7 @@ export type Resize = {
   otherStops: number
 }
 
-const STOPS = ['STP', 'TRAIL']
+const STOPS = ['STP', 'STP LMT', 'TRAIL']
 
 const left = (row: OrderRow) => row.remaining ?? row.qty
 

@@ -74,7 +74,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 
 def test_there_are_the_tables_31_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 37
+    assert len(FIELDS) == 38
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -267,7 +267,7 @@ def test_no_trading_setting_reloads_the_charts_nor_refreshes_a_consumer():
     from src.api import GEX_FIELDS, VISIBLE_FIELDS
 
     trading = {name for name in FIELDS if name.startswith("order_") or name in TRADING_NAMES}
-    assert len(trading) == 14
+    assert len(trading) == 15
     assert not trading & VISIBLE_FIELDS
     assert not trading & GEX_FIELDS
 

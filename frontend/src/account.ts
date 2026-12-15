@@ -9,6 +9,7 @@ import type {
   TradeSummaryRow,
 } from "./types.ts";
 import { prefs } from "./prefs.ts";
+import type { Session } from "./marketStatus.ts";
 import type { Values } from "./settings.ts";
 import type { ContractTarget } from "./contractChart.ts";
 
@@ -238,13 +239,26 @@ export function closeOrder(
   };
 }
 
+/**
+ * How a holding closes: at market, or for shares in the pre-market and the
+ * post-market, where IB works no market order, at a limit (spec 66).
+ */
+export function closesAt(position: PositionRow, session: Session): "market" | "limit" {
+  return position.sec_type === "STK" && (session === "pre" || session === "post") ? "limit" : "market";
+}
+
 /** The close dialog's question, with the quantity that will close. */
-export function closeQuestion(position: PositionRow, percent: number): string {
+export function closeQuestion(
+  position: PositionRow,
+  percent: number,
+  at: "market" | "limit" = "market",
+): string {
+  const how = at === "market" ? "at market" : "at a limit";
   const { action, quantity } = closeOrder(position, percent);
   const size = Math.abs(Math.round(position.qty));
   const name = instrumentName(position);
-  if (quantity === size) return `Close ${size} ${name} at market?`;
-  return `${closeLabel(position, percent)}: ${action.toLowerCase()} ${quantity} of ${size} ${name} at market?`;
+  if (quantity === size) return `Close ${size} ${name} ${how}?`;
+  return `${closeLabel(position, percent)}: ${action.toLowerCase()} ${quantity} of ${size} ${name} ${how}?`;
 }
 
 /** What the close is called: plain "Close" when rounding takes the whole holding. */
@@ -304,7 +318,8 @@ export function breakEvenPlan(
   const price = CENTS.format(preview.break_even);
   const lines = [`Break-even ${price}`];
   if (kind === "stop") {
-    lines.push(`${preview.action === "move" ? "Move stop to" : "Create stop at"} ${price}`);
+    const does = { move: "Move stop to", replace: "Replace its stop with one at", create: "Create stop at" };
+    lines.push(`${does[preview.action ?? "create"]} ${price}`);
     if (preview.uncovered)
       lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a stop`);
   } else {
@@ -315,6 +330,7 @@ export function breakEvenPlan(
   }
   const resent = resendLine(preview.resends);
   if (resent) lines.push(resent);
+  if (preview.note) lines.push(preview.note);
   return { lines, refusal: null };
 }
 
@@ -403,16 +419,21 @@ export function groupOrders(orders: OrderRow[]): OrderItem[] {
 
 export type LegKind = "profit" | "stop";
 
+/** Whether an order is a stop: plain, or the stop limit it is outside regular hours (spec 66). */
+export function isStop(type: string): boolean {
+  return type === "STP" || type === "STP LMT";
+}
+
 /**
  * A Bracket leg's icon, as TWS shows its Profit Taker and Stop Loss: a take
- * profit (`LMT`) or a stop loss (`STP`, or a `TRAIL` of a Bracket put on a
+ * profit (`LMT`) or a stop loss (`STP`, `STP LMT`, or a `TRAIL` of a Bracket put on a
  * holding) of a Bracket, which has a parent or is listed in a group of
  * `inBracket`; none for any other order.
  */
 export function legKind(row: OrderRow, inBracket = false): LegKind | null {
   if (row.parent_id === null && !inBracket) return null;
   if (row.type === "LMT") return "profit";
-  if (row.type === "STP" || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
+  if (isStop(row.type) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
   return null;
 }
 

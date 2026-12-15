@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .config import OPT_SELECTIONS, ORDER_TYPES, Config
+from .config import OFFSET_PERCENT_MAX, OFFSET_PERCENT_MIN, OPT_SELECTIONS, ORDER_TYPES, Config
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ FIELDS: dict[str, Field] = {
     "order_tp_percent": Field("optional", 0, 100),
     "order_risk_percent": Field("optional", 0, 100, exclusive_low=True),
     "order_tp_r": Field("optional", 0, 100, exclusive_low=True),
+    "order_outside_rth_offset_percent": Field("float", OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX),
     "opt_budget_percent": Field("optional", 0, 100, exclusive_low=True),
     "opt_order_type": Field("choice", choices=ORDER_TYPES),
     "opt_sl_percent": Field("optional", 0, 100),

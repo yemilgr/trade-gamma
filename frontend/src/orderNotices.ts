@@ -60,6 +60,25 @@ export function rejectionToast(rejection: OrderRejectedMessage): Toast {
   }
 }
 
+/**
+ * An order of this app IB took but won't work when it was meant to (spec 66):
+ * held until the next open, or its outside-RTH mark ignored.
+ */
+export type OrderDelayedMessage = Omit<OrderRejectedMessage, 'type'> & { type: 'order_delayed' }
+
+export function isOrderDelayed(message: { type: string }): message is OrderDelayedMessage {
+  return message.type === 'order_delayed'
+}
+
+/** The delay as a popup: one per ticker and code, as IB says it of each order of a Bracket. */
+export function delayToast(delay: OrderDelayedMessage): Toast {
+  return {
+    key: `delayed:${delay.symbol}:${delay.code}`,
+    kind: 'error',
+    text: `${delay.action} ${delay.symbol} is not working yet: ${delay.message} (${delay.code})`,
+  }
+}
+
 /** A fill of the account, one per order (its pieces together), as the backend sends it. */
 export type OrderFilledMessage = {
   type: 'order_filled'

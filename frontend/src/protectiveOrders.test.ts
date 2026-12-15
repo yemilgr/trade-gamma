@@ -269,6 +269,9 @@ describe("the LIVE confirmation", () => {
       "Creates a take profit at 99.00 for the whole holding. The stop is resent",
     );
     expect(protectDetail(preview({ resends: [] }), "stop")).toBe("Creates a stop at 99.00 for the whole holding");
+    expect(protectDetail(preview({ resends: ["take profit"], note: "Pre-market: a stop limit" }), "stop")).toBe(
+      "Creates a stop at 99.00 for the whole holding. The take profit is resent. Pre-market: a stop limit",
+    );
   });
 
   test("the notice of a refusal names the order, the holding and the reason", () => {

@@ -172,8 +172,7 @@ export function protectConfirm(kind: ProtectKind): string {
 /** What the order will do with the holding's other orders, from the preview. */
 export function protectDetail(preview: ProtectPreview, kind: ProtectKind): string {
   const resent = resendLine(preview.resends)
-  const detail = actionDetail(preview, kind)
-  return resent ? `${detail}. ${resent}` : detail
+  return [actionDetail(preview, kind), resent, preview.note].filter(Boolean).join('. ')
 }
 
 function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {

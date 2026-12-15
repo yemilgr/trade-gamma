@@ -261,7 +261,7 @@ export async function closeHolding(
   id: number,
   quantity: number,
   percent: number,
-): Promise<{ action: 'BUY' | 'SELL'; quantity: number }> {
+): Promise<{ action: 'BUY' | 'SELL'; quantity: number; notice?: string | null }> {
   return post(`/api/close/${id}`, percent < 100 ? { quantity, percent } : { quantity })
 }
 

@@ -34,6 +34,7 @@ import {
   sortPositions,
   closeOrder,
   closeQuestion,
+  closesAt,
   breakEvenDisabled,
   breakEvenQuestion,
   breakEvenPlan,
@@ -599,6 +600,7 @@ describe("groupOrders: a Bracket put on a holding", () => {
   test("gives its orders the legs' icons", () => {
     expect(legKind(oca(1, "LMT", 5, "g"), true)).toBe("profit");
     expect(legKind(oca(1, "STP", 5, "g"), true)).toBe("stop");
+    expect(legKind(oca(1, "STP LMT", 5, "g"), true)).toBe("stop");
     expect(legKind({ ...oca(1, "TRAIL", 5, "g") }, true)).toBe("stop");
     expect(legKind(oca(1, "LMT", 5, "g"))).toBeNull();
   });
@@ -696,6 +698,16 @@ describe("closeQuestion", () => {
     expect(closeQuestion(held(7), 90)).toBe("Close 7 SPY at market?");
   });
 
+  test("shares close at a limit outside regular hours, options always at market", () => {
+    expect(closesAt(held(10), "pre")).toBe("limit");
+    expect(closesAt(held(10), "post")).toBe("limit");
+    expect(closesAt(held(10), "open")).toBe("market");
+    expect(closesAt(held(10), "closed")).toBe("market");
+    expect(closesAt({ ...held(1), sec_type: "OPT" }, "pre")).toBe("market");
+    expect(closeQuestion(held(10), 100, "limit")).toBe("Close 10 SPY at a limit?");
+    expect(closeQuestion(held(-3), 50, "limit")).toBe("Close Half: buy 2 of 3 SPY at a limit?");
+  });
+
   test("a half of one unit is the whole close", () => {
     expect(closeQuestion(held(1), 50)).toBe("Close 1 SPY at market?");
   });
@@ -765,6 +777,15 @@ describe("break-even buttons and dialog", () => {
       "The take profit stays",
     ]);
     expect(breakEvenPlan("trail", { ...trailing, take_profit_kept: false })?.lines).not.toContain("The take profit stays");
+  });
+
+  test("the plan says a stop that doesn't work now is replaced, and what to know of it", () => {
+    const stop = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 13, action: "replace" as const, uncovered: 0 };
+    expect(breakEvenPlan("stop", { ...stop, note: "Pre-market: a stop limit" }).lines).toEqual([
+      "Break-even 12.34",
+      "Replace its stop with one at 12.34",
+      "Pre-market: a stop limit",
+    ]);
   });
 
   test("the plan says which orders are resent in the OCA group", () => {

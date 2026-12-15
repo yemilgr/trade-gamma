@@ -54,6 +54,7 @@ from .frontend_version import SOURCE, frontend_version
 from .rejections import Rejections
 from .loaded import KINDS, Loaded
 from .logbuffer import LogBuffer
+from .market_session import MarketClock
 from .scheduler import MARKET_CLOCK, Market, NotLoaded, Scheduler
 from .search import Search
 from .spot import NotSubscribed
@@ -369,6 +370,7 @@ def create_app(
         now,
         journal,
     )
+    market_clock = MarketClock(contracts, MARKET_CLOCK, now)
     closer = Closer(
         connection.ib,
         lambda: connection.config.ib_client_id,
@@ -377,6 +379,9 @@ def create_app(
         reject=lambda trade, code, text: rejections.report(trade, code, text),
         live_unrealized=account.live_unrealized,
         refuse_open=lambda: orders.refuse_over_daily_loss(),
+        session=market_clock.session,
+        price=lambda contract, action: orders.closing_price(contract, action),
+        offset=lambda: settings.effective.order_outside_rth_offset_percent,
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
@@ -388,6 +393,7 @@ def create_app(
         lambda: settings.effective,
         now=now,
         level_1=subscriptions.level_1_of,
+        session=market_clock.session,
     )
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(

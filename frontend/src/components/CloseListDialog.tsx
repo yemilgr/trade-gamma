@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { closeLabel, closeOrder, formatQty, instrumentName, pnlTone } from '../account.ts'
+import { closeLabel, closeOrder, closesAt, formatQty, instrumentName, pnlTone } from '../account.ts'
 import { closeHolding, reasonOf } from '../api.ts'
 import { closeRows, listPercent, selectedRow, stepSelection, type CloseList } from '../closeList.ts'
+import type { Session } from '../marketStatus.ts'
 import type { AccountMessage, PositionRow } from '../types.ts'
 import { PnlText } from './accountRows.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
@@ -10,16 +11,21 @@ type Props = {
   list: CloseList
   account: AccountMessage | null
   onChange: (list: CloseList) => void
+  // The market's, which says how shares close
+  session: Session
+  // What to tell of a close that went out
+  onNotice: (notice: string) => void
   onClose: () => void
 }
 
 /**
  * The holdings a close shortcut lists (spec 61): ↑ and ↓ pick one and Enter
- * closes the list's percent of it at market, with no other question. ⇧1–⇧9,
+ * closes the list's percent of it at market (shares outside regular hours, at a
+ * limit: spec 66), with no other question. ⇧1–⇧9,
  * ⇧Esc and ⇧0 change the percent; Escape, Cancel or a click outside send
  * nothing. If the backend refuses, the list stays with its reason.
  */
-export function CloseListDialog({ list, account, onChange, onClose }: Props) {
+export function CloseListDialog({ list, account, onChange, session, onNotice, onClose }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Set at once, where `busy` waits for the next render: a second Enter
@@ -56,8 +62,9 @@ export function CloseListDialog({ list, account, onChange, onClose }: Props) {
     setBusy(true)
     setError(null)
     try {
-      await closeHolding(position.id, position.qty, list.percent)
+      const done = await closeHolding(position.id, position.qty, list.percent)
       onClose()
+      if (done.notice) onNotice(done.notice)
     } catch (failure) {
       setError(reasonOf(failure))
       setBusy(false)
@@ -139,7 +146,7 @@ export function CloseListDialog({ list, account, onChange, onClose }: Props) {
           </p>
         )}
         <p className="close-detail">
-          ↑↓ select · Enter send at market · ⇧1–⇧9, ⇧Esc (50%), ⇧0 (all) · Esc cancel
+          ↑↓ select · Enter send {row && closesAt(row, session) === 'limit' ? 'at a limit (it may not fill at once)' : 'at market'} · ⇧1–⇧9, ⇧Esc (50%), ⇧0 (all) · Esc cancel
         </p>
         <div className="confirm-actions">
           <button type="button" className="confirm-cancel" onClick={cancel}>

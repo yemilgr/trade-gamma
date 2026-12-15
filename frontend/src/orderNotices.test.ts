@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import {
+  delayToast,
   dismissRejection,
   fillText,
   fillToast,
+  isOrderDelayed,
   isOrderFilled,
   isOrderRejected,
   rejectionText,
@@ -28,6 +30,20 @@ describe('rejectionText', () => {
     expect(rejectionText(rejected())).toBe(
       'IB rejected BUY SPY: Order rejected - reason: Insufficient margin (201)',
     )
+  })
+})
+
+describe('delayToast', () => {
+  test("says the order isn't working yet and why, once for a whole Bracket", () => {
+    const delay = { ...rejected(), type: 'order_delayed' as const, code: 399, message: 'Held until 09:30' }
+
+    expect(isOrderDelayed(delay)).toBe(true)
+    expect(isOrderDelayed(rejected())).toBe(false)
+    expect(delayToast(delay)).toEqual({
+      key: 'delayed:SPY:399',
+      kind: 'error',
+      text: 'BUY SPY is not working yet: Held until 09:30 (399)',
+    })
   })
 })
 

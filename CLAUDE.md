@@ -57,7 +57,8 @@ Cross-cutting gotchas:
 - The `IB`'s client is `PriorityClient` (`ib_conn.make_ib`, ADR 0018): orders jump the 45-a-second request queue, the GEX paces its requests. Build an `IB` through `make_ib()`, never `IB()`.
 - Every IB request a snapshot depends on goes through `answers.answered` (30 s): IB can leave one unanswered for ever.
 - The IB connection is not read-only (ADR 0006); orders go through the backend path that enforces the risk limits.
-- IB error codes (10089, 10092, 10190, 309, 202, 399, 10167, 2000-2199) and `OFF_EXCHANGES` / `AUCTION_WORDS` are guesses until checked against TWS.
+- Outside regular hours IB only works `LMT` and `STP LMT` orders of shares, with `outsideRth` (spec 66, ADR 0026): send one through `market_session.outside_rth`, never a bare `STP` or `MKT`.
+- IB error codes (10089, 10092, 10190, 309, 202, 399, 10167, 2000-2199, 2109 and the 399 of a held order) and `OFF_EXCHANGES` / `AUCTION_WORDS` are guesses until checked against TWS.
 - The UI is in English (ADR 0001) even though `docs/SPEC.md` and `GLOSSARY.md` are in Spanish.
 - Everything the page remembers (settings' overrides, theme, layout, layers, interval, recents, toasts, drawer, holdings' tabs, sidebar) is the kept state, in the backend's SQLite (ADR 0013): read and write it through `frontend/src/prefs.ts`, never `localStorage` (the theme's copy for `index.html` is the one exception).
 

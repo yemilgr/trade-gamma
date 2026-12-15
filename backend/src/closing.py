@@ -16,11 +16,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from ib_async import IB, MarketOrder, Order, Trade
+from ib_async import IB, LimitOrder, MarketOrder, Order, Trade
 from ib_async.util import UNSET_DOUBLE
 
 from .answers import all_open_orders
 from .contracts import INDICES
+from .market_session import EXTENDED, Session, limit_past, outside_rth, works_outside
 from .models import multiplier
 from .options import on_tick, option_tick
 from .refused import Refused
@@ -51,11 +52,19 @@ ACCEPTED = {"Filled", "Cancelled", "ApiCancelled"}
 
 # The order types whose price can be changed from the chart, and the order
 # field that holds it: a limit's price, a stop's trigger
-PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice"}
+PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice", "STP LMT": "auxPrice"}
+# A stop, and the form it has outside regular hours (spec 66)
+STOP_TYPES = ("STP", "STP LMT")
 # The protective orders on the loss side, sent before a take profit
-LOSS_SIDE_TYPES = ("STP", "TRAIL")
+LOSS_SIDE_TYPES = (*STOP_TYPES, "TRAIL")
 # The order types whose quantity can be changed (ADR 0019)
-RESIZE_TYPES = ("LMT", "STP", "TRAIL", "MKT")
+RESIZE_TYPES = ("LMT", *STOP_TYPES, "TRAIL", "MKT")
+
+# The orderRef of a Close outside regular hours, a limit that can rest: it
+# tells it from a take profit
+CLOSE_REF = "tk:close"
+# How long such a Close is given to fill before it's told as still resting
+CLOSE_FILL_SECONDS = 3.0
 
 
 def modifiable(order, client_id: int) -> bool:
@@ -81,6 +90,33 @@ def routable(contract):
     routed = copy.copy(contract)
     routed.exchange = "SMART"
     return routed
+
+
+def _at(trade: Trade, field: str, price: float) -> Order:
+    """A copy of the trade's order with its price (`field`) at `price`; a stop
+    limit's limit keeps its distance to the trigger."""
+    moved = copy.copy(trade.order)
+    if moved.orderType == "STP LMT" and field == "auxPrice":
+        limit = price + moved.lmtPrice - moved.auxPrice
+        contract = trade.contract
+        option = contract.secType == "OPT"
+        tick = option_tick(limit, contract.symbol in INDICES) if option else 0.01
+        moved.lmtPrice = max(on_tick(limit, tick), tick)
+    setattr(moved, field, price)
+    return moved
+
+
+def _closing_order(action: str, quantity: float, limit: float | None) -> Order:
+    """What closes a holding: a market, or outside regular hours a limit that
+    works then."""
+    order = MarketOrder(action, quantity) if limit is None else LimitOrder(action, quantity, limit)
+    # Said outright: with no TIF, TWS applies its order preset and cancels
+    # the order with error 10349 ("TIF was set to DAY based on order preset")
+    order.tif = "DAY"
+    if limit is not None:
+        order.outsideRth = True
+        order.orderRef = CLOSE_REF
+    return order
 
 
 def resizable(order, client_id: int) -> bool:
@@ -131,6 +167,9 @@ class Closer:
         reject: Callable[[Trade, int, str], None] | None = None,
         live_unrealized: Callable[[int], float | None] | None = None,
         refuse_open: Callable[[], None] | None = None,
+        session: Callable[[], Awaitable[Session]] | None = None,
+        price: Callable[[object, str], Awaitable[float]] | None = None,
+        offset: Callable[[], float] = lambda: 0.5,
     ):
         self.ib = ib
         # IB's live P&L of a holding (`AccountStream.live_unrealized`): the
@@ -140,6 +179,12 @@ class Closer:
         # Raises when no more may be opened (the Daily Loss Limit), asked
         # before a pending entry grows
         self.refuse_open = refuse_open
+        # The market's session (regular hours without it), the price a Close
+        # outside regular hours starts from, by contract and action, and how
+        # far past it, or past a stop's trigger, the limit goes, in % (spec 66)
+        self.session = session
+        self.price = price
+        self.offset = offset
         # Tells the pages an order of ours IB turned down without an error
         # (`Rejections.report`)
         self.reject = reject
@@ -161,9 +206,11 @@ class Closer:
     async def close(
         self, con_id: int, quantity: float, half: bool, percent: int | None = None
     ) -> dict:
-        """Close the holding (or half of it, rounded up) at market. `quantity`
-        is the signed holding the trader confirmed. One at a time per
-        holding: another meanwhile is refused."""
+        """Close the holding (or half of it, rounded up) at market, or shares
+        outside regular hours at a limit past the quote (spec 66), which can
+        rest: `filled` tells and `notice` says so. `quantity` is the signed
+        holding the trader confirmed. One at a time per holding: another
+        meanwhile is refused."""
         if con_id in self._closing:
             raise Refused("This holding is already being closed: wait for IB to answer")
         self._closing.add(con_id)
@@ -191,6 +238,12 @@ class Closer:
         size = abs(int(quantity))
         before = self._executed(contract)
         await self._refuse_if_outside_legs(contract, action, name)
+        # Priced before any order is cancelled: with no price nothing is touched
+        extended = await self._extended(contract)
+        limit = None
+        if extended and self.price is not None:
+            limit = limit_past(action, await self.price(contract, action), self.offset())
+        await self._cancel_resting_close(contract, name)
 
         # Half is 50 %; a percent (10–90 from the Shift+digit shortcuts) rounds up
         if half:
@@ -227,23 +280,70 @@ class Closer:
                 f"An order on {name} filled while it was being closed; the market order "
                 "was not sent: check the holding and its SL/TP"
             )
-        order = MarketOrder(action, amount)
-        # Said outright: with no TIF, TWS applies its order preset and cancels
-        # the order with error 10349 ("TIF was set to DAY based on order preset")
-        order.tif = "DAY"
-        trade = self.ib.placeOrder(contract, order)
+        trade = self.ib.placeOrder(contract, _closing_order(action, amount, limit))
         timing.placed(trade)
         log.info(
-            "%s: %s %s %s @ MKT (ID: %s)",
+            "%s: %s %s %s @ %s (ID: %s)",
             label,
             action,
             amount,
             name,
+            "MKT" if limit is None else f"LMT {limit}",
             trade.order.orderId,
         )
         if shrunk:
             self._watch_half(contract, trade, quantity, name)
-        return {"action": action, "quantity": amount, "order_id": trade.order.orderId}
+        done = {"action": action, "quantity": amount, "order_id": trade.order.orderId}
+        if limit is None:
+            return done
+        await self._wait_until(
+            lambda: trade.isDone() or trade.orderStatus.status == "Inactive", CLOSE_FILL_SECONDS
+        )
+        status = trade.orderStatus.status
+        filled = status == "Filled"
+        # A Close Half's has its own resends (`_watch_half`)
+        if status in ("Inactive", "Cancelled", "ApiCancelled") and not shrunk:
+            raise Refused(
+                f"IB did not accept the {label} of {name} ({status}): check the holding, "
+                "whose SL/TP may be gone"
+            )
+        notice = None
+        if not filled:
+            notice = (
+                f"{label} {name}: {action.lower()} {amount:,} at a limit of {limit:,.2f} "
+                f"({EXTENDED[extended]}) has not filled yet. What it closes has no stop "
+                "meanwhile: close again to reprice it, or cancel it in Orders"
+            )
+        return done | {"limit": limit, "filled": filled, "notice": notice}
+
+    async def _extended(self, contract) -> Session | None:
+        """The pre-market or the post-market if that's where the market is and
+        the contract trades then (shares); None in any other case."""
+        if self.session is None or contract.secType != "STK":
+            return None
+        session = await self.session()
+        return session if session in EXTENDED else None
+
+    def _resting_closes(self, contract) -> list[Trade]:
+        return [t for t in self._resting(contract) if t.order.orderRef == CLOSE_REF]
+
+    async def _cancel_resting_close(self, contract, name: str):
+        """Cancel the Closes still resting on the holding: the new one takes
+        their place, and both together would reverse it."""
+        resting = self._resting_closes(contract)
+        for trade in resting:
+            self.ib.cancelOrder(trade.order)
+            log.info("Cancelling the resting Close [%s] on %s", trade.order.orderId, name)
+        if not await self._wait_until(lambda: all(t.isDone() for t in resting)):
+            raise Refused(
+                f"IB did not confirm cancelling the Close that rests on {name}; nothing was sent"
+            )
+
+    def _refuse_if_closing(self, contract, name: str):
+        """A protective order beside a Close that rests could fill after it
+        and reverse the position."""
+        if self._resting_closes(contract):
+            raise Refused(f"A Close of {name} is still resting: cancel it in Orders first")
 
     def holds_rejection(self, order_id: int, code: int) -> bool:
         """Whether `Rejections` should keep quiet about this error: a Close
@@ -291,8 +391,8 @@ class Closer:
                 await self.sleep(SHRINK_SETTLE_SECONDS)
                 try:
                     self._holding(contract.conId, quantity)
-                    again = MarketOrder(order.action, order.totalQuantity)
-                    again.tif = "DAY"
+                    limit = order.lmtPrice if order.orderType == "LMT" else None
+                    again = _closing_order(order.action, order.totalQuantity, limit)
                     new = self.ib.placeOrder(contract, again)
                 except Exception as error:
                     log.warning("%s: Close Half not resent: %s", name, error)
@@ -324,7 +424,11 @@ class Closer:
             reason = None
         except Refused as refused:
             reason = str(refused)
+        extended = await self._extended(item.contract)
         stops = self._stop_legs(item.contract, plan.action)
+        asleep = _asleep(stops, extended)
+        if asleep:
+            stops = []
         covered = sum(int(t.order.totalQuantity) for t in stops)
         partners = [] if stops else self._take_profits(item.contract, plan)
         return {
@@ -333,7 +437,8 @@ class Closer:
             "break_even": plan.price,
             "quantity": item.position,
             "last": self._last(item),
-            "action": "move" if stops else "create",
+            "action": "move" if stops else "replace" if asleep else "create",
+            "note": self._session_note("stop", extended),
             "uncovered": max(0, plan.size - (covered if stops else _paired(plan.size, partners))),
             "resends": _labels(partners),
         }
@@ -363,8 +468,12 @@ class Closer:
         contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
         stops = self._stop_legs(contract, plan.action)
+        extended = await self._extended(contract)
+        # A stop that waits for the open doesn't protect now: replaced by one
+        # that works
+        asleep = _asleep(stops, extended)
         resent: list[Trade] = []
-        if stops:
+        if stops and not asleep:
             ids = await self._move_stops(stops, plan.price, name)
             covered = sum(int(t.order.totalQuantity) for t in stops)
             uncovered = max(0, plan.size - covered)
@@ -372,12 +481,13 @@ class Closer:
         else:
             resent = self._take_profits(contract, plan)
             size = _paired(plan.size, resent)
-            ids = [await self._create_stop(contract, plan, name)]
+            ids = [await self._create_stop(contract, plan, name, stops)]
             uncovered = plan.size - size
-            done = "create"
+            done = "replace" if asleep else "create"
         notice = f"Stop at {plan.price:,.2f}"
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
+        notice += _noted(self._session_note("stop", extended))
         return {
             "resends": _labels(resent),
             "action": done,
@@ -398,6 +508,7 @@ class Closer:
                 f"{name}: the holding is {item.position:,} and only whole shares or "
                 "contracts can be protected here; use TWS"
             )
+        self._refuse_if_closing(contract, name)
         await self._refuse_if_outside_legs(contract, plan.action, name)
         if any(
             t.order.orderType == "TRAIL" and t.order.action == plan.action
@@ -411,7 +522,9 @@ class Closer:
         """This client's resting stops on the closing side that protect what is
         held (a stop under an Open that hasn't filled does not)."""
         return [
-            t for t in _active_legs(self._resting(contract), action) if t.order.orderType == "STP"
+            t
+            for t in _active_legs(self._resting(contract), action)
+            if t.order.orderType in STOP_TYPES
         ]
 
     async def _move_stops(self, stops: list[Trade], price: float, name: str) -> list[int]:
@@ -450,8 +563,7 @@ class Closer:
                 if getattr(trade.order, field) == price:
                     continue
                 sent.append(trade)
-                moved = copy.copy(trade.order)
-                setattr(moved, field, price)
+                moved = _at(trade, field, price)
                 moved.transmit = True  # legs of a Bracket were placed untransmitted
                 self.ib.placeOrder(routable(trade.contract), moved)
                 log.info(
@@ -487,8 +599,7 @@ class Closer:
         what to add to the refusal ('' when none had been sent)."""
         back = [t for t in sent if not t.isDone()]
         for trade in back:
-            restored = copy.copy(trade.order)
-            setattr(restored, field, old[trade.order.orderId])
+            restored = _at(trade, field, old[trade.order.orderId])
             restored.transmit = True
             self.ib.placeOrder(routable(trade.contract), restored)
             log.info(
@@ -501,7 +612,9 @@ class Closer:
             return f"; the {what}s already moved were put back"
         return "; it was put back"
 
-    async def _create_stop(self, contract, plan: "BreakEven", name: str) -> int:
+    async def _create_stop(
+        self, contract, plan: "BreakEven", name: str, old: list[Trade] | None = None
+    ) -> int:
         # One OCA group with the take profit, or both could fill and leave an
         # option short
         targets = self._take_profits(contract, plan)
@@ -513,7 +626,22 @@ class Closer:
             tif="GTC",
             outsideRth=False,
         )
-        return await self._swap(contract, name, [], targets, order, "the stop")
+        return await self._swap(contract, name, old or [], targets, order, "the stop")
+
+    def _session_note(self, kind: str, extended: Session | None) -> str | None:
+        """What to know of a protective order of `kind` sent outside regular
+        hours; None inside them and for a take profit."""
+        if extended is None or kind == "take_profit":
+            return None
+        if kind == "trail":
+            return (
+                f"{EXTENDED[extended]}: a trailing stop only works in regular hours, "
+                "so nothing protects the holding until then"
+            )
+        return (
+            f"{EXTENDED[extended]}: the stop is a stop limit, so a jump past its limit "
+            "leaves it unfilled"
+        )
 
     def _new_group(self, contract) -> str:
         return f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}"
@@ -588,6 +716,7 @@ class Closer:
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
             "resends": _labels(self._take_profits(item.contract, plan)),
             "uncovered": plan.size - _paired(plan.size, self._take_profits(item.contract, plan)),
+            "note": self._session_note("trail", await self._extended(item.contract)),
         }
 
     async def break_even_trail(self, con_id: int, quantity: float) -> dict:
@@ -640,14 +769,15 @@ class Closer:
             "take_profit_kept": bool(targets),
             "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
             + _uncovered_notice(plan.size - size, plan.size, name)
-            + _resent_notice(targets),
+            + _resent_notice(targets)
+            + _noted(self._session_note("trail", await self._extended(contract))),
         }
 
     def _take_profits(self, contract, plan: "BreakEven") -> list[Trade]:
         return [
             t
             for t in _active_legs(self._resting(contract), plan.action)
-            if t.order.orderType == "LMT"
+            if _is_take_profit(t)
         ]
 
     # --- Protective orders from the chart (spec 37, ADR 0010) -----------------
@@ -669,7 +799,8 @@ class Closer:
         except Refused as refused:
             reason = str(refused)
         stops, trails, targets = self._protective(item.contract, plan)
-        action = _protect_action(kind, stops, trails, targets)
+        extended = await self._extended(item.contract)
+        action = _protect_action(kind, stops, trails, targets, extended)
         partners = _partners(kind, action, stops, trails, targets)
         return {
             "eligible": reason is None,
@@ -685,6 +816,7 @@ class Closer:
             "replaces": "trail" if trails and kind == "stop" else (
                 "stop" if stops and kind == "trail" else None
             ),
+            "note": self._session_note(kind, extended),
         }
 
     async def protect(self, con_id: int, kind: str, price: float, quantity: float) -> dict:
@@ -710,7 +842,8 @@ class Closer:
         contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
         stops, trails, targets = self._protective(contract, plan)
-        action = _protect_action(kind, stops, trails, targets)
+        extended = await self._extended(contract)
+        action = _protect_action(kind, stops, trails, targets, extended)
         resent = _partners(kind, action, stops, trails, targets)
         # A new order takes what the one beside it covers
         size = _paired(plan.size, resent)
@@ -778,6 +911,9 @@ class Closer:
             notice = f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
+        notice += _noted(self._session_note(kind, extended))
+        if kind == "take_profit" and _asleep(targets, extended):
+            notice += "; it only works in regular hours, as it was placed"
         return {
             "resends": _labels(resent),
             "action": action,
@@ -804,6 +940,7 @@ class Closer:
         last = self._last(item)
         try:
             self._check_free(con_id)
+            self._refuse_if_closing(item.contract, _name(item.contract))
             await self._refuse_if_outside_legs(item.contract, plan.action, _name(item.contract))
             reason = None
         except Refused as refused:
@@ -915,6 +1052,8 @@ class Closer:
                 raise Refused(f"{notices[-1]}; the {_LABELS[kind]} was not placed: {refused}") from refused
             old = []
             notices.append(f"{_LABELS[kind].capitalize()} at {plan.price:,.2f}")
+        if stop is not None and (note := self._session_note("stop", await self._extended(contract))):
+            notices.append(note)
         return {"quantity": item.position, "order_ids": ids, "notice": "; ".join(notices)}
 
     def _plan_at(self, item, price: float) -> "BreakEven":
@@ -929,9 +1068,9 @@ class Closer:
         protect the holding."""
         active = _active_legs(self._resting(contract), plan.action)
         return (
-            [t for t in active if t.order.orderType == "STP"],
+            [t for t in active if t.order.orderType in STOP_TYPES],
             [t for t in active if t.order.orderType == "TRAIL"],
-            [t for t in active if t.order.orderType == "LMT"],
+            [t for t in active if _is_take_profit(t)],
         )
 
     async def _check_protect(self, item, plan: "BreakEven", kind: str):
@@ -944,6 +1083,7 @@ class Closer:
                 f"{name}: the holding is {item.position:,} and only whole shares or "
                 "contracts can be protected here; use TWS"
             )
+        self._refuse_if_closing(contract, name)
         await self._refuse_if_outside_legs(contract, plan.action, name)
         last = self._last(item)
         if not last or last <= 0:
@@ -980,8 +1120,11 @@ class Closer:
         what was cancelled; if a take profit fails, keep the stop side sent (a
         take profit put back outside the group could fill beside it). An
         explicit `group` is the one a Bracket's legs share. `last`, the holding's
-        price, restarts a trailing stop sent again where it has trailed to."""
+        price, restarts a trailing stop sent again where it has trailed to.
+        Outside regular hours shares' orders are sent, and sent again, in the
+        form that works then (`outside_rth`)."""
         group = group or self._new_group(contract)
+        extended = await self._extended(contract)
         adopted = partners
         replaced = old + adopted
         if replaced:
@@ -991,6 +1134,9 @@ class Closer:
             (_copy_order(t, group, last), f"the {_KINDS.get(t.order.orderType, 'order')}")
             for t in adopted
         ]
+        if extended:
+            for new, _ in sends:
+                outside_rth(new, self.offset())
         # The stop side first: it shortens the time the holding has no stop
         sends.sort(key=lambda s: s[0].orderType not in LOSS_SIDE_TYPES)
         sent: list[Trade] = []
@@ -1275,7 +1421,9 @@ class Closer:
             return {"order_id": order.orderId, "price": snapped}
         self._refuse_wrong_side(target, trades, snapped, name)
 
-        await self._resend(target, field, snapped, "price", name)
+        moved = _at(target, field, snapped)
+        changes = {"lmtPrice": moved.lmtPrice} if order.orderType == "STP LMT" else None
+        await self._resend(target, field, snapped, "price", name, changes)
         return {"order_id": order.orderId, "price": snapped}
 
     async def _resend(
@@ -1577,7 +1725,7 @@ class Closer:
                 other = leg.order.lmtPrice
                 bad = price >= other if up else price <= other
                 what = "take profit"
-            elif leg.order.orderType == "STP":
+            elif leg.order.orderType in STOP_TYPES:
                 other = leg.order.auxPrice
                 bad = price <= other if up else price >= other
                 what = "stop loss"
@@ -1786,7 +1934,7 @@ class BreakEven:
 
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
 # What each protective order type is called in a message
-_KINDS = {"STP": "stop", "TRAIL": "trailing stop", "LMT": "take profit"}
+_KINDS = {"STP": "stop", "STP LMT": "stop", "TRAIL": "trailing stop", "LMT": "take profit"}
 
 
 def _name(contract) -> str:
@@ -1798,12 +1946,31 @@ def _check_kind(kind: str):
         raise Refused(f"Unknown protective order: {kind}")
 
 
-def _protect_action(kind: str, stops: list, trails: list, targets: list) -> str:
+def _is_take_profit(trade: Trade) -> bool:
+    """A resting limit on the closing side that isn't a Close of this app."""
+    return trade.order.orderType == "LMT" and trade.order.orderRef != CLOSE_REF
+
+
+def _asleep(orders: list[Trade], extended: Session | None) -> bool:
+    """Whether any of the orders does nothing now: the market is outside
+    regular hours and it only works in them."""
+    return extended is not None and any(not works_outside(t.order) for t in orders)
+
+
+def _noted(note: str | None) -> str:
+    """What a success notice adds about the session."""
+    return f". {note}" if note else ""
+
+
+def _protect_action(
+    kind: str, stops: list, trails: list, targets: list, extended: Session | None = None
+) -> str:
     """What placing `kind` does with what the holding already has: `move` the
-    orders of that kind, `replace` the other kind of stop, or `create`."""
+    orders of that kind, `replace` the other kind of stop (or, outside regular
+    hours, stops that don't work then), or `create`."""
     if kind == "take_profit":
         return "move" if targets else "create"
-    if kind == "stop" and stops and not trails:
+    if kind == "stop" and stops and not trails and not _asleep(stops, extended):
         return "move"
     return "replace" if stops or trails else "create"
 

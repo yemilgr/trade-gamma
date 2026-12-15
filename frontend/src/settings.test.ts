@@ -55,6 +55,7 @@ describe('the table', () => {
       'order_sl_percent',
       'order_tp_percent',
       'order_tp_r',
+      'order_outside_rth_offset_percent',
       'opt_budget_percent',
       'opt_order_type',
       'opt_sl_percent',
@@ -211,6 +212,7 @@ describe('the Trading tabs', () => {
       'order_sl_percent',
       'order_tp_percent',
       'order_tp_r',
+      'order_outside_rth_offset_percent',
     ])
     expect(keysOf('Options')).toEqual([
       'opt_budget_percent',
@@ -382,7 +384,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(37)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(38)
   })
 
   it('writes a value as a control holds it', () => {

@@ -39,6 +39,7 @@ def _env_cap(
     wanted: str,
     warnings: list[str],
     what: str = "cap",
+    then: str = "disabled",
 ) -> float | None:
     """Like `_env_optional_number`, None too for a number that isn't valid as
     a cap. One set but not valid adds to warnings: its cap is off unnoticed."""
@@ -46,7 +47,7 @@ def _env_cap(
     if value is not None and valid(value):
         return value
     if text := os.getenv(name, "").strip():
-        warnings.append(f"{name}={text!r} is not {wanted}: that {what} is disabled")
+        warnings.append(f"{name}={text!r} is not {wanted}: that {what} is {then}")
     return None
 
 
@@ -70,6 +71,8 @@ def _env_choice(name: str, choices: tuple[str, ...], default: str) -> str:
 
 ORDER_TYPES = ("MKT", "LMT")
 OPT_SELECTIONS = ("auto", "manual")
+# What `order_outside_rth_offset_percent` may be
+OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX = 0.05, 10
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,9 @@ class Config:
     # risks at the stop, and the take profit as that many stop distances
     order_risk_percent: float | None = None
     order_tp_r: float | None = None
+    # The shares' orders outside regular hours (spec 66): how far past a stop's
+    # trigger, or past the quote a Close reads, its limit is, in %
+    order_outside_rth_offset_percent: float = 0.5
     # The same four for options, apart from the shares' (they don't inherit
     # ORDER_*)
     opt_budget_percent: float | None = None
@@ -166,6 +172,14 @@ class Config:
             )
             for name in ("ORDER_RISK_PERCENT", "ORDER_TP_R")
         )
+        outside_rth_offset = _env_cap(
+            "ORDER_OUTSIDE_RTH_OFFSET_PERCENT",
+            lambda n: OFFSET_PERCENT_MIN <= n <= OFFSET_PERCENT_MAX,
+            f"a number from {OFFSET_PERCENT_MIN:g} to {OFFSET_PERCENT_MAX:g}",
+            warnings,
+            "setting",
+            "ignored",
+        )
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
@@ -188,6 +202,9 @@ class Config:
             order_tp_percent=_env_optional_number("ORDER_TP_PERCENT"),
             order_risk_percent=risk_percent,
             order_tp_r=tp_r,
+            order_outside_rth_offset_percent=(
+                outside_rth_offset or cls.order_outside_rth_offset_percent
+            ),
             opt_budget_percent=_env_optional_number("OPT_BUDGET_PERCENT"),
             opt_order_type=_env_choice("OPT_ORDER_TYPE", ORDER_TYPES, cls.opt_order_type),
             opt_sl_percent=_env_optional_number("OPT_SL_PERCENT"),

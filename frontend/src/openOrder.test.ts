@@ -36,6 +36,7 @@ import {
   withLivePrice,
   describeCap,
   describeRisk,
+  describeSession,
   describeTarget,
   liveProblem,
   parseStop,
@@ -57,6 +58,24 @@ const PREVIEW: OpenPreview = {
   take_profit_percent: 2,
   tick: 0.01,
 };
+
+describe("describeSession", () => {
+  const at = (session: "pre" | "open" | "post" | "closed", over: Partial<OpenPreview> = {}) =>
+    describeSession({ ...PREVIEW, session, outside_rth_offset: session === "open" ? null : 0.5, ...over });
+
+  test("says how an Open goes outside regular hours", () => {
+    expect(at("pre")).toBe(
+      "Pre-market: sent as limits. The stop's limit is 0.5% past its trigger: a jump past it leaves it unfilled",
+    );
+    expect(at("post", { stop_loss: null })).toBe("Post-market: sent as a limit that works outside regular hours");
+    expect(at("closed")).toBe("Market closed: the order waits for the next open");
+  });
+
+  test("says nothing in regular hours, nor of an option", () => {
+    expect(at("open")).toBeNull();
+    expect(describeSession(PREVIEW)).toBeNull();
+  });
+});
 
 describe("opensFromKey", () => {
   const free = { inTextField: false, hasSelection: false, dialogOpen: false };

@@ -3,7 +3,7 @@
 // chart, as lines that can be dragged to a new price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
-import { formatPrice } from './account.ts'
+import { formatPrice, isStop } from './account.ts'
 import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
 import { groupRowsOf } from './orderQuantity.ts'
@@ -78,7 +78,7 @@ function sameInstrument(order: OrderRow, held: PositionRow): boolean {
 
 function roleOf(order: OrderRow): OrderRole {
   if (order.type === 'LMT') return order.parent_id !== null ? 'tp' : 'lmt'
-  if (order.type === 'STP') return order.parent_id !== null ? 'sl' : 'stp'
+  if (isStop(order.type)) return order.parent_id !== null ? 'sl' : 'stp'
   return 'other'
 }
 
@@ -99,7 +99,7 @@ const NAMES: Record<OrderRole, string> = {
 function lockReason(order: OrderRow, stale: boolean): string | null {
   if (stale) return 'IB is not connected'
   if (order.modifiable) return null
-  if (order.type !== 'LMT' && order.type !== 'STP') return 'Only a limit or a stop order can be changed here'
+  if (order.type !== 'LMT' && !isStop(order.type)) return 'Only a limit or a stop order can be changed here'
   if (order.order_id === 0) return 'Placed in TWS: change its price there'
   return 'Placed by another application: only the master API client can change it'
 }
@@ -111,14 +111,14 @@ function lockReason(order: OrderRow, stale: boolean): string | null {
 // closed, so an order that protects nothing is free above a cent
 function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefined, index: boolean): PriceRange {
   const free: PriceRange = { min: MIN_PRICE, max: null }
-  if (order.type !== 'LMT' && order.type !== 'STP') return free
+  if (order.type !== 'LMT' && !isStop(order.type)) return free
   // The entry of a Bracket: short of its take profit and beyond its stop loss
   // (the other way round for a short), as closing._refuse_past_legs has it
   const legs = orders.filter((row) => row.parent_id === order.order_id && order.order_id !== 0)
   if (legs.length > 0) {
     const range: PriceRange = { min: MIN_PRICE, max: null }
     for (const leg of legs) {
-      const price = leg.type === 'LMT' ? leg.limit : leg.type === 'STP' ? leg.stop : null
+      const price = leg.type === 'LMT' ? leg.limit : isStop(leg.type) ? leg.stop : null
       if (price === null) continue
       const up = leg.side === 'SELL'
       if ((leg.type === 'LMT') === up) {
@@ -135,7 +135,7 @@ function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefi
   const parent =
     order.parent_id === null ? undefined : orders.find((row) => row.order_id === order.parent_id)
   if (parent !== undefined) {
-    reference = parent.type === 'LMT' ? parent.limit : parent.type === 'STP' ? parent.stop : null
+    reference = parent.type === 'LMT' ? parent.limit : isStop(parent.type) ? parent.stop : null
   } else {
     const closes = held !== undefined && ((held.qty > 0 && order.side === 'SELL') || (held.qty < 0 && order.side === 'BUY'))
     if (closes) reference = held.avg_price

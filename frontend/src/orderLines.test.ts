@@ -176,15 +176,26 @@ describe("orderLines: locked or movable", () => {
   test("an order the connection can't modify is locked and says why, in English", () => {
     const tws = order({ order_id: 0, modifiable: false });
     const foreign = order({ modifiable: false });
-    const both = order({ type: "STP LMT", limit: 2, stop: 2.1, modifiable: false });
-    const lines = orderLines(TARGET, account([tws, foreign, both]));
-    const [a, b, c] = [tws, foreign, both].map((row) => lines.find((line) => line.id === row.id)!);
+    const trail = order({ type: "TRAIL", limit: null, stop: 2.1, modifiable: false });
+    const lines = orderLines(TARGET, account([tws, foreign, trail]));
+    const [a, b, c] = [tws, foreign, trail].map((row) => lines.find((line) => line.id === row.id)!);
     expect(a.modifiable).toBe(false);
     expect(a.lockReason).toBe("Placed in TWS: change its price there");
     expect(b.lockReason).toBe("Placed by another application: only the master API client can change it");
     expect(c.lockReason).toBe("Only a limit or a stop order can be changed here");
-    // A priced order that is locked still draws, at its stop for a stop limit
+    // A priced order that is locked still draws
     expect(c.price).toBe(2.1);
+  });
+
+  test("a stop limit is a stop: drawn at its trigger, movable and kept on its side", () => {
+    const parent = order({ side: "BUY", limit: 3 });
+    const sl = order({ side: "SELL", parent_id: parent.order_id, type: "STP LMT", limit: 1.9, stop: 2 });
+    const lines = orderLines(TARGET, account([parent, sl]));
+    const line = lines.find((l) => l.id === sl.id)!;
+    expect(lineLabel(line, line.price)).toBe("SL 2.00 · 2");
+    expect(line.modifiable).toBe(true);
+    expect(line.range).toEqual({ min: 0.01, max: 2.99 });
+    expect(lines.find((l) => l.id === parent.id)!.range.min).toBe(2.01);
   });
 
   test("with the account stale, every line is locked", () => {

@@ -3,7 +3,8 @@
 IB answers an order with an error (`ib.errorEvent`, the order's id as the
 request id) when it turns it down, margin included, possibly after the Open
 returned. Each one for an order of this client goes to the pages as an
-`order_rejected` message."""
+`order_rejected` message; one it takes but holds until the next open, or whose
+outside-RTH mark it ignores, as an `order_delayed` one (spec 66)."""
 
 import logging
 from collections.abc import Callable
@@ -20,6 +21,17 @@ log = logging.getLogger(__name__)
 # TWS (ADR 0006); an unlisted one shows as a rejection, the safe side.
 CANCELLED = 202
 WARNING_CODES = {*range(2000, 2200), 399, 10167}
+
+# The warnings worth telling all the same (spec 66): the order is taken but
+# won't work when it was meant to. 2109: IB ignores its outside-RTH mark. 399
+# carries many texts: the one of an order held until the next open says this
+OUTSIDE_RTH_IGNORED = 2109
+ORDER_MESSAGE = 399
+HELD_TEXT = "will not be placed"
+
+
+def _delays(code: int, text: str) -> bool:
+    return code == OUTSIDE_RTH_IGNORED or (code == ORDER_MESSAGE and HELD_TEXT in text.lower())
 
 
 class Rejections:
@@ -44,7 +56,8 @@ class Rejections:
         self.ib.errorEvent -= self._on_error
 
     def _on_error(self, req_id: int, code: int, text: str, contract=None):
-        if code == CANCELLED or code in WARNING_CODES or req_id <= 0:
+        delays = _delays(code, text)
+        if code == CANCELLED or req_id <= 0 or (code in WARNING_CODES and not delays):
             return
         if self.holds(req_id, code):
             return
@@ -54,6 +67,10 @@ class Rejections:
                 break
         else:
             return
+        if delays:
+            log.warning("IB delays order %s (%s): %s", req_id, code, text)
+            self.notify(self._message("order_delayed", trade, code, text))
+            return
         self.report(trade, code, text)
 
     def report(self, trade, code: int, text: str):
@@ -61,13 +78,15 @@ class Rejections:
         rejections IB answers without an error (an order that goes `Inactive`)."""
         order = trade.order
         log.warning("IB rejected order %s (%s): %s", order.orderId, code, text)
-        self.notify(
-            {
-                "type": "order_rejected",
-                "order_id": order.orderId,
-                "symbol": trade.contract.symbol,
-                "action": order.action,
-                "code": code,
-                "message": text,
-            }
-        )
+        self.notify(self._message("order_rejected", trade, code, text))
+
+    @staticmethod
+    def _message(kind: str, trade, code: int, text: str) -> dict:
+        return {
+            "type": kind,
+            "order_id": trade.order.orderId,
+            "symbol": trade.contract.symbol,
+            "action": trade.order.action,
+            "code": code,
+            "message": text,
+        }

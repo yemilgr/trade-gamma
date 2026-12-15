@@ -13,7 +13,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Literal
@@ -28,6 +28,7 @@ from .closing import Refused  # one for every order: the API answers it with a 4
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
 from .iv_context import IvHistory
+from .market_session import EXTENDED, SHARE_TICK, Session, outside_rth
 from .options import (
     CONTRACT_MULTIPLIER,
     Criteria,
@@ -52,9 +53,6 @@ Side = Literal["long", "short"]
 ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
 REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 
-# The tick of shares, whose prices under $1 aren't told apart
-SHARE_TICK = 0.01
-
 # How long the lines of the option contracts get to bring their quotes and greeks
 log = logging.getLogger(__name__)
 
@@ -68,6 +66,9 @@ PICK_SECONDS = 10.0
 # How recent the last tick of the underlying's open line must be to be its
 # price for an option plan (spec 49, ticket 02): a quote frozen by a halt isn't
 SPOT_FRESH_SECONDS = 5.0
+# The same for the price of an order of shares in the pre-market and the
+# post-market, whose quotes move less often; an older one isn't its price
+EXTENDED_FRESH_SECONDS = 30.0
 # How many 0.1 s a warm-up waits for the line the chart just opened to send a price
 WARM_LINE_WAIT_TICKS = 30
 # The longest an option plan waits for a warm-up of its symbol in flight
@@ -182,6 +183,10 @@ class Plan:
     sizing: Sizing | None = None
     # An option's, what the IV filter says (`Orders._iv_report`)
     iv: dict = field(default_factory=dict)
+    # Shares' (spec 66): the market's session and, outside regular hours, how
+    # far past its trigger the stop's limit is, in %
+    session: Session = "open"
+    outside_rth_offset: float | None = None
 
     @property
     def action(self) -> str:
@@ -217,6 +222,8 @@ class Plan:
             "cap": sizing.cap and {"by": sizing.cap, "dollars": sizing.caps[sizing.cap]},
             # For the page to size it again from the live entry
             "caps": sizing.caps,
+            "session": self.session,
+            "outside_rth_offset": self.outside_rth_offset,
         }
 
     @property
@@ -347,6 +354,8 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
         if leg is not parent:
             leg.orderId = ib.client.getReqId()
             leg.parentId = parent.orderId
+        if plan.outside_rth_offset is not None:
+            outside_rth(leg, plan.outside_rth_offset)
     legs[-1].transmit = True
     return legs
 
@@ -383,6 +392,7 @@ class Orders:
         config: Callable[[], Config],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         level_1: Callable[[Contract], Ticker | None] = lambda contract: None,
+        session: Callable[[], Awaitable[Session]] | None = None,
     ):
         self.ib = ib
         self.contracts = contracts
@@ -391,6 +401,8 @@ class Orders:
         self._now = now
         # The line the chart already streams for a contract, read never requested
         self._level_1 = level_1
+        # The market's session (`MarketClock.session`), regular hours without it
+        self._session = session
         # How expensive each underlying's options are, for the IV filter
         self._iv = IvHistory(ib, now=now)
         self._sending = False
@@ -512,7 +524,11 @@ class Orders:
         budget = None
         if blank and (not risk or config.order_budget_percent):
             budget = self._budget(config, message)
-        entry = await self._entry(contract, request.side)
+        session: Session = "open" if self._session is None else await self._session()
+        # Outside regular hours IB works no market order: the Open is a limit
+        # whatever the setting, and its Bracket works then too (spec 66)
+        extended = session in EXTENDED
+        entry = await self._entry(contract, request.side, extended)
         stop_loss = typed_stop
         if stop_loss is None:
             stop_loss = _percent_leg(
@@ -530,8 +546,8 @@ class Orders:
         take_profit = target_price(request.side, entry, stop_loss, config, SHARE_TICK)
         multiple = (config.order_tp_r or None) if stop_loss is not None else None
         return Plan(
-            contract, symbol, request.side, config.order_type, entry, sizing.quantity,
-            stop_loss, take_profit,
+            contract, symbol, request.side, "LMT" if extended else config.order_type,
+            entry, sizing.quantity, stop_loss, take_profit,
             stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
             take_profit_percent=config.order_tp_percent if multiple is None else None,
             tick=SHARE_TICK,
@@ -539,6 +555,8 @@ class Orders:
             take_profit_multiple=multiple,
             risk=risk,
             sizing=sizing,
+            session=session,
+            outside_rth_offset=config.order_outside_rth_offset_percent if extended else None,
         )  # fmt: skip
 
     @staticmethod
@@ -886,17 +904,22 @@ class Orders:
         return None if ticker is None else _price_of(ticker)
 
     async def _usable_line(
-        self, contract: Contract, has_price: Callable[[Ticker], bool]
+        self, contract: Contract, has_price: Callable[[Ticker], bool], extended: bool = False
     ) -> Ticker | None:
         """The contract's open line if it has the price wanted (`has_price`)
         and ticked within SPOT_FRESH_SECONDS, or any time outside regular
-        hours; else None and the snapshot decides. Never requests the line."""
+        hours; else None and the snapshot decides. `extended` is for an order
+        that will work in the pre-market or the post-market, where shares do
+        trade: within EXTENDED_FRESH_SECONDS. Never requests the line."""
         ticker = self._level_1(contract)
         if ticker is None or not has_price(ticker):
             return None
         now = self._now()
-        if ticker.time is not None and (now - ticker.time).total_seconds() <= SPOT_FRESH_SECONDS:
+        fresh = EXTENDED_FRESH_SECONDS if extended else SPOT_FRESH_SECONDS
+        if ticker.time is not None and (now - ticker.time).total_seconds() <= fresh:
             return ticker
+        if extended:
+            return None
         try:
             closed = not await self.contracts.in_regular_hours(contract, now)
         except Exception:  # noqa: BLE001 - the snapshot decides then
@@ -1036,12 +1059,17 @@ class Orders:
             raise Refused(f"Account cash is {cash:,.2f}: no Budget to size the order")
         return round(cash * config.order_budget_percent / 100, 2)
 
-    async def _entry(self, contract: Contract, side: Side) -> float:
+    async def closing_price(self, contract: Contract, action: str) -> float:
+        """The price a Close of shares outside regular hours sets its limit
+        from: the bid to sell, the ask to buy, else the last. Refused with none."""
+        return await self._entry(contract, "long" if action == "BUY" else "short", True)
+
+    async def _entry(self, contract: Contract, side: Side, extended: bool = False) -> float:
         """The price of the entry: the ask for a long, the bid for a short, the
         last if the side has none. From the line the chart already streams when
         it's fresh (spec 52, ticket 03), else from a snapshot."""
         line = await self._usable_line(
-            contract, lambda t: _entry_price(t, side) is not None
+            contract, lambda t: _entry_price(t, side) is not None, extended
         )
         if line is not None:
             return _entry_price(line, side)

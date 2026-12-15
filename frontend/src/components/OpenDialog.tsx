@@ -27,6 +27,7 @@ import {
   describeCap,
   describeLeg,
   describeRisk,
+  describeSession,
   describeTarget,
   liveProblem,
   parseStop,
@@ -203,6 +204,7 @@ export function OpenDialog({
         }
       : preview?.option
   const cap = preview && describeCap(preview)
+  const session = preview && describeSession(preview)
   // The underlying's: the manual chain says it too, while a pick is previewed
   const iv = describeIv(symbol, recorded ?? manual)
   const stale = price !== null && live?.stale === true
@@ -377,6 +379,11 @@ export function OpenDialog({
             {iv.warnings.map((warning) => (
               <div key={warning}>{warning}</div>
             ))}
+          </div>
+        )}
+        {session && (
+          <div className="open-dialog-warning" role="status">
+            {session}
           </div>
         )}
         <div className="open-dialog-problem" role="alert">
