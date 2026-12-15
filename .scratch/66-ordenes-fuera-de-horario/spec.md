@@ -30,11 +30,13 @@ Todas las `LMT` y `STP LMT` de la columna derecha llevan `outsideRth`. El margen
 - El Cierre toma su precio antes de cancelar nada: sin precio, se rechaza y el Bracket sigue.
 - Un Cierre que no se ejecuta en 3 s queda en el mercado y la página lo avisa. Otro Cierre lo sustituye, y mientras está no se ponen órdenes de protección.
 - Mover un `STP LMT` mueve su límite con él, a la misma distancia.
-- Con el mercado cerrado (20:00 a 4:00 ET, fines de semana y festivos) las órdenes salen como siempre y esperan a la apertura; el diálogo de Apertura lo dice.
+- El 15 de diciembre de 2026 IB lista la negociación de SPY de 21:00 a 20:00 ET del día siguiente. Desde las 21:00 la app lo trata como premarket; si IB ejecuta algo antes de las 4:00 está sin comprobar.
+- Una sesión regular de más de 8 horas en la lista de IB no es una: se recorta a 9:30–16:00 ET (`contracts._regular`).
+- Con el mercado cerrado (entre el fin del after-hours y la siguiente negociación que lista IB, fines de semana y festivos) las órdenes salen como siempre y esperan a la apertura; el diálogo de Apertura lo dice.
 
 ## Fuera de alcance
 
-- La sesión nocturna de IB (`OVERNIGHT`).
+- El destino nocturno de IB (`OVERNIGHT`).
 - Un trailing stop que trabaje fuera de horario.
 - Volver el `STP LMT` a `STP` a las 9:30.
 - Las opciones.

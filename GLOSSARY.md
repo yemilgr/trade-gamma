@@ -388,7 +388,7 @@ El stop loss y el take profit de una tenencia, que quedan al otro lado de la ent
 _Evitar_: OCO, órdenes asociadas
 
 **Fuera de horario (outside RTH)**:
-El premarket (4:00 a 9:30 ET) y el after-hours (16:00 a 20:00 ET) de un día de mercado, en los que las acciones se negocian pero IB solo trabaja órdenes límite. Una orden de acciones enviada entonces toma la forma que trabaja en esas horas: la entrada y el Cierre son límites, y el stop un stop límite. No incluye la noche ni los días sin mercado, en los que la orden espera a la apertura.
+El premarket (4:00 a 9:30 ET) y el after-hours (16:00 a 20:00 ET) de un día de mercado, en los que las acciones se negocian pero IB solo trabaja órdenes límite. Una orden de acciones enviada entonces toma la forma que trabaja en esas horas: la entrada y el Cierre son límites, y el stop un stop límite. Son las horas que lista IB, que pueden empezar la noche anterior. No incluye los días sin mercado, en los que la orden espera a la apertura.
 _Evitar_: horario extendido
 
 **Bracket pendiente**:

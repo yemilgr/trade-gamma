@@ -98,6 +98,30 @@ async def test_the_session_is_the_one_of_ibs_hours(ib, hours, at, session):
 
 
 @pytest.mark.parametrize(
+    "at, session",
+    [
+        ((20, 20, 30), "closed"),
+        ((20, 22, 0), "pre"),
+        ((21, 8, 0), "pre"),
+        ((21, 9, 30), "open"),
+        ((21, 16, 0), "post"),
+        ((21, 20, 0), "closed"),
+    ],
+)
+async def test_a_day_listed_as_all_regular_still_has_its_pre_market(ib, at, session):
+    """As IB listed Monday 21 Dec 2026, on the 15th."""
+    ib.liquid_hours["SPY"] = "20261218:0930-20261218:1600;20261220:2100-20261221:2000"
+    ib.trading_hours["SPY"] = "20261217:2100-20261218:2000;20261220:2100-20261221:2000"
+    day, hour, minute = at
+    now = datetime(2026, 12, day, hour, minute, tzinfo=ET)
+    contracts = Contracts(ib, 3.0, 2.0, now=lambda: now)
+
+    assert await MarketClock(contracts, "SPY", lambda: now).session() == session
+    spy = await contracts.underlying("SPY")
+    assert await contracts.in_regular_hours(spy, now) is (session == "open")
+
+
+@pytest.mark.parametrize(
     "now, session", [(PRE, "pre"), (NOW, "open"), (POST, "post"), (NIGHT, "closed"),
                      (PRE + timedelta(days=2), "closed")]
 )  # fmt: skip

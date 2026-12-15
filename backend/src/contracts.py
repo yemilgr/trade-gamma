@@ -49,6 +49,25 @@ class NoHours(LookupError):
     """IB answered the request for an underlying's trading hours with an error."""
 
 
+# No regular session of the US market is this long: one listed so is the whole
+# day's trading, not its regular hours
+REGULAR_MAX = timedelta(hours=8)
+
+
+def _regular(sessions: list[TradingSession]) -> list[TradingSession]:
+    """The regular sessions IB lists, with any too long to be one cut to 09:30
+    to 16:00 ET of the day it ends. Seen on 15 Dec 2026: the last day listed
+    had its trading hours (21:00 the evening before to 20:00) as regular."""
+    return [
+        s
+        if s.end - s.start <= REGULAR_MAX
+        else TradingSession(
+            *(datetime.combine(s.end.astimezone(ET).date(), at, ET) for at in (time(9, 30), time(16)))
+        )
+        for s in sessions
+    ]
+
+
 def _weekday_before(day: date) -> date:
     """The last weekday before day: a holiday on it isn't known."""
     previous = day - timedelta(days=1)
@@ -244,7 +263,7 @@ class Contracts:
         # ib_async answers an error with no details: asked for again next time
         if not details:
             raise NoHours(f"IB sent no regular hours for {underlying.symbol}")
-        sessions = details[0].liquidSessions()
+        sessions = _regular(details[0].liquidSessions())
         self._hours[underlying.conId] = (session_date, sessions)
         return sessions
 
@@ -264,7 +283,8 @@ class Contracts:
         )
         if not details:
             raise NoHours(f"IB sent no trading hours for {underlying.symbol}")
-        regular, extended = details[0].liquidSessions(), details[0].tradingSessions()
+        regular = _regular(details[0].liquidSessions())
+        extended = details[0].tradingSessions()
         self._market_hours[underlying.conId] = (session_date, regular, extended)
         return regular, extended
 
