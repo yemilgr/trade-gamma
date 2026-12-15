@@ -48,10 +48,10 @@ export type DrawingColors = { line: string; rect: string; target: string; stop: 
 
 // The side, in CSS pixels, of a selected drawing's handles
 const HANDLE_SIZE = 7
-// A position's labels: their font, and the R:R's pill's height and the space
-// either side of its text, in CSS pixels
+// Chart label dimensions in CSS pixels
 const PILL_HEIGHT = 18
 const PILL_PADDING = 7
+const POSITION_PILL_HEIGHT = 24
 
 /**
  * The user's drawings (spec 15), over everything else on the chart but the
@@ -60,8 +60,7 @@ const PILL_PADDING = 7
  * the other, each at drawingX of its instant, past the candles too; a
  * position as its target's box and its stop's, touching at its entry's line,
  * from its start to its end. The one selected is drawn last, with its
- * handles and, a position, its labels centred in the part of each box on
- * screen and its R:R on the entry. They follow the zoom and scroll,
+ * handles and, for a position, its pills aligned near the right edge. They follow the zoom and scroll,
  * and give the price scale nothing (no autoscaleInfo): a line far from the
  * price doesn't squash the candles.
  */
@@ -335,8 +334,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
               context.fillStyle = color
               context.fillRect(x, top, Math.round(right * horizontalPixelRatio) - x, bottom - top)
             }
-            box(pixels.targetY, this.colors.target)
-            box(pixels.stopY, this.colors.stop)
+            box(pixels.targetY, 'rgba(147, 211, 199, 0.18)')
+            box(pixels.stopY, 'rgba(190, 116, 96, 0.17)')
             // The entry's line across both
             const lineTop = Math.round(entryY * verticalPixelRatio - thickness / 2)
             const lineLeft = Math.round(left * horizontalPixelRatio)
@@ -346,13 +345,21 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
               // Its labels, in CSS pixels
               context.save()
               context.scale(horizontalPixelRatio, verticalPixelRatio)
-              this.drawLabels(context, drawing, pixels.targetY, pixels.stopY, entryY, {
+              this.drawPositionLabels(context, drawing, pixels, {
                 left: Math.max(left, 0),
                 right: Math.min(right, width),
                 width,
               })
+              for (const [, { x, y }] of positionHandles(pixels)) {
+                context.beginPath()
+                context.arc(x, y, 5, 0, 2 * Math.PI)
+                context.fillStyle = '#9babb4'
+                context.fill()
+                context.lineWidth = 2
+                context.strokeStyle = '#4984a4'
+                context.stroke()
+              }
               context.restore()
-              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y, this.colors.line)
             }
             break
           }
@@ -435,50 +442,53 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     lines.forEach((line, index) => context.fillText(line, x, pillTop + 2 + PILL_HEIGHT * (index + 0.5) - 2))
   }
 
-  // A position's labels, centred across the part of it on screen: its
-  // target's and its stop's in the middle of their boxes (past a box too
-  // short for it), its R:R in a pill on its entry
-  private drawLabels(
+  private drawPositionLabels(
     context: CanvasRenderingContext2D,
     position: Position,
-    targetY: number,
-    stopY: number,
-    entryY: number,
+    { targetY, stopY, entryY }: NonNullable<ReturnType<typeof positionPixels>>,
     shown: { left: number; right: number; width: number },
   ) {
     if (shown.right <= shown.left) return
     const labels = positionLabels(position)
-    context.font = canvasFont(600, 11)
-    context.textBaseline = 'middle'
-    context.textAlign = 'center'
-    context.fillStyle = this.colors.line
-    // Centred across the part on screen, but kept whole on the pane: a
-    // position cut by its edge doesn't cut its labels
-    const centre = (width: number) => {
-      const middle = (shown.left + shown.right) / 2
-      return Math.max(Math.min(middle, shown.width - width / 2), width / 2)
+    // Keep the pills clear of the entry pill even when the price levels are close.
+    const levelY = (y: number) => entryY + Math.sign(y - entryY) * Math.max(Math.abs(y - entryY), POSITION_PILL_HEIGHT + 2)
+    const pill = (text: string, y: number, surface: string, accent: string, prefix: string, prefixFill = accent, prefixText = '#101519') => {
+      const [value, detail = ''] = text.slice(prefix.length).split(' · ')
+      const suffix = detail ? ` · ${detail}` : ''
+      context.textAlign = 'left'
+      context.textBaseline = 'middle'
+      context.font = canvasFont(700, 14)
+      const prefixWidth = prefix ? Math.ceil(context.measureText(prefix.trimEnd()).width) + 2 * PILL_PADDING : 0
+      const valueWidth = context.measureText(value).width
+      context.font = canvasFont(500, 14)
+      const width = Math.ceil(prefixWidth + valueWidth + context.measureText(suffix).width) + 2 * PILL_PADDING
+      const x = Math.max(0, shown.right - 10 - width)
+      const top = y - POSITION_PILL_HEIGHT / 2
+
+      context.save()
+      context.beginPath()
+      context.roundRect(x, top, width, POSITION_PILL_HEIGHT, POSITION_PILL_HEIGHT / 2)
+      context.fillStyle = surface
+      context.fill()
+      context.clip()
+      if (prefix) {
+        context.fillStyle = prefixFill
+        context.fillRect(x, top, prefixWidth, POSITION_PILL_HEIGHT)
+        context.font = canvasFont(700, 14)
+        context.fillStyle = prefixText
+        context.fillText(prefix.trimEnd(), x + PILL_PADDING, y)
+      }
+      const valueX = x + prefixWidth + PILL_PADDING
+      context.font = canvasFont(700, 14)
+      context.fillStyle = accent
+      context.fillText(value, valueX, y)
+      context.font = canvasFont(500, 14)
+      context.globalAlpha = 0.8
+      context.fillText(suffix, valueX + valueWidth, y)
+      context.restore()
     }
-    // In the middle of its box, or past its far edge if the box is too short
-    // to hold it clear of the R:R's pill
-    const boxLabel = (text: string, y: number) => {
-      const height = Math.abs(y - entryY)
-      const away = Math.sign(y - entryY) || 1
-      const labelY = height >= 2 * PILL_HEIGHT ? (y + entryY) / 2 : y + away * PILL_HEIGHT
-      context.fillText(text, centre(context.measureText(text).width), labelY)
-    }
-    boxLabel(labels.target, targetY)
-    boxLabel(labels.stop, stopY)
-    const width = Math.ceil(context.measureText(labels.rr).width) + 2 * PILL_PADDING
-    const x = centre(width)
-    // Half-pixel offsets keep the 1 px border sharp
-    context.beginPath()
-    context.roundRect(Math.round(x - width / 2) + 0.5, Math.round(entryY - PILL_HEIGHT / 2) + 0.5, width, PILL_HEIGHT, PILL_HEIGHT / 2)
-    context.fillStyle = this.labelText
-    context.fill()
-    context.lineWidth = 1
-    context.strokeStyle = this.colors.line
-    context.stroke()
-    context.fillStyle = this.colors.line
-    context.fillText(labels.rr, x, entryY)
+    pill(labels.target, levelY(targetY), '#34494d', '#93d3c7', 'TP ')
+    pill(labels.rr, entryY, '#292b35', '#d2d3d8', 'R:R ', '#43454e', '#d2d3d8')
+    pill(labels.stop, levelY(stopY), '#402f32', '#e3a18f', 'SL ', '#be7460')
   }
 }
