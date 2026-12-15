@@ -4,9 +4,9 @@
 
 **Bloqueado por:** —
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Los minutos del histórico y los del vivo tienen la misma forma; el minuto en curso sustituye al último.
-- [ ] Nada fuera de 9:30–16:00 ET.
-- [ ] Una petición sin respuesta termina por `answers.answered`; 10168 / 354 / 162 dan el `notice` de la respuesta, no una excepción.
-- [ ] Pruebas con el `IB` falso: histórico por minuto, vivo, apertura y cierre de líneas por clientes, el límite de 1 mensaje por segundo, los avisos.
+- [x] Los minutos del histórico y los del vivo tienen la misma forma; el minuto en curso sustituye al último.
+- [x] Nada fuera de 9:30–16:00 ET.
+- [x] Una petición sin respuesta termina por `answers.answered`; 10168 / 354 / 162 dan el `notice` de la respuesta, no una excepción.
+- [x] Pruebas con el `IB` falso: histórico por minuto, vivo, apertura y cierre de líneas por clientes, el límite de 1 mensaje por segundo, los avisos.

@@ -8,7 +8,7 @@ the post-market an order is sent in the form that works there."""
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Literal
 
 from ib_async import Order
@@ -45,6 +45,11 @@ def _fixed_session(now: datetime) -> Session:
     return "open" if here.time() < time(16) else "post"
 
 
+def fixed_hours(day: date) -> TradingSession:
+    """A day's regular session by the fixed hours, whether or not it has one."""
+    return TradingSession(*(datetime.combine(day, at, ET) for at in (time(9, 30), time(16))))
+
+
 def session_at(
     now: datetime, regular: Sequence[TradingSession], extended: Sequence[TradingSession]
 ) -> Session:
@@ -74,14 +79,34 @@ class MarketClock:
         answer it goes by the fixed hours, and the answer, if it comes, is
         kept for the next order."""
         now = self._now()
+        hours = await self._known_hours(now)
+        return _fixed_session(now) if hours is None else session_at(now, *hours)
+
+    async def regular_session(self, day: date) -> TradingSession | None:
+        """The regular hours of a day, None if the market doesn't open on it:
+        early to close on a half day. IB lists them from today on; by the
+        fixed ones a day before (its holidays and half days aren't known), or
+        one of which IB says nothing. Like session, it never fails."""
+        now = self._now()
+        hours = await self._known_hours(now)
+        listed = {s.start.astimezone(ET).date(): s for s in (hours[0] if hours else ())}
+        if day in listed:
+            return listed[day]
+        if listed and now.astimezone(ET).date() <= day < max(listed):
+            return None
+        return None if day.weekday() >= 5 else fixed_hours(day)
+
+    async def _known_hours(self, now: datetime):
+        """The regular and extended hours IB lists, None (with a WARNING) if
+        it fails to within HOURS_SECONDS."""
         asked = asyncio.ensure_future(self._hours(now))
         await asyncio.wait({asked}, timeout=HOURS_SECONDS)
         if not asked.done():
             asked.add_done_callback(lambda task: task.cancelled() or task.exception())
         elif asked.exception() is None:
-            return session_at(now, *asked.result())
+            return asked.result()
         log.warning("The market's hours are not known: going by the fixed ones")
-        return _fixed_session(now)
+        return None
 
     async def _hours(self, now: datetime):
         return await self.contracts.market_hours(

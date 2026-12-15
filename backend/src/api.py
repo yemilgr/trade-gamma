@@ -64,6 +64,7 @@ from .subscriptions import Subscriptions
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
+from .internals import Internals
 from .watchlist import WatchlistQuotes
 
 log = logging.getLogger(__name__)
@@ -218,6 +219,7 @@ async def receive_requests(
     quotes: WatchlistQuotes,
     entry_quotes: EntryQuotes,
     chain_quotes: ChainQuotes,
+    internals: Internals,
     loaded_message: Callable[[], dict],
     logs: LogBuffer,
     on_subscribed: Callable[[list[str]], None] = lambda symbols: None,
@@ -268,6 +270,12 @@ async def receive_requests(
                 continue
             if kind == "unwatch_chain_quotes":
                 chain_quotes.unwatch(client)
+                continue
+            if kind == "watch_internals":
+                internals.watch(client)
+                continue
+            if kind == "unwatch_internals":
+                internals.unwatch(client)
                 continue
             if kind != "subscribe":
                 continue
@@ -386,6 +394,7 @@ def create_app(
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
+    internals = Internals(subscriptions, market_clock, now=now, sleep=sleep)
     orders = Orders(
         connection.ib,
         contracts,
@@ -522,6 +531,7 @@ def create_app(
             quotes.interrupt()
             entry_quotes.interrupt()
             chain_quotes.interrupt()
+            internals.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
@@ -561,6 +571,7 @@ def create_app(
         quotes.stop()
         entry_quotes.stop()
         chain_quotes.stop()
+        internals.stop()
         await connection.stop()
         rejections.stop()
         fills.stop()
@@ -915,6 +926,13 @@ def create_app(
             "groups": await store.trade_groups(symbol, session),
         }
 
+    @app.get("/api/internals")
+    async def get_internals(session: date | None = None):
+        """The market internals of a regular session by minute (spec 65),
+        today's by default, or the last one's on a day with none: TICK and
+        TRIN, and `notice` with why some are missing."""
+        return await internals.session(session)
+
     @app.get("/api/sessions/{symbol}")
     async def sessions(symbol: str):
         return await store.sessions(symbol.strip().upper())
@@ -1130,6 +1148,7 @@ def create_app(
                 quotes,
                 entry_quotes,
                 chain_quotes,
+                internals,
                 loaded.message,
                 logs,
                 lambda symbols: [orders.warm(symbol) for symbol in symbols],
@@ -1155,6 +1174,7 @@ def create_app(
             quotes.unwatch(send)
             entry_quotes.unwatch(send)
             chain_quotes.unwatch(send)
+            internals.unwatch(send)
             logs.unwatch(send)
             subscriptions.unsubscribe(send)
 

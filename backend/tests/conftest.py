@@ -53,7 +53,7 @@ from ib_async import (
     Trade,
 )
 
-from src import account, answers, book, liquidity
+from src import account, answers, book, internals, liquidity
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -105,6 +105,13 @@ class FakeIB:
         # (qualifying a Contract with just its conId), spec 31
         self.midpoint_bars: list[BarData] = []
         self.known_contracts: dict[int, Contract] = {}
+        # The 1-minute bars of the market internals' indices, by symbol
+        # (TICK-NYSE), and the (code, text) IB refuses an index's history and
+        # its market data line with (spec 65); the history it never answers
+        self.index_bars: dict[str, list[BarData]] = {}
+        self.history_refusals: dict[str, tuple[int, str]] = {}
+        self.market_data_refusals: dict[str, tuple[int, str]] = {}
+        self.unanswered_history: set[str] = set()
         # The daily bars of each underlying's volatility, by (symbol,
         # whatToShow), and the whatToShow IB never answers or fails (spec 36)
         self.volatility_bars: dict[tuple[str, str], list[BarData]] = {}
@@ -499,6 +506,16 @@ class FakeIB:
             return BarDataList(self.volatility_bars.get((contract.symbol, whatToShow), []))
         if not useRTH and self.extended_hours_error:
             raise self.extended_hours_error
+        if contract.symbol in self.unanswered_history:
+            await asyncio.Future()
+        if contract.symbol in self.history_refusals:
+            # Like ib_async, the error is told and the request ends with no bars
+            code, text = self.history_refusals[contract.symbol]
+            self.errorEvent.emit(next(self._req_ids), code, text, contract)
+            return BarDataList()
+        if contract.symbol in self.index_bars:
+            held = self.index_bars[contract.symbol]
+            return BarDataList(self._bars_within(endDateTime, durationStr, useRTH, held=held))
         # (Only a MIDPOINT request names its kind, as tests may wrap _bars_within)
         kind = (True,) if whatToShow == "MIDPOINT" else ()
         bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, *kind))
@@ -513,7 +530,12 @@ class FakeIB:
         return bars
 
     def _bars_within(
-        self, end: str, duration: str, rth: bool = True, midpoint: bool = False
+        self,
+        end: str,
+        duration: str,
+        rth: bool = True,
+        midpoint: bool = False,
+        held: list[BarData] | None = None,
     ) -> list[BarData]:
         """The bars of the N sessions of "N D" up to end's date (YYYYMMDD
         hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
@@ -528,7 +550,8 @@ class FakeIB:
             last = datetime.strptime(end[:8], "%Y%m%d").date()
         else:
             last = self.now().astimezone(ET).date()
-        held = self.midpoint_bars if midpoint else self.session_bars
+        if held is None:
+            held = self.midpoint_bars if midpoint else self.session_bars
         has = [b for b in held if not rth or self._regular(b)]
         day_of = {b.date: b.date.astimezone(ET).date() for b in has}
         sessions = sorted({day for day in day_of.values() if day <= last})
@@ -621,6 +644,10 @@ class FakeIB:
         self.market_data_requests.append(key)
         self.market_data_log.append(f"+{key}")
         ticker = self.market_data[key] = self._tickers.setdefault(key, Ticker(contract=contract))
+        if key in self.market_data_refusals:
+            # IB says so, and the line brings nothing
+            code, text = self.market_data_refusals[key]
+            self.errorEvent.emit(next(self._req_ids), code, text, contract)
         data = self.option_data.get(key, {})
         if not self.market_open and self.market_data_type == 2:
             data = {"marketDataType": 2} | data
@@ -856,7 +883,12 @@ def bar(
 
 # How often the streams look at the clock for a due sample or a second to close
 POLL_SECONDS = frozenset(
-    {book.CHECK_SECONDS, liquidity.CLOSE_CHECK_SECONDS, account.ORDERS_POLL_SECONDS}
+    {
+        book.CHECK_SECONDS,
+        liquidity.CLOSE_CHECK_SECONDS,
+        internals.CHECK_SECONDS,
+        account.ORDERS_POLL_SECONDS,
+    }
 )
 
 

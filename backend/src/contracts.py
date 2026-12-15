@@ -68,7 +68,7 @@ def _regular(sessions: list[TradingSession]) -> list[TradingSession]:
     ]
 
 
-def _weekday_before(day: date) -> date:
+def weekday_before(day: date) -> date:
     """The last weekday before day: a holiday on it isn't known."""
     previous = day - timedelta(days=1)
     while previous.weekday() >= 5:
@@ -186,6 +186,9 @@ class Contracts:
         self._now = now
         # The contracts IB qualified, by ticker
         self._underlyings: dict[str, Contract] = {}
+        # The market internals' indices (spec 65), by their IB symbol: not
+        # tickers the user can load
+        self._internals: dict[str, Contract] = {}
         # Those qualified by conId
         self._by_con_id: dict[int, Contract] = {}
         # The lookups by conId in progress: another for the same one waits
@@ -218,6 +221,21 @@ class Contracts:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         self._underlyings[symbol] = contract
         return contract
+
+    async def internal(self, symbol: str, exchange: str) -> Contract:
+        """The index IB lists a market internal as (TICK-NYSE on NYSE), asked
+        of IB the first time only. Raises UnknownTicker if IB doesn't
+        recognise it, and NoAnswer if it doesn't answer."""
+        if symbol in self._internals:
+            return self._internals[symbol]
+        [contract] = await answered(
+            self.ib.qualifyContractsAsync(Index(symbol, exchange, "USD")),
+            f"which contract {symbol} is",
+        )
+        if contract is None:
+            raise UnknownTicker(f"{symbol} is not an index IB recognises")
+        # The first answer is the one kept, if two asked at once
+        return self._internals.setdefault(symbol, contract)
 
     def remember(self, contracts: list[Contract]):
         """Keep contracts IB has qualified already (a chain's) by their
@@ -309,7 +327,7 @@ class Contracts:
         today = now.astimezone(ET).date()
         if not sessions:
             return today
-        return _weekday_before(today)
+        return weekday_before(today)
 
     async def last_close(self, underlying: Contract, now: datetime) -> datetime:
         """The close of the underlying's latest session to have closed by
@@ -320,7 +338,7 @@ class Contracts:
         closed = [session.end for session in sessions if session.end <= now]
         if closed:
             return max(closed)
-        previous = _weekday_before(now.astimezone(ET).date())
+        previous = weekday_before(now.astimezone(ET).date())
         return datetime.combine(previous, time(16), ET)
 
     async def options(
