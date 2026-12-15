@@ -204,6 +204,30 @@ _Evitar_: rango diario, volatilidad (que es la implícita de las opciones)
 Líneas a un porcentaje del ATR sobre y bajo el Cierre anterior (25 %, 50 %, 75 % y 100 %, cada par activable), dibujadas solo sobre la última sesión. Miden cuánto del rango diario típico lleva recorrido el precio; el de 100 % es "±1 ATR". No son el Movimiento esperado, que sale de las opciones y cuelga del precio del momento, no del Cierre anterior.
 _Evitar_: bandas de ATR, canal
 
+### Internos del mercado
+
+**Internos del mercado (market internals)**:
+Medidas de todo un mercado (NYSE o NASDAQ), no de un ticker: cuántas acciones suben o bajan y con cuánto volumen. Son iguales en cualquier gráfico y solo existen en la sesión regular. Vienen de índices de IB (`TICK-NYSE`, `AD-NASD`…) que necesitan el NYSE Global Index Feed y el NASDAQ Global Index Data Service.
+_Evitar_: amplitud (que es solo una de ellas, el ADD)
+
+**TICK**:
+Las acciones del mercado cuyo último cambio de precio fue al alza menos las que fue a la baja, en cada instante. Es una foto, no un acumulado: salta mucho de un segundo a otro.
+_Evitar_: tick (que es un cambio de precio de un ticker)
+
+**TRIN (índice Arms)**:
+`(avanzan / bajan) / (volumen al alza / volumen a la baja)`. Por debajo de 1 el volumen acompaña a las que suben; por encima, a las que bajan.
+
+**ADD**:
+Las acciones del mercado que avanzan en el día menos las que bajan. Acumulado desde la apertura. El MIS usa su ratio, `(avanzan − bajan) / (avanzan + bajan)`, no el neto.
+_Evitar_: A/D line (que es su suma de un día a otro)
+
+**VOLD**:
+El volumen de las acciones que avanzan menos el de las que bajan, desde la apertura. El MIS usa su ratio, `(al alza − a la baja) / (al alza + a la baja)`, no el neto.
+
+**Market Internals Score (MIS)**:
+Un número de −100 a +100 que combina TICK, ADD, VOLD y TRIN de un mercado (o de los dos, a medias), cada uno llevado a −1…+1 con un tope. Por encima de cero la compra es general; por debajo, la venta; cerca de cero, el mercado va mixto. Se dibuja en un panel bajo las velas y es el mismo en todos los gráficos (spec 65).
+_Evitar_: indicador (que se calcula de las velas del ticker), breadth
+
 ### Alertas
 
 **Alerta**:
