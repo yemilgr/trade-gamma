@@ -1,6 +1,6 @@
 # 65. Market Internals Score (MIS)
 
-Fecha: 2026-12-15 · Estado: diseñado, sin empezar (ticket 01 primero).
+Fecha: 2026-12-15 · Estado: diseñado; ticket 01 hecho (ADD y VOLD entran), el resto sin empezar.
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**internos del mercado**, **TICK**, **TRIN**, **ADD**, **VOLD**, **Market Internals Score**, **indicador**, **intervalo**, **sesión**). Modelo: el indicador de TradingView `market_internals_score.pine` del proyecto hermano `../tradingview/internals` (fuera de este repo), adaptado a lo que da IB. Antecedentes: [`43-internos-del-mercado`](../43-internos-del-mercado/spec.md) y [`46-internos-linea-velas`](../46-internos-linea-velas/spec.md), construidos y **quitados el 2026-11-19** (commit `ea3d19f`) porque ralentizaban los gráficos: cada tick de precio recalculaba todos los indicadores, los carriles de internos incluidos, estuvieran encendidos o no. La UI está en inglés (ADR 0001).
 
@@ -26,7 +26,8 @@ Cada componente se lleva a −1…+1 (dividido por su tope y limitado) y el scor
 | **TRIN** | `TRIN-NYSE` / `TRIN-NASD` | `−ln(TRIN)` | `ln 2` (TRIN 0.5 = +100, 1 = 0, 2 = −100) | IB, velas de 1 min |
 
 - **TRIN sustituye al "% sobre el VWAP" del Pine**, que IB no tiene. Con el logaritmo, un TRIN de 0.5 y uno de 2 pesan lo mismo en sentido contrario.
-- **ADD y VOLD son ratios, no netos**, como en el Pine: un día 75/25 se lee igual coticen 3,000 o 5,000 emisoras, y VOLD no depende del volumen del día. Para eso hacen falta avances y retrocesos por separado. Según la documentación de IB, `AD-*` manda los avances en `bid` y los retrocesos en `ask`, y `VOL-*` el volumen al alza en `bid` y a la baja en `ask`. **No está comprobado** (en noviembre `AD-NYSE` no mandó nada); lo comprueba el ticket 01. **Si IB solo da el neto, ADD y VOLD quedan fuera** y el score se hace con TICK y TRIN: un neto con un tope fijo se desajusta con el número de emisoras y el volumen del día, que es justo lo que el Pine evita.
+- **ADD y VOLD son ratios, no netos**, como en el Pine: un día 75/25 se lee igual coticen 3,000 o 5,000 emisoras, y VOLD no depende del volumen del día. Para eso hacen falta avances y retrocesos por separado. `AD-*` manda los avances en `bid` y los retrocesos en `ask`, y `VOL-*` el volumen al alza en `bid` y a la baja en `ask`, en acciones y acumulado del día. **Comprobado el 2026-12-15 con el mercado abierto** en los dos mercados ([ticket 01](issues/01-comprobar-ad-y-vol.md)).
+- **El VOLD de IB no es el del Pine.** El ADD cuadra con TradingView, pero el VOLD no (NYSE −0.24 contra −0.39; NASDAQ +0.24 contra +0.08): todo indica que IB no reclasifica el volumen de una acción cuando esta cambia de signo y TradingView sí. Se usa el de IB, sabiendo que se mueve menos a medida que avanza el día.
 - **Mercado**: un ajuste global, **NYSE** por defecto, `NYSE`, `NASDAQ` o `Both`. Con `Both` cada componente se calcula por separado en cada mercado y se promedian 50/50 (si falta en uno, cuenta el otro).
 
 ### Sesión
@@ -78,7 +79,7 @@ Cada componente se lleva a −1…+1 (dividido por su tope y limitado) y el scor
 
 - **Backend, `internals.py`** (nuevo): los ocho contratos `Index(sym, 'NYSE' | 'NASDAQ', 'USD')`, resueltos por `Contracts` sin ser tickers que el usuario pueda cargar. Da por minuto, por mercado, `tick` (cierre), `trin` (cierre), `adv`, `dec`, `upVol`, `downVol` (el último valor del minuto), con `null` donde no hay.
   - **Histórico** de TICK y TRIN: `reqHistoricalData(…, '1 D', '1 min', 'TRADES', useRTH=True)` por `answers.answered` (30 s), una vez por sesión y contrato y cacheado.
-  - **Vivo**: líneas de nivel 1 por `Level1Lines`, nunca un segundo `reqMktData` del mismo contrato. TICK y TRIN, `last`; ADD y VOLD, `bid` y `ask` (si el ticket 01 lo confirma).
+  - **Vivo**: líneas de nivel 1 por `Level1Lines`, nunca un segundo `reqMktData` del mismo contrato. TICK y TRIN, `last`; ADD y VOLD, `bid` y `ask`.
   - **Grabación** de ADD y VOLD de los dos mercados: una muestra cada 5 s en una tabla nueva **`internal_minute`** del `Store`, una fila por mercado y minuto con el último valor (no `internal_sample`, que `store.py` borra al arrancar). Durante la sesión regular, con el backend conectado, esté el MIS encendido o no; un corte deja un hueco. Se guardan como las demás grabaciones del `Store`, para poder ver sesiones pasadas.
   - **Transporte**: `GET /api/internals?session=YYYY-MM-DD` da los minutos de la sesión (hoy por defecto), con `recordedFrom` (el primer minuto grabado de ADD y VOLD) y `notice` (sin suscripción, IB caído). El `/ws` lleva `internals` con el minuto en curso (como mucho 1/s) y el minuto que se cierra; un cliente lo pide al encender el MIS y deja de pedirlo al apagarlo en su último gráfico.
   - Errores de IB 10168 / 354 (sin suscripción en vivo) y 162 (histórico) dan el `notice`, no una excepción. Son de los códigos que `CLAUDE.md` da por supuestos hasta comprobarlos en TWS.
@@ -120,7 +121,7 @@ Cada componente se lleva a −1…+1 (dividido por su tope y limitado) y el scor
 - **Pruebas de datos (2026-12-14, TWS en el puerto 7497)**, con el NASDAQ Global Index Data Service y el NYSE Global Index Feed recién contratados:
   - en vivo, los ocho índices dejaron de dar 10168 / 354; en premercado ya llegaba `TICK-NASD` (−28) y `TICK-NYSE` (−4), y el cierre de `TRIN-NYSE` (1.09);
   - histórico de 1 minuto: `TICK-NASD`, `TRIN-NASD`, `TICK-NYSE` y `TRIN-NYSE` sí (390 velas de la sesión anterior); `AD-*` y `VOL-*` no (`HMDS query returned no data`), salvo unas pocas velas diarias sueltas de `AD-NYSE`;
-  - los campos en vivo de `AD-*` y `VOL-*` no se pudieron ver con el mercado abierto: es el ticket 01.
+  - los campos en vivo de `AD-*` y `VOL-*` no se pudieron ver ese día con el mercado abierto; se vieron el 2026-12-15 (ticket 01).
 - Con otra sesión de IB abierta (Client Portal, móvil), TWS no recibe los datos y el histórico responde `Trading TWS session is connected from a different IP address`.
-- Los scripts de prueba están fuera del repo (`check_internals.py`, `check_nyse.py`, `check_fields.py` en el scratchpad de la sesión); el ticket 01 deja uno en `backend/scripts/` si hace falta repetirlo.
+- Los scripts de prueba están fuera del repo (`check_internals.py`, `check_nyse.py`, `check_fields.py` en el scratchpad de la sesión); el ticket 01 dejó uno en `backend/scripts/probe_internals.py` para repetirlo.
 - Tickets en `issues/`: 01 comprobar los campos de AD y VOL; 02 datos de TICK y TRIN en el backend; 03 grabación de ADD y VOLD; 04 modelo del score; 05 panel y cabecera; 06 sesiones pasadas y replay; 07 avisos y casos límite; 08 rendimiento y documentación.

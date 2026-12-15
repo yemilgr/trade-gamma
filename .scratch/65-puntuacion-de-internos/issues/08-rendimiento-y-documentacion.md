@@ -8,5 +8,5 @@
 
 - [ ] Con el MIS apagado, el perfil del navegador durante un minuto de ticks es como sin la feature.
 - [ ] Encendido en cuatro gráficos, el frame sigue fluido y `internals` llega como mucho a 1 por segundo.
-- [ ] El score se parece al del Pine en TradingView en la misma sesión, salvo por el TRIN en lugar del % sobre el VWAP (anotar la diferencia).
+- [ ] El score se parece al del Pine en TradingView en la misma sesión, salvo por el TRIN en lugar del % sobre el VWAP y por el VOLD, que IB calcula de otra forma (ver el `## Answer` del [ticket 01](01-comprobar-ad-y-vol.md)) (anotar la diferencia).
 - [ ] `docs/ARCHITECTURE.md` (los módulos nuevos), `GLOSSARY.md` y el `npm test` de `CLAUDE.md` al día; la spec pasa a implementada.
