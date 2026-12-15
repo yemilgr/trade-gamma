@@ -394,7 +394,7 @@ def create_app(
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
-    internals = Internals(subscriptions, market_clock, now=now, sleep=sleep)
+    internals = Internals(subscriptions, market_clock, store, now=now, sleep=sleep)
     orders = Orders(
         connection.ib,
         contracts,
@@ -562,6 +562,7 @@ def create_app(
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
         watching_candles = asyncio.create_task(subscriptions.watch_candles())
+        internals.start()
         yield
         watching_candles.cancel()
         journal.stop()
@@ -930,7 +931,8 @@ def create_app(
     async def get_internals(session: date | None = None):
         """The market internals of a regular session by minute (spec 65),
         today's by default, or the last one's on a day with none: TICK and
-        TRIN, and `notice` with why some are missing."""
+        TRIN, ADD and VOLD where they were recorded (since `recorded_from`),
+        and `notice` with why some are missing."""
         return await internals.session(session)
 
     @app.get("/api/sessions/{symbol}")

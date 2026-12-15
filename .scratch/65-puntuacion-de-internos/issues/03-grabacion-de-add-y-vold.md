@@ -4,10 +4,10 @@
 
 **Bloqueado por:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Graba solo en sesión; un corte deja un hueco, no se interpola.
-- [ ] Un fallo del `Store` (`OSError`, `sqlite3.Error`) es un WARNING, no rompe la tarea.
-- [ ] Sin `bid` ni `ask` no se graba nada (ni ceros).
-- [ ] Las sesiones grabadas se leen después para sesiones pasadas.
-- [ ] Pruebas con el `IB` falso: una muestra cada 5 s, inicio y fin con la sesión, el hueco, el WARNING, `recordedFrom`.
+- [x] Graba solo en sesión; un corte deja un hueco, no se interpola.
+- [x] Un fallo del `Store` (`OSError`, `sqlite3.Error`) es un WARNING, no rompe la tarea.
+- [x] Sin `bid` ni `ask` no se graba nada (ni ceros).
+- [x] Las sesiones grabadas se leen después para sesiones pasadas.
+- [x] Pruebas con el `IB` falso: una muestra cada 5 s, inicio y fin con la sesión, el hueco, el WARNING, `recordedFrom`.

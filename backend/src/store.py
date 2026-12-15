@@ -96,6 +96,21 @@ CREATE INDEX IF NOT EXISTS book_sample_session ON book_sample (symbol, session_d
 -- The market internals (spec 43) are gone: their recorded samples with them
 DROP TABLE IF EXISTS internal_sample;
 
+-- The last ADD and VOLD heard in each minute (spec 65), of which IB has no
+-- history: advancing and declining issues, and up and down volume in shares.
+-- A minute nothing was heard in has no row
+CREATE TABLE IF NOT EXISTS internal_minute (
+  market       TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  adv          REAL,
+  dec          REAL,
+  up_vol       REAL,
+  down_vol     REAL,
+  PRIMARY KEY (market, time)
+);
+CREATE INDEX IF NOT EXISTS internal_minute_session ON internal_minute (session_date, time);
+
 -- The executions of the current session (ADR 0008), for the charts' fill marks
 CREATE TABLE IF NOT EXISTS fill (
   exec_id      TEXT PRIMARY KEY,
@@ -257,6 +272,16 @@ class Store:
         """The samples of the book recorded for symbol in a session, in time
         order."""
         return await asyncio.to_thread(self._book_samples, symbol, session)
+
+    async def save_internal_minutes(self, minutes: list[dict]):
+        """Record minutes of ADD and VOLD `{market, time, adv, dec, up_vol,
+        down_vol}` (spec 65). One recorded before takes the new values, and
+        keeps its own where they're None."""
+        await asyncio.to_thread(self._save_internal_minutes, minutes)
+
+    async def internal_minutes(self, session: date) -> list[dict]:
+        """The minutes of ADD and VOLD recorded in a session, in time order."""
+        return await asyncio.to_thread(self._internal_minutes, session)
 
     async def drawings(self, symbol: str) -> list[dict]:
         """The drawings of symbol (spec 15), each with its id and kind, in
@@ -636,6 +661,38 @@ class Store:
                 (symbol, session.isoformat()),
             ).fetchall()
         return [{"time": t, **_unpack_levels(levels)} for t, levels in found]
+
+    def _save_internal_minutes(self, minutes: list[dict]):
+        with closing(self._connect()) as db, db:
+            db.executemany(
+                "INSERT INTO internal_minute VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (market, time) DO UPDATE SET"
+                " adv = coalesce(excluded.adv, adv), dec = coalesce(excluded.dec, dec),"
+                " up_vol = coalesce(excluded.up_vol, up_vol),"
+                " down_vol = coalesce(excluded.down_vol, down_vol)",
+                [
+                    (
+                        m["market"],
+                        datetime.fromtimestamp(m["time"], ET).date().isoformat(),
+                        m["time"],
+                        m["adv"],
+                        m["dec"],
+                        m["up_vol"],
+                        m["down_vol"],
+                    )
+                    for m in minutes
+                ],
+            )
+
+    def _internal_minutes(self, session: date) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            found = db.execute(
+                "SELECT market, time, adv, dec, up_vol, down_vol FROM internal_minute"
+                " WHERE session_date = ? ORDER BY time, market",
+                (session.isoformat(),),
+            ).fetchall()
+        return [dict(row) for row in found]
 
     def _drawings(self, symbol: str) -> list[dict]:
         with closing(self._connect()) as db:

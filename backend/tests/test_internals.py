@@ -55,7 +55,9 @@ def subscriptions(ib, clock, tmp_path):
 @pytest.fixture
 def internals(subscriptions, clock):
     market = MarketClock(subscriptions.contracts, "SPY", clock.now)
-    internals = Internals(subscriptions, market, now=clock.now, sleep=clock.sleep)
+    internals = Internals(
+        subscriptions, market, subscriptions.candle_cache.store, now=clock.now, sleep=clock.sleep
+    )
     yield internals
     internals.stop()
 
@@ -724,7 +726,7 @@ def test_a_closed_socket_lets_go_of_the_lines(api, ib):
     api.portal.call(until, lambda: not ib.market_data)
 
 
-def test_with_nobody_watching_no_line_is_open(api, ib):
+def test_with_nobody_watching_neither_tick_nor_trin_is_followed(api, ib):
     api.get("/api/internals")
 
     assert ib.market_data_log == []

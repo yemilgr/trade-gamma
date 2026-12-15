@@ -1012,13 +1012,18 @@ def db_path(tmp_path):
 
 
 @pytest.fixture
-def serve(connection_to, clock, db_path):
+def serve(connection_to, clock, db_path, monkeypatch):
     """A TestClient for the app, connecting over FakeIB to the given ports,
     with settings the defaults but for those given, and but for recording in
     db_path and empty watchlists. Its time is clock's; with frontend, it
-    serves that folder at / too."""
+    serves that folder at / too. The market internals are recorded, which
+    takes four lines of IB and the market's hours, only if recording says so."""
 
-    def serve(*ports: int, frontend: Path | None = None, engine=None, **config) -> TestClient:
+    def serve(
+        *ports: int, frontend: Path | None = None, engine=None, recording=False, **config
+    ) -> TestClient:
+        if not recording:
+            monkeypatch.setattr(internals.Internals, "start", lambda self: None)
         config = {"db_path": db_path, "gex_watchlist": (), "liq_watchlist": (), **config}
         return TestClient(
             create_app(
