@@ -407,7 +407,7 @@ _Evitar_: error de orden, fallo
 Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto y el Límite de pérdida diaria rigen en las dos.
 
 **IV Rank**:
-Dónde está la volatilidad implícita actual del subyacente entre la más baja y la más alta de su último año, de 0 a 100 %. Es del subyacente, no de un contrato.
+Dónde está la volatilidad implícita actual del subyacente entre la más baja y la más alta de su último año, de 0 a 100 %. Es del subyacente, no de un contrato. No cuentan los días pasados en que IB da un único valor (apertura, máximo, mínimo y cierre iguales), porque los hay falsos.
 _Evitar_: percentil de IV (que cuenta los días por debajo, y no se calcula)
 
 **IV / HV**:

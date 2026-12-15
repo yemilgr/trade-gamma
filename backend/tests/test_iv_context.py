@@ -12,10 +12,17 @@ from src.iv_context import IvContext, IvHistory
 SPY = Stock("SPY", "SMART", "USD", conId=1)
 
 
-def daily(*closes: float) -> list[BarData]:
-    """Daily bars with those closes, oldest first."""
+def daily(*closes: float, flat: tuple[int, ...] = ()) -> list[BarData]:
+    """Daily bars with those closes, oldest first, each with a range of its
+    own but the ones at flat, of a single value."""
     return [
-        BarData(date=date(2026, 1, 1) + timedelta(days=day), close=close)
+        BarData(
+            date=date(2026, 1, 1) + timedelta(days=day),
+            open=close,
+            high=close if day in flat else close * 1.01,
+            low=close if day in flat else close * 0.99,
+            close=close,
+        )
         for day, close in enumerate(closes)
     ]
 
@@ -93,6 +100,32 @@ async def test_without_hv_history_there_is_still_a_rank(ib, history):
 async def test_bars_without_a_figure_do_not_count(ib, history):
     # IB sends -1 for what it doesn't have
     volatility(ib, iv=[-1.0, 0.10, float("nan"), 0.30, 0.25], hv=[0.25])
+
+    assert (await history.of(SPY)).rank == pytest.approx(0.75)
+
+
+async def test_a_past_day_of_a_single_value_is_out_of_the_years_range(ib, history):
+    # QQQ's 30 Nov 2026: 125.9 % all day, between days of 24 to 33 %
+    volatility(ib, iv=[], hv=[0.20])
+    bars = daily(0.10, 1.259, 0.30, 0.02, 0.25, flat=(1, 3))
+    ib.volatility_bars["SPY", "OPTION_IMPLIED_VOLATILITY"] = bars
+
+    assert (await history.of(SPY)).rank == pytest.approx(0.75)
+
+
+async def test_the_iv_now_counts_even_as_a_single_value(ib, history):
+    # Just opened: one figure so far, over every day's
+    bars = daily(0.10, 0.20, 0.30, 0.40, flat=(3,))
+    ib.volatility_bars["SPY", "OPTION_IMPLIED_VOLATILITY"] = bars
+
+    context = await history.of(SPY)
+
+    assert (context.iv, context.rank) == (0.40, 1)
+
+
+async def test_where_most_days_are_of_a_single_value_they_all_count(ib, history):
+    bars = daily(0.10, 0.30, 0.20, 0.25, flat=(0, 1, 2))
+    ib.volatility_bars["SPY", "OPTION_IMPLIED_VOLATILITY"] = bars
 
     assert (await history.of(SPY)).rank == pytest.approx(0.75)
 

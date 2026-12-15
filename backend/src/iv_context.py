@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from ib_async import IB, Contract
+from ib_async import IB, BarData, Contract
 
 from .answers import answered
 
@@ -38,13 +38,25 @@ def _figure(close: float) -> float | None:
     return close if math.isfinite(close) and close > 0 else None
 
 
-def _context(ivs: list[float], hvs: list[float]) -> IvContext:
-    """The context of a year's daily IVs and the latest HVs, oldest first."""
-    iv = _figure(ivs[-1]) if ivs else None
-    hv = _figure(hvs[-1]) if hvs else None
+def _year(bars: list[BarData]) -> list[float]:
+    """The daily IVs before the last bar that make up the year's range. A day
+    of a single value (open, high, low and close the same) is left out: IB has
+    false ones (QQQ's 30 Nov 2026, 125.9 % between days of 24 to 33 %), and one
+    would set the range for a year. Unless most days are like that, where it
+    says nothing."""
+    days = [bar for bar in bars[:-1] if _figure(bar.close) is not None]
+    ranged = [bar for bar in days if not bar.open == bar.high == bar.low == bar.close]
+    return [bar.close for bar in (ranged if len(ranged) * 2 >= len(days) else days)]
+
+
+def _context(ivs: list[BarData], hvs: list[BarData]) -> IvContext:
+    """The context of a year's daily bars of IV and the latest of HV, oldest
+    first."""
+    iv = _figure(ivs[-1].close) if ivs else None
+    hv = _figure(hvs[-1].close) if hvs else None
     rank = None
     if iv is not None:
-        year = [close for close in ivs if _figure(close) is not None]
+        year = [*_year(ivs), iv]
         low, high = min(year), max(year)
         rank = (iv - low) / (high - low) if high > low else 0.0
     return IvContext(rank=rank, ratio=iv / hv if iv and hv else None, iv=iv, hv=hv)
@@ -84,8 +96,8 @@ class IvHistory:
     async def _ask(self, underlying: Contract) -> IvContext:
         con_id = underlying.conId
         ivs, hvs = await asyncio.gather(
-            self._closes(underlying, "OPTION_IMPLIED_VOLATILITY", "1 Y"),
-            self._closes(underlying, "HISTORICAL_VOLATILITY", "1 W"),
+            self._bars(underlying, "OPTION_IMPLIED_VOLATILITY", "1 Y"),
+            self._bars(underlying, "HISTORICAL_VOLATILITY", "1 W"),
         )
         context = _context(ivs, hvs)
         # Not if the connection it was asked on has ended meanwhile
@@ -95,12 +107,12 @@ class IvHistory:
             self._kept[con_id] = (self._now() + (TTL if complete else INCOMPLETE_TTL), context)
         return context
 
-    async def _closes(self, underlying: Contract, what: str, duration: str) -> list[float]:
-        """The closes of the underlying's daily bars of what, none if the
-        request failed or went unanswered."""
+    async def _bars(self, underlying: Contract, what: str, duration: str) -> list[BarData]:
+        """The underlying's daily bars of what, none if the request failed or
+        went unanswered."""
         request = f"the {what} history of {underlying.symbol}"
         try:
-            bars = await answered(
+            return await answered(
                 self.ib.reqHistoricalDataAsync(
                     underlying,
                     endDateTime="",
@@ -115,4 +127,3 @@ class IvHistory:
         except Exception as error:
             log.warning("No %s: %s", request, error)
             return []
-        return [bar.close for bar in bars]

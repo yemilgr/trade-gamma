@@ -16,7 +16,7 @@ Hoy `rank` puntúa la IV con `iv_min / iv` (20 % del puntaje): compara solo los 
 
 Ambas se calculan sobre el subyacente con datos de IB:
 
-- **IV Rank** = `(IV_actual − mín_1a) / (máx_1a − mín_1a)`, entre 0 y 1. El historial es `reqHistoricalDataAsync` con `whatToShow="OPTION_IMPLIED_VOLATILITY"`, barras diarias de 1 año (`useRTH=True`). `IV_actual` es el último cierre de esa serie. Si `máx = mín`, el rank es 0.
+- **IV Rank** = `(IV_actual − mín_1a) / (máx_1a − mín_1a)`, entre 0 y 1. El historial es `reqHistoricalDataAsync` con `whatToShow="OPTION_IMPLIED_VOLATILITY"`, barras diarias de 1 año (`useRTH=True`). `IV_actual` es el último cierre de esa serie. Si `máx = mín`, el rank es 0. El mínimo y el máximo no cuentan los días pasados de un único valor (apertura = máximo = mínimo = cierre), salvo que lo sean la mayoría: IB los da a veces falsos (ver *Lo que hizo IB*).
 - **IV / HV** = `IV_actual / HV_actual`, con `HV` la última barra de `whatToShow="HISTORICAL_VOLATILITY"` (30 días, el cálculo de IB). Si `HV <= 0`, no hay medida.
 
 Una medida sin datos es `None`. Un subyacente sin ninguna medida no tiene contexto (`IvContext` vacío).
@@ -47,6 +47,13 @@ Una medida sin datos es `None`. Un subyacente sin ninguna medida no tiene contex
 ## Suposiciones a comprobar en PAPER
 
 Como los códigos de error del ADR 0006, hasta comprobarlo con TWS: que `OPTION_IMPLIED_VOLATILITY` y `HISTORICAL_VOLATILITY` devuelven barras diarias para ETFs, acciones **e índices** (SPX, NDX) con la cuenta del usuario; que no cuentan contra el límite de peticiones históricas de forma que moleste a `candles.py`; qué código de error da IB cuando falta la suscripción; y que los umbrales por defecto sugeridos (0.70 y 1.5) son razonables. Un IV Rank anual dice poco en 0DTE: si la práctica lo confirma, el tope de IV / HV es la medida a usar ahí.
+
+### Lo que hizo IB (2026-12-15, PAPER)
+
+- Las dos series llegan como barras diarias para ETF, acciones e índices (SPX, NDX y RUT), y no retrasan las velas.
+- IV y HV cuadran con los datos en vivo de IBKR. La última HV es la del cierre anterior.
+- IB da a veces un día con un valor suelto y falso (QQQ, 30 nov: 125.9 % entre días de 24–33 %), que falsea el IV Rank mientras esté en el año: 12 % en lugar de 53 %. Corregido: esos días, con un único valor, no cuentan.
+- El código de error sin la suscripción no se ha visto: la cuenta la tiene. Detalle en el [ticket 05](issues/05-docs-and-paper-check.md).
 
 ## Tickets
 
