@@ -115,6 +115,7 @@ class Rectangle(LineStyle):
 # A position, long or short, planned rather than an order: its entry, stop
 # and target (prices) from its start to its end (instants)
 class Position(BaseModel):
+    locked: bool | None = None
     entry: FiniteFloat
     stop: FiniteFloat
     target: FiniteFloat

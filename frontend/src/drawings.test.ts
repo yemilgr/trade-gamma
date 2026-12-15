@@ -702,11 +702,17 @@ describe('width, stroke, lock and duplicate', () => {
     expect(strokeOf(line)).toEqual({ width: 1, dash: [] })
   })
 
-  test('locking toggles, and only a styleable drawing can be locked', () => {
+  test('locking toggles on lines and positions', () => {
     const locked = toggleLocked(line)
     expect(isLocked(locked)).toBe(true)
     expect(toggleLocked(locked)).toEqual(line)
-    expect(isLocked({ id: 'p', kind: 'long', entry: 1, stop: 0, target: 2, start: 0, end: 1 })).toBe(false)
+    const position: Position = { id: 'p', kind: 'long', entry: 100, stop: 99, target: 102, start: 1000, end: 2000 }
+    const lockedPosition = toggleLocked(position)
+    expect(isLocked(lockedPosition)).toBe(true)
+    expect(toggleLocked(lockedPosition)).toEqual(position)
+    expect(duplicate(lockedPosition, 'q', 300)).toEqual({
+      id: 'q', kind: 'long', entry: 100.3, stop: 99.3, target: 102.3, start: 1300, end: 2300,
+    })
   })
 
   test('a copy has a new id, a little way off, and is unlocked', () => {

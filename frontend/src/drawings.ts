@@ -39,6 +39,7 @@ export type Rectangle = { id: string; kind: 'rect'; points: [Point, Point]; exte
 export type Position = {
   id: string
   kind: 'long' | 'short'
+  locked?: boolean
   entry: number
   stop: number
   target: number
@@ -380,7 +381,7 @@ export function isStyleable(drawing: Drawing): drawing is Styleable {
 
 /** A drawing that is locked: it can be selected, but not moved nor removed. */
 export function isLocked(drawing: Drawing): boolean {
-  return isStyleable(drawing) && drawing.locked === true
+  return drawing.locked === true
 }
 
 // The value of a style's field set, or the field gone for its default
@@ -407,8 +408,11 @@ export function setStyle<T extends Styleable>(drawing: T, style: LineStyle): T {
 }
 
 /** Locked, or unlocked if it was. */
-export function toggleLocked<T extends Styleable>(drawing: T): T {
-  return withField(drawing, 'locked', drawing.locked ? undefined : true)
+export function toggleLocked<T extends Drawing>(drawing: T): T {
+  const next = { ...drawing }
+  if (next.locked) delete next.locked
+  else next.locked = true
+  return next
 }
 
 /** A line's width in px, and its dash in px (empty: solid), by its width. */
@@ -421,12 +425,23 @@ export function strokeOf(drawing: Styleable): { width: LineWidth; dash: number[]
 /**
  * A copy of a drawing with a new id, a little way off so it can be told
  * from it (prices by a fraction of a percent, at least a tick; instants by
- * `later` seconds), and unlocked. Never a position's.
+ * `later` seconds), and unlocked.
  */
-export function duplicate(drawing: Styleable, id: string, later: number): Styleable {
+export function duplicate(drawing: Drawing, id: string, later: number): Drawing {
   const shift = (price: number) => roundPrice(price + Math.max(TICK, price * 0.003))
   const copy = { ...drawing, id }
   delete copy.locked
+  if (!isStyleable(copy)) {
+    const offset = shift(copy.entry) - copy.entry
+    return {
+      ...copy,
+      entry: roundPrice(copy.entry + offset),
+      stop: roundPrice(copy.stop + offset),
+      target: roundPrice(copy.target + offset),
+      start: copy.start + later,
+      end: copy.end + later,
+    }
+  }
   if (copy.kind === 'hline') return { ...copy, price: shift(copy.price) }
   const [first, second] = copy.points
   return {

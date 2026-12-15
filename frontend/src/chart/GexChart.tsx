@@ -29,7 +29,6 @@ import {
   newHorizontalLine,
   newPosition,
   toggleExtended,
-  isStyleable,
   isLocked,
   duplicate,
   newRectangle,
@@ -1399,7 +1398,7 @@ export function GexChart({
           : ''
         : tool !== 'cursor' || measuring
           ? 'crosshair'
-          : hit
+          : hit && !isLocked(hit.drawing)
             ? HANDLE_CURSORS[hit.handle]
             : ''
     }
@@ -1577,14 +1576,14 @@ export function GexChart({
       if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
-    // A right click on a line, trend line or rectangle selects it, its style bar over it; anywhere else, the chart's menu
+    // A right click on a drawing selects it; anywhere else opens the chart menu
     const onContextMenu = (event: MouseEvent) => {
       const { tool, onDrawingSelect } = drawingPropsRef.current
       if (tool !== 'cursor' || draftRef.current) return
       const box = container.getBoundingClientRect()
       const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
       event.preventDefault()
-      if (!hit || !isStyleable(hit.drawing)) {
+      if (!hit) {
         setContextMenu({
           x: event.clientX - box.left,
           y: event.clientY - box.top,
@@ -1991,9 +1990,10 @@ export function GexChart({
       <div className="gex-chart-canvas" ref={containerRef} />
       {(() => {
         const target = drawings.find((drawing) => drawing.id === selectedDrawing)
-        if (!target || !isStyleable(target) || !drawingBox || tool !== 'cursor') return null
+        if (!target || !drawingBox || tool !== 'cursor') return null
         return (
           <DrawingStyleBar
+            key={target.id}
             drawing={target}
             box={drawingBox}
             onChange={onDrawingChange}

@@ -1373,6 +1373,7 @@ def test_a_rectangle_without_two_finite_corners_is_refused(serve, ports, points)
             "start": 1_793_455_200,
             "end": 1_793_461_200,
             "onCandle": True,
+            "locked": True,
         },
     ],
 )

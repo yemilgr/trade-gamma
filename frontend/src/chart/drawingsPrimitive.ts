@@ -37,7 +37,7 @@ import type { CandleTimes, TimeAxis } from '../liquidity.ts'
 import { canvasFont } from '../font.ts'
 
 // A box on the pane, in CSS pixels, and the pane's width
-export type Box = { left: number; right: number; top: number; bottom: number; pane: number }
+export type Box = { left: number; right: number; top: number; bottom: number; pane: number; paneHeight?: number }
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -183,7 +183,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     context.setLineDash(dash.map((length) => length * ratio))
   }
 
-  /** The selected drawing's box on the pane, in CSS pixels; null if none, a position, or off the scale. */
+  /** The selected drawing's box on the pane, in CSS pixels; null if none or off the scale. */
   selectedBox(): Box | null {
     const coords = this.coords()
     const drawing = this.drawings.find((candidate) => candidate.id === this.selectedId)
@@ -202,7 +202,14 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const [a, b] = trendLinePixels(drawing, coords) ?? ends
       return { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y), pane: coords.width }
     }
-    return null
+    const pixels = positionPixels(drawing, coords)
+    const paneHeight = this.chart?.paneSize().height ?? 0
+    if (!pixels) return null
+    const left = Math.max(0, pixels.left)
+    const right = Math.min(coords.width, pixels.right)
+    const top = Math.max(0, Math.min(pixels.targetY, pixels.stopY))
+    const bottom = Math.min(paneHeight, Math.max(pixels.targetY, pixels.stopY))
+    return right > left && bottom > top ? { left, right, top, bottom, pane: coords.width, paneHeight } : null
   }
 
   /** The drawing at a point of the pane, in CSS pixels, and the part of it there. */
@@ -352,7 +359,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
                 right: Math.min(right, width),
               })
               context.restore()
-              for (const [, at] of positionHandles(pixels)) handle(at.x, at.y, this.colors.line)
+              if (!drawing.locked) for (const [, at] of positionHandles(pixels)) handle(at.x, at.y, this.colors.line)
             }
             break
           }
