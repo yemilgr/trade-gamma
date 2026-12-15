@@ -4,12 +4,12 @@
 
 **Bloqueado por:** — (se puede hacer en paralelo con 02)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Cada componente en su tope y pasado de él; TRIN 0.5, 1 y 2.
-- [ ] Un componente `null` reparte su peso; sin ninguno, `null`.
-- [ ] `Both` con un mercado sin dato usa el otro.
-- [ ] La EMA del TICK y la señal empiezan de nuevo en cada apertura; el calentamiento de 5 minutos.
-- [ ] Tonos `up` / `fading-up` / `down` / `fading-down` / `warm` y estados `BULL` / `BEAR` / `NEUTRAL` / `WARM-UP` / `CLOSED` / `NO DATA`.
-- [ ] Un punto por vela a 1, 5, 15 minutos y 1 hora, el minuto en curso sustituye al último; nada fuera de la sesión.
-- [ ] Añadir un minuto o cambiar el último no recalcula la sesión entera.
+- [x] Cada componente en su tope y pasado de él; TRIN 0.5, 1 y 2.
+- [x] Un componente `null` reparte su peso; sin ninguno, `null`.
+- [x] `Both` con un mercado sin dato usa el otro.
+- [x] La EMA del TICK y la señal empiezan de nuevo en cada apertura; el calentamiento de 5 minutos.
+- [x] Tonos `up` / `fading-up` / `down` / `fading-down` / `warm` y estados `BULL` / `BEAR` / `NEUTRAL` / `WARM-UP` / `CLOSED` / `NO DATA`.
+- [x] Un punto por vela a 1, 5, 15 minutos y 1 hora, el minuto en curso sustituye al último; nada fuera de la sesión.
+- [x] Añadir un minuto o cambiar el último no recalcula la sesión entera.

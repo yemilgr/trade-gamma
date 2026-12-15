@@ -375,6 +375,44 @@ export type LiveMessage =
   | BookMessage
   | LiquidityMessage
 
+// A market's internals at the end of a minute, or so far in the one in
+// progress (spec 65): null where there's none. Since the open but for tick
+export type MarketMinute = {
+  tick: number | null
+  trin: number | null
+  // Stocks advancing and declining, and the volume of each
+  adv: number | null
+  dec: number | null
+  up_vol: number | null
+  down_vol: number | null
+}
+
+/** Both markets' internals of the minute that starts at time, in Unix seconds. */
+export type InternalMinute = { time: number; NYSE: MarketMinute; NASDAQ: MarketMinute }
+
+// Why the internals are missing: no market data subscription for them, or no IB
+export type InternalsNotice = 'subscription' | 'disconnected'
+
+// GET /api/internals: a regular session's, open and close its bounds (a half day closes at 13:00)
+export type Internals = {
+  session: string
+  open: number
+  close: number
+  minutes: InternalMinute[]
+  // The first minute with its ADD and VOLD recorded
+  recorded_from: number | null
+  notice: InternalsNotice | null
+}
+
+// The minute in progress, at most once a second, and once more as it ends (closed)
+export type InternalsMessage = {
+  type: 'internals'
+  minute: InternalMinute
+  closed: boolean
+  recorded_from: number | null
+  notice: InternalsNotice | null
+}
+
 // The backend applied a change of settings that shows (spec 24): load again
 export type SettingsMessage = { type: 'settings' }
 
