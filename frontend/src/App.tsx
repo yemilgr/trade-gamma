@@ -2146,22 +2146,6 @@ function App() {
       )}
       <div className="app-body">
       <div className="app-main">
-      {replay.chart && (
-        <ReplayBar
-          session={replay.chart.session}
-          clock={replay.clock}
-          bounds={replay.bounds}
-          playing={replay.playing}
-          speed={replay.speed}
-          loading={replay.loading}
-          errors={replay.errors}
-          onToggle={replay.toggle}
-          onStep={replay.step}
-          onSeek={replay.seek}
-          onSpeed={replay.setSpeed}
-          onExit={replay.exit}
-        />
-      )}
       <main className="chart-area">
         <DrawingToolbar
           tool={tool}
@@ -2272,6 +2256,22 @@ function App() {
           }}
         </LayoutGrid>
       </main>
+      {replay.chart && (
+        <ReplayBar
+          session={replay.chart.session}
+          clock={replay.clock}
+          bounds={replay.bounds}
+          playing={replay.playing}
+          speed={replay.speed}
+          loading={replay.loading}
+          errors={replay.errors}
+          onToggle={replay.toggle}
+          onStep={replay.step}
+          onSeek={replay.seek}
+          onSpeed={replay.setSpeed}
+          onExit={replay.exit}
+        />
+      )}
       <AccountDrawer
         account={shownAccount}
         state={drawer}

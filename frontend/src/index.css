@@ -2079,13 +2079,13 @@ kbd {
   display: flex;
 }
 
-/* A replay's transport (spec 64), over the charts: amber, so it can't pass for live */
+/* A replay's transport (spec 64), between the charts and Account: amber, so it can't pass for live */
 .replay-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  border-bottom: 2px solid var(--warning);
+  border-top: 2px solid var(--warning);
   font-variant-numeric: tabular-nums;
 }
 
