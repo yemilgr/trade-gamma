@@ -10,7 +10,6 @@ import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Session } from '../marketStatus.ts'
-import type { MisPrefs, misMenu } from '../mis.ts'
 import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
@@ -63,10 +62,8 @@ type Props = {
   orMinutes: OrMinutes
   atrPercents: readonly AtrPercent[]
   maSources: MaSources
-  // The Market Internals Score: the Indicators menu's
-  mis: boolean
-  misOffer: ReturnType<typeof misMenu>
-  misPrefs: MisPrefs
+  // Whether the market panel, with the Market Internals Score, is on the page
+  marketOpen: boolean
   // Whether the fill marks are drawn
   fillMarks: boolean
   indicatorStatuses: IndicatorStatuses
@@ -98,8 +95,7 @@ type Props = {
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void
   onRvolMode: (mode: RvolMode) => void
-  onMis: (on: boolean) => void
-  onMisPrefs: (prefs: MisPrefs) => void
+  onMarket: () => void
   onOrMinutes: (minutes: OrMinutes) => void
   onAtrPercents: (percents: readonly AtrPercent[]) => void
   onMaSource: (id: MaId, source: MaSource) => void
@@ -133,9 +129,7 @@ export function TopBar({
   orMinutes,
   atrPercents,
   maSources,
-  mis,
-  misOffer,
-  misPrefs,
+  marketOpen,
   fillMarks,
   indicatorStatuses,
   alertPrefs,
@@ -158,8 +152,7 @@ export function TopBar({
   onLayers,
   onIndicatorLayers,
   onRvolMode,
-  onMis,
-  onMisPrefs,
+  onMarket,
   onOrMinutes,
   onAtrPercents,
   onMaSource,
@@ -231,14 +224,18 @@ export function TopBar({
         onAtrPercents={onAtrPercents}
         maSources={maSources}
         onMaSource={onMaSource}
-        mis={mis}
-        misOffer={misOffer}
-        onMis={onMis}
-        misPrefs={misPrefs}
-        onMisPrefs={onMisPrefs}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
       />
+      <button
+        type="button"
+        className="menu-button"
+        title="Market Internals Score, from −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD and VOLD"
+        aria-pressed={marketOpen}
+        onClick={onMarket}
+      >
+        MIS
+      </button>
       <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
       <button
         type="button"

@@ -44,8 +44,6 @@ import type { IndicatorLayers } from '../indicatorLayers.ts'
 import { perIndicator, rvolBucket, withLiveCandle, type IndicatorStatuses } from '../indicators.ts'
 import type { AtrPercent, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
-import type { InternalsSource } from '../internalsFeed.ts'
-import type { MisNotice } from '../mis.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
@@ -106,7 +104,6 @@ import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
 import { ChartContextMenu } from '../components/ChartContextMenu.tsx'
 import { DrawingStyleBar } from '../components/DrawingStyleBar.tsx'
 import { LevelLabelsPrimitive } from './levelLabelsPrimitive.ts'
-import { MisPane, type MisColors } from './misPane.ts'
 import { CountdownPrimitive } from './countdownPrimitive.ts'
 import { SessionLinesPrimitive } from './sessionLinesPrimitive.ts'
 import { SnapshotLinePrimitive } from './snapshotLinePrimitive.ts'
@@ -187,12 +184,6 @@ type Props = {
   // What each moving average is worked out from, and the daily candles for "daily"
   maSources: MaSources
   dailyCandles: readonly Candle[]
-  // Where the Market Internals Score is drawn from (spec 65), null with no
-  // panel, whether its components have lines in it, and what it says: why
-  // there's nothing to draw, or what's missing
-  mis: InternalsSource | null
-  misComponents: boolean
-  misNotice: MisNotice | null
   // Hears, on each change, whether each indicator draws a line over the
   // candles on the chart (the live ones too), and if not, why
   onIndicatorStatuses: (statuses: IndicatorStatuses) => void
@@ -266,8 +257,6 @@ type Chart = {
   rvolSeries: ISeriesApi<'Histogram'> | null
   // The CVD's line, in a pane of its own under RVOL's (or the volume's), while it is shown
   cvdSeries: ISeriesApi<'Line'> | null
-  // The Market Internals Score's pane, the last one, while it is shown
-  mis: MisPane | null
   // How RVOL is shown; whether the candles hold its colors
   rvolMode: RvolMode
   candlesTinted: boolean
@@ -528,25 +517,6 @@ function showPending(
   primitive.setBracket(drawn, held || added !== null)
 }
 
-function misColors(): MisColors {
-  return {
-    up: cssColor('--mis-up'),
-    'fading-up': cssColor('--mis-fading-up'),
-    down: cssColor('--mis-down'),
-    'fading-down': cssColor('--mis-fading-down'),
-    warm: cssColor('--mis-warm'),
-    signal: cssColor('--mis-signal'),
-    tick: cssColor('--mis-tick'),
-    add: cssColor('--mis-add'),
-    vold: cssColor('--mis-vold'),
-    threshold: cssColor('--text-muted'),
-    text: cssColor('--text'),
-    panel: cssColor('--panel'),
-    neutral: cssColor('--session-line'),
-    zero: cssColor('--border'),
-  }
-}
-
 function fillMarkColors() {
   return { buy: cssColor('--positive'), sell: cssColor('--negative'), outline: cssColor('--bg') }
 }
@@ -624,11 +594,7 @@ function rvolBar(candle: Candle, rvol?: number): HistogramData | WhitespaceData 
   return { time, value: rvol, color }
 }
 
-/**
- * Room for a pane at index: the one there, the Market Internals Score's, which
- * is the last, goes under it. Swapped, since IPaneApi.moveTo refuses a pane
- * that hasn't been painted yet.
- */
+/** Room for a pane at index: the one there goes under it. Swapped, since IPaneApi.moveTo refuses a pane that hasn't been painted yet. */
 function makePane(chart: IChartApi, index: number) {
   if (index < chart.panes().length) chart.swapPanes(index, chart.addPane().paneIndex())
 }
@@ -860,9 +826,6 @@ export function GexChart({
   atrPercents,
   maSources,
   dailyCandles,
-  mis,
-  misComponents,
-  misNotice,
   onIndicatorStatuses,
   loading,
   idle = false,
@@ -1085,7 +1048,6 @@ export function GexChart({
       volume,
       rvolSeries: null,
       cvdSeries: null,
-      mis: null,
       rvolMode: 'volume',
       candlesTinted: false,
       watermark,
@@ -1792,24 +1754,8 @@ export function GexChart({
     tintSpot(current, true)
   }, [theme, chartColors, font])
 
-  // The Market Internals Score's pane, made when it's turned on and taken away
-  // with it. Before the candles' effect, which empties it
-  const misOn = mis !== null
   useEffect(() => {
     const current = chartRef.current!
-    if (!misOn) return
-    const pane = new MisPane(current.chart, misColors())
-    current.mis = pane
-    return () => {
-      current.mis = null
-      // Gone with its chart
-      if (chartRef.current === current) pane.remove()
-    }
-  }, [misOn])
-
-  useEffect(() => {
-    const current = chartRef.current!
-    current.mis?.clear()
     const added = prependedCount(shownCandlesRef.current, candles)
     shownCandlesRef.current = candles
     lastFromRef.current = null
@@ -1880,26 +1826,6 @@ export function GexChart({
   useEffect(() => {
     chartRef.current!.indicators.setDailyCandles(dailyCandles)
   }, [dailyCandles])
-
-  // The whole score on each load of the candles and change of its look, then
-  // only what each message of the internals changes: no price tick gets here
-  useEffect(() => {
-    const current = chartRef.current!
-    const pane = current.mis
-    if (!mis || !pane) return
-    pane.setLook(misColors(), misComponents)
-    const draw = (from: number | null) => {
-      const view = mis.view()
-      if (view) pane.draw(view.session, interval, current.allCandles, from)
-      else pane.clear()
-    }
-    draw(null)
-    return mis.subscribe(draw)
-  }, [mis, misComponents, candles, interval, theme])
-
-  useEffect(() => {
-    chartRef.current!.mis?.setNotice(misNotice, fontFamily())
-  }, [misNotice, misOn, theme, font])
 
   // RVOL's colors or histogram; after the effects that hand the indicators
   // their candles and layers, which work it out

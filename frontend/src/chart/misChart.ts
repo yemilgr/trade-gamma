@@ -1,9 +1,12 @@
-// The Market Internals Score's pane (spec 65), the last one under the
-// candles': the score as a histogram in its tones, its signal and, if asked
-// for, a line for each component. It draws what internals.ts worked out, when
-// told to: nothing here follows the price.
+// The market panel's chart (spec 68): the score (spec 65) as a histogram in
+// its tones, its signal and, if asked for, a line for each component, by the
+// minute on a time axis of its own with the whole session always in view. It
+// draws what internals.ts worked out, when told to: nothing here follows the
+// price.
 
 import {
+  CrosshairMode,
+  createChart,
   HistogramSeries,
   LineSeries,
   LineStyle,
@@ -16,6 +19,7 @@ import {
   type ISeriesApi,
   type LineData,
   type UTCTimestamp,
+  type MouseEventParams,
   type PaneAttachedParameter,
   type Time,
   type WhitespaceData,
@@ -29,13 +33,12 @@ import {
   type ScoreSession,
   type Tone,
 } from '../internals.ts'
-import type { Interval } from '../interval.ts'
-import { drawOn, formatScore, type MisNotice } from '../mis.ts'
+import { candleAt } from '../crosshair.ts'
+import { drawOn, formatScore, sessionMinutes, type MisNotice } from '../mis.ts'
+import { MINUTE } from '../replay.ts'
+import { timeET } from '../time.ts'
 
 export type MisColors = Record<Tone | 'signal' | MisComponent | 'threshold' | 'neutral' | 'zero' | 'text' | 'panel', string>
-
-// The pane's height, of the candles'
-const HEIGHT = 0.3
 
 // The scale's levels: a trend day's, dashed, and a mixed market's band, dotted
 const LEVELS = [
@@ -58,6 +61,28 @@ const LINE_OPTIONS = {
 } as const
 
 type Drawn<Data> = Data | WhitespaceData
+
+const cssColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+/** The theme's colors of the score. */
+export function misColors(): MisColors {
+  return {
+    up: cssColor('--mis-up'),
+    'fading-up': cssColor('--mis-fading-up'),
+    down: cssColor('--mis-down'),
+    'fading-down': cssColor('--mis-fading-down'),
+    warm: cssColor('--mis-warm'),
+    signal: cssColor('--mis-signal'),
+    tick: cssColor('--mis-tick'),
+    add: cssColor('--mis-add'),
+    vold: cssColor('--mis-vold'),
+    threshold: cssColor('--text-muted'),
+    text: cssColor('--text'),
+    panel: cssColor('--panel'),
+    neutral: cssColor('--session-line'),
+    zero: cssColor('--border'),
+  }
+}
 
 const NOTICE_FONT = 12
 const NOTICE_PADDING = { x: 10, y: 6 }
@@ -111,22 +136,42 @@ class NoticePrimitive implements IPanePrimitive<Time> {
   }
 }
 
-export class MisPane {
+export class MisChart {
   private readonly chart: IChartApi
+  // Nothing but the session's minutes, so the axis has them all before they come
+  private readonly grid: ISeriesApi<'Line'>
   private readonly score: ISeriesApi<'Histogram'>
   private readonly signal: ISeriesApi<'Line'>
   private readonly levels: IPriceLine[]
   private readonly notice = new NoticePrimitive()
   private components: Record<MisComponent, ISeriesApi<'Line'>> | null = null
-  private colors: MisColors
+  private colors: MisColors = misColors()
+  private minutes: readonly { time: number }[] = []
+  private times: number[] = []
   // The time of the last point on the chart, null with none
   private drawn: number | null = null
+  // Whether the crosshair is a chart's
+  private synced = false
 
-  constructor(chart: IChartApi, colors: MisColors) {
-    this.chart = chart
-    this.colors = colors
-    const pane = chart.addPane()
-    this.score = pane.addSeries(HistogramSeries, {
+  /** In container; onCrosshair hears the instant under the user's pointer, null once it's left. */
+  constructor(container: HTMLElement, onCrosshair: (time: number | null) => void) {
+    this.chart = createChart(container, {
+      autoSize: true,
+      // The whole session, always: nothing to scroll or zoom
+      handleScroll: false,
+      handleScale: false,
+      crosshair: { mode: CrosshairMode.Normal },
+      timeScale: {
+        timeVisible: true,
+        // All its minutes in a narrow window too
+        minBarSpacing: 0.1,
+        shiftVisibleRangeOnNewBar: false,
+        tickMarkFormatter: (time: Time) => timeET(time as number),
+      },
+      localization: { timeFormatter: (time: Time) => timeET(time as number) },
+    })
+    this.grid = this.chart.addSeries(LineSeries, { ...LINE_OPTIONS })
+    this.score = this.chart.addSeries(HistogramSeries, {
       title: 'MIS',
       priceFormat: { type: 'custom', formatter: formatScore, minMove: 1 },
       autoscaleInfoProvider: wholeScale,
@@ -135,33 +180,52 @@ export class MisPane {
       priceLineVisible: false,
     })
     this.score.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.06 } })
-    this.levels = LEVELS.map(({ score, style, color }) =>
+    this.levels = LEVELS.map(({ score, style }) =>
       this.score.createPriceLine({
         price: score,
-        color: colors[color],
         lineWidth: 1,
         lineStyle: style,
         axisLabelVisible: false,
         title: '',
       }),
     )
-    this.signal = pane.addSeries(LineSeries, { ...LINE_OPTIONS, color: colors.signal, lineWidth: 2 })
-    pane.setStretchFactor(HEIGHT)
-    pane.attachPrimitive(this.notice)
+    this.signal = this.chart.addSeries(LineSeries, { ...LINE_OPTIONS, lineWidth: 2 })
+    this.chart.panes()[0].attachPrimitive(this.notice)
+    this.chart.timeScale().subscribeSizeChange(() => this.showAll())
+    this.chart.subscribeCrosshairMove(({ point, time, sourceEvent }: MouseEventParams<Time>) => {
+      // Lightweight Charts tells again where the crosshair is, with no event,
+      // as the data change: not a move
+      if (!sourceEvent && point) return
+      this.synced = false
+      this.chart.applyOptions({ crosshair: { horzLine: { visible: true, labelVisible: true } } })
+      onCrosshair(point && typeof time === 'number' ? time : null)
+    })
   }
 
-  /** The theme's colors, and whether the components have lines: seen once it's drawn anew. */
-  setLook(colors: MisColors, components: boolean) {
+  /** The theme's colors and font, and whether the components have lines: seen once it's drawn anew. */
+  setLook(fontFamily: string, components: boolean) {
+    const colors = misColors()
     this.colors = colors
+    this.chart.applyOptions({
+      layout: {
+        background: { color: colors.panel },
+        textColor: cssColor('--text-muted'),
+        fontFamily,
+        // The charts above carry it
+        attributionLogo: false,
+      },
+      grid: { vertLines: { color: cssColor('--grid') }, horzLines: { color: cssColor('--grid') } },
+      rightPriceScale: { borderColor: colors.zero },
+      timeScale: { borderColor: colors.zero },
+    })
     LEVELS.forEach(({ color }, i) => this.levels[i].applyOptions({ color: colors[color] }))
     this.signal.applyOptions({ color: colors.signal })
     if (!components && this.components) {
       for (const id of MIS_COMPONENTS) this.chart.removeSeries(this.components[id])
       this.components = null
     } else if (components && !this.components) {
-      const pane = this.score.getPane()
       const line = (id: MisComponent) =>
-        pane.addSeries(LineSeries, { ...LINE_OPTIONS, color: colors[id], lineWidth: 1 })
+        this.chart.addSeries(LineSeries, { ...LINE_OPTIONS, color: colors[id], lineWidth: 1 })
       this.components = { tick: line('tick'), add: line('add'), vold: line('vold') }
     } else if (this.components) {
       for (const id of MIS_COMPONENTS) this.components[id].applyOptions({ color: colors[id] })
@@ -174,9 +238,16 @@ export class MisPane {
     this.score.applyOptions({ lastValueVisible: notice === null || notice.scored })
   }
 
-  /** Draw the session on the chart's candles: what changed from a minute on, or all of it (null). */
-  draw(session: ScoreSession, interval: Interval, candles: readonly { time: number }[], from: number | null) {
-    const { anew, points } = drawOn(session, interval, candles, { drawn: this.drawn, from })
+  /** Draw the session: what changed from a minute on, or all of it (null). */
+  draw(session: ScoreSession, from: number | null) {
+    const another = this.times[0] !== session.open || this.times.length * MINUTE !== session.close - session.open
+    if (another) {
+      this.clear()
+      this.minutes = sessionMinutes(session.open, session.close)
+      this.times = this.minutes.map(({ time }) => time)
+      this.grid.setData(this.minutes.map(({ time }) => whitespace(time)))
+    }
+    const { anew, points } = drawOn(session, '1m', this.minutes, { drawn: this.drawn, from })
     if (anew) {
       this.score.setData(points.map((point) => this.bar(point)))
       this.signal.setData(points.map(signalPoint))
@@ -190,22 +261,41 @@ export class MisPane {
       }
     }
     this.drawn = points.at(-1)?.time ?? this.drawn
+    this.showAll()
   }
 
-  /** Empty, before other candles come: a point left without its candle would be a bar of its own. */
+  /** No session to show: an empty axis. */
   clear() {
-    if (this.drawn === null) return
+    this.grid.setData([])
     this.score.setData([])
     this.signal.setData([])
     for (const id of this.componentIds()) this.components![id].setData([])
+    this.minutes = []
+    this.times = []
     this.drawn = null
   }
 
-  /** Take it off the chart, the pane with its last series. */
+  /** Another chart's crosshair: its vertical line at the minute of an instant, nothing for one out of the session. */
+  showCrosshair(time: number | null) {
+    const minute = time === null ? null : candleAt(time, this.times, MINUTE)
+    if (minute === null) {
+      if (this.synced) this.chart.clearCrosshairPosition()
+      this.synced = false
+      return
+    }
+    this.synced = true
+    this.chart.applyOptions({ crosshair: { horzLine: { visible: false, labelVisible: false } } })
+    // Any price the scale has, its line hidden
+    this.chart.setCrosshairPosition(this.score.coordinateToPrice(0) ?? 0, at(minute), this.score)
+  }
+
   remove() {
-    for (const id of this.componentIds()) this.chart.removeSeries(this.components![id])
-    this.chart.removeSeries(this.signal)
-    this.chart.removeSeries(this.score)
+    this.chart.remove()
+  }
+
+  /** Every minute in view: fitContent would stop at the last one with a value, the rest off its right. */
+  private showAll() {
+    if (this.times.length) this.chart.timeScale().setVisibleLogicalRange({ from: -0.5, to: this.times.length - 0.5 })
   }
 
   private componentIds(): readonly MisComponent[] {

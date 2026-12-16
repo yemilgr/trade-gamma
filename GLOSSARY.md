@@ -225,8 +225,12 @@ _Evitar_: A/D line (que es su suma de un día a otro)
 El volumen de las acciones que avanzan menos el de las que bajan, desde la apertura. El MIS usa su ratio, `(al alza − a la baja) / (al alza + a la baja)`, no el neto.
 
 **Market Internals Score (MIS)**:
-Un número de −100 a +100 que combina TICK, ADD y VOLD de un mercado (o de los dos, a medias), cada uno llevado a −1…+1 con un tope. Por encima de cero la compra es general; por debajo, la venta; cerca de cero, el mercado va mixto. Sin ADD ni VOLD no hay MIS. Se dibuja en un panel bajo las velas y es el mismo en todos los gráficos (spec 65).
+Un número de −100 a +100 que combina TICK, ADD y VOLD de un mercado (o de los dos, a medias), cada uno llevado a −1…+1 con un tope. Por encima de cero la compra es general; por debajo, la venta; cerca de cero, el mercado va mixto. Sin ADD ni VOLD no hay MIS. Es del mercado y no de un gráfico: se ve una sola vez, en el panel de mercado (spec 68).
 _Evitar_: indicador (que se calcula de las velas del ticker), breadth
+
+**Panel de mercado**:
+El panel único de la página, bajo los gráficos, con lo que es del mercado y no de un ticker: hoy el MIS de la sesión, entera a la vista y con un punto por minuto. Se enciende desde la barra superior y se pliega a su lectura.
+_Evitar_: panel inferior, subpanel
 
 ### Alertas
 

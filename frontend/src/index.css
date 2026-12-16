@@ -1670,7 +1670,7 @@ kbd {
   font-size: 11px;
 }
 
-/* As wide as their names: the MIS's markets, on a line of their own */
+/* As wide as their names: the MIS's markets */
 .menu-segmented-names button {
   width: auto;
   height: 22px;
@@ -2157,6 +2157,56 @@ kbd {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/* The market panel (spec 68): under the charts, its top edge dragged to resize */
+.market-panel {
+  position: relative;
+  flex: none;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.market-resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 1;
+  touch-action: none;
+}
+
+.market-resize:hover {
+  background: var(--selected, var(--border));
+}
+
+.market-resize:focus-visible {
+  outline: 1px solid var(--spot);
+  outline-offset: -1px;
+}
+
+.market-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+.market-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.market-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* A replay's transport (spec 64), between the charts and Account: amber, so it can't pass for live */
@@ -4293,16 +4343,12 @@ tr:hover .account-close button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* The Market Internals Score's reading, boxed like the net GEX's line; it wraps in a narrow chart */
+/* The Market Internals Score's reading, in the market panel's header */
 .legend-mis {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0 10px;
-  max-width: 100%;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
+  min-width: 0;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

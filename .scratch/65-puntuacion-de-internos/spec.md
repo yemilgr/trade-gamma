@@ -4,6 +4,8 @@ Fecha: 2026-12-15 · Estado: implementado (tickets 01 a 07); falta la comprobaci
 
 Vocabulario: [`GLOSSARY.md`](../../GLOSSARY.md) (**internos del mercado**, **TICK**, **TRIN**, **ADD**, **VOLD**, **Market Internals Score**, **indicador**, **intervalo**, **sesión**). Modelo: el indicador de TradingView `market_internals_score.pine` del proyecto hermano `../tradingview/internals` (fuera de este repo), adaptado a lo que da IB. Antecedentes: [`43-internos-del-mercado`](../43-internos-del-mercado/spec.md) y [`46-internos-linea-velas`](../46-internos-linea-velas/spec.md), construidos y **quitados el 2026-11-19** (commit `ea3d19f`) porque ralentizaban los gráficos: cada tick de precio recalculaba todos los indicadores, los carriles de internos incluidos, estuvieran encendidos o no. La UI está en inglés (ADR 0001).
 
+> **Cambiado por la [spec 68](../68-panel-de-mercado/spec.md)**: el MIS ya no es un panel de cada gráfico sino un panel de mercado único.
+
 ## Problema
 
 El usuario opera opciones de SPY y QQQ intradía y lee el GEX contra el precio, pero no contra la participación del mercado: si la subida o la bajada la acompaña la mayoría de las acciones y del volumen, o solo unas pocas. Hoy lo mira en TradingView con su indicador MIS, fuera de la app y en otro eje de tiempo.

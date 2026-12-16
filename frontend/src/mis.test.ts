@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { scoreSession } from './internals.ts'
 import type { InternalsView } from './internalsFeed.ts'
-import { drawOn, loadMisPrefs, misMenu, misReading, misShown, nextChange, saveMisPrefs } from './mis.ts'
+import {
+  clampPanelHeight,
+  drawOn,
+  loadMisPrefs,
+  misReading,
+  nextChange,
+  panelSession,
+  saveMisPrefs,
+  sessionMinutes,
+} from './mis.ts'
 import { stubStorage } from './prefsTestStorage.ts'
 import type { InternalMinute, MarketMinute } from './types.ts'
 
@@ -33,59 +42,81 @@ function view(minutes: InternalMinute[], more: Partial<InternalsView> = {}): Int
   return { date: '2026-12-15', session, recordedFrom: null, notice: null, ...more }
 }
 
+const FIRST = { market: 'NYSE', components: false, shown: false, open: true, height: 150 } as const
+
+const keptInternals = (value: unknown, charts?: unknown[]) =>
+  stubStorage({
+    ...(value === undefined ? {} : { 'trade-gamma.internals': JSON.stringify(value) }),
+    ...(charts ? { 'trade-gamma.layout': JSON.stringify({ kind: '2-cols', charts }) } : {}),
+  })
+
 describe('the kept state', () => {
-  it('is the NYSE with no component lines at first, or for what it has no valid value for', () => {
+  it('is off, open and 150 px at first, of the NYSE with no component lines', () => {
     stubStorage({})
-    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
-    stubStorage({ 'trade-gamma.internals': JSON.stringify({ market: 'LSE', components: 'yes' }) })
-    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
-    stubStorage({ 'trade-gamma.internals': '7' })
-    expect(loadMisPrefs()).toEqual({ market: 'NYSE', components: false })
+    expect(loadMisPrefs()).toEqual(FIRST)
+  })
+
+  it('takes the first value for what has no valid one', () => {
+    keptInternals({ market: 'LSE', components: 'yes', shown: 1, open: 'no', height: 'tall' })
+    expect(loadMisPrefs()).toEqual(FIRST)
+    keptInternals(7)
+    expect(loadMisPrefs()).toEqual(FIRST)
+    keptInternals({ height: 40 })
+    expect(loadMisPrefs().height).toBe(90)
   })
 
   it('is read as it was saved', () => {
     stubStorage({})
-    saveMisPrefs({ market: 'Both', components: true })
-    expect(loadMisPrefs()).toEqual({ market: 'Both', components: true })
+    const kept = { market: 'Both', components: true, shown: true, open: false, height: 210 } as const
+    saveMisPrefs(kept)
+    expect(loadMisPrefs()).toEqual(kept)
+  })
+
+  it('is on if a chart had the MIS on, until the panel is kept as on or off', () => {
+    keptInternals(undefined, [{ symbol: 'SPY' }, { symbol: 'QQQ', mis: true }])
+    expect(loadMisPrefs().shown).toBe(true)
+    keptInternals({ market: 'Both' }, [{ symbol: 'SPY', mis: true }])
+    expect(loadMisPrefs()).toMatchObject({ market: 'Both', shown: true })
+    keptInternals({ shown: false }, [{ symbol: 'SPY', mis: true }])
+    expect(loadMisPrefs().shown).toBe(false)
+    keptInternals(undefined, [{ symbol: 'SPY', mis: 1 }])
+    expect(loadMisPrefs().shown).toBe(false)
   })
 })
 
-describe('whether a chart draws it', () => {
-  const chart = { on: true, contract: false, empty: false, interval: '5m', hidden: false } as const
-
-  it('does with the switch on, on a ticker', () => {
-    expect(misShown(chart)).toBe(true)
-    expect(misShown({ ...chart, on: false })).toBe(false)
+describe("the panel's height", () => {
+  it('is whole pixels, from 90 to a third of the window', () => {
+    expect(clampPanelHeight(200.4, 900)).toBe(200)
+    expect(clampPanelHeight(10, 900)).toBe(90)
+    expect(clampPanelHeight(600, 900)).toBe(300)
   })
 
-  it("doesn't on a contract's chart, an empty one, a daily one, or with the overlays hidden", () => {
-    expect(misShown({ ...chart, contract: true })).toBe(false)
-    expect(misShown({ ...chart, empty: true })).toBe(false)
-    expect(misShown({ ...chart, interval: '1d' })).toBe(false)
-    expect(misShown({ ...chart, hidden: true })).toBe(false)
+  it('is never under 90, however short the window', () => {
+    expect(clampPanelHeight(150, 200)).toBe(90)
   })
 })
 
-describe('the menu', () => {
-  it('has the switch, and with it on the rest', () => {
-    expect(misMenu({ on: false, contract: false, interval: '5m' })).toEqual({
-      disabled: false,
-      note: null,
-      optionsDisabled: true,
-    })
-    expect(misMenu({ on: true, contract: false, interval: '5m' })).toMatchObject({ optionsDisabled: false })
+describe('the session the panel shows', () => {
+  it("is the one in progress with the active chart live", () => {
+    expect(panelSession({ replay: null, chart: null })).toBeNull()
   })
 
-  it('is disabled on 1d, saying so', () => {
-    expect(misMenu({ on: true, contract: false, interval: '1d' })).toEqual({
-      disabled: true,
-      note: 'not on 1d',
-      optionsDisabled: true,
-    })
+  it("is the active chart's past one, or the replay's over it", () => {
+    expect(panelSession({ replay: null, chart: '2026-12-11' })).toBe('2026-12-11')
+    expect(panelSession({ replay: '2026-12-09', chart: '2026-12-11' })).toBe('2026-12-09')
+  })
+})
+
+describe("the panel's time axis", () => {
+  it('has every minute of a whole session, from its open up to its close', () => {
+    const minutes = sessionMinutes(OPEN, CLOSE)
+    expect(minutes).toHaveLength(390)
+    expect(minutes[0]).toEqual({ time: OPEN })
+    expect(minutes.at(-1)).toEqual({ time: CLOSE - 60 })
   })
 
-  it("isn't there on a contract's chart", () => {
-    expect(misMenu({ on: true, contract: true, interval: '5m' })).toBeNull()
+  it('ends at 13:00 on a half day', () => {
+    expect(sessionMinutes(OPEN, OPEN + 210 * 60)).toHaveLength(210)
   })
 })
 

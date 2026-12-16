@@ -18,7 +18,7 @@ import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
 import { useInternals } from './useInternals.ts'
-import { loadMisPrefs, misMenu, saveMisPrefs, type MisPrefs } from './mis.ts'
+import { loadMisPrefs, panelSession, saveMisPrefs } from './mis.ts'
 import { ReplayBar } from './components/ReplayBar.tsx'
 import { MINUTE } from './replay.ts'
 import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
@@ -54,6 +54,7 @@ import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loa
 import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
 import { LogsPanel } from './components/LogsPanel.tsx'
+import { MarketPanel } from './components/MarketPanel.tsx'
 import { loadLogs, receiveLogs, saveLogs, type LogEntry } from './logs.ts'
 import {
   loadSidebar,
@@ -431,12 +432,8 @@ function App() {
       }),
     [],
   )
-  // The Market Internals Score's market and component lines, for every chart, kept
+  // The Market Internals Score's market and lines, and its panel, kept
   const [misPrefs, setMisPrefs] = useState(loadMisPrefs)
-  const chooseMisPrefs = (prefs: MisPrefs) => {
-    setMisPrefs(prefs)
-    saveMisPrefs(prefs)
-  }
   const chooseToastPrefs = useCallback((prefs: ToastPrefs) => {
     setToastPrefs(prefs)
     saveToastPrefs(prefs)
@@ -661,6 +658,8 @@ function App() {
   useEffect(() => saveSidebar(sidebar), [sidebar])
   useEffect(() => saveCompanionPanel(companionPanel), [companionPanel])
   useEffect(() => saveLogs(logsPanel), [logsPanel])
+  // Its first too: off a chart's switch, gone from the layout once that's saved
+  useEffect(() => saveMisPrefs(misPrefs), [misPrefs])
   // What another page kept (or this one read again once the backend was back) is laid in the state
   // here; saving it back keeps nothing new, so the pages don't echo each other (prefs.set)
   useEffect(
@@ -706,8 +705,7 @@ function App() {
     dtes: NO_NUMBERS,
     indicatorStatuses: NOTHING_DRAWN,
     linesShown: true,
-    misShown: false,
-    misPast: null,
+    pastSession: null,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
@@ -1570,15 +1568,22 @@ function App() {
     }, [resetAlerts, resetCompanion]),
   )
 
-  // The market internals (spec 65), only while some chart draws them. Asked
-  // for again when the backend or IB is back
-  const internalsWanted = shownReports.some((report) => report.misShown)
+  // The market internals (spec 65), only while their panel is on the page (spec
+  // 68), folded or not: those of the replay, of the active chart's past session
+  // or of the one in progress. Asked for again when the backend or IB is back
+  const marketSessionShown = panelSession({ replay: replay.chart?.session ?? null, chart: view.pastSession })
+  const internalsWanted = misPrefs.shown && marketSessionShown === null
   const internals = useInternals(
-    { live: internalsWanted, past: shownReports.flatMap((report) => report.misPast ?? []) },
+    { live: internalsWanted, past: misPrefs.shown && marketSessionShown !== null ? [marketSessionShown] : [] },
     replay.chart,
     misPrefs.market,
     `${backendBacks} ${comebacks}`,
   )
+  const marketSource = replay.chart
+    ? internals.replay
+    : marketSessionShown !== null
+      ? internals.past.of(marketSessionShown)
+      : internals.live
 
   // Each message goes to its ticker's data, a candle to the charts of its
   // ticker and interval
@@ -2186,13 +2191,8 @@ function App() {
           orMinutes={activeConfig.orMinutes}
           atrPercents={activeConfig.atrPercents}
           maSources={activeConfig.maSources}
-          mis={activeConfig.mis}
-          misOffer={misMenu({
-            on: activeConfig.mis,
-            contract: activeContract !== null,
-            interval: view.requested.interval,
-          })}
-          misPrefs={misPrefs}
+          marketOpen={misPrefs.shown}
+          onMarket={() => setMisPrefs((before) => ({ ...before, shown: !before.shown }))}
           fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
@@ -2216,8 +2216,6 @@ function App() {
           onLayers={(liquidity) => changeActive({ liquidity })}
           onIndicatorLayers={(indicators) => changeActive({ indicators })}
           onRvolMode={(rvolMode) => changeActive({ rvolMode })}
-          onMis={(mis) => changeActive({ mis })}
-          onMisPrefs={chooseMisPrefs}
           onOrMinutes={(orMinutes) => changeActive({ orMinutes })}
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
@@ -2428,8 +2426,6 @@ function App() {
                 market={market}
                 replay={replay.chart}
                 comebacks={comebacks}
-                internals={internals}
-                misComponents={misPrefs.components}
                 wantsDaily={companion.on}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
@@ -2479,6 +2475,17 @@ function App() {
           }}
         </LayoutGrid>
       </main>
+      {misPrefs.shown && (
+        <MarketPanel
+          source={marketSource}
+          session={marketSessionShown}
+          prefs={misPrefs}
+          onPrefs={setMisPrefs}
+          crosshairs={crosshairs}
+          theme={theme}
+          font={font}
+        />
+      )}
       {replay.chart && (
         <ReplayBar
           session={replay.chart.session}

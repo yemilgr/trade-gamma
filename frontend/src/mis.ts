@@ -1,7 +1,7 @@
-// What the page shows of the Market Internals Score (spec 65): its part of
-// the Indicators menu, which charts draw it, the points each one does and the
-// reading in its legend. The score itself is internals.ts. Pure but for
-// loadMisPrefs and saveMisPrefs.
+// What the page shows of the Market Internals Score (spec 65) in its market
+// panel (spec 68): what's kept of it, the session it shows, its time axis, the
+// points drawn and the reading in its header. The score itself is
+// internals.ts. Pure but for loadMisPrefs and saveMisPrefs.
 
 import {
   MIS_COMPONENTS,
@@ -23,49 +23,68 @@ import { MINUTE } from './replay.ts'
 import { timeET } from './time.ts'
 import type { InternalsNotice, MarketMinute } from './types.ts'
 
-/** What's chosen of the score once for every chart; whether each one shows it is in its ChartConfig. */
+/** What's chosen of the score, and of its panel (spec 68). */
 export type MisPrefs = {
   market: MisMarket
   // Whether the panel has a line for each component too
   components: boolean
+  // The market panel: on the page, and there open or folded to its header
+  shown: boolean
+  open: boolean
+  height: number
 }
 
 // The kept state's key (ADR 0013)
 const KEY = 'internals'
 
+const PANEL_HEIGHT = 150
+const MIN_PANEL_HEIGHT = 90
+
+/** A height as the panel can be: whole pixels, up to a third of the window. */
+export function clampPanelHeight(height: number, windowHeight: number): number {
+  return Math.max(MIN_PANEL_HEIGHT, Math.min(Math.round(height), Math.floor(windowHeight / 3)))
+}
+
+/** Whether a kept layout had the MIS on in some chart, where it was until spec 68. */
+function onInSomeChart(layout: unknown): boolean {
+  const { charts } = (layout && typeof layout === 'object' ? layout : {}) as Record<string, unknown>
+  return Array.isArray(charts) && charts.some((chart) => chart?.mis === true)
+}
+
 /** What was kept, each field with no valid value as at first. */
 export function loadMisPrefs(): MisPrefs {
   const kept = prefs.get(KEY)
-  const { market, components } = (kept && typeof kept === 'object' ? kept : {}) as Record<string, unknown>
-  return { market: MIS_MARKETS.find((each) => each === market) ?? 'NYSE', components: components === true }
+  const { market, components, shown, open, height } = (
+    kept && typeof kept === 'object' ? kept : {}
+  ) as Record<string, unknown>
+  return {
+    market: MIS_MARKETS.find((each) => each === market) ?? 'NYSE',
+    components: components === true,
+    shown: typeof shown === 'boolean' ? shown : onInSomeChart(prefs.get('layout')),
+    open: open !== false,
+    // The window's share is what the panel takes of it, not what's kept
+    height: typeof height === 'number' && Number.isFinite(height) ? Math.max(MIN_PANEL_HEIGHT, height) : PANEL_HEIGHT,
+  }
 }
 
 export function saveMisPrefs(misPrefs: MisPrefs) {
   prefs.set(KEY, misPrefs)
 }
 
+/** The session the panel shows: a past one's date, or null for the one in progress. */
+export function panelSession({ replay, chart }: { replay: string | null; chart: string | null }): string | null {
+  return replay ?? chart
+}
+
+/** The panel's time axis: every minute of a session, whether it has come or not. */
+export function sessionMinutes(open: number, close: number): { time: number }[] {
+  const minutes: { time: number }[] = []
+  for (let time = open; time < close; time += MINUTE) minutes.push({ time })
+  return minutes
+}
+
 /** What each component is called. */
 export const MIS_LABELS: Record<MisComponent, string> = { tick: 'TICK', add: 'ADD', vold: 'VOLD' }
-
-/** Whether a chart draws it, of the session it shows: until then it costs nothing, not even being asked for. */
-export function misShown(chart: {
-  on: boolean
-  contract: boolean
-  // With no ticker yet
-  empty: boolean
-  interval: Interval
-  // The overlays are hidden
-  hidden: boolean
-}): boolean {
-  return chart.on && !chart.contract && !chart.empty && chart.interval !== '1d' && !chart.hidden
-}
-
-/** The menu's switch and what's under it, of a chart; null where it isn't offered. */
-export function misMenu({ on, contract, interval }: { on: boolean; contract: boolean; interval: Interval }) {
-  if (contract) return null
-  const disabled = interval === '1d'
-  return { disabled, note: disabled ? 'not on 1d' : null, optionsDisabled: disabled || !on }
-}
 
 // The side of zero of a number shown, flat if it's shown as zero; none with no number
 export type ReadingTone = 'positive' | 'negative' | 'flat' | 'none'
