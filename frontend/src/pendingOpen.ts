@@ -13,21 +13,20 @@ import {
   formatDollars,
   liveProblem,
   openTitle,
-  withLivePrice,
+  repriced,
   type EntryQuote,
   type OpenPreview,
   type OpenRequest,
   type Side,
 } from './openOrder.ts'
-import { arrivedOn, liveClick, type ChartShown, type Click, type Instrument } from './pendingBracket.ts'
+import { arrivedOn, KINDS, liveClick, NAMES, PREFIXES, type ChartShown, type Click, type Instrument } from './pendingBracket.ts'
 import type { Values } from './settings.ts'
 import type { AccountMessage } from './types.ts'
 
-const KINDS: readonly LegKind[] = ['stop', 'take_profit']
-const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
-const NAMES: Record<LegKind, string> = { stop: 'Stop', take_profit: 'Take profit' }
 const TICK = 0.01
 const CHECKING = 'Checking…'
+/** How long after an answer the preview is asked for again: the account, the Risk and the session move on. */
+export const PREVIEW_EVERY_MS = 10_000
 
 export type PendingOpen = {
   symbol: string
@@ -41,6 +40,9 @@ export type PendingOpen = {
   answered: string | null
   // Why the backend refused that request, null if it took it
   refusal: string | null
+  // What the preview is asked under besides the request (the settings, the market's session…):
+  // when it changes, the answer there is no longer counts
+  basis: string
   // The legs the user added, which the settings don't give: those can be removed
   added: Partial<Record<LegKind, boolean>>
   // The stop is still to be added, at the first price
@@ -70,6 +72,7 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
     preview: null,
     answered: null,
     refusal: null,
+    basis: '',
     added: {},
     needsStop,
     distances,
@@ -98,20 +101,66 @@ export function previewWanted(pending: PendingOpen): OpenRequest | null {
   return requestFor(pending)
 }
 
-// Whether what was asked is still what would be sent
-function isCurrent(pending: PendingOpen, asked: OpenRequest): boolean {
-  return JSON.stringify(asked) === JSON.stringify(requestFor(pending))
+// Whether what was asked, under that basis, is still what would be sent
+function isCurrent(pending: PendingOpen, asked: OpenRequest, basis: string): boolean {
+  return basis === pending.basis && JSON.stringify(asked) === JSON.stringify(requestFor(pending))
 }
 
-export function withPreview(pending: PendingOpen, asked: OpenRequest, preview: OpenPreview): PendingOpen {
-  if (!isCurrent(pending, asked)) return pending
-  return { ...pending, preview, answered: JSON.stringify(asked), refusal: null }
+// The quantity and the legs a Transmit would send, as shown
+function sends(pending: PendingOpen): string {
+  const live = livePreview(pending)
+  return JSON.stringify(live && [live.quantity, live.stop_loss, live.take_profit])
+}
+
+/** The backend's answer; one that changes the quantity or a leg asks LIVE for its first click again. */
+export function withPreview(
+  pending: PendingOpen,
+  asked: OpenRequest,
+  preview: OpenPreview,
+  basis = pending.basis,
+): PendingOpen {
+  if (!isCurrent(pending, asked, basis)) return pending
+  const next = { ...pending, preview, answered: JSON.stringify(asked), refusal: null }
+  return next.confirming === null || sends(next) === sends(pending) ? next : { ...next, confirming: null }
 }
 
 /** The backend refused it: the last preview stays drawn, the reason in the bar. */
-export function previewFailed(pending: PendingOpen, asked: OpenRequest, reason: string): PendingOpen {
-  if (!isCurrent(pending, asked)) return pending
+export function previewFailed(pending: PendingOpen, asked: OpenRequest, reason: string, basis = pending.basis): PendingOpen {
+  if (!isCurrent(pending, asked, basis)) return pending
   return { ...pending, answered: JSON.stringify(asked), refusal: reason, confirming: null }
+}
+
+/**
+ * Asks for the preview now and again `everyMs` after each answer, a refusal
+ * too, which so is retried. Returns how to stop: nothing is heard after.
+ */
+export function pollPreview(
+  ask: () => Promise<OpenPreview>,
+  heard: (preview: OpenPreview) => void,
+  failed: (failure: unknown) => void,
+  everyMs = PREVIEW_EVERY_MS,
+): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout>
+  const run = () => {
+    ask()
+      .then(
+        (preview) => {
+          if (!stopped) heard(preview)
+        },
+        (failure: unknown) => {
+          if (!stopped) failed(failure)
+        },
+      )
+      .finally(() => {
+        if (!stopped) timer = setTimeout(run, everyMs)
+      })
+  }
+  run()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -122,30 +171,40 @@ export function livePreview(pending: PendingOpen): OpenPreview | null {
   const { preview, typed } = pending
   if (preview === null) return null
   const target = typed.take_profit
-  const entry = pending.price ?? preview.entry
-  const worked: OpenPreview = withLivePrice(
+  // Worked out again even at the previewed entry: a leg may have moved
+  const worked = repriced(
     {
       ...preview,
-      // No entry is -1: it is worked out again though only a leg moved
-      entry: -1,
       stop_price: typed.stop ?? null,
       take_profit_price: target ?? null,
       take_profit_multiple: target === undefined ? preview.take_profit_multiple : null,
     },
-    entry,
+    pending.price ?? preview.entry,
   )
   return target === undefined ? worked : { ...worked, take_profit: target }
 }
 
+// The preview there is stays drawn, but Transmit waits for another
+const outdated = (pending: PendingOpen): PendingOpen => ({ ...pending, answered: null, confirming: null })
+
 const connected = (account: AccountMessage | null) => account !== null && account.available && !account.stale
 
 /**
- * The pending Open after the live entry (null keeps the last one) and the
- * account's news. LIVE asks for its first click again with IB lost or a leg red.
+ * The pending Open after the live entry (null keeps the last one), the
+ * account's news and what the preview is asked under (`basis`). With another
+ * basis or IB lost the preview no longer counts: Transmit waits for a new one.
+ * LIVE asks for its first click again then, and with a leg red.
  */
-export function syncOpen(pending: PendingOpen, price: number | null, account: AccountMessage | null): PendingOpen {
+export function syncOpen(
+  pending: PendingOpen,
+  price: number | null,
+  account: AccountMessage | null,
+  basis = pending.basis,
+): PendingOpen {
   if (pending.sending) return pending
   let next = price === null || price === pending.price ? pending : { ...pending, price }
+  if (basis !== next.basis) next = outdated({ ...next, basis })
+  if (!connected(account) && next.answered !== null) next = outdated(next)
   if (next.needsStop && next.price !== null) next = addLeg({ ...next, needsStop: false }, 'stop')
   if (next.confirming === null) return next
   const red = openLegs(next).some((leg) => leg.refusal !== null)
@@ -172,7 +231,8 @@ export type OpenLeg = {
 function sideRefusal(side: Side, kind: LegKind, price: number, entry: number): string | null {
   const below = (side === 'long') === (kind === 'stop')
   if (below ? price < entry : price > entry) return null
-  return `${NAMES[kind]} ${formatDollars(price)} must be ${below ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
+  const name = NAMES[kind].replace(/^./, (first) => first.toUpperCase())
+  return `${name} ${formatDollars(price)} must be ${below ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
 }
 
 /** The lines of the legs, the stop first. */
@@ -245,7 +305,7 @@ export function removeLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
 
 /** The bar by the entry line: what would be sent, what to warn of, and Transmit. */
 export type OpenBar = {
-  mode: 'PAPER' | 'LIVE' | null
+  mode: 'paper' | 'live' | null
   quantity: string | null
   cost: string | null
   risk: string | null
@@ -277,7 +337,7 @@ export function openBar(
   const live = livePreview(pending)
   const reason = pending.sending ? null : blockedBy(pending, account, mode)
   return {
-    mode: mode === null ? null : mode === 'paper' ? 'PAPER' : 'LIVE',
+    mode,
     quantity: live && live.quantity.toLocaleString('en-US'),
     cost: live && formatDollars(live.cost),
     risk: live && describeRisk(live),
@@ -312,9 +372,9 @@ export function transmit(
   return { pending: { ...pending, confirming: null, sending: true }, send: requestFor(pending) }
 }
 
-/** The backend or IB refused it: still there to try again. */
+/** The backend or IB refused it: still there to try again, once previewed anew. */
 export function sendFailed(pending: PendingOpen): PendingOpen {
-  return { ...pending, sending: false }
+  return outdated({ ...pending, sending: false })
 }
 
 /** The notice for a Transmit that was refused. */
@@ -350,11 +410,12 @@ export function settlePlacedOpen<T extends PlacedOpen>(
   price: number | null,
   account: AccountMessage | null,
   shown: ChartShown | null,
+  basis: string,
 ): T | null {
   if (placed.pending.sending) return placed
   const arrived = shown === null ? null : arrivedOn(instrumentOf(placed.pending), placed, shown)
   if (arrived === null) return null
-  const pending = syncOpen(placed.pending, price, account)
+  const pending = syncOpen(placed.pending, price, account, basis)
   return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
 }
 
@@ -373,6 +434,15 @@ export function openTicketOf(effective: Values): { onChart: boolean; needsStop: 
     onChart: effective.order_ticket === 'chart',
     needsStop: typeof effective.order_risk_percent === 'number' && !effective.order_sl_percent,
   }
+}
+
+/**
+ * The quote to keep as an Open is started on `symbol`, `watched` being what
+ * the pending Open before it quoted. The same watch isn't asked again and the
+ * backend sends only changes, so its quote stays; any other is old news.
+ */
+export function quoteAfterStart(quote: EntryQuote | null, watched: string | null, symbol: string): EntryQuote | null {
+  return watched === symbol ? quote : null
 }
 
 /** What its chart draws: the entry, the legs and the zones between them; null with no entry yet. */

@@ -645,7 +645,12 @@ export function liveProblem(preview: OpenPreview): string | null {
 export function withLivePrice(preview: OpenPreview, price: number | null): OpenPreview {
   if (price === null) return preview
   const entry = preview.option ? onTick(price, preview.tick) : price
-  if (entry === preview.entry) return preview
+  return entry === preview.entry ? preview : repriced(preview, price)
+}
+
+/** As `withLivePrice`, worked out again even at the preview's own entry: a typed price may have moved. */
+export function repriced(preview: OpenPreview, price: number): OpenPreview {
+  const entry = preview.option ? onTick(price, preview.tick) : price
   const { side, tick, risk, caps, take_profit_multiple: multiple } = preview
   const multiplier = preview.option ? 100 : 1
   const stop = preview.stop_price ?? legPrice(side, entry, preview.stop_loss_percent, -1, tick)

@@ -23,9 +23,10 @@ import { optionTick, snapToTick } from './orderLines.ts'
 import { protectionOf, type ProtectRequest } from './protectiveOrders.ts'
 import type { AccountMessage, BracketPreview, OrderRow, PositionRow, ProtectPreview } from './types.ts'
 
-const KINDS: readonly LegKind[] = ['stop', 'take_profit']
-const NAMES: Record<LegKind, string> = { stop: 'stop', take_profit: 'take profit' }
-const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
+// A pending thing's legs, the stop first, as a pending Open has them too
+export const KINDS: readonly LegKind[] = ['stop', 'take_profit']
+export const NAMES: Record<LegKind, string> = { stop: 'stop', take_profit: 'take profit' }
+export const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
 const MIN_PRICE = 0.01
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const NOT_CONNECTED = 'IB is not connected'

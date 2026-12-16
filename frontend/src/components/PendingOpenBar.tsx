@@ -58,7 +58,7 @@ export function PendingOpenBar({
     <div className="pending-bar pending-open-bar" style={{ top }} role="group" aria-label={`Pending ${title}`}>
       <span className={`term term-${shown.side}`}>{title}</span>
       <TransmitRow
-        mode={bar.mode === null ? null : bar.mode === 'PAPER' ? 'paper' : 'live'}
+        mode={bar.mode}
         label={bar.label}
         disabled={bar.disabled}
         sending={bar.sending}

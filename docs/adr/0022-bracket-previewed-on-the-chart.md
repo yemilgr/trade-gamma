@@ -1,6 +1,6 @@
 # 22. A holding's Bracket is previewed on the chart and sent with Transmit
 
-Date: 2026-12-10 · Status: accepted · Amends 0015 in "a Bracket dialog"
+Date: 2026-12-10 · Status: accepted, amended by 0027 · Amends 0015 in "a Bracket dialog"
 
 ## Context
 

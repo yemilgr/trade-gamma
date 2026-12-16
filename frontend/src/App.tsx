@@ -104,8 +104,10 @@ import {
   newPendingOpen,
   openFailureNotice,
   openTicketOf,
+  pollPreview,
   previewFailed,
   previewWanted,
+  quoteAfterStart,
   removeLeg as removeOpenLeg,
   sendFailed as openSendFailed,
   settlePlacedOpen,
@@ -2040,8 +2042,8 @@ function App() {
     const pending = newPendingOpen({ symbol, side: kind, needsStop: openTicket.needsStop, distances: loadRemembered() })
     bracketAsks.drop()
     setBracket(null)
-    // A quote heard before is old news
-    setEntryQuote(null)
+    const watched = placedOpen?.pending.symbol ?? null
+    setEntryQuote((quote) => quoteAfterStart(quote, watched, symbol))
     putDrawingToolAway()
     const from = chartShownAt(active)!
     const arrived = chartShows(instrumentOf(pending), from)
@@ -2061,6 +2063,9 @@ function App() {
   // It follows the quote and the account, and goes once its chart shows something else
   const openQuote =
     openWatched !== null && quoteIsOf(entryQuote, { symbol: openWatched, con_id: null }) ? entryQuote : null
+  // What the preview is asked under: the settings (saved here or by another page, and whether
+  // the backend has them), the market's session and the backend's connection
+  const previewBasis = JSON.stringify([settings, settingsUnsaved, marketSession, status])
   const settledOpen =
     placedOpen &&
     settlePlacedOpen(
@@ -2068,6 +2073,7 @@ function App() {
       livePrice(placedOpen.pending.side, openQuote),
       shownAccount,
       chartShownAt(placedOpen.chart),
+      previewBasis,
     )
   if (settledOpen !== placedOpen) setPlacedOpen(settledOpen)
 
@@ -2081,20 +2087,22 @@ function App() {
     })
   }, [])
 
-  // The backend's preview of it, asked again for other legs, and with IB back
+  // The backend's preview of it, asked again for other legs or another basis, with IB back and
+  // every so often
   const previewAsked = placedOpen && !placedOpen.pending.sending ? previewWanted(placedOpen.pending) : null
   const previewKey =
     previewAsked && shownAccount?.available && !shownAccount.stale
-      ? `${placedOpen!.id}|${JSON.stringify(previewAsked)}`
+      ? `${placedOpen!.id}|${placedOpen!.pending.basis}|${JSON.stringify(previewAsked)}`
       : null
   useEffect(() => {
     if (previewKey === null) return
-    const [id, asked] = [placedOpen!.id, previewAsked!]
-    previewOpen(asked).then(
-      (preview) => changeOpen(id, (pending) => withPreview(pending, asked, preview)),
-      (failure: unknown) => changeOpen(id, (pending) => previewFailed(pending, asked, reasonOf(failure))),
+    const [id, asked, basis] = [placedOpen!.id, previewAsked!, placedOpen!.pending.basis]
+    return pollPreview(
+      () => previewOpen(asked),
+      (preview) => changeOpen(id, (pending) => withPreview(pending, asked, preview, basis)),
+      (failure) => changeOpen(id, (pending) => previewFailed(pending, asked, reasonOf(failure), basis)),
     )
-    // Asked again only for another request
+    // Started again only for another request or basis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey, changeOpen])
 

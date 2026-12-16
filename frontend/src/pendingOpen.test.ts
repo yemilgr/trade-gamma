@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { DEFAULTS } from './bracket.ts'
 import { drawnOn, type ChartShown } from './pendingBracket.ts'
 import {
@@ -8,6 +8,8 @@ import {
   discardOpen,
   openDrawn,
   openTicketOf,
+  pollPreview,
+  quoteAfterStart,
   instrumentOf,
   settlePlacedOpen,
   openBar,
@@ -186,7 +188,7 @@ describe('the bar', () => {
   test('says what would be sent', () => {
     const quote = { symbol: 'SPY', con_id: null, bid: 99.98, ask: 100, last: 100, mid: 99.99, subscribed: true, stale: false }
     expect(bar(previewed({ ...PREVIEW, caps: { budget: 1500, buying_power: null } }), { quote })).toEqual({
-      mode: 'PAPER',
+      mode: 'paper',
       quantity: '15',
       cost: '$1,500.00',
       risk: '$100.00 (1%) · $5.00/share',
@@ -278,7 +280,7 @@ describe('Transmit', () => {
 describe('where it is, and when it is discarded', () => {
   const ticker = { contract: null, symbol: 'SPY', session: null }
   const placed = { pending: previewed(), chart: 0, arrived: true }
-  const settle = (shown: ChartShown | null, from = placed) => settlePlacedOpen(from, 100, ACCOUNT, shown)
+  const settle = (shown: ChartShown | null, from = placed) => settlePlacedOpen(from, 100, ACCOUNT, shown, '')
 
   test('stays while its chart shows the ticker’s latest session', () => {
     expect(settle(ticker)).toBe(placed)
@@ -301,7 +303,7 @@ describe('where it is, and when it is discarded', () => {
   })
 
   test('keeps the price and LIVE’s state up to date there', () => {
-    expect(settlePlacedOpen(placed, 101, ACCOUNT, ticker)?.pending.price).toBe(101)
+    expect(settlePlacedOpen(placed, 101, ACCOUNT, ticker, '')?.pending.price).toBe(101)
   })
 
   test('✕ and Escape discard it, unless it is being sent', () => {
@@ -355,4 +357,85 @@ test('LIVE’s first click expires', () => {
 test('a leg held at a price is drawn there, added if there is none', () => {
   expect(legs(legAt(previewed(), 'stop', 96))).toEqual([['stop', 96], ['take_profit', 110]])
   expect(legs(legAt(previewed(BARE), 'take_profit', 107))).toEqual([['take_profit', 107]])
+})
+
+describe('a preview known to be outdated', () => {
+  const arm = (pending: PendingOpen) => transmit(pending, ACCOUNT, 'live', { at: 0, detail: 1 }).pending
+  const answer = (pending: PendingOpen, preview: OpenPreview) => withPreview(pending, previewWanted(pending)!, preview)
+
+  test('blocks Transmit when what it was asked under changes, until answered anew', () => {
+    const changed = syncOpen(arm(previewed()), 100, ACCOUNT, 'post')
+    expect(changed.confirming).toBeNull()
+    // Still drawn and sized meanwhile
+    expect(bar(changed)).toMatchObject({ disabled: true, reason: 'Checking…', quantity: '20' })
+    expect(bar(answer(changed, PREVIEW))).toMatchObject({ disabled: false, reason: null })
+  })
+
+  test('does not take an answer asked before the change', () => {
+    const changed = syncOpen(previewed(), 100, ACCOUNT, 'post')
+    expect(withPreview(changed, previewWanted(changed)!, PREVIEW, '')).toBe(changed)
+    expect(previewFailed(changed, previewWanted(changed)!, 'no', '')).toBe(changed)
+  })
+
+  test('is what there is once IB is back', () => {
+    const lost = syncOpen(previewed(), 100, { ...ACCOUNT, stale: true } as AccountMessage)
+    expect(bar(syncOpen(lost, 100, ACCOUNT))).toMatchObject({ disabled: true, reason: 'Checking…' })
+  })
+
+  test('is what there is after a refused send', () => {
+    const { pending } = transmit(previewed(), ACCOUNT, 'paper', { at: 0, detail: 1 })
+    expect(bar(sendFailed(pending))).toMatchObject({ disabled: true, reason: 'Checking…' })
+  })
+
+  test('a chart settling it carries the change', () => {
+    const placed = { pending: previewed(), chart: 0, arrived: true }
+    const ticker = { contract: null, symbol: 'SPY', session: null }
+    const settled = settlePlacedOpen(placed, 100, ACCOUNT, ticker, 'post')
+    expect(bar(settled!.pending).reason).toBe('Checking…')
+  })
+
+  test('a refresh disarms LIVE only if the quantity or a leg changed', () => {
+    const armed = arm(previewed())
+    expect(answer(armed, PREVIEW).confirming).toBe(0)
+    expect(answer(armed, { ...PREVIEW, risk: { dollars: 50, percent: 1 } }).confirming).toBeNull()
+    expect(answer(armed, { ...PREVIEW, take_profit_percent: 8, take_profit: 108 }).confirming).toBeNull()
+  })
+})
+
+describe('asking for the preview', () => {
+  test('asks now, then every so often, a refusal included, until stopped', async () => {
+    vi.useFakeTimers()
+    const heard: unknown[] = []
+    const answers = [() => Promise.reject<OpenPreview>('no'), () => Promise.resolve(PREVIEW)]
+    let asked = 0
+    const stop = pollPreview(
+      () => answers[Math.min(asked++, 1)](),
+      (preview) => heard.push(preview),
+      (failure) => heard.push(failure),
+      1000,
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(heard).toEqual(['no'])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(heard).toEqual(['no', PREVIEW])
+    stop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(asked).toBe(2)
+    vi.useRealTimers()
+  })
+
+  test('hears nothing answered after being stopped', async () => {
+    const heard: unknown[] = []
+    pollPreview(() => Promise.resolve(PREVIEW), (preview) => heard.push(preview), () => {})()
+    await Promise.resolve()
+    expect(heard).toEqual([])
+  })
+})
+
+test('starting again on the symbol already quoted keeps its quote, which no tick may resend', () => {
+  const quote = { symbol: 'SPY', con_id: null, bid: 99, ask: 100, last: 100, mid: 99.5, subscribed: true, stale: false }
+  expect(quoteAfterStart(quote, 'SPY', 'SPY')).toBe(quote)
+  // Another watch, or none: the backend sends the quote again
+  expect(quoteAfterStart(quote, 'QQQ', 'SPY')).toBeNull()
+  expect(quoteAfterStart(quote, null, 'SPY')).toBeNull()
 })

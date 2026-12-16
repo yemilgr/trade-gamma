@@ -432,6 +432,12 @@ type LegDrag = { id: number; kind: LegKind; raw: number }
 // under the pointer once it has moved far enough to be dragged
 type ButtonPress = { id: number; kind: LegKind; from: { x: number; y: number }; raw: number | null }
 
+// A pending Open as drawn, with a leg held at a price if one is
+function openBracket(open: OpenOnChart, held: { kind: LegKind; raw: number } | null): DrawnBracket | null {
+  const drawn = openDrawn(held ? legAt(open.pending, held.kind, held.raw) : open.pending)
+  return drawn && { id: open.id, ...drawn }
+}
+
 /** The one thing pending on the chart, a Bracket or an Open, as it is drawn and worked. */
 type PendingLines = {
   id: number
@@ -448,13 +454,10 @@ function bracketDrawn(pending: PendingBracket): DrawnBracket {
 
 function pendingLines(bracket: BracketOnChart | null, open: OpenOnChart | null): PendingLines | null {
   if (open) {
-    const { id, pending } = open
+    const { id } = open
     return {
       id,
-      drawn: (drag) => {
-        const drawn = openDrawn(drag ? legAt(pending, drag.kind, drag.raw) : pending)
-        return drawn && { id, ...drawn }
-      },
+      drawn: (drag) => openBracket(open, drag),
       onDrag: (kind, raw) => open.onDrag(id, kind, raw),
       onRemove: (kind) => open.onRemove(id, kind),
     }
@@ -486,10 +489,7 @@ function buttonLegs(open: OpenOnChart | null, legs: EntryLegsOnChart | null): Bu
       id,
       name: pending.symbol,
       kinds: missingLegs(pending),
-      dragged: (kind, raw) => {
-        const drawn = openDrawn(legAt(pending, kind, raw))
-        return drawn && { id, ...drawn }
-      },
+      dragged: (kind, raw) => openBracket(open, { kind, raw }),
       onAdd,
     }
   }
