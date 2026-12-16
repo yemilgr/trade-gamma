@@ -46,6 +46,8 @@ npm run typecheck
 npm test               # vitest: the symbol's ticker (src/symbol.ts), the times (src/time.ts), the backend's answers (src/backend.ts), the status pill (src/status.ts), the GEX bars (src/bars.ts), the level lines (src/levels.ts), the settings (src/settings.ts), the light and dark looks (src/theme.ts), the chart intervals it shows on (src/intervals.ts) and what it has of each ticker on the charts (src/tickers.ts)
 ```
 
+`tradingview/pine/trade-gamma-gex.pine` is the same profile as a Pine v6 indicator, with no backend: paste it into TradingView's Pine editor. It repeats `backend/src/gex.py`'s formulas, so change both.
+
 ## Architecture
 
 The module-by-module reference (backend, frontend, how each spec's feature is built) is in `docs/ARCHITECTURE.md`. It is long: read the entries for the module you are about to change (grep it by file name) before editing, and keep it up to date when you change a module's behaviour.

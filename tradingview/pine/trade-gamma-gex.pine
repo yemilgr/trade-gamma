@@ -1,0 +1,734 @@
+//@version=6
+// TradeGamma GEX: the app's gamma exposure profile as a TradingView indicator, with no backend.
+//
+// Pine has no option chain, so the contracts are asked for one by one (OPRA, in a loop of
+// request.security) and the profile is worked out here with the app's formulas (backend/src/gex.py):
+//   GEX          = ±gamma × N × 100 × spot² × 0.01 ($ per 1% move), + for calls, − for puts
+//   bars         = each strike's net GEX of the 1st expiration
+//   major levels = each expiration's strikes with the largest positive and the most negative net
+//   zero gamma   = where the net changes sign between strikes, the crossing nearest the spot
+//   expected move = spot × ATM IV × √T, T never less than a regular session
+// What differs from the app:
+//   - The gamma is Black-Scholes', from the IV of each contract's last price, not IB's.
+//   - TradingView has no open interest for options: "OI est." is the volume of the sessions before.
+//   - Where the chart's price is an index's or delayed, the spot is the one the options imply.
+//   - A script has few requests (40 on most plans), so by default they all go to the 1st expiration,
+//     9 strikes a side; the 2nd is a setting.
+//   - Expired contracts disappear, so before the open it's today's expiration with the last session's
+//     volume and closing prices, where the app still shows the last session's profile.
+// Needs OPRA data. It shows the present only: it's of no use in bar replay.
+
+indicator("TradeGamma GEX", shorttitle = "TG GEX", overlay = true, dynamic_requests = true, max_lines_count = 500, max_labels_count = 500)
+
+// ── Inputs ──────────────────────────────────────────────────────────────────────────────────────
+
+VOL = "VOL"
+OI = "OI est."
+BOTH = "VOL + OI est."
+AUTO = "Auto"
+
+G_SHOW = "Profile"
+metricIn = input.string(VOL, "Metric", options = [VOL, OI, BOTH], group = G_SHOW, tooltip = "VOL: the session's volume.\n\nOI est.: the volume of the sessions before it, an estimate, as TradingView has no open interest for options. It won't match the real one.\n\nVOL + OI est.: composite bars, VOL on the edge and OI est. beyond, each on its own scale, so a bar's length isn't dollars. Both metrics' major levels, and no zero gamma.")
+showBars = input.bool(true, "Bars", group = G_SHOW)
+showFirst = input.bool(true, "Major levels, 1st expiration", group = G_SHOW)
+showNext = input.bool(true, "Major levels, 2nd expiration", group = G_SHOW)
+showZero = input.bool(true, "Zero gamma", group = G_SHOW)
+showZones = input.bool(true, "Gamma zones", group = G_SHOW, tooltip = "Green above the zero gamma and red below it; none with the zero gamma off.")
+showMove = input.bool(true, "Expected move, 1st expiration", group = G_SHOW)
+priorDays = input.int(10, "OI est.: sessions added up", minval = 1, maxval = 30, group = G_SHOW)
+
+G_DATA = "Options"
+firstOtm = input.int(9, "1st expiration: strikes each side", minval = 2, maxval = 30, group = G_DATA, tooltip = "Out of the money: puts below the spot, calls above it, both at it. 9 a side is 20 contracts.")
+firstItm = input.int(9, "1st expiration: nearest strikes with both sides", minval = 0, maxval = 30, group = G_DATA, tooltip = "The in-the-money contract trades too, above all where the spot has been today: for this many strikes a side it's asked for as well. 9 a side is 18 contracts more.")
+nextOtm = input.int(0, "2nd expiration: strikes each side", minval = 0, maxval = 30, group = G_DATA, tooltip = "0 leaves this expiration out: every request goes to the 1st, whose levels weigh far more during the session. It only gives its major levels.\n\nTo see them, either share the requests out (6 strikes and 5 with both sides for the 1st, 6 and 1 for the 2nd), or add another copy of the indicator, as each copy has its own requests: 2 and 0 for the 1st, 8 and 8 for the 2nd, and only the 2nd's major levels shown.")
+nextItm = input.int(1, "2nd expiration: nearest strikes with both sides", minval = 0, maxval = 30, group = G_DATA, tooltip = "Only with strikes of the 2nd expiration. 1 a side is 2 contracts more.")
+maxRequests = input.int(40, "Request limit of your plan", minval = 10, maxval = 64, group = G_DATA, tooltip = "How many symbols a script may ask for: 40, or 64 on Ultimate. Over it, strikes are dropped, the 2nd expiration's first.")
+stepIn = input.float(0, "Strike spacing (0 = auto)", minval = 0, step = 0.5, group = G_DATA, tooltip = "Auto: 1 for SPY, QQQ and IWM, 5 for SPX and RUT, 10 for NDX; for the rest, found when the chart loads by asking for strikes near the spot: 0.5 or 1 under 50, and 1, 2.5 or 5 above.")
+DAILY = "Every day"
+MWF = "Mon, Wed, Fri"
+WEEKLY = "Fridays"
+cadenceIn = input.string(AUTO, "Expirations", options = [AUTO, DAILY, MWF, WEEKLY], group = G_DATA, tooltip = "Auto: every day for SPY, QQQ, IWM, SPX, NDX and RUT; for the rest, the nearest one that has contracts, found when the chart loads: today's, the next Monday, Wednesday or Friday, the next Friday, or the monthly one.")
+rootIn = input.string("", "Option root (empty = auto)", group = G_DATA, tooltip = "The ticker the contracts are listed under: SPXW for SPX, for example.")
+floorMinutes = input.int(15, "Least minutes to expiration", minval = 1, maxval = 60, group = G_DATA, tooltip = "Keeps the 0DTE gamma from blowing up into the close.")
+
+G_LOOK = "Look"
+LEFT = "Session start"
+RIGHT = "Beside the bars"
+barWidth = input.int(40, "Longest bar (candles)", minval = 5, maxval = 300, group = G_LOOK, tooltip = "The bars sit to the right of the last candle: give the chart some right margin (Settings → Canvas → Margins, or drag it to the left).")
+barGap = input.int(4, "Gap from the last candle (candles)", minval = 0, maxval = 100, group = G_LOOK)
+labelSide = input.string(LEFT, "Level labels", options = [LEFT, RIGHT], group = G_LOOK)
+themeIn = input.string(AUTO, "Theme", options = [AUTO, "Light", "Dark"], group = G_LOOK)
+showLegend = input.bool(true, "Legend", group = G_LOOK, inline = "legend")
+legendAt = input.string("Top right", "", options = ["Top right", "Top left", "Bottom right", "Bottom left"], group = G_LOOK, inline = "legend")
+
+// ── Colors: the extension's palette (tradingview/src/theme.ts) ──────────────────────────────────
+
+luminance = 0.2126 * color.r(chart.bg_color) + 0.7152 * color.g(chart.bg_color) + 0.0722 * color.b(chart.bg_color)
+dark = themeIn == AUTO ? luminance < 128 : themeIn == "Dark"
+volPos = dark ? #3fb68b : #0b8a5c
+volNeg = dark ? #e05561 : #d1343f
+oiPos = dark ? #4d84f0 : #2962ff
+oiNeg = dark ? #f0883e : #d9650f
+moveColor = dark ? #6b7280 : #5d6470
+zeroColor = dark ? #e8eaed : #131722
+surface = dark ? #131722 : #ffffff
+textColor = dark ? #e8eaed : #131722
+warnColor = dark ? #f0b429 : #b7791f
+barTransp = dark ? 25 : 20
+
+metricColor(bool isVol, bool positive) =>
+    isVol ? (positive ? volPos : volNeg) : (positive ? oiPos : oiNeg)
+
+// ── Sessions and expirations ────────────────────────────────────────────────────────────────────
+
+ET = "America/New_York"
+DAY = 86400000
+MINUTE = 60000
+YEAR_MINUTES = 525600.0
+
+dateOf(int t) =>
+    year(t, ET) * 10000 + month(t, ET) * 100 + dayofmonth(t, ET)
+
+// An hour of t's New York day
+at(int t, int h, int m) =>
+    timestamp(ET, year(t, ET), month(t, ET), dayofmonth(t, ET), h, m)
+
+// NYSE's full-day closes
+var array<int> HOLIDAYS = array.from(
+     20260101, 20260119, 20260216, 20260403, 20260525, 20260619, 20260703, 20260907, 20261126, 20261225,
+     20270101, 20270118, 20270215, 20270326, 20270531, 20270618, 20270705, 20270906, 20271125, 20271224,
+     20280117, 20280221, 20280414, 20280529, 20280619, 20280704, 20280904, 20281123, 20281225)
+
+tradingDay(int t) =>
+    dow = dayofweek(t, ET)
+    dow != dayofweek.saturday and dow != dayofweek.sunday and not HOLIDAYS.includes(dateOf(t))
+
+// The nearest trading day from noon of t's day, that day included, going by dir days (1 or -1)
+tradingDayFrom(int t, int dir) =>
+    int day = at(t, 12, 0)
+    for i = 0 to 7
+        if tradingDay(day)
+            break
+        day += dir * DAY
+    day
+
+// The last session that has opened by t
+sessionAt(int t) =>
+    tradingDayFrom(t >= at(t, 9, 30) ? t : t - DAY, -1)
+
+// Whether contracts expire on a day. One whose Friday (or Monday…) is a holiday expires the trading day before
+expiresOn(int day, string cadence) =>
+    bool yes = false
+    if tradingDay(day)
+        if cadence == DAILY
+            yes := true
+        else
+            int d = day
+            for i = 0 to 4
+                dow = dayofweek(d, ET)
+                if dow == dayofweek.friday or (cadence == MWF and (dow == dayofweek.monday or dow == dayofweek.wednesday))
+                    yes := true
+                    break
+                d += DAY
+                // Only past days with no session
+                if tradingDay(d) or dayofweek(d, ET) == dayofweek.saturday
+                    break
+    yes
+
+// The first expiration from a day on, it included
+expirationFrom(int t, string cadence) =>
+    int day = at(t, 12, 0)
+    for i = 0 to 13
+        if expiresOn(day, cadence)
+            break
+        day += DAY
+    day
+
+// The monthly one, of the third Friday, from a day on
+monthlyFrom(int t) =>
+    int day = expirationFrom(t, WEEKLY)
+    for i = 0 to 5
+        if dayofmonth(day, ET) >= 15 and dayofmonth(day, ET) <= 21
+            break
+        day := expirationFrom(day + DAY, WEEKLY)
+    day
+
+// ── The underlying ──────────────────────────────────────────────────────────────────────────────
+
+isNq = syminfo.root == "NQ" or syminfo.root == "MNQ"
+isEs = syminfo.root == "ES" or syminfo.root == "MES"
+converted = syminfo.type == "futures" and (isNq or isEs)
+tickerName = converted ? (isNq ? "QQQ" : "SPY") : syminfo.ticker
+root = rootIn != "" ? rootIn : tickerName == "SPX" ? "SPXW" : tickerName == "NDX" ? "NDXP" : tickerName == "RUT" ? "RUTW" : str.replace_all(tickerName, ".", "")
+
+// Set, or known for the tickers that expire every day; "" if it's to be found
+knownCadence() =>
+    switch root
+        "SPY" => DAILY
+        "QQQ" => DAILY
+        "IWM" => DAILY
+        "SPXW" => DAILY
+        "NDXP" => DAILY
+        "RUTW" => DAILY
+        => ""
+cadence = cadenceIn == AUTO ? knownCadence() : cadenceIn
+
+// On a future's chart, the ETF's price from its daily candle, which is live even where the future's are
+// delayed, and the future's for each of its dollars: averaged over the candles in which both traded and
+// held while the ETF is closed, so the levels don't move with the future
+var float spot = na
+var float ratio = 1.0
+if converted
+    etfSymbol = isNq ? "NASDAQ:QQQ" : "AMEX:SPY"
+    [etf, etfTime] = request.security(etfSymbol, timeframe.period, [close, time], ignore_invalid_symbol = true)
+    if not na(etf) and etfTime == time
+        ratio := ratio == 1.0 ? close / etf : ratio + (close / etf - ratio) * 2 / 31
+    spot := request.security(etfSymbol, "D", close, ignore_invalid_symbol = true, lookahead = barmerge.lookahead_on)
+else if session.ismarket or na(spot)
+    spot := close
+
+// The strikes' spacing of the tickers whose one is known; na for the rest
+knownStep() =>
+    switch root
+        "SPY" => 1.0
+        "QQQ" => 1.0
+        "IWM" => 1.0
+        "SPXW" => 5.0
+        "RUTW" => 5.0
+        "NDXP" => 10.0
+        => float(na)
+
+// ── Black-Scholes, with no rates or dividends ───────────────────────────────────────────────────
+
+density(float x) =>
+    math.exp(-x * x / 2) / math.sqrt(2 * math.pi)
+
+// Abramowitz & Stegun 26.2.17
+cumulative(float x) =>
+    t = 1 / (1 + 0.2316419 * math.abs(x))
+    tail = density(x) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    x >= 0 ? 1 - tail : tail
+
+optionPrice(float s, float k, float t, float iv, bool call) =>
+    sd = iv * math.sqrt(t)
+    d1 = math.log(s / k) / sd + sd / 2
+    callPrice = s * cumulative(d1) - k * cumulative(d1 - sd)
+    call ? callPrice : callPrice - s + k
+
+gammaOf(float s, float k, float t, float iv) =>
+    sd = iv * math.sqrt(t)
+    density(math.log(s / k) / sd + sd / 2) / (s * sd)
+
+// The IV a price implies, by bisection; na with no time value in it
+impliedVol(float price, float s, float k, float t, bool call) =>
+    float iv = na
+    if not na(price) and price > math.max(call ? s - k : k - s, 0)
+        float lowIv = 0.01
+        float highIv = 5.0
+        for i = 1 to 30
+            mid = (lowIv + highIv) / 2
+            if optionPrice(s, k, t, mid, call) > price
+                highIv := mid
+            else
+                lowIv := mid
+        iv := highIv > 4.99 or lowIv < 0.0101 ? na : (lowIv + highIv) / 2
+    iv
+
+// ── The contracts ───────────────────────────────────────────────────────────────────────────────
+
+// The date of a trading day, as time_tradingday gives it: 00:00 UTC
+tradingDate(int t) =>
+    year(t, "UTC") * 10000 + month(t, "UTC") * 100 + dayofmonth(t, "UTC")
+
+// In a contract's daily bars: the last two, each with its day and the volume of the n before it, and the
+// volume of the last n. The day is the trading day's: SPXW's bar opens the evening before
+dailyBars(int n) =>
+    float last = 0
+    float before = 0
+    float before2 = 0
+    for i = 0 to n - 1
+        last += nz(volume[i])
+        before += nz(volume[i + 1])
+        before2 += nz(volume[i + 2])
+    [tradingDate(time_tradingday), close, nz(volume), before, tradingDate(time_tradingday[1]), close[1], nz(volume[1]), before2, last]
+
+// A contract's price and volume in a session (na and 0 if it didn't trade), the volume of those before
+// it, and whether TradingView has the contract
+contractOf(string symbol, int sess) =>
+    [d0, p0, v0, b0, d1, p1, v1, b1, n0] = request.security(symbol, "D", dailyBars(priorDays), ignore_invalid_symbol = true, lookahead = barmerge.lookahead_on)
+    float price = na
+    float vol = 0
+    float prior = 0
+    if not na(d0)
+        if d0 == sess
+            price := p0
+            vol := v0
+            prior := b0
+        else if d0 < sess
+            prior := n0
+        else if not na(d1) and d1 == sess
+            price := p1
+            vol := v1
+            prior := b1
+    [price, vol, prior, not na(d0)]
+
+// The first expiration from a day on, it included, that has contracts, and how many that don't exist were
+// asked for: a ticker's expirations aren't told by anything else (MU has them on Mondays and Wednesdays
+// too). It asks for a strike that every spacing has, among the profile's own
+nearestExpiration(int from, float price, int sess) =>
+    round = price >= 500 ? 10 : price >= 25 ? 5 : 1
+    strike = str.tostring(math.max(math.round(price / round), 1) * round, "0.0##")
+    int day = na
+    int missed = 0
+    for i = 0 to 3
+        candidate = i == 3 ? monthlyFrom(from) : expirationFrom(from, i == 0 ? DAILY : i == 1 ? MWF : WEEKLY)
+        if na(day) or candidate != day
+            day := candidate
+            [p, v, o, listed] = contractOf("OPRA:" + root + str.format_time(day, "yyMMdd", ET) + "C" + strike, sess)
+            if listed
+                break
+            missed += 1
+    [day, missed]
+
+// The spacing of the strikes near a price, which a stock's price doesn't tell (NVDA's went from 2.5 to 1),
+// and how many contracts were asked for that don't exist: those that do are among the profile's own
+stepNear(float price, int expiration, int sess) =>
+    float found = na
+    int missed = 0
+    code = "OPRA:" + root + str.format_time(expiration, "yyMMdd", ET) + "C"
+    if price < 50
+        [p, v, o, listed] = contractOf(code + str.tostring(math.floor(price) + 0.5, "0.0##"), sess)
+        found := listed ? 0.5 : 1.0
+        missed += listed ? 0 : 1
+    else
+        // Strikes that only a spacing of 1 has, and then only one of 2.5
+        five = math.round(price / 5) * 5
+        [p, v, o, listed] = contractOf(code + str.tostring(five + (price < five ? -1 : 1), "0.0##"), sess)
+        if listed
+            found := 1.0
+        else
+            [p2, v2, o2, listed2] = contractOf(code + str.tostring(math.floor(price / 5) * 5 + 2.5, "0.0##"), sess)
+            found := listed2 ? 2.5 : 5.0
+            missed += listed2 ? 1 : 2
+    [found, missed]
+
+// Whether the chart's price can't be relied on to be the options': an index's or a chart's whose candles
+// are delayed, with no subscription to its exchange, while the options' prices are live
+delayedSpot() =>
+    opening = at(timenow, 9, 30)
+    late = timeframe.isintraday and timenow - last_bar_time > timeframe.in_seconds() * 1000 + 2 * MINUTE
+    not converted and tradingDay(timenow) and timenow >= opening and timenow < at(timenow, 16, 30) and (late or syminfo.type == "index")
+
+// The spot the options imply, by put-call parity: the median of strike + call − put over those up to
+// reach steps from center; na if none has both prices
+impliedSpot(int expiration, float center, float step, int reach, int sess) =>
+    spots = array.new<float>()
+    for i = -reach to reach
+        k = center + i * step
+        code = "OPRA:" + root + str.format_time(expiration, "yyMMdd", ET)
+        [callPrice, v1, o1, f1] = contractOf(code + "C" + str.tostring(k, "0.0##"), sess)
+        [putPrice, v2, o2, f2] = contractOf(code + "P" + str.tostring(k, "0.0##"), sess)
+        if not na(callPrice) and not na(putPrice)
+            spots.push(k + callPrice - putPrice)
+    spots.size() > 0 ? spots.median() : na
+
+type Bar
+    float strike
+    float call = 0
+    float put = 0
+    float net = 0
+
+type Chain
+    int dte
+    array<Bar> vol
+    array<Bar> oi
+    // At the spot, na if unknown
+    float iv
+
+type Majors
+    float positive
+    float negative
+
+// How many contracts an expiration asks for
+contractsOf(int otm, int itm) =>
+    otm == 0 ? 0 : 2 * (otm + 1) + 2 * math.min(itm, otm)
+
+// An expiration's net GEX per strike by each metric: strikes center ± otm steps
+chainOf(int expiration, int dte, int otm, int itm, float center, float step, float s, int now, int sess, array<int> counts) =>
+    size = 2 * otm + 1
+    minutes = (at(expiration, 16, 0) - now) / MINUTE
+    t = math.max(minutes, floorMinutes) / YEAR_MINUTES
+    ivs = array.new<float>(size, na)
+    volC = array.new<float>(size, 0)
+    volP = array.new<float>(size, 0)
+    oiC = array.new<float>(size, 0)
+    oiP = array.new<float>(size, 0)
+    prefix = "OPRA:" + root + str.format_time(expiration, "yyMMdd", ET)
+    for i = -otm to otm
+        k = center + i * step
+        slot = i + otm
+        float callPrice = na
+        float putPrice = na
+        if i >= -itm
+            [p, v, o, found] = contractOf(prefix + "C" + str.tostring(k, "0.0##"), sess)
+            callPrice := p
+            volC.set(slot, v)
+            oiC.set(slot, o)
+            counts.set(0, counts.get(0) + 1)
+            counts.set(1, counts.get(1) + (found ? 1 : 0))
+        if i <= itm
+            [p, v, o, found] = contractOf(prefix + "P" + str.tostring(k, "0.0##"), sess)
+            putPrice := p
+            volP.set(slot, v)
+            oiP.set(slot, o)
+            counts.set(0, counts.get(0) + 1)
+            counts.set(1, counts.get(1) + (found ? 1 : 0))
+        // The out-of-the-money side's IV, which trades the most; both sides' mean next to the spot
+        callIv = impliedVol(callPrice, s, k, t, true)
+        putIv = impliedVol(putPrice, s, k, t, false)
+        mean = na(callIv) ? putIv : na(putIv) ? callIv : (callIv + putIv) / 2
+        ivs.set(slot, math.abs(k - s) < step ? mean : k > s ? nz(callIv, putIv) : nz(putIv, callIv))
+    // At the money, between the strikes on either side of the spot
+    float ivBelow = na
+    float ivAbove = na
+    float below = na
+    for i = 0 to size - 1
+        k = center + (i - otm) * step
+        if k <= s
+            below := k
+            ivBelow := ivs.get(i)
+        else if na(ivAbove) and k - s <= step
+            ivAbove := ivs.get(i)
+    atm = na(ivBelow) ? ivAbove : na(ivAbove) ? ivBelow : ivBelow + (s - below) / step * (ivAbove - ivBelow)
+    // A strike with no IV takes the nearest one's that has it
+    vol = array.new<Bar>()
+    oi = array.new<Bar>()
+    for i = 0 to size - 1
+        float iv = ivs.get(i)
+        if na(iv)
+            for d = 1 to size - 1
+                iv := i - d >= 0 ? ivs.get(i - d) : na
+                if na(iv) and i + d < size
+                    iv := ivs.get(i + d)
+                if not na(iv)
+                    break
+        k = center + (i - otm) * step
+        unit = na(iv) ? 0.0 : gammaOf(s, k, t, iv) * 100 * s * s * 0.01
+        vol.push(Bar.new(k, unit * volC.get(i), -unit * volP.get(i), unit * (volC.get(i) - volP.get(i))))
+        oi.push(Bar.new(k, unit * oiC.get(i), -unit * oiP.get(i), unit * (oiC.get(i) - oiP.get(i))))
+    Chain.new(dte, vol, oi, atm)
+
+// ── The profile ─────────────────────────────────────────────────────────────────────────────────
+
+majorsOf(array<Bar> bars) =>
+    Majors majors = Majors.new()
+    float top = 0
+    float bottom = 0
+    for bar in bars
+        if bar.net > top
+            top := bar.net
+            majors.positive := bar.strike
+        if bar.net < bottom
+            bottom := bar.net
+            majors.negative := bar.strike
+    majors
+
+zeroGammaOf(array<Bar> bars, float s) =>
+    float zero = na
+    Bar last = na
+    for bar in bars
+        if bar.net != 0
+            if not na(last)
+                if (last.net > 0) != (bar.net > 0)
+                    crossing = last.strike + math.abs(last.net) / (math.abs(last.net) + math.abs(bar.net)) * (bar.strike - last.strike)
+                    if na(zero) or math.abs(crossing - s) < math.abs(zero - s)
+                        zero := crossing
+            last := bar
+    zero
+
+netOf(array<Bar> bars) =>
+    float sum = 0
+    for bar in bars
+        sum += bar.net
+    sum
+
+largestOf(array<Bar> bars) =>
+    float largest = 0
+    for bar in bars
+        largest := math.max(largest, math.abs(bar.net))
+    largest
+
+// ── Texts ───────────────────────────────────────────────────────────────────────────────────────
+
+// 1.23B, −45.6M, 812.0K
+money(float value) =>
+    size = math.abs(value)
+    (value < 0 ? "−" : "") + (size >= 1e9 ? str.tostring(size / 1e9, "0.00") + "B" : size >= 1e6 ? str.tostring(size / 1e6, "0.0") + "M" : str.tostring(size / 1e3, "0.0") + "K")
+
+strikeText(float k) =>
+    str.tostring(k, k == math.round(k) ? "0" : "0.00")
+
+// On a future's chart, its price after the option's
+onChart(float k) =>
+    converted ? " (" + str.tostring(k * ratio, format.mintick) + ")" : ""
+
+amounts(Bar bar) =>
+    "Net " + money(bar.net) + " · C " + money(bar.call) + " / P " + money(bar.put)
+
+// ── Drawing ─────────────────────────────────────────────────────────────────────────────────────
+
+type Level
+    float price
+    string txt
+    color col
+    string style
+
+var int sessionStart = 0
+if timeframe.isintraday ? (session.isfirstbar_regular or (na(time[1]) ? true : dateOf(time) != dateOf(time[1]))) : true
+    sessionStart := bar_index
+
+drawLevel(Level level, int labelX) =>
+    y = level.price * ratio
+    line.new(bar_index - 1, y, bar_index, y, extend = extend.both, color = level.col, style = level.style, width = 1)
+    label.new(labelX, y, level.txt, style = label.style_label_left, color = dark ? surface : level.col, textcolor = dark ? level.col : #ffffff, size = size.small)
+
+// A major level's line: those at a strike are one, named after each
+addMajor(array<Level> levels, float strike, string name, int dte, color col, string style) =>
+    if not na(strike)
+        Level same = na
+        for level in levels
+            if level.price == strike
+                same := level
+        if na(same)
+            levels.push(Level.new(strike, name + " " + str.tostring(dte) + "DTE", col, style))
+        else
+            suffix = " " + str.tostring(dte) + "DTE"
+            same.txt := str.endswith(same.txt, suffix) ? str.replace(same.txt, suffix, " " + name + suffix, 0) : same.txt + " · " + name + suffix
+    levels.size()
+
+addMajors(array<Level> levels, Chain chain, bool isVol, string style) =>
+    majors = majorsOf(isVol ? chain.vol : chain.oi)
+    name = isVol ? "VOL" : "OI est."
+    addMajor(levels, majors.positive, name + "+", chain.dte, metricColor(isVol, true), style)
+    addMajor(levels, majors.negative, name + "−", chain.dte, metricColor(isVol, false), style)
+
+// The bars, from the edge to the left: a segment per metric, as long as its net's share of the metric's
+// largest, the longest bar being the whole width. Thickness is in pixels, so it doesn't change with the zoom
+drawBars(Chain chain, bool withVol, bool withOi) =>
+    edge = bar_index + barGap + barWidth
+    largestVol = withVol ? largestOf(chain.vol) : 0
+    largestOi = withOi ? largestOf(chain.oi) : 0
+    float longest = 0
+    for [i, bar] in chain.vol
+        volShare = largestVol > 0 ? math.abs(bar.net) / largestVol : 0
+        oiShare = largestOi > 0 ? math.abs(chain.oi.get(i).net) / largestOi : 0
+        longest := math.max(longest, volShare + oiShare)
+    volMajors = majorsOf(chain.vol)
+    oiMajors = majorsOf(chain.oi)
+    if longest > 0
+        for [i, volBar] in chain.vol
+            oiBar = chain.oi.get(i)
+            k = volBar.strike
+            volShare = largestVol > 0 ? math.abs(volBar.net) / largestVol : 0
+            oiShare = largestOi > 0 ? math.abs(oiBar.net) / largestOi : 0
+            volLength = volShare > 0 ? math.max(1, int(math.round(volShare / longest * barWidth))) : 0
+            oiLength = oiShare > 0 ? math.max(1, int(math.round((volShare + oiShare) / longest * barWidth)) - volLength) : 0
+            isMajor = (withVol and (k == volMajors.positive or k == volMajors.negative)) or (withOi and (k == oiMajors.positive or k == oiMajors.negative))
+            thickness = isMajor ? 7 : 4
+            y = k * ratio
+            if volLength > 0
+                line.new(edge - volLength, y, edge, y, color = color.new(metricColor(true, volBar.net > 0), barTransp), width = thickness)
+            if oiLength > 0
+                line.new(edge - volLength - oiLength, y, edge - volLength, y, color = color.new(metricColor(false, oiBar.net > 0), barTransp), width = thickness)
+            if volLength + oiLength > 0
+                tip = strikeText(k) + onChart(k) + (withVol ? "\nVOL · " + amounts(volBar) : "") + (withOi ? "\nOI est. · " + amounts(oiBar) : "")
+                label.new(edge - int((volLength + oiLength) / 2), y, "      ", style = label.style_label_center, color = color.new(surface, 100), textcolor = color.new(textColor, 100), size = size.tiny, tooltip = tip)
+
+// Green above the zero gamma and red below it, as far as the strikes go
+drawZone(float zero, float edge, color col) =>
+    a = line.new(bar_index - 1, zero * ratio, bar_index, zero * ratio, extend = extend.both, color = color.new(col, 100))
+    b = line.new(bar_index - 1, edge * ratio, bar_index, edge * ratio, extend = extend.both, color = color.new(col, 100))
+    linefill.new(a, b, color.new(col, 94))
+
+// ── On the last candle ──────────────────────────────────────────────────────────────────────────
+
+var float zeroOut = na
+var float moveHigh = na
+var float moveLow = na
+var float firstPos = na
+var float firstNeg = na
+var float nextPos = na
+var float nextNeg = na
+var float netOut = na
+var float ivOut = na
+var float foundOut = na
+
+// Live candles can only ask for symbols the history did, so the strikes and the expirations are set
+// once, when the chart loads
+var float center = na
+var float step = na
+var int firstDay = na
+var int nextDay = na
+var int firstN = firstOtm
+var int nextN = nextOtm
+var int itmN = firstItm
+
+var table legend = table.new(legendAt == "Top right" ? position.top_right : legendAt == "Top left" ? position.top_left : legendAt == "Bottom right" ? position.bottom_right : position.bottom_left, 1, 2)
+
+if barstate.islastconfirmedhistory
+    loadSession = dateOf(sessionAt(timenow))
+    int missed = 0
+    if cadence != ""
+        firstDay := expirationFrom(timenow, cadence)
+        nextDay := expirationFrom(firstDay + DAY, cadence)
+    else
+        [nearDay, dayMissed] = nearestExpiration(timenow, spot, loadSession)
+        firstDay := nearDay
+        missed += dayMissed
+        if nextOtm > 0
+            [afterDay, afterMissed] = nearestExpiration(firstDay + DAY, spot, loadSession)
+            nextDay := afterDay
+            missed += afterMissed
+    step := stepIn > 0 ? stepIn : knownStep()
+    if na(step)
+        [nearStep, nearMissed] = stepNear(spot, firstDay, loadSession)
+        step := nearStep
+        missed += nearMissed
+    center := math.round(spot / step) * step
+    // Within the plan's requests: the 2nd expiration gives up strikes first
+    budget = maxRequests - (converted ? 2 : 0) - missed
+    itmN := math.min(firstItm, firstOtm)
+    while contractsOf(firstN, itmN) + contractsOf(nextN, nextItm) > budget and nextN > 0
+        nextN -= 1
+    while contractsOf(firstN, itmN) > budget and itmN > 0
+        itmN -= 1
+    while contractsOf(firstN, itmN) > budget and firstN > 1
+        firstN -= 1
+    if delayedSpot()
+        // Only as far as the contracts asked for here are among those of the new strikes
+        implied = impliedSpot(firstDay, center, step, 0, loadSession)
+        if not na(implied)
+            steps = math.round((implied - center) / step)
+            center += math.max(-itmN, math.min(itmN, steps)) * step
+
+if (barstate.islast or barstate.islastconfirmedhistory) and not na(center)
+    while line.all.size() > 0
+        line.all.first().delete()
+    while label.all.size() > 0
+        label.all.first().delete()
+
+    // The session the volume is of, and the instant the prices are
+    sessionDay = sessionAt(timenow)
+    sess = dateOf(sessionDay)
+    now = math.min(timenow, at(sessionDay, 16, 0))
+    today = at(timenow, 12, 0)
+    firstDte = math.round((firstDay - today) / DAY)
+    nextDte = math.round((nextDay - today) / DAY)
+
+    delayed = delayedSpot()
+    live = delayed ? nz(impliedSpot(firstDay, center, step, math.min(itmN, 2), sess), spot) : spot
+
+    // Asked for and found
+    counts = array.new<int>(2, 0)
+    first = chainOf(firstDay, firstDte, firstN, itmN, center, step, live, now, sess, counts)
+    Chain next = na
+    if nextN > 0
+        next := chainOf(nextDay, nextDte, nextN, math.min(nextItm, nextN), center, step, live, now, sess, counts)
+
+    withVol = metricIn != OI
+    withOi = metricIn != VOL
+    composite = withVol and withOi
+    bars = withVol ? first.vol : first.oi
+    metricName = withVol ? "VOL" : "OI est."
+
+    zero = composite ? na : zeroGammaOf(bars, live)
+    moveMinutes = math.max((at(firstDay, 16, 0) - now) / MINUTE, 390)
+    move = live * first.iv * math.sqrt(moveMinutes / YEAR_MINUTES)
+
+    if showZones and showZero and not na(zero)
+        drawZone(zero, bars.last().strike, volPos)
+        drawZone(zero, bars.first().strike, volNeg)
+
+    // The 1st expiration's majors name and style the lines they share with the next's
+    majorLevels = array.new<Level>()
+    if showFirst
+        if withVol
+            addMajors(majorLevels, first, true, line.style_dashed)
+        if withOi
+            addMajors(majorLevels, first, false, line.style_dashed)
+    if showNext and not na(next)
+        if withVol
+            addMajors(majorLevels, next, true, line.style_dotted)
+        if withOi
+            addMajors(majorLevels, next, false, line.style_dotted)
+
+    labelX = labelSide == LEFT ? sessionStart : bar_index + barGap + barWidth + 1
+    dteText = str.tostring(firstDte) + "DTE "
+    if showMove and not na(move)
+        drawLevel(Level.new(live + move, "EM " + dteText + "+" + str.tostring(move, "0.00"), moveColor, line.style_dotted), labelX)
+        drawLevel(Level.new(live - move, "EM " + dteText + "−" + str.tostring(move, "0.00"), moveColor, line.style_dotted), labelX)
+    if showZero and not na(zero)
+        drawLevel(Level.new(zero, "ZG " + metricName + " · " + str.tostring(zero, "0.00") + onChart(zero), zeroColor, line.style_dotted), labelX)
+    // The 1st expiration's last: on top
+    if majorLevels.size() > 0
+        for i = majorLevels.size() - 1 to 0
+            level = majorLevels.get(i)
+            level.txt += " " + strikeText(level.price) + onChart(level.price)
+            drawLevel(level, labelX)
+    if showBars
+        drawBars(first, withVol, withOi)
+
+    if showLegend
+        txt = root + " GEX · " + metricIn
+        txt += "\nNet GEX " + metricName + " " + str.tostring(firstDte) + "DTE " + money(netOf(bars))
+        if not na(next)
+            txt += " · " + str.tostring(nextDte) + "DTE " + money(netOf(withVol ? next.vol : next.oi))
+        txt += "\n" + str.format_time(now, "MMM d, HH:mm:ss", ET) + " ET · " + str.tostring(counts.get(1)) + "/" + str.tostring(counts.get(0)) + " contracts"
+        string warning = ""
+        if counts.get(1) == 0
+            warning := "No option data for " + root + " " + str.format_time(firstDay, "MMM d", ET)
+        else if firstDay < at(timenow, 0, 0)
+            warning := "The expiration has changed: reload the chart"
+        else if math.abs(live - center) > math.max(firstN / 2, 1) * step
+            warning := "The spot has moved off the strikes' center: reload the chart"
+        else if counts.get(1) < counts.get(0) * 0.8
+            warning := "Contracts missing: check the strike spacing"
+        else if nextOtm > 0 and nextN == 0
+            warning := "No requests left for the 2nd expiration: lower the 1st's strikes"
+        else if withVol and largestOf(first.vol) == 0
+            warning := "No VOL data"
+        else if withOi and largestOf(first.oi) == 0
+            warning := "No OI est. data"
+        else if delayed
+            warning := "Spot from the options: " + str.tostring(live, "0.00")
+        else if sess != dateOf(timenow)
+            warning := "Volume of the last session, " + str.format_time(sessionDay, "MMM d", ET)
+        legend.cell(0, 0, txt, text_color = textColor, text_size = size.small, text_halign = text.align_left, bgcolor = color.new(surface, 12))
+        legend.cell(0, 1, warning, text_color = warnColor, text_size = size.small, text_halign = text.align_left, bgcolor = warning == "" ? na : color.new(surface, 12))
+
+    zeroOut := showZero ? zero * ratio : na
+    moveHigh := showMove ? (live + move) * ratio : na
+    moveLow := showMove ? (live - move) * ratio : na
+    firstMajors = majorsOf(bars)
+    firstPos := firstMajors.positive * ratio
+    firstNeg := firstMajors.negative * ratio
+    if not na(next)
+        nextMajors = majorsOf(withVol ? next.vol : next.oi)
+        nextPos := nextMajors.positive * ratio
+        nextNeg := nextMajors.negative * ratio
+    netOut := netOf(bars)
+    ivOut := first.iv * 100
+    foundOut := counts.get(1)
+
+// On the price scale, as in the app: the zero gamma's price and the expected move's, not the majors'
+plot(zeroOut, "Zero gamma", color = zeroColor, display = display.price_scale + display.data_window, editable = false)
+plot(moveHigh, "Expected move +", color = moveColor, display = display.price_scale + display.data_window, editable = false)
+plot(moveLow, "Expected move −", color = moveColor, display = display.price_scale + display.data_window, editable = false)
+// In the data window
+plot(firstPos, "1st expiration +", color = volPos, display = display.data_window, editable = false)
+plot(firstNeg, "1st expiration −", color = volNeg, display = display.data_window, editable = false)
+plot(nextPos, "2nd expiration +", color = volPos, display = display.data_window, editable = false)
+plot(nextNeg, "2nd expiration −", color = volNeg, display = display.data_window, editable = false)
+plot(netOut, "Net GEX, 1st expiration", color = textColor, display = display.data_window, editable = false)
+plot(ivOut, "ATM IV, 1st expiration (%)", color = textColor, display = display.data_window, editable = false)
+plot(foundOut, "Contracts found", color = textColor, display = display.data_window, editable = false)
