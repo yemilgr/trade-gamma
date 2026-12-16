@@ -1109,22 +1109,19 @@ kbd {
   font-weight: 700;
 }
 
+/* Tinted as the chain's columns are (`.chain-bid`, `.chain-ask`) */
 .open-dialog-bid,
+.open-dialog-ask {
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
 .open-dialog-loss {
   color: var(--negative);
 }
 
-.open-dialog-ask {
-  color: var(--oi-positive);
-}
-
 .open-dialog-gain {
   color: var(--positive);
-}
-
-/* A stale quote is dimmed whole */
-.open-dialog-stale > :is(.open-dialog-bid, .open-dialog-ask) {
-  color: inherit;
 }
 
 .open-dialog-note {
@@ -1194,12 +1191,14 @@ kbd {
   background: var(--selected);
 }
 
-/* Bid in a soft green and ask in a soft red, whatever the theme (its --positive and --negative) */
-.chain td.chain-bid {
+/* Bid in a soft green and ask in a soft red, whatever the theme (its --positive and --negative), in the chain and in the shares' quote */
+.chain td.chain-bid,
+.open-dialog-bid {
   background-color: color-mix(in srgb, var(--positive) 10%, transparent);
 }
 
-.chain td.chain-ask {
+.chain td.chain-ask,
+.open-dialog-ask {
   background-color: color-mix(in srgb, var(--negative) 10%, transparent);
 }
 
