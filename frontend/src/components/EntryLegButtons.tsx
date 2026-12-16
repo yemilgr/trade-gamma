@@ -35,7 +35,8 @@ export function EntryLegButtons({
   height,
   onPress,
 }: {
-  legs: EntryLegsOnChart
+  // A holding's, or a pending Open's
+  legs: Pick<EntryLegsOnChart, 'name' | 'kinds' | 'onAdd'>
   y: number
   height: number
   onPress: (kind: LegKind, event: PointerEvent) => void

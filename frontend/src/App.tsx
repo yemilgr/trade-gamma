@@ -40,6 +40,8 @@ import {
   fetchSettings,
   fetchWatchlist,
   placeBracket,
+  placeOpen,
+  previewOpen,
   protect as protectOrder,
   putSettings,
   reasonOf,
@@ -91,7 +93,28 @@ import { CancelOrderDialog } from './components/CancelOrderDialog.tsx'
 import { QuantityDialog } from './components/QuantityDialog.tsx'
 import { resizeOf } from './orderQuantity.ts'
 import { OpenDialog } from './components/OpenDialog.tsx'
-import { opensFromKey, type EntryQuote, type OpenKind } from './openOrder.ts'
+import { livePrice, opensFromKey, quoteIsOf, type EntryQuote, type OpenKind } from './openOrder.ts'
+import {
+  disarmOpen,
+  discardOpen,
+  dragLeg as dragOpenLeg,
+  instrumentOf,
+  legAt,
+  addLeg as addOpenLeg,
+  newPendingOpen,
+  openFailureNotice,
+  openTicketOf,
+  previewFailed,
+  previewWanted,
+  removeLeg as removeOpenLeg,
+  sendFailed as openSendFailed,
+  settlePlacedOpen,
+  transmit as transmitOpen,
+  withPreview,
+  type PendingOpen,
+  type PlacedOpen,
+} from './pendingOpen.ts'
+import type { OpenOnChart } from './components/PendingOpenBar.tsx'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
@@ -275,6 +298,11 @@ const NO_LINES: OrderLine[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
 
+// A placed pending Open after Escape or the replay: gone, unless it is being sent
+function discardPlaced<T extends PlacedOpen>(placed: T): T | null {
+  return discardOpen(placed.pending) === null ? null : placed
+}
+
 // The actions of a holding that open a dialog; a Bracket is previewed on the chart
 type DialogAction = Exclude<PositionAction, { kind: 'bracket' }>
 
@@ -343,9 +371,14 @@ function App() {
   const prefsUnsaved = useSyncExternalStore(subscribePrefs, isPrefsUnsaved)
   // The trading limits in effect, as the backend last said; a failed ask keeps the last
   const [limits, setLimits] = useState<TradingLimits | null>(null)
+  // Where an Open of shares is set (spec 67), and whether one on the chart starts with a stop
+  const [openTicket, setOpenTicket] = useState(() => openTicketOf({}))
   const refreshLimits = useCallback(() => {
     fetchSettings().then(
-      (answer) => setLimits(limitsOf(answer.effective)),
+      (answer) => {
+        setLimits(limitsOf(answer.effective))
+        setOpenTicket(openTicketOf(answer.effective))
+      },
       () => {},
     )
   }, [])
@@ -456,6 +489,13 @@ function App() {
   const [bracket, setBracket] = useState<PlacedBracket | null>(null)
   // A Transmit is in flight: no second one, and no other Bracket is started
   const sendingBracket = useRef(false)
+  // The one pending Open (spec 67), on one of the charts: never beside a pending Bracket
+  const [placedOpen, setPlacedOpen] = useState<(PlacedOpen & { id: number }) | null>(null)
+  // As sendingBracket, and what tells a pending Open from the one before
+  const sendingOpen = useRef(false)
+  const openSerial = useRef(0)
+  // Starts an Open from its shortcut, whose function is set once the charts are known
+  const openRef = useRef<(kind: OpenKind, symbol: string, auto: boolean) => void>(() => {})
   // The Bracket asked for and not answered yet, which acts only if the user hasn't moved on
   const [bracketAsks] = useState(() => new BracketAsks())
   // When the last Escape that could be the first of Escape, Escape was pressed
@@ -844,6 +884,7 @@ function App() {
     setCloseList(null)
     setArmed(null)
     if (bracket !== null && !bracket.pending.sending) setBracket(null)
+    setPlacedOpen((before) => before && discardPlaced(before))
     replay.enter(view.session)
   }
   const toggleReplayRef = useRef(toggleReplay)
@@ -1020,6 +1061,11 @@ function App() {
       const chart = order.indexOf(before.chart)
       return chart < 0 ? null : { ...before, chart }
     })
+    setPlacedOpen((before) => {
+      if (!before) return before
+      const chart = order.indexOf(before.chart)
+      return chart < 0 ? null : { ...before, chart }
+    })
   }
 
   // A chart added from the menu of the one at index, the launcher open to fill it
@@ -1162,7 +1208,7 @@ function App() {
           noticeMove('Open a ticker in this chart first')
           return
         }
-        setOpenOrder({ kind, symbol: activeSymbol, auto: isAuto })
+        openRef.current(kind, activeSymbol, isAuto)
       } else if (PLACE_STOP.matches(event) || PLACE_TAKE_PROFIT.matches(event) || PLACE_TRAIL.matches(event)) {
         // Nor does a Mac type ß, π or Í in the field focused
         event.preventDefault()
@@ -1186,10 +1232,11 @@ function App() {
           // Escape discards a pending Bracket first (not one being sent), and
           // doesn't count as the first of two. An armed order bar, a drawing
           // tool or a selected drawing take theirs before it
-          if (bracket !== null && armed === null && tool === 'cursor' && selectedDrawing === null) {
+          if ((bracket !== null || placedOpen !== null) && armed === null && tool === 'cursor' && selectedDrawing === null) {
             event.preventDefault()
             lastEscape.current = null
-            if (!bracket.pending.sending) setBracket(null)
+            if (bracket && !bracket.pending.sending) setBracket(null)
+            setPlacedOpen((before) => before && discardPlaced(before))
             return
           }
           const now = performance.now()
@@ -1312,6 +1359,7 @@ function App() {
     account,
     noticeMove,
     bracket,
+    placedOpen,
     armed,
     tool,
     selectedDrawing,
@@ -1574,7 +1622,8 @@ function App() {
       }
       setTickers((before) => receive(before, message))
     }
-  }, sidebar.open, entryWatch, chainWatch, logsPanel.open, internalsWanted)
+    // A dialog's watch, else the pending Open's shares
+  }, sidebar.open, entryWatch ?? (placedOpen && { symbol: placedOpen.pending.symbol, con_id: null }), chainWatch, logsPanel.open, internalsWanted)
   useEffect(() => {
     if (status === 'no-backend') internals.live.backendGone()
   }, [status, internals])
@@ -1602,9 +1651,9 @@ function App() {
     previousStatus.current = status
     if (connected) refreshLimits()
   }, [status, refreshLimits])
-  // And each time the Open dialog opens: another page may have saved trading settings, which the
+  // And each time an Open is started: another page may have saved trading settings, which the
   // backend tells no page of
-  const opening = openOrder !== null
+  const opening = openOrder !== null || placedOpen !== null
   useEffect(() => {
     if (opening) refreshLimits()
   }, [opening, refreshLimits])
@@ -1831,6 +1880,9 @@ function App() {
     if (from !== null && !(charts[from] && chartShows(pending, charts[from]))) return
     const found = from ?? chartFor(pending, charts, active)
     if (found === null && contractFailed(pending, charts)) return refuseBracket(row, 'its chart couldn’t load')
+    // One thing pending at a time (spec 67)
+    if (sendingOpen.current) return refuseBracket(row, 'an Open is being sent')
+    setPlacedOpen(null)
     putDrawingToolAway()
     if (found === null) loadInActive(target)
     else activate(found)
@@ -1971,6 +2023,129 @@ function App() {
     onRemove: (id: number, kind: LegKind) => workOnBracket(id, (pending) => removeLeg(pending, kind)),
     onTransmit: transmitBracket,
     onDiscard: () => workOnBracket(bracket.pending.id, (pending) => (pending.sending ? pending : null)),
+  }
+
+  // The pending Open (spec 67). Started from Open Long / Short on the active
+  // chart, on its ticker's latest session; the dialog otherwise, and for calls,
+  // puts and the auto shortcuts. Either replaces what was pending
+  const startOpen = (kind: OpenKind, symbol: string, auto: boolean) => {
+    if (auto || (kind !== 'long' && kind !== 'short') || !openTicket.onChart) {
+      setPlacedOpen((before) => before && discardPlaced(before))
+      setOpenOrder({ kind, symbol, auto })
+      return
+    }
+    if (sendingOpen.current) return noticeMove('Not while an Open is being sent')
+    if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
+    if (view.failed) return noticeMove(`${symbol} couldn’t load`)
+    const pending = newPendingOpen({ symbol, side: kind, needsStop: openTicket.needsStop, distances: loadRemembered() })
+    bracketAsks.drop()
+    setBracket(null)
+    // A quote heard before is old news
+    setEntryQuote(null)
+    putDrawingToolAway()
+    const from = chartShownAt(active)!
+    const arrived = chartShows(instrumentOf(pending), from)
+    if (!arrived) {
+      if (from.contract) loadTicker(typedTicker(symbol))
+      else activeChart()?.showSession(view.latestSession)
+    }
+    openSerial.current += 1
+    // Below zero, apart from the con_id a pending Bracket goes by
+    setPlacedOpen({ id: -openSerial.current, pending, chart: active, arrived, ...(arrived ? {} : { from }) })
+  }
+  useEffect(() => {
+    openRef.current = startOpen
+  })
+
+  const openWatched = placedOpen?.pending.symbol ?? null
+  // It follows the quote and the account, and goes once its chart shows something else
+  const openQuote =
+    openWatched !== null && quoteIsOf(entryQuote, { symbol: openWatched, con_id: null }) ? entryQuote : null
+  const settledOpen =
+    placedOpen &&
+    settlePlacedOpen(
+      placedOpen,
+      livePrice(placedOpen.pending.side, openQuote),
+      shownAccount,
+      chartShownAt(placedOpen.chart),
+    )
+  if (settledOpen !== placedOpen) setPlacedOpen(settledOpen)
+
+  // A change of the pending Open with this id, if it is still the one
+  const changeOpen = useCallback((id: number, change: (pending: PendingOpen) => PendingOpen | null) => {
+    setPlacedOpen((before) => {
+      if (before === null || before.id !== id) return before
+      const pending = change(before.pending)
+      if (pending === before.pending) return before
+      return pending === null ? null : { ...before, pending }
+    })
+  }, [])
+
+  // The backend's preview of it, asked again for other legs, and with IB back
+  const previewAsked = placedOpen && !placedOpen.pending.sending ? previewWanted(placedOpen.pending) : null
+  const previewKey =
+    previewAsked && shownAccount?.available && !shownAccount.stale
+      ? `${placedOpen!.id}|${JSON.stringify(previewAsked)}`
+      : null
+  useEffect(() => {
+    if (previewKey === null) return
+    const [id, asked] = [placedOpen!.id, previewAsked!]
+    previewOpen(asked).then(
+      (preview) => changeOpen(id, (pending) => withPreview(pending, asked, preview)),
+      (failure: unknown) => changeOpen(id, (pending) => previewFailed(pending, asked, reasonOf(failure))),
+    )
+    // Asked again only for another request
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey, changeOpen])
+
+  // LIVE's confirmation expires
+  const openArmedAt = placedOpen?.pending.confirming ?? null
+  useEffect(() => {
+    if (openArmedAt === null) return
+    const timer = setTimeout(
+      () => setPlacedOpen((before) => before && { ...before, pending: disarmOpen(before.pending) }),
+      openArmedAt + CONFIRM_FOR_MS - performance.now(),
+    )
+    return () => clearTimeout(timer)
+  }, [openArmedAt])
+
+  const transmitPlacedOpen = (click: Click) => {
+    if (!placedOpen || sendingOpen.current || !shownAccount?.available) return
+    const { id } = placedOpen
+    const { pending, send } = transmitOpen(placedOpen.pending, shownAccount, shownAccount.mode, click)
+    if (pending === placedOpen.pending) return
+    setPlacedOpen({ ...placedOpen, pending })
+    // LIVE's first click
+    if (send === null) return
+    sendingOpen.current = true
+    placeOpen(send).then(
+      () => {
+        sendingOpen.current = false
+        changeOpen(id, () => null)
+      },
+      (failure: unknown) => {
+        sendingOpen.current = false
+        noticeMove(openFailureNotice(pending, reasonOf(failure)))
+        // Still there to try again
+        changeOpen(id, openSendFailed)
+      },
+    )
+  }
+
+  const openOnChart: OpenOnChart | null = placedOpen && {
+    id: placedOpen.id,
+    pending: placedOpen.pending,
+    account: shownAccount,
+    mode: shownAccount?.available ? shownAccount.mode : null,
+    quote: openQuote,
+    onDrag: (id: number, kind: LegKind, raw: number) => changeOpen(id, (pending) => dragOpenLeg(pending, kind, raw)),
+    onRemove: (id: number, kind: LegKind) => changeOpen(id, (pending) => removeOpenLeg(pending, kind)),
+    onAdd: (kind: LegKind, raw?: number) =>
+      changeOpen(placedOpen.id, (pending) =>
+        raw === undefined ? addOpenLeg(pending, kind) : legAt(pending, kind, raw),
+      ),
+    onTransmit: transmitPlacedOpen,
+    onDiscard: () => changeOpen(placedOpen.id, discardOpen),
   }
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
@@ -2267,6 +2442,7 @@ function App() {
                 onProtectRefused={noticeMove}
                 onProtectCancel={() => setArmed(null)}
                 bracket={bracket?.chart === index ? bracketOnChart : null}
+                open={placedOpen?.chart === index ? openOnChart : null}
                 entryLegs={entryLegsOfChart(index)}
                 maximize={
                   shownCount > 1

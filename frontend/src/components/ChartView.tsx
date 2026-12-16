@@ -49,7 +49,9 @@ import {
 import type { ConnectionStatus, Subscription } from '../ws.ts'
 import type { BracketOnChart } from './PendingBracketBar.tsx'
 import type { EntryLegsOnChart } from './EntryLegButtons.tsx'
+import type { OpenOnChart } from './PendingOpenBar.tsx'
 import { drawnOn } from '../pendingBracket.ts'
+import { instrumentOf } from '../pendingOpen.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
@@ -273,6 +275,8 @@ type Props = {
   // The pending Bracket (spec 55) on this chart, if any: drawn once the chart
   // shows its instrument and its order lines
   bracket: BracketOnChart | null
+  // The pending Open (spec 67) on this chart, if any, drawn as a Bracket is
+  open: OpenOnChart | null
   // The TP and SL of the holding it shows (spec 55), on its entry line
   entryLegs: EntryLegsOnChart | null
   // Whether it takes the whole layout, and what maximizes or restores it;
@@ -348,6 +352,7 @@ export function ChartView({
   onProtectRefused,
   onProtectCancel,
   bracket,
+  open,
   entryLegs,
   maximize,
   onReport,
@@ -1321,6 +1326,7 @@ export function ChartView({
         bracket={
           bracket && !loading && draws(bracket.pending) ? bracket : null
         }
+        open={open && !loading && draws(instrumentOf(open.pending)) ? open : null}
         entryLegs={
           entryLegs &&
           !loading &&

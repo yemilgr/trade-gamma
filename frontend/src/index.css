@@ -4598,3 +4598,14 @@ tr:hover .account-close button:disabled {
   align-items: center;
   margin-left: auto;
 }
+
+/* A pending Open's (spec 67): right of the entry line's SL and TP, clear of the legs' pills */
+.pending-open-bar {
+  left: 84px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.pending-bar-warning {
+  color: var(--warning);
+}

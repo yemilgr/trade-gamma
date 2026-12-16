@@ -395,6 +395,10 @@ _Evitar_: horario extendido
 Las patas de un Bracket dibujadas en el gráfico y todavía sin enviar a IB: se arrastran para fijar su precio, se quitan una a una y se envían juntas con Transmit. Solo incluye las patas que la tenencia no tiene. Hay uno a la vez y no se guarda.
 _Evitar_: borrador, orden no transmitida (que en TWS ya existe en IB), Posición (que es el plan dibujado)
 
+**Apertura pendiente**:
+Una Apertura de acciones dibujada en el gráfico y todavía sin enviar a IB (ajuste **Open shares from** en `Chart`): la entrada sigue al precio en vivo, su stop loss y su take profit se arrastran, se añaden o se quitan, y se envía con Transmit. No coexiste con un Bracket pendiente: hay una sola cosa pendiente a la vez, y no se guarda.
+_Evitar_: borrador, orden no transmitida, Posición (que es el plan dibujado)
+
 **Límite de pérdida diaria (Daily Loss Limit)**:
 El porcentaje del net liquidation que se puede perder en el día. Alcanzado, se rechazan las Aperturas, largas y cortas; también se rechazan si no se puede comprobar. Sin él configurado no se abre nada.
 _Evitar_: stop diario

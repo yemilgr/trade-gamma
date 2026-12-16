@@ -20,6 +20,7 @@ import {
   type Side,
 } from './openOrder.ts'
 import { arrivedOn, liveClick, type ChartShown, type Click, type Instrument } from './pendingBracket.ts'
+import type { Values } from './settings.ts'
 import type { AccountMessage } from './types.ts'
 
 const KINDS: readonly LegKind[] = ['stop', 'take_profit']
@@ -344,15 +345,43 @@ export type PlacedOpen = {
  * shows now (null: no longer in the layout): null once discarded, the same
  * object when nothing changed. While sending nothing changes it.
  */
-export function settlePlacedOpen(
-  placed: PlacedOpen,
+export function settlePlacedOpen<T extends PlacedOpen>(
+  placed: T,
   price: number | null,
   account: AccountMessage | null,
   shown: ChartShown | null,
-): PlacedOpen | null {
+): T | null {
   if (placed.pending.sending) return placed
   const arrived = shown === null ? null : arrivedOn(instrumentOf(placed.pending), placed, shown)
   if (arrived === null) return null
   const pending = syncOpen(placed.pending, price, account)
   return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
+}
+
+/** LIVE's first click expired: Transmit asks for it again. */
+export function disarmOpen(pending: PendingOpen): PendingOpen {
+  return pending.confirming === null ? pending : { ...pending, confirming: null }
+}
+
+/**
+ * Whether an Open of shares goes on the chart (the setting `order_ticket`), and
+ * whether it starts with a stop added: the Risk sizes it and the settings give
+ * none, which the backend would refuse.
+ */
+export function openTicketOf(effective: Values): { onChart: boolean; needsStop: boolean } {
+  return {
+    onChart: effective.order_ticket === 'chart',
+    needsStop: typeof effective.order_risk_percent === 'number' && !effective.order_sl_percent,
+  }
+}
+
+/** What its chart draws: the entry, the legs and the zones between them; null with no entry yet. */
+export function openDrawn(pending: PendingOpen) {
+  const average = livePreview(pending)?.entry ?? pending.price
+  return average === null ? null : { average, legs: openLegs(pending), sending: pending.sending, zones: true }
+}
+
+/** The pending Open with a leg at a raw price, added if there is none: a leg line or an SL / TP button held or dropped there. */
+export function legAt(pending: PendingOpen, kind: LegKind, raw: number): PendingOpen {
+  return dragLeg(addLeg(pending, kind), kind, raw)
 }

@@ -10,26 +10,33 @@ import { CROSS, drawCross, font, HEIGHT, MARGIN, PADDING, textWidth, type OrderL
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
-/** What is drawn of a pending Bracket: its legs and the entry it is measured from. */
+// A leg's line; one that can't be removed has no cross
+export type DrawnLeg = Pick<LegView, 'kind' | 'price' | 'label' | 'refusal'> & { removable?: boolean }
+
+/** What is drawn of a pending Bracket or Open: its legs and the entry they are measured from. */
 export type DrawnBracket = {
   id: number
   average: number
-  legs: readonly LegView[]
+  legs: readonly DrawnLeg[]
   // Nothing can be dragged or removed while it is sent
   sending: boolean
+  // A pending Open's: the entry has no line of its own yet, so it is drawn, shaded to each leg
+  zones?: boolean
 }
 
 const NEAR = 4
 const CROSS_GAP = 6
+const ZONE_ALPHA = 0.12
 
-type Placed = { leg: LegView; y: number; left: number; top: number; width: number; text: string }
+type Placed = { leg: DrawnLeg; y: number; left: number; top: number; width: number; text: string }
 
 /**
  * A pending Bracket (spec 55, ADR 0022): a dotted line per leg with a pill of
  * its own, dash bordered, at the right end, `SL 95.00 · −5.0% · −$25`, and a
  * cross that removes it. A leg on the wrong side of the market is filled red,
  * with the reason. The price scale takes the legs in, so they are in view; it
- * only grows while the Bracket is there, so a dropped line stays put.
+ * only grows while the Bracket is there, so a dropped line stays put. A pending
+ * Open (spec 67) is drawn so too, with its entry line and its zones.
  */
 export class PendingBracketPrimitive extends AnchoredPrimitive {
   private bracket: DrawnBracket | null = null
@@ -40,7 +47,10 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
   constructor(colors: OrderLineColors) {
     super()
     this.colors = colors
-    this.views = [{ zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) }]
+    this.views = [
+      { zOrder: () => 'bottom', renderer: () => ({ draw: (target) => this.drawZones(target) }) },
+      { zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) },
+    ]
   }
 
   setColors(colors: OrderLineColors) {
@@ -77,7 +87,7 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
       const y = series.priceToCoordinate(leg.price)
       if (y === null) return []
       const text = leg.refusal === null ? leg.label : `${leg.label} · ${leg.refusal}`
-      const width = textWidth(text) + 2 * PADDING + CROSS + CROSS_GAP
+      const width = textWidth(text) + 2 * PADDING + (leg.removable === false ? 0 : CROSS + CROSS_GAP)
       return [{ leg, y, left: paneWidth - MARGIN - width, top: Math.round(y - HEIGHT / 2), width, text }]
     })
   }
@@ -97,7 +107,27 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
   crossAt(x: number, y: number): LegKind | null {
     if (this.bracket?.sending) return null
     const hit = this.pillAt(x, y)
-    return hit && x >= hit.left + hit.width - (CROSS + CROSS_GAP + PADDING / 2) ? hit.leg.kind : null
+    if (!hit || hit.leg.removable === false) return null
+    return x >= hit.left + hit.width - (CROSS + CROSS_GAP + PADDING / 2) ? hit.leg.kind : null
+  }
+
+  // Red from the entry to the stop, green to the take profit, under the candles
+  private drawZones(target: Target) {
+    const { series, bracket } = this
+    if (!series || !bracket?.zones) return
+    const entry = series.priceToCoordinate(bracket.average)
+    if (entry === null) return
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      context.save()
+      context.globalAlpha = ZONE_ALPHA
+      for (const leg of bracket.legs) {
+        const y = series.priceToCoordinate(leg.price)
+        if (y === null) continue
+        context.fillStyle = leg.kind === 'stop' ? this.colors.loss : this.colors.profit
+        context.fillRect(0, Math.min(y, entry), mediaSize.width, Math.abs(y - entry))
+      }
+      context.restore()
+    })
   }
 
   private draw(target: Target) {
@@ -109,6 +139,15 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
       context.font = font()
       context.textBaseline = 'middle'
       context.globalAlpha = bracket.sending ? 0.5 : 1
+      const entry = bracket.zones ? this.series!.priceToCoordinate(bracket.average) : null
+      if (entry !== null) {
+        context.strokeStyle = this.colors.plain
+        context.lineWidth = 1
+        context.beginPath()
+        context.moveTo(0, Math.round(entry) + 0.5)
+        context.lineTo(mediaSize.width, Math.round(entry) + 0.5)
+        context.stroke()
+      }
       for (const { leg, y, left, top, width, text } of this.place()) {
         const wrong = leg.refusal !== null
         const color = wrong || leg.kind === 'stop' ? this.colors.loss : this.colors.profit
@@ -131,7 +170,7 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
         const ink = wrong ? this.colors.text : color
         context.fillStyle = ink
         context.fillText(text, left + PADDING, top + HEIGHT / 2 + 1)
-        if (!bracket.sending) drawCross(context, left + width - PADDING - CROSS + 1, top + HEIGHT / 2, ink)
+        if (!bracket.sending && leg.removable !== false) drawCross(context, left + width - PADDING - CROSS + 1, top + HEIGHT / 2, ink)
       }
       context.restore()
     })

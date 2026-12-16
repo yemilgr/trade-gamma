@@ -3,7 +3,11 @@ import { DEFAULTS } from './bracket.ts'
 import { drawnOn, type ChartShown } from './pendingBracket.ts'
 import {
   addLeg,
+  disarmOpen,
+  legAt,
   discardOpen,
+  openDrawn,
+  openTicketOf,
   instrumentOf,
   settlePlacedOpen,
   openBar,
@@ -306,4 +310,49 @@ describe('where it is, and when it is discarded', () => {
     expect(discardOpen(sending)).toBe(sending)
     expect(settle(null, { ...placed, pending: sending })).not.toBeNull()
   })
+})
+
+describe('the setting', () => {
+  test('opens on the chart only when it says chart', () => {
+    expect(openTicketOf({ order_ticket: 'chart' }).onChart).toBe(true)
+    expect(openTicketOf({ order_ticket: 'dialog' }).onChart).toBe(false)
+    expect(openTicketOf({}).onChart).toBe(false)
+  })
+
+  test('the stop is born added when the Risk sizes and no stop is set', () => {
+    const needsStop = (order_risk_percent: number | null, order_sl_percent: number | null) =>
+      openTicketOf({ order_risk_percent, order_sl_percent }).needsStop
+    expect(needsStop(1, null)).toBe(true)
+    // A stop of 0% is none
+    expect(needsStop(1, 0)).toBe(true)
+    expect(needsStop(1, 5)).toBe(false)
+    expect(needsStop(null, null)).toBe(false)
+  })
+})
+
+describe('what its chart draws', () => {
+  test('the entry and the legs', () => {
+    expect(openDrawn(previewed())).toMatchObject({
+      average: 100,
+      zones: true,
+      sending: false,
+      legs: [{ kind: 'stop', price: 95 }, { kind: 'take_profit', price: 110 }],
+    })
+  })
+
+  test('nothing until there is an entry', () => {
+    expect(openDrawn(open())).toBeNull()
+    expect(openDrawn(syncOpen(open(), 100, ACCOUNT))).toMatchObject({ average: 100, legs: [] })
+  })
+})
+
+test('LIVE’s first click expires', () => {
+  const armed = transmit(previewed(), ACCOUNT, 'live', { at: 0, detail: 1 }).pending
+  expect(armed.confirming).toBe(0)
+  expect(disarmOpen(armed).confirming).toBeNull()
+})
+
+test('a leg held at a price is drawn there, added if there is none', () => {
+  expect(legs(legAt(previewed(), 'stop', 96))).toEqual([['stop', 96], ['take_profit', 110]])
+  expect(legs(legAt(previewed(BARE), 'take_profit', 107))).toEqual([['take_profit', 107]])
 })

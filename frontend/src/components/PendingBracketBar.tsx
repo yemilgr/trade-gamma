@@ -17,6 +17,55 @@ export type BracketOnChart = {
 // Room the bar takes, to keep it on the pane
 const HEIGHT = 56
 
+/** The account's mode, Transmit and ✕ of what is pending. Enter never transmits. */
+export function TransmitRow({
+  mode,
+  label,
+  disabled,
+  sending,
+  reason,
+  discardLabel,
+  onTransmit,
+  onDiscard,
+}: {
+  mode: 'paper' | 'live' | null
+  label: 'Transmit' | 'Confirm LIVE'
+  disabled: boolean
+  sending: boolean
+  reason: string | null
+  discardLabel: string
+  onTransmit: (click: Click) => void
+  onDiscard: () => void
+}) {
+  return (
+    <div className="pending-bar-actions">
+      {mode && <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>}
+      <button
+        type="button"
+        className={label === 'Confirm LIVE' ? 'pending-bar-go pending-bar-confirm' : 'pending-bar-go'}
+        disabled={disabled}
+        title={reason ?? undefined}
+        onClick={(event) => onTransmit({ at: performance.now(), detail: event.detail })}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault()
+        }}
+      >
+        {sending ? 'Sending…' : label}
+      </button>
+      <button
+        type="button"
+        className="pending-bar-discard"
+        disabled={sending}
+        title="Discard (Esc)"
+        aria-label={discardLabel}
+        onClick={onDiscard}
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
 /**
  * The bar by the entry line (spec 55): the account's mode, Transmit and ✕,
  * with why Transmit is off, or what is resent. Kept on the pane when the entry
@@ -27,31 +76,16 @@ export function PendingBracketBar({ bracket, y, height, axis }: { bracket: Brack
   const top = Math.max(4, Math.min(y - 14, height - HEIGHT))
   return (
     <div className="pending-bar" style={{ top, right: axis + 8 }} role="group" aria-label={`Pending Bracket on ${pending.name}`}>
-      <div className="pending-bar-actions">
-        {mode && <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>}
-        <button
-          type="button"
-          className={bar.label === 'Confirm LIVE' ? 'pending-bar-go pending-bar-confirm' : 'pending-bar-go'}
-          disabled={bar.disabled}
-          title={bar.reason ?? undefined}
-          onClick={(event) => onTransmit({ at: performance.now(), detail: event.detail })}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.preventDefault()
-          }}
-        >
-          {bar.sending ? 'Sending…' : bar.label}
-        </button>
-        <button
-          type="button"
-          className="pending-bar-discard"
-          disabled={bar.sending}
-          title="Discard (Esc)"
-          aria-label={`Discard the pending Bracket on ${pending.name}`}
-          onClick={onDiscard}
-        >
-          ✕
-        </button>
-      </div>
+      <TransmitRow
+        mode={mode}
+        label={bar.label}
+        disabled={bar.disabled}
+        sending={bar.sending}
+        reason={bar.reason}
+        discardLabel={`Discard the pending Bracket on ${pending.name}`}
+        onTransmit={onTransmit}
+        onDiscard={onDiscard}
+      />
       {bar.reason !== null && (
         <p className="pending-bar-reason" role="status">
           {bar.reason}
