@@ -107,6 +107,7 @@ import {
   pollPreview,
   previewFailed,
   previewWanted,
+  setQuantity,
   quoteAfterStart,
   removeLeg as removeOpenLeg,
   sendFailed as openSendFailed,
@@ -2152,6 +2153,7 @@ function App() {
       changeOpen(placedOpen.id, (pending) =>
         raw === undefined ? addOpenLeg(pending, kind) : legAt(pending, kind, raw),
       ),
+    onQuantity: (quantity: number | null) => changeOpen(placedOpen.id, (pending) => setQuantity(pending, quantity)),
     onTransmit: transmitPlacedOpen,
     onDiscard: () => changeOpen(placedOpen.id, discardOpen),
   }

@@ -33,6 +33,8 @@ export type PendingOpen = {
   side: Side
   // The live entry (ask for a long, bid for a short), null until quoted
   price: number | null
+  // The shares typed on the chart, null for the automatic quantity (the Risk's or the Budget's)
+  quantity: number | null
   // The prices typed by dragging or adding; a leg with none is where the settings put it
   typed: Partial<Record<LegKind, number>>
   // The backend's last preview, and the request it answered
@@ -68,6 +70,7 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
     symbol,
     side,
     price: null,
+    quantity: null,
     typed: {},
     preview: null,
     answered: null,
@@ -82,11 +85,11 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
 }
 
 function requestFor(pending: PendingOpen): OpenRequest {
-  const { symbol, side, typed } = pending
+  const { symbol, side, quantity, typed } = pending
   return {
     symbol,
     side,
-    quantity: null,
+    quantity,
     ...(typed.stop === undefined ? {} : { stop_price: typed.stop }),
     ...(typed.take_profit === undefined ? {} : { take_profit_price: typed.take_profit }),
   }
@@ -168,13 +171,15 @@ export function pollPreview(
  * priced as the dialog does; null before the backend has answered once.
  */
 export function livePreview(pending: PendingOpen): OpenPreview | null {
-  const { preview, typed } = pending
+  const { preview, quantity, typed } = pending
   if (preview === null) return null
   const target = typed.take_profit
   // Worked out again even at the previewed entry: a leg may have moved
   const worked = repriced(
     {
       ...preview,
+      // A typed quantity is neither sized nor capped, before the backend has said so
+      ...(quantity === null ? {} : { quantity, sized_by: 'typed' as const, cap: null }),
       stop_price: typed.stop ?? null,
       take_profit_price: target ?? null,
       take_profit_multiple: target === undefined ? preview.take_profit_multiple : null,
@@ -271,6 +276,12 @@ export function dragLeg(pending: PendingOpen, kind: LegKind, raw: number): Pendi
   return { ...pending, typed: { ...pending.typed, [kind]: price }, confirming: null }
 }
 
+/** The shares to open, null going back to the automatic quantity. */
+export function setQuantity(pending: PendingOpen, quantity: number | null): PendingOpen {
+  if (pending.sending || quantity === pending.quantity) return pending
+  return { ...pending, quantity, confirming: null }
+}
+
 /** The legs the entry line's SL and TP buttons offer: none until the backend has said what the settings give. */
 export function missingLegs(pending: PendingOpen): LegKind[] {
   if (pending.preview === null || pending.sending) return []
@@ -307,6 +318,8 @@ export function removeLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
 export type OpenBar = {
   mode: 'paper' | 'live' | null
   quantity: string | null
+  // It was typed, so blanking it goes back to the automatic one
+  typed: boolean
   cost: string | null
   risk: string | null
   cap: string | null
@@ -339,6 +352,7 @@ export function openBar(
   return {
     mode,
     quantity: live && live.quantity.toLocaleString('en-US'),
+    typed: pending.quantity !== null,
     cost: live && formatDollars(live.cost),
     risk: live && describeRisk(live),
     cap: live && describeCap(live),

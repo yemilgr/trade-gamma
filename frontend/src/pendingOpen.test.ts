@@ -16,6 +16,7 @@ import {
   openFailureNotice,
   previewFailed,
   sendFailed,
+  setQuantity,
   transmit,
   missingLegs,
   removeLeg,
@@ -190,6 +191,7 @@ describe('the bar', () => {
     expect(bar(previewed({ ...PREVIEW, caps: { budget: 1500, buying_power: null } }), { quote })).toEqual({
       mode: 'paper',
       quantity: '15',
+      typed: false,
       cost: '$1,500.00',
       risk: '$100.00 (1%) · $5.00/share',
       cap: 'capped by Budget',
@@ -438,4 +440,46 @@ test('starting again on the symbol already quoted keeps its quote, which no tick
   // Another watch, or none: the backend sends the quote again
   expect(quoteAfterStart(quote, 'QQQ', 'SPY')).toBeNull()
   expect(quoteAfterStart(quote, null, 'SPY')).toBeNull()
+})
+
+describe('a quantity typed on the chart', () => {
+  // Previewed, quoted at the previewed entry
+  const ready = () => {
+    const quoted = syncOpen(open(), 100, ACCOUNT)
+    return withPreview(quoted, previewWanted(quoted)!, PREVIEW)
+  }
+  const answer = (pending: PendingOpen, quantity: number) =>
+    withPreview(pending, previewWanted(pending)!, { ...PREVIEW, quantity, sized_by: 'typed' })
+  const bar = (pending: PendingOpen) => openBar(pending, { account: ACCOUNT, mode: 'paper', quote: null })
+
+  test('is shown at once, asked for, and Transmit waits for its preview', () => {
+    const typed = setQuantity(ready(), 7)
+    expect(previewWanted(typed)).toMatchObject({ quantity: 7 })
+    expect(bar(typed)).toMatchObject({ quantity: '7', typed: true, cost: '$700.00', reason: 'Checking…' })
+    expect(openLegs(typed)[0].result).toBe(-35)
+  })
+
+  test('is what Transmit sends, and the Risk no longer moves it', () => {
+    const typed = answer(setQuantity(ready(), 7), 7)
+    const dragged = answer(dragLeg(typed, 'stop', 90), 7)
+    expect(bar(dragged)).toMatchObject({ quantity: '7', disabled: false, cap: null })
+    expect(transmit(dragged, ACCOUNT, 'paper', { at: 0, detail: 1 }).send).toMatchObject({ quantity: 7 })
+  })
+
+  test('blank goes back to the automatic one', () => {
+    const auto = setQuantity(answer(setQuantity(ready(), 7), 7), null)
+    expect(previewWanted(auto)).toMatchObject({ quantity: null })
+    expect(bar(auto)).toMatchObject({ typed: false, reason: 'Checking…' })
+    expect(bar(withPreview(auto, previewWanted(auto)!, PREVIEW))).toMatchObject({ quantity: '20', disabled: false })
+  })
+
+  test('asks LIVE for its first click again, and nothing changes it while sending', () => {
+    const armed = transmit(ready(), ACCOUNT, 'live', { at: 0, detail: 1 }).pending
+    expect(armed.confirming).toBe(0)
+    expect(setQuantity(armed, 7).confirming).toBeNull()
+    const sending = transmit(ready(), ACCOUNT, 'paper', { at: 0, detail: 1 }).pending
+    expect(setQuantity(sending, 7)).toBe(sending)
+    const same = ready()
+    expect(setQuantity(same, null)).toBe(same)
+  })
 })

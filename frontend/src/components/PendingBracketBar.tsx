@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { LegKind } from '../bracket.ts'
 import type { EntryAnchor } from '../chart/entryAnchor.ts'
 import type { Click, PendingBracket, TransmitBar } from '../pendingBracket.ts'
@@ -27,7 +28,10 @@ export function TransmitRow({
   discardLabel,
   onTransmit,
   onDiscard,
+  children,
 }: {
+  // What goes beside Transmit
+  children?: ReactNode
   mode: 'paper' | 'live' | null
   label: 'Transmit' | 'Confirm LIVE'
   disabled: boolean
@@ -40,6 +44,7 @@ export function TransmitRow({
   return (
     <div className="pending-bar-actions">
       {mode && <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>}
+      {children}
       <button
         type="button"
         className={label === 'Confirm LIVE' ? 'pending-bar-go pending-bar-confirm' : 'pending-bar-go'}

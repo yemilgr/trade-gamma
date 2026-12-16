@@ -33,7 +33,7 @@ Open Long / Open Short de acciones se pueden ajustar y enviar desde el gráfico,
 ## Fuera
 
 - Arrastrar la entrada (orden límite en espera o stop de entrada): segunda fase.
-- Teclear la cantidad o un precio en el gráfico: para eso, el modal.
+- Teclear un precio en el gráfico: para eso, el modal. La cantidad sí se cambia (añadido el 2026-12-16): un clic en ella, junto a **Transmit**; Enter o salir del campo la aplica, Escape la deja como estaba y en blanco vuelve a la automática. Una cantidad tecleada no la recorta el Budget ni la mueve el Risk, como en el modal.
 - Opciones.
 
 ## Pruebas
