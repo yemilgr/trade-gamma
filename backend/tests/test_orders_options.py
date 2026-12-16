@@ -672,9 +672,7 @@ def test_in_manual_the_chain_lists_each_expiration_by_strike_with_the_auto_pick(
     assert row["score"] == max(scores)  # the auto pick scores best
 
 
-def test_a_contract_failing_a_filter_shows_its_reason_and_can_still_be_bought(
-    serve, ports, ib
-):
+def test_a_contract_failing_a_filter_shows_its_reason_and_is_not_bought(serve, ports, ib):
     chain_of(
         ib,
         {
@@ -687,13 +685,59 @@ def test_a_contract_failing_a_filter_shows_its_reason_and_can_still_be_bought(
         ready(ib, client)
 
         rows = {c["strike"]: c for c in chain(client).json()["expirations"][0]["contracts"]}
-        bought = buy(client, con_id=weak.conId, endpoint="place")
+        previewed = refusal(buy(client, con_id=weak.conId))
+        placed = refusal(buy(client, con_id=weak.conId, endpoint="place"))
 
     assert rows[100.0]["reject"] == "volume 10 < 500"
     assert rows[100.0]["score"] is None and rows[101.0]["score"] is None
     assert rows[101.0]["reject"] == "budget $300 > $258"
-    assert bought.status_code == 200
-    assert ib.placed[0][0].strike == 100.0
+    assert previewed == placed
+    assert placed == "SPY call chosen fails a filter: volume 10 < 500; order not sent"
+    assert ib.placed == []
+
+
+@pytest.mark.parametrize(
+    "now, reason",
+    [
+        (line(1.40, 1.44, 0.20), "delta 0.20 < 0.25"),
+        (line(1.20, 1.44, 0.40), "spread 18% / $0.24"),
+    ],
+)
+def test_a_chosen_contract_that_fails_a_filter_after_the_preview_is_not_bought(
+    serve, ports, ib, now, reason
+):
+    chain_of(ib, {(TODAY, 101, "C"): line(1.40, 1.44, 0.40)})
+    [chosen] = [o for o in ib._options("SPY") if o.strike == 101 and o.right == "C"]
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        assert buy(client, con_id=chosen.conId).status_code == 200
+        ib.option_data[option_key("SPY", TODAY, 101, "C")] = now
+        message = refusal(buy(client, con_id=chosen.conId, endpoint="place"))
+
+    assert message == f"SPY call chosen fails a filter: {reason}; order not sent"
+    assert ib.placed == []
+
+
+def test_a_typed_quantity_lifts_the_budget_of_a_chosen_contract_not_the_other_filters(
+    serve, ports, ib
+):
+    chain_of(
+        ib,
+        {
+            (TODAY, 100, "C"): line(2.90, 3.00, 0.50, volume=10),
+            (TODAY, 101, "C"): line(2.90, 3.00, 0.50),
+        },
+    )
+    ids = {o.strike: o.conId for o in ib._options("SPY") if o.right == "C"}
+    with serve(ports.listen(), **MANUAL) as client:
+        ready(ib, client)
+
+        dear = buy(client, con_id=ids[101], quantity=1)
+        weak = refusal(buy(client, con_id=ids[100], quantity=1))
+
+    assert dear.status_code == 200
+    assert weak == "SPY call chosen fails a filter: volume 10 < 500; order not sent"
 
 
 def test_a_chosen_contract_beyond_the_budget_is_refused_with_its_reason(serve, ports, ib):
@@ -704,7 +748,7 @@ def test_a_chosen_contract_beyond_the_budget_is_refused_with_its_reason(serve, p
 
         message = refusal(buy(client, con_id=dear.conId, endpoint="place"))
 
-    assert message.startswith("Budget $257.64 can't afford one contract")
+    assert message == "SPY call chosen fails a filter: budget $300 > $258; order not sent"
     assert ib.placed == []
 
 

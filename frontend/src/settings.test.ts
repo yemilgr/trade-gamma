@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   draftsOf,
-  isHidden,
-  selectionOf,
   effectiveOf,
   envPlaceholder,
   formatSetting,
@@ -261,10 +259,10 @@ describe("the IV filter's caps (spec 36)", () => {
     expect(value('opt_max_iv_hv_ratio', '0')).toEqual({ ok: false, error: 'Enter a number over 0, up to 100, or off' })
   })
 
-  it('are saved, and cleared leave no override, in either contract selection', () => {
+  it('are saved, and cleared leave no override', () => {
     const drafts = { opt_max_iv_rank: '0.7', opt_max_iv_hv_ratio: '' }
-    expect(resolveDrafts(drafts, 'manual').overrides).toEqual({ opt_max_iv_rank: 0.7 })
-    expect(resolveDrafts({ opt_max_iv_rank: '2' }, 'manual').errors).toHaveProperty('opt_max_iv_rank')
+    expect(resolveDrafts(drafts).overrides).toEqual({ opt_max_iv_rank: 0.7 })
+    expect(resolveDrafts({ opt_max_iv_rank: '2' }).errors).toHaveProperty('opt_max_iv_rank')
   })
 
   it("are disabled over the environment's with off, kept and shown again as off", () => {
@@ -461,25 +459,13 @@ describe("when a change takes effect", () => {
   })
 })
 
-describe('the selection-only fields', () => {
-  const find = (key: string) => SETTINGS.find((s) => s.key === key)!
-  it('are hidden while the selection is manual, the ones manual reads stay', () => {
-    expect(selectionOf({ opt_selection: 'MANUAL' }, null)).toBe('manual')
-    expect(selectionOf({}, { opt_selection: 'manual' })).toBe('manual')
-    expect(selectionOf({ opt_selection: 'auto' }, { opt_selection: 'manual' })).toBe('auto')
-    for (const key of ['opt_min_volume', 'opt_min_delta', 'opt_target_delta']) {
-      expect(isHidden(find(key), 'manual')).toBe(true)
-      expect(isHidden(find(key), 'auto')).toBe(false)
-      expect(isHidden(find(key), undefined)).toBe(false)
+describe("the contract selection's filters", () => {
+  it('are checked and saved in manual as in auto', () => {
+    for (const opt_selection of ['auto', 'manual']) {
+      const { overrides, errors } = resolveDrafts({ opt_selection, opt_min_delta: '9', opt_min_volume: '200' })
+      expect(overrides).toEqual({ opt_selection, opt_min_volume: 200 })
+      expect(Object.keys(errors)).toEqual(['opt_min_delta'])
     }
-    for (const key of ['opt_num_strikes', 'opt_allow_0dte']) expect(isHidden(find(key), 'manual')).toBe(false)
-  })
-  it('a hidden field with a mistake blocks nothing and is not sent', () => {
-    const drafts = { opt_min_delta: '9', opt_min_volume: '200' }
-    expect(resolveDrafts(drafts, 'auto').errors.opt_min_delta).toBeDefined()
-    const manual = resolveDrafts(drafts, 'manual')
-    expect(manual.errors).toEqual({})
-    expect(manual.overrides).toEqual({ opt_min_volume: 200 })
   })
 })
 

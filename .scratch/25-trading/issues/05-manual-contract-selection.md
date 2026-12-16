@@ -12,3 +12,7 @@
 - [x] Changing the setting takes effect on the next dialog, no reload
 - [x] pytest with the fake IB; vitest for the table's model and keyboard
 - [x] CLAUDE.md updated
+
+## Comments
+
+2026-12-16: "A contract that fails a filter shows its reason and can still be bought" no longer holds. It still shows its reason, but the backend refuses its preview and its order, and Settings shows the filters in `manual` too.

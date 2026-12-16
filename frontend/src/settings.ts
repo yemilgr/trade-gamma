@@ -85,8 +85,6 @@ export interface Setting {
   hint?: string
   /** `off` is a value too: an override of `null`, disabled whatever the environment sets. */
   offable?: boolean
-  /** Only the automatic contract selection reads it: hidden while the selection is manual. */
-  autoOnly?: boolean
 }
 
 export const MAX_TICKERS = 30
@@ -332,7 +330,6 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'opt_min_volume', env: 'OPT_MIN_VOLUME',
-    autoOnly: true,
     section: 'Trading',
     tab: 'Options',
     label: 'Min volume',
@@ -343,7 +340,6 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'opt_min_delta', env: 'OPT_MIN_DELTA',
-    autoOnly: true,
     section: 'Trading',
     tab: 'Options',
     label: 'Min |delta|',
@@ -354,7 +350,6 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: 'opt_target_delta', env: 'OPT_TARGET_DELTA',
-    autoOnly: true,
     section: 'Trading',
     tab: 'Options',
     label: 'Target delta',
@@ -654,7 +649,7 @@ export function draftsOf(overrides: Overrides): Drafts {
 }
 
 /** The overrides the drafts make, and the message of each draft that is invalid (left out of them). */
-export function resolveDrafts(drafts: Drafts, selection?: string): {
+export function resolveDrafts(drafts: Drafts): {
   overrides: Overrides
   errors: Partial<Record<SettingKey, string>>
 } {
@@ -667,23 +662,9 @@ export function resolveDrafts(drafts: Drafts, selection?: string): {
     if (setting.kind !== 'list' && text.trim() === '') continue
     const parsed = parseSetting(setting.key, text)
     if (parsed.ok) overrides[setting.key] = parsed.value
-    // A hidden field's mistake is out of sight: it blocks nothing and is not sent
-    else if (!isHidden(setting, selection)) errors[setting.key] = parsed.error
+    else errors[setting.key] = parsed.error
   }
   return { overrides, errors }
-}
-
-/** The contract selection in effect: the draft's, else the environment's. */
-export function selectionOf(drafts: Drafts, env: Values | null): string | undefined {
-  const draft = drafts.opt_selection?.trim().toLowerCase()
-  if (draft) return draft
-  const inherited = env?.opt_selection
-  return typeof inherited === 'string' ? inherited.toLowerCase() : undefined
-}
-
-/** Whether a field is left out of the dialog for the selection in effect. */
-export function isHidden(setting: Setting, selection: string | undefined): boolean {
-  return setting.autoOnly === true && selection === 'manual'
 }
 
 /** The section a field is in. */

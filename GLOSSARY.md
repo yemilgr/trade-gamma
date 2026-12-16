@@ -404,7 +404,7 @@ El aviso de que IB ha rechazado, después de aceptarla la app, una orden que la 
 _Evitar_: error de orden, fallo
 
 **Selección de contrato**:
-Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto y el Límite de pérdida diaria rigen en las dos.
+Cómo se elige el contrato de una Apertura de opciones: **automática** (el mejor según volumen, delta, spread e IV, como hace trade-kit) o **manual** (el usuario lo elige de la cadena de los dos primeros vencimientos). El Presupuesto, el Límite de pérdida diaria y los filtros de contrato (volumen, spread y delta mínimos) rigen en las dos: un contrato elegido a mano que no los cumple se rechaza.
 
 **IV Rank**:
 Dónde está la volatilidad implícita actual del subyacente entre la más baja y la más alta de su último año, de 0 a 100 %. Es del subyacente, no de un contrato. No cuentan los días pasados en que IB da un único valor (apertura, máximo, mínimo y cierre iguales), porque los hay falsos.

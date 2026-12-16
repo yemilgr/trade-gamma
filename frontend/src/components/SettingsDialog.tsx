@@ -17,8 +17,6 @@ import {
   draftsOf,
   envPlaceholder,
   resolveDrafts,
-  selectionOf,
-  isHidden,
   sectionOf,
   tabOf,
   tabsOf,
@@ -216,8 +214,7 @@ export function SettingsDialog({
     }
   }, [])
 
-  const selection = selectionOf(drafts, env)
-  const { overrides: resolved, errors } = resolveDrafts(drafts, selection)
+  const { overrides: resolved, errors } = resolveDrafts(drafts)
   const parsedSeconds = parseSeconds(secondsText)
   const previewPopups = () => {
     const serial = ++previewCount.current
@@ -249,7 +246,7 @@ export function SettingsDialog({
   const tabs = own ? [] : tabsOf(section.name)
   const tab = tabs.find((t) => t === tabChoice) ?? tabs[0]
   const tabErrors = tabsWithErrors(errors, section.name)
-  const shown = section.settings.filter((s) => (!tab || s.tab === tab) && !isHidden(s, selection))
+  const shown = section.settings.filter((s) => !tab || s.tab === tab)
   const showSection = (name: string, at?: string) => {
     setSectionName(name)
     setTabChoice(at ?? null)

@@ -300,7 +300,7 @@ export type ChainContract = {
   volume: number
   // 0 to 100 as the auto pick ranks it, null if it fails a filter
   score: number | null
-  // Why it fails the quality filters, or null; it can still be chosen
+  // Why it fails the quality filters, or null; the backend refuses to buy one that does
   reject: string | null
 }
 

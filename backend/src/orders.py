@@ -654,7 +654,7 @@ class Orders:
         # since), and before any quote: IB can take 30 s to answer it, and the
         # order is priced with what is quoted after
         iv = await self._iv_report(contract, criteria, timing)
-        # A contract named is the user's own choice: only warned
+        # Of the IV filter, a contract named is the user's own choice: only warned
         if request.con_id is None and iv.get("iv_reject"):
             raise Refused(f"{symbol} {iv['iv_reject']}: options are expensive; order not sent")
         chosen = None
@@ -663,6 +663,11 @@ class Orders:
             if chosen.mid <= 0:
                 what = f"{symbol} {request.option}"
                 raise Refused(f"No quote for the {what} chosen; order not sent")
+            # The filters rule the user's choice too, at the quote it's bought at
+            if (reason := reject_reason(chosen, budget, criteria)) is not None:
+                raise Refused(
+                    f"{symbol} {request.option} chosen fails a filter: {reason}; order not sent"
+                )
         elif picked is not None:
             chosen = await self._requoted(key, picked, budget, criteria, timing)
             if chosen is None:  # it fails the filters now: choose again
@@ -815,10 +820,11 @@ class Orders:
     async def chain(self, request: OpenRequest) -> dict:
         """The contracts the manual selection (`OPT_SELECTION`) lists: each
         of the first two expirations' strikes around the spot with its quote,
-        delta, volume and score (0 to 100, as `auto` ranks them; None if it fails the filters), the reason it fails the filters (it
-        can still be chosen) and, as `auto_con_id`, the contract `auto` would
-        buy. With a cap of the IV filter, what it says of the underlying
-        (`_iv_report`), which here only warns. In `auto` there's no chain:
+        delta, volume and score (0 to 100, as `auto` ranks them; None if it
+        fails the filters), the reason it fails the filters (its Open would be
+        refused) and, as `auto_con_id`, the contract `auto` would buy. With a
+        cap of the IV filter, what it says of the underlying (`_iv_report`),
+        which here only warns. In `auto` there's no chain:
         the page buys what the preview says. Sends nothing; the Open of the
         contract chosen is an ordinary one with its `con_id`."""
         message = self._account()
