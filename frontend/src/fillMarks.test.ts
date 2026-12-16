@@ -109,9 +109,16 @@ describe('placeMarks', () => {
 
 describe('entryPosition', () => {
   const real = CANDLES.map((c, n) => ({ ...c, low: 99, high: 103, close: 100 + n }))
-  const opening = (overrides: Partial<FillMark> = {}) => mark({ opens: true, price: 101, ...overrides })
+  const opening = (overrides: Partial<FillMark> = {}) =>
+    mark({ opens: true, sec_type: 'OPT', right: 'C', price: 1.5, underlying: 101, ...overrides })
 
-  test('shares bought are a long from the instant of the fill, at the price paid', () => {
+  test('shares draw no position, bought or sold', () => {
+    const shares = { sec_type: 'STK', right: null, price: 101 }
+    expect(entryPosition(opening({ ...shares, time: OPEN + 310 }), real, '5m')).toBeNull()
+    expect(entryPosition(opening({ ...shares, action: 'SELL' }), real, '5m')).toBeNull()
+  })
+
+  test("an option's position starts at the fill, on the candle it falls in", () => {
     const position = entryPosition(opening({ time: OPEN + 310 }), real, '5m')
     expect(position).toMatchObject({
       kind: 'long', entry: 101, start: OPEN + 310, onCandle: true, id: entryPositionId(opening()),
@@ -127,18 +134,13 @@ describe('entryPosition', () => {
     expect(entryPositionId(mark({ id: '901:756733' }))).not.toBe(id)
   })
 
-  test('shares sold to open are a short', () => {
-    const position = entryPosition(opening({ action: 'SELL' }), real, '5m')
-    expect(position).toMatchObject({ kind: 'short', entry: 101 })
-    expect(position!.stop).toBeGreaterThan(101)
-  })
-
   test('a call is a long and a put a short, at what the underlying traded then', () => {
-    const option = { sec_type: 'OPT', price: 1.5, time: OPEN + 310, underlying: 102.37 }
+    const option = { time: OPEN + 310, underlying: 102.37 }
     const call = entryPosition(opening({ ...option, right: 'C' }), real, '5m')
     const put = entryPosition(opening({ ...option, right: 'P' }), real, '5m')
     expect(call).toMatchObject({ kind: 'long', entry: 102.37, start: OPEN + 310 })
     expect(put).toMatchObject({ kind: 'short', entry: 102.37 })
+    expect(put!.stop).toBeGreaterThan(102.37)
   })
 
   test('a fill past the candles loaded keeps its instant and price', () => {
@@ -148,14 +150,14 @@ describe('entryPosition', () => {
   })
 
   test("without the underlying's price, the close of the fill's own candle, never an older one's", () => {
-    const option = { sec_type: 'OPT', right: 'C', price: 1.5, underlying: null }
+    const option = { underlying: null }
     expect(entryPosition(opening({ ...option, time: OPEN + 310 }), real, '5m')).toMatchObject({ entry: 101 })
     expect(entryPosition(opening({ ...option, time: real.at(-1)!.time + 300 }), real, '5m')).toBeNull()
   })
 
   test('nothing for a close, a sold option, no candles or a fill before them', () => {
     expect(entryPosition(mark({ opens: false }), real, '5m')).toBeNull()
-    expect(entryPosition(opening({ sec_type: 'OPT', right: 'C', action: 'SELL' }), real, '5m')).toBeNull()
+    expect(entryPosition(opening({ action: 'SELL' }), real, '5m')).toBeNull()
     expect(entryPosition(opening(), [], '5m')).toBeNull()
     expect(entryPosition(opening({ time: OPEN - 60 }), real, '5m')).toBeNull()
   })

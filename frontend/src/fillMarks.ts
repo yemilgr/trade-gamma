@@ -128,34 +128,28 @@ export function entryPositionId(mark: FillMark): string {
 }
 
 /**
- * The position to draw on its ticker's chart where a mark's order entered:
- * long for shares bought or a call bought, short for shares sold or a put
- * bought, from the instant of the fill (drawn on the candle it falls in), its
- * entry the price paid for shares, or what the underlying traded at then for
- * an option, whose price is its premium. Without that, the close of the candle
- * of the fill, if it is among the candles. Sized like a drawn one, by the
- * prices of the last candles to the entry's. Null for a mark that doesn't
- * open, one an option's side makes no sense of, one before the candles, or an
- * option with no price to enter at.
+ * The position to draw on the underlying's chart where an option's order
+ * entered: long for a call bought, short for a put bought, from the instant of
+ * the fill (drawn on the candle it falls in), its entry what the underlying
+ * traded at then, the option's price being its premium. Without that, the close
+ * of the candle of the fill, if it is among the candles. Sized like a drawn
+ * one, by the prices of the last candles to the entry's. Null for shares, which
+ * draw none, a mark that doesn't open, one an option's side makes no sense of,
+ * one before the candles, or one with no price to enter at.
  */
 export function entryPosition(
   mark: FillMark,
   candles: readonly Candle[],
   interval: Interval,
 ): Position | null {
-  if (!mark.opens) return null
-  let kind: Position['kind']
-  if (mark.sec_type === 'OPT') {
-    if (mark.action !== 'BUY' || (mark.right !== 'C' && mark.right !== 'P')) return null
-    kind = mark.right === 'C' ? 'long' : 'short'
-  } else if (mark.sec_type === 'STK') {
-    kind = mark.action === 'BUY' ? 'long' : 'short'
-  } else return null
+  if (!mark.opens || mark.sec_type !== 'OPT') return null
+  if (mark.action !== 'BUY' || (mark.right !== 'C' && mark.right !== 'P')) return null
+  const kind: Position['kind'] = mark.right === 'C' ? 'long' : 'short'
   const candle = candleAt(candles, mark.time)
   if (candle === null) return null
   // The candles loaded stop at the load: one before the fill's says nothing of its price
   const own = mark.time < candleEnd(candle.time, interval) ? candle.close : null
-  const price = mark.sec_type === 'OPT' ? (mark.underlying ?? own) : mark.price
+  const price = mark.underlying ?? own
   if (price === null) return null
   const around = candles.slice(-ENTRY_VIEW_CANDLES)
   const low = Math.min(...around.map((c) => c.low), price)
