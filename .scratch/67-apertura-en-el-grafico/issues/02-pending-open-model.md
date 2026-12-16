@@ -4,4 +4,15 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- The starting legs are the backend preview's (the settings'); only a dragged or added leg is typed in the request. Removable means added: a settings' leg stays unremovable after a drag.
+- "The Risk sizes and the settings give no stop" is told by the caller (`needsStop`), since the backend refuses that preview. Ticket 03 has to work it out from the settings.
+- Wrong side is measured against the entry (at it is wrong too), not the market's one-tick rule of a Bracket. No preview is asked while a leg is there.
+- An added leg takes the Bracket's kept share distance; an Open doesn't write it (the spec doesn't ask).
+- LIVE disarms as the pending Bracket (spec 55): an edited leg, a red leg, IB lost, a refused preview. A price move alone doesn't, though it can change the Risk's quantity.
+- The failure notice is `Couldn't Open LONG SPY: …`, the dialog's title.
+- `take_profit_price` is read from `OpenRequest` / `OpenPreview` (openOrder.ts), in from ticket 01.
+

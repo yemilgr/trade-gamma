@@ -447,11 +447,14 @@ export type ChartShown = {
   failed?: boolean
 }
 
+/** What a chart must show: the option's contract, or the shares' ticker. */
+export type Instrument = Pick<PendingBracket, 'id' | 'symbol' | 'option'>
+
 /**
  * Whether a chart still shows the pending Bracket's instrument (a change of
  * interval keeps it); once its chart doesn't, it is discarded.
  */
-export function chartShows(pending: PendingBracket, shown: ChartShown): boolean {
+export function chartShows(pending: Instrument, shown: ChartShown): boolean {
   if (pending.option) return shown.contract?.conId === pending.id && !shown.failed
   return shown.contract === null && shown.symbol === pending.symbol && shown.session === null
 }
@@ -478,7 +481,7 @@ export function contractFailed(pending: PendingBracket, charts: readonly ChartSh
  * draws its order lines.
  */
 export function drawnOn(
-  pending: Pick<PendingBracket, 'id' | 'symbol' | 'option'>,
+  pending: Instrument,
   chart: { conId: number | null; symbol: string | null; linesShown: boolean },
 ): boolean {
   if (!chart.linesShown) return false
@@ -521,11 +524,24 @@ export function settlePlaced(
   if (placed.pending.sending) return placed
   const pending = syncPending(placed.pending, account)
   if (pending === null || shown === null) return null
-  const shows = chartShows(pending, shown)
-  const waiting = !placed.arrived && placed.from !== undefined && unmoved(placed.from, shown)
-  if (!shows && !waiting) return null
-  const arrived = placed.arrived || shows
+  const arrived = arrivedOn(pending, placed, shown)
+  if (arrived === null) return null
   return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
+}
+
+/**
+ * Whether the chart something pending is placed on has arrived at its
+ * instrument, null once it shows another: until it arrives it may still show
+ * what it did when asked to switch.
+ */
+export function arrivedOn(
+  instrument: Instrument,
+  { arrived, from }: Pick<PlacedBracket, 'arrived' | 'from'>,
+  shown: ChartShown,
+): boolean | null {
+  const shows = chartShows(instrument, shown)
+  const waiting = !arrived && from !== undefined && unmoved(from, shown)
+  return shows || waiting ? arrived || shows : null
 }
 
 // `price` and `last`: the leg's and the market's when it was asked for
@@ -636,6 +652,16 @@ export type Transmitted = { pending: PendingBracket } & (
 )
 
 /**
+ * What a click on a LIVE confirmation does, `confirming` being when it was
+ * clicked first (null: not yet): ask for another, ignore it or send.
+ */
+export function liveClick(confirming: number | null, at: number): 'arm' | 'wait' | 'send' {
+  const since = confirming === null ? null : at - confirming
+  if (since === null || since >= CONFIRM_FOR_MS) return 'arm'
+  return since < CONFIRM_AFTER_MS ? 'wait' : 'send'
+}
+
+/**
  * A click on Transmit: the Bracket as it is after it, and the request to send
  * now, if any. PAPER sends on it; LIVE on a second one, deliberate (not a double
  * click, nor right after the first) and before the confirmation expires. Once
@@ -651,9 +677,9 @@ export function transmit(
   const nothing = (after: PendingBracket): Transmitted => ({ pending: after, send: null, keep: null })
   if (detail > 1 || transmitBar(pending, account).disabled) return nothing(pending)
   if (mode === 'live') {
-    const since = pending.confirming === null ? null : at - pending.confirming
-    if (since === null || since >= CONFIRM_FOR_MS) return nothing({ ...pending, confirming: at })
-    if (since < CONFIRM_AFTER_MS) return nothing(pending)
+    const click = liveClick(pending.confirming, at)
+    if (click === 'arm') return nothing({ ...pending, confirming: at })
+    if (click === 'wait') return nothing(pending)
   }
   const sending = { ...pending, confirming: null, sending: true }
   return { pending: sending, send: transmission(pending), keep: distancesOf(pending) }

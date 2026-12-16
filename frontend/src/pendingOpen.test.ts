@@ -1,0 +1,309 @@
+import { describe, expect, test } from 'vitest'
+import { DEFAULTS } from './bracket.ts'
+import { drawnOn, type ChartShown } from './pendingBracket.ts'
+import {
+  addLeg,
+  discardOpen,
+  instrumentOf,
+  settlePlacedOpen,
+  openBar,
+  openFailureNotice,
+  previewFailed,
+  sendFailed,
+  transmit,
+  missingLegs,
+  removeLeg,
+  dragLeg,
+  newPendingOpen,
+  openLegs,
+  previewWanted,
+  syncOpen,
+  withPreview,
+  type PendingOpen,
+} from './pendingOpen.ts'
+import type { OpenPreview } from './openOrder.ts'
+import type { AccountMessage } from './types.ts'
+
+// Settings: stop 5%, take profit 10%, a Risk of $100: 20 shares at $100
+const PREVIEW: OpenPreview = {
+  symbol: 'SPY',
+  side: 'long',
+  mode: 'paper',
+  order_type: 'MKT',
+  entry: 100,
+  quantity: 20,
+  cost: 2000,
+  stop_loss: 95,
+  take_profit: 110,
+  stop_loss_percent: 5,
+  take_profit_percent: 10,
+  tick: 0.01,
+  stop_price: null,
+  take_profit_multiple: null,
+  loss_at_stop: 100,
+  risk: { dollars: 100, percent: 1 },
+  sized_by: 'risk',
+  cap: null,
+  caps: { budget: null, buying_power: 100000 },
+  session: 'open',
+  outside_rth_offset: null,
+}
+const ACCOUNT = { available: true, stale: false } as AccountMessage
+
+const open = (over: Partial<Parameters<typeof newPendingOpen>[0]> = {}) =>
+  newPendingOpen({ symbol: 'SPY', side: 'long', needsStop: false, distances: DEFAULTS, ...over })
+
+// Answered by the backend as `preview`, the market at its entry
+function previewed(preview: OpenPreview = PREVIEW, pending: PendingOpen = open({ side: preview.side })): PendingOpen {
+  const priced = syncOpen(pending, preview.entry, ACCOUNT)
+  return withPreview(priced, previewWanted(priced)!, preview)
+}
+
+const legs = (pending: PendingOpen) => openLegs(pending).map((leg) => [leg.kind, leg.price])
+
+describe('the starting legs', () => {
+  test('asks for the Open with no quantity and no typed leg', () => {
+    expect(previewWanted(open())).toEqual({ symbol: 'SPY', side: 'long', quantity: null })
+  })
+
+  test('are where the settings put them, labelled for the quantity', () => {
+    expect(openLegs(previewed()).map((leg) => leg.label)).toEqual([
+      'SL 95.00 · −5.0% · −$100',
+      'TP 110.00 · +10.0% · +$200 · 2R',
+    ])
+  })
+
+  test('follow the live entry until dragged', () => {
+    expect(legs(syncOpen(previewed(), 200, ACCOUNT))).toEqual([['stop', 190], ['take_profit', 220]])
+  })
+})
+
+describe('dragging a leg', () => {
+  test('snaps it, asks again with its price and sizes the Open anew', () => {
+    const dragged = dragLeg(previewed(), 'stop', 96.0041)
+    expect(previewWanted(dragged)).toEqual({ symbol: 'SPY', side: 'long', quantity: null, stop_price: 96 })
+    expect(openLegs(dragged)[0].label).toBe('SL 96.00 · −4.0% · −$100')
+    expect(openLegs(dragged)[1].label).toBe('TP 110.00 · +10.0% · +$250 · 2.5R')
+  })
+
+  test('leaves it still while the entry moves', () => {
+    const dragged = dragLeg(dragLeg(previewed(), 'stop', 96), 'take_profit', 108)
+    expect(previewWanted(dragged)).toMatchObject({ stop_price: 96, take_profit_price: 108 })
+    expect(legs(syncOpen(dragged, 101, ACCOUNT))).toEqual([['stop', 96], ['take_profit', 108]])
+  })
+
+  test('with ORDER_TP_R the take profit follows the stop until dragged itself', () => {
+    const multiple = previewed({ ...PREVIEW, take_profit_percent: null, take_profit_multiple: 2 })
+    const stopped = dragLeg(multiple, 'stop', 98)
+    expect(legs(stopped)).toEqual([['stop', 98], ['take_profit', 104]])
+    const fixed = dragLeg(dragLeg(stopped, 'take_profit', 107), 'stop', 99)
+    expect(legs(fixed)).toEqual([['stop', 99], ['take_profit', 107]])
+  })
+})
+
+// Settings that give no leg, and no Risk: the Budget sizes it
+const BARE: OpenPreview = {
+  ...PREVIEW,
+  stop_loss: null,
+  take_profit: null,
+  stop_loss_percent: null,
+  take_profit_percent: null,
+  loss_at_stop: null,
+  risk: null,
+  sized_by: 'budget',
+  caps: null,
+}
+
+describe('adding and removing a leg', () => {
+  test('offers the legs the settings do not give', () => {
+    expect(missingLegs(previewed())).toEqual([])
+    expect(missingLegs(previewed(BARE))).toEqual(['stop', 'take_profit'])
+    // The backend has not said yet what the settings give
+    expect(missingLegs(open())).toEqual([])
+  })
+
+  test('adds it at the distance kept, where it stays and can be removed', () => {
+    const distances = { ...DEFAULTS, share: { stop: 2, take_profit: 4 } }
+    const added = addLeg(addLeg(previewed(BARE, open({ distances })), 'stop'), 'take_profit')
+    expect(previewWanted(added)).toMatchObject({ stop_price: 98, take_profit_price: 104 })
+    expect(openLegs(added).map((leg) => [leg.price, leg.removable])).toEqual([[98, true], [104, true]])
+    expect(legs(syncOpen(added, 101, ACCOUNT))).toEqual([['stop', 98], ['take_profit', 104]])
+    expect(missingLegs(added)).toEqual([])
+    const removed = removeLeg(added, 'take_profit')
+    expect(previewWanted(removed)).toEqual({ symbol: 'SPY', side: 'long', quantity: null, stop_price: 98 })
+    expect(legs(removed)).toEqual([['stop', 98]])
+  })
+
+  test('a short’s are on the other sides', () => {
+    const short = { ...BARE, side: 'short' as const }
+    const added = addLeg(addLeg(previewed(short), 'stop'), 'take_profit')
+    expect(legs(added)).toEqual([['stop', 105], ['take_profit', 90]])
+  })
+
+  test('a leg of the settings cannot be removed, even dragged', () => {
+    const dragged = dragLeg(previewed(), 'stop', 96)
+    expect(openLegs(dragged)[0].removable).toBe(false)
+    expect(removeLeg(dragged, 'stop')).toBe(dragged)
+  })
+
+  test('with a Risk and no stop in the settings, the stop is born added', () => {
+    const waiting = open({ needsStop: true })
+    expect(previewWanted(waiting)).toBeNull()
+    const born = syncOpen(waiting, 100, ACCOUNT)
+    expect(previewWanted(born)).toEqual({ symbol: 'SPY', side: 'long', quantity: null, stop_price: 95 })
+    expect(openLegs(born)).toMatchObject([{ kind: 'stop', price: 95, removable: true }])
+    // It doesn't come back once removed
+    expect(legs(syncOpen(removeLeg(born, 'stop'), 101, ACCOUNT))).toEqual([])
+  })
+})
+
+const bar = (pending: PendingOpen, over: Partial<Parameters<typeof openBar>[1]> = {}) =>
+  openBar(pending, { account: ACCOUNT, mode: 'paper', quote: null, ...over })
+
+describe('a leg on the wrong side of the entry', () => {
+  test('turns red, blocks Transmit saying why and is not asked about', () => {
+    const wrong = dragLeg(previewed(), 'stop', 101)
+    expect(openLegs(wrong)[0].refusal).toBe('Stop $101.00 must be below the entry $100.00 for a long')
+    expect(bar(wrong)).toMatchObject({ disabled: true, reason: 'Stop $101.00 must be below the entry $100.00 for a long' })
+    expect(previewWanted(wrong)).toBeNull()
+    const target = dragLeg(previewed({ ...PREVIEW, side: 'short', stop_loss: 105, take_profit: 90 }), 'take_profit', 100)
+    expect(openLegs(target)[1].refusal).toBe('Take profit $100.00 must be below the entry $100.00 for a short')
+  })
+
+  test('the entry passing a dragged stop does too, and the way back asks nothing new', () => {
+    const dragged = dragLeg(previewed(), 'stop', 99)
+    const confirmed = withPreview(dragged, previewWanted(dragged)!, { ...PREVIEW, stop_price: 99, quantity: 100 })
+    expect(bar(syncOpen(confirmed, 98, ACCOUNT)).disabled).toBe(true)
+    expect(bar(syncOpen(confirmed, 100, ACCOUNT))).toMatchObject({ disabled: false, reason: null })
+  })
+})
+
+describe('the bar', () => {
+  test('says what would be sent', () => {
+    const quote = { symbol: 'SPY', con_id: null, bid: 99.98, ask: 100, last: 100, mid: 99.99, subscribed: true, stale: false }
+    expect(bar(previewed({ ...PREVIEW, caps: { budget: 1500, buying_power: null } }), { quote })).toEqual({
+      mode: 'PAPER',
+      quantity: '15',
+      cost: '$1,500.00',
+      risk: '$100.00 (1%) · $5.00/share',
+      cap: 'capped by Budget',
+      bidAsk: { bid: '$99.98', ask: '$100.00', spread: '$0.02 (0.02%)' },
+      session: null,
+      label: 'Transmit',
+      disabled: false,
+      sending: false,
+      reason: null,
+    })
+  })
+
+  test('warns out of regular hours', () => {
+    const pre = previewed({ ...PREVIEW, session: 'pre', outside_rth_offset: 0.5 })
+    expect(bar(pre).session).toMatch(/^Pre-market: sent as limits/)
+  })
+
+  test('waits for the preview of what is there now', () => {
+    expect(bar(open())).toMatchObject({ disabled: true, reason: 'Checking…', quantity: null, cost: null })
+    const dragged = dragLeg(previewed(), 'stop', 96)
+    // Sized while dragging, the backend still to confirm
+    expect(bar(dragged)).toMatchObject({ quantity: '25', cost: '$2,500.00', disabled: true, reason: 'Checking…' })
+    const late = withPreview(dragged, previewWanted(previewed())!, PREVIEW)
+    expect(late).toBe(dragged)
+  })
+
+  test('shows the backend’s refusal', () => {
+    const priced = syncOpen(open(), 100, ACCOUNT)
+    const refused = previewFailed(priced, previewWanted(priced)!, 'Daily Loss Limit reached')
+    expect(bar(refused)).toMatchObject({ disabled: true, reason: 'Daily Loss Limit reached' })
+  })
+
+  test('says why the live entry spoils it', () => {
+    const budget = previewed({ ...PREVIEW, cap: { by: 'budget', dollars: 150 }, caps: { budget: 150, buying_power: null }, quantity: 1 })
+    expect(bar(syncOpen(budget, 160, ACCOUNT)).reason).toBe('Budget $150.00 can\'t afford one share at $160.00')
+  })
+
+  test('needs IB and the account’s mode', () => {
+    expect(bar(previewed(), { account: null }).reason).toBe('IB is not connected')
+    expect(bar(previewed(), { mode: null }).reason).toBe('Account mode (PAPER / LIVE) unknown: wait for the account')
+  })
+})
+
+describe('Transmit', () => {
+  const click = (pending: PendingOpen, at: number, mode: 'paper' | 'live' = 'paper', detail = 1) =>
+    transmit(pending, ACCOUNT, mode, { at, detail })
+
+  test('PAPER sends on one click, what was last previewed', () => {
+    const dragged = dragLeg(dragLeg(previewed(), 'stop', 96), 'take_profit', 108)
+    const confirmed = withPreview(dragged, previewWanted(dragged)!, PREVIEW)
+    const { pending, send } = click(confirmed, 0)
+    expect(send).toEqual({ symbol: 'SPY', side: 'long', quantity: null, stop_price: 96, take_profit_price: 108 })
+    expect(pending.sending).toBe(true)
+    expect(bar(pending)).toMatchObject({ disabled: true, sending: true, reason: null })
+    expect(dragLeg(pending, 'stop', 90)).toBe(pending)
+    expect(syncOpen(pending, 101, ACCOUNT)).toBe(pending)
+    expect(click(pending, 1).send).toBeNull()
+  })
+
+  test('LIVE takes a second click, neither a double one nor too soon or late', () => {
+    const first = click(previewed(), 1000, 'live')
+    expect(first.send).toBeNull()
+    expect(bar(first.pending, { mode: 'live' }).label).toBe('Confirm LIVE')
+    expect(click(first.pending, 1200, 'live').send).toBeNull()
+    expect(click(first.pending, 2000, 'live', 2).send).toBeNull()
+    expect(click(first.pending, 7000, 'live').send).toBeNull()
+    expect(click(first.pending, 2000, 'live').send).not.toBeNull()
+  })
+
+  test('LIVE asks again after a drag, a red leg or IB lost', () => {
+    const armed = click(previewed(), 1000, 'live').pending
+    expect(dragLeg(armed, 'stop', 96).confirming).toBeNull()
+    // A dragged stop the entry then passes
+    const dragged = dragLeg(previewed(), 'stop', 96)
+    const held = click(withPreview(dragged, previewWanted(dragged)!, PREVIEW), 1000, 'live').pending
+    expect(held.confirming).toBe(1000)
+    expect(syncOpen(held, 90, ACCOUNT).confirming).toBeNull()
+    expect(syncOpen(armed, 100, { ...ACCOUNT, stale: true } as AccountMessage).confirming).toBeNull()
+  })
+
+  test('a refusal leaves the pending Open there', () => {
+    const { pending } = click(previewed(), 0)
+    expect(sendFailed(pending)).toMatchObject({ sending: false, confirming: null })
+    expect(openFailureNotice(pending, 'IB said no')).toBe('Couldn\'t Open LONG SPY: IB said no')
+  })
+})
+
+describe('where it is, and when it is discarded', () => {
+  const ticker = { contract: null, symbol: 'SPY', session: null }
+  const placed = { pending: previewed(), chart: 0, arrived: true }
+  const settle = (shown: ChartShown | null, from = placed) => settlePlacedOpen(from, 100, ACCOUNT, shown)
+
+  test('stays while its chart shows the ticker’s latest session', () => {
+    expect(settle(ticker)).toBe(placed)
+    expect(drawnOn(instrumentOf(placed.pending), { conId: null, symbol: 'SPY', linesShown: true })).toBe(true)
+  })
+
+  test('goes with its chart, its instrument or its session', () => {
+    expect(settle(null)).toBeNull()
+    expect(settle({ ...ticker, symbol: 'QQQ' })).toBeNull()
+    expect(settle({ ...ticker, session: '2026-12-15' })).toBeNull()
+    expect(settle({ ...ticker, contract: { conId: 7 } })).toBeNull()
+  })
+
+  test('waits for a chart asked to load the ticker’s latest session', () => {
+    const from = { ...ticker, session: '2026-12-15' }
+    const loading = { ...placed, arrived: false, from }
+    expect(settle(from, loading)).toBe(loading)
+    expect(settle(ticker, loading)).toMatchObject({ arrived: true })
+    expect(settle({ ...ticker, symbol: 'QQQ' }, loading)).toBeNull()
+  })
+
+  test('keeps the price and LIVE’s state up to date there', () => {
+    expect(settlePlacedOpen(placed, 101, ACCOUNT, ticker)?.pending.price).toBe(101)
+  })
+
+  test('✕ and Escape discard it, unless it is being sent', () => {
+    expect(discardOpen(placed.pending)).toBeNull()
+    const sending = transmit(placed.pending, ACCOUNT, 'paper', { at: 0, detail: 1 }).pending
+    expect(discardOpen(sending)).toBe(sending)
+    expect(settle(null, { ...placed, pending: sending })).not.toBeNull()
+  })
+})
