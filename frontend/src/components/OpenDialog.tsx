@@ -361,6 +361,8 @@ export function OpenDialog({
             {preview ? describeCost(preview) : loading ? 'loading…' : '--'}
             {cap && <div className="open-dialog-note">{cap}</div>}
           </dd>
+        </dl>
+        <dl className="open-dialog-preview" aria-live="polite">
           {!isOption && (
             <>
               <dt>Risk</dt>
