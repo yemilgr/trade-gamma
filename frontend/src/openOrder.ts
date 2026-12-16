@@ -519,6 +519,32 @@ export function livePrice(kind: OpenKind, quote: EntryQuote | null): number | nu
   return (kind === 'long' ? quote.ask : quote.bid) ?? quote.last
 }
 
+// Up to four decimals: a stock under $1 is quoted in hundredths of a cent
+const QUOTE_MONEY = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+})
+
+/**
+ * The live bid, ask and spread for the dialog, in one line:
+ * `$12.20 / $12.22 · $0.02 (0.16%)`, the percent of the middle of the quote;
+ * `--` for a side IB hasn't sent, and no spread then.
+ */
+export function describeBidAsk(quote: EntryQuote | null): string {
+  const bid = quote?.subscribed ? quote.bid : null
+  const ask = quote?.subscribed ? quote.ask : null
+  if (bid === null && ask === null) return '--'
+  const price = (value: number | null) => (value === null ? '--' : QUOTE_MONEY.format(value))
+  const sides = `${price(bid)} / ${price(ask)}`
+  if (bid === null || ask === null) return sides
+  // Rounded first: 12.22 - 12.2 is 0.02000000000000135
+  const spread = Math.round((ask - bid) * 10_000) / 10_000
+  const percent = (spread / ((bid + ask) / 2)) * 100
+  return `${sides} · ${price(spread)} (${percent.toFixed(2)}%)`
+}
+
 /** A price on the instrument's tick, as the backend rounds it. */
 function onTick(price: number, tick: number): number {
   return Math.round(Math.round(price / tick) * tick * 100) / 100

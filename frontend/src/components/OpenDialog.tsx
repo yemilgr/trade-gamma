@@ -3,6 +3,7 @@ import { fetchChain, placeOpen, previewOpen, reasonOf } from '../api.ts'
 import {
   autoConfirms,
   canConfirm,
+  describeBidAsk,
   describeCost,
   livePrice,
   quoteIsOf,
@@ -72,7 +73,8 @@ type Answer = { key: string; preview: OpenPreview | null; refusal: string | null
 const PREVIEW_DELAY_MS = 250
 
 /**
- * The Open dialog (spec 25): the preview of what would be sent, a quantity
+ * The Open dialog (spec 25): the preview of what would be sent, for shares
+ * under their live bid, ask and spread, a quantity
  * (blank is the Risk's or the Budget's), the price of the stop for shares
  * (blank is the settings') and Confirm, which places the order with its
  * Bracket and closes once IB accepts it. The backend's refusals show under
@@ -331,6 +333,14 @@ export function OpenDialog({
             <>
               <dt>Contract</dt>
               <dd>{option ? describeContract(option) : '--'}</dd>
+            </>
+          )}
+          {!isOption && (
+            <>
+              <dt>Bid / Ask</dt>
+              <dd className={live?.stale ? 'open-dialog-stale' : undefined} aria-live="off">
+                {describeBidAsk(live)}
+              </dd>
             </>
           )}
           <dt>{isOption ? 'Price' : 'Entry'}</dt>

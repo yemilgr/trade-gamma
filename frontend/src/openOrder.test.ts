@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   autoConfirms,
   canConfirm,
+  describeBidAsk,
   describeContract,
   describeIv,
   describeCost,
@@ -386,6 +387,17 @@ describe("live price", () => {
     expect(livePrice("long", { ...quote, ask: null })).toBe(763.5);
     expect(livePrice("long", { ...quote, subscribed: false })).toBeNull();
     expect(livePrice("long", null)).toBeNull();
+  });
+
+  test("the bid, the ask and the spread, with its percent of the middle", () => {
+    expect(describeBidAsk({ ...quote, bid: 12.2, ask: 12.22 })).toBe("$12.20 / $12.22 · $0.02 (0.16%)");
+    expect(describeBidAsk({ ...quote, bid: 0.5012, ask: 0.5015 })).toBe("$0.5012 / $0.5015 · $0.0003 (0.06%)");
+  });
+
+  test("a side IB hasn't sent is --, with no spread", () => {
+    expect(describeBidAsk(null)).toBe("--");
+    expect(describeBidAsk({ ...quote, subscribed: false })).toBe("--");
+    expect(describeBidAsk({ ...quote, bid: null })).toBe("-- / $763.60");
   });
 
   test("the cost is worked out again, an option's with its 100 shares", () => {
