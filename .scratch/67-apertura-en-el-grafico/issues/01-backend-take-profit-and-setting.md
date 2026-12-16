@@ -4,4 +4,11 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
+
+## Comments
+
+- `take_profit_price` is treated as `stop_price`: rounded to the share tick before the checks, refused if not positive there, at or short of the entry, or on an Open of options.
+- With it typed, the settings' target isn't worked out at all (so its "under one tick" refusal can't fire), and the preview gives `take_profit_multiple` and `take_profit_percent` null. It works without a stop.
+- `OpenRequest` in `openOrder.ts` has the optional field; `requestOf` doesn't take it (the dialog never types one).
+- The setting's values are `dialog` / `chart`; `Dialog` / `Chart` are labels (`Setting.optionLabels`). It isn't in `VISIBLE_FIELDS`, so changing it reloads no chart. It sits after Risk % in Trading, Shares.

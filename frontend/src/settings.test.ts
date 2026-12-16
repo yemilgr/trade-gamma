@@ -20,6 +20,7 @@ import {
   adoptSettings,
   saveSettings,
   SETTINGS,
+  optionLabel,
   type SettingKey,
 } from './settings.ts'
 import { prefs } from './prefs.ts'
@@ -49,6 +50,7 @@ describe('the table', () => {
       'daily_loss_percent',
       'order_budget_percent',
       'order_risk_percent',
+      'order_ticket',
       'order_type',
       'order_sl_percent',
       'order_tp_percent',
@@ -206,6 +208,7 @@ describe('the Trading tabs', () => {
     expect(keysOf('Shares')).toEqual([
       'order_budget_percent',
       'order_risk_percent',
+      'order_ticket',
       'order_type',
       'order_sl_percent',
       'order_tp_percent',
@@ -382,7 +385,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(38)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(39)
   })
 
   it('writes a value as a control holds it', () => {
@@ -500,5 +503,19 @@ describe('the pre-market setting', () => {
     expect(toggledPremarket({}, { gex_batch_size: 5 })).toEqual({ gex_batch_size: 5, premarket_candles: true })
     expect(toggledPremarket({ premarket_candles: true }, {})).toEqual({ premarket_candles: false })
     expect(toggledPremarket(null, { premarket_candles: true })).toEqual({ premarket_candles: false })
+  })
+})
+
+describe('Open shares from', () => {
+  it('is Dialog or Chart, in Trading, Shares', () => {
+    const setting = SETTINGS.find((s) => s.key === 'order_ticket')!
+    expect([setting.label, setting.section, setting.tab, setting.env]).toEqual(['Open shares from', 'Trading', 'Shares', 'ORDER_TICKET'])
+    expect(setting.options?.map((option) => optionLabel(setting, option))).toEqual(['Dialog', 'Chart'])
+    expect(parseSetting('order_ticket', 'Chart')).toEqual({ ok: true, value: 'chart' })
+    expect(parseSetting('order_ticket', 'modal')).toEqual({ ok: false, error: 'Choose Dialog or Chart' })
+  })
+
+  it('leaves the other choices named as they are', () => {
+    expect(optionLabel(SETTINGS.find((s) => s.key === 'order_type')!, 'MKT')).toBe('MKT')
   })
 })

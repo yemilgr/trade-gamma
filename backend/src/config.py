@@ -71,6 +71,8 @@ def _env_choice(name: str, choices: tuple[str, ...], default: str) -> str:
 
 ORDER_TYPES = ("MKT", "LMT")
 OPT_SELECTIONS = ("auto", "manual")
+# Where an Open of shares is set and sent from (spec 67)
+ORDER_TICKETS = ("dialog", "chart")
 # What `order_outside_rth_offset_percent` may be
 OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX = 0.05, 10
 
@@ -121,6 +123,9 @@ class Config:
     # risks at the stop, and the take profit as that many stop distances
     order_risk_percent: float | None = None
     order_tp_r: float | None = None
+    # Where Open Long / Open Short of shares are set and sent (spec 67): the
+    # page reads it, no order does
+    order_ticket: str = "dialog"
     # The shares' orders outside regular hours (spec 66): how far past a stop's
     # trigger, or past the quote a Close reads, its limit is, in %
     order_outside_rth_offset_percent: float = 0.5
@@ -202,6 +207,7 @@ class Config:
             order_tp_percent=_env_optional_number("ORDER_TP_PERCENT"),
             order_risk_percent=risk_percent,
             order_tp_r=tp_r,
+            order_ticket=_env_choice("ORDER_TICKET", ORDER_TICKETS, cls.order_ticket),
             order_outside_rth_offset_percent=(
                 outside_rth_offset or cls.order_outside_rth_offset_percent
             ),

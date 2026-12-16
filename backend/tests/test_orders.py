@@ -82,6 +82,7 @@ def test_the_preview_sizes_a_long_open_from_the_budget_at_the_ask_and_sends_noth
         "tick": 0.01,
         # Spec 51: no Stop price typed and no Risk set
         "stop_price": None,
+        "take_profit_price": None,
         "take_profit_multiple": None,
         "loss_at_stop": 2.0,
         "risk": None,

@@ -78,7 +78,8 @@ WARM_JOIN_SECONDS = 8.0
 class OpenRequest(BaseModel):
     """An Open as the page asks it: the quantity, if none, the Risk's or the
     Budget's, and the stop loss's price, if none, the settings' percent's
-    (shares only, spec 51). With `option`, a Buy Call or Buy Put of the
+    (shares only, spec 51), and the take profit's, if none, the settings'
+    (shares only, spec 67). With `option`, a Buy Call or Buy Put of the
     ticker's options (always a long position: `side` is ignored), the contract
     the ranking's best unless `con_id` names one."""
 
@@ -86,6 +87,7 @@ class OpenRequest(BaseModel):
     side: Side = "long"
     quantity: int | None = None
     stop_price: FiniteFloat | None = None
+    take_profit_price: FiniteFloat | None = None
     option: Literal["call", "put"] | None = None
     con_id: int | None = None
 
@@ -178,6 +180,7 @@ class Plan:
     # An Open of shares' (spec 51): the stop typed, the stop distances the
     # take profit is at, the Risk ({dollars, percent}, None when off) and the sizing
     stop_price: float | None = None
+    take_profit_price: float | None = None
     take_profit_multiple: float | None = None
     risk: dict | None = None
     sizing: Sizing | None = None
@@ -215,6 +218,7 @@ class Plan:
         distance = self.stop_distance
         return told | {
             "stop_price": self.stop_price,
+            "take_profit_price": self.take_profit_price,
             "take_profit_multiple": self.take_profit_multiple,
             "loss_at_stop": None if distance is None else round(self.quantity * distance, 2),
             "risk": self.risk,
@@ -278,6 +282,31 @@ def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None
     raise Refused(
         f"{symbol}: stop ${stop:,.2f} must be {where} the entry ${entry:,.2f} for a {side}"
     )
+
+
+def _refuse_losing_target(symbol: str, side: Side, entry: float, target: float | None):
+    """Refuse a typed take profit at or short of the entry: it would fill at
+    once, at a loss."""
+    if target is None or (target > entry if side == "long" else target < entry):
+        return
+    where = "above" if side == "long" else "below"
+    raise Refused(
+        f"{symbol}: take profit ${target:,.2f} must be {where} the entry ${entry:,.2f}"
+        f" for a {side}"
+    )
+
+
+def _typed_price(price: float | None, what: str) -> float | None:
+    """A price of a share's leg as typed, put on the tick; refused if it isn't
+    positive there."""
+    if price is None:
+        return None
+    if price <= 0:
+        raise Refused(f"{what} must be positive (got {price:g})")
+    price = on_tick(price, SHARE_TICK)
+    if price < SHARE_TICK:
+        raise Refused(f"{what} must be at least ${SHARE_TICK:.2f}")
+    return price
 
 
 def _percent_leg(
@@ -499,8 +528,10 @@ class Orders:
         config = self.config()
         symbol = request.symbol.strip().upper()
         if request.option is not None:
-            if request.stop_price is not None:
-                raise Refused("A Stop price is for shares only: this is an Open of options")
+            typed = {"Stop": request.stop_price, "Take profit": request.take_profit_price}
+            for what, price in typed.items():
+                if price is not None:
+                    raise Refused(f"A {what} price is for shares only: this is an Open of options")
             return await self._plan_option(request, message, options_config(config), symbol)
         if symbol in INDICES:
             raise Refused(f"{symbol} is an index: it has no shares to open")
@@ -509,13 +540,8 @@ class Orders:
         self._opposite(symbol, 1 if request.side == "long" else -1, request.side, message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
-        typed_stop = request.stop_price
-        if typed_stop is not None:
-            if typed_stop <= 0:
-                raise Refused(f"Stop price must be positive (got {typed_stop:g})")
-            typed_stop = on_tick(typed_stop, SHARE_TICK)
-            if typed_stop < SHARE_TICK:
-                raise Refused(f"Stop price must be at least ${SHARE_TICK:.2f}")
+        typed_stop = _typed_price(request.stop_price, "Stop price")
+        typed_target = _typed_price(request.take_profit_price, "Take profit price")
         blank = request.quantity is None
         risk = self._risk(config, message)
         if blank and risk and risk["dollars"] is None:
@@ -535,6 +561,7 @@ class Orders:
                 request.side, entry, config.order_sl_percent, -1, "Stop loss", SHARE_TICK
             )
         _refuse_wrong_side(symbol, request.side, entry, stop_loss)
+        _refuse_losing_target(symbol, request.side, entry, typed_target)
         if not blank:
             sizing = Sizing(request.quantity, "typed")
         elif risk:
@@ -543,15 +570,20 @@ class Orders:
             )
         else:
             sizing = Sizing(self._affordable("Budget", budget, symbol, entry), "budget")
-        take_profit = target_price(request.side, entry, stop_loss, config, SHARE_TICK)
-        multiple = (config.order_tp_r or None) if stop_loss is not None else None
+        # A typed target rules over both settings (spec 67), which aren't worked out
+        take_profit, multiple, percent = typed_target, None, None
+        if typed_target is None:
+            take_profit = target_price(request.side, entry, stop_loss, config, SHARE_TICK)
+            multiple = (config.order_tp_r or None) if stop_loss is not None else None
+            percent = config.order_tp_percent if multiple is None else None
         return Plan(
             contract, symbol, request.side, "LMT" if extended else config.order_type,
             entry, sizing.quantity, stop_loss, take_profit,
             stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
-            take_profit_percent=config.order_tp_percent if multiple is None else None,
+            take_profit_percent=percent,
             tick=SHARE_TICK,
             stop_price=typed_stop,
+            take_profit_price=typed_target,
             take_profit_multiple=multiple,
             risk=risk,
             sizing=sizing,

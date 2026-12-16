@@ -54,6 +54,8 @@ export type Cap = 'budget' | 'buying_power'
 export type SharesPreview = {
   // The stop typed, which doesn't move with the entry; null for the settings' percent's, or none
   stop_price: number | null
+  // The take profit typed (spec 67), which doesn't move with the entry either; null for the settings'
+  take_profit_price: number | null
   // The stop distances the take profit is at, null when it's the settings' percent's
   take_profit_multiple: number | null
   loss_at_stop: number | null
@@ -69,12 +71,13 @@ export type SharesPreview = {
   outside_rth_offset: number | null
 }
 
-/** An Open as asked: no quantity is the Risk's or the Budget's, no `stop_price` the settings' stop; `con_id` names the option's contract. */
+/** An Open as asked: no quantity is the Risk's or the Budget's, no `stop_price` the settings' stop, no `take_profit_price` the settings' target; `con_id` names the option's contract. */
 export type OpenRequest = {
   symbol: string
   side: Side
   quantity: number | null
   stop_price?: number
+  take_profit_price?: number
   option?: 'call' | 'put'
   con_id?: number
 }
@@ -610,15 +613,18 @@ export function riskQuantity(
 
 /**
  * Why an Open of shares can't go at the live entry, though the backend took
- * the one it previewed: the stop on the wrong side of it, a Risk that no
- * longer gives a share, or a take profit under one tick. null if it can.
+ * the one it previewed: the stop or a typed take profit on the wrong side of
+ * it, a Risk that no longer gives a share, or a take profit under one tick.
+ * null if it can.
  */
 export function liveProblem(preview: OpenPreview): string | null {
   if (preview.option) return null
-  const { side, entry, stop_loss: stop } = preview
-  if (stop === null) return null
-  if (stopIsWrong(side, entry, stop))
+  const { side, entry, stop_loss: stop, take_profit_price: target = null } = preview
+  if (stop !== null && stopIsWrong(side, entry, stop))
     return `Stop ${formatDollars(stop)} must be ${side === 'long' ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
+  if (target !== null && (side === 'long' ? target <= entry : target >= entry))
+    return `Take profit ${formatDollars(target)} must be ${side === 'long' ? 'above' : 'below'} the entry ${formatDollars(entry)} for a ${side}`
+  if (stop === null) return null
   if (preview.quantity <= 0) {
     if (preview.cap)
       return `${CAP_NAMES[preview.cap.by].replace(/^b/, 'B')} ${formatDollars(preview.cap.dollars)} can't afford one share at ${formatDollars(entry)}`
@@ -632,8 +638,8 @@ export function liveProblem(preview: OpenPreview): string | null {
 /**
  * The preview with the live price in place of its entry (an option's on its
  * tick, as the backend takes it), its cost and its legs worked out again.
- * Of shares (spec 51), a typed stop stays where it is, and the quantity the
- * Risk sized, the target at a multiple of the stop distance and the loss at
+ * Of shares (spec 51), a typed stop stays where it is, as a typed take
+ * profit does (spec 67), and the quantity the Risk sized, the target at a multiple of the stop distance and the loss at
  * the stop follow the entry.
  */
 export function withLivePrice(preview: OpenPreview, price: number | null): OpenPreview {
@@ -644,8 +650,9 @@ export function withLivePrice(preview: OpenPreview, price: number | null): OpenP
   const multiplier = preview.option ? 100 : 1
   const stop = preview.stop_price ?? legPrice(side, entry, preview.stop_loss_percent, -1, tick)
   const distance = stop === null ? null : stopDistance(entry, stop)
-  let target = legPrice(side, entry, preview.take_profit_percent, 1, tick)
-  if (multiple && distance !== null) {
+  const typed = preview.take_profit_price ?? null
+  let target = typed ?? legPrice(side, entry, preview.take_profit_percent, 1, tick)
+  if (typed === null && multiple && distance !== null) {
     const price = onTick(entry + (side === 'long' ? 1 : -1) * multiple * distance, tick)
     target = price < tick ? null : price
   }

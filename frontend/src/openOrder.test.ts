@@ -617,6 +617,7 @@ const SIZED: OpenPreview = {
   stop_loss_percent: null,
   take_profit_percent: null,
   stop_price: 198,
+  take_profit_price: null,
   take_profit_multiple: 2,
   loss_at_stop: 100,
   risk: { dollars: 1000, percent: 1 },
@@ -764,5 +765,33 @@ describe("the live entry with a stop (spec 51)", () => {
     expect(liveProblem(option)).toBeNull();
     expect(describeRisk(option)).toBeNull();
     expect(withLivePrice(option, 0.05)).not.toHaveProperty("loss_at_stop");
+  });
+});
+
+describe("a typed take profit (spec 67)", () => {
+  const TYPED: OpenPreview = {
+    ...SIZED,
+    take_profit: 210,
+    take_profit_price: 210,
+    take_profit_multiple: null,
+    take_profit_percent: null,
+  };
+  const ready = { quantity: { type: "blank" }, stop: { type: "blank" }, sending: false, mode: "paper" } as const;
+
+  test("stays where it is when the live entry moves", () => {
+    expect(withLivePrice(TYPED, 202)).toMatchObject({ entry: 202, take_profit: 210 });
+    expect(liveProblem(withLivePrice(TYPED, 202))).toBeNull();
+  });
+
+  test("says why when the entry passes it, with or without a stop", () => {
+    const long = "Take profit $210.00 must be above the entry $210.00 for a long";
+    expect(liveProblem(withLivePrice({ ...TYPED, sized_by: "typed" }, 210))).toBe(long);
+    const bare = { ...TYPED, sized_by: "typed" as const, stop_price: null, stop_loss: null };
+    expect(liveProblem(withLivePrice(bare, 210))).toBe(long);
+    const short = { ...bare, side: "short" as const, take_profit: 190, take_profit_price: 190 };
+    expect(liveProblem(withLivePrice(short, 189))).toBe(
+      "Take profit $190.00 must be below the entry $189.00 for a short",
+    );
+    expect(canConfirm({ ...ready, preview: withLivePrice(short, 189) })).toBe(false);
   });
 });

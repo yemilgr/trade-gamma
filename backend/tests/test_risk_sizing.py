@@ -301,3 +301,73 @@ def test_options_inherit_neither_the_risk_nor_the_multiple():
 
     assert (config.order_risk_percent, config.order_tp_r) == (None, None)
     assert config.order_tp_percent == 40.0
+
+
+# The typed take profit (spec 67)
+
+
+@pytest.mark.parametrize(
+    ("side", "stop", "typed", "sent"),
+    [("long", 198.0, 207.5, 207.5), ("short", 202.0, 190.004, 190.0)],
+)
+@pytest.mark.parametrize("config", [{"order_tp_r": 2.0}, {"order_tp_percent": 1.0}])
+def test_the_typed_take_profit_is_the_target_leg_over_the_settings(
+    trading, ib, side, stop, typed, sent, config
+):
+    body = {"side": side, "quantity": 5, "stop_price": stop, "take_profit_price": typed}
+    with trading(**config) as client:
+        shown = preview(client, **body).json()
+        assert ib.placed == []
+        assert open_long(client, **body).status_code == 200
+
+    assert placed(ib) == (5, stop, sent)
+    assert (shown["take_profit"], shown["take_profit_price"]) == (sent, sent)
+    assert (shown["take_profit_multiple"], shown["take_profit_percent"]) == (None, None)
+
+
+def test_a_typed_take_profit_needs_no_stop(trading, ib):
+    with trading(order_tp_r=2.0) as client:
+        assert open_long(client, quantity=5, take_profit_price=210.0).status_code == 200
+
+    assert placed(ib) == (5, None, 210.0)
+
+
+@pytest.mark.parametrize(
+    ("side", "target", "reason"),
+    [
+        ("long", 200.0, "SPY: take profit $200.00 must be above the entry $200.00 for a long"),
+        ("long", 190.0, "SPY: take profit $190.00 must be above the entry $200.00 for a long"),
+        ("short", 200.0, "SPY: take profit $200.00 must be below the entry $200.00 for a short"),
+        ("short", 210.0, "SPY: take profit $210.00 must be below the entry $200.00 for a short"),
+        # On the entry once on the tick
+        ("long", 200.004, "SPY: take profit $200.00 must be above the entry $200.00 for a long"),
+    ],
+)
+def test_a_take_profit_on_the_losing_side_of_the_entry_is_refused(
+    trading, ib, side, target, reason
+):
+    body = {"side": side, "quantity": 1, "take_profit_price": target}
+    with trading() as client:
+        assert refusal(client, **body) == reason
+        assert preview(client, **body).status_code == 409
+    assert ib.placed == []
+
+
+@pytest.mark.parametrize("target", [0, -5, 0.001])
+def test_a_take_profit_that_is_not_a_price_is_refused(trading, ib, target):
+    with trading() as client:
+        assert "Take profit price must be" in refusal(client, quantity=1, take_profit_price=target)
+    assert ib.placed == []
+
+
+def test_a_take_profit_price_on_an_open_of_options_is_refused(trading, ib):
+    with trading() as client:
+        error = refusal(client, option="call", take_profit_price=207.0)
+
+    assert error == "A Take profit price is for shares only: this is an Open of options"
+    assert ib.placed == []
+
+
+def test_without_a_typed_take_profit_the_preview_says_so(trading):
+    with trading() as client:
+        assert preview(client, quantity=5).json()["take_profit_price"] is None

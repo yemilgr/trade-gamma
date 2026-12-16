@@ -16,6 +16,7 @@ import { themeOf, type ThemeId } from '../theme.ts'
 import {
   draftsOf,
   envPlaceholder,
+  optionLabel,
   resolveDrafts,
   sectionOf,
   tabOf,
@@ -722,7 +723,7 @@ export function SettingsDialog({
                           {!inherited(setting, placeholder) && <option value="">{placeholder}</option>}
                           {(setting.options ?? []).map((option) => (
                             <option key={option} value={option}>
-                              {option}
+                              {optionLabel(setting, option)}
                             </option>
                           ))}
                         </select>

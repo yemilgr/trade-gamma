@@ -28,6 +28,7 @@ export type SettingKey =
   | 'order_risk_percent'
   | 'order_tp_r'
   | 'order_outside_rth_offset_percent'
+  | 'order_ticket'
   | 'opt_budget_percent'
   | 'opt_order_type'
   | 'opt_sl_percent'
@@ -61,6 +62,7 @@ export type SettingKind = 'text' | 'integer' | 'number' | 'list' | 'choice' | 'b
 
 export const ORDER_TYPES = ['MKT', 'LMT'] as const
 export const OPT_SELECTIONS = ['auto', 'manual'] as const
+export const ORDER_TICKETS = ['dialog', 'chart'] as const
 export const BOOLEANS = ['true', 'false'] as const
 
 export interface Setting {
@@ -79,6 +81,8 @@ export interface Setting {
   exclusiveMin?: boolean
   /** The choices of a `choice`. */
   options?: readonly string[]
+  /** What the choices are called on screen, where their values aren't it. */
+  optionLabels?: Readonly<Record<string, string>>
   /** When a change takes effect. */
   effect: string
   /** A note under the field's label (its tooltip), where the label isn't enough. */
@@ -226,6 +230,17 @@ export const SETTINGS: readonly Setting[] = [
     exclusiveMin: true,
     hint: 'What a blank quantity loses at its stop, of the net liquidation. The Budget is then the most the position costs',
     effect: 'Read at each order · Unset: a blank quantity is sized by the Budget',
+  },
+  {
+    key: 'order_ticket', env: 'ORDER_TICKET',
+    section: 'Trading',
+    tab: 'Shares',
+    label: 'Open shares from',
+    kind: 'choice',
+    options: ORDER_TICKETS,
+    optionLabels: { dialog: 'Dialog', chart: 'Chart' },
+    hint: 'Where Open Long and Open Short of shares are set and sent. Calls, puts and the Ctrl+Shift shortcuts are not affected',
+    effect: APPLIES,
   },
   {
     key: 'order_type', env: 'ORDER_TYPE',
@@ -464,6 +479,11 @@ export function normalizeWatchlist(text: string): string[] {
 
 export type Parsed = { ok: true; value: SettingValue } | { ok: false; error: string }
 
+/** What a choice is called on screen. */
+export function optionLabel(setting: Setting, option: string): string {
+  return setting.optionLabels?.[option] ?? option
+}
+
 function definition(key: string): Setting | undefined {
   return SETTINGS.find((s) => s.key === key)
 }
@@ -487,8 +507,9 @@ export function parseSetting(key: SettingKey, text: string): Parsed {
       const options = setting.options ?? []
       const option = options.find((o) => o.toLowerCase() === trimmed.toLowerCase())
       if (option !== undefined) return { ok: true, value: option }
-      const last = options[options.length - 1]
-      return { ok: false, error: `Choose ${options.slice(0, -1).join(', ')} or ${last}` }
+      const names = options.map((o) => optionLabel(setting, o))
+      const last = names[names.length - 1]
+      return { ok: false, error: `Choose ${names.slice(0, -1).join(', ')} or ${last}` }
     }
     case 'boolean': {
       const lower = trimmed.toLowerCase()
