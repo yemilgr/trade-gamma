@@ -1,6 +1,6 @@
 # 67. La Apertura de acciones, en el gráfico
 
-Estado: ready-for-agent.
+Estado: implementado; falta la comprobación en PAPER (ticket 04).
 
 Open Long / Open Short de acciones se pueden ajustar y enviar desde el gráfico, como en TradingView, en vez de desde el modal. Un ajuste de Trading elige cuál se abre. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Apertura larga / corta**, **Bracket**, **Bracket pendiente**). ADR: 0006 y 0022, que descartó previsualizar una Apertura; la implementación añade un ADR 0027 que lo enmienda. UI en inglés (ADR 0001).
 
