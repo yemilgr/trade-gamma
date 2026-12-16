@@ -215,10 +215,13 @@ export function formatDollars(value: number): string {
   return MONEY.format(value)
 }
 
-/** The preview's cost as a sum: `2 × $100.00 = $200.00`; an option's counts its 100 shares. */
-export function describeCost(preview: OpenPreview): string {
+/** The preview's cost as a sum, its quantity apart: `2` and ` × $100.00 = $200.00`; an option's counts its 100 shares. */
+export function describeCost(preview: OpenPreview): { quantity: string; sum: string } {
   const times = preview.option ? ' × 100' : ''
-  return `${preview.quantity.toLocaleString('en-US')} × ${formatDollars(preview.entry)}${times} = ${formatDollars(preview.cost)}`
+  return {
+    quantity: preview.quantity.toLocaleString('en-US'),
+    sum: ` × ${formatDollars(preview.entry)}${times} = ${formatDollars(preview.cost)}`,
+  }
 }
 
 /**
@@ -528,21 +531,23 @@ const QUOTE_MONEY = new Intl.NumberFormat('en-US', {
 })
 
 /**
- * The live bid, ask and spread for the dialog, in one line:
- * `$12.20 / $12.22 · $0.02 (0.16%)`, the percent of the middle of the quote;
- * `--` for a side IB hasn't sent, and no spread then.
+ * The live bid, ask and spread for the dialog, apart so each has its color:
+ * `$12.20`, `$12.22` and `$0.02 (0.16%)`, the percent of the middle of the
+ * quote; null for what IB hasn't sent, and no spread without both sides.
  */
-export function describeBidAsk(quote: EntryQuote | null): string {
+export function describeBidAsk(quote: EntryQuote | null): {
+  bid: string | null
+  ask: string | null
+  spread: string | null
+} {
   const bid = quote?.subscribed ? quote.bid : null
   const ask = quote?.subscribed ? quote.ask : null
-  if (bid === null && ask === null) return '--'
-  const price = (value: number | null) => (value === null ? '--' : QUOTE_MONEY.format(value))
-  const sides = `${price(bid)} / ${price(ask)}`
-  if (bid === null || ask === null) return sides
+  const price = (value: number | null) => (value === null ? null : QUOTE_MONEY.format(value))
+  if (bid === null || ask === null) return { bid: price(bid), ask: price(ask), spread: null }
   // Rounded first: 12.22 - 12.2 is 0.02000000000000135
   const spread = Math.round((ask - bid) * 10_000) / 10_000
   const percent = (spread / ((bid + ask) / 2)) * 100
-  return `${sides} · ${price(spread)} (${percent.toFixed(2)}%)`
+  return { bid: price(bid), ask: price(ask), spread: `${price(spread)} (${percent.toFixed(2)}%)` }
 }
 
 /** A price on the instrument's tick, as the backend rounds it. */

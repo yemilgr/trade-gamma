@@ -210,6 +210,8 @@ export function OpenDialog({
   // The underlying's: the manual chain says it too, while a pick is previewed
   const iv = describeIv(symbol, recorded ?? manual)
   const stale = price !== null && live?.stale === true
+  const bidAsk = describeBidAsk(live)
+  const cost = preview && describeCost(preview)
   const problem =
     quantity.type === 'invalid'
       ? 'Quantity must be a whole number above 0'
@@ -339,7 +341,15 @@ export function OpenDialog({
             <>
               <dt>Bid / Ask</dt>
               <dd className={live?.stale ? 'open-dialog-stale' : undefined} aria-live="off">
-                {describeBidAsk(live)}
+                {bidAsk.bid === null && bidAsk.ask === null ? (
+                  '--'
+                ) : (
+                  <>
+                    <span className="open-dialog-bid">{bidAsk.bid ?? '--'}</span> /{' '}
+                    <span className="open-dialog-ask">{bidAsk.ask ?? '--'}</span>
+                    {bidAsk.spread !== null && ` · ${bidAsk.spread}`}
+                  </>
+                )}
               </dd>
             </>
           )}
@@ -358,7 +368,16 @@ export function OpenDialog({
           </dd>
           <dt>Cost</dt>
           <dd>
-            {preview ? describeCost(preview) : loading ? 'loading…' : '--'}
+            {cost ? (
+              <>
+                <strong>{cost.quantity}</strong>
+                {cost.sum}
+              </>
+            ) : loading ? (
+              'loading…'
+            ) : (
+              '--'
+            )}
             {cap && <div className="open-dialog-note">{cap}</div>}
           </dd>
         </dl>
@@ -370,13 +389,19 @@ export function OpenDialog({
             </>
           )}
           <dt>Stop loss</dt>
-          <dd>{describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}</dd>
+          <dd className={preview?.stop_loss != null ? 'open-dialog-loss' : undefined}>
+            {describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}
+          </dd>
           <dt>Take profit</dt>
-          <dd>{preview ? describeTarget(preview) : '--'}</dd>
+          <dd className={preview?.take_profit != null ? 'open-dialog-gain' : undefined}>
+            {preview ? describeTarget(preview) : '--'}
+          </dd>
           {preview?.loss_at_stop != null && (
             <>
               <dt>Loss at stop</dt>
-              <dd>{formatDollars(preview.loss_at_stop)}</dd>
+              <dd className="open-dialog-loss">
+                <strong>{formatDollars(preview.loss_at_stop)}</strong>
+              </dd>
             </>
           )}
           {iv.measures.map((measure) => (

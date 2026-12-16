@@ -1105,6 +1105,28 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.open-dialog-preview strong {
+  font-weight: 700;
+}
+
+.open-dialog-bid,
+.open-dialog-loss {
+  color: var(--negative);
+}
+
+.open-dialog-ask {
+  color: var(--oi-positive);
+}
+
+.open-dialog-gain {
+  color: var(--positive);
+}
+
+/* A stale quote is dimmed whole */
+.open-dialog-stale > :is(.open-dialog-bid, .open-dialog-ask) {
+  color: inherit;
+}
+
 .open-dialog-note {
   color: var(--warning);
 }

@@ -151,10 +151,10 @@ test("describeContract reads the chosen contract", () => {
 });
 
 test("describeCost reads the preview in en-US dollars", () => {
-  expect(describeCost(PREVIEW)).toBe("2 × $100.00 = $200.00");
+  expect(describeCost(PREVIEW)).toEqual({ quantity: "2", sum: " × $100.00 = $200.00" });
   expect(
     describeCost({ ...PREVIEW, quantity: 1500, entry: 12.5, cost: 18750 }),
-  ).toBe("1,500 × $12.50 = $18,750.00");
+  ).toEqual({ quantity: "1,500", sum: " × $12.50 = $18,750.00" });
 });
 
 test("describeCost of an option counts the 100 shares of each contract", () => {
@@ -165,7 +165,7 @@ test("describeCost of an option counts the 100 shares of each contract", () => {
     cost: 426,
     option: OPTION,
   };
-  expect(describeCost(option)).toBe("3 × $1.42 × 100 = $426.00");
+  expect(describeCost(option)).toEqual({ quantity: "3", sum: " × $1.42 × 100 = $426.00" });
 });
 
 describe("autoConfirms", () => {
@@ -390,14 +390,23 @@ describe("live price", () => {
   });
 
   test("the bid, the ask and the spread, with its percent of the middle", () => {
-    expect(describeBidAsk({ ...quote, bid: 12.2, ask: 12.22 })).toBe("$12.20 / $12.22 · $0.02 (0.16%)");
-    expect(describeBidAsk({ ...quote, bid: 0.5012, ask: 0.5015 })).toBe("$0.5012 / $0.5015 · $0.0003 (0.06%)");
+    expect(describeBidAsk({ ...quote, bid: 12.2, ask: 12.22 })).toEqual({
+      bid: "$12.20",
+      ask: "$12.22",
+      spread: "$0.02 (0.16%)",
+    });
+    expect(describeBidAsk({ ...quote, bid: 0.5012, ask: 0.5015 })).toEqual({
+      bid: "$0.5012",
+      ask: "$0.5015",
+      spread: "$0.0003 (0.06%)",
+    });
   });
 
-  test("a side IB hasn't sent is --, with no spread", () => {
-    expect(describeBidAsk(null)).toBe("--");
-    expect(describeBidAsk({ ...quote, subscribed: false })).toBe("--");
-    expect(describeBidAsk({ ...quote, bid: null })).toBe("-- / $763.60");
+  test("a side IB hasn't sent is null, with no spread", () => {
+    const none = { bid: null, ask: null, spread: null };
+    expect(describeBidAsk(null)).toEqual(none);
+    expect(describeBidAsk({ ...quote, subscribed: false })).toEqual(none);
+    expect(describeBidAsk({ ...quote, bid: null })).toEqual({ ...none, ask: "$763.60" });
   });
 
   test("the cost is worked out again, an option's with its 100 shares", () => {
