@@ -6,7 +6,7 @@ import type {
 import type { LegKind } from '../bracket.ts'
 import type { LegView } from '../pendingBracket.ts'
 import { AnchoredPrimitive } from './entryAnchor.ts'
-import { CROSS, drawCross, font, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
+import { CROSS, drawCross, drawLink, font, HEIGHT, MARGIN, PADDING, textWidth, type OrderLineColors } from './orderLinesPrimitive.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -148,7 +148,13 @@ export class PendingBracketPrimitive extends AnchoredPrimitive {
         context.lineTo(mediaSize.width, Math.round(entry) + 0.5)
         context.stroke()
       }
-      for (const { leg, y, left, top, width, text } of this.place()) {
+      const placed = this.place()
+      // Both legs: one will cancel the other
+      if (placed.length > 1) {
+        const narrowest = placed.reduce((a, b) => (b.width < a.width ? b : a))
+        drawLink(context, narrowest.left + narrowest.width / 2, placed.map((p) => p.y), this.colors.plain)
+      }
+      for (const { leg, y, left, top, width, text } of placed) {
         const wrong = leg.refusal !== null
         const color = wrong || leg.kind === 'stop' ? this.colors.loss : this.colors.profit
         const row = Math.round(y) + 0.5

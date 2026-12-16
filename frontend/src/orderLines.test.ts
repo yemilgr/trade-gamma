@@ -7,6 +7,7 @@ import {
   dragStarted,
   dropOutcome,
   lineLabel,
+  linkedLines,
   moveQuestion,
   orderLines,
   priceDrag,
@@ -570,5 +571,33 @@ describe("heldEntry: the average entry of what a chart shows, while held", () =>
     expect(heldEntry(null, "QQQ", account([], [shares]))).toBeNull();
     expect(heldEntry(null, "SPY", null)).toBeNull();
     expect(heldEntry(TARGET, "SPY", account([], [{ ...position(), qty: 0 }]))).toBeNull();
+  });
+});
+
+describe("linked lines: a stop loss and a take profit that cancel each other", () => {
+  const account = (orders: OrderRow[]) =>
+    ({ available: true, stale: false, positions: [position()], orders }) as AccountMessage;
+  const stop = (over: Partial<OrderRow> = {}) => order({ type: "STP", limit: null, stop: 2.1, ...over });
+  const ids = (orders: OrderRow[]) =>
+    linkedLines(orderLines(TARGET, account(orders))).map((group) => group.map((line) => line.id).sort((a, b) => a - b));
+
+  test("the legs of one OCA group, with no parent", () => {
+    const tp = order({ oca_group: "g" });
+    const sl = stop({ oca_group: "g" });
+    expect(ids([tp, sl, order()])).toEqual([[tp.id, sl.id]]);
+  });
+
+  test("the legs of a Bracket, not its entry", () => {
+    const entry = order({ side: "BUY", limit: 3 });
+    const tp = order({ parent_id: entry.order_id });
+    const sl = stop({ parent_id: entry.order_id });
+    expect(ids([entry, tp, sl])).toEqual([[tp.id, sl.id]]);
+  });
+
+  test("two Brackets apart, and a lone leg or loose orders not at all", () => {
+    const [a, b] = [order({ oca_group: "a" }), stop({ oca_group: "a" })];
+    const [c, d] = [order({ oca_group: "b" }), stop({ oca_group: "b" })];
+    expect(ids([a, b, c, d]).sort((x, y) => x[0] - y[0])).toEqual([[a.id, b.id], [c.id, d.id]]);
+    expect(ids([order({ oca_group: "c" }), order(), stop()])).toEqual([]);
   });
 });

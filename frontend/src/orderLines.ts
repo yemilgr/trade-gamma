@@ -31,6 +31,8 @@ export type OrderLine = {
   lockReason: string | null
   // Whether a click on its quantity may change it (ADR 0019)
   resizable: boolean
+  // What it cancels with: its OCA group, else its Bracket's parent; null on its own
+  group: string | null
   range: PriceRange
   // The tick at its price, and whether the option is an index's (always false for a stock)
   tick: number
@@ -234,11 +236,22 @@ function build(
         modifiable: reason === null,
         lockReason: reason,
         resizable: order.resizable && !account.stale,
+        group: order.oca_group ?? (order.parent_id === null ? null : `parent:${order.parent_id}`),
         range: rangeOf(order, account.orders, held, index),
         tick: optionTick(price, index),
         index,
       }
     })
+}
+
+/** The lines that cancel each other, a list per group of two or more. */
+export function linkedLines(lines: readonly OrderLine[]): OrderLine[][] {
+  const groups = new Map<string, OrderLine[]>()
+  for (const line of lines) {
+    if (line.group === null) continue
+    groups.set(line.group, [...(groups.get(line.group) ?? []), line])
+  }
+  return [...groups.values()].filter((group) => group.length > 1)
 }
 
 /** A line and how many sit above it at its price: the one at depth 0 is on top, and grabbed. */

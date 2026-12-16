@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { lineLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
+import { lineLabel, linkedLines, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
 import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -31,6 +31,8 @@ const LOCK = 10
 // The cancel cross at a pill's right end: its glyph size and the space before it
 export const CROSS = 7
 const CROSS_GAP = 6
+// How far left each further link sits, so two don't run over each other
+const LINK_STEP = 10
 
 type Box = { left: number; top: number; width: number }
 
@@ -189,12 +191,26 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     return this.colors.plain
   }
 
+  // A dashed upright between the lines that cancel each other, under the pills,
+  // through the middle of the narrowest one
+  private drawLinks(context: CanvasRenderingContext2D) {
+    const placed = this.place()
+    linkedLines(this.lines).forEach((group, index) => {
+      const ends = placed.filter((p) => group.includes(p.line))
+      if (ends.length < 2) return
+      const narrowest = ends.reduce((a, b) => (b.box.width < a.box.width ? b : a)).box
+      const x = narrowest.left + narrowest.width / 2 - index * LINK_STEP
+      drawLink(context, x, ends.map((end) => end.y), this.colors.plain)
+    })
+  }
+
   private draw(target: Target) {
     if (!this.series || this.lines.length === 0) return
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       context.font = font()
       context.textBaseline = 'middle'
       context.lineWidth = 1
+      this.drawLinks(context)
       // The held line last, over the rest
       const placed = this.place().sort((a, b) => Number(this.drag?.id === a.line.id) - Number(this.drag?.id === b.line.id))
       for (const { line, y, box } of placed) {
@@ -240,6 +256,19 @@ function drawLock(context: CanvasRenderingContext2D, x: number, y: number, color
   context.arc(x + LOCK / 2, y - 1, 2.5, Math.PI, 0)
   context.stroke()
   context.fillRect(x + 1, y - 1, LOCK - 2, 6)
+}
+
+/** The dashed upright joining the lines at these heights: one cancels the other. */
+export function drawLink(context: CanvasRenderingContext2D, x: number, ys: readonly number[], color: string) {
+  const column = Math.round(x) + 0.5
+  context.strokeStyle = color
+  context.lineWidth = 1
+  context.setLineDash([4, 4])
+  context.beginPath()
+  context.moveTo(column, Math.min(...ys))
+  context.lineTo(column, Math.max(...ys))
+  context.stroke()
+  context.setLineDash([])
 }
 
 // A small cross centred vertically on y, its left edge at x
