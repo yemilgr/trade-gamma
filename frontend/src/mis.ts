@@ -21,7 +21,7 @@ import type { Interval } from './interval.ts'
 import { prefs } from './prefs.ts'
 import { MINUTE } from './replay.ts'
 import { timeET } from './time.ts'
-import type { InternalsNotice } from './types.ts'
+import type { InternalsNotice, MarketMinute } from './types.ts'
 
 /** What's chosen of the score once for every chart; whether each one shows it is in its ChartConfig. */
 export type MisPrefs = {
@@ -45,7 +45,7 @@ export function saveMisPrefs(misPrefs: MisPrefs) {
 }
 
 /** What each component is called. */
-export const MIS_LABELS: Record<MisComponent, string> = { tick: 'TICK', add: 'ADD', vold: 'VOLD', trin: 'TRIN' }
+export const MIS_LABELS: Record<MisComponent, string> = { tick: 'TICK', add: 'ADD', vold: 'VOLD' }
 
 /** Whether a chart draws it, of the session it shows: until then it costs nothing, not even being asked for. */
 export function misShown(chart: {
@@ -79,6 +79,8 @@ export type MisReading = {
   tone: ReadingTone
   score: Reading | null
   components: (Reading & { id: MisComponent; label: string })[]
+  // The TRIN as it is, of each market (`0.78 / 0.56`): no part of the score. null with nothing to read
+  trin: string | null
   note: string | null
   // What the panel says in its place, or of what's missing; null with nothing to say
   notice: string | null
@@ -120,14 +122,23 @@ const CAUSES: Record<InternalsNotice, string> = {
   history: "trying IB's history again",
 }
 
+/** What a minute has of the market, or of each of both. */
+function exchangesOf({ raw }: MinutePoint, market: MisMarket): MarketMinute[] {
+  return market === 'Both' ? [raw.NYSE, raw.NASDAQ] : [raw[market]]
+}
+
 /** Whether a minute has none of some internal of the market's, or of either of both. */
-function lacksSome({ raw }: MinutePoint, market: MisMarket): boolean {
-  const exchanges = market === 'Both' ? [raw.NYSE, raw.NASDAQ] : [raw[market]]
-  return exchanges.some((exchange) => Object.values(exchange).some((value) => value === null))
+function lacksSome(point: MinutePoint, market: MisMarket): boolean {
+  return exchangesOf(point, market).some((exchange) => Object.values(exchange).some((value) => value === null))
+}
+
+/** Whether a minute has nothing at all of the market, nor of either of both. */
+function lacksAll(point: MinutePoint, market: MisMarket): boolean {
+  return exchangesOf(point, market).every((exchange) => Object.values(exchange).every((value) => value === null))
 }
 
 /** What the panel says at now: point is the one the legend reads, with a score or none. */
-function noticeOf({ session, notice }: InternalsView, point: MinutePoint | undefined, now: number): string | null {
+function noticeOf({ session, notice, at }: InternalsView, point: MinutePoint | undefined, now: number): string | null {
   const { open, market } = session
   if (point && point.score !== null) {
     // Once closed, the day is whole without the backend
@@ -135,6 +146,13 @@ function noticeOf({ session, notice }: InternalsView, point: MinutePoint | undef
     // What IB refuses may be of the other market; gone, or with no history, it left minutes before this one out
     const before = notice === 'disconnected' || notice === 'history'
     return before || lacksSome(point, market) ? `Some internals missing: ${CAUSES[notice]}` : null
+  }
+  if (point && !lacksAll(point, market)) {
+    // Live, they take a moment to come after the open
+    if (at === undefined && now < open + MINUTE) return null
+    // They're recorded as they come, so a past session's are not IB's to refuse, nor has it a history of them
+    const refused = at === undefined && (notice === 'subscription' || notice === 'other_session')
+    return `No score without ADD and VOLD${refused ? `: ${CAUSES[notice]}` : ''}`
   }
   if (notice === 'no_backend') return 'No internals: the backend is down'
   if (notice !== null) return `No internals from IB: ${CAUSES[notice]}`
@@ -145,8 +163,9 @@ function noticeOf({ session, notice }: InternalsView, point: MinutePoint | undef
 
 /**
  * What the legend and the panel say at now, in Unix seconds: in the session,
- * of its last minute; else, of the last one with a score. Of a session not
- * followed live, of the minute it stands at, whatever the time now.
+ * of its last minute; else, of the last one with a score, or the last one if
+ * none has. Of a session not followed live, of the minute it stands at,
+ * whatever the time now.
  */
 export function misReading(view: InternalsView, now: number): MisReading {
   const { session, recordedFrom, notice, at } = view
@@ -159,17 +178,21 @@ export function misReading(view: InternalsView, now: number): MisReading {
         ? session.points.at(-1)
         : undefined
   const state = stateOf(last?.score ?? null, at ?? now, session)
-  const point = state === 'CLOSED' ? session.points.findLast(({ score }) => score !== null) : last
+  const point = state === 'CLOSED' ? (session.points.findLast(({ score }) => score !== null) ?? session.points.at(-1)) : last
   const components = MIS_COMPONENTS.map((id) => {
     const value = point?.components[id] ?? null
     return { id, label: MIS_LABELS[id], ...(value === null ? { text: 'n/a', tone: 'none' as const } : readingOf(100 * value)) }
   })
+  // Before the open, there's nothing to read
+  const nothing = state === 'CLOSED' && !point
+  const trins = point ? exchangesOf(point, session.market).map(({ trin }) => trin) : [null]
   return {
     market: session.market === 'Both' ? 'NYSE+NASDAQ' : session.market,
     state,
     tone: STATE_TONES[state] ?? 'flat',
     score: point && point.score !== null ? readingOf(point.score) : null,
-    components: state === 'CLOSED' && !point ? [] : components,
+    components: nothing ? [] : components,
+    trin: nothing ? null : trins.map((trin) => trin?.toFixed(2) ?? 'n/a').join(' / '),
     note: recordedFrom !== null && recordedFrom > session.open ? `ADD/VOLD since ${timeET(recordedFrom)}` : null,
     notice: noticeOf(view, point, at ?? now),
   }

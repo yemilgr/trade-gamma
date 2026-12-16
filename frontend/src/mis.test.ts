@@ -16,7 +16,7 @@ function minute(after: number, nyse: Partial<MarketMinute>): InternalMinute {
   return { time: OPEN + after * 60, NYSE: { ...NOTHING, ...nyse }, NASDAQ: NOTHING }
 }
 
-// What a minute with all of them has: +59
+// What a minute with all of them has: +63
 const whole = { tick: 720, adv: 2550, dec: 1450, up_vol: 683, down_vol: 317, trin: 0.717 }
 
 // What a minute scoring so much has, out of its ADD alone
@@ -96,36 +96,37 @@ describe('the reading', () => {
       market: 'NYSE',
       state: 'BULL',
       tone: 'positive',
-      score: { text: '+59', tone: 'positive' },
+      score: { text: '+63', tone: 'positive' },
       components: [
         { id: 'tick', label: 'TICK', text: '+72', tone: 'positive' },
         { id: 'add', label: 'ADD', text: '+55', tone: 'positive' },
         { id: 'vold', label: 'VOLD', text: '+61', tone: 'positive' },
-        { id: 'trin', label: 'TRIN', text: '+48', tone: 'positive' },
       ],
+      trin: '0.72',
       note: null,
       notice: null,
     })
   })
 
   it('tells a negative number by its sign, and rounds to a zero with none', () => {
-    const { state, tone, score, components } = misReading(
+    const { state, tone, score, components, trin } = misReading(
       view([minute(150, { tick: -900, adv: 1999, dec: 2001, trin: 2 })]),
       NOON,
     )
-    expect([state, tone, score]).toEqual(['BEAR', 'negative', { text: '−63', tone: 'negative' }])
+    expect([state, tone, score]).toEqual(['BEAR', 'negative', { text: '−45', tone: 'negative' }])
     expect(components.map(({ text, tone }) => [text, tone])).toEqual([
       ['−90', 'negative'],
       ['0', 'flat'],
       ['n/a', 'none'],
-      ['−100', 'negative'],
     ])
+    expect(trin).toBe('2.00')
   })
 
   it('is of both markets', () => {
     const { date, recordedFrom, notice, session } = view([minute(150, whole)])
     const both = scoreSession({ ...session, minutes: [minute(150, whole)] }, 'Both')
-    expect(misReading({ date, recordedFrom, notice, session: both }, NOON).market).toBe('NYSE+NASDAQ')
+    const reading = misReading({ date, recordedFrom, notice, session: both }, NOON)
+    expect([reading.market, reading.trin]).toEqual(['NYSE+NASDAQ', '0.72 / n/a'])
   })
 
   it('is neither way in the neutral band nor warming up', () => {
@@ -140,14 +141,24 @@ describe('the reading', () => {
   it('has no score, and every component n/a, with no data in the session', () => {
     const { state, score, components } = misReading(view([minute(149, scoring(40)), minute(150, {})]), NOON)
     expect([state, score]).toEqual(['NO DATA', null])
-    expect(components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a', 'n/a'])
+    expect(components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a'])
   })
 
   it('once closed has the last score there was, and before the open only says so', () => {
     const closed = misReading(view([minute(388, scoring(40)), minute(389, {})]), CLOSE)
     expect(closed).toMatchObject({ state: 'CLOSED', tone: 'flat', score: { text: '+40' } })
-    expect(closed.components).toHaveLength(4)
-    expect(misReading(view([]), OPEN - 60)).toMatchObject({ state: 'CLOSED', score: null, components: [], note: null })
+    expect(closed.components).toHaveLength(3)
+    expect(misReading(view([]), OPEN - 60)).toMatchObject({ state: 'CLOSED', score: null, components: [], trin: null, note: null })
+  })
+
+  it('has no score without the ADD and the VOLD, but what there is of the rest', () => {
+    const lacking = view([minute(150, { tick: -50, trin: 0.78 })])
+    for (const [now, state] of [[NOON, 'NO DATA'], [CLOSE, 'CLOSED']] as const) {
+      const { components, ...reading } = misReading(lacking, now)
+      expect(reading).toMatchObject({ state, tone: 'flat', score: null, trin: '0.78' })
+      expect(reading.notice).toBe('No score without ADD and VOLD')
+      expect(components.map(({ text }) => text)).toEqual(['−5', 'n/a', 'n/a'])
+    }
   })
 
   it('says since when the ADD and VOLD are there, if not since the open', () => {
@@ -172,7 +183,7 @@ describe('the reading of a session that is not followed live', () => {
 
   it('has no data in a minute that has none, not what the one before had', () => {
     const { state, score, components } = misReading(view([minute(150, scoring(40))], { at: OPEN + 155 * 60 }), later)
-    expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a', 'n/a']])
+    expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a']])
   })
 })
 
@@ -183,11 +194,11 @@ describe('data that stops', () => {
     expect(misReading(stopped, NOON + 119)).toMatchObject({ state: 'BULL', notice: null })
     const reading = misReading(stopped, NOON + 120)
     expect(reading).toMatchObject({ state: 'NO DATA', score: null, notice: 'No internals from IB' })
-    expect(reading.components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a', 'n/a'])
+    expect(reading.components.map(({ text }) => text)).toEqual(['n/a', 'n/a', 'n/a'])
   })
 
   it('is the last score once closed, as on any day', () => {
-    expect(misReading(stopped, CLOSE)).toMatchObject({ state: 'CLOSED', score: { text: '+59' } })
+    expect(misReading(stopped, CLOSE)).toMatchObject({ state: 'CLOSED', score: { text: '+63' } })
   })
 })
 
@@ -213,7 +224,7 @@ describe('the notice', () => {
   })
 
   it("says only some are missing if there's a score, and nothing if the market shown has them all", () => {
-    expect(notice({ notice: 'subscription' }, [minute(150, { tick: 100 })])).toBe(
+    expect(notice({ notice: 'subscription' }, [minute(150, scoring(40))])).toBe(
       'Some internals missing: market data subscription',
     )
     expect(notice({ notice: 'subscription' }, [minute(150, whole)])).toBeNull()
@@ -228,6 +239,18 @@ describe('the notice', () => {
     const missing = "Some internals missing: trying IB's history again"
     expect(notice({ notice: 'history' }, [minute(150, whole)])).toBe(missing)
     expect(notice({ notice: 'history' }, [minute(0, whole), minute(389, whole)], CLOSE)).toBe(missing)
+  })
+
+  it('says there is no score without the ADD and the VOLD, and why if IB refuses them', () => {
+    const lacking = [minute(150, { tick: 100, trin: 1 })]
+    expect(notice({}, lacking)).toBe('No score without ADD and VOLD')
+    expect(notice({ notice: 'subscription' }, lacking)).toBe('No score without ADD and VOLD: market data subscription')
+    // IB has no history of them to try again
+    expect(notice({ notice: 'history' }, lacking)).toBe('No score without ADD and VOLD')
+    // Nor gives those of a past session, whatever it refuses now
+    expect(notice({ notice: 'subscription', at: NOON }, lacking)).toBe('No score without ADD and VOLD')
+    // They take a moment to come after the open
+    expect(notice({}, [minute(0, { tick: 100 })], OPEN + 30)).toBeNull()
   })
 
   it('is there as soon as a minute comes with nothing in it', () => {

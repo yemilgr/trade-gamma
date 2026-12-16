@@ -256,7 +256,7 @@ export function IndicatorsMenu({
           >
             <span
               className="menu-switch-text"
-              title="Market Internals Score, from −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD, VOLD and TRIN"
+              title="Market Internals Score, from −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD and VOLD"
             >
               MIS
               {misOffer.note && <span className="menu-note">{misOffer.note}</span>}

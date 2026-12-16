@@ -215,7 +215,7 @@ Las acciones del mercado cuyo último cambio de precio fue al alza menos las que
 _Evitar_: tick (que es un cambio de precio de un ticker)
 
 **TRIN (índice Arms)**:
-`(avanzan / bajan) / (volumen al alza / volumen a la baja)`. Por debajo de 1 el volumen acompaña a las que suben; por encima, a las que bajan.
+`(avanzan / bajan) / (volumen al alza / volumen a la baja)`. Por debajo de 1 el volumen acompaña a las que suben; por encima, a las que bajan. No dice de qué lado está el mercado: en un día en que caen casi todas puede ser alcista. Por eso no entra en el MIS, que solo lo enseña.
 
 **ADD**:
 Las acciones del mercado que en ese momento suben respecto al cierre anterior menos las que bajan. El MIS usa su ratio, `(avanzan − bajan) / (avanzan + bajan)`, no el neto.
@@ -225,7 +225,7 @@ _Evitar_: A/D line (que es su suma de un día a otro)
 El volumen de las acciones que avanzan menos el de las que bajan, desde la apertura. El MIS usa su ratio, `(al alza − a la baja) / (al alza + a la baja)`, no el neto.
 
 **Market Internals Score (MIS)**:
-Un número de −100 a +100 que combina TICK, ADD, VOLD y TRIN de un mercado (o de los dos, a medias), cada uno llevado a −1…+1 con un tope. Por encima de cero la compra es general; por debajo, la venta; cerca de cero, el mercado va mixto. Se dibuja en un panel bajo las velas y es el mismo en todos los gráficos (spec 65).
+Un número de −100 a +100 que combina TICK, ADD y VOLD de un mercado (o de los dos, a medias), cada uno llevado a −1…+1 con un tope. Por encima de cero la compra es general; por debajo, la venta; cerca de cero, el mercado va mixto. Sin ADD ni VOLD no hay MIS. Se dibuja en un panel bajo las velas y es el mismo en todos los gráficos (spec 65).
 _Evitar_: indicador (que se calcula de las velas del ticker), breadth
 
 ### Alertas

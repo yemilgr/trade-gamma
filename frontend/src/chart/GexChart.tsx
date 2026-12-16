@@ -464,7 +464,6 @@ function misColors(): MisColors {
     tick: cssColor('--mis-tick'),
     add: cssColor('--mis-add'),
     vold: cssColor('--mis-vold'),
-    trin: cssColor('--mis-trin'),
     threshold: cssColor('--text-muted'),
     text: cssColor('--text'),
     panel: cssColor('--panel'),

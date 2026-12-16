@@ -1,5 +1,7 @@
 // The Market Internals Score (spec 65): one number from −100 to +100 out of
-// a market's TICK, ADD, VOLD and TRIN. From the minutes the backend gives to
+// a market's TICK, ADD and VOLD. The TRIN is none of it: it says whether the
+// volume goes with the stocks, not which side the market is on (on a day with
+// most stocks down it can well be bullish). From the minutes the backend gives to
 // what the charts draw, pure. Not an Indicator of indicators.ts: it's the
 // market's, not worked out from a ticker's candles, and a price tick never
 // gets here. Times are Unix seconds.
@@ -13,7 +15,7 @@ export const MIS_MARKETS = ['NYSE', 'NASDAQ', 'Both'] as const
 export type MisMarket = (typeof MIS_MARKETS)[number]
 
 /** The components, in the order they're shown. */
-export const MIS_COMPONENTS = ['tick', 'add', 'vold', 'trin'] as const
+export const MIS_COMPONENTS = ['tick', 'add', 'vold'] as const
 export type MisComponent = (typeof MIS_COMPONENTS)[number]
 
 /** Each from −1 to +1; null with no value. */
@@ -78,8 +80,7 @@ const SIGNAL_MINUTES = 9
 const TICK_CAP: Record<Exchange, number> = { NYSE: 1000, NASDAQ: 1500 }
 const ADD_CAP = 0.5 // 75/25
 const VOLD_CAP = 0.6 // 80/20
-const TRIN_CAP = 2 // and its inverse, 0.5
-const WEIGHTS: Record<MisComponent, number> = { tick: 1, add: 1, vold: 1, trin: 1 }
+const WEIGHTS: Record<MisComponent, number> = { tick: 1, add: 1, vold: 1 }
 
 /** value over its cap, kept within ±1 */
 function capped(value: number | null, cap: number): number | null {
@@ -99,13 +100,11 @@ function averaged(average: number | null, value: number | null, length: number):
 
 /** A market's components in a minute, tickAverage its TICK's average with that minute in it */
 function exchangeComponents(exchange: Exchange, minute: MarketMinute, tickAverage: number | null): Components {
-  const { tick, trin, adv, dec, up_vol, down_vol } = minute
+  const { tick, adv, dec, up_vol, down_vol } = minute
   return {
     tick: tick === null ? null : capped(tickAverage, TICK_CAP[exchange]),
     add: capped(ratio(adv, dec), ADD_CAP),
     vold: capped(ratio(up_vol, down_vol), VOLD_CAP),
-    // The logarithm makes a TRIN as far from 1 either way count the same
-    trin: trin !== null && trin > 0 ? capped(Math.log(1 / trin), Math.log(TRIN_CAP)) : null,
   }
 }
 
@@ -122,12 +121,15 @@ function componentsOf(market: MisMarket, minute: InternalMinute, ticks: Record<E
     tick: mean(nyse.tick, nasdaq.tick),
     add: mean(nyse.add, nasdaq.add),
     vold: mean(nyse.vold, nasdaq.vold),
-    trin: mean(nyse.trin, nasdaq.trin),
   }
 }
 
-/** The weighted mean of the components that have a value, over 100; null with none */
+/**
+ * The weighted mean of the components that have a value, over 100; null
+ * without the ADD and the VOLD: the TICK alone says nothing of the day.
+ */
 function scoreOf(components: Components): number | null {
+  if (components.add === null && components.vold === null) return null
   let sum = 0
   let weights = 0
   for (const id of MIS_COMPONENTS) {
@@ -136,7 +138,7 @@ function scoreOf(components: Components): number | null {
     sum += WEIGHTS[id] * value
     weights += WEIGHTS[id]
   }
-  return weights > 0 ? (100 * sum) / weights : null
+  return (100 * sum) / weights
 }
 
 /** A minute's point, from what the one before it left (none: the session's first) */

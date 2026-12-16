@@ -29,8 +29,8 @@ type Props = {
 
 /**
  * The Market Internals Score in a chart's legend (spec 65): `MIS NYSE BULL
- * +64 TICK +72 · ADD +55 · VOLD +61 · TRIN +48`, each number in its sign's
- * color. Memoized, with props that don't change: a price tick, which
+ * +63 TICK +72 · ADD +55 · VOLD +61 TRIN 0.78`, each number in its sign's
+ * color but for the TRIN, no part of the score. Memoized, with props that don't change: a price tick, which
  * re-renders the chart's legend, doesn't reach it.
  */
 export const MisReadout = memo(function MisReadout({ source, lines, onNotice }: Props) {
@@ -54,7 +54,7 @@ export const MisReadout = memo(function MisReadout({ source, lines, onNotice }: 
       </div>
     )
   }
-  const { market, state, tone, score, components, note } = reading
+  const { market, state, tone, score, components, trin, note } = reading
   return (
     <div className="legend-mis">
       <span className="legend-mis-name">MIS {market}</span>
@@ -71,6 +71,11 @@ export const MisReadout = memo(function MisReadout({ source, lines, onNotice }: 
               <span className={`mis-${tone}`}>{text}</span>
             </Fragment>
           ))}
+        </span>
+      )}
+      {trin !== null && (
+        <span title="Not part of the score. Under 1 the volume goes with the advancing stocks, over 1 with the declining ones">
+          TRIN <span className="mis-none">{trin}</span>
         </span>
       )}
       {note && <span className="mis-none">{note}</span>}

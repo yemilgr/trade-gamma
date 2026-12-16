@@ -46,22 +46,10 @@ describe('the components', () => {
     expect(components({ up_vol: 50e6, down_vol: 950e6 }).vold).toBe(-1)
   })
 
-  it('weighs a TRIN of 0.5 and one of 2 alike, either way', () => {
-    expect(components({ trin: 0.5 }).trin).toBe(1)
-    expect(components({ trin: 1 }).trin).toBe(0)
-    expect(components({ trin: 2 }).trin).toBe(-1)
-    expect(components({ trin: 0.2 }).trin).toBe(1)
-    expect(components({ trin: 5 }).trin).toBe(-1)
-  })
-
   it('has none of what is missing or says nothing', () => {
-    expect(components({})).toEqual({ tick: null, add: null, vold: null, trin: null })
+    expect(components({})).toEqual({ tick: null, add: null, vold: null })
     expect(components({ adv: 2000, up_vol: 5e6 })).toMatchObject({ add: null, vold: null })
-    expect(components({ adv: 0, dec: 0, up_vol: 0, down_vol: 0, trin: 0 })).toMatchObject({
-      add: null,
-      vold: null,
-      trin: null,
-    })
+    expect(components({ adv: 0, dec: 0, up_vol: 0, down_vol: 0 })).toMatchObject({ add: null, vold: null })
   })
 })
 
@@ -73,8 +61,8 @@ describe('both markets', () => {
   })
 
   it('goes by the one that has a value', () => {
-    const both = components({ tick: 500 }, { trin: 2 }, 'Both')
-    expect(both).toEqual({ tick: 0.5, add: null, vold: null, trin: -1 })
+    const both = components({ tick: 500 }, { adv: 1500, dec: 2500 }, 'Both')
+    expect(both).toEqual({ tick: 0.5, add: -0.5, vold: null })
   })
 })
 
@@ -84,20 +72,30 @@ function scores(minutes: InternalMinute[], market: MisMarket = 'NYSE') {
 }
 
 describe('the score', () => {
-  it('is the mean of the four components, from −100 to +100', () => {
-    const mixed = { tick: 500, adv: 3000, dec: 1000, up_vol: 100, down_vol: 100, trin: 2 }
-    expect(scores([minute(0, mixed)])).toEqual([12.5])
-    expect(scores([minute(0, { tick: 3000, adv: 1, dec: 0, up_vol: 1, down_vol: 0, trin: 0.1 })])).toEqual([100])
-    expect(scores([minute(0, { tick: -3000, adv: 0, dec: 1, up_vol: 0, down_vol: 1, trin: 9 })])).toEqual([-100])
+  const mixed = { tick: 500, adv: 3000, dec: 1000, up_vol: 100, down_vol: 100 }
+
+  it('is the mean of the three components, from −100 to +100', () => {
+    expect(scores([minute(0, mixed)])).toEqual([50])
+    expect(scores([minute(0, { tick: 3000, adv: 1, dec: 0, up_vol: 1, down_vol: 0 })])).toEqual([100])
+    expect(scores([minute(0, { tick: -3000, adv: 0, dec: 1, up_vol: 0, down_vol: 1 })])).toEqual([-100])
+  })
+
+  it("takes no account of the TRIN, which is of how the volume goes with the stocks, not of the market's side", () => {
+    expect(scores([minute(0, { ...mixed, trin: 0.2 })])).toEqual([50])
+    expect(scores([minute(0, { ...mixed, trin: 5 })])).toEqual([50])
   })
 
   it("shares out a missing component's weight among the rest", () => {
-    expect(scores([minute(0, { tick: 500, trin: 0.5 })])).toEqual([75])
-    expect(scores([minute(0, { tick: -250 })])).toEqual([-25])
+    expect(scores([minute(0, { tick: 500, adv: 3000, dec: 1000 })])).toEqual([75])
+    expect(scores([minute(0, { tick: 500, up_vol: 100, down_vol: 100 })])).toEqual([25])
+    expect(scores([minute(0, { adv: 1500, dec: 2500 })])).toEqual([-50])
   })
 
-  it('is none with no component', () => {
+  it('is none without the ADD and the VOLD: the TICK alone says nothing of the day', () => {
     expect(scores([minute(0, {})])).toEqual([null])
+    expect(scores([minute(0, { tick: 900, trin: 0.5 })])).toEqual([null])
+    // Of both markets, those of one are enough
+    expect(scores([minute(0, { tick: 900 }, { tick: 1350, ...ADD[0] })], 'Both')).toEqual([45])
   })
 })
 
@@ -133,9 +131,10 @@ describe('a session', () => {
   })
 
   it('starts both again at each open: nothing from before it counts', () => {
-    const yesterday = [-1050, -1049].map((after) => minute(after, { tick: -1000 }))
-    const { points } = scoreSession(internals([...yesterday, minute(-1, { tick: -1000 }), minute(0, { tick: 600 })]), 'NYSE')
-    expect(points).toMatchObject([{ time: OPEN, components: { tick: 0.6 }, score: 60, signal: 60 }])
+    const yesterday = [-1050, -1049].map((after) => minute(after, { tick: -1000, ...ADD[-100] }))
+    const before = minute(-1, { tick: -1000, ...ADD[-100] })
+    const { points } = scoreSession(internals([...yesterday, before, minute(0, { tick: 600, ...ADD[100] })]), 'NYSE')
+    expect(points).toMatchObject([{ time: OPEN, components: { tick: 0.6 }, score: 80, signal: 80 }])
   })
 
   it('has nothing from its close on, early on a half day', () => {
@@ -231,7 +230,7 @@ describe('the points of the candles', () => {
   it("carry the minute's score, signal and components", () => {
     const [point] = perCandle(scored(50, 100), '5m')
     expect(point).toMatchObject({ time: OPEN, minute: OPEN + 60, score: 100, signal: 60 })
-    expect(point.components).toEqual({ tick: null, add: 1, vold: null, trin: null })
+    expect(point.components).toEqual({ tick: null, add: 1, vold: null })
   })
 
   it('follow the minute in progress in the last candle', () => {

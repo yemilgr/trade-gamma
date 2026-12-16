@@ -162,7 +162,7 @@ export class MisPane {
       const pane = this.score.getPane()
       const line = (id: MisComponent) =>
         pane.addSeries(LineSeries, { ...LINE_OPTIONS, color: colors[id], lineWidth: 1 })
-      this.components = { tick: line('tick'), add: line('add'), vold: line('vold'), trin: line('trin') }
+      this.components = { tick: line('tick'), add: line('add'), vold: line('vold') }
     } else if (this.components) {
       for (const id of MIS_COMPONENTS) this.components[id].applyOptions({ color: colors[id] })
     }

@@ -97,7 +97,6 @@ textarea {
   --mis-tick: #fde68a;
   --mis-add: #4ade80;
   --mis-vold: #f0abfc;
-  --mis-trin: #a3acc9;
   /* The user's drawings: a soft white for lines, apart from the SPOT's cyan
      and the zero gamma's brighter white; a position's target and stop, a
      green and a red apart from VOL's and the candles' */
@@ -227,7 +226,6 @@ textarea {
   --mis-tick: #7a6a00;
   --mis-add: #3f9142;
   --mis-vold: #9d174d;
-  --mis-trin: #46557a;
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(8, 153, 129, 0.18);
@@ -311,7 +309,6 @@ textarea {
   --mis-tick: #7a6a00;
   --mis-add: #3f9142;
   --mis-vold: #9d174d;
-  --mis-trin: #46557a;
   --drawing-line: #1c1f26;
   --drawing-rect: rgba(28, 31, 38, 0.08);
   --drawing-target: rgba(85, 117, 190, 0.19);
@@ -396,7 +393,6 @@ textarea {
   --mis-tick: #7a6a00;
   --mis-add: #3f9142;
   --mis-vold: #9d174d;
-  --mis-trin: #46557a;
   --drawing-line: #3b4252;
   --drawing-rect: rgba(59, 66, 82, 0.1);
   --drawing-target: rgba(137, 184, 245, 0.25);

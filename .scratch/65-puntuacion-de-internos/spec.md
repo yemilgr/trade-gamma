@@ -10,6 +10,8 @@ El usuario opera opciones de SPY y QQQ intradía y lee el GEX contra el precio, 
 
 ## Solución
 
+> **Cambiado el 2026-12-16**: el TRIN ya no entra en el score y sin ADD ni VOLD no hay score. Lo que sigue se lee con [ese cambio](#cambio-del-2026-12-16-el-trin-fuera-del-score).
+
 Un indicador nuevo, **MIS**, en un grupo **Internals** del menú Indicators: un score de **−100 a +100** que combina cuatro internos del mercado, dibujado como histograma en un panel bajo las velas, con su línea de señal, umbrales y una tabla de componentes en la cabecera del gráfico. Es el mismo para todos los gráficos y todos los tickers, porque es del mercado y no del ticker.
 
 **El backend da los datos, el frontend calcula el score.** El backend reúne por minuto los valores de los ocho índices de IB (cuatro por mercado) y los manda; el frontend hace el score con un modelo puro, una vez por minuto cerrado y, para el minuto en curso, como mucho una vez por segundo. Nada de esto pasa por el cálculo de los demás indicadores ni por el camino de cada tick de precio (ver *Rendimiento*).
@@ -127,6 +129,21 @@ Lo que se decidió al construirlo, o cambió respecto a lo de arriba:
 - El aviso (`notice`) tiene dos causas más: `other_session` (otra sesión de IB se lleva los datos) y `history` (un histórico que falló, o minutos que el vivo perdió; se vuelve a pedir cada 3 minutos como mucho).
 - Un TICK sin nada nuevo en 60 s deja de contar, y el TRIN con él si lleva callado lo mismo; el TRIN solo, a los 30 minutos. El límite del TRIN sale de las velas de 1 minuto de TradingView (hasta 13 minutos sin cambiar en el NASDAQ), no de IB: se comprueba en el ticket 08.
 - De una fecha pasada IB no da el horario: si no hay velas desde las 13:00 ET, se toma por media sesión.
+
+## Cambio del 2026-12-16: el TRIN fuera del score
+
+El primer día (2026-12-15, SPY de 703 a 689) el MIS cerró en +15 y el Pine en −81. Reconstruido con los datos de TradingView de ese día (NYSE, velas de 5 minutos):
+
+| | Media desde las 10:00 | Cierre |
+|---|---|---|
+| Pine (TICK, ADD, VOLD, % sobre el VWAP) | −54 | −81 |
+| MIS ese día (solo TICK y TRIN: ADD y VOLD no se habían grabado) | +8 | +15 |
+| MIS con ADD y VOLD (los de TradingView) | −27 | −40 |
+| Lo mismo sin TRIN | −44 | −66 |
+
+- **El TRIN no sustituye al "% sobre el VWAP"**, como decía esta spec. Es el cociente entre el ADD y el VOLD: dice si el volumen acompaña a las que suben más o menos de lo que les toca por número, no de qué lado está el mercado. Ese día dio +22 de media con el ADD en −69 y el % sobre el VWAP en −67. Sale del score, que es la media de **TICK, ADD y VOLD**, y del panel; queda en la cabecera con su valor, aparte: `MIS NYSE  BULL +63  TICK +72 · ADD +55 · VOLD +61  TRIN 0.78` (con `Both`, `TRIN 0.78 / 0.56`).
+- **Sin ADD ni VOLD no hay score**: el TICK solo no dice nada del día. El panel lo dice (`No score without ADD and VOLD`) y la cabecera da lo que haya del resto. Con uno de los dos, el peso del otro se reparte como antes. Las sesiones anteriores al 2026-12-16 no tienen score, porque no se grabaron.
+- **El TICK de IB se mueve menos** que el `USI:TICK` de TradingView (146 contra 332 de media en valor absoluto, al cierre de las velas de 5 minutos; correlación 0.73), así que con el mismo tope de ±1000 pesa poco. El tope no se toca con un solo día: se decide en el ticket 08 tras comparar varias sesiones.
 
 ## Notas
 

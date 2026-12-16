@@ -133,7 +133,6 @@ describe("THEMES", () => {
         "--mis-tick",
         "--mis-add",
         "--mis-vold",
-        "--mis-trin",
       ]);
       // No other token of the theme has any of them
       for (const [, name, color] of mis)

@@ -127,7 +127,7 @@ describe("a past session's reading", () => {
 
   it('has no data with no minute', async () => {
     const { state, score, components } = await readingOf([])
-    expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a', 'n/a']])
+    expect([state, score, components.map(({ text }) => text)]).toEqual(['NO DATA', null, ['n/a', 'n/a', 'n/a']])
   })
 
   it('says in the panel what is missing, or that there are none', async () => {
@@ -141,12 +141,13 @@ describe("a past session's reading", () => {
     )
   })
 
-  it('goes on with the TICK and the TRIN alone if its ADD and VOLD were never recorded', async () => {
-    const { score, components, note } = await readingOf([
+  it('has the TICK and the TRIN but no score if its ADD and VOLD were never recorded', async () => {
+    const { score, components, trin, note, notice } = await readingOf([
       { time: OPEN + 389 * 60, NYSE: { ...NOTHING, tick: 500, trin: 0.5 }, NASDAQ: NOTHING },
     ])
-    expect(score?.text).toBe('+75')
-    expect(components.map(({ label, text }) => `${label} ${text}`)).toEqual(['TICK +50', 'ADD n/a', 'VOLD n/a', 'TRIN +100'])
+    expect(score).toBeNull()
+    expect(components.map(({ label, text }) => `${label} ${text}`)).toEqual(['TICK +50', 'ADD n/a', 'VOLD n/a'])
+    expect([trin, notice]).toEqual(['0.50', 'No score without ADD and VOLD'])
     expect(note).toBeNull()
   })
 })
