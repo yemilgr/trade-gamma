@@ -1,6 +1,6 @@
 # 7. Order prices can be changed by dragging them on a contract chart
 
-Date: 2026-11-09 · Status: accepted · Amends 0006 and spec 25 in "modifying orders by hand is out of scope"
+Date: 2026-11-09 · Status: accepted, amended by 0028 · Amends 0006 and spec 25 in "modifying orders by hand is out of scope"
 
 ## Context
 

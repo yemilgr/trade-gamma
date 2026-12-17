@@ -1,6 +1,6 @@
 # 10. A holding's stop, take profit or trailing stop can be placed by clicking the chart
 
-Date: 2026-11-10 · Status: accepted, amended by 0017 · Amends 0009 in "refused while the holding already has a `TRAIL`" and in "the break-even is the only price a stop is created at"
+Date: 2026-11-10 · Status: accepted, amended by 0017 and 0028 · Amends 0009 in "refused while the holding already has a `TRAIL`" and in "the break-even is the only price a stop is created at"
 
 ## Context
 
