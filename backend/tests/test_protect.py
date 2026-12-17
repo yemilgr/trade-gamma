@@ -211,7 +211,7 @@ def test_a_stop_created_alone_is_born_in_a_group_of_its_own(api, ib):
     assert protect(api, SPY, "stop", 99.0, 10).status_code == 200
     (stop,) = live(ib, "STP")
     assert ours(stop.order.ocaGroup)
-    assert stop.order.ocaType == 1
+    assert stop.order.ocaType == 2
 
 
 def test_a_created_stop_adopts_an_ungrouped_take_profit(api, ib, events):
@@ -228,7 +228,7 @@ def test_a_created_stop_adopts_an_ungrouped_take_profit(api, ib, events):
     assert (limit.order.tif, limit.order.parentId) == ("GTC", 0)
     assert stop.order.ocaGroup == limit.order.ocaGroup
     assert ours(stop.order.ocaGroup)
-    assert (stop.order.ocaType, limit.order.ocaType) == (1, 1)
+    assert (stop.order.ocaType, limit.order.ocaType) == (2, 2)
     # Cancelled first, then the stop side before the take profit
     assert [(w, k) for w, k, _ in events] == [("cancel", "LMT"), ("place", "STP"), ("place", "LMT")]
     assert not revised(ib, target)
@@ -600,7 +600,7 @@ def test_a_created_take_profit_adopts_an_ungrouped_stop(api, ib, events):
     assert stop.order.auxPrice == 95.0
     assert limit.order.ocaGroup == stop.order.ocaGroup
     assert ours(limit.order.ocaGroup)
-    assert (limit.order.ocaType, stop.order.ocaType) == (1, 1)
+    assert (limit.order.ocaType, stop.order.ocaType) == (2, 2)
     # The resent stop goes before the new take profit
     assert [(w, k) for w, k, _ in events] == [("cancel", "STP"), ("place", "STP"), ("place", "LMT")]
     assert not revised(ib, old)
@@ -667,7 +667,7 @@ def test_a_trail_starts_at_the_clicked_price_and_trails_by_the_distance_to_the_m
     assert trail.trailStopPrice == 99.5
     assert (trail.tif, trail.outsideRth, trail.transmit) == ("GTC", False, True)
     assert ours(trail.ocaGroup)
-    assert trail.ocaType == 1
+    assert trail.ocaType == 2
     body = response.json()
     assert (body["action"], body["distance"]) == ("create", 2.0)
     assert "99.50" in body["notice"] and "2.00" in body["notice"]

@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from ib_async import IB, Client, decoder
-from ib_async.util import getLoop, parseIBDatetime
+from ib_async.util import UNSET_DOUBLE, getLoop, parseIBDatetime
 from ib_async.ib import StartupFetchNONE
 from ib_async.wrapper import Wrapper
 
@@ -135,9 +135,10 @@ decoder.parseIBDatetime = parse_execution_time
 class OrderWrapper(Wrapper):
     """ib_async's wrapper, which of an order it knows already only takes the
     quantity, the prices, the type and the reference IB sends: this one takes
-    its conditions too. Without them a condition changed in TWS would go on
-    being shown at its old price, and be sent back to IB with the order's next
-    change (spec 69, ticket 03)."""
+    its conditions too, and where IB has trailed a trailing stop to. Without
+    them a condition changed in TWS would go on being shown at its old price,
+    and be sent back to IB with the order's next change (spec 69, ticket 03),
+    and a trailing stop at the price it was sent with."""
 
     def openOrder(self, orderId, contract, order, orderState):
         known = self.trades.get(self.orderKey(order.clientId, order.orderId, order.permId))
@@ -145,6 +146,8 @@ class OrderWrapper(Wrapper):
             known.order.conditions = order.conditions
             known.order.conditionsIgnoreRth = order.conditionsIgnoreRth
             known.order.conditionsCancelOrder = order.conditionsCancelOrder
+            if 0 < order.trailStopPrice < UNSET_DOUBLE:
+                known.order.trailStopPrice = order.trailStopPrice
         super().openOrder(orderId, contract, order, orderState)
 
 

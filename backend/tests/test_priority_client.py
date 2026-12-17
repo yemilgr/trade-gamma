@@ -135,6 +135,27 @@ def test_the_condition_of_a_live_order_changed_in_tws_reaches_the_order_kept():
     assert trade.order.conditionsIgnoreRth is True
 
 
+def test_where_ib_has_trailed_a_stop_to_reaches_the_order_kept():
+    """Else the account lists a trailing stop at the price it was sent with."""
+    from ib_async import Contract, Order, OrderState
+
+    from src.ib_conn import make_ib
+
+    def heard(**prices):
+        order = Order(orderId=7, permId=70, clientId=0, orderType="TRAIL", auxPrice=0.35, **prices)
+        ib.wrapper.openOrder(7, Contract(conId=9), order, OrderState(status="PreSubmitted"))
+
+    ib = make_ib()
+    heard(trailStopPrice=0.88)
+    heard(trailStopPrice=0.99)
+    [trade] = ib.trades()
+    assert trade.order.trailStopPrice == 0.99
+
+    # One IB sends without it says nothing new
+    heard()
+    assert trade.order.trailStopPrice == 0.99
+
+
 def test_make_ib_gives_the_ib_a_priority_client_that_still_ends_the_connection():
     from src.ib_conn import make_ib
 

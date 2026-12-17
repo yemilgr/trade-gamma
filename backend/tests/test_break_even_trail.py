@@ -116,7 +116,7 @@ def test_the_stop_goes_the_take_profit_is_resent_and_a_trail_starts_at_the_break
     (limit,) = live(ib, "LMT")
     group = limit.order.ocaGroup
     assert ours(group)
-    assert (limit.order.lmtPrice, limit.order.ocaType) == (110.0, 1)
+    assert (limit.order.lmtPrice, limit.order.ocaType) == (110.0, 2)
     assert all(o.orderId not in (stop.order.orderId, target.order.orderId) for _, o in ib.placed)
     (trail,) = new_orders(ib, "TRAIL")
     assert (trail.action, trail.totalQuantity) == ("SELL", 10)
@@ -178,7 +178,7 @@ def test_with_no_take_profit_the_trail_goes_alone(api, ib, events):
     assert [(w, k) for w, k, _ in events] == [("cancel", "STP"), ("place", "TRAIL")]
     (trail,) = new_orders(ib, "TRAIL")
     assert ours(trail.ocaGroup)
-    assert trail.ocaType == 1
+    assert trail.ocaType == 2
     assert stop.isDone()
     assert response.json()["take_profit_kept"] is False
 

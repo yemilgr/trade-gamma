@@ -44,13 +44,14 @@ const CALL: PositionRow = {
   qty: 2,
   avg_price: 2.5,
   market_value: 800,
+  unrealized: 300,
 };
 
 function long(over: Partial<Protection> = {}): Protection {
   return { ...protectionOf(SPY, "SPY")!, ...over };
 }
 function short(over: Partial<Protection> = {}): Protection {
-  return { ...protectionOf({ ...SPY, qty: -10, market_value: -990 }, "SPY")!, ...over };
+  return { ...protectionOf({ ...SPY, qty: -10, market_value: -990, unrealized: 10 }, "SPY")!, ...over };
 }
 
 describe("protectionOf", () => {
@@ -67,7 +68,7 @@ describe("protectionOf", () => {
   });
 
   test("a short holds the same positive price", () => {
-    const p = protectionOf({ ...SPY, qty: -10, market_value: -990 }, "SPY")!;
+    const p = protectionOf({ ...SPY, qty: -10, market_value: -990, unrealized: 10 }, "SPY")!;
     expect(p.long).toBe(false);
     expect(p.last).toBe(99);
   });
@@ -88,8 +89,18 @@ describe("protectionOf", () => {
     expect(protectionOf({ ...SPY, qty: 1.5 }, "SPY")).toBeNull();
   });
 
+  test("the market price is the live P&L's, the portfolio's value lagging behind it", () => {
+    // 2 calls bought at 0.9146, at 1.03 while the portfolio still has them at 0.9017
+    const call = { ...CALL, avg_price: 0.9146, cost: 182.92, market_value: 180.34, unrealized: 23.08 };
+    const p = protectionOf(call, "x")!;
+    expect(p.last).toBeCloseTo(1.03, 4);
+    expect(barAt("stop", 0.95, p)!.valid).toBe(true);
+    // With no P&L yet, the portfolio's
+    expect(protectionOf({ ...call, unrealized: null }, "x")!.last).toBeCloseTo(0.9017, 4);
+  });
+
   test("no market value, no market price", () => {
-    expect(protectionOf({ ...SPY, market_value: null }, "SPY")!.last).toBeNull();
+    expect(protectionOf({ ...SPY, market_value: null, unrealized: null }, "SPY")!.last).toBeNull();
   });
 });
 
@@ -153,7 +164,7 @@ describe("barAt: tick and label", () => {
   test("an option's to the cent, an index option's over $3 to the nickel", () => {
     const call = protectionOf(CALL, "c")!;
     expect(barAt("stop", 3.524, call).price).toBe(3.52);
-    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000 }, "spx")!;
+    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000, unrealized: 500 }, "spx")!;
     expect(barAt("stop", 7.52, spx).price).toBe(7.5);
     expect(barAt("stop", 2.52, spx).price).toBe(2.52);
   });
@@ -176,7 +187,7 @@ describe("trailDistance", () => {
   });
 
   test("an index option's on the coarser tick of the start and the market", () => {
-    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000 }, "spx")!;
+    const spx = protectionOf({ ...CALL, symbol: "SPX", market_value: 1000, unrealized: 500 }, "spx")!;
     // last 5.00, start 2.97: the nickel of the market, not the cent
     expect(trailDistance(2.97, spx)).toBe(2.05);
   });

@@ -69,6 +69,10 @@ ACCEPTED = {"Filled", "Cancelled", "ApiCancelled"}
 # The order types whose price can be changed from the chart, and the order
 # field that holds it: a limit's price, a stop's trigger
 PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice", "STP LMT": "auxPrice"}
+# What IB does with the rest of a stop and take profit's OCA group as one of them
+# fills: 2 takes off what filled, only one of them working at a time. With 1 the
+# first contract of a take profit cancelled the stop of all the others
+OCA_TYPE = 2
 # The order types whose quantity can be changed (ADR 0019)
 RESIZE_TYPES = ("LMT", "STP", "STP LMT", "TRAIL", "MKT")
 
@@ -1207,7 +1211,7 @@ class Closer:
         replaced = old + adopted
         if replaced:
             await self._cancel_replaced(replaced, contract, name, last)
-        order.ocaGroup, order.ocaType = group, 1
+        order.ocaGroup, order.ocaType = group, OCA_TYPE
         sends = [(order, what)] + [
             (_copy_order(t, group, last), f"the {_noun(t)}")
             for t in adopted
@@ -2152,7 +2156,7 @@ def _copy_order(trade: Trade, group: str | None, last: float | None = None) -> O
         tif=old.tif or "GTC",
         outsideRth=old.outsideRth,
         ocaGroup=old.ocaGroup if group is None else group,
-        ocaType=old.ocaType if group is None else 1,
+        ocaType=old.ocaType if group is None else OCA_TYPE,
         **identity_of(old),
     )
     if old.orderType == "TRAIL":

@@ -32,3 +32,14 @@
   5. With that one at least a cent in profit, **BE Stop**: the dialog says `Replaces the underlying stop at <price>`, and TWS is left with one `STP` at what it cost.
   6. The same with **BE Trail** on another: one `TRAIL`.
   7. If IB ever turns a new stop down, the refusal ends `the underlying stop was put back`: look at its condition in TWS (the price, `≤` or `≥`, and the underlying) before going on. It can't be forced from the app.
+- 2026-12-17 (agent, the user placing the orders; PAPER, with this version running; QQQ 17 Dec 666 C). After each step IB was asked from another client for what it holds.
+  - Step 1, a stop from the contract's chart: the conditional order is cancelled, IB confirms, and one `STP` at 0.85 is left for the 2.
+  - Step 2, a take profit right after: accepted beside the `STP` (the pair sent again in one group), `Submitted`, no margin warning. It filled at 1.15 and IB cancelled the stop.
+  - Step 3, a trailing stop: one `TRAIL`, 0.35 behind, and the line on QQQ's chart is gone.
+  - Step 4, a take profit beside the Underlying stop: refused with the reason, nothing sent, the stop as it was. The Bracket button wasn't tried.
+  - Step 5, BE Stop: one `STP` at 1.24, the break-even, for the 3. The dialog's text wasn't seen by the agent.
+  - Step 6, BE Trail, on 4 QQQ 17 Dec 664 P at 1.13 with the stop at 666.00: one `TRAIL`, 0.04 behind from 1.14, the break-even. The dialog's text wasn't seen by the agent.
+  - Found on the way, not of this ticket, and fixed the same day (the page goes by the live P&L; `OrderWrapper` copies `trailStopPrice`; the pairs are `ocaType` 2, ADR 0020, still to be checked in PAPER):
+    - The page checks a stop's side against the holding's market value as IB's portfolio has it, which lags: a valid stop was refused as not `below the market (0.90)` with the option at 1.03. The backend uses the live P&L.
+    - The app shows a `TRAIL` at the price it was sent with (0.88) while IB trails it (0.99, asked from another client): ib_async leaves `trailStopPrice` out of an order it knows, as it did the conditions. It answers ADR 0017's open question: IB does update it.
+    - With `ocaType` 1 the stop of a pair is cancelled at the take profit's first partial fill, so what is left of it has no stop until it fills.

@@ -336,7 +336,7 @@ def test_a_created_stop_adopts_the_take_profit_into_its_oca_group(api, ib):
     (stop,) = [t.order for t in ib.openTrades() if t.order.orderType == "STP"]
     (limit,) = [t.order for t in ib.openTrades() if t.order.orderType == "LMT"]
     assert stop.ocaGroup.startswith(f"BE-{SPY.conId}-")
-    assert (stop.ocaType, limit.ocaType) == (1, 1)
+    assert (stop.ocaType, limit.ocaType) == (2, 2)
     assert limit.ocaGroup == stop.ocaGroup
     assert limit.lmtPrice == 110.0
     assert all(o.orderId != target.order.orderId for _, o in ib.placed)
@@ -364,7 +364,7 @@ def test_a_created_stop_with_no_take_profit_is_born_in_a_group_of_its_own(api, i
     assert be_stop(api, SPY, 10).status_code == 200
     ((_, stop),) = ib.placed
     assert stop.ocaGroup.startswith(f"BE-{SPY.conId}-")
-    assert stop.ocaType == 1
+    assert stop.ocaType == 2
 
 
 def test_a_created_stop_ib_rejects_puts_the_take_profit_back_in_its_group(api, ib):

@@ -32,7 +32,7 @@ def test_a_holding_with_none_gets_a_stop_and_a_take_profit_in_one_oca_group(api,
     assert (stop.action, stop.totalQuantity, stop.auxPrice) == ("SELL", 10, 95.0)
     assert (target.action, target.totalQuantity, target.lmtPrice) == ("SELL", 10, 110.0)
     assert stop.ocaGroup == target.ocaGroup != ""
-    assert (stop.ocaType, target.ocaType) == (1, 1)
+    assert (stop.ocaType, target.ocaType) == (2, 2)
     assert len(response.json()["order_ids"]) == 2
 
 

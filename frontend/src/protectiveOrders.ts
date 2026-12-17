@@ -39,8 +39,9 @@ export type Protection = {
 
 /**
  * The holding as the bar needs it: null when there is nothing to protect
- * (no holding, a short option, a fractional quantity). The market price is the
- * holding's market value per share or contract, as IB's portfolio has it.
+ * (no holding, a short option, a fractional quantity). The market price is what
+ * the holding's live P&L makes it, as the backend's `_last`; with none, its
+ * market value per share or contract, which IB's portfolio refreshes slowly.
  */
 export function protectionOf(held: PositionRow | undefined, name: string): Protection | null {
   if (held === undefined || held.qty === 0) return null
@@ -48,8 +49,9 @@ export function protectionOf(held: PositionRow | undefined, name: string): Prote
   if (option && held.qty < 0) return null
   if (!Number.isInteger(held.qty)) return null
   const multiplier = option ? 100 : 1
-  const last =
-    held.market_value === null ? null : Math.abs(held.market_value / (held.qty * multiplier))
+  const size = held.qty * multiplier
+  const live = held.unrealized === null ? null : Math.round((held.avg_price + held.unrealized / size) * 1e4) / 1e4
+  const last = live !== null && live > 0 ? live : held.market_value === null ? null : Math.abs(held.market_value / size)
   return {
     id: held.id,
     name,

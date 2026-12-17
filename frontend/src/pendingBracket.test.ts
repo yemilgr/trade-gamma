@@ -63,6 +63,7 @@ const CALL: PositionRow = {
   avg_price: 3.6,
   cost: 720,
   market_value: 800,
+  unrealized: 80,
 }
 
 const PREVIEW: BracketPreview = {
@@ -140,7 +141,7 @@ describe('what it opens with', () => {
     expect(pendingOf().legs).toEqual({ stop: 95, take_profit: 110 })
   })
   test('mirrored for a short', () => {
-    const short = { ...SPY, qty: -5, market_value: -495 }
+    const short = { ...SPY, qty: -5, market_value: -495, unrealized: 5 }
     expect(pendingOf({ position: short, preview: { last: 99 } }).legs).toEqual({ stop: 105, take_profit: 90 })
   })
   test('at the distances of an option', () => {
@@ -268,7 +269,7 @@ describe('what each line shows', () => {
     ])
   })
   test('the percent signed as the price, the dollars as the money, for a short', () => {
-    const short = pendingOf({ position: { ...SPY, qty: -5, market_value: -495 }, preview: { last: 99 } })
+    const short = pendingOf({ position: { ...SPY, qty: -5, market_value: -495, unrealized: 5 }, preview: { last: 99 } })
     expect(legViews(short)[0]).toMatchObject({ percent: 5, result: -25, label: 'SL 105.00 · +5.0% · −$25' })
   })
   test('an option contract counts 100', () => {
@@ -283,7 +284,7 @@ describe('what each line shows', () => {
 
 describe('the account while it is pending', () => {
   test('the market moving past a leg turns it red without moving it', () => {
-    const moved = syncPending(pendingOf(), account([{ ...SPY, market_value: 470 }]))!
+    const moved = syncPending(pendingOf(), account([{ ...SPY, market_value: 470, unrealized: -30 }]))!
     expect(moved.last).toBe(94)
     expect(legViews(moved)[0]).toMatchObject({ price: 95, refusal: 'A stop must be below the market' })
   })
@@ -371,7 +372,7 @@ describe('Transmit', () => {
     expect(transmitBar(disarm(arm()), account()).label).toBe('Transmit')
   })
   test('a leg turning red disarms it', () => {
-    const red = syncPending(arm(), account([{ ...SPY, market_value: 470 }]))!
+    const red = syncPending(arm(), account([{ ...SPY, market_value: 470, unrealized: -30 }]))!
     expect(red.confirming).toBeNull()
     const back = syncPending(red, account())!
     expect(transmitBar(back, account()).label).toBe('Transmit')
@@ -392,7 +393,7 @@ describe('Transmit', () => {
     expect(transmitBar(dragLeg(armed, 'stop', 96), account()).label).toBe('Transmit')
     expect(transmitBar(removeLeg(armed, 'stop')!, account()).label).toBe('Transmit')
     expect(transmitBar(syncPending(armed, account([SPY], [order()]))!, account()).label).toBe('Transmit')
-    const moved = syncPending(armed, account([{ ...SPY, market_value: 510 }]))!
+    const moved = syncPending(armed, account([{ ...SPY, market_value: 510, unrealized: 10 }]))!
     expect(transmitBar(moved, account()).label).toBe('Confirm LIVE')
   })
   test('is blocked by a leg on the wrong side, with why', () => {
@@ -449,7 +450,7 @@ describe('one leg beside the order the holding has', () => {
   const answered = (size = 3, resends = ['stop']) =>
     withPairing(beside, wantedOf(beside)!.key, { size, resends })
   const refused = () => pairingFailed(beside, wantedOf(beside)!, 'A take profit must be above the market (111.00)')
-  const moved = (market_value: number) => account([{ ...SPY, market_value }], [stop3])
+  const moved = (market_value: number) => account([{ ...SPY, market_value, unrealized: market_value - 500 }], [stop3])
 
   test('asks the protective order preview, once', () => {
     expect(wantedOf(beside)).toMatchObject({ id: SPY.id, kind: 'take_profit', price: 110, last: 101.5 })
@@ -560,7 +561,7 @@ describe('on its chart', () => {
     const same = placed()
     expect(settlePlaced(same, account(), ticker('SPY'))).toBe(same)
     expect(settlePlaced(same, account([]), ticker('SPY'))).toBeNull()
-    expect(settlePlaced(same, account([{ ...SPY, market_value: 510 }]), ticker('SPY'))?.pending.last).toBe(102)
+    expect(settlePlaced(same, account([{ ...SPY, market_value: 510, unrealized: 10 }]), ticker('SPY'))?.pending.last).toBe(102)
   })
   test('stays as it is while sending, whatever the chart shows', () => {
     const sending = { ...placed(), pending: { ...pendingOf(), sending: true } }
@@ -639,7 +640,7 @@ describe('the line that follows a drag from TP or SL', () => {
   })
   test('none where there can be no Bracket', () => {
     expect(draggedLeg({ ...CALL, qty: -2 }, [], null, 'stop', 3)).toBeNull()
-    expect(draggedLeg({ ...SPY, market_value: null }, [], null, 'stop', 97)).toBeNull()
+    expect(draggedLeg({ ...SPY, market_value: null, unrealized: null }, [], null, 'stop', 97)).toBeNull()
   })
 })
 
