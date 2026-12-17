@@ -44,8 +44,10 @@ def kind_of(order: Order) -> Kind | None:
 
 def kind_of_row(row: dict) -> Kind | None:
     """What an order the account lists protects its holding as, whichever
-    application placed it: by its type alone, so a Close that rests reads as a
-    take profit and an underlying stop as None (spec 69, ticket 05)."""
+    application placed it: by its type, so a Close that rests reads as a take
+    profit, but for an underlying stop, which the row tells."""
+    if row["underlying_stop"]:
+        return "underlying_stop"
     return _KIND_OF_TYPE.get(row["type"]) or _KIND_OF_OTHERS.get(row["type"])
 
 

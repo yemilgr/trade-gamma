@@ -328,10 +328,17 @@ export function breakEvenPlan(
     if (preview.uncovered)
       lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a trailing stop`);
   }
+  if (preview.replaces_underlying?.length)
+    lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying)}`);
   const resent = resendLine(preview.resends);
   if (resent) lines.push(resent);
   if (preview.note) lines.push(preview.note);
   return { lines, refusal: null };
+}
+
+/** Underlying stops by the underlying's prices: `underlying stop at 396.00`, `underlying stops at 396.00 and 394.00`. */
+export function underlyingStopsAt(prices: readonly number[]): string {
+  return `underlying stop${prices.length === 1 ? "" : "s"} at ${prices.map(formatPrice).join(" and ")}`;
 }
 
 /**

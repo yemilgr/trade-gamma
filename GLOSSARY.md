@@ -388,7 +388,7 @@ _Evitar_: R, riesgo por posición
 Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrada y el stop, o los contratos enteros que paga a su Pérdida por contrato, limitados por lo que paga el Presupuesto (si lo hay) y por el poder de compra (si IB lo da). En acciones necesita un stop; sin él se rechaza la Apertura. En opciones, sin stop, cada contrato cuenta por su prima entera.
 
 **Stop del subyacente (Underlying Stop)**:
-El stop de una tenencia de opciones puesto a un precio del subyacente, no de la prima: cuando el subyacente lo cruza (hacia abajo en un call, hacia arriba en un put), la opción se vende a mercado.
+El stop de una tenencia de opciones puesto a un precio del subyacente, no de la prima: cuando el subyacente lo cruza (hacia abajo en un call, hacia arriba en un put), la opción se vende a mercado. Es el único stop de la tenencia: uno puesto después sobre la prima (stop, trailing o break-even) lo sustituye, y no admite un take profit ni un Bracket a su lado.
 _Evitar_: stop hipotético, stop mental, stop condicionado
 
 **Pérdida por contrato (Loss per Contract)**:

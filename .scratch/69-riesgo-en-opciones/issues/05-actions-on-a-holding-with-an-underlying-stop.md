@@ -4,13 +4,31 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] BE Stop, BE Trail and a protective stop or trailing stop replace it in the order of ADR 0017; if IB turns the new one down, the Underlying stop is put back with its condition
-- [ ] The previews, the LIVE confirmation and the notices name it: `replaces the underlying stop at 396.00`
-- [ ] A take profit and a Bracket are refused while it rests, with a reason that says why, nothing sent or cancelled
-- [ ] Never more than one stop on a holding, whatever the order of the actions
-- [ ] The companion's holdings say the stop's price is the underlying's, and it isn't told as a price of the premium
-- [ ] The refusals of ticket 02 are gone, but for those two
-- [ ] pytest through the endpoints against the fake IB (each action, its failure and what is put back) and vitest (the pending Bracket, the break-even buttons and the protective orders' models)
-- [ ] Docs: `docs/ARCHITECTURE.md`
+- [x] BE Stop, BE Trail and a protective stop or trailing stop replace it in the order of ADR 0017; if IB turns the new one down, the Underlying stop is put back with its condition
+- [x] The previews, the LIVE confirmation and the notices name it: `replaces the underlying stop at 396.00`
+- [x] A take profit and a Bracket are refused while it rests, with a reason that says why, nothing sent or cancelled
+- [x] Never more than one stop on a holding, whatever the order of the actions
+- [x] The companion's holdings say the stop's price is the underlying's, and it isn't told as a price of the premium
+- [x] The refusals of ticket 02 are gone, but for those two
+- [x] pytest through the endpoints against the fake IB (each action, its failure and what is put back) and vitest (the pending Bracket, the break-even buttons and the protective orders' models)
+- [x] Docs: `docs/ARCHITECTURE.md`
+
+## Comments
+
+- 2026-12-17 (agent): done but for the check against IB, which is ticket 07's (steps below).
+  - Refused beside the take profit and the Bracket, and not in the list above, because replacing it then isn't safe: while its Open is only **partly filled** (`… has a partly filled Open with an underlying stop; try again once it fills or is cancelled`: what is still to fill would have no stop), once it has **started to sell**, and if it has **lost its condition**. Nothing is cancelled in any of them.
+  - If it fires while IB is asked for the other applications' orders, before anything is cancelled, nothing is sent either: the portfolio may still show the holding, and the new stop would open a short. This holds for any order of the app on the contract, so for shares too.
+  - If IB says nothing of the new stop nor of its cancel, the Underlying stop isn't put back, since the holding could then have two; the refusal says to check TWS. Before this, an ordinary stop was put back in that case: it isn't any more.
+  - The entry line's SL button on the contract's chart works (a pending stop, whose bar says `Replaces the underlying stop at 396.00`); its TP and the Bracket button don't, the last with the reason.
+  - A holding that also has a take profit on part of it (from another Open) gets the new stop for what that take profit covers, as ADR 0020 says, so part can be left with no stop: the preview and the notice say how many.
+  - Seen on screen with the app over the tests' fake IB, never TWS: the BE Stop and BE Trail dialogs, the Bracket button, the SL button with its bar, and a trailing stop placed in LIVE, its question and its notice, leaving only the `TRAIL`.
+- **To check in PAPER** (the user, market open, with this version running; use 2 contracts):
+  1. Buy a call with an Underlying stop a little under the price and wait for it to fill. On the contract's chart press ⌥S and click under the premium. The notice ends `replaces the underlying stop at <price>`; TWS shows one order on the contract, a `STP`, and the line on the underlying's chart is gone.
+  2. ⌥P and a click over the premium: now a take profit is accepted beside the `STP`, and TWS shows no margin warning on it.
+  3. Close it. Buy another with an Underlying stop and press ⌥⇧S on its chart: only a `TRAIL` is left in TWS.
+  4. Close it. Buy another and, before anything else, press ⌥P and click: refused with the reason, and TWS still has the Underlying stop with its condition. The Bracket button is disabled with the same reason.
+  5. With that one at least a cent in profit, **BE Stop**: the dialog says `Replaces the underlying stop at <price>`, and TWS is left with one `STP` at what it cost.
+  6. The same with **BE Trail** on another: one `TRAIL`.
+  7. If IB ever turns a new stop down, the refusal ends `the underlying stop was put back`: look at its condition in TWS (the price, `≤` or `≥`, and the underlying) before going on. It can't be forced from the app.

@@ -688,3 +688,80 @@ describe('the preview asked for and not answered yet', () => {
     expect(all.take(asked)).toBe(false)
   })
 })
+
+describe('a holding with an Underlying stop (spec 69, ticket 05)', () => {
+  const watching = (over: Partial<OrderRow> = {}) =>
+    order({
+      ...CALL, con_id: CALL.id, id: 7, order_id: 7, qty: 2, remaining: 2, type: 'MKT', stop: null,
+      underlying_stop: { price: 396, above: false }, ...over,
+    }) // prettier-ignore
+  // What the backend says of it
+  const BESIDE = { eligible: false, reason: 'IB would hold it back', stop_eligible: true, quantity: 2, average: 3.6, last: 4 }
+  const orders = [watching()]
+  const held = () => pendingOf({ position: CALL, preview: BESIDE, orders, kinds: ['stop'] })
+  const reason = expect.stringContaining('IB would hold a take profit beside it back for margin')
+
+  test('can have a stop, which replaces it, and no take profit', () => {
+    expect(missingLegs(CALL, orders)).toEqual(['stop'])
+    expect(entryKinds(CALL, orders, null)).toEqual(['stop'])
+    expect(draggedLeg(CALL, orders, null, 'take_profit', 5)).toBeNull()
+    expect(draggedLeg(CALL, orders, null, 'stop', 3)?.legs).toEqual({ stop: 3 })
+  })
+
+  test('has no Bracket, with the reason', () => {
+    expect(bracketDisabled(CALL, orders)).toEqual(reason)
+    expect(bracketDisabled(CALL, [])).toBeNull()
+    expect(opened({ position: CALL, preview: BESIDE, orders })).toEqual({ pending: null, refusal: 'IB would hold it back' })
+    // The account knows it a moment before the preview
+    expect(opened({ position: CALL, preview: { ...BESIDE, eligible: true }, orders }).refusal).toEqual(reason)
+  })
+
+  test('opens with a stop alone, unless the backend says not even that', () => {
+    expect(Object.keys(held().legs)).toEqual(['stop'])
+    const refused = opened({ position: CALL, preview: { ...BESIDE, stop_eligible: false }, orders, kinds: ['stop'] })
+    expect(refused).toEqual({ pending: null, refusal: 'IB would hold it back' })
+  })
+
+  test('the bar names what is replaced, and Transmit sends only the stop', () => {
+    const pending = held()
+    const now = account([CALL], orders)
+    expect(transmitBar(pending, now)).toMatchObject({
+      disabled: false, note: 'Replaces the underlying stop at 396.00',
+    }) // prettier-ignore
+    const { send } = transmit(pending, now, 'paper', click())
+    expect(send).toEqual({ to: 'protect', id: CALL.id, body: { kind: 'stop', price: pending.legs.stop, quantity: 2 } })
+  })
+
+  test('beside a take profit the bar says both', () => {
+    const target = order({ ...TARGET, con_id: CALL.id, limit: 6, remaining: 2 })
+    const pending = pendingOf({ position: CALL, preview: BESIDE, orders: [...orders, target], kinds: ['stop'] })
+    const { key } = pairingWanted(pending, account([CALL], [...orders, target]))!
+    const asked = withPairing(pending, key, { size: 2, resends: ['take profit'] })
+    expect(transmitBar(asked, account([CALL], [...orders, target])).note).toBe(
+      'Replaces the underlying stop at 396.00 · Resends the take profit',
+    )
+  })
+
+  test('no take profit is added to the stop, nor sent if one was there', () => {
+    const pending = held()
+    expect(addLeg(pending, 'take_profit', DEFAULTS, 5)).toBe(pending)
+
+    const both = pendingOf({ position: CALL, preview: { ...BESIDE, eligible: true }, orders: [] })
+    const after = syncPending(both, account([{ ...CALL }], orders))!
+    expect(transmitBar(after, account([CALL], orders))).toMatchObject({ disabled: true, reason })
+  })
+
+  test('moved while LIVE waits for the second click, it is asked again', () => {
+    const armed = transmit(held(), account([CALL], orders), 'live', click(0)).pending
+    expect(armed.confirming).toBe(0)
+    const moved = account([CALL], [watching({ underlying_stop: { price: 397, above: false } })])
+    const after = syncPending(armed, moved)!
+    expect(after.confirming).toBeNull()
+    expect(transmitBar(after, moved).note).toBe('Replaces the underlying stop at 397.00')
+  })
+
+  test('under an entry not filled yet it protects nothing', () => {
+    const entry = order({ ...CALL, con_id: CALL.id, id: 6, order_id: 6, side: 'BUY', type: 'LMT', stop: null, limit: 3 })
+    expect(missingLegs(CALL, [entry, watching({ parent_id: 6 })])).toEqual(['stop', 'take_profit'])
+  })
+})

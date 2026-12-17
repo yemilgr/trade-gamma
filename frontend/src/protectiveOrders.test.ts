@@ -257,7 +257,23 @@ describe("the LIVE confirmation", () => {
       "Trails from 99.50, 2.00 behind for the whole holding",
     );
     expect(protectDetail(preview({ price: 99.5, distance: 2, action: "replace", replaces: "stop" }), "trail")).toBe(
-      "Trails from 99.50, 2.00 behind for the whole holding and replace its stop or trailing stop",
+      "Trails from 99.50, 2.00 behind for the whole holding and replaces its stop or trailing stop",
+    );
+  });
+
+  test("names the Underlying stop it replaces, at its price of the underlying", () => {
+    const replacing = { action: "replace", replaces: null } as const;
+    expect(protectDetail(preview({ ...replacing, replaces_underlying: [396] }), "stop")).toBe(
+      "Replaces the underlying stop at 396.00 with a stop at 99.00",
+    );
+    expect(protectDetail(preview({ ...replacing, price: 99.5, distance: 2, replaces_underlying: [396] }), "trail")).toBe(
+      "Trails from 99.50, 2.00 behind for the whole holding and replaces the underlying stop at 396.00",
+    );
+    expect(protectDetail(preview({ action: "replace", replaces: "trail", replaces_underlying: [396, 394] }), "stop")).toBe(
+      "Replaces its trailing stop and the underlying stops at 396.00 and 394.00 with a stop at 99.00",
+    );
+    expect(protectDetail(preview({ action: "replace", replaces: "stop", replaces_underlying: [] }), "stop")).toBe(
+      "Replaces its stop with a stop at 99.00",
     );
   });
 

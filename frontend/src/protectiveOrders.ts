@@ -4,7 +4,7 @@
 // pointer is GexChart's. The backend decides (closing.py's `_check_protect`);
 // this mirrors its side rule so the bar shows a refusal before the click.
 
-import { formatPrice, resendLine } from './account.ts'
+import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
 import { INDICES } from './launcher.ts'
 import { optionTick, snapToTick } from './orderLines.ts'
 import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
@@ -181,14 +181,20 @@ function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
     preview.size !== undefined && preview.size < held
       ? `for ${preview.size} of ${held}`
       : 'for the whole holding'
+  const underlying = preview.replaces_underlying ?? []
+  // Said only when there is one: with none of either, the backend replaces one of its own kind
+  const own = preview.replaces !== null || underlying.length === 0
+  const replaced = (its: string) =>
+    [own && its, underlying.length > 0 && `the ${underlyingStopsAt(underlying)}`].filter(Boolean).join(' and ')
   if (kind === 'trail') {
     const behind = preview.distance === null ? '' : `, ${formatPrice(preview.distance)} behind`
-    const replaces = preview.action === 'replace' ? ' and replace its stop or trailing stop' : ''
+    const replaces = preview.action === 'replace' ? ` and replaces ${replaced('its stop or trailing stop')}` : ''
     return `Trails from ${formatPrice(preview.price)}${behind} ${all}${replaces}`
   }
   if (preview.action === 'move') return `Moves the ${NAMES[kind]} to ${formatPrice(preview.price)}`
   if (preview.action === 'replace') {
-    return `Replaces its ${preview.replaces === 'trail' ? 'trailing stop' : 'stop'} with a stop at ${formatPrice(preview.price)}`
+    const its = preview.replaces === 'trail' ? 'its trailing stop' : 'its stop'
+    return `Replaces ${replaced(its)} with a stop at ${formatPrice(preview.price)}`
   }
   return `Creates a ${NAMES[kind]} at ${formatPrice(preview.price)} ${all}`
 }

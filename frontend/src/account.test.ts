@@ -798,6 +798,9 @@ describe("break-even buttons and dialog", () => {
     expect(breakEvenDisabled(held(10, 5), [trail({ modifiable: false })])).toBeNull();
     expect(breakEvenDisabled(held(10, 5), [trail({ symbol: "QQQ", underlying: "QQQ" })])).toBeNull();
     expect(breakEvenDisabled(held(10, 5), [trail({ type: "STP" })])).toBeNull();
+    // An Underlying stop, which they replace
+    const watching = trail({ type: "MKT", stop: null, underlying_stop: { price: 396, above: false } });
+    expect(breakEvenDisabled(held(10, 5), [watching])).toBeNull();
   });
 
   test("the question names the action and the holding", () => {
@@ -831,6 +834,18 @@ describe("break-even buttons and dialog", () => {
     ]);
   });
 
+  test("the plan names the Underlying stop it replaces, at its price of the underlying", () => {
+    const held = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, replaces_underlying: [396] };
+    expect(breakEvenPlan("stop", { ...held, action: "replace", uncovered: 0 }).lines).toEqual([
+      "Break-even 12.34",
+      "Replace its stop with one at 12.34",
+      "Replaces the underlying stop at 396.00",
+    ]);
+    expect(breakEvenPlan("trail", { ...held, distance: 0.4, replaces_underlying: [396, 394] }).lines).toContain(
+      "Replaces the underlying stops at 396.00 and 394.00",
+    );
+  });
+
   test("the plan says which orders are resent in the OCA group", () => {
     const stop = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 13, action: "create" as const, uncovered: 0 };
     expect(breakEvenPlan("stop", { ...stop, resends: ["take profit"] }).lines).toEqual([
@@ -839,6 +854,7 @@ describe("break-even buttons and dialog", () => {
       "The take profit is resent",
     ]);
     expect(breakEvenPlan("stop", { ...stop, resends: [] }).lines).toHaveLength(2);
+    expect(breakEvenPlan("stop", { ...stop, replaces_underlying: [] }).lines).toHaveLength(2);
     expect(breakEvenPlan("stop", stop).lines).toHaveLength(2);
     const trailing = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, distance: 0.4, take_profit_kept: true };
     expect(breakEvenPlan("trail", { ...trailing, resends: ["take profit"] }).lines).toContain(

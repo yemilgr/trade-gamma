@@ -669,8 +669,9 @@ def create_app(
     @app.get("/api/break-even-stop/{con_id}")
     async def break_even_preview(con_id: int):
         """What BE Stop would do to the holding now (spec 35): its break-even,
-        quantity, `action` (`move` the stops or `create` one), `uncovered` and
-        whether it is `eligible`, else the `reason`. Sends nothing."""
+        quantity, `action` (`move` the stops, `replace` them or `create` one),
+        `uncovered`, the prices of the underlying stops it replaces
+        (`replaces_underlying`) and whether it is `eligible`, else the `reason`. Sends nothing."""
         return await closer.break_even_preview(con_id)
 
     @app.post("/api/break-even-stop/{con_id}")
@@ -687,7 +688,8 @@ def create_app(
     async def break_even_trail_preview(con_id: int):
         """What BE Trail would do to the holding now (spec 35): its break-even,
         quantity, the trail `distance` and whether the take profit is kept
-        (`take_profit_kept`), and whether it is `eligible`, else the `reason`.
+        (`take_profit_kept`), the prices of the underlying stops it replaces
+        (`replaces_underlying`), and whether it is `eligible`, else the `reason`.
         Sends nothing."""
         return await closer.break_even_trail_preview(con_id)
 
@@ -705,8 +707,8 @@ def create_app(
     async def protect_preview(con_id: int, kind: str, price: float):
         """What a `kind` ('stop', 'take_profit' or 'trail') at `price` would do
         to the holding now (spec 37): the snapped `price`, `action` (`move`,
-        `replace` or `create`), the trail `distance`, and whether it is
-        `eligible`, else the `reason`. Sends nothing."""
+        `replace` or `create`), the trail `distance`, the prices of the underlying
+        stops it replaces (`replaces_underlying`), and whether it is `eligible`, else the `reason`. Sends nothing."""
         return await closer.protect_preview(con_id, kind, price)
 
     @app.post("/api/protect/{con_id}")
@@ -723,7 +725,8 @@ def create_app(
     async def bracket_preview(con_id: int):
         """What a holding's pending Bracket starts from (specs 45 and 55): its
         average and last price, tick, the stop and take profit it already has, and
-        whether it is `eligible`, else the `reason`. Sends nothing."""
+        whether it is `eligible`, else the `reason`, and `stop_eligible`, for a stop
+        alone. Sends nothing."""
         return await closer.bracket_preview(con_id)
 
     @app.post("/api/bracket/{con_id}")

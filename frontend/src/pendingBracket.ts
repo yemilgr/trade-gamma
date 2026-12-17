@@ -3,7 +3,7 @@
 // the page, and there is one at a time (starting another replaces it). Pure:
 // the lines, the bar and the mouse are the chart's.
 
-import { formatPrice, instrumentName, resentNames } from './account.ts'
+import { formatPrice, instrumentName, resentNames, underlyingStopsAt } from './account.ts'
 import {
   DEFAULTS,
   distanceOf,
@@ -29,6 +29,8 @@ export const NAMES: Record<LegKind, string> = { stop: 'stop', take_profit: 'take
 export const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
 const MIN_PRICE = 0.01
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
+const BESIDE_UNDERLYING =
+  'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
@@ -53,6 +55,8 @@ export type PendingBracket = {
   legs: Partial<Record<LegKind, number>>
   // The live orders the holding has, which no pending leg repeats
   existing: Existing
+  // The underlying's prices of its Underlying stops, which a stop sent replaces (spec 69)
+  underlying: number[]
   // What the backend said of a leg sent beside an order the holding has
   pairing: Pairing | null
   // LIVE: when Transmit was clicked once and now waits for the second, else null
@@ -76,28 +80,44 @@ function legOfOrder(type: string): LegKind | null {
 
 // The live orders that protect the holding, from any application: on the
 // closing side, and not hanging from an order still resting (an Open not filled)
-function existingLegs(position: PositionRow, orders: readonly OrderRow[]): Existing {
+function protecting(position: PositionRow, orders: readonly OrderRow[]): OrderRow[] {
   const closing = position.qty > 0 ? 'SELL' : 'BUY'
   const held = orders.filter((order) => order.con_id === position.id)
   const resting = new Set(held.map((order) => order.order_id).filter((id) => id !== 0))
+  return held.filter(
+    (order) => order.side === closing && (order.parent_id === null || !resting.has(order.parent_id)),
+  )
+}
+
+function existingLegs(position: PositionRow, orders: readonly OrderRow[]): Existing {
   const existing: Existing = { stop: [], take_profit: [] }
-  for (const order of held) {
+  for (const order of protecting(position, orders)) {
     const kind = legOfOrder(order.type)
-    if (kind === null || order.side !== closing) continue
-    if (order.parent_id !== null && resting.has(order.parent_id)) continue
+    if (kind === null) continue
     existing[kind].push({ id: order.id, remaining: order.remaining ?? order.qty })
   }
   return existing
 }
 
-/** The legs the holding has no live order for: what the entry line's TP and SL buttons offer. */
+// The underlying's prices of the holding's Underlying stops. Not existing legs:
+// a stop takes their place, and no take profit goes beside them (ADR 0028)
+function underlyingStops(position: PositionRow, orders: readonly OrderRow[]): number[] {
+  return protecting(position, orders).flatMap((order) => order.underlying_stop?.price ?? [])
+}
+
+/**
+ * The legs the holding has no live order for and can have: what the entry
+ * line's TP and SL buttons offer. No take profit beside an Underlying stop.
+ */
 export function missingLegs(position: PositionRow, orders: readonly OrderRow[]): LegKind[] {
   const existing = existingLegs(position, orders)
-  return KINDS.filter((kind) => existing[kind].length === 0)
+  const alone = underlyingStops(position, orders).length > 0
+  return KINDS.filter((kind) => existing[kind].length === 0 && !(alone && kind === 'take_profit'))
 }
 
 /** Why the holding's Bracket button and menu entry are disabled, null if they aren't. */
 export function bracketDisabled(position: PositionRow, orders: readonly OrderRow[]): string | null {
+  if (underlyingStops(position, orders).length > 0) return BESIDE_UNDERLYING
   return missingLegs(position, orders).length === 0 ? BOTH_ON : null
 }
 
@@ -174,6 +194,7 @@ function emptyPending(
     last,
     legs: {},
     existing: existingLegs(position, orders),
+    underlying: underlyingStops(position, orders),
     pairing: null,
     confirming: null,
     sending: false,
@@ -195,10 +216,15 @@ export type Opening = {
 
 /** A pending Bracket for the holding, with the legs asked for that it lacks; or why there is none. */
 export function openPending({ position, preview, orders, distances, kinds = KINDS }: Opening): Opened {
-  if (!preview.eligible) return refuse(preview.reason ?? 'This holding can’t be protected')
+  // A stop alone may go where a Bracket can't: in the place of an Underlying stop
+  const stopAlone = !kinds.includes('take_profit')
+  if (!preview.eligible && !(stopAlone && preview.stop_eligible)) {
+    return refuse(preview.reason ?? 'This holding can’t be protected')
+  }
   const empty = emptyPending(position, orders, preview.average, preview.last)
   if (empty.pending === null) return empty
   const { pending } = empty
+  if (!stopAlone && pending.underlying.length > 0) return refuse(BESIDE_UNDERLYING)
   // The preview and the account may be a moment apart: either one having a leg counts
   const lacking = missingLegs(position, orders).filter(
     (kind) => preview[kind] === null && !(kind === 'stop' && preview.trailing),
@@ -335,6 +361,7 @@ export function addLeg(
   raw?: number,
 ): PendingBracket {
   if (pending.sending || pending.legs[kind] !== undefined || pending.existing[kind].length > 0) return pending
+  if (kind === 'take_profit' && pending.underlying.length > 0) return pending
   const price = raw === undefined ? startingPrice(pending, kind, distances) : onTick(pending, raw)
   return edited(pending, { ...pending.legs, [kind]: price })
 }
@@ -428,12 +455,13 @@ export function syncPending(pending: PendingBracket, account: AccountMessage | n
   if (held === undefined || held.qty !== pending.quantity) return null
   const last = protectionOf(held, pending.name)?.last ?? pending.last
   const existing = existingLegs(held, account.orders)
+  const underlying = underlyingStops(held, account.orders)
   const legs = { ...pending.legs }
   for (const kind of KINDS) if (existing[kind].length > 0) delete legs[kind]
   if (Object.keys(legs).length === 0) return null
-  const same = JSON.stringify(existing) === JSON.stringify(pending.existing)
+  const same = JSON.stringify([existing, underlying]) === JSON.stringify([pending.existing, pending.underlying])
   if (same && last === pending.last) return pending
-  const next = { ...pending, last, existing, legs }
+  const next = { ...pending, last, existing, underlying, legs }
   const red = legViews(next).some((leg) => leg.refusal !== null)
   const synced = same && !red ? next : disarm(next)
   return last === pending.last ? synced : forgetRefusal(synced)
@@ -593,7 +621,8 @@ export type TransmitBar = {
   sending: boolean
   // Why Transmit is disabled, null while sending or when it isn't
   reason: string | null
-  // What is resent with the new leg (`Resends the stop · 3 of 5`), null with nothing
+  // What is resent with the new leg (`Resends the stop · 3 of 5`) and the Underlying stop it
+  // replaces (`Replaces the underlying stop at 396.00`), null with neither
   note: string | null
 }
 
@@ -601,6 +630,7 @@ function blockedBy(pending: PendingBracket, account: AccountMessage | null): str
   if (!account?.available || account.stale) return NOT_CONNECTED
   const wrong = legViews(pending).find((leg) => leg.refusal !== null)
   if (wrong) return wrong.refusal
+  if (pending.legs.take_profit !== undefined && pending.underlying.length > 0) return BESIDE_UNDERLYING
   if (pairingKey(pending) === null) return null
   const pairing = currentPairing(pending)
   if (pairing === null) return 'Checking…'
@@ -615,6 +645,12 @@ function resendNote(pending: PendingBracket): string | null {
   return `Resends the ${resentNames(pairing.resends)}${count}`
 }
 
+function noteOf(pending: PendingBracket): string | null {
+  const replaces = pending.legs.stop !== undefined && pending.underlying.length > 0
+  const notes = [replaces && `Replaces the ${underlyingStopsAt(pending.underlying)}`, resendNote(pending)]
+  return notes.filter(Boolean).join(' · ') || null
+}
+
 export function transmitBar(pending: PendingBracket, account: AccountMessage | null): TransmitBar {
   const reason = pending.sending ? null : blockedBy(pending, account)
   return {
@@ -622,7 +658,7 @@ export function transmitBar(pending: PendingBracket, account: AccountMessage | n
     disabled: pending.sending || reason !== null,
     sending: pending.sending,
     reason,
-    note: resendNote(pending),
+    note: noteOf(pending),
   }
 }
 

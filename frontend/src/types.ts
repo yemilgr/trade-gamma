@@ -62,6 +62,8 @@ export type PositionRow = Instrument & {
 export type BracketPreview = {
   eligible: boolean
   reason: string | null
+  // Whether a stop alone can go on it: also beside an Underlying stop, which it replaces (spec 69)
+  stop_eligible?: boolean
   quantity: number
   average: number
   last: number
@@ -85,6 +87,8 @@ export type BreakEvenPreview = {
   // regular hours, a stop that only works in them gives way to one that works
   action?: 'move' | 'replace' | 'create'
   uncovered?: number
+  // The underlying's prices of the Underlying stops the new stop replaces (spec 69)
+  replaces_underlying?: number[]
   // BE Trail only: how far behind the last price the stop starts, and whether
   // a take profit stays
   distance?: number | null
@@ -98,7 +102,7 @@ export type BreakEvenPreview = {
 
 // What a protective order would do to a holding now, from the backend (spec
 // 37); it sends nothing. price: as snapped to the tick. action: move the
-// orders of that kind it has, replace the other kind of stop, or create one.
+// orders of that kind it has, replace the other kinds of stop, or create one.
 // reason: why not, when eligible is false
 export type ProtectPreview = {
   eligible: boolean
@@ -109,6 +113,8 @@ export type ProtectPreview = {
   action: 'move' | 'replace' | 'create'
   distance: number | null
   replaces: 'stop' | 'trail' | null
+  // The underlying's prices of the Underlying stops it replaces (spec 69)
+  replaces_underlying?: number[]
   // How many a new order is for: what the order beside it covers (ADR 0020)
   size?: number
   // The orders cancelled and sent again in the new order's OCA group (spec

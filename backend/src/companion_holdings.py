@@ -21,7 +21,8 @@ def _price(row: dict) -> float | None:
 
 def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
     """The stops and take profits on a holding. A leg of an entry still to
-    fill (its parent is alive) protects nothing yet."""
+    fill (its parent is alive) protects nothing yet. An underlying stop has no
+    `price`, which is the holding's own, but the underlying's (spec 69)."""
     pending = {order["order_id"] for order in orders if order["con_id"] == held["id"] and order["order_id"]}
     closing = "SELL" if held["qty"] > 0 else "BUY"
     stops, takes = [], []
@@ -33,6 +34,12 @@ def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
         if kind in ("stop", "trail"):
             trailing = kind == "trail"
             stops.append({"price": order["stop"], "quantity": quantity, "trailing": trailing})
+        elif kind == "underlying_stop":
+            stop = order["underlying_stop"]
+            side = "at_or_above" if stop["above"] else "at_or_below"
+            stops.append(
+                {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": False}
+            )
         elif kind == "take_profit":
             price = order["limit"] if order["type"] == "LMT" else order["stop"]
             takes.append({"price": price, "quantity": quantity})

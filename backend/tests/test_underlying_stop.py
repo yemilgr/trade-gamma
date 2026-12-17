@@ -315,50 +315,303 @@ def test_one_that_lost_its_condition_is_not_shrunk_nor_the_half_sent(client, ib,
     assert ib.placed == [] and ib.cancelled == []
 
 
-REASON = "has an underlying stop (TSLA ≤ 396.00)"
+# --- The actions that replace it (ticket 05) ----------------------------------------
+
+
+@pytest.fixture
+def resting(ib, client):
+    """Four calls held at 3.00, with only their Underlying stop at 396.00 and TSLA at 398."""
+    ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
+    return ib.rest(CALL, underlying_stop(permId=1, parentId=7, ocaGroup="7", ocaType=3), "PreSubmitted")
+
+
+STOP = {"kind": "stop", "price": 2.0}
+TRAIL = {"kind": "trail", "price": 2.0}
+# What each action leaves on the holding: the order's type, its price and where a trail starts
+REPLACING = [
+    ("break-even-stop", {}, "STP", (3.0,)),
+    ("break-even-trail", {}, "TRAIL", (0.5, 3.0)),
+    ("protect", STOP, "STP", (2.0,)),
+    ("protect", TRAIL, "TRAIL", (1.5, 2.0)),
+]
+ACTIONS = [(path, body) for path, body, *_ in REPLACING]
+NAMED = "replaces the underlying stop at 396.00"
+
+
+def act(client, path, body, quantity=4):
+    return client.post(f"/api/{path}/{CALL.conId}", json={"quantity": quantity, **body})
+
+
+def preview_of(client, path, body):
+    return client.get(f"/api/{path}/{CALL.conId}", params=body).json()
+
+
+def stops_left(ib):
+    """The live orders that stop the holding's loss."""
+    return [t.order for t in ib.openTrades() if protective.on_loss_side(t.order)]
+
+
+@pytest.mark.parametrize(("path", "body", "kind", "prices"), REPLACING)
+def test_a_new_stop_replaces_it(client, ib, resting, path, body, kind, prices):
+    seen = preview_of(client, path, body)
+    assert (seen["eligible"], seen["reason"]) == (True, None)
+    assert seen["replaces_underlying"] == [396.0]
+    assert seen.get("action", "replace") == "replace"
+    assert ib.placed == [] and ib.cancelled == []
+
+    response = act(client, path, body)
+
+    assert response.status_code == 200, response.text
+    assert NAMED in response.json()["notice"]
+    assert resting.isDone()
+    [(_, new)] = ib.placed
+    assert stops_left(ib) == [new]
+    assert (new.orderType, new.action, new.totalQuantity, new.tif) == (kind, "SELL", 4, "GTC")
+    assert (new.auxPrice, *([new.trailStopPrice] if kind == "TRAIL" else [])) == prices
+    # An ordinary order: nothing of the one it replaces goes with it
+    assert (new.conditions, new.orderRef, new.parentId) == ([], "", 0)
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_it_is_cancelled_before_the_new_stop_is_sent(client, ib, resting, path, body):
+    place = ib.placeOrder
+    cancelled_by_then = []
+
+    def placing(contract, order):
+        cancelled_by_then.append(resting.isDone())
+        return place(contract, order)
+
+    ib.placeOrder = placing
+
+    assert act(client, path, body).status_code == 200
+    assert cancelled_by_then == [True]
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+@pytest.mark.parametrize("option", ["call", "put"])
+def test_if_ib_turns_the_new_stop_down_it_is_put_back_as_it_was(client, ib, path, body, option):
+    contract = CALL if option == "call" else PUT
+    old = underlying_stop(price=396.0 if option == "call" else 400.0, permId=1, parentId=7)
+    old.conditions[0].isMore = option == "put"
+    old.conditionsCancelOrder = False
+    ib.set_holding(contract, 4, market_price=3.5, average_cost=300)
+    ib.rest(contract, old, "PreSubmitted")
+    ib.placement_errors = {"STP": (201, "Order rejected"), "TRAIL": (201, "Order rejected")}
+
+    response = client.post(f"/api/{path}/{contract.conId}", json={"quantity": 4, **body})
+
+    error = refusal(response)
+    assert "Order rejected" in error and "the underlying stop was put back" in error
+    [back] = stops_left(ib)
+    assert back.orderId != old.orderId
+    assert (back.action, back.orderType, back.totalQuantity, back.tif) == ("SELL", "MKT", 4, "GTC")
+    assert (back.orderRef, back.conditions) == (MARK, old.conditions)
+    assert (back.conditionsIgnoreRth, back.conditionsCancelOrder) == (False, False)
+
+
+def test_if_it_cannot_be_put_back_either_the_refusal_says_there_is_no_stop(client, ib, resting):
+    ib.rejects_types = {"STP", "MKT"}
+
+    assert "the holding has NO stop now" in refusal(act(client, "protect", STOP))
+    assert stops_left(ib) == []
+
+
+def test_it_is_not_put_back_beside_a_new_stop_that_may_be_live(client, ib, resting, monkeypatch):
+    """IB says nothing of the new stop nor of its cancel: with both there, the
+    holding would have two."""
+    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
+    ib.order_status = "PendingSubmit"
+    cancel = ib.cancelOrder
+
+    def cancelling(order):
+        if order is resting.order:
+            cancel(order)
+
+    ib.cancelOrder = cancelling
+
+    error = refusal(act(client, "protect", STOP))
+
+    assert "may still be live, so nothing was put back" in error
+    assert [order.orderType for order in stops_left(ib)] == ["STP"]
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_if_ib_does_not_confirm_its_cancel_nothing_is_sent(
+    client, ib, resting, monkeypatch, path, body
+):
+    monkeypatch.setattr("src.closing.CANCEL_TIMEOUT_SECONDS", 0.2)
+    ib.ignores_cancels = True
+
+    assert "did not confirm cancelling the underlying stop" in refusal(act(client, path, body))
+    assert ib.placed == [] and stops_left(ib) == [resting.order]
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_if_it_fires_while_it_is_cancelled_nothing_is_sent(client, ib, resting, path, body):
+    def filling(order):
+        resting.orderStatus.status = "Filled"
+        resting.orderStatus.filled = 4
+
+    ib.cancelOrder = filling
+
+    assert "The underlying stop on" in refusal(act(client, path, body))
+    assert ib.placed == []
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_if_it_fires_before_it_is_cancelled_nothing_is_sent(client, ib, resting, path, body):
+    """While IB is asked for the other applications' orders: the portfolio
+    still shows the holding, and a new stop would open a short."""
+    listed = ib.reqAllOpenOrdersAsync
+
+    async def firing():
+        resting.orderStatus.status = "Filled"
+        resting.orderStatus.filled = 4
+        return await listed()
+
+    ib.reqAllOpenOrdersAsync = firing
+
+    assert "filled" in refusal(act(client, path, body))
+    assert ib.placed == [] and ib.cancelled == []
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_one_that_is_selling_already_is_left_alone(client, ib, resting, path, body):
+    resting.orderStatus.filled = 1
+
+    assert "is already selling" in refusal(act(client, path, body))
+    assert preview_of(client, path, body)["eligible"] is False
+    assert ib.placed == [] and ib.cancelled == []
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_one_that_lost_its_condition_is_not_cancelled(client, ib, resting, path, body):
+    """It couldn't be put back."""
+    resting.order.conditions = []
+
+    assert "without its condition" in refusal(act(client, path, body))
+    assert ib.placed == [] and ib.cancelled == []
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_with_a_take_profit_the_new_stop_is_paired_with_it(client, ib, held, path, body):
+    response = act(client, path, body)
+
+    assert response.status_code == 200, response.text
+    assert all(trade.isDone() for trade in held)
+    (_, stop), (_, target) = ib.placed
+    assert [stop] == stops_left(ib)
+    assert (target.orderType, target.lmtPrice) == ("LMT", 5.0)
+    assert stop.ocaGroup == target.ocaGroup != ""
+
+
+def test_with_a_take_profit_both_are_put_back_so_only_one_can_sell(client, ib, held):
+    ib.rejects_types = {"STP"}
+
+    assert "the underlying stop and the take profit were put back" in refusal(
+        act(client, "protect", STOP)
+    )
+    stop, target = (t.order for t in ib.openTrades())
+    assert (stop.orderRef, stop.conditions) == (MARK, held[0].order.conditions)
+    assert stop.ocaGroup == target.ocaGroup != ""
+
+
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_a_holding_with_several_stops_is_left_with_one(client, ib, resting, path, body):
+    """Two Opens of the same contract, and a stop put on another part of it."""
+    ib.set_holding(CALL, 10, market_price=3.5, average_cost=300)
+    ib.rest(CALL, underlying_stop(3, price=394.0, permId=2, parentId=8), "PreSubmitted")
+    ib.rest(CALL, Order(action="SELL", orderType="STP", totalQuantity=3, auxPrice=1.0, permId=3))
+
+    response = act(client, path, body, quantity=10)
+
+    assert response.status_code == 200, response.text
+    assert "replaces the underlying stops at 396.00 and 394.00" in response.json()["notice"]
+    [left] = stops_left(ib)
+    assert left.totalQuantity == 10
+
+
+@pytest.mark.parametrize(("first", "body"), ACTIONS)
+@pytest.mark.parametrize(("then", "after"), [("protect", STOP), ("protect", TRAIL), ("break-even-stop", {})])
+def test_one_action_after_another_leaves_one_stop(client, ib, resting, first, body, then, after):
+    assert act(client, first, body).status_code == 200
+    act(client, then, after)
+
+    assert len(stops_left(ib)) == 1
+
+
+def test_after_it_is_replaced_a_take_profit_goes_beside_the_new_stop(client, ib, resting):
+    assert act(client, "break-even-stop", {}).status_code == 200
+
+    response = act(client, "protect", {"kind": "take_profit", "price": 6.0})
+
+    assert response.status_code == 200, response.text
+    assert sorted(t.order.orderType for t in ib.openTrades()) == ["LMT", "STP"]
+
+
+# --- What is still refused beside it ------------------------------------------------
+
+
+REASON = "has an underlying stop (TSLA ≤ 396.00): IB would hold a take profit beside it back for margin"
 
 
 @pytest.mark.parametrize(
     ("path", "body"),
     [
-        ("break-even-stop", {}),
-        ("break-even-trail", {}),
-        ("protect", {"kind": "stop", "price": 2.0}),
-        ("protect", {"kind": "trail", "price": 2.0}),
         ("protect", {"kind": "take_profit", "price": 6.0}),
         ("bracket", {"stop": 2.0, "take_profit": 6.0}),
         ("bracket", {"take_profit": 6.0}),
+        ("bracket", {"stop": 2.0}),
     ],
 )
-def test_what_would_touch_its_protection_is_refused_naming_it(client, ib, held, path, body):
-    url = f"/api/{path}/{CALL.conId}"
+def test_a_take_profit_and_a_bracket_are_refused_beside_it_saying_why(client, ib, resting, path, body):
+    assert REASON in refusal(act(client, path, body))
 
-    assert REASON in refusal(client.post(url, json={"quantity": 4, **body}))
-
-    preview = client.get(url, params=body).json()
+    preview = preview_of(client, path, body)
     assert preview["eligible"] is False and REASON in preview["reason"]
     assert ib.placed == [] and ib.cancelled == []
+
+
+def test_the_bracket_preview_says_a_stop_alone_can_go(client, ib, resting):
+    """What the entry line's SL asks for: it replaces the Underlying stop."""
+    body = preview_of(client, "bracket", {})
+    assert (body["eligible"], body["stop_eligible"]) == (False, True)
+
+    resting.orderStatus.filled = 1
+    assert preview_of(client, "bracket", {})["stop_eligible"] is False
+
+
+def test_with_none_the_previews_replace_none(client, ib):
+    ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
+
+    for path, body in ACTIONS:
+        assert preview_of(client, path, body)["replaces_underlying"] == []
+    bracket = preview_of(client, "bracket", {})
+    assert (bracket["eligible"], bracket["stop_eligible"]) == (True, True)
 
 
 def test_one_under_an_entry_that_has_not_filled_protects_nothing_yet(client, ib):
     ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
     entry = ib.rest(CALL, Order(action="BUY", orderType="LMT", totalQuantity=1, lmtPrice=3.0))
-    ib.rest(CALL, underlying_stop(1, parentId=entry.order.orderId))
+    pending = ib.rest(CALL, underlying_stop(1, parentId=entry.order.orderId))
 
-    body = {"kind": "stop", "price": 2.0, "quantity": 4}
-    assert client.post(f"/api/protect/{CALL.conId}", json=body).status_code == 200
+    assert act(client, "protect", STOP).status_code == 200
+    assert not pending.isDone()
 
 
-def test_one_under_an_entry_partly_filled_protects_what_filled(client, ib):
+@pytest.mark.parametrize(("path", "body"), ACTIONS)
+def test_one_under_an_entry_partly_filled_waits_for_the_rest(client, ib, path, body):
+    """Replaced now, what is still to fill would have no stop; kept, what has
+    filled would have two."""
     ib.set_holding(CALL, 2, market_price=3.5, average_cost=300)
     entry = ib.rest(CALL, Order(action="BUY", orderType="LMT", totalQuantity=5, lmtPrice=3.0))
     entry.orderStatus.filled = 2
     ib.rest(CALL, underlying_stop(5, parentId=entry.order.orderId))
 
-    body = {"kind": "stop", "price": 2.0, "quantity": 2}
-    assert REASON in refusal(client.post(f"/api/protect/{CALL.conId}", json=body))
-    assert client.get(f"/api/bracket/{CALL.conId}").json()["eligible"] is False
-    assert len(ib.placed) == 0
+    assert "partly filled Open" in refusal(act(client, path, body, quantity=2))
+    bracket = preview_of(client, "bracket", {})
+    assert (bracket["eligible"], bracket["stop_eligible"]) == (False, False)
+    assert ib.placed == [] and ib.cancelled == []
 
 
 # --- Moving it (ticket 06) --------------------------------------------------------
@@ -369,13 +622,6 @@ PUT = Option("TSLA", "20261106", 396, "P", "SMART", "100", "USD", conId=396396)
 
 def move(client, price, order_id=1):
     return client.put(f"/api/orders/{order_id}/price", json={"price": price})
-
-
-@pytest.fixture
-def resting(ib, client):
-    """Four calls held at 3.00, with only their Underlying stop at 396.00 and TSLA at 398."""
-    ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
-    return ib.rest(CALL, underlying_stop(permId=1, parentId=7, ocaGroup="7", ocaType=3), "PreSubmitted")
 
 
 def test_moving_it_changes_only_the_price_of_its_condition(client, ib, resting):

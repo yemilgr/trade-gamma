@@ -12,6 +12,7 @@ from conftest import make_trade, warnings
 from ib_async import Option, Stock
 
 from src.companion import EngineError, Window
+from src.protective import underlying_stop_order
 
 TAKE_PARTIAL = {
     "action": "Take partial",
@@ -253,6 +254,33 @@ def test_the_tickers_holdings_go_with_the_briefing(account, ib):
     # Neither the account's number nor its balances
     prompt = engine.calls[-1][1]
     assert "DU815011" not in prompt and "net_liquidation" not in prompt
+
+
+@pytest.mark.parametrize(("right", "said"), [("C", "underlying_at_or_below"), ("P", "underlying_at_or_above")])
+def test_an_underlying_stop_is_told_as_a_price_of_the_underlying(account, ib, right, said):
+    """Spec 69, ticket 05: not as one of the premium, nor as having none."""
+    option = Option("SPY", "20261106", 600, right, "SMART", "100", "USD", conId=600601)
+    ib.set_holding(option, 4, market_price=3.5, average_cost=300.0)
+    stop = make_trade(option, perm_id=1)
+    stop.order = underlying_stop_order("SELL", 4, 596.0, SPY, above=right == "P")
+    stop.order.permId = 1
+    ib.open_orders = [stop]
+    engine = FakeEngine()
+    account(engine).post("/api/companion/analyze", json=BRIEFING)
+
+    [held] = sent(engine)["holdings"]
+    assert held["stops"] == [{said: 596.0, "quantity": 4, "trailing": False}]
+    assert held["take_profits"] == []
+
+
+@pytest.mark.parametrize("asking", ["analyze", "ask", "premarket"])
+def test_every_request_says_how_to_read_an_underlying_stop(account, asking):
+    engine = FakeEngine()
+    body = {"briefing": BRIEFING, "question": "Where is my stop?"} if asking == "ask" else BRIEFING
+    account(engine).post(f"/api/companion/{asking}", json=body)
+
+    system = engine.calls[-1][0]
+    assert "underlying_at_or_below" in system and "never of the premium" in system
 
 
 def test_the_legs_of_an_entry_not_yet_filled_protect_nothing(account, ib):

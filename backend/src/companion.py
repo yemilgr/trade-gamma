@@ -179,10 +179,14 @@ class Woken(Analysis):
     paused: str | None = None
 
 
-INSTRUCTIONS = """You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
+# How to read the holdings' exits, told in every request
+STOPS = """A stop or take profit's `price` is the price of what is held, an option's its premium. A stop with `underlying_at_or_below` or `underlying_at_or_above` instead sells the option once the underlying ticker is there: the holding has a stop, at a price of the ticker and never of the premium.
+"""
+
+INSTRUCTIONS = f"""You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
-Never invent data the briefing says is missing or stale. Answer in English.
+{STOPS}Never invent data the briefing says is missing or stale. Answer in English.
 The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if".
 Your words (why, invalidation) are kept: never say in them a holding's quantity, average price or P&L.
 Give only the prices that apply to the action, entry only for Open Long and Open Short. A Move stop always has its new stop in `stop`, the average price too for break-even.
@@ -195,9 +199,9 @@ Reply with only a JSON object matching this schema, no code fence:
 
 
 # What a question and the pre-market brief are told instead
-IN_WORDS = """You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
+IN_WORDS = f"""You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
 Judge the market briefing by the user's playbook and cite the id of any rule you lean on. Never propose a quantity.
-Never invent data the briefing says is missing or stale. Answer in English, whatever language you are asked in, briefly, in plain text.
+{STOPS}Never invent data the briefing says is missing or stale. Answer in English, whatever language you are asked in, briefly, in plain text.
 """
 
 QUESTION_TASK = """Answer the user's `question`; `earlier_questions` are what they asked of this ticker before.

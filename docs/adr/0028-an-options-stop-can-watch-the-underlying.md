@@ -1,6 +1,6 @@
 # 28. An option's stop can watch the underlying's price, and size the Open
 
-Date: 2026-12-17 · Status: accepted, the order, the sizing and the line on the underlying's chart implemented (spec 69, tickets 02, 04 and 06) · Spec 69 · Amends 0007 in "a stop loss on the loss side" and 0010 in "a stop and a trailing stop exclude each other"
+Date: 2026-12-17 · Status: accepted, the order, the sizing, the line on the underlying's chart and the actions that replace it implemented (spec 69, tickets 02, 04, 05 and 06) · Spec 69 · Amends 0007 in "a stop loss on the loss side" and 0010 in "a stop and a trailing stop exclude each other"
 
 ## Context
 
@@ -33,6 +33,8 @@ Spec 51 sizes an Open of shares by what it loses at its stop. An option's stop w
 - A market sell of an option with a wide spread fills badly.
 - The condition is only evaluated in regular hours, when the option trades: after a gap past the level it sells at the open.
 - Every path that handles a holding's stop has a third kind to know. One that doesn't could leave two stops, or send it without its condition.
+- A stop that replaces it is at a price of the premium, so the exit on the chart's level is given up. If IB turns the new one down, it is put back as it was; if it may still be live, it isn't, and the app says to check TWS.
+- It isn't replaced while its Open is only partly filled, nor once it has started to sell: the app refuses and says so.
 - Checked in PAPER (2026-12-17, ticket 03): IB takes the order as a leg of an option's Bracket, for a call and a put, keeps it `PreSubmitted` while it waits, and sells when the underlying crosses it.
 - Checked there too: the quantity and the condition's price of the live order can be changed, and both come back after a restart.
-- **Not checked against IB**: a condition's price changed through the API (only from TWS), conditions on an index, and a reconnection with the app running.
+- **Not checked against IB**: a condition's price changed through the API (only from TWS), conditions on an index, a reconnection with the app running, and the stop replaced or put back (ticket 05).

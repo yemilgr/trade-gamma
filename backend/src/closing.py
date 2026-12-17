@@ -288,9 +288,7 @@ class Closer:
         # `amount` is sized for the holding as it was: an order that filled
         # meanwhile (a stop, before its cancel reached IB) has changed it, and
         # the market on top of that would reverse it
-        if any(
-            filled > before.get(key, 0) for key, filled in self._executed(contract).items()
-        ):
+        if self._filled_since(contract, before):
             raise Refused(
                 f"An order on {name} filled while it was being closed; the market order "
                 "was not sent: check the holding and its SL/TP"
@@ -364,22 +362,52 @@ class Closer:
         """Refuse to place or replace a protective order on a holding whose
         other orders could close it too."""
         self._refuse_if_closing(contract, name)
+        before = self._executed(contract)
         await self._refuse_if_outside_legs(contract, action, name)
-        self._refuse_if_underlying_stop(contract, action, name)
+        # IB has up to 30 s to answer: the holding as it was read before may be
+        # gone, and a new order for it would open the other way
+        if self._filled_since(contract, before):
+            raise Refused(
+                f"An order on {name} filled meanwhile; nothing was sent: check the holding "
+                "and its orders"
+            )
+        self._refuse_unreplaceable_stop(contract, action, name)
 
-    def _refuse_if_underlying_stop(self, contract, action: str, name: str):
-        """The holding never has two stops, and what is sent beside its
-        underlying stop isn't paired with it yet (spec 69, ticket 05). One
-        under an Open counts as soon as any of it has filled: it will cover it."""
-        resting = self._resting(contract)
-        unfilled = {t.order.orderId for t in resting if not t.orderStatus.filled}
-        for trade in _of_kind("underlying_stop", resting):
-            if trade.order.action != action or trade.order.parentId in unfilled:
+    def _refuse_unreplaceable_stop(self, contract, action: str, name: str):
+        """A new stop replaces the holding's underlying stop (spec 69, ticket
+        05), but for one that can't be let go of yet or put back."""
+        resting = {t.order.orderId: t for t in self._resting(contract)}
+        for trade in _of_kind("underlying_stop", list(resting.values())):
+            if trade.order.action != action:
                 continue
+            entry = resting.get(trade.order.parentId)
+            if entry is not None:
+                if not entry.orderStatus.filled:
+                    continue  # it protects nothing yet
+                raise Refused(
+                    f"{name} has a partly filled Open with an underlying stop; try again once "
+                    "it fills or is cancelled"
+                )
+            if trade.orderStatus.filled:
+                raise Refused(
+                    f"The underlying stop on {name} is already selling; nothing was sent"
+                )
+            refuse_unconditioned(trade.order)
+
+    def _refuse_beside_underlying_stop(self, contract, action: str, name: str):
+        """No take profit goes beside an underlying stop (ADR 0028), and so no
+        Bracket: IB takes it, but never works it."""
+        for trade in self._underlying_stops(contract, action):
             raise Refused(
                 f"{name} has an underlying stop "
-                f"({describe_underlying_stop(contract, trade.order)}): cancel it in Orders first"
+                f"({describe_underlying_stop(contract, trade.order)}): IB would hold a take "
+                "profit beside it back for margin, and it would never fill. Place a stop on "
+                "the contract first, which replaces it"
             )
+
+    def _underlying_stops(self, contract, action: str) -> list[Trade]:
+        """This client's underlying stops that protect the holding."""
+        return _of_kind("underlying_stop", _active_legs(self._resting(contract), action))
 
     def holds_rejection(self, order_id: int, code: int) -> bool:
         """Whether `Rejections` should keep quiet about this error: a Close
@@ -462,8 +490,9 @@ class Closer:
             reason = str(refused)
         extended = await self._extended(item.contract)
         stops = self._stop_legs(item.contract, plan.action)
-        asleep = _asleep(stops, extended)
-        if asleep:
+        underlying = self._underlying_stops(item.contract, plan.action)
+        replacing = bool(underlying) or _asleep(stops, extended)
+        if replacing:
             stops = []
         covered = sum(int(t.order.totalQuantity) for t in stops)
         partners = [] if stops else self._take_profits(item.contract, plan)
@@ -473,7 +502,8 @@ class Closer:
             "break_even": plan.price,
             "quantity": item.position,
             "last": self._last(item),
-            "action": "move" if stops else "replace" if asleep else "create",
+            "action": "move" if stops else "replace" if replacing else "create",
+            "replaces_underlying": _underlying_prices(underlying),
             "note": self._session_note("stop", extended),
             "uncovered": max(0, plan.size - (covered if stops else _paired(plan.size, partners))),
             "resends": _labels(partners),
@@ -486,7 +516,7 @@ class Closer:
     async def break_even_stop(self, con_id: int, quantity: float) -> dict:
         """Protect the holding at its break-even (spec 35, ADR 0009): the stop
         legs of this client's Brackets are moved to it, else a GTC `STP` for the
-        whole holding is created. `quantity` is the signed holding the trader
+        whole holding is created, in place of its underlying stop if it has one. `quantity` is the signed holding the trader
         confirmed. Never refused for risk. One action at a time per holding."""
         self._check_free(con_id)
         self._closing.add(con_id)
@@ -505,11 +535,13 @@ class Closer:
         name = contract.localSymbol or contract.symbol
         stops = self._stop_legs(contract, plan.action)
         extended = await self._extended(contract)
+        underlying = self._underlying_stops(contract, plan.action)
         # A stop that waits for the open doesn't protect now: replaced by one
-        # that works
-        asleep = _asleep(stops, extended)
+        # that works. So are all of them beside an underlying stop, which has
+        # no price of the contract to move
+        replacing = bool(underlying) or _asleep(stops, extended)
         resent: list[Trade] = []
-        if stops and not asleep:
+        if stops and not replacing:
             ids = await self._move_stops(stops, plan.price, name)
             covered = sum(int(t.order.totalQuantity) for t in stops)
             uncovered = max(0, plan.size - covered)
@@ -517,10 +549,10 @@ class Closer:
         else:
             resent = self._take_profits(contract, plan)
             size = _paired(plan.size, resent)
-            ids = [await self._create_stop(contract, plan, name, stops)]
+            ids = [await self._create_stop(contract, plan, name, stops + underlying)]
             uncovered = plan.size - size
-            done = "replace" if asleep else "create"
-        notice = f"Stop at {plan.price:,.2f}"
+            done = "replace" if replacing else "create"
+        notice = f"Stop at {plan.price:,.2f}" + _replaced_notice(underlying)
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
         notice += _noted(self._session_note("stop", extended))
@@ -677,15 +709,17 @@ class Closer:
     def _new_group(self, contract) -> str:
         return f"BE-{contract.conId}-{int(self.now().timestamp() * 1000)}"
 
-    async def _drop_failed(self, failed: "OrderFailed", name: str):
+    async def _drop_failed(self, failed: "OrderFailed", name: str) -> bool:
         """Cancel an order IB did not accept (it may still take it late) and
-        tell the page when IB gave no reason."""
+        tell the page when IB gave no reason. Returns whether it is gone: not
+        when IB doesn't confirm the cancel, or it filled before it."""
         trade = failed.trade
         if not trade.isDone():
             self.ib.cancelOrder(trade.order)
             await self._wait_until(trade.isDone)
         if self.reject and not failed.reported:
             self.reject(trade, 0, failed.text or f"IB did not accept the {trade.order.orderType} order on {name}")
+        return trade.isDone() and trade.orderStatus.status != "Filled"
 
     async def _send(self, contract, order: Order, name: str, what: str) -> Trade:
         """Place a new order and wait until IB accepts it. Refused (`OrderFailed`)
@@ -705,7 +739,8 @@ class Closer:
             log.info(
                 "BE: %s %s %s %s @ %s (ID: %s)",
                 order.orderType, order.action, order.totalQuantity, name,
-                order.lmtPrice if order.orderType == "LMT" else order.auxPrice,
+                underlying_price_of(order)
+                or (order.lmtPrice if order.orderType == "LMT" else order.auxPrice),
                 trade.order.orderId,
             )
             settled = await self._wait_until(
@@ -745,6 +780,9 @@ class Closer:
             "last": self._last(item),
             "distance": None if reason else plan.distance(self._last(item)),
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
+            "replaces_underlying": _underlying_prices(
+                self._underlying_stops(item.contract, plan.action)
+            ),
             "resends": _labels(self._take_profits(item.contract, plan)),
             "uncovered": plan.size - _paired(plan.size, self._take_profits(item.contract, plan)),
             "note": self._session_note("trail", await self._extended(item.contract)),
@@ -779,6 +817,7 @@ class Closer:
             raise Refused("Not in profit yet")
         targets = self._take_profits(contract, plan)
         stops = self._stop_legs(contract, plan.action)
+        underlying = self._underlying_stops(contract, plan.action)
         size = _paired(plan.size, targets)
         trail = Order(
             action=plan.action,
@@ -789,7 +828,9 @@ class Closer:
             tif="GTC",
             outsideRth=False,
         )
-        sent = await self._swap(contract, name, stops, targets, trail, "the trailing stop")
+        sent = await self._swap(
+            contract, name, stops + underlying, targets, trail, "the trailing stop"
+        )
         return {
             "resends": _labels(targets),
             "action": "trail",
@@ -799,6 +840,7 @@ class Closer:
             "distance": distance,
             "take_profit_kept": bool(targets),
             "notice": f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
+            + _replaced_notice(underlying)
             + _uncovered_notice(plan.size - size, plan.size, name)
             + _resent_notice(targets)
             + _noted(self._session_note("trail", await self._extended(contract))),
@@ -826,8 +868,9 @@ class Closer:
         except Refused as refused:
             reason = str(refused)
         stops, trails, targets = self._protective(item.contract, plan)
+        underlying = self._replaced_by(kind, item.contract, plan)
         extended = await self._extended(item.contract)
-        action = _protect_action(kind, stops, trails, targets, extended)
+        action = _protect_action(kind, stops, trails, targets, extended, underlying)
         partners = _partners(kind, action, stops, trails, targets)
         return {
             "eligible": reason is None,
@@ -840,9 +883,8 @@ class Closer:
             # How many a new order would be for; a move keeps each one's own
             "size": _paired(plan.size, partners),
             "distance": plan.distance(self._last(item)) if kind == "trail" and not reason else None,
-            "replaces": "trail" if trails and kind == "stop" else (
-                "stop" if stops and kind == "trail" else None
-            ),
+            "replaces": _replaces(kind, action, stops, trails),
+            "replaces_underlying": _underlying_prices(underlying),
             "note": self._session_note(kind, extended),
         }
 
@@ -850,7 +892,7 @@ class Closer:
         """Place a stop, a take profit or a trailing stop for the whole holding
         at `price` (spec 37, ADR 0010): the orders of that kind it already has
         are moved, else one is created; a stop and a trailing stop replace each
-        other. `quantity` is the signed holding the trader confirmed. Never
+        other, and either an underlying stop. `quantity` is the signed holding the trader confirmed. Never
         refused for risk. One action at a time per holding."""
         _check_kind(kind)
         self._check_free(con_id)
@@ -869,8 +911,9 @@ class Closer:
         contract = routable(item.contract)
         name = contract.localSymbol or contract.symbol
         stops, trails, targets = self._protective(contract, plan)
+        underlying = self._replaced_by(kind, contract, plan)
         extended = await self._extended(contract)
-        action = _protect_action(kind, stops, trails, targets, extended)
+        action = _protect_action(kind, stops, trails, targets, extended, underlying)
         resent = _partners(kind, action, stops, trails, targets)
         # A new order takes what the one beside it covers
         size = _paired(plan.size, resent)
@@ -913,7 +956,7 @@ class Closer:
                 )
                 ids = [
                     await self._swap(
-                        contract, name, stops + trails, targets, order, "the stop",
+                        contract, name, stops + trails + underlying, targets, order, "the stop",
                         last=self._last(item),
                     )
                 ]
@@ -931,11 +974,13 @@ class Closer:
             )
             ids = [
                 await self._swap(
-                    contract, name, stops + trails, targets, order, "the trailing stop",
+                    contract, name, stops + trails + underlying, targets, order,
+                    "the trailing stop",
                     last=self._last(item),
                 )
             ]
             notice = f"Trailing from {plan.price:,.2f}, {distance:,.2f} behind"
+        notice += _replaced_notice(underlying)
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
         notice += _noted(self._session_note(kind, extended))
@@ -959,15 +1004,20 @@ class Closer:
         """What a holding's pending Bracket needs of it now: its average price,
         last price and tick, the prices of the stop and take profit it already
         has (legs the pending Bracket leaves out), and whether it is
-        `eligible`, else the `reason`. Sends nothing."""
+        `eligible`, else the `reason`. `stop_eligible`: whether a stop alone can
+        go on it, which an underlying stop doesn't keep it from. Sends nothing."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = self._holding(con_id, None)
         plan = BreakEven.of(item)
         last = self._last(item)
+        stop_eligible = False
         try:
             self._check_free(con_id)
-            await self._refuse_unprotectable(item.contract, plan.action, _name(item.contract))
+            name = _name(item.contract)
+            await self._refuse_unprotectable(item.contract, plan.action, name)
+            stop_eligible = True
+            self._refuse_beside_underlying_stop(item.contract, plan.action, name)
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -977,6 +1027,7 @@ class Closer:
         return {
             "eligible": reason is None,
             "reason": reason,
+            "stop_eligible": stop_eligible,
             "quantity": item.position,
             "average": item.averageCost / multiplier(item.contract),
             "last": last,
@@ -1015,6 +1066,7 @@ class Closer:
                 await self._check_protect(item, self._plan_at(item, price), kind)
         contract = routable(item.contract)
         plan = BreakEven.of(item)
+        self._refuse_beside_underlying_stop(contract, plan.action, _name(contract))
         stops, trails, targets = self._protective(contract, plan)
         existing = stops + trails + targets
         groups = {t.order.ocaGroup for t in existing}
@@ -1097,6 +1149,10 @@ class Closer:
             _of_kind("stop", active), _of_kind("trail", active), _of_kind("take_profit", active)
         )  # fmt: skip
 
+    def _replaced_by(self, kind: str, contract, plan: "BreakEven") -> list[Trade]:
+        """The underlying stops a new protective order of `kind` replaces."""
+        return [] if kind == "take_profit" else self._underlying_stops(contract, plan.action)
+
     async def _check_protect(self, item, plan: "BreakEven", kind: str):
         contract = item.contract
         name = contract.localSymbol or contract.symbol
@@ -1108,6 +1164,8 @@ class Closer:
                 "contracts can be protected here; use TWS"
             )
         await self._refuse_unprotectable(contract, plan.action, name)
+        if kind == "take_profit":
+            self._refuse_beside_underlying_stop(contract, plan.action, name)
         last = self._last(item)
         if not last or last <= 0:
             raise Refused(f"No market price for {name} yet")
@@ -1167,14 +1225,16 @@ class Closer:
             try:
                 sent.append(await self._send(contract, new, name, label))
             except OrderFailed as failed:
-                await self._drop_failed(failed, name)
+                gone = await self._drop_failed(failed, name)
                 if not on_loss_side(new) and sent:
                     # The stop side is all sent and works: kept, the take
                     # profit is lost rather than put back beside it
                     raise Refused(f"{failed}{_kept(sent, adopted)}") from failed
-                if not await self._cancel_sent(sent, name):
+                cancelled = await self._cancel_sent(sent, name)
+                if replaced and not (gone and cancelled):
+                    unsure = ([] if cancelled else sent) + ([] if gone else [failed.trade])
                     raise Refused(
-                        f"{failed}; IB did not confirm cancelling the new {_kinds(sent)}, which "
+                        f"{failed}; IB did not confirm cancelling the new {_kinds(unsure)}, which "
                         "may still be live, so nothing was put back: check the orders in TWS"
                     ) from failed
                 if not replaced:
@@ -1821,6 +1881,11 @@ class Closer:
             if t.contract.conId == contract.conId and self._manageable(t)
         }
 
+    def _filled_since(self, contract, before: dict[int, float]) -> bool:
+        """Whether any order of this client on the contract has filled
+        anything since `before`, what `_executed` said then."""
+        return any(filled > before.get(key, 0) for key, filled in self._executed(contract).items())
+
     async def _cancel_bracket(self, contract, name: str):
         """Cancel the holding's resting legs first: a stop left behind would
         open the position again, reversed, when triggered."""
@@ -1979,7 +2044,7 @@ class BreakEven:
 
 # The protective orders that can be asked for, as a message calls them
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
-# And the one that is only born with an Open
+# And the one that is only born with an Open, and replaced by the others
 _NOUNS = _LABELS | {"underlying_stop": "underlying stop"}
 
 
@@ -2015,16 +2080,28 @@ def _noted(note: str | None) -> str:
 
 
 def _protect_action(
-    kind: str, stops: list, trails: list, targets: list, extended: Session | None = None
+    kind: str, stops: list, trails: list, targets: list, extended: Session | None, underlying: list
 ) -> str:
     """What placing `kind` does with what the holding already has: `move` the
-    orders of that kind, `replace` the other kind of stop (or, outside regular
+    orders of that kind, `replace` the other kinds of stop (or, outside regular
     hours, stops that don't work then), or `create`."""
     if kind == "take_profit":
         return "move" if targets else "create"
-    if kind == "stop" and stops and not trails and not _asleep(stops, extended):
+    others = trails or underlying
+    if kind == "stop" and stops and not others and not _asleep(stops, extended):
         return "move"
-    return "replace" if stops or trails else "create"
+    return "replace" if stops or others else "create"
+
+
+def _replaces(kind: str, action: str, stops: list, trails: list) -> str | None:
+    """Which stop on the contract's price a new one takes the place of, the
+    other kind before its own; None when it replaces only an underlying stop,
+    or nothing."""
+    if action != "replace":
+        return None
+    had = {"stop": stops, "trail": trails}
+    other = "trail" if kind == "stop" else "stop"
+    return next((one for one in (other, kind) if had[one]), None)
 
 
 def _ident(order: Order) -> int:
@@ -2118,6 +2195,21 @@ def _uncovered_notice(uncovered: int, size: int, name: str) -> str:
     if not uncovered:
         return ""
     return f"; {uncovered:,} of {size:,} {name} are not covered by it"
+
+
+def _underlying_prices(stops: list[Trade]) -> list[float]:
+    """The prices of the underlying that underlying stops wait for."""
+    prices = [underlying_price_of(t.order) for t in stops]
+    return [price for price in prices if price is not None]
+
+
+def _replaced_notice(underlying: list[Trade]) -> str:
+    """What a success notice adds about the underlying stops the new stop
+    took the place of."""
+    if not underlying:
+        return ""
+    prices = " and ".join(f"{price:,.2f}" for price in _underlying_prices(underlying))
+    return f"; replaces the underlying stop{'s' if len(underlying) > 1 else ''} at {prices}"
 
 
 def _labels(trades: list[Trade]) -> list[str]:
