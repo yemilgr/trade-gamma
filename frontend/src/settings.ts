@@ -30,6 +30,7 @@ export type SettingKey =
   | 'order_outside_rth_offset_percent'
   | 'order_ticket'
   | 'opt_budget_percent'
+  | 'opt_risk_percent'
   | 'opt_order_type'
   | 'opt_sl_percent'
   | 'opt_tp_percent'
@@ -304,6 +305,18 @@ export const SETTINGS: readonly Setting[] = [
     max: 100,
     exclusiveMin: true,
     effect: 'Read at each order · Unset: no opening by budget',
+  },
+  {
+    key: 'opt_risk_percent', env: 'OPT_RISK_PERCENT',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Risk %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'What a blank quantity is estimated to lose at its stop, or its whole premium with none, of the net liquidation. The Budget is then the most it costs',
+    effect: 'Read at each order · Unset: a blank quantity is sized by the Budget',
   },
   {
     key: 'opt_order_type', env: 'OPT_ORDER_TYPE',

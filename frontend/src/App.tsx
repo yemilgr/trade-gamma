@@ -2289,7 +2289,9 @@ function App() {
           kind={openOrder.kind}
           auto={openOrder.auto}
           mode={account?.available ? account.mode : null}
-          riskSet={limits?.sharesRisk != null}
+          riskSet={
+            (openOrder.kind === 'call' || openOrder.kind === 'put' ? limits?.optionsRisk : limits?.sharesRisk) != null
+          }
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}
           spot={tickers[openOrder.symbol]?.spot ?? null}

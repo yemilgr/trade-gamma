@@ -213,7 +213,8 @@ def test_with_the_field_blank_the_preview_has_no_underlying_stop(client):
     body = ask(client, quantity=1).json()
 
     assert (body["underlying_stop"], body["spot"]) == (None, None)
-    assert (body["loss_per_contract"], body["loss_at_stop"]) == (None, None)
+    # The premium's stop: $1.00 to $0.80
+    assert (body["loss_per_contract"], body["loss_at_stop"]) == (20.0, 20.0)
     assert (body["stop_loss"], body["stop_loss_percent"]) == (0.8, 20.0)
 
 

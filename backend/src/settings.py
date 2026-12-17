@@ -71,6 +71,7 @@ FIELDS: dict[str, Field] = {
     "order_outside_rth_offset_percent": Field("float", OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX),
     "order_ticket": Field("choice", choices=ORDER_TICKETS),
     "opt_budget_percent": Field("optional", 0, 100, exclusive_low=True),
+    "opt_risk_percent": Field("optional", 0, 100, exclusive_low=True),
     "opt_order_type": Field("choice", choices=ORDER_TYPES),
     "opt_sl_percent": Field("optional", 0, 100),
     "opt_tp_percent": Field("optional", 0, 100),

@@ -57,6 +57,7 @@ describe('the table', () => {
       'order_tp_r',
       'order_outside_rth_offset_percent',
       'opt_budget_percent',
+      'opt_risk_percent',
       'opt_order_type',
       'opt_sl_percent',
       'opt_tp_percent',
@@ -156,7 +157,7 @@ describe('parseSetting', () => {
     expect(error('log_level', 'TRACE')).toBe('Choose DEBUG, INFO, WARNING or ERROR')
   })
 
-  it.each(['order_budget_percent', 'daily_loss_percent', 'order_risk_percent', 'order_tp_r'] as const)('%s is over 0 up to 100', (key) => {
+  it.each(['order_budget_percent', 'daily_loss_percent', 'order_risk_percent', 'opt_risk_percent', 'order_tp_r'] as const)('%s is over 0 up to 100', (key) => {
     expect(ok(key, '0.1')).toBe(0.1)
     expect(ok(key, '100')).toBe(100)
     const message = 'Enter a number over 0, up to 100'
@@ -217,6 +218,7 @@ describe('the Trading tabs', () => {
     ])
     expect(keysOf('Options')).toEqual([
       'opt_budget_percent',
+      'opt_risk_percent',
       'opt_order_type',
       'opt_sl_percent',
       'opt_tp_percent',
@@ -385,7 +387,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(39)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(40)
   })
 
   it('writes a value as a control holds it', () => {

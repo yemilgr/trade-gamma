@@ -41,6 +41,7 @@ from .options import (
     rank,
     reject_context,
     reject_reason,
+    risk_reason,
     tally,
     unavailable_measures,
 )
@@ -150,7 +151,7 @@ class QuantityRequest(BaseModel):
 
 @dataclass(frozen=True)
 class Sizing:
-    """How the quantity of an Open of shares was decided (spec 51)."""
+    """How the quantity of an Open was decided (specs 51 and 69)."""
 
     quantity: int
     by: Literal["risk", "budget", "typed"]
@@ -164,14 +165,13 @@ class Sizing:
 @dataclass(frozen=True)
 class UnderlyingStop:
     """An option's stop at a price of its underlying (spec 69, ADR 0028), which
-    is at `spot` now, and what a contract is estimated to lose there."""
+    is at `spot` now."""
 
     price: float
     underlying: Contract
     # Whether it waits for the underlying over the price (a put's)
     above: bool
     spot: float
-    loss_per_contract: float
 
 
 @dataclass(frozen=True)
@@ -194,17 +194,20 @@ class Plan:
     stop_loss_percent: float | None = None
     take_profit_percent: float | None = None
     tick: float = 0.01
-    # An Open of shares' (spec 51): the stop typed, the stop distances the
-    # take profit is at, the Risk ({dollars, percent}, None when off) and the sizing
+    # An Open of shares' (spec 51): the stop typed and the stop distances the
+    # take profit is at
     stop_price: float | None = None
     take_profit_price: float | None = None
     take_profit_multiple: float | None = None
+    # The Risk ({dollars, percent}, None when off) and the sizing
     risk: dict | None = None
     sizing: Sizing | None = None
-    # An option's, what the IV filter says (`Orders._iv_report`) and its
-    # underlying stop, which takes the place of `stop_loss`
+    # An option's, what the IV filter says (`Orders._iv_report`), its
+    # underlying stop, which takes the place of `stop_loss`, and what a
+    # contract loses at its stop, or whole with none
     iv: dict = field(default_factory=dict)
     underlying_stop: UnderlyingStop | None = None
+    loss_per_contract: float | None = None
     # Shares' (spec 66): the market's session and, outside regular hours, how
     # far past its trigger the stop's limit is, in %
     session: Session = "open"
@@ -229,36 +232,42 @@ class Plan:
             "take_profit_percent": self.take_profit_percent or None,
             "tick": self.tick,
         }
-        if self.option:
-            return told | {"option": self.option} | self._told_stop() | self.iv
         sizing = self.sizing
         if sizing is None:
             return told
-        distance = self.stop_distance
+        loss = self.loss_at_stop
+        told |= {
+            "loss_at_stop": None if loss is None else round(self.quantity * loss, 2),
+            "risk": self.risk,
+            "sized_by": sizing.by,
+            "cap": sizing.cap and {"by": sizing.cap, "dollars": sizing.caps[sizing.cap]},
+            # For the page to size it again from the live prices
+            "caps": sizing.caps,
+        }
+        if self.option:
+            stop = self.underlying_stop
+            return told | self.iv | {
+                "option": self.option,
+                "underlying_stop": stop and stop.price,
+                "spot": stop and stop.spot,
+                "loss_per_contract": self.loss_per_contract,
+            }
         return told | {
             "stop_price": self.stop_price,
             "take_profit_price": self.take_profit_price,
             "take_profit_multiple": self.take_profit_multiple,
-            "loss_at_stop": None if distance is None else round(self.quantity * distance, 2),
-            "risk": self.risk,
-            "sized_by": sizing.by,
-            "cap": sizing.cap and {"by": sizing.cap, "dollars": sizing.caps[sizing.cap]},
-            # For the page to size it again from the live entry
-            "caps": sizing.caps,
             "session": self.session,
             "outside_rth_offset": self.outside_rth_offset,
         }
 
-    def _told_stop(self) -> dict:
-        """An option's underlying stop in the preview; all null without one."""
-        stop = self.underlying_stop
-        loss = stop and stop.loss_per_contract
-        return {
-            "underlying_stop": stop and stop.price,
-            "spot": stop and stop.spot,
-            "loss_per_contract": loss,
-            "loss_at_stop": None if loss is None else round(self.quantity * loss, 2),
-        }
+    @property
+    def loss_at_stop(self) -> float | None:
+        """What a share or a contract loses at its stop; None with no stop."""
+        if not self.option:
+            return self.stop_distance
+        if self.underlying_stop is None and self.stop_loss is None:
+            return None
+        return self.loss_per_contract
 
     @property
     def stop_distance(self) -> float | None:
@@ -269,28 +278,48 @@ class Plan:
         sizing = self.sizing
         if sizing is None or sizing.by != "risk":
             return None
+        if self.option:
+            loss = f"${self.loss_per_contract:,.2f} per contract ({self._loss_math()})"
+        else:
+            loss = f"${self.stop_distance:,.2f} per share"
         line = (
             f"Risk ${self.risk['dollars']:,.2f} ({self.risk['percent']:g}%)"
-            f" / ${self.stop_distance:,.2f} per share = {sizing.uncapped} sh"
+            f" / {loss} = {self._units(sizing.uncapped)}"
         )
         if sizing.cap:
             line += f"; capped by {CAP_NAMES[sizing.cap]} ${sizing.caps[sizing.cap]:,.2f}"
-            line += f" to {sizing.quantity} sh"
+            line += f" to {self._units(sizing.quantity)}"
         return line
+
+    def _units(self, quantity: int) -> str:
+        if not self.option:
+            return f"{quantity} sh"
+        return f"{quantity} contract{'' if quantity == 1 else 's'}"
+
+    def _loss_math(self) -> str:
+        """Where an option's loss per contract comes from."""
+        stop = self.underlying_stop
+        if stop is None:
+            if self.stop_loss is None:
+                return "no stop: the whole premium"
+            return f"stop at ${self.stop_loss:,.2f} of the premium"
+        delta, distance = abs(self.option["delta"]), _distance(stop.spot, stop.price)
+        most = ", at most the premium" if delta * distance > self.entry else ""
+        return f"delta {delta:.2f} × ${distance:,.2f}{most}"
 
 
 def options_config(config: Config) -> Config:
-    """The config an Open of options reads: its own Budget, order type, stop
-    loss and take profit in the fields the shares' are in, so the rest of the
-    planning is the same; the Risk and the take profit as a multiple of the
-    stop distance are the shares' alone."""
+    """The config an Open of options reads: its own Budget, Risk, order type,
+    stop loss and take profit in the fields the shares' are in, so the rest of
+    the planning is the same; the take profit as a multiple of the stop
+    distance is the shares' alone."""
     return replace(
         config,
         order_budget_percent=config.opt_budget_percent,
         order_type=config.opt_order_type,
         order_sl_percent=config.opt_sl_percent,
         order_tp_percent=config.opt_tp_percent,
-        order_risk_percent=None,
+        order_risk_percent=config.opt_risk_percent,
         order_tp_r=None,
     )
 
@@ -325,12 +354,18 @@ def _refuse_wrong_side_of_underlying(symbol: str, option: str, spot: float, stop
     )
 
 
-def _loss_per_contract(entry: float, delta: float, spot: float, stop: float) -> float:
+def _loss_at_underlying(entry: float, delta: float, spot: float, stop: float) -> float:
     """What a contract is estimated to lose with the underlying at the stop, in
     dollars: its delta by the distance, never over the premium (ADR 0028)."""
     move = min(abs(delta) * _distance(spot, stop), entry)
     # Half a cent up, as the page works it out, without the product's noise
     return math.floor(round(move * CONTRACT_MULTIPLIER * 100, 6) + 0.5) / 100
+
+
+def _loss_on_premium(entry: float, stop: float | None) -> float:
+    """What a contract loses at a stop of its premium, in dollars: all of it
+    with none."""
+    return round((entry - (stop or 0.0)) * CONTRACT_MULTIPLIER, 2)
 
 
 def _refuse_losing_target(symbol: str, side: Side, entry: float, target: float | None):
@@ -554,7 +589,7 @@ class Orders:
             plan = await self._plan(request, message)
             timing.planned()
             if math_line := plan.risk_math():
-                log.info("%s %s: %s", plan.symbol, plan.side, math_line)
+                log.info("%s %s: %s", plan.symbol, request.option or plan.side, math_line)
             trades = [
                 send(self.ib, plan.contract, order) for order in bracket(self.ib, plan)
             ]
@@ -601,13 +636,7 @@ class Orders:
         typed_stop = _typed_price(request.stop_price, "Stop price")
         typed_target = _typed_price(request.take_profit_price, "Take profit price")
         blank = request.quantity is None
-        risk = self._risk(config, message)
-        if blank and risk and risk["dollars"] is None:
-            raise Refused("Net liquidation is unknown: no Risk to size the order")
-        # With a Risk the Budget is only a cap: unset, there's none
-        budget = None
-        if blank and (not risk or config.order_budget_percent):
-            budget = self._budget(config, message)
+        risk, budget = self._funds(config, message, blank)
         session: Session = "open" if self._session is None else await self._session()
         # Outside regular hours IB works no market order: the Open is a limit
         # whatever the setting, and its Bracket works then too (spec 66)
@@ -623,11 +652,20 @@ class Orders:
         if not blank:
             sizing = Sizing(request.quantity, "typed")
         elif risk:
+            if stop_loss is None:
+                raise Refused(
+                    "A Risk-sized Open needs a stop: type a Stop price or set Stop loss % "
+                    "in Settings, Trading"
+                )
+            distance = _distance(entry, stop_loss)
             sizing = self._sized_by_risk(
-                symbol, entry, stop_loss, risk, budget, message["buying_power"]
-            )
+                risk["dollars"], distance, entry, budget, message["buying_power"],
+                f"one share of {symbol} at ${entry:,.2f}",
+                f"one share of {symbol}: its stop is ${distance:,.2f} away",
+            )  # fmt: skip
         else:
-            sizing = Sizing(self._affordable("Budget", budget, symbol, entry), "budget")
+            one = f"one share of {symbol} at ${entry:,.2f}"
+            sizing = Sizing(self._affordable("Budget", budget, entry, one), "budget")
         # A typed target rules over both settings (spec 67), which aren't worked out
         take_profit, multiple, percent = typed_target, None, None
         if typed_target is None:
@@ -651,7 +689,7 @@ class Orders:
 
     @staticmethod
     def _risk(config: Config, message: dict) -> dict | None:
-        """What an Open of shares may lose at its stop (spec 51): the percent
+        """What an Open may lose at its stop (specs 51 and 69): the percent
         of net liquidation and its dollars (None if it's unknown or not
         positive); None with no Risk set."""
         percent = config.order_risk_percent
@@ -662,49 +700,55 @@ class Orders:
         dollars = round(net_liquidation * percent / 100, 2) if known else None
         return {"dollars": dollars, "percent": percent}
 
+    @classmethod
+    def _funds(cls, config: Config, message: dict, blank: bool) -> tuple[dict | None, float | None]:
+        """The Risk, if set, and the Budget's dollars when a blank quantity
+        needs them: with a Risk the Budget is only a cap, and unset there's
+        none. Refused while what sizes it isn't known."""
+        risk = cls._risk(config, message)
+        if not blank:
+            return risk, None
+        if risk and risk["dollars"] is None:
+            raise Refused("Net liquidation is unknown: no Risk to size the order")
+        if risk and not config.order_budget_percent:
+            return risk, None
+        return risk, cls._budget(config, message)
+
     @staticmethod
-    def _affordable(what: str, dollars: float, symbol: str, entry: float) -> int:
-        """The whole shares the dollars of the Budget, or of the buying power, pay for."""
-        quantity = math.floor(dollars / entry)
+    def _affordable(what: str, dollars: float, price: float, one: str) -> int:
+        """The whole units (shares or contracts) the dollars of the Budget, or
+        of the buying power, pay for; `one` names one in the refusal."""
+        quantity = math.floor(dollars / price)
         if quantity <= 0:
-            raise Refused(
-                f"{what} ${dollars:,.2f} can't afford one share of {symbol} at ${entry:,.2f}"
-            )
+            raise Refused(f"{what} ${dollars:,.2f} can't afford {one}")
         return quantity
 
     @classmethod
     def _sized_by_risk(
         cls,
-        symbol: str,
-        entry: float,
-        stop: float | None,
-        risk: dict,
+        risk: float,
+        loss: float,
+        price: float,
         budget: float | None,
         buying_power: float | None,
+        one: str,
+        too_dear: str,
     ) -> Sizing:
-        """The Risk Quantity (spec 51): the shares that lose the Risk at the
-        stop, cut to what the Budget (if set) and the buying power (if IB says
-        it) pay for."""
-        if stop is None:
-            raise Refused(
-                "A Risk-sized Open needs a stop: type a Stop price or set Stop loss % "
-                "in Settings, Trading"
-            )
-        distance = _distance(entry, stop)
+        """The Risk Quantity (specs 51 and 69): the units that lose the Risk's
+        dollars, each `loss` of them, cut to what the Budget (if set) and the
+        buying power (if IB says it) pay for at `price` each. `one` names one
+        in the refusal of a cap, and `too_dear` in the Risk's, with why."""
         # Rounded first: 0.3 / 0.1 is 2.9999999999999996
-        uncapped = math.floor(round(risk["dollars"] / distance, 6))
+        uncapped = math.floor(round(risk / loss, 6))
         if uncapped <= 0:
-            raise Refused(
-                f"Risk ${risk['dollars']:,.2f} can't cover one share of {symbol}: "
-                f"its stop is ${distance:,.2f} away"
-            )
+            raise Refused(f"Risk ${risk:,.2f} can't cover {too_dear}")
         caps = {"budget": budget, "buying_power": buying_power}
         quantity, cut = uncapped, None
         for name, dollars in caps.items():
             if dollars is None:
                 continue
             what = CAP_NAMES[name][0].upper() + CAP_NAMES[name][1:]
-            pays = cls._affordable(what, dollars, symbol, entry)
+            pays = cls._affordable(what, dollars, price, one)
             if pays < quantity:
                 quantity, cut = pays, name
         return Sizing(quantity, "risk", uncapped, caps, cut)
@@ -714,7 +758,8 @@ class Orders:
     ) -> Plan:
         """The rules of a Buy Call / Buy Put: the contract the ranking
         chooses (or the one named) priced at the middle of its quote, the
-        quantity the Budget buys whole."""
+        quantity the one that loses the Risk at its stop, if one is set
+        (spec 69), else what the Budget buys whole."""
         assert request.option is not None
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
@@ -724,7 +769,8 @@ class Orders:
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         typed_stop = _typed_price(request.underlying_stop, "Underlying stop")
-        budget = None if request.quantity is not None else self._budget(config, message)
+        blank = request.quantity is None
+        risk, budget = self._funds(config, message, blank)
         try:
             criteria = criteria_of(config)
         except ValueError as error:
@@ -740,7 +786,32 @@ class Orders:
         key = (
             symbol, request.option, message["mode"], config.opt_min_volume, config.opt_min_delta,
             config.opt_target_delta, config.opt_num_strikes, config.opt_allow_0dte,
+            # The Risk leaves contracts out by what they lose at the stop
+            risk and (risk["percent"], typed_stop, config.order_sl_percent),
         )  # fmt: skip
+        index = symbol in INDICES
+
+        def loss_of(op: Opt) -> float:
+            """What a contract quoted so loses at its stop."""
+            entry = _option_price(op.mid, index)
+            if typed_stop is not None:
+                assert spot is not None
+                return _loss_at_underlying(entry, round(op.delta, 4), spot, typed_stop)
+            try:
+                percent = config.order_sl_percent
+                tick = option_tick(entry, index)
+                stop = _percent_leg("long", entry, percent, -1, "Stop loss", tick)
+            except Refused:
+                stop = None  # under a tick: refused if it's the one chosen
+            return _loss_on_premium(entry, stop)
+
+        def reject(op: Opt) -> str | None:
+            """Why the filters, the Risk's among them, leave a contract out."""
+            reason = reject_reason(op, budget, criteria)
+            if reason is None and blank and risk:
+                reason = risk_reason(loss_of(op), risk["dollars"])
+            return reason
+
         # A named contract is chosen among the offered; else the one the last
         # choice picked, if recent, is quoted again
         picked = None if request.con_id is not None else self._pick(key)
@@ -761,60 +832,85 @@ class Orders:
                 what = f"{symbol} {request.option}"
                 raise Refused(f"No quote for the {what} chosen; order not sent")
             # The filters rule the user's choice too, at the quote it's bought at
-            if (reason := reject_reason(chosen, budget, criteria)) is not None:
+            if (reason := reject(chosen)) is not None:
                 raise Refused(
                     f"{symbol} {request.option} chosen fails a filter: {reason}; order not sent"
                 )
         elif picked is not None:
-            chosen = await self._requoted(key, picked, budget, criteria, timing)
+            chosen = await self._requoted(key, picked, reject, timing)
             if chosen is None:  # it fails the filters now: choose again
                 offered = await self._offered(contract, request, config, timing, spot)
         if chosen is None:
-            chosen = await self._best(offered, symbol, request.option, budget, criteria, timing)
+            chosen = await self._best(
+                offered, symbol, request.option, budget, criteria, reject, timing
+            )
             self._picks[key] = (time.monotonic(), chosen.contract)
         timing.done()
-        entry = _option_price(chosen.mid, symbol in INDICES)
-        quantity = request.quantity
-        if quantity is None:
-            assert budget is not None
-            quantity = math.floor(budget / (entry * CONTRACT_MULTIPLIER))
-            if quantity <= 0:
-                raise Refused(
-                    f"Budget ${budget:,.2f} can't afford one contract at ${entry:,.2f}"
-                )
-        tick = option_tick(entry, symbol in INDICES)
-        delta = round(chosen.delta, 4)
+        entry = _option_price(chosen.mid, index)
+        tick = option_tick(entry, index)
         underlying_stop, stop_percent = None, config.order_sl_percent
         if typed_stop is not None:
             # Read again: the choice can take seconds, and a stop the underlying
             # has crossed meanwhile would sell what is bought at once
             spot = await self._spot(contract)
             _refuse_wrong_side_of_underlying(symbol, request.option, spot, typed_stop)
-            loss = _loss_per_contract(entry, delta, spot, typed_stop)
-            underlying_stop = UnderlyingStop(
-                typed_stop, contract, request.option == "put", spot, loss
-            )
+            underlying_stop = UnderlyingStop(typed_stop, contract, request.option == "put", spot)
             # The holding's only stop: the settings' isn't sent
             stop_percent = None
         stop_loss, take_profit = leg_prices(
             "long", entry, replace(config, order_sl_percent=stop_percent), tick
         )
+        loss = loss_of(chosen)
+        sizing = self._sized_contracts(
+            request.quantity, entry, loss, risk, budget, message["buying_power"]
+        )
         bought = chosen.contract
         return Plan(
-            bought, symbol, "long", config.order_type, entry, quantity, stop_loss, take_profit,
+            bought, symbol, "long", config.order_type, entry, sizing.quantity, stop_loss, take_profit,
             CONTRACT_MULTIPLIER,
             {
                 "expiration": expiration_of(bought).isoformat(),
                 "strike": bought.strike,
                 "right": bought.right,
-                "delta": delta,
+                "delta": round(chosen.delta, 4),
                 "con_id": bought.conId,
             },
             stop_loss_percent=stop_percent,
             take_profit_percent=config.order_tp_percent,
             tick=tick,
+            risk=risk,
+            sizing=sizing,
             iv=iv,
             underlying_stop=underlying_stop,
+            loss_per_contract=loss,
+        )  # fmt: skip
+
+    @classmethod
+    def _sized_contracts(
+        cls,
+        typed: int | None,
+        entry: float,
+        loss: float,
+        risk: dict | None,
+        budget: float | None,
+        buying_power: float | None,
+    ) -> Sizing:
+        """How many contracts an Open of options buys, each losing `loss`
+        dollars at its stop: the quantity typed, else the Risk's, if one is
+        set, else the Budget's."""
+        if typed is not None:
+            return Sizing(typed, "typed")
+        one = f"one contract at ${entry:,.2f}"
+        # 0.07 x 100 is 7.000000000000001
+        price = round(entry * CONTRACT_MULTIPLIER, 2)
+        if not risk:
+            assert budget is not None
+            return Sizing(cls._affordable("Budget", budget, price, one), "budget")
+        if loss <= 0:
+            raise Refused("A contract loses nothing at its stop: type a quantity to size the order")
+        return cls._sized_by_risk(
+            risk["dollars"], loss, price, budget, buying_power,
+            one, f"{one}: it loses ${loss:,.2f} at its stop",
         )  # fmt: skip
 
     async def _iv_report(
@@ -848,14 +944,13 @@ class Orders:
         self,
         key: tuple,
         contract: Contract,
-        budget: float | None,
-        criteria: Criteria,
+        reject: Callable[[Opt], str | None],
         timing: "_Timing",
     ) -> Opt | None:
         """The picked contract quoted again, or None (and forgotten) if it no
         longer passes the filters."""
         [op] = await self._quotes([contract], timing)
-        if reject_reason(op, budget, criteria) is not None:
+        if reject(op) is not None:
             self._picks.pop(key, None)
             return None
         return op
@@ -889,17 +984,17 @@ class Orders:
         option: str,
         budget: float | None,
         criteria: Criteria,
+        reject: Callable[[Opt], str | None],
         timing: "_Timing",
     ) -> Opt:
-        """The candidate the ranking puts first, or why none qualifies."""
-        options = await self._quotes(
-            candidates, timing, lambda op: reject_reason(op, budget, criteria) is None
-        )
-        ranked = rank(options, budget, criteria)
+        """The candidate the ranking puts first of those `reject` (the filters
+        and the Risk's) lets through, or why none qualifies."""
+        options = await self._quotes(candidates, timing, lambda op: reject(op) is None)
+        ranked = rank([op for op in options if reject(op) is None], budget, criteria)
         timing.stage("rank")
         if not ranked:
             timing.done()
-            why = tally(r for op in options if (r := reject_reason(op, budget, criteria)))
+            why = tally(r for op in options if (r := reject(op)))
             raise Refused(f"No {symbol} {option} qualifies: {why}")
         return ranked[0][0]
 

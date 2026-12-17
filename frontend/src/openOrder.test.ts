@@ -35,7 +35,7 @@ import {
   watchTarget,
   legPrice,
   withLivePrice,
-  withLiveStop,
+  withLiveOption,
   describeCap,
   describeRisk,
   describeSession,
@@ -659,13 +659,12 @@ describe("the Stop price field", () => {
 });
 
 describe("the Risk in the dialog", () => {
-  test("the empty quantity says what sizes it, an option's always the Budget", () => {
-    expect(quantityPlaceholder("long", true)).toBe("auto (risk)");
-    expect(quantityPlaceholder("short", false)).toBe("from Budget");
-    expect(quantityPlaceholder("call", true)).toBe("from Budget");
+  test("the empty quantity says what sizes it", () => {
+    expect(quantityPlaceholder(true)).toBe("auto (risk)");
+    expect(quantityPlaceholder(false)).toBe("from Budget");
   });
 
-  test("its line: dollars, percent and distance, N/A, Off, or none for an option", () => {
+  test("its line: dollars, percent and distance, N/A, Off, or none if it isn't told", () => {
     expect(describeRisk(SIZED)).toBe("$1,000.00 (1%) · $2.00/share");
     expect(describeRisk({ ...SIZED, stop_loss: null })).toBe("$1,000.00 (1%)");
     expect(describeRisk({ ...SIZED, risk: { dollars: null, percent: 0.5 } })).toBe("N/A (0.5%, no net liquidation)");
@@ -817,7 +816,15 @@ describe("an option's Underlying stop (spec 69)", () => {
     spot: 398,
     loss_per_contract: 80,
     loss_at_stop: 400,
+    risk: null,
+    sized_by: "typed",
+    cap: null,
+    caps: null,
   };
+  // With neither stop
+  const PLAIN = { ...CALL, underlying_stop: null, spot: null, loss_per_contract: 100, loss_at_stop: null };
+  // With the settings' at 20 % of the premium
+  const PREMIUM = { ...PLAIN, stop_loss: 0.8, stop_loss_percent: 20, loss_per_contract: 20, loss_at_stop: 100 };
   const PUT: OpenPreview = {
     ...CALL,
     option: { ...CALL.option!, right: "P", strike: 396, delta: -0.4 },
@@ -844,25 +851,25 @@ describe("an option's Underlying stop (spec 69)", () => {
     expect(describeMaxLoss(CALL)).toBe("$500.00");
   });
 
-  test("with none, the lines are as they were", () => {
-    const plain = { ...CALL, underlying_stop: null, spot: null, loss_per_contract: null, loss_at_stop: null };
-    expect(describeStopLoss({ ...plain, stop_loss: 0.8, stop_loss_percent: 20 })).toBe("$0.80 · −20%");
-    expect(describeLossAtStop(plain)).toBeNull();
-    expect(describeMaxLoss(plain)).toBeNull();
-    // Shares' loss at the stop is no estimate
+  test("with none, the stop is the premium's", () => {
+    expect(describeStopLoss(PREMIUM)).toBe("$0.80 · −20%");
+    expect(describeLossAtStop(PLAIN)).toBeNull();
+    expect(describeMaxLoss(PLAIN)).toBe("$500.00");
+    // The loss at a stop of the premium, or of shares, is no estimate
+    expect(describeLossAtStop(PREMIUM)).toBe("$100.00");
     expect(describeLossAtStop({ ...PREVIEW, loss_at_stop: 100 })).toBe("$100.00");
     expect(describeMaxLoss(PREVIEW)).toBeNull();
     expect(describeStopLoss(null)).toBe("--");
   });
 
   test("the loss follows the underlying, the delta and the premium", () => {
-    expect(withLiveStop(CALL, 399, null)).toMatchObject({ spot: 399, loss_per_contract: 100, loss_at_stop: 500 });
-    expect(withLiveStop(CALL, 396.3, null)).toMatchObject({ loss_per_contract: 12, loss_at_stop: 60 });
-    expect(withLiveStop(PUT, 399, -0.5)).toMatchObject({ loss_per_contract: 50, loss_at_stop: 250 });
+    expect(withLiveOption(CALL, 399, null)).toMatchObject({ spot: 399, loss_per_contract: 100, loss_at_stop: 500 });
+    expect(withLiveOption(CALL, 396.3, null)).toMatchObject({ loss_per_contract: 12, loss_at_stop: 60 });
+    expect(withLiveOption(PUT, 399, -0.5)).toMatchObject({ loss_per_contract: 50, loss_at_stop: 250 });
     // Half a cent goes up, as in the backend
-    expect(withLiveStop(CALL, 396.5, 0.2507)).toMatchObject({ loss_per_contract: 12.54 });
+    expect(withLiveOption(CALL, 396.5, 0.2507)).toMatchObject({ loss_per_contract: 12.54 });
     // Never over the premium, which is live too
-    expect(withLiveStop(withLivePrice(CALL, 0.5), null, null)).toMatchObject({
+    expect(withLiveOption(withLivePrice(CALL, 0.5), null, null)).toMatchObject({
       cost: 250,
       loss_per_contract: 50,
       loss_at_stop: 250,
@@ -870,22 +877,85 @@ describe("an option's Underlying stop (spec 69)", () => {
   });
 
   test("the delta heard is the contract's, with or without a stop", () => {
-    expect(withLiveStop(CALL, null, 0.45).option?.delta).toBe(0.45);
-    const plain = { ...CALL, underlying_stop: null, spot: null, loss_per_contract: null, loss_at_stop: null };
-    expect(withLiveStop(plain, 399, 0.45)).toEqual({ ...plain, option: { ...plain.option, delta: 0.45 } });
+    expect(withLiveOption(CALL, null, 0.45).option?.delta).toBe(0.45);
+    expect(withLiveOption(PLAIN, 399, 0.45)).toEqual({ ...PLAIN, option: { ...PLAIN.option, delta: 0.45 } });
   });
 
   test("shares are left alone", () => {
-    expect(withLiveStop(PREVIEW, 399, 0.45)).toBe(PREVIEW);
+    expect(withLiveOption(PREVIEW, 399, 0.45)).toBe(PREVIEW);
   });
 
   test("the underlying at or past the stop disables Confirm and says so, until it comes back", () => {
-    const past = withLiveStop(CALL, 396, null);
+    const past = withLiveOption(CALL, 396, null);
     expect(liveProblem(past)).toBe("TSLA: underlying stop $396.00 must be below $396.00 for a call");
     expect(canConfirm({ ...ready, preview: past })).toBe(false);
-    expect(canConfirm({ ...ready, preview: withLiveStop(CALL, 396.01, null) })).toBe(true);
-    expect(liveProblem(withLiveStop(PUT, 400.5, null))).toBe(
+    expect(canConfirm({ ...ready, preview: withLiveOption(CALL, 396.01, null) })).toBe(true);
+    expect(liveProblem(withLiveOption(PUT, 400.5, null))).toBe(
       "TSLA: underlying stop $400.00 must be above $400.50 for a put",
     );
+  });
+
+  describe("sized by the Risk", () => {
+    // $400 of Risk and a Budget of $1,000
+    const risk = { dollars: 400, percent: 1 };
+    const caps = { budget: 1000, buying_power: null };
+    const SIZED_CALL: OpenPreview = { ...CALL, risk, sized_by: "risk", caps };
+
+    test("its line has what a contract loses", () => {
+      expect(describeRisk(SIZED_CALL)).toBe("$400.00 (1%) · $80.00/contract");
+      expect(describeRisk({ ...SIZED_CALL, risk: null })).toBe("Off");
+      expect(describeRisk({ ...SIZED_CALL, risk: { dollars: null, percent: 1 } })).toBe("N/A (1%, no net liquidation)");
+    });
+
+    test("the quantity, the cost and the losses follow the underlying and the delta", () => {
+      // The spec's table
+      expect(withLiveOption({ ...SIZED_CALL, underlying_stop: 394 }, null, null)).toMatchObject({
+        quantity: 4, cost: 400, loss_per_contract: 100, loss_at_stop: 400, cap: null,
+      });
+      expect(withLiveOption({ ...SIZED_CALL, underlying_stop: 397.7 }, null, null)).toMatchObject({
+        quantity: 10, cost: 1000, loss_per_contract: 12, loss_at_stop: 120, cap: { by: "budget", dollars: 1000 },
+      });
+      expect(withLiveOption(SIZED_CALL, 397, null)).toMatchObject({ quantity: 10, loss_at_stop: 400 });
+      expect(withLiveOption(SIZED_CALL, null, 0.5)).toMatchObject({ quantity: 4, loss_at_stop: 400 });
+    });
+
+    test("and the premium, with its stop or without any", () => {
+      const premium: OpenPreview = { ...PREMIUM, risk, sized_by: "risk", caps };
+      expect(withLiveOption(withLivePrice(premium, 1), null, null)).toMatchObject({ quantity: 10, loss_per_contract: 20 });
+      // $2.00, its stop at $1.60: ten by the Risk, five by the Budget
+      expect(withLiveOption(withLivePrice(premium, 2), null, null)).toMatchObject({
+        quantity: 5, cost: 1000, stop_loss: 1.6, loss_per_contract: 40, loss_at_stop: 200, cap: { by: "budget", dollars: 1000 },
+      });
+      const plain: OpenPreview = { ...PLAIN, risk, sized_by: "risk", caps };
+      expect(withLiveOption(withLivePrice(plain, 2), null, null)).toMatchObject({
+        quantity: 2, cost: 400, loss_per_contract: 200, loss_at_stop: null,
+      });
+    });
+
+    test("a typed or a Budget's quantity stays", () => {
+      for (const sized_by of ["typed", "budget"] as const)
+        expect(withLiveOption({ ...SIZED_CALL, sized_by, caps: null }, 397, null)).toMatchObject({
+          quantity: 5,
+          loss_at_stop: 200,
+        });
+    });
+
+    test("when it no longer gives a contract, Confirm is disabled with why", () => {
+      const poor = { ...SIZED_CALL, risk: { dollars: 80, percent: 1 } };
+      expect(liveProblem(withLiveOption(poor, null, null))).toBeNull();
+      expect(liveProblem(withLiveOption(poor, 399, null))).toBe(
+        "The Risk can't cover one contract: it loses $100.00 at its stop",
+      );
+      const dear = { ...SIZED_CALL, caps: { budget: 150, buying_power: null } };
+      expect(liveProblem(withLiveOption(withLivePrice(dear, 2), null, null))).toBe(
+        "Budget $150.00 can't afford one contract at $2.00",
+      );
+      const flat: OpenPreview = { ...PREMIUM, stop_loss_percent: 0.1, risk, sized_by: "risk", caps };
+      expect(liveProblem(withLiveOption(withLivePrice(flat, 0.5), null, null))).toBe(
+        "A contract loses nothing at its stop: type a quantity to size the order",
+      );
+      // Past the stop there is nothing to size by: that is what it says
+      expect(liveProblem(withLiveOption(SIZED_CALL, 395, null))).toContain("must be below $395.00");
+    });
   });
 });

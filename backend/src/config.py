@@ -135,6 +135,8 @@ class Config:
     opt_order_type: str = "LMT"
     opt_sl_percent: float | None = None
     opt_tp_percent: float | None = None
+    # The % of net liquidation a blank quantity of options risks (spec 69)
+    opt_risk_percent: float | None = None
     opt_selection: str = "auto"
     # The option selection's filters, environment only (spec 25)
     opt_min_volume: int = 500
@@ -171,11 +173,11 @@ class Config:
             "OPT_MAX_IV_HV_RATIO", lambda cap: cap > 0, "a number over 0", warnings
         )
         # Out of range they'd size an order, or place a leg, nobody asked for
-        risk_percent, tp_r = (
+        risk_percent, tp_r, opt_risk_percent = (
             _env_cap(
                 name, lambda n: 0 < n <= 100, "a number over 0, up to 100", warnings, "setting"
             )
-            for name in ("ORDER_RISK_PERCENT", "ORDER_TP_R")
+            for name in ("ORDER_RISK_PERCENT", "ORDER_TP_R", "OPT_RISK_PERCENT")
         )
         outside_rth_offset = _env_cap(
             "ORDER_OUTSIDE_RTH_OFFSET_PERCENT",
@@ -215,6 +217,7 @@ class Config:
             opt_order_type=_env_choice("OPT_ORDER_TYPE", ORDER_TYPES, cls.opt_order_type),
             opt_sl_percent=_env_optional_number("OPT_SL_PERCENT"),
             opt_tp_percent=_env_optional_number("OPT_TP_PERCENT"),
+            opt_risk_percent=opt_risk_percent,
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
             opt_min_volume=_env_number("OPT_MIN_VOLUME", cls.opt_min_volume),
             opt_min_delta=_env_number("OPT_MIN_DELTA", cls.opt_min_delta),

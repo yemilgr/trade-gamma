@@ -9,7 +9,7 @@ import {
   quoteIsOf,
   watchTarget,
   withLivePrice,
-  withLiveStop,
+  withLiveOption,
   type EntryQuote,
   formatDollars,
   describeContract,
@@ -56,7 +56,7 @@ type Props = {
   auto?: boolean
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
-  // Whether a Risk is set (spec 51): it sizes a blank quantity of shares
+  // Whether a Risk is set for what it opens (specs 51 and 69): it sizes a blank quantity
   riskSet: boolean
   onClose: () => void
   // The live quote of the instrument asked for through onWatch
@@ -205,7 +205,7 @@ export function OpenDialog({
   // The contract's delta is the one the chain's table shows, streamed with it
   const delta =
     recorded?.option && manual ? chainDelta(manual, liveChain?.quotes ?? null, recorded.option.con_id) : null
-  const preview = recorded ? withLiveStop(withLivePrice(recorded, price), spot, delta) : null
+  const preview = recorded ? withLiveOption(withLivePrice(recorded, price), spot, delta) : null
   const option = preview?.option
   const lossAtStop = preview && describeLossAtStop(preview)
   const maxLoss = preview && describeMaxLoss(preview)
@@ -308,7 +308,7 @@ export function OpenDialog({
             ref={input}
             id={`${id}-quantity`}
             value={text}
-            placeholder={quantityPlaceholder(kind, riskSet)}
+            placeholder={quantityPlaceholder(riskSet)}
             inputMode="numeric"
             autoComplete="off"
             spellCheck={false}
@@ -386,12 +386,8 @@ export function OpenDialog({
           </dd>
         </dl>
         <dl className="open-dialog-preview" aria-live="polite">
-          {!isOption && (
-            <>
-              <dt>Risk</dt>
-              <dd>{(preview && describeRisk(preview)) ?? '--'}</dd>
-            </>
-          )}
+          <dt>Risk</dt>
+          <dd>{(preview && describeRisk(preview)) ?? '--'}</dd>
           <dt>Stop loss</dt>
           <dd
             className={

@@ -558,6 +558,8 @@ export type TradingLimits = {
   // What a share order with no quantity loses at its stop (spec 51)
   sharesRisk: number | null;
   optionsBudget: number | null;
+  // What an option order with no quantity loses at its stop (spec 69)
+  optionsRisk: number | null;
 };
 
 function percentOf(value: unknown): number | null {
@@ -571,6 +573,7 @@ export function limitsOf(effective: Values): TradingLimits {
     sharesBudget: percentOf(effective.order_budget_percent),
     sharesRisk: percentOf(effective.order_risk_percent),
     optionsBudget: percentOf(effective.opt_budget_percent),
+    optionsRisk: percentOf(effective.opt_risk_percent),
   };
 }
 

@@ -74,7 +74,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 
 def test_there_are_the_tables_31_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 39
+    assert len(FIELDS) == 40
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -194,11 +194,11 @@ def test_replace_says_which_fields_changed_in_effect():
 
 TRADING_PERCENTS = ["order_budget_percent", "daily_loss_percent", "order_sl_percent", "order_tp_percent",
                     "opt_budget_percent", "opt_sl_percent", "opt_tp_percent",
-                    "order_risk_percent", "order_tp_r"]
+                    "order_risk_percent", "opt_risk_percent", "order_tp_r"]
 
 
 @pytest.mark.parametrize("field", ["order_budget_percent", "daily_loss_percent", "opt_budget_percent",
-                                   "order_risk_percent", "order_tp_r"])
+                                   "order_risk_percent", "opt_risk_percent", "order_tp_r"])
 def test_the_budget_and_the_loss_limit_are_over_0_up_to_100(field):
     assert validate({field: 0.1}) == {field: 0.1}
     assert validate({field: 100}) == {field: 100}

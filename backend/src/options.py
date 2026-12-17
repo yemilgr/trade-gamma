@@ -137,6 +137,16 @@ def reject_reason(op: Opt, budget: float | None, criteria: Criteria) -> str | No
     return None
 
 
+def risk_reason(loss: float, risk: float) -> str | None:
+    """Why a contract that loses `loss` dollars at its stop is over the Risk
+    (spec 69), or None if it isn't; starts with the filter's name too."""
+
+    def dollars(value: float) -> str:
+        return f"${value:,.0f}" if value == int(value) else f"${value:,.2f}"
+
+    return f"risk {dollars(loss)} > {dollars(risk)}" if loss > risk else None
+
+
 class Measure(NamedTuple):
     """One of the IV filter's measures of an underlying: its cap, its figure
     (each None if there's none) and how the two are written."""

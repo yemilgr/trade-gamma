@@ -67,6 +67,7 @@ Se quita `readonly=True`. Guardarraíl como trade-kit: con un puerto paper y uno
 | Stop loss % (`ORDER_SL_PERCENT`) | 0–100, opcional | |
 | Take profit % (`ORDER_TP_PERCENT`) | 0–100, opcional | |
 | Risk % (`ORDER_RISK_PERCENT`) | 0–100 (exclusive 0), opcional | solo acciones: dimensiona la cantidad en blanco por el stop ([spec 51](../51-riesgo-en-acciones/spec.md)) |
+| Risk % (`OPT_RISK_PERCENT`) | 0–100 (exclusive 0), opcional | solo opciones, sin heredar el de acciones: dimensiona la cantidad en blanco por la pérdida por contrato ([spec 69](../69-riesgo-en-opciones/spec.md)) |
 | Take profit (× stop distance) (`ORDER_TP_R`) | 0–100 (exclusive 0), opcional | solo acciones: con un stop, sustituye a Take profit % (spec 51) |
 | Contract selection (`OPT_SELECTION`) | `auto`, `manual` | por defecto `auto` |
 

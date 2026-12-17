@@ -45,15 +45,15 @@ export type OpenPreview = IvReport & {
   tick: number
   // Only for an option
   option?: OpenOption
-} & Partial<UnderlyingStopPreview> & Partial<SharesPreview>
+} & Partial<SizingPreview> & Partial<OptionPreview> & Partial<SharesPreview>
 
 /**
- * What the preview of an option says of its Underlying stop (spec 69): the
- * price of the underlying it's at, what the underlying is at and what a
- * contract is estimated to lose there, in dollars; all null without one, and
- * absent for shares. `loss_at_stop` is every contract's.
+ * What the preview of an option says of its stop (spec 69), absent for shares:
+ * the price of the underlying its Underlying stop is at and what the underlying
+ * is at, null without one, and what a contract loses at its stop in dollars, an
+ * estimate for an Underlying one, or its whole premium with none.
  */
-export type UnderlyingStopPreview = {
+export type OptionPreview = {
   underlying_stop: number | null
   spot: number | null
   loss_per_contract: number | null
@@ -61,6 +61,18 @@ export type UnderlyingStopPreview = {
 
 /** What limits a Risk Quantity: the Budget, or the buying power. */
 export type Cap = 'budget' | 'buying_power'
+
+/** How the preview was sized and what it loses (specs 51 and 69). */
+export type SizingPreview = {
+  // What the whole Open loses at its stop, null with none
+  loss_at_stop: number | null
+  // null with no Risk set; its dollars, without net liquidation
+  risk: { dollars: number | null; percent: number } | null
+  sized_by: 'risk' | 'budget' | 'typed'
+  // The one that cut the Risk Quantity, and the dollars of both (only when the Risk sizes it)
+  cap: { by: Cap; dollars: number } | null
+  caps: Record<Cap, number | null> | null
+}
 
 /** What the preview of an Open of shares says besides (spec 51), absent for an option. */
 export type SharesPreview = {
@@ -70,13 +82,6 @@ export type SharesPreview = {
   take_profit_price: number | null
   // The stop distances the take profit is at, null when it's the settings' percent's
   take_profit_multiple: number | null
-  loss_at_stop: number | null
-  // null with no Risk set; its dollars, without net liquidation
-  risk: { dollars: number | null; percent: number } | null
-  sized_by: 'risk' | 'budget' | 'typed'
-  // The one that cut the Risk Quantity, and the dollars of both (only when the Risk sizes it)
-  cap: { by: Cap; dollars: number } | null
-  caps: Record<Cap, number | null> | null
   // The market's session and, in the pre-market and the post-market, how far past its trigger the
   // stop's limit is, in % (spec 66); null in any other
   session: Session
@@ -156,8 +161,8 @@ export function parseStop(text: string): ParsedStop {
 }
 
 /** What the empty quantity field says: what will size the Open. */
-export function quantityPlaceholder(kind: OpenKind, riskSet: boolean): string {
-  return riskSet && (kind === 'long' || kind === 'short') ? 'auto (risk)' : 'from Budget'
+export function quantityPlaceholder(riskSet: boolean): string {
+  return riskSet ? 'auto (risk)' : 'from Budget'
 }
 
 /** The dialog's title split for coloring: the verb, the uppercase term and the side's tone. */
@@ -197,9 +202,9 @@ export function describeLossAtStop(preview: OpenPreview): string | null {
   return `${preview.underlying_stop == null ? '' : '≈ '}${formatDollars(preview.loss_at_stop)}`
 }
 
-/** The most an Open with an Underlying stop can lose, its whole premium: what it loses at the stop is only an estimate. Null for any other. */
+/** The most an option can lose, its whole premium, whatever its stop. Null for shares. */
 export function describeMaxLoss(preview: OpenPreview): string | null {
-  return preview.underlying_stop == null ? null : formatDollars(preview.cost)
+  return preview.option ? formatDollars(preview.cost) : null
 }
 
 /** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg. */
@@ -211,17 +216,23 @@ export function describeTarget(preview: OpenPreview): string {
 }
 
 /**
- * The Risk of an Open of shares: `$1,000.00 (1%) · $2.00/share` (the distance
- * to the stop, if it has one), `N/A (1%, no net liquidation)` or `Off`; null
- * for an option, which has none.
+ * The Risk of an Open: `$1,000.00 (1%) · $2.00/share` (the distance to the
+ * stop, if it has one) or `$400.00 (1%) · $80.00/contract` (what one loses),
+ * `N/A (1%, no net liquidation)` or `Off`; null for a preview that doesn't
+ * tell it.
  */
 export function describeRisk(preview: OpenPreview): string | null {
-  if (preview.option || preview.risk === undefined) return null
+  if (preview.risk === undefined) return null
   if (preview.risk === null) return 'Off'
   const percent = `${Number(preview.risk.percent.toFixed(2))}%`
   if (preview.risk.dollars === null) return `N/A (${percent}, no net liquidation)`
-  const share = preview.stop_loss === null ? '' : ` · ${formatDollars(stopDistance(preview.entry, preview.stop_loss))}/share`
-  return `${formatDollars(preview.risk.dollars)} (${percent})${share}`
+  const loss = preview.option
+    ? (preview.loss_per_contract ?? null)
+    : preview.stop_loss === null
+      ? null
+      : stopDistance(preview.entry, preview.stop_loss)
+  const each = loss === null ? '' : ` · ${formatDollars(loss)}/${preview.option ? 'contract' : 'share'}`
+  return `${formatDollars(preview.risk.dollars)} (${percent})${each}`
 }
 
 /**
@@ -240,7 +251,7 @@ export function describeSession(preview: OpenPreview): string | null {
 
 const CAP_NAMES: Record<Cap, string> = { budget: 'Budget', buying_power: 'buying power' }
 
-/** `capped by Budget` when that's why there are fewer shares than the Risk gives, else null. */
+/** `capped by Budget` when that's why there are fewer shares or contracts than the Risk gives, else null. */
 export function describeCap(preview: OpenPreview): string | null {
   return preview.cap ? `capped by ${CAP_NAMES[preview.cap.by]}` : null
 }
@@ -633,13 +644,23 @@ export function riskQuantity(
   stop: number,
   caps: Record<Cap, number | null>,
 ): { quantity: number; cap: { by: Cap; dollars: number } | null } {
+  return sizedByRisk(risk, stopDistance(entry, stop), entry, caps)
+}
+
+// The same for units (shares or contracts) that lose `loss` dollars each and cost `price`
+function sizedByRisk(
+  risk: number,
+  loss: number,
+  price: number,
+  caps: Record<Cap, number | null>,
+): { quantity: number; cap: { by: Cap; dollars: number } | null } {
   // Rounded first: 0.3 / 0.1 is 2.9999999999999996
-  let quantity = Math.floor(Number((risk / stopDistance(entry, stop)).toFixed(6)))
+  let quantity = Math.floor(Number((risk / loss).toFixed(6)))
   let cap: { by: Cap; dollars: number } | null = null
   for (const by of ['budget', 'buying_power'] as const) {
     const dollars = caps[by]
     if (dollars === null) continue
-    const pays = Math.max(Math.floor(dollars / entry), 0)
+    const pays = Math.max(Math.floor(dollars / price), 0)
     if (pays < quantity) {
       quantity = pays
       cap = { by, dollars }
@@ -658,15 +679,29 @@ function underlyingProblem(preview: OpenPreview): string | null {
   return `${preview.symbol}: underlying stop ${formatDollars(stop)} must be ${put ? 'above' : 'below'} ${formatDollars(spot)} for a ${put ? 'put' : 'call'}`
 }
 
+function tooPoor(cap: { by: Cap; dollars: number }, unit: string, entry: number): string {
+  return `${CAP_NAMES[cap.by].replace(/^b/, 'B')} ${formatDollars(cap.dollars)} can't afford one ${unit} at ${formatDollars(entry)}`
+}
+
+// Why the Risk gives no contract, or can't size them
+function contractsProblem(preview: OpenPreview): string | null {
+  const { loss_per_contract: loss } = preview
+  if (preview.sized_by !== 'risk' || loss == null) return null
+  if (loss <= 0) return 'A contract loses nothing at its stop: type a quantity to size the order'
+  if (preview.quantity > 0) return null
+  if (preview.cap) return tooPoor(preview.cap, 'contract', preview.entry)
+  return `The Risk can't cover one contract: it loses ${formatDollars(loss)} at its stop`
+}
+
 /**
  * Why an Open can't go at the live prices, though the backend took the ones
  * it previewed: of shares, the stop or a typed take profit on the wrong side
  * of the entry, a Risk that no longer gives a share, or a take profit under
- * one tick; of an option, the underlying past its Underlying stop. null if it
- * can.
+ * one tick; of an option, the underlying past its Underlying stop or a Risk
+ * that no longer gives a contract. null if it can.
  */
 export function liveProblem(preview: OpenPreview): string | null {
-  if (preview.option) return underlyingProblem(preview)
+  if (preview.option) return underlyingProblem(preview) ?? contractsProblem(preview)
   const { side, entry, stop_loss: stop, take_profit_price: target = null } = preview
   if (stop !== null && stopIsWrong(side, entry, stop))
     return `Stop ${formatDollars(stop)} must be ${side === 'long' ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
@@ -674,8 +709,7 @@ export function liveProblem(preview: OpenPreview): string | null {
     return `Take profit ${formatDollars(target)} must be ${side === 'long' ? 'above' : 'below'} the entry ${formatDollars(entry)} for a ${side}`
   if (stop === null) return null
   if (preview.quantity <= 0) {
-    if (preview.cap)
-      return `${CAP_NAMES[preview.cap.by].replace(/^b/, 'B')} ${formatDollars(preview.cap.dollars)} can't afford one share at ${formatDollars(entry)}`
+    if (preview.cap) return tooPoor(preview.cap, 'share', entry)
     return `The Risk can't cover one share: its stop is ${formatDollars(stopDistance(entry, stop))} away`
   }
   if (preview.take_profit_multiple && preview.take_profit === null)
@@ -696,28 +730,40 @@ export function withLivePrice(preview: OpenPreview, price: number | null): OpenP
   return entry === preview.entry ? preview : repriced(preview, price)
 }
 
+// Dollars to the cent, half a one up; rounded first, since 0.4 × 0.3 × 100 is 12.000000000000002
+function toCents(dollars: number): number {
+  return Math.round(Number((dollars * 100).toFixed(6))) / 100
+}
+
 /**
- * The preview of an option with its contract's delta and its underlying's
- * price as they are now (null for one not heard: the preview's stays), and
- * what it loses at its Underlying stop worked out again from them and from
- * the preview's entry, as the backend does: the delta by the distance, never
- * over the premium. Shares have none of it.
+ * The preview of an option (its entry live already, `withLivePrice`) with its
+ * contract's delta and its underlying's price as they are now (null for one
+ * not heard: the preview's stays), and what it loses and the quantity the Risk
+ * sized worked out again, as the backend does: a contract loses its delta by
+ * the distance to the Underlying stop, never over the premium, or what the
+ * premium's stop loses, or else all of it. Shares have none of it.
  */
-export function withLiveStop(preview: OpenPreview, spot: number | null, delta: number | null): OpenPreview {
+export function withLiveOption(preview: OpenPreview, spot: number | null, delta: number | null): OpenPreview {
   if (!preview.option) return preview
-  const option = { ...preview.option, delta: delta ?? preview.option.delta }
-  const stop = preview.underlying_stop
-  const at = spot ?? preview.spot
-  if (stop == null || at == null) return { ...preview, option }
-  const move = Math.min(Math.abs(option.delta) * stopDistance(at, stop), preview.entry)
-  // Rounded first: 0.4 × 0.3 × 100 is 12.000000000000002
-  const loss = Math.round(Number((move * 10_000).toFixed(6))) / 100
+  const { entry, risk, caps, underlying_stop: stop = null } = preview
+  const option = { ...preview.option, delta: delta === null ? preview.option.delta : Number(delta.toFixed(4)) }
+  const at = stop === null ? null : (spot ?? preview.spot ?? null)
+  const loss =
+    stop !== null && at !== null
+      ? toCents(Math.min(Math.abs(option.delta) * stopDistance(at, stop), entry) * 100)
+      : toCents((entry - (preview.stop_loss ?? 0)) * 100)
+  const live = { ...preview, option, spot: at, loss_per_contract: loss }
+  const price = toCents(entry * 100)
+  let { quantity, cap } = preview
+  // Past its stop, or losing nothing, there's no loss to size it by: `liveProblem` says so
+  if (preview.sized_by === 'risk' && risk?.dollars != null && caps && loss > 0 && underlyingProblem(live) === null)
+    ({ quantity, cap } = sizedByRisk(risk.dollars, loss, price, caps))
   return {
-    ...preview,
-    option,
-    spot: at,
-    loss_per_contract: loss,
-    loss_at_stop: Math.round(preview.quantity * loss * 100) / 100,
+    ...live,
+    quantity,
+    cap,
+    cost: toCents(quantity * price),
+    loss_at_stop: stop === null && preview.stop_loss === null ? null : toCents(quantity * loss),
   }
 }
 
@@ -736,7 +782,8 @@ export function repriced(preview: OpenPreview, price: number): OpenPreview {
   }
   let { quantity, cap } = preview
   // With the stop on the wrong side there's no distance to size it by: `liveProblem` says so
-  if (preview.sized_by === 'risk' && risk?.dollars != null && caps && stop !== null && !stopIsWrong(side, entry, stop))
+  // (an option's is sized by `withLiveOption`, which knows its underlying and its delta)
+  if (!preview.option && preview.sized_by === 'risk' && risk?.dollars != null && caps && stop !== null && !stopIsWrong(side, entry, stop))
     ({ quantity, cap } = riskQuantity(risk.dollars, entry, stop, caps))
   return {
     ...preview,
@@ -745,7 +792,7 @@ export function repriced(preview: OpenPreview, price: number): OpenPreview {
     cost: Math.round(quantity * entry * multiplier * 100) / 100,
     stop_loss: stop,
     take_profit: target,
-    ...(preview.sized_by === undefined
+    ...(preview.option || preview.sized_by === undefined
       ? {}
       : { cap, loss_at_stop: distance === null ? null : Math.round(quantity * distance * 100) / 100 }),
   }
