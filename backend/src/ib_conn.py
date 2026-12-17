@@ -12,6 +12,7 @@ from typing import Literal
 from ib_async import IB, Client, decoder
 from ib_async.util import getLoop, parseIBDatetime
 from ib_async.ib import StartupFetchNONE
+from ib_async.wrapper import Wrapper
 
 from .config import Config
 
@@ -131,9 +132,27 @@ def parse_execution_time(text: str) -> date | datetime:
 decoder.parseIBDatetime = parse_execution_time
 
 
+class OrderWrapper(Wrapper):
+    """ib_async's wrapper, which of an order it knows already only takes the
+    quantity, the prices, the type and the reference IB sends: this one takes
+    its conditions too. Without them a condition changed in TWS would go on
+    being shown at its old price, and be sent back to IB with the order's next
+    change (spec 69, ticket 03)."""
+
+    def openOrder(self, orderId, contract, order, orderState):
+        known = self.trades.get(self.orderKey(order.clientId, order.orderId, order.permId))
+        if known and not order.whatIf:
+            known.order.conditions = order.conditions
+            known.order.conditionsIgnoreRth = order.conditionsIgnoreRth
+            known.order.conditionsCancelOrder = order.conditionsCancelOrder
+        super().openOrder(orderId, contract, order, orderState)
+
+
 def make_ib() -> IB:
-    """An IB whose client sends orders ahead of its queued requests."""
+    """An IB whose client sends orders ahead of its queued requests, and whose
+    orders keep up with the conditions changed in TWS."""
     ib = IB()
+    ib.wrapper = OrderWrapper(ib, defaults=ib.wrapper.defaults)
     client = PriorityClient(ib.wrapper)
     client.apiEnd += ib.disconnectedEvent
     ib.client = client

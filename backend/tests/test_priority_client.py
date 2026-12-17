@@ -113,6 +113,28 @@ async def test_throttling_is_logged_with_its_queue_and_duration(client, caplog):
     assert messages[1].startswith("Stopped throttling after 0.")
 
 
+def test_the_condition_of_a_live_order_changed_in_tws_reaches_the_order_kept():
+    """ib_async keeps the first conditions it heard: the app would show the old
+    price, and a changed quantity would send it back to IB (spec 69)."""
+    from ib_async import Contract, MarketOrder, OrderState, PriceCondition
+
+    from src.ib_conn import make_ib
+
+    def heard(price, **changes):
+        order = MarketOrder("SELL", 2, orderId=7, permId=70, clientId=0, **changes)
+        order.conditions = [PriceCondition(isMore=False, price=price, conId=1, exch="SMART")]
+        ib.wrapper.openOrder(7, Contract(conId=9), order, OrderState(status="PreSubmitted"))
+
+    ib = make_ib()
+    heard(655.5)
+    [trade] = ib.trades()
+    heard(655.0, conditionsIgnoreRth=True)
+
+    assert ib.trades() == [trade]
+    assert [c.price for c in trade.order.conditions] == [655.0]
+    assert trade.order.conditionsIgnoreRth is True
+
+
 def test_make_ib_gives_the_ib_a_priority_client_that_still_ends_the_connection():
     from src.ib_conn import make_ib
 
