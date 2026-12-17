@@ -389,6 +389,16 @@ describe('a preview known to be outdated', () => {
     expect(bar(sendFailed(pending))).toMatchObject({ disabled: true, reason: 'Checking…' })
   })
 
+  test('never sends again one that was sent, or may have been, for all it is previewed or changed', () => {
+    const { pending } = transmit(previewed(), ACCOUNT, 'paper', { at: 0, detail: 1 })
+    const sent = sendFailed(pending, 'the position is OPEN')
+    expect(bar(sent)).toMatchObject({ disabled: true, reason: 'the position is OPEN' })
+    const again = answer(setQuantity(sent, 3), PREVIEW)
+    expect(bar(again)).toMatchObject({ disabled: true, reason: 'the position is OPEN' })
+    expect(transmit(again, ACCOUNT, 'paper', { at: 0, detail: 1 }).send).toBeNull()
+    expect(discardOpen(again)).toBeNull()
+  })
+
   test('a chart settling it carries the change', () => {
     const placed = { pending: previewed(), chart: 0, arrived: true }
     const ticker = { contract: null, symbol: 'SPY', session: null }

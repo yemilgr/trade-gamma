@@ -220,6 +220,11 @@ describe("canConfirm", () => {
     expect(canConfirm({ ...ready, sending: true })).toBe(false);
   });
 
+  test("never again once an order of it was sent, or may have been", () => {
+    expect(canConfirm({ ...ready, sent: "the position is OPEN" })).toBe(false);
+    expect(canConfirm({ ...ready, sent: null })).toBe(true);
+  });
+
   test("not while the account mode (PAPER / LIVE) is unknown", () => {
     expect(canConfirm({ ...ready, mode: null })).toBe(false);
     expect(canConfirm({ ...ready, mode: "live" })).toBe(true);

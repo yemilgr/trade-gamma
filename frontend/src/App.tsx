@@ -48,6 +48,7 @@ import {
   reconnectIb,
   saveDrawingChange,
   saveWatchlistChange,
+  sentReasonOf,
   setLoaded,
 } from './api.ts'
 import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loaded.ts'
@@ -2140,8 +2141,8 @@ function App() {
       (failure: unknown) => {
         sendingOpen.current = false
         noticeMove(openFailureNotice(pending, reasonOf(failure)))
-        // Still there to try again
-        changeOpen(id, openSendFailed)
+        // Still there to try again, unless it was sent
+        changeOpen(id, (before) => openSendFailed(before, sentReasonOf(failure)))
       },
     )
   }

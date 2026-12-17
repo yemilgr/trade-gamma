@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react'
-import { fetchChain, placeOpen, previewOpen, reasonOf } from '../api.ts'
+import { fetchChain, placeOpen, previewOpen, reasonOf, sentReasonOf } from '../api.ts'
 import {
   autoConfirms,
   canConfirm,
@@ -107,6 +107,8 @@ export function OpenDialog({
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [sending, setSending] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
+  // The refusal of one that was sent, or may have been: it stays, and Confirm off, until the dialog closes
+  const [sent, setSent] = useState<string | null>(null)
   // The chain of the manual selection: asked once for a call or a put, `auto` has none
   const [chain, setChain] = useState<{ chain: Chain | null; failure: string | null }>({
     chain: null,
@@ -217,13 +219,15 @@ export function OpenDialog({
   const bidAsk = describeBidAsk(live)
   const cost = preview && describeCost(preview)
   const problem =
-    quantity.type === 'invalid'
-      ? 'Quantity must be a whole number above 0'
-      : stop.type === 'invalid'
-        ? `${isOption ? 'Underlying stop' : 'Stop price'} must be a number above 0`
-        : mode === null
-          ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
-          : (refusal ?? chain.failure ?? shown?.refusal ?? (preview && liveProblem(preview)))
+    sent !== null
+      ? sent
+      : quantity.type === 'invalid'
+        ? 'Quantity must be a whole number above 0'
+        : stop.type === 'invalid'
+          ? `${isOption ? 'Underlying stop' : 'Stop price'} must be a number above 0`
+          : mode === null
+            ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
+            : (refusal ?? chain.failure ?? shown?.refusal ?? (preview && liveProblem(preview)))
   const loading = quantity.type !== 'invalid' && stop.type !== 'invalid' && chain.failure === null && shown === null
 
   const close = () => {
@@ -231,7 +235,7 @@ export function OpenDialog({
   }
 
   const confirm = () => {
-    if (sendingRef.current || !canConfirm({ preview, quantity, stop, sending, mode })) return
+    if (sendingRef.current || !canConfirm({ preview, quantity, stop, sending, sent, mode })) return
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
@@ -244,13 +248,14 @@ export function OpenDialog({
         sendingRef.current = false
         setSending(false)
         setRefusal(reasonOf(error))
+        setSent(sentReasonOf(error))
       },
     )
   }
 
   // Sends once the preview is valid; a refusal stays, with Cancel
   useEffect(() => {
-    if (!autoConfirms({ auto, fired: firedRef.current, refusal, preview, quantity, stop, sending, mode })) return
+    if (!autoConfirms({ auto, fired: firedRef.current, refusal, preview, quantity, stop, sending, sent, mode })) return
     firedRef.current = true
     confirm()
     // confirm reads the same state
@@ -444,7 +449,7 @@ export function OpenDialog({
             <button
               type="submit"
               className={`confirm-go open-${side}`}
-              disabled={!canConfirm({ preview, quantity, stop, sending, mode })}
+              disabled={!canConfirm({ preview, quantity, stop, sending, sent, mode })}
             >
               {sending ? 'Sending…' : 'Confirm'}
             </button>

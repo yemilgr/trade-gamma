@@ -55,6 +55,8 @@ export type PendingOpen = {
   confirming: number | null
   // Transmit is in flight: nothing changes it
   sending: boolean
+  // Why a Transmit was refused though its entry filled, or may still: it isn't sent again
+  sent: string | null
 }
 
 export type NewOpen = {
@@ -81,6 +83,7 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
     distances,
     confirming: null,
     sending: false,
+    sent: null,
   }
 }
 
@@ -333,6 +336,7 @@ export type OpenBar = {
 }
 
 function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: 'paper' | 'live' | null): string | null {
+  if (pending.sent !== null) return pending.sent
   if (!connected(account)) return 'IB is not connected'
   if (mode === null) return 'Account mode (PAPER / LIVE) unknown: wait for the account'
   const wrong = openLegs(pending).find((leg) => leg.refusal !== null)
@@ -386,9 +390,9 @@ export function transmit(
   return { pending: { ...pending, confirming: null, sending: true }, send: requestFor(pending) }
 }
 
-/** The backend or IB refused it: still there to try again, once previewed anew. */
-export function sendFailed(pending: PendingOpen): PendingOpen {
-  return outdated({ ...pending, sending: false })
+/** The backend or IB refused it: still there to try again, once previewed anew, but for one `sent` all the same, which is only to discard. */
+export function sendFailed(pending: PendingOpen, sent: string | null = null): PendingOpen {
+  return outdated({ ...pending, sending: false, sent })
 }
 
 /** The notice for a Transmit that was refused. */

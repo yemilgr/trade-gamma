@@ -312,6 +312,8 @@ export function canConfirm(state: {
   quantity: ParsedQuantity
   stop: ParsedStop
   sending: boolean
+  // Why it was refused though its entry filled, or may still: sent again it would buy twice
+  sent?: string | null
   mode: 'paper' | 'live' | null
 }): boolean {
   return (
@@ -320,6 +322,7 @@ export function canConfirm(state: {
     state.quantity.type !== 'invalid' &&
     state.stop.type !== 'invalid' &&
     !state.sending &&
+    !state.sent &&
     state.mode !== null
   )
 }
@@ -336,6 +339,7 @@ export function autoConfirms(state: {
   quantity: ParsedQuantity
   stop: ParsedStop
   sending: boolean
+  sent?: string | null
   mode: 'paper' | 'live' | null
 }): boolean {
   return state.auto && !state.fired && state.refusal === null && canConfirm(state)

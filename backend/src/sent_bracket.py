@@ -16,7 +16,7 @@ from ib_async import IB, Contract, Order, Trade
 from . import answers
 from .closing import CANCEL_TIMEOUT_SECONDS
 from .protective import kind_of, send
-from .refused import Refused
+from .refused import Refused, RefusedButSent, Unconfirmed
 from .rejections import CANCELLED, WARNING_CODES
 
 log = logging.getLogger(__name__)
@@ -99,14 +99,15 @@ class SentBracket:
 
     async def accepted(self):
         """Wait for IB to take the entry. If it turns down any order first, a
-        Refused with its reason, the Bracket withdrawn. With no answer the
-        order may be live, so the error says to look."""
+        Refused with its reason, the Bracket withdrawn; a RefusedButSent if the
+        entry filled or may still. With no answer the order may be live, so
+        the error says to look."""
         entry = self.trades[0]
         if not await self._until(
             lambda: bool(self._down()) or entry.orderStatus.status in ACCEPTED,
             answers.ANSWER_SECONDS,
         ):
-            raise ConnectionError(
+            raise Unconfirmed(
                 f"IB didn't confirm the order in {answers.ANSWER_SECONDS:g} s: "
                 "check Orders before sending it again"
             )
@@ -115,10 +116,10 @@ class SentBracket:
         first = next(
             (t for i in self._reasons for t in down if t.order.orderId == i), down[0]
         )
-        outcome = await self._withdraw(down)
+        outcome, sent = await self._withdraw(down)
         message = self._reason(first) + (outcome or self._nothing_opened(first))
         log.warning("%s", message)
-        raise Refused(message)
+        raise (RefusedButSent if sent else Refused)(message)
 
     def _down(self) -> list[Trade]:
         """The orders IB has turned down."""
@@ -145,35 +146,38 @@ class SentBracket:
             return ""  # goes without saying
         return ". Nothing was opened: the rest of the order was cancelled"
 
-    async def _withdraw(self, down: list[Trade]) -> str:
+    async def _withdraw(self, down: list[Trade]) -> tuple[str, bool]:
         """Cancel every order of the Bracket, those turned down too (TWS keeps
         their rows). The entry goes first: the legs are only cancelled once it
         can't fill, and stay if it has. Returns what went otherwise, to add to
-        the reason ('' with nothing opened and IB's confirmation)."""
+        the reason ('' with nothing opened and IB's confirmation), and whether
+        the entry filled or may still."""
         entry, *legs = self.trades
         self._statuses = {t.order.orderId: t.orderStatus.status for t in self.trades}
         self._gone.clear()
         if self._filled():
-            return self._open(down)
+            return self._open(down), True
         live = entry.orderStatus.status in ACCEPTED
         seconds = CANCEL_TIMEOUT_SECONDS if live else UNTRANSMITTED_SECONDS
         gone = await self._cancel([entry], seconds)
         if self._filled():
-            return self._open(down)
+            return self._open(down), True
         if live and not gone:
             return (
                 ". IB did not confirm cancelling the entry, which may still fill without "
-                f"its {_names(down)}: cancel it in Orders"
+                f"its {_names(down)}: cancel it in Orders",
+                True,
             )
         gone = await self._cancel(legs, seconds) and gone
         if self._filled():
-            return self._open(down)
+            return self._open(down), True
         if not gone:
             return (
                 ". Nothing was opened, but IB did not confirm cancelling the orders: if TWS "
-                "still shows them with a Transmit button, discard them there"
+                "still shows them with a Transmit button, discard them there",
+                False,
             )
-        return ""
+        return "", False
 
     def _filled(self) -> float:
         status = self.trades[0].orderStatus

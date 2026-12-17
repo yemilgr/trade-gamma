@@ -31,12 +31,15 @@ export class ApiError extends Error {
   readonly field: string | null
   // A profile that 404s because the ticker's GEX isn't loaded (spec 26)
   readonly notLoaded: boolean
+  // An Open refused whose entry filled, or may still: not to be sent again
+  readonly sent: boolean
 
-  constructor(status: number, message: string, field: string | null = null, notLoaded = false) {
+  constructor(status: number, message: string, field: string | null = null, notLoaded = false, sent = false) {
     super(message)
     this.status = status
     this.field = field
     this.notLoaded = notLoaded
+    this.sent = sent
   }
 }
 
@@ -59,6 +62,11 @@ export function refusedForGood(error: unknown): boolean {
 
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** The reason of an Open refused though it was sent, or may have been; null if it can be sent again. */
+export function sentReasonOf(error: unknown): string | null {
+  return error instanceof ApiError && error.sent ? error.message : null
 }
 
 async function fetchOk(path: string): Promise<Response> {
@@ -336,7 +344,7 @@ async function post<T>(path: string, body: unknown, method: 'POST' | 'PUT' | 'DE
   if (!response.ok) {
     const answer = await response.json().catch(() => null)
     const detail = answer?.error ?? (Array.isArray(answer?.detail) ? 'Invalid order' : null)
-    throw new ApiError(response.status, detail ?? response.statusText)
+    throw new ApiError(response.status, detail ?? response.statusText, null, false, answer?.sent === true)
   }
   return response.json()
 }

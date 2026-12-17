@@ -48,7 +48,7 @@ from .orders import (
     BracketRequest,
     ProtectRequest,
 )
-from .refused import Refused
+from .refused import Refused, RefusedButSent, Unconfirmed
 from .fills import Fills, price_at
 from .frontend_version import SOURCE, frontend_version
 from .rejections import Rejections
@@ -609,11 +609,13 @@ def create_app(
     @app.exception_handler(NoHours)
     @app.exception_handler(ConnectionError)
     def needs_ib(request: Request, error: Exception):
-        return JSONResponse({"error": str(error)}, status_code=503)
+        sent = {"sent": True} if isinstance(error, Unconfirmed) else {}
+        return JSONResponse({"error": str(error)} | sent, status_code=503)
 
     @app.exception_handler(Refused)
     def refused(request: Request, error: Refused):
-        return JSONResponse({"error": str(error)}, status_code=409)
+        sent = {"sent": True} if isinstance(error, RefusedButSent) else {}
+        return JSONResponse({"error": str(error)} | sent, status_code=409)
 
     @app.exception_handler(NotSubscribed)
     def not_subscribed(request: Request, error: NotSubscribed):

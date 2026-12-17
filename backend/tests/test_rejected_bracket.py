@@ -18,7 +18,7 @@ from test_rejections import next_notice
 from test_underlying_stop import TRADING as OPTIONS
 from test_underlying_stop import place, ready
 
-from src import sent_bracket
+from src import answers, sent_bracket
 
 # What IB answered in PAPER on 2026-12-17
 NO_CONDITIONS = (148, "Conditional submission of orders is not supported for this type.")
@@ -72,9 +72,11 @@ class Opening:
         self.thread.join(5)
         return self.answers[0]
 
-    def refusal(self) -> str:
+    def refusal(self, sent: bool = False) -> str:
+        """The reason; `sent` as the page is told, to not let it be sent again."""
         response = self.answer()
         assert response.status_code == 409
+        assert response.json().get("sent", False) is sent
         return response.json()["error"]
 
 
@@ -182,7 +184,7 @@ def test_an_entry_that_filled_meanwhile_keeps_what_protects_it(client, ib):
 
     opening.ib_says((opening.target, 201, "Order rejected"), (opening.entry, "Filled", 2))
 
-    assert opening.refusal() == (
+    assert opening.refusal(sent=True) == (
         "IB rejected the take profit of SPY: Order rejected. The entry filled meanwhile "
         "(2 of 2): the position is OPEN without its take profit; its stop loss stays"
     )
@@ -194,7 +196,7 @@ def test_an_entry_partly_filled_keeps_working(client, ib):
 
     opening.ib_says((opening.entry, "Submitted", 1), (opening.stop, 201, "Order rejected"))
 
-    assert opening.refusal() == (
+    assert opening.refusal(sent=True) == (
         "IB rejected the stop loss of SPY: Order rejected. The entry filled meanwhile "
         "(1 of 2, the rest still working): the position is OPEN without its stop loss; "
         "its take profit stays"
@@ -210,7 +212,7 @@ def test_an_entry_that_fills_before_its_cancel_arrives_keeps_its_other_leg(clien
     wait_for(lambda: ib.cancelled)
     opening.ib_says((opening.entry, "Filled", 2))
 
-    assert "the position is OPEN without its take profit" in opening.refusal()
+    assert "the position is OPEN without its take profit" in opening.refusal(sent=True)
     assert ib.cancelled == [opening.entry.order]
 
 
@@ -221,7 +223,7 @@ def test_a_live_entry_whose_cancel_ib_does_not_confirm_is_told(client, ib, monke
 
     opening.ib_says((opening.entry, "Submitted", 0), (opening.stop, 201, "Order rejected"))
 
-    assert opening.refusal() == (
+    assert opening.refusal(sent=True) == (
         "IB rejected the stop loss of SPY: Order rejected. IB did not confirm cancelling the "
         "entry, which may still fill without its stop loss: cancel it in Orders"
     )
@@ -260,3 +262,13 @@ def test_an_error_on_an_entry_ib_goes_on_with_is_a_notice_not_a_refusal(client, 
     client.portal.call(ib.accept, "PreSubmitted")
 
     assert opening.answer().status_code == 200
+
+
+def test_an_order_ib_never_confirms_says_it_may_be_sent(client, monkeypatch):
+    monkeypatch.setattr(answers, "ANSWER_SECONDS", 0.05)
+
+    response = open_long(client)
+
+    assert response.status_code == 503
+    assert "check Orders before sending it again" in response.json()["error"]
+    assert response.json()["sent"] is True
