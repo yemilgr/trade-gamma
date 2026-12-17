@@ -30,6 +30,9 @@ import {
   sortOrders,
   groupOrders,
   legKind,
+  orderName,
+  orderType,
+  cancelQuestion,
   bracketSummary,
   sortPositions,
   closeOrder,
@@ -518,6 +521,45 @@ describe("orderPrice", () => {
 
   test("is none for a market order", () => {
     expect(orderPrice(order(1, "MKT", null, null))).toBe("--");
+  });
+});
+
+describe("an option's Underlying stop in the orders list (spec 69)", () => {
+  const call = {
+    ...order(1, "MKT", null, null),
+    symbol: "TSLA",
+    sec_type: "OPT",
+    expiry: "20261106",
+    strike: 400,
+    right: "C",
+    parent_id: 7,
+    underlying_stop: { price: 396, above: false },
+  };
+  const put = { ...call, right: "P", underlying_stop: { price: 1400.5, above: true } };
+
+  test("is a stop at a price of the underlying, not a market order", () => {
+    expect(orderType(call)).toBe("Stop");
+    expect(orderPrice(call)).toBe("TSLA ≤ 396.00");
+    expect(orderName(call)).toBe("Stop · TSLA ≤ 396.00");
+    expect(orderName(put)).toBe("Stop · TSLA ≥ 1,400.50");
+    expect(typeTone(orderType(call))).toBe("stop");
+  });
+
+  test("any other order keeps its type", () => {
+    const market = order(1, "MKT", null, null);
+    expect(orderType(market)).toBe("MKT");
+    expect(orderName(market)).toBe("MKT");
+    expect(orderName(order(1, "STP", null, 90))).toBe("STP 90.00");
+  });
+
+  test("is its Bracket's stop loss", () => {
+    expect(legKind(call)).toBe("stop");
+    const target = { ...order(2, "LMT", 1.4, null), parent_id: 7 };
+    expect(bracketSummary([target, call])).toBe("TP 1.40 · SL TSLA ≤ 396.00");
+  });
+
+  test("is named when it is cancelled", () => {
+    expect(cancelQuestion([call])).toBe("Cancel the Stop · TSLA ≤ 396.00 on TSLA 06 Nov 26 400 C?");
   });
 });
 

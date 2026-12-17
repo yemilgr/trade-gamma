@@ -5,13 +5,18 @@ place that needs to know, and the copies of an order the app sends again
 import copy
 from typing import Literal
 
-from ib_async import Order
+from ib_async import IB, Contract, MarketOrder, Order, PriceCondition, Trade
+
+from .refused import Refused
 
 # The orderRef of a Close outside regular hours, a limit that can rest: it
 # tells it from a take profit
 CLOSE_REF = "tk:close"
+# The orderRef of an underlying stop: what it's known by, since its type is
+# any market order's
+UNDERLYING_STOP_REF = "tk:underlying-stop"
 
-Kind = Literal["stop", "trail", "take_profit"]
+Kind = Literal["stop", "trail", "underlying_stop", "take_profit"]
 
 # The types the app places, and so can send again
 _KIND_OF_TYPE: dict[str, Kind] = {
@@ -32,6 +37,8 @@ _KIND_OF_OTHERS: dict[str, Kind] = {
 def kind_of(order: Order) -> Kind | None:
     """What an order on the closing side protects its holding as; None for a
     Close that rests and for a type the app doesn't place."""
+    if order.orderRef == UNDERLYING_STOP_REF:
+        return "underlying_stop"
     return None if order.orderRef == CLOSE_REF else _KIND_OF_TYPE.get(order.orderType)
 
 
@@ -44,7 +51,62 @@ def kind_of_row(row: dict) -> Kind | None:
 def on_loss_side(order: Order) -> bool:
     """Whether it stops a loss: sent before a take profit, so the holding is
     without it the least."""
-    return kind_of(order) in ("stop", "trail")
+    return kind_of(order) in ("stop", "trail", "underlying_stop")
+
+
+def underlying_stop_order(
+    action: str, quantity: float, price: float, underlying: Contract, above: bool
+) -> Order:
+    """The market order that closes an option once its underlying is at or past
+    `price` (over it with `above`, else under it). The condition only counts in
+    regular hours, when the option trades."""
+    order = MarketOrder(action, quantity)
+    order.orderRef = UNDERLYING_STOP_REF
+    order.conditions = [
+        PriceCondition(
+            isMore=above, price=price, conId=underlying.conId, exch=underlying.exchange
+        )
+    ]
+    order.conditionsIgnoreRth = False
+    return order
+
+
+def _price_condition(order: Order) -> PriceCondition | None:
+    return next((c for c in order.conditions if isinstance(c, PriceCondition)), None)
+
+
+def underlying_stop_of(order: Order) -> dict | None:
+    """The price of the underlying an underlying stop waits for and whether
+    it's `above` it; None for any other order, a conditional one placed in TWS
+    included."""
+    condition = _price_condition(order)
+    if order.orderRef != UNDERLYING_STOP_REF or condition is None:
+        return None
+    return {"price": condition.price, "above": condition.isMore}
+
+
+def describe_underlying_stop(contract: Contract, order: Order) -> str:
+    """An underlying stop's price for a message: `TSLA ≤ 396.00`."""
+    stop = underlying_stop_of(order)
+    if stop is None:
+        return f"{contract.symbol}, price unknown"
+    return f"{contract.symbol} {'≥' if stop['above'] else '≤'} {stop['price']:,.2f}"
+
+
+def refuse_unconditioned(order: Order):
+    """Refuse an underlying stop that has lost its condition: sent, it would
+    sell at once."""
+    if order.orderRef == UNDERLYING_STOP_REF and _price_condition(order) is None:
+        raise Refused(
+            "An underlying stop without its condition would sell at once: it was not sent; "
+            "check the order in TWS"
+        )
+
+
+def send(ib: IB, contract: Contract, order: Order) -> Trade:
+    """Place or modify an order: every order of the app goes through here."""
+    refuse_unconditioned(order)
+    return ib.placeOrder(contract, order)
 
 
 def duplicate(order: Order) -> Order:

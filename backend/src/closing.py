@@ -24,7 +24,17 @@ from .contracts import INDICES
 from .market_session import EXTENDED, Session, limit_past, outside_rth, works_outside
 from .models import multiplier
 from .options import on_tick, option_tick
-from .protective import CLOSE_REF, Kind, duplicate, identity_of, kind_of, on_loss_side
+from .protective import (
+    CLOSE_REF,
+    Kind,
+    describe_underlying_stop,
+    duplicate,
+    identity_of,
+    kind_of,
+    on_loss_side,
+    refuse_unconditioned,
+    send,
+)
 from .refused import Refused
 from .timing import OrderTiming
 from .rejections import WARNING_CODES
@@ -275,7 +285,7 @@ class Closer:
                 f"An order on {name} filled while it was being closed; the market order "
                 "was not sent: check the holding and its SL/TP"
             )
-        trade = self.ib.placeOrder(contract, _closing_order(action, amount, limit))
+        trade = send(self.ib, contract, _closing_order(action, amount, limit))
         timing.placed(trade)
         log.info(
             "%s: %s %s %s @ %s (ID: %s)",
@@ -340,6 +350,16 @@ class Closer:
         if self._resting_closes(contract):
             raise Refused(f"A Close of {name} is still resting: cancel it in Orders first")
 
+    def _refuse_if_underlying_stop(self, contract, action: str, name: str):
+        """The holding never has two stops, and what is sent beside its
+        underlying stop isn't paired with it yet (spec 69, ticket 05)."""
+        active = _active_legs(self._resting(contract), action)
+        for trade in _of_kind("underlying_stop", active):
+            raise Refused(
+                f"{name} has an underlying stop "
+                f"({describe_underlying_stop(contract, trade.order)}): cancel it in Orders first"
+            )
+
     def holds_rejection(self, order_id: int, code: int) -> bool:
         """Whether `Rejections` should keep quiet about this error: a Close
         Half's market, turned down as a short sale while it has resends left."""
@@ -388,7 +408,7 @@ class Closer:
                     self._holding(contract.conId, quantity)
                     limit = order.lmtPrice if order.orderType == "LMT" else None
                     again = _closing_order(order.action, order.totalQuantity, limit)
-                    new = self.ib.placeOrder(contract, again)
+                    new = send(self.ib, contract, again)
                 except Exception as error:
                     log.warning("%s: Close Half not resent: %s", name, error)
                     self._report(trade, code, text)
@@ -505,6 +525,7 @@ class Closer:
             )
         self._refuse_if_closing(contract, name)
         await self._refuse_if_outside_legs(contract, plan.action, name)
+        self._refuse_if_underlying_stop(contract, plan.action, name)
         if any(
             kind_of(t.order) == "trail" and t.order.action == plan.action
             for t in self._resting(contract)
@@ -556,7 +577,7 @@ class Closer:
                 sent.append(trade)
                 moved = _at(trade, field, price)
                 moved.transmit = True  # legs of a Bracket were placed untransmitted
-                self.ib.placeOrder(routable(trade.contract), moved)
+                send(self.ib, routable(trade.contract), moved)
                 log.info(
                     "%s: %s [%s] on %s: %s -> %s",
                     label, moved.orderType, moved.orderId, name, getattr(trade.order, field), price,
@@ -592,7 +613,7 @@ class Closer:
         for trade in back:
             restored = _at(trade, field, old[trade.order.orderId])
             restored.transmit = True
-            self.ib.placeOrder(routable(trade.contract), restored)
+            send(self.ib, routable(trade.contract), restored)
             log.info(
                 "%s: %s [%s] on %s put back to %s",
                 label, restored.orderType, restored.orderId, name, getattr(restored, field),
@@ -660,7 +681,7 @@ class Closer:
         timing = OrderTiming(f"{what} {name}", self.ib)
         timing.planned()
         try:
-            trade = self.ib.placeOrder(contract, order)
+            trade = send(self.ib, contract, order)
             timing.placed(trade)
             log.info(
                 "BE: %s %s %s %s @ %s (ID: %s)",
@@ -929,6 +950,7 @@ class Closer:
             self._check_free(con_id)
             self._refuse_if_closing(item.contract, _name(item.contract))
             await self._refuse_if_outside_legs(item.contract, plan.action, _name(item.contract))
+            self._refuse_if_underlying_stop(item.contract, plan.action, _name(item.contract))
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -1070,6 +1092,7 @@ class Closer:
             )
         self._refuse_if_closing(contract, name)
         await self._refuse_if_outside_legs(contract, plan.action, name)
+        self._refuse_if_underlying_stop(contract, plan.action, name)
         last = self._last(item)
         if not last or last <= 0:
             raise Refused(f"No market price for {name} yet")
@@ -1470,7 +1493,7 @@ class Closer:
                 "Changing %s [%s] on %s: %s %s -> %s",
                 order.orderType, order.orderId, name, field, getattr(order, field), value,
             )
-            placed.append(self.ib.placeOrder(routable(trade.contract), new))
+            placed.append(send(self.ib, routable(trade.contract), new))
             confirmed = await self._wait_until(settled, CANCEL_ORDER_TIMEOUT_SECONDS)
         finally:
             self.ib.openOrderEvent -= on_open
@@ -1789,6 +1812,9 @@ class Closer:
                 f"{name} has a partly filled Open; try again once it fills or is cancelled"
             )
         legs = _active_legs(resting, action)
+        # Before any of them is touched
+        for leg in legs:
+            refuse_unconditioned(leg.order)
         filled_before = [leg.orderStatus.filled for leg in legs]
         confirmed, touched = await self._shrink_bracket_legs(legs, remaining, name, settle)
         if any(leg.orderStatus.filled > before for leg, before in zip(legs, filled_before)):
@@ -1846,7 +1872,7 @@ class Closer:
                 smaller.totalQuantity = size
                 smaller.transmit = True  # SL legs were placed untransmitted
                 settle.expect(smaller.orderId)
-                self.ib.placeOrder(routable(leg.contract), smaller)
+                send(self.ib, routable(leg.contract), smaller)
                 changes.append((leg, size))
                 log.info("Shrinking %s [%s] on %s to %s", smaller.orderType, smaller.orderId, name, size)
         confirmed = await self._wait_until(
@@ -1917,7 +1943,10 @@ class BreakEven:
         return gap >= 1 if self.long else gap <= -1
 
 
+# The protective orders that can be asked for, as a message calls them
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
+# And the one that is only born with an Open
+_NOUNS = _LABELS | {"underlying_stop": "underlying stop"}
 
 
 def _name(contract) -> str:
@@ -1937,7 +1966,7 @@ def _of_kind(kind: Kind, legs: list[Trade]) -> list[Trade]:
 def _noun(trade: Trade) -> str:
     """What an order is called in a message."""
     kind = kind_of(trade.order)
-    return _LABELS[kind] if kind else "order"
+    return _NOUNS[kind] if kind else "order"
 
 
 def _asleep(orders: list[Trade], extended: Session | None) -> bool:

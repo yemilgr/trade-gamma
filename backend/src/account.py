@@ -12,6 +12,7 @@ from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 from .answers import _each_once, all_open_orders, answered
 from .closing import modifiable, resizable
 from .models import ET, multiplier
+from .protective import underlying_stop_of
 from .streams import Listener
 
 log = logging.getLogger(__name__)
@@ -393,6 +394,8 @@ class AccountStream:
             "modifiable": modifiable(order, self.client_id()),
             # Whether its quantity can be changed (ADR 0019)
             "resizable": resizable(order, self.client_id()),
+            # The price of the underlying it stops at (spec 69), {price, above}
+            "underlying_stop": underlying_stop_of(order),
         }
 
     def _sync_singles(self):

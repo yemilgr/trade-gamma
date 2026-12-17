@@ -45,7 +45,19 @@ export type OpenPreview = IvReport & {
   tick: number
   // Only for an option
   option?: OpenOption
-} & Partial<SharesPreview>
+} & Partial<UnderlyingStopPreview> & Partial<SharesPreview>
+
+/**
+ * What the preview of an option says of its Underlying stop (spec 69): the
+ * price of the underlying it's at, what the underlying is at and what a
+ * contract is estimated to lose there, in dollars; all null without one, and
+ * absent for shares. `loss_at_stop` is every contract's.
+ */
+export type UnderlyingStopPreview = {
+  underlying_stop: number | null
+  spot: number | null
+  loss_per_contract: number | null
+}
 
 /** What limits a Risk Quantity: the Budget, or the buying power. */
 export type Cap = 'budget' | 'buying_power'
@@ -80,9 +92,10 @@ export type OpenRequest = {
   take_profit_price?: number
   option?: 'call' | 'put'
   con_id?: number
+  underlying_stop?: number
 }
 
-/** The request for what kind of Open, a quantity (null: an automatic one), for an option its contract and for shares the stop typed. */
+/** The request for what kind of Open, a quantity (null: an automatic one), for an option its contract, and the stop typed: a price of the shares, or of an option's underlying. */
 export function requestOf(
   kind: OpenKind,
   symbol: string,
@@ -97,6 +110,7 @@ export function requestOf(
       quantity,
       option: kind,
       ...(conId === undefined ? {} : { con_id: conId }),
+      ...(stopPrice === null ? {} : { underlying_stop: stopPrice }),
     }
   }
   return { symbol, side: kind, quantity, ...(stopPrice === null ? {} : { stop_price: stopPrice }) }
@@ -132,7 +146,7 @@ export function parseQuantity(text: string): ParsedQuantity {
 
 export type ParsedStop = { type: 'blank' } | { type: 'price'; value: number } | { type: 'invalid' }
 
-/** The Stop price field's text: blank (the settings' stop, or none), a price over 0, or invalid. */
+/** The text of the Stop price field, or an option's Underlying stop: blank (the settings' stop, or none), a price over 0, or invalid. */
 export function parseStop(text: string): ParsedStop {
   const trimmed = text.trim()
   if (trimmed === '') return { type: 'blank' }
@@ -163,6 +177,29 @@ export function describeLeg(price: number | null, percent: number | null, leg: '
   if (price === null) return '--'
   if (!percent) return formatDollars(price)
   return `${formatDollars(price)} · ${leg === 'stop' ? '−' : '+'}${Number(percent.toFixed(2))}%`
+}
+
+/**
+ * The stop loss: an option's Underlying stop as `TSLA ≤ $396.00 · $2.00 away`
+ * (`≥` for a put), how far the underlying is from it; else as any leg.
+ */
+export function describeStopLoss(preview: OpenPreview | null): string {
+  const { underlying_stop: stop, spot, option } = preview ?? {}
+  if (preview === null || stop == null || spot == null)
+    return describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')
+  const side = option?.right === 'P' ? '≥' : '≤'
+  return `${preview.symbol} ${side} ${formatDollars(stop)} · ${formatDollars(stopDistance(spot, stop))} away`
+}
+
+/** What the Open loses at its stop; an estimate (`≈ $400.00`) for an Underlying stop. Null with no stop to say it of. */
+export function describeLossAtStop(preview: OpenPreview): string | null {
+  if (preview.loss_at_stop == null) return null
+  return `${preview.underlying_stop == null ? '' : '≈ '}${formatDollars(preview.loss_at_stop)}`
+}
+
+/** The most an Open with an Underlying stop can lose, its whole premium: what it loses at the stop is only an estimate. Null for any other. */
+export function describeMaxLoss(preview: OpenPreview): string | null {
+  return preview.underlying_stop == null ? null : formatDollars(preview.cost)
 }
 
 /** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg. */
@@ -611,14 +648,25 @@ export function riskQuantity(
   return { quantity, cap }
 }
 
+// Whether the underlying is at or past an option's Underlying stop, where it would fire at once:
+// a call loses as it falls, a put as it rises
+function underlyingProblem(preview: OpenPreview): string | null {
+  const { underlying_stop: stop, spot, option } = preview
+  if (stop == null || spot == null || !option) return null
+  const put = option.right === 'P'
+  if (put ? stop > spot : stop < spot) return null
+  return `${preview.symbol}: underlying stop ${formatDollars(stop)} must be ${put ? 'above' : 'below'} ${formatDollars(spot)} for a ${put ? 'put' : 'call'}`
+}
+
 /**
- * Why an Open of shares can't go at the live entry, though the backend took
- * the one it previewed: the stop or a typed take profit on the wrong side of
- * it, a Risk that no longer gives a share, or a take profit under one tick.
- * null if it can.
+ * Why an Open can't go at the live prices, though the backend took the ones
+ * it previewed: of shares, the stop or a typed take profit on the wrong side
+ * of the entry, a Risk that no longer gives a share, or a take profit under
+ * one tick; of an option, the underlying past its Underlying stop. null if it
+ * can.
  */
 export function liveProblem(preview: OpenPreview): string | null {
-  if (preview.option) return null
+  if (preview.option) return underlyingProblem(preview)
   const { side, entry, stop_loss: stop, take_profit_price: target = null } = preview
   if (stop !== null && stopIsWrong(side, entry, stop))
     return `Stop ${formatDollars(stop)} must be ${side === 'long' ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
@@ -646,6 +694,31 @@ export function withLivePrice(preview: OpenPreview, price: number | null): OpenP
   if (price === null) return preview
   const entry = preview.option ? onTick(price, preview.tick) : price
   return entry === preview.entry ? preview : repriced(preview, price)
+}
+
+/**
+ * The preview of an option with its contract's delta and its underlying's
+ * price as they are now (null for one not heard: the preview's stays), and
+ * what it loses at its Underlying stop worked out again from them and from
+ * the preview's entry, as the backend does: the delta by the distance, never
+ * over the premium. Shares have none of it.
+ */
+export function withLiveStop(preview: OpenPreview, spot: number | null, delta: number | null): OpenPreview {
+  if (!preview.option) return preview
+  const option = { ...preview.option, delta: delta ?? preview.option.delta }
+  const stop = preview.underlying_stop
+  const at = spot ?? preview.spot
+  if (stop == null || at == null) return { ...preview, option }
+  const move = Math.min(Math.abs(option.delta) * stopDistance(at, stop), preview.entry)
+  // Rounded first: 0.4 × 0.3 × 100 is 12.000000000000002
+  const loss = Math.round(Number((move * 10_000).toFixed(6))) / 100
+  return {
+    ...preview,
+    option,
+    spot: at,
+    loss_per_contract: loss,
+    loss_at_stop: Math.round(preview.quantity * loss * 100) / 100,
+  }
 }
 
 /** As `withLivePrice`, worked out again even at the preview's own entry: a typed price may have moved. */

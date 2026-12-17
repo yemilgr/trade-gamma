@@ -123,3 +123,11 @@ describe("texts", () => {
     expect(uncoveredWarning(1, resizeOf(target.id, account([target]))!)).toBeNull();
   });
 });
+
+test("an Underlying stop is a stop of the holding, named by its price", () => {
+  const watching = order({ type: "MKT", limit: null, underlying_stop: { price: 396, above: false }, oca_group: "g", qty: 5 });
+  const target = order({ oca_group: "g", qty: 5 });
+  const resize = resizeOf(watching.id, account([watching, target]))!;
+  expect(alsoChanges(resize)).toBe("Changes together: SELL Stop · SPY ≤ 396.00, SELL LMT 110.00");
+  expect(uncoveredWarning(3, resize)).toBe("2 of 5 would be left without a stop");
+});

@@ -79,7 +79,7 @@ export function typeTone(type: string): TypeTone {
   const upper = type.trim().toUpperCase();
   if (upper === "MKT") return "market";
   if (upper === "LMT") return "limit";
-  if (upper.startsWith("STP") || upper.startsWith("TRAIL")) return "stop";
+  if (upper === "STOP" || upper.startsWith("STP") || upper.startsWith("TRAIL")) return "stop";
   return "other";
 }
 
@@ -424,6 +424,11 @@ export function isStop(type: string): boolean {
   return type === "STP" || type === "STP LMT";
 }
 
+/** What the orders list calls an order's type: IB's, but for an Underlying stop, whose own is any market order's. */
+export function orderType(order: OrderRow): string {
+  return order.underlying_stop ? "Stop" : order.type;
+}
+
 /**
  * A Bracket leg's icon, as TWS shows its Profit Taker and Stop Loss: a take
  * profit (`LMT`) or a stop loss (`STP`, `STP LMT`, or a `TRAIL` of a Bracket put on a
@@ -433,7 +438,7 @@ export function isStop(type: string): boolean {
 export function legKind(row: OrderRow, inBracket = false): LegKind | null {
   if (row.parent_id === null && !inBracket) return null;
   if (row.type === "LMT") return "profit";
-  if (isStop(row.type) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
+  if (row.underlying_stop || isStop(row.type) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
   return null;
 }
 
@@ -443,15 +448,17 @@ export function bracketSummary(rows: OrderRow[]): string {
   // With no parent among the rows they are all legs (a Bracket put on a holding)
   const leg = (row: OrderRow) => row.parent_id !== null || rows.every((other) => other.parent_id === null);
   const target = rows.find((row) => leg(row) && row.limit !== null);
-  const stop = rows.find((row) => leg(row) && row.stop !== null);
+  const stop = rows.find((row) => leg(row) && (row.stop !== null || row.underlying_stop));
   if (target?.limit != null) parts.push(`TP ${formatPrice(target.limit)}`);
   if (stop?.stop != null) parts.push(`SL ${formatPrice(stop.stop)}`);
+  else if (stop) parts.push(`SL ${orderPrice(stop)}`);
   return parts.join(" · ");
 }
 
 /** The cancel dialog's question. */
 export function cancelQuestion(rows: OrderRow[]): string {
   const name = instrumentName(rows[0]);
+  if (rows.length === 1 && rows[0].underlying_stop) return `Cancel the ${orderName(rows[0])} on ${name}?`;
   return rows.length > 1
     ? `Cancel the Bracket on ${name}?`
     : `Cancel the ${rows[0].type} ${rows[0].side.toLowerCase()} order on ${name}?`;
@@ -494,9 +501,12 @@ export function netTone(net: number): NetTone {
  * What an order asks: its limit, its stop, or the stop and then the limit of
  * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market). A
  * trailing stop adds how far it trails (`1.74 (trail 0.25)`, `trail 2%` until
- * IB has worked out its stop).
+ * IB has worked out its stop). An Underlying stop's is the underlying's
+ * (`TSLA ≤ 396.00`).
  */
 export function orderPrice(order: OrderRow): string {
+  const watched = order.underlying_stop;
+  if (watched) return `${order.symbol} ${watched.above ? "≥" : "≤"} ${formatPrice(watched.price)}`;
   const prices = [order.stop, order.limit].filter(
     (price): price is number => price !== null,
   );
@@ -509,6 +519,13 @@ export function orderPrice(order: OrderRow): string {
   const shown = prices.map(formatPrice).join(" / ");
   if (trail === null) return prices.length === 0 ? "--" : shown;
   return prices.length === 0 ? trail : `${shown} (${trail})`;
+}
+
+/** An order in a sentence: its type and price (`STP 90.00`, `MKT`), an Underlying stop as `Stop · TSLA ≤ 396.00`. */
+export function orderName(order: OrderRow): string {
+  const price = orderPrice(order);
+  if (order.underlying_stop) return `${orderType(order)} · ${price}`;
+  return price === "--" ? order.type : `${order.type} ${price}`;
 }
 
 /** The closed drawer's one line: `Account DU815011 · Net Liq $2,576 · P&L +$0.00`. */

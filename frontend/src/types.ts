@@ -161,7 +161,12 @@ export type OrderRow = Instrument & {
   modifiable: boolean
   // Whether this connection can change its quantity (ADR 0019)
   resizable: boolean
+  // An option's stop at a price of its underlying (spec 69): sold with it at or under it, or over it
+  // with `above`; null for any other order
+  underlying_stop?: UnderlyingStop | null
 }
+
+export type UnderlyingStop = { price: number; above: boolean }
 
 // Today's trades in one instrument, from IB's executions: avg_buy and
 // avg_sell are per share, null with none on that side; realized is the P&L IB

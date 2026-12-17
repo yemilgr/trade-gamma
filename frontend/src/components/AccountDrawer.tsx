@@ -26,6 +26,7 @@ import {
   instrumentName,
   netTone,
   orderPrice,
+  orderType,
   pnlTone,
   orderTarget,
   tradeTarget,
@@ -602,8 +603,8 @@ function OrdersTable({
         )}
       </td>
       <td>
-        <span className={`account-tag account-tag-${typeTone(row.type)}`}>
-          {row.type}
+        <span className={`account-tag account-tag-${typeTone(orderType(row))}`}>
+          {orderType(row)}
         </span>
       </td>
       <td className="num">{orderPrice(row)}</td>

@@ -35,10 +35,14 @@ import {
   watchTarget,
   legPrice,
   withLivePrice,
+  withLiveStop,
   describeCap,
   describeRisk,
   describeSession,
   describeTarget,
+  describeStopLoss,
+  describeLossAtStop,
+  describeMaxLoss,
   liveProblem,
   parseStop,
   quantityPlaceholder,
@@ -793,5 +797,93 @@ describe("a typed take profit (spec 67)", () => {
       "Take profit $190.00 must be below the entry $189.00 for a short",
     );
     expect(canConfirm({ ...ready, preview: withLivePrice(short, 189) })).toBe(false);
+  });
+});
+
+describe("an option's Underlying stop (spec 69)", () => {
+  // TSLA at 398 and a call at $1.00 with a delta of 0.40
+  const CALL: OpenPreview = {
+    ...PREVIEW,
+    symbol: "TSLA",
+    entry: 1,
+    quantity: 5,
+    cost: 500,
+    stop_loss: null,
+    stop_loss_percent: null,
+    take_profit: 1.4,
+    take_profit_percent: 40,
+    option: { expiration: "2026-12-18", strike: 400, right: "C", delta: 0.4, con_id: 9 },
+    underlying_stop: 396,
+    spot: 398,
+    loss_per_contract: 80,
+    loss_at_stop: 400,
+  };
+  const PUT: OpenPreview = {
+    ...CALL,
+    option: { ...CALL.option!, right: "P", strike: 396, delta: -0.4 },
+    underlying_stop: 400,
+  };
+  const ready = { quantity: { type: "blank" }, stop: { type: "blank" }, sending: false, mode: "paper" } as const;
+
+  test("is asked for with the option, and left out when blank", () => {
+    expect(requestOf("put", "TSLA", 5, 9, 400)).toEqual({
+      symbol: "TSLA",
+      side: "long",
+      quantity: 5,
+      option: "put",
+      con_id: 9,
+      underlying_stop: 400,
+    });
+    expect(requestOf("call", "TSLA", 5, 9)).not.toHaveProperty("underlying_stop");
+  });
+
+  test("the lines: the stop and how far the underlying is, the estimate there and the whole premium", () => {
+    expect(describeStopLoss(CALL)).toBe("TSLA ≤ $396.00 · $2.00 away");
+    expect(describeStopLoss(PUT)).toBe("TSLA ≥ $400.00 · $2.00 away");
+    expect(describeLossAtStop(CALL)).toBe("≈ $400.00");
+    expect(describeMaxLoss(CALL)).toBe("$500.00");
+  });
+
+  test("with none, the lines are as they were", () => {
+    const plain = { ...CALL, underlying_stop: null, spot: null, loss_per_contract: null, loss_at_stop: null };
+    expect(describeStopLoss({ ...plain, stop_loss: 0.8, stop_loss_percent: 20 })).toBe("$0.80 · −20%");
+    expect(describeLossAtStop(plain)).toBeNull();
+    expect(describeMaxLoss(plain)).toBeNull();
+    // Shares' loss at the stop is no estimate
+    expect(describeLossAtStop({ ...PREVIEW, loss_at_stop: 100 })).toBe("$100.00");
+    expect(describeMaxLoss(PREVIEW)).toBeNull();
+    expect(describeStopLoss(null)).toBe("--");
+  });
+
+  test("the loss follows the underlying, the delta and the premium", () => {
+    expect(withLiveStop(CALL, 399, null)).toMatchObject({ spot: 399, loss_per_contract: 100, loss_at_stop: 500 });
+    expect(withLiveStop(CALL, 396.3, null)).toMatchObject({ loss_per_contract: 12, loss_at_stop: 60 });
+    expect(withLiveStop(PUT, 399, -0.5)).toMatchObject({ loss_per_contract: 50, loss_at_stop: 250 });
+    // Never over the premium, which is live too
+    expect(withLiveStop(withLivePrice(CALL, 0.5), null, null)).toMatchObject({
+      cost: 250,
+      loss_per_contract: 50,
+      loss_at_stop: 250,
+    });
+  });
+
+  test("the delta heard is the contract's, with or without a stop", () => {
+    expect(withLiveStop(CALL, null, 0.45).option?.delta).toBe(0.45);
+    const plain = { ...CALL, underlying_stop: null, spot: null, loss_per_contract: null, loss_at_stop: null };
+    expect(withLiveStop(plain, 399, 0.45)).toEqual({ ...plain, option: { ...plain.option, delta: 0.45 } });
+  });
+
+  test("shares are left alone", () => {
+    expect(withLiveStop(PREVIEW, 399, 0.45)).toBe(PREVIEW);
+  });
+
+  test("the underlying at or past the stop disables Confirm and says so, until it comes back", () => {
+    const past = withLiveStop(CALL, 396, null);
+    expect(liveProblem(past)).toBe("TSLA: underlying stop $396.00 must be below $396.00 for a call");
+    expect(canConfirm({ ...ready, preview: past })).toBe(false);
+    expect(canConfirm({ ...ready, preview: withLiveStop(CALL, 396.01, null) })).toBe(true);
+    expect(liveProblem(withLiveStop(PUT, 400.5, null))).toBe(
+      "TSLA: underlying stop $400.00 must be above $400.50 for a put",
+    );
   });
 });

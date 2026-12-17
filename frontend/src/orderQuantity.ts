@@ -2,7 +2,7 @@
 // with it, how far it may go and what the dialog says. Pure: the backend
 // checks the same and decides.
 
-import { groupOrders, instrumentName, orderPrice } from './account.ts'
+import { groupOrders, instrumentName, orderName } from './account.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 export type Resize = {
@@ -23,6 +23,7 @@ export type Resize = {
 }
 
 const STOPS = ['STP', 'STP LMT', 'TRAIL']
+const stops = (row: OrderRow) => STOPS.includes(row.type) || row.underlying_stop != null
 
 const left = (row: OrderRow) => row.remaining ?? row.qty
 
@@ -68,7 +69,7 @@ export function resizeOf(id: number, account: AccountMessage | null): Resize | n
     max: exit ? Math.max(Math.abs(exit.qty) - covered(account.orders, rows, exit, row.side), 0) : null,
     held: exit ? Math.abs(exit.qty) : null,
     otherStops: exit
-      ? covered(account.orders.filter((o) => STOPS.includes(o.type)), rows, exit, row.side)
+      ? covered(account.orders.filter(stops), rows, exit, row.side)
       : 0,
   }
 }
@@ -98,13 +99,13 @@ export function quantityQuestion(resize: Resize): string {
 /** The orders that change together, when more than the one asked about. */
 export function alsoChanges(resize: Resize): string | null {
   if (resize.rows.length < 2) return null
-  const named = resize.rows.map((row) => `${row.side} ${row.type} ${orderPrice(row)}`)
+  const named = resize.rows.map((row) => `${row.side} ${orderName(row)}`)
   return `Changes together: ${named.join(', ')}`
 }
 
 /** What of the holding `quantity` would leave with no stop, when the group has one. */
 export function uncoveredWarning(quantity: number, resize: Resize): string | null {
-  if (resize.held === null || !resize.rows.some((row) => STOPS.includes(row.type))) return null
+  if (resize.held === null || !resize.rows.some(stops)) return null
   const without = resize.held - resize.otherStops - quantity
   return without > 0 ? `${without} of ${resize.held} would be left without a stop` : null
 }

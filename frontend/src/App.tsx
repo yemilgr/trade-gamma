@@ -2292,6 +2292,7 @@ function App() {
           riskSet={limits?.sharesRisk != null}
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}
+          spot={tickers[openOrder.symbol]?.spot ?? null}
           onWatch={watchEntry}
           chainQuotes={chainQuotes}
           onWatchChain={watchChain}

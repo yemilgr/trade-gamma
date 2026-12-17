@@ -1,6 +1,6 @@
 # 28. An option's stop can watch the underlying's price, and size the Open
 
-Date: 2026-12-17 · Status: accepted, not implemented · Spec 69 · Amends 0007 in "a stop loss on the loss side" and 0010 in "a stop and a trailing stop exclude each other"
+Date: 2026-12-17 · Status: accepted, the order implemented (spec 69, ticket 02), the sizing not · Spec 69 · Amends 0007 in "a stop loss on the loss side" and 0010 in "a stop and a trailing stop exclude each other"
 
 ## Context
 

@@ -9,6 +9,7 @@ import {
   quoteIsOf,
   watchTarget,
   withLivePrice,
+  withLiveStop,
   type EntryQuote,
   formatDollars,
   describeContract,
@@ -26,9 +27,11 @@ import {
   sideOf,
   openAction,
   describeCap,
-  describeLeg,
+  describeLossAtStop,
+  describeMaxLoss,
   describeRisk,
   describeSession,
+  describeStopLoss,
   describeTarget,
   liveProblem,
   parseStop,
@@ -58,6 +61,8 @@ type Props = {
   onClose: () => void
   // The live quote of the instrument asked for through onWatch
   quote: EntryQuote | null
+  // The ticker's live price, null until heard: what an option's Underlying stop watches
+  spot: number | null
   // What the dialog needs quoted now, null for nothing
   onWatch: (target: { symbol: string; con_id: number | null } | null) => void
   // The live spot and quotes of the manual selection's chain, as asked through onWatchChain
@@ -75,8 +80,8 @@ const PREVIEW_DELAY_MS = 250
 /**
  * The Open dialog (spec 25): the preview of what would be sent, for shares
  * under their live bid, ask and spread, a quantity
- * (blank is the Risk's or the Budget's), the price of the stop for shares
- * (blank is the settings') and Confirm, which places the order with its
+ * (blank is the Risk's or the Budget's), the price of the stop, the shares'
+ * or the one of an option's underlying (blank is the settings'), and Confirm, which places the order with its
  * Bracket and closes once IB accepts it. The backend's refusals show under
  * the form. Escape or a click outside cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
@@ -89,6 +94,7 @@ export function OpenDialog({
   riskSet,
   onClose,
   quote,
+  spot,
   onWatch,
   chainQuotes,
   onWatchChain,
@@ -196,15 +202,13 @@ export function OpenDialog({
   const recorded = shown?.preview ?? null
   const live = quoteIsOf(quote, target) ? quote : null
   const price = recorded && live ? livePrice(kind, live) : null
-  const preview = recorded ? withLivePrice(recorded, price) : null
   // The contract's delta is the one the chain's table shows, streamed with it
-  const option =
-    preview?.option && manual
-      ? {
-          ...preview.option,
-          delta: chainDelta(manual, liveChain?.quotes ?? null, preview.option.con_id) ?? preview.option.delta,
-        }
-      : preview?.option
+  const delta =
+    recorded?.option && manual ? chainDelta(manual, liveChain?.quotes ?? null, recorded.option.con_id) : null
+  const preview = recorded ? withLiveStop(withLivePrice(recorded, price), spot, delta) : null
+  const option = preview?.option
+  const lossAtStop = preview && describeLossAtStop(preview)
+  const maxLoss = preview && describeMaxLoss(preview)
   const cap = preview && describeCap(preview)
   const session = preview && describeSession(preview)
   // The underlying's: the manual chain says it too, while a pick is previewed
@@ -216,7 +220,7 @@ export function OpenDialog({
     quantity.type === 'invalid'
       ? 'Quantity must be a whole number above 0'
       : stop.type === 'invalid'
-        ? 'Stop price must be a number above 0'
+        ? `${isOption ? 'Underlying stop' : 'Stop price'} must be a number above 0`
         : mode === null
           ? 'Account mode (PAPER / LIVE) unknown: wait for the account'
           : (refusal ?? chain.failure ?? shown?.refusal ?? (preview && liveProblem(preview)))
@@ -314,9 +318,9 @@ export function OpenDialog({
           />
         </label>
         )}
-        {!auto && !isOption && (
+        {!auto && (
           <label className="open-dialog-field" htmlFor={`${id}-stop`}>
-            Stop price
+            {isOption ? 'Underlying stop' : 'Stop price'}
             <input
               id={`${id}-stop`}
               value={stopText}
@@ -389,19 +393,29 @@ export function OpenDialog({
             </>
           )}
           <dt>Stop loss</dt>
-          <dd className={preview?.stop_loss != null ? 'open-dialog-loss' : undefined}>
-            {describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')}
+          <dd
+            className={
+              preview?.stop_loss != null || preview?.underlying_stop != null ? 'open-dialog-loss' : undefined
+            }
+          >
+            {describeStopLoss(preview)}
           </dd>
           <dt>Take profit</dt>
           <dd className={preview?.take_profit != null ? 'open-dialog-gain' : undefined}>
             {preview ? describeTarget(preview) : '--'}
           </dd>
-          {preview?.loss_at_stop != null && (
+          {lossAtStop !== null && (
             <>
               <dt>Loss at stop</dt>
               <dd className="open-dialog-loss">
-                <strong>{formatDollars(preview.loss_at_stop)}</strong>
+                <strong>{lossAtStop}</strong>
               </dd>
+            </>
+          )}
+          {maxLoss !== null && (
+            <>
+              <dt>Max loss</dt>
+              <dd>{maxLoss}</dd>
             </>
           )}
           {iv.measures.map((measure) => (
