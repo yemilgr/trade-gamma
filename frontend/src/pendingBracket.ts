@@ -79,7 +79,8 @@ function legOfOrder(type: string): LegKind | null {
 }
 
 // The live orders that protect the holding, from any application: on the
-// closing side, and not hanging from an order still resting (an Open not filled)
+// closing side, and not hanging from an order still resting (an Open not filled;
+// of one filled in part the backend's preview says no to any leg)
 function protecting(position: PositionRow, orders: readonly OrderRow[]): OrderRow[] {
   const closing = position.qty > 0 ? 'SELL' : 'BUY'
   const held = orders.filter((order) => order.con_id === position.id)

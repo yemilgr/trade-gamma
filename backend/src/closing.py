@@ -371,23 +371,24 @@ class Closer:
                 f"An order on {name} filled meanwhile; nothing was sent: check the holding "
                 "and its orders"
             )
+        self._refuse_if_open_partly_filled(contract, action, name)
         self._refuse_unreplaceable_stop(contract, action, name)
+
+    def _refuse_if_open_partly_filled(self, contract, action: str, name: str):
+        """The legs of a partly filled Open protect what has filled, but also
+        what is still to fill: replaced now, the rest would have none; kept,
+        what has filled would have two, which could both fill and reverse it."""
+        resting = {t.order.orderId: t for t in self._resting(contract)}
+        for leg in resting.values():
+            entry = resting.get(leg.order.parentId)
+            # With nothing filled yet, its legs protect nothing: they are left alone
+            if leg.order.action == action and entry is not None and entry.orderStatus.filled:
+                raise Refused(_partly_filled(name))
 
     def _refuse_unreplaceable_stop(self, contract, action: str, name: str):
         """A new stop replaces the holding's underlying stop (spec 69, ticket
         05), but for one that can't be let go of yet or put back."""
-        resting = {t.order.orderId: t for t in self._resting(contract)}
-        for trade in _of_kind("underlying_stop", list(resting.values())):
-            if trade.order.action != action:
-                continue
-            entry = resting.get(trade.order.parentId)
-            if entry is not None:
-                if not entry.orderStatus.filled:
-                    continue  # it protects nothing yet
-                raise Refused(
-                    f"{name} has a partly filled Open with an underlying stop; try again once "
-                    "it fills or is cancelled"
-                )
+        for trade in self._underlying_stops(contract, action):
             if trade.orderStatus.filled:
                 raise Refused(
                     f"The underlying stop on {name} is already selling; nothing was sent"
@@ -1660,9 +1661,7 @@ class Closer:
         parents = {t.order.parentId for t in group if t.order.parentId}
         entry = next((t for t in group if t.order.orderId in parents), None)
         if entry is not None and any(t.orderStatus.filled for t in group):
-            raise Refused(
-                f"{name} has a partly filled Open; try again once it fills or is cancelled"
-            )
+            raise Refused(_partly_filled(name))
 
         def left(t: Trade) -> float:
             return t.order.totalQuantity - (t.orderStatus.filled or 0)
@@ -1907,9 +1906,7 @@ class Closer:
         # A partly filled Open's legs protect its filled part, but can't be
         # told apart from the unfilled part's
         if any(t.order.action != action and t.orderStatus.filled > 0 for t in resting):
-            raise Refused(
-                f"{name} has a partly filled Open; try again once it fills or is cancelled"
-            )
+            raise Refused(_partly_filled(name))
         legs = _active_legs(resting, action)
         # Before any of them is touched
         for leg in legs:
@@ -2052,6 +2049,11 @@ def _name(contract) -> str:
     return contract.localSymbol or contract.symbol
 
 
+def _partly_filled(name: str) -> str:
+    """Why nothing is done to a holding some of whose Open is still to fill."""
+    return f"{name} has a partly filled Open; try again once it fills or is cancelled"
+
+
 def _check_kind(kind: str):
     if kind not in _LABELS:
         raise Refused(f"Unknown protective order: {kind}")
@@ -2112,7 +2114,8 @@ def _ident(order: Order) -> int:
 
 def _active_legs(resting: list[Trade], action: str) -> list[Trade]:
     """The resting orders on the closing side that protect what is held: a leg
-    whose parent still rests belongs to an Open that hasn't filled."""
+    whose parent still rests belongs to an Open that hasn't filled (one that
+    has in part is refused first, `_refuse_if_open_partly_filled`)."""
     resting_ids = {t.order.orderId for t in resting}
     return [
         t

@@ -213,6 +213,16 @@ describe('the legs a holding lacks', () => {
       'take_profit',
     ])
   })
+  test('has none to send while its Open is only partly filled: the backend says why', () => {
+    const entry = order({ id: 9, order_id: 9, side: 'BUY', type: 'LMT', remaining: 3 })
+    const orders = [entry, order({ parent_id: 9 })]
+    const reason = 'SPY has a partly filled Open; try again once it fills or is cancelled'
+    const preview = { eligible: false, stop_eligible: false, reason }
+    const refused = { pending: null, refusal: reason }
+    expect(opened({ orders, preview })).toEqual(refused)
+    expect(opened({ orders, preview, kinds: ['stop'] })).toEqual(refused)
+    expect(opened({ orders, preview, kinds: ['take_profit'] })).toEqual(refused)
+  })
   test('says why the Bracket button is disabled with both on', () => {
     expect(bracketDisabled(SPY, [order()])).toBeNull()
     expect(bracketDisabled(SPY, [order(), TARGET])).toBe(
