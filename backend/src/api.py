@@ -487,7 +487,8 @@ def create_app(
         connection.ib,
         lambda: connection.config.ib_client_id,
         notify_clients,
-        holds=closer.holds_rejection,
+        holds=lambda order_id, code: closer.holds_rejection(order_id, code)
+        or orders.holds_rejection(order_id, code),
     )
 
     async def underlying_price(symbol: str, at: datetime) -> float | None:

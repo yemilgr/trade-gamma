@@ -17,6 +17,7 @@ API ports.
 """
 
 import asyncio
+import contextlib
 import copy
 import itertools
 import socket
@@ -388,6 +389,12 @@ class FakeIB:
         for trade in self.my_trades:
             if trade.order.orderId == order.orderId:
                 trade.orderStatus.status = "Cancelled"
+                # ib_async's own mark; IB's answer comes after
+                with contextlib.suppress(RuntimeError):  # a test with no loop
+                    asyncio.get_running_loop().call_soon(
+                        self.errorEvent.emit,
+                        order.orderId, 202, "Order Canceled - reason:", trade.contract,
+                    )
 
     def fills(self) -> list[Fill]:
         return list(self.kept_fills)

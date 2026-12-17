@@ -18,12 +18,11 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
+from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker
 from pydantic import BaseModel, FiniteFloat, Field, model_validator
 
-from . import answers
 from .account import AccountStream
-from .answers import NoAnswer, answered
+from .answers import answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
@@ -45,15 +44,12 @@ from .options import (
     tally,
     unavailable_measures,
 )
-from .protective import send, underlying_stop_order
+from .protective import underlying_stop_order
 from .refused import Refused
+from .sent_bracket import SentBracket
 from .timing import OrderTiming, Timing as _Timing
 
 Side = Literal["long", "short"]
-
-# What IB's status of the parent says of the order sent: taken, or turned down
-ACCEPTED = frozenset({"Submitted", "PreSubmitted", "Filled"})
-REJECTED = frozenset({"Cancelled", "ApiCancelled", "Inactive"})
 
 # How long the lines of the option contracts get to bring their quotes and greeks
 log = logging.getLogger(__name__)
@@ -526,6 +522,8 @@ class Orders:
         # How expensive each underlying's options are, for the IV filter
         self._iv = IvHistory(ib, now=now)
         self._sending = False
+        # The Bracket sent that IB hasn't taken yet
+        self._sent: SentBracket | None = None
         # The contract each automatic choice picked, for the order that follows
         self._picks: dict[tuple, tuple[float, Contract]] = {}
         # The option windows warmed (spec 49, ticket 03): the session each
@@ -590,14 +588,19 @@ class Orders:
             timing.planned()
             if math_line := plan.risk_math():
                 log.info("%s %s: %s", plan.symbol, request.option or plan.side, math_line)
-            trades = [
-                send(self.ib, plan.contract, order) for order in bracket(self.ib, plan)
-            ]
-            timing.placed(trades[0])
-            await self._accepted(trades[0])
-            return plan.told(message["mode"]) | {"order_id": trades[0].order.orderId}
+            with SentBracket(self.ib, plan.contract, bracket(self.ib, plan)) as self._sent:
+                entry = self._sent.send()
+                timing.placed(entry)
+                await self._sent.accepted()
+            return plan.told(message["mode"]) | {"order_id": entry.order.orderId}
         finally:
+            self._sent = None
             self._sending = False
+
+    def holds_rejection(self, order_id: int, code: int) -> bool:
+        """Whether `Rejections` should keep quiet about this error: the refusal
+        of the Open being sent tells it."""
+        return self._sent is not None and self._sent.rejects(order_id, code)
 
     def refuse_over_daily_loss(self):
         """Raise while no more may be opened: a pending entry grown by hand is
@@ -1312,35 +1315,6 @@ class Orders:
         if price is None:
             raise Refused(f"No price available for {contract.symbol}; order not sent")
         return price
-
-    @staticmethod
-    async def _accepted(parent: Trade):
-        """Wait for IB to take or turn down the parent: a Refused with its
-        status if it turns it down. With no answer the order may be live, so
-        the error says to look."""
-        def settled() -> bool:
-            return parent.orderStatus.status in ACCEPTED | REJECTED
-
-        if not settled():
-            heard = asyncio.get_running_loop().create_future()
-
-            def on_status(_):
-                if settled() and not heard.done():
-                    heard.set_result(None)
-
-            parent.statusEvent += on_status
-            try:
-                await answered(heard, "the order")
-            except NoAnswer:
-                raise ConnectionError(
-                    f"IB didn't confirm the order in {answers.ANSWER_SECONDS:g} s: "
-                    "check Orders before sending it again"
-                ) from None
-            finally:
-                parent.statusEvent -= on_status
-        status = parent.orderStatus.status
-        if status in REJECTED:
-            raise Refused(f"IB did not accept the order ({status})")
 
 
 def _forget(ticker: Ticker):

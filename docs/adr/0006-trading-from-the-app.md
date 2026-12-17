@@ -27,5 +27,6 @@ ADR 0003 kept the IB connection `readonly=True` so an order was impossible by co
 - The settings live in the browser (0005): a new browser has none, so nothing opens until the Daily Loss Limit is set.
 - Close and Close Half live in `backend/src/closing.py` (`POST /api/close/{con_id}`), outside the risk rules by design; the Account drawer's holdings rows carry their buttons (spec 25, ticket 06).
 - A rejection IB sends after an Open returned (margin, say) reaches the page as an `order_rejected` message, shown in the top bar until dismissed (`backend/src/rejections.py`).
+- One IB sends for any order of the Bracket before it takes the entry refuses the Open with IB's reason and cancels the whole Bracket, unless the entry has filled (`backend/src/sent_bracket.py`, since 2026-12-17): left in TWS untransmitted, the entry is a click away from a position with no stop.
 - Selling options short, Telegram signals and recording orders would each need a new decision.
 - IB error codes: none has been checked against TWS yet. Guesses: that 202 (cancelled) and 2000-2199 (warnings) are not rejections, 10089 / 10092 (no subscription) and 10190 / 309 (limit) of the liquidity streams, and the off-exchange and auction lists.
