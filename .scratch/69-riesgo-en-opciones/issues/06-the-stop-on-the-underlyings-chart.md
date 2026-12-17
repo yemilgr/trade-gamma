@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] One line per Underlying stop, with its contract and quantity, on the latest session of the underlying's charts, beside the lines of its shares; also while the entry rests. None on the contract's chart
 - [x] Dragging it changes the condition's price on the live order, to the cent, the rest of the order kept. If ticket 03 found IB doesn't allow it, it's cancelled and sent again in its pair, as ADR 0017 does
@@ -15,7 +15,7 @@
 - [x] With the account stale, or an order of another application, the line is locked, as the others
 - [x] pytest (the move, each refusal, what the fake IB gets) and vitest (the lines' model: a call, a put, several contracts, none on the contract's chart, the range)
 - [x] Docs: `docs/ARCHITECTURE.md`
-- [ ] In PAPER, with the user: IB takes the new price sent by the app (steps in Comments)
+- [x] In PAPER, with the user: IB takes the new price sent by the app (steps in Comments)
 
 ## Comments
 
@@ -31,3 +31,9 @@
   4. Drag it over the underlying's price: the line stops a cent short of it, and letting go there shows why it wasn't moved. TWS keeps the last price.
   5. The same with a put, whose stop is over the price (`≥`).
   6. If the underlying rises, drag the stop over where it was when you bought: it must be accepted.
+- 2026-12-17 (agent, the user placing and dragging; PAPER, with this version running): steps 1 to 4 for a call, 2 QQQ 17 Dec 665 C at 1.13 with the Underlying stop at 661.00.
+  - The line dragged to 662.24: asked from another client, IB has the new price on the same order (same `permId`), still `≤` on QQQ, 2 contracts, GTC, MKT and its mark, and no other order. The line and the orders list show 662.24.
+  - Dropped over QQQ's price: no request reached the backend, the line is back at 662.24 and IB keeps it.
+  - The condition was read from IB, not looked at in TWS. Close cancelled the stop and sold.
+  - Step 5, 2 QQQ 17 Dec 663 P at 1.44 with the stop at 666.00: dragged to 667.11, 668.03 and 666.02, and IB took each on the same order, still `≥`. Dropped under QQQ's price, nothing was sent and the user saw the notice that says why.
+  - Step 6, a stop past where the underlying was at the entry, couldn't be tried: QQQ didn't move the holding's way. Left to ticket 07; the tests cover it.

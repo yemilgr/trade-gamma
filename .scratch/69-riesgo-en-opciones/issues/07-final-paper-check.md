@@ -9,7 +9,8 @@
 - [ ] A blank quantity with the Risk on: the quantity and the stop in TWS match the preview, and no take profit is sent
 - [ ] A tight stop that the Budget caps: the dialog and the log say so
 - [ ] Ctrl+Shift+C with the Risk on: sized from `Stop loss %`, or from the whole premium with none
-- [ ] Drag the line on the underlying's chart: TWS shows the new price of the condition
+- [x] Drag the line on the underlying's chart: IB has the new price of the condition (ticket 06, a call and a put)
+- [ ] With the underlying gone the holding's way, drag the stop past where it was at the entry: accepted
 - [ ] BE Stop, BE Trail and Alt+S on the contract's chart replace the stop; TWS never shows two
 - [ ] Add a take profit beside an Underlying stop: refused with the reason, nothing sent
 - [ ] An index (SPX): IB takes the condition on the index
