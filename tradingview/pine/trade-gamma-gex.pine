@@ -577,24 +577,27 @@ var table legend = table.new(legendAt == "Top right" ? position.top_right : lege
 
 if barstate.islastconfirmedhistory
     loadSession = dateOf(sessionAt(timenow))
+    // Pre-market prices select contracts for the opening gap. The valuation
+    // spot still follows the session whose option trades are being used.
+    strikeSpot = not converted and session.ispremarket ? close : spot
     int missed = 0
     if cadence != ""
         firstDay := expirationFrom(timenow, cadence)
         nextDay := expirationFrom(firstDay + DAY, cadence)
     else
-        [nearDay, dayMissed] = nearestExpiration(timenow, spot, loadSession)
+        [nearDay, dayMissed] = nearestExpiration(timenow, strikeSpot, loadSession)
         firstDay := nearDay
         missed += dayMissed
         if nextOtm > 0
-            [afterDay, afterMissed] = nearestExpiration(firstDay + DAY, spot, loadSession)
+            [afterDay, afterMissed] = nearestExpiration(firstDay + DAY, strikeSpot, loadSession)
             nextDay := afterDay
             missed += afterMissed
     step := stepIn > 0 ? stepIn : knownStep()
     if na(step)
-        [nearStep, nearMissed] = stepNear(spot, firstDay, loadSession)
+        [nearStep, nearMissed] = stepNear(strikeSpot, firstDay, loadSession)
         step := nearStep
         missed += nearMissed
-    center := math.round(spot / step) * step
+    center := math.round(strikeSpot / step) * step
     // Within the plan's requests: the 2nd expiration gives up strikes first
     budget = maxRequests - (converted ? 2 : 0) - missed
     itmN := math.min(firstItm, firstOtm)
@@ -678,14 +681,18 @@ if (barstate.islast or barstate.islastconfirmedhistory) and not na(center)
     if showBars
         drawBars(first, withVol, withOi)
 
-    if showLegend
+    coverageSpot = not converted and session.ispremarket ? close : live
+    outsideWindow = math.abs(coverageSpot - center) > firstN * step
+    if showLegend or outsideWindow
         txt = root + " GEX · " + metricIn
         txt += "\nNet GEX " + metricName + " " + str.tostring(firstDte) + "DTE " + money(netOf(bars))
         if not na(next)
             txt += " · " + str.tostring(nextDte) + "DTE " + money(netOf(withVol ? next.vol : next.oi))
         txt += "\n" + str.format_time(now, "MMM d, HH:mm:ss", ET) + " ET · " + str.tostring(counts.get(1)) + "/" + str.tostring(counts.get(0)) + " contracts"
         string warning = ""
-        if counts.get(1) == 0
+        if outsideWindow
+            warning := "Price outside requested strikes: reload TG GEX"
+        else if counts.get(1) == 0
             warning := "No option data for " + root + " " + str.format_time(firstDay, "MMM d", ET)
         else if firstDay < at(timenow, 0, 0)
             warning := "The expiration has changed: reload the chart"
@@ -703,8 +710,11 @@ if (barstate.islast or barstate.islastconfirmedhistory) and not na(center)
             warning := "Spot from the options: " + str.tostring(live, "0.00")
         else if sess != dateOf(timenow)
             warning := "Volume of the last session, " + str.format_time(sessionDay, "MMM d", ET)
-        legend.cell(0, 0, txt, text_color = textColor, text_size = size.small, text_halign = text.align_left, bgcolor = color.new(surface, 12))
+        legend.cell(0, 0, showLegend ? txt : "", text_color = textColor, text_size = size.small, text_halign = text.align_left, bgcolor = showLegend ? color.new(surface, 12) : na)
         legend.cell(0, 1, warning, text_color = warnColor, text_size = size.small, text_halign = text.align_left, bgcolor = warning == "" ? na : color.new(surface, 12))
+
+    else
+        legend.clear(0, 0, 0, 1)
 
     zeroOut := showZero ? zero * ratio : na
     moveHigh := showMove ? (live + move) * ratio : na
