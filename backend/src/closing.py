@@ -378,12 +378,8 @@ class Closer:
         """The legs of a partly filled Open protect what has filled, but also
         what is still to fill: replaced now, the rest would have none; kept,
         what has filled would have two, which could both fill and reverse it."""
-        resting = {t.order.orderId: t for t in self._resting(contract)}
-        for leg in resting.values():
-            entry = resting.get(leg.order.parentId)
-            # With nothing filled yet, its legs protect nothing: they are left alone
-            if leg.order.action == action and entry is not None and entry.orderStatus.filled:
-                raise Refused(_partly_filled(name))
+        if _has_partly_filled_open(self._resting(contract), action):
+            raise Refused(_partly_filled(name))
 
     def _refuse_unreplaceable_stop(self, contract, action: str, name: str):
         """A new stop replaces the holding's underlying stop (spec 69, ticket
@@ -1739,8 +1735,11 @@ class Closer:
     ):
         """An exit never grows past what is held less what the other exits
         already cover (each Bracket or OCA group, its largest order), whichever
-        application placed them: filled together they would reverse it."""
+        application placed them: filled together they would reverse it. Nor at
+        all beside a partly filled Open's legs, which cover what has filled."""
         same = [t for t in trades if t.contract.conId == item.contract.conId]
+        if _has_partly_filled_open(same, action):
+            raise Refused(_partly_filled(name))
         others: dict[tuple, float] = {}
         for t in _active_legs(same, action):
             if t in group:
@@ -2112,10 +2111,23 @@ def _ident(order: Order) -> int:
     return order.permId or order.orderId
 
 
+def _has_partly_filled_open(resting: list[Trade], action: str) -> bool:
+    """Whether any of a contract's resting orders on the closing side is a leg
+    of an Open only partly filled. With nothing filled yet its legs protect
+    nothing, and don't count."""
+    entries = {(t.order.clientId, t.order.orderId): t for t in resting}
+    for leg in resting:
+        order = leg.order
+        entry = entries.get((order.clientId, order.parentId)) if order.parentId else None
+        if order.action == action and entry is not None and entry.orderStatus.filled:
+            return True
+    return False
+
+
 def _active_legs(resting: list[Trade], action: str) -> list[Trade]:
     """The resting orders on the closing side that protect what is held: a leg
     whose parent still rests belongs to an Open that hasn't filled (one that
-    has in part is refused first, `_refuse_if_open_partly_filled`)."""
+    has in part is refused first, `_has_partly_filled_open`)."""
     resting_ids = {t.order.orderId for t in resting}
     return [
         t

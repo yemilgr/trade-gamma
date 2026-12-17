@@ -155,6 +155,44 @@ def test_a_partly_filled_open_is_refused(live, ib):
     assert ib.placed == []
 
 
+@pytest.mark.parametrize("kind", ["LMT", "STP", "TRAIL"])
+def test_an_exit_does_not_grow_beside_a_partly_filled_open(live, ib, held, kind):
+    """Its legs protect what has filled already: both could fill."""
+    target = rest(ib, kind, 2, perm_id=9)
+    entry, *_ = bracket(ib, 5)
+    entry.orderStatus.filled = 2
+
+    response = resize(live, target, 3)
+
+    assert (response.status_code, ib.placed) == (409, [])
+    assert "has a partly filled Open" in response.json()["error"]
+    # Shrinking is never refused
+    assert resize(live, target, 1).status_code == 200
+
+
+def test_nor_beside_one_of_another_application(live, ib, held):
+    target = rest(ib, "STP", 2, perm_id=9)
+    entry, *legs = bracket(ib, 5)
+    entry.orderStatus.filled = 2
+    for trade in (entry, *legs):
+        trade.order.clientId = 99
+    ib.open_orders = [target, entry, *legs]
+
+    response = resize(live, target, 3)
+
+    assert (response.status_code, ib.placed) == (409, [])
+    assert "has a partly filled Open" in response.json()["error"]
+
+
+def test_an_open_that_has_filled_nothing_or_has_no_legs_keeps_no_exit_from_growing(live, ib, held):
+    target = rest(ib, "STP", 2, perm_id=9)
+    bracket(ib, 5)
+    rest(ib, "LMT", 5, "BUY", perm_id=10).orderStatus.filled = 2
+
+    assert resize(live, target, 5).status_code == 200
+    assert target.order.totalQuantity == 5
+
+
 @pytest.mark.parametrize("quantity", [0, -1, 1.5])
 def test_only_a_whole_quantity_of_at_least_one(live, ib, held, quantity):
     assert resize(live, rest(ib), quantity).status_code == 422

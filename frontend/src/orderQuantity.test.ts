@@ -97,6 +97,23 @@ describe("quantityOf", () => {
     expect(quantityOf("7", resizeOf(big.id, account([big]))!)).toEqual({ quantity: 7 });
   });
 
+  test("an exit doesn't grow beside a partly filled Open with legs, whose stop covers what has filled", () => {
+    const own = stop();
+    const opening = (remaining: number) => order({ side: "BUY", limit: 100, qty: 5, remaining });
+    const beside = (entry: OrderRow, ...legs: OrderRow[]) => resizeOf(own.id, account([own, entry, ...legs]))!;
+    const partly = opening(3);
+    const resize = beside(partly, stop({ parent_id: partly.order_id, qty: 5 }));
+    expect(resize.max).toBe(2);
+    expect(quantityOf("3", resize)).toEqual({
+      error: "The holding has a partly filled Open: at most 2 until it fills or is cancelled",
+    });
+    expect(quantityOf("1", resize)).toEqual({ quantity: 1 });
+
+    const unfilled = opening(5);
+    expect(quantityOf("5", beside(unfilled, stop({ parent_id: unfilled.order_id })))).toEqual({ quantity: 5 });
+    expect(quantityOf("5", beside(partly))).toEqual({ quantity: 5 });
+  });
+
   test("the same quantity changes nothing", () => {
     expect(changesQuantity(2, resize)).toBe(false);
     expect(changesQuantity(3, resize)).toBe(true);

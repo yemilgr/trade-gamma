@@ -16,6 +16,9 @@ export type Resize = {
   // The most an exit may be raised to; null for an entry (the Daily Loss
   // Limit is the backend's to check)
   max: number | null
+  // Whether the holding has an Open only partly filled, with legs: the exit
+  // can't grow until it fills or is cancelled
+  openPartlyFilled: boolean
   // The size of the holding an exit closes; null for an entry
   held: number | null
   // What the other stops on that holding already cover
@@ -50,6 +53,14 @@ function covered(orders: OrderRow[], group: OrderRow[], held: PositionRow, side:
   return [...sizes.values()].reduce((sum, size) => sum + size, 0)
 }
 
+// Whether a leg on the closing side hangs from an Open only partly filled: it
+// covers what has filled, so no exit grows beside it
+function hasPartlyFilledOpen(orders: OrderRow[], held: PositionRow, side: string): boolean {
+  const rows = orders.filter((row) => row.con_id === held.id)
+  const filling = new Set(rows.filter((row) => row.order_id !== 0 && left(row) < row.qty).map((row) => row.order_id))
+  return rows.some((row) => row.side === side && row.parent_id !== null && filling.has(row.parent_id))
+}
+
 /** What changing the quantity of the order `id` involves; null once it is gone. */
 export function resizeOf(id: number, account: AccountMessage | null): Resize | null {
   if (!account?.available) return null
@@ -60,12 +71,15 @@ export function resizeOf(id: number, account: AccountMessage | null): Resize | n
   const position = account.positions.find((p) => p.id === row.con_id)
   const closes = position !== undefined && position.qty !== 0 && position.qty > 0 === (row.side === 'SELL')
   const exit = entry === null && closes ? position : null
+  const openPartlyFilled = exit !== null && hasPartlyFilledOpen(account.orders, exit, row.side)
+  const room = exit ? Math.max(Math.abs(exit.qty) - covered(account.orders, rows, exit, row.side), 0) : null
   return {
     row,
     current: left(row),
     rows,
     entry,
-    max: exit ? Math.max(Math.abs(exit.qty) - covered(account.orders, rows, exit, row.side), 0) : null,
+    max: openPartlyFilled ? Math.min(...rows.map(left)) : room,
+    openPartlyFilled,
     held: exit ? Math.abs(exit.qty) : null,
     otherStops: exit
       ? covered(account.orders.filter(stopsLoss), rows, exit, row.side)
@@ -78,7 +92,12 @@ export function quantityOf(text: string, resize: Resize): { quantity: number } |
   const quantity = Number(text.trim())
   if (!/^\d+$/.test(text.trim()) || quantity < 1) return { error: 'Enter a whole number, 1 or more' }
   const raises = resize.rows.some((row) => left(row) < quantity)
-  if (raises && resize.max !== null && quantity > resize.max) return { error: `At most ${resize.max}` }
+  if (raises && resize.max !== null && quantity > resize.max) {
+    if (!resize.openPartlyFilled) return { error: `At most ${resize.max}` }
+    return {
+      error: `The holding has a partly filled Open: at most ${resize.max} until it fills or is cancelled`,
+    }
+  }
   return { quantity }
 }
 
