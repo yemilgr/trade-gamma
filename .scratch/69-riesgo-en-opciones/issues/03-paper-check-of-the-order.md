@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] IB accepts a call and a put with an Underlying stop and a take profit, and TWS shows the condition with the right price and side
+- [x] IB accepts a call and a put with an Underlying stop and a take profit, and TWS shows the condition with the right price and side
 - [x] The status it gives the stop while it waits; the app lists it
 - [x] The underlying crosses the stop: the option is sold and the take profit cancelled
 - [x] ~~The take profit fills: the stop is cancelled~~ No take profit is sent beside it any more: IB held it back (Comments)
@@ -41,3 +41,4 @@
   - **The app went on showing 655.50**: ib_async doesn't copy the conditions of an order it knows already. A quantity changed from the app, or a Close Half, would have sent the old price back to IB. Fixed in `ib_conn.OrderWrapper`, with a test; ticket 06 needs it too, to hear IB confirm a move.
   - A restart with the stop alive: the list names it with its price (655.00 by then) and its holding.
   - With the fix running: the condition changed again in TWS, 655.00 → 654.50, shows in the app without a restart. The quantity then changed from the app, 2 → 1 → 2, also on the order heard back after a restart, and IB keeps 654.50 both times.
+- 2026-12-17: the user confirms that TWS showed the condition right: QQQ, `≤` and the price. Seen for a call; the put's, `≥ 657.85`, was read from IB and it fired there. Every check is done; the index is ticket 07's.
