@@ -79,7 +79,7 @@ export function typeTone(type: string): TypeTone {
   const upper = type.trim().toUpperCase();
   if (upper === "MKT") return "market";
   if (upper === "LMT") return "limit";
-  if (upper === "STOP" || upper.startsWith("STP") || upper.startsWith("TRAIL")) return "stop";
+  if (upper.startsWith("STP") || upper.startsWith("TRAIL")) return "stop";
   return "other";
 }
 
@@ -424,6 +424,16 @@ export function isStop(type: string): boolean {
   return type === "STP" || type === "STP LMT";
 }
 
+/** Whether an order is a stop: by its type, or at a price of its underlying (spec 69). */
+export function isStopOrder(order: OrderRow): boolean {
+  return order.underlying_stop != null || isStop(order.type);
+}
+
+/** What colors an order's type in the orders list. */
+export function orderTone(order: OrderRow): TypeTone {
+  return isStopOrder(order) ? "stop" : typeTone(order.type);
+}
+
 /** What the orders list calls an order's type: IB's, but for an Underlying stop, whose own is any market order's. */
 export function orderType(order: OrderRow): string {
   return order.underlying_stop ? "Stop" : order.type;
@@ -438,7 +448,7 @@ export function orderType(order: OrderRow): string {
 export function legKind(row: OrderRow, inBracket = false): LegKind | null {
   if (row.parent_id === null && !inBracket) return null;
   if (row.type === "LMT") return "profit";
-  if (row.underlying_stop || isStop(row.type) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
+  if (isStopOrder(row) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
   return null;
 }
 

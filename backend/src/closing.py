@@ -350,11 +350,22 @@ class Closer:
         if self._resting_closes(contract):
             raise Refused(f"A Close of {name} is still resting: cancel it in Orders first")
 
+    async def _refuse_unprotectable(self, contract, action: str, name: str):
+        """Refuse to place or replace a protective order on a holding whose
+        other orders could close it too."""
+        self._refuse_if_closing(contract, name)
+        await self._refuse_if_outside_legs(contract, action, name)
+        self._refuse_if_underlying_stop(contract, action, name)
+
     def _refuse_if_underlying_stop(self, contract, action: str, name: str):
         """The holding never has two stops, and what is sent beside its
-        underlying stop isn't paired with it yet (spec 69, ticket 05)."""
-        active = _active_legs(self._resting(contract), action)
-        for trade in _of_kind("underlying_stop", active):
+        underlying stop isn't paired with it yet (spec 69, ticket 05). One
+        under an Open counts as soon as any of it has filled: it will cover it."""
+        resting = self._resting(contract)
+        unfilled = {t.order.orderId for t in resting if not t.orderStatus.filled}
+        for trade in _of_kind("underlying_stop", resting):
+            if trade.order.action != action or trade.order.parentId in unfilled:
+                continue
             raise Refused(
                 f"{name} has an underlying stop "
                 f"({describe_underlying_stop(contract, trade.order)}): cancel it in Orders first"
@@ -523,9 +534,7 @@ class Closer:
                 f"{name}: the holding is {item.position:,} and only whole shares or "
                 "contracts can be protected here; use TWS"
             )
-        self._refuse_if_closing(contract, name)
-        await self._refuse_if_outside_legs(contract, plan.action, name)
-        self._refuse_if_underlying_stop(contract, plan.action, name)
+        await self._refuse_unprotectable(contract, plan.action, name)
         if any(
             kind_of(t.order) == "trail" and t.order.action == plan.action
             for t in self._resting(contract)
@@ -948,9 +957,7 @@ class Closer:
         last = self._last(item)
         try:
             self._check_free(con_id)
-            self._refuse_if_closing(item.contract, _name(item.contract))
-            await self._refuse_if_outside_legs(item.contract, plan.action, _name(item.contract))
-            self._refuse_if_underlying_stop(item.contract, plan.action, _name(item.contract))
+            await self._refuse_unprotectable(item.contract, plan.action, _name(item.contract))
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -1090,9 +1097,7 @@ class Closer:
                 f"{name}: the holding is {item.position:,} and only whole shares or "
                 "contracts can be protected here; use TWS"
             )
-        self._refuse_if_closing(contract, name)
-        await self._refuse_if_outside_legs(contract, plan.action, name)
-        self._refuse_if_underlying_stop(contract, plan.action, name)
+        await self._refuse_unprotectable(contract, plan.action, name)
         last = self._last(item)
         if not last or last <= 0:
             raise Refused(f"No market price for {name} yet")

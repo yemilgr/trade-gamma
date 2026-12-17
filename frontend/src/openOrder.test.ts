@@ -859,6 +859,8 @@ describe("an option's Underlying stop (spec 69)", () => {
     expect(withLiveStop(CALL, 399, null)).toMatchObject({ spot: 399, loss_per_contract: 100, loss_at_stop: 500 });
     expect(withLiveStop(CALL, 396.3, null)).toMatchObject({ loss_per_contract: 12, loss_at_stop: 60 });
     expect(withLiveStop(PUT, 399, -0.5)).toMatchObject({ loss_per_contract: 50, loss_at_stop: 250 });
+    // Half a cent goes up, as in the backend
+    expect(withLiveStop(CALL, 396.5, 0.2507)).toMatchObject({ loss_per_contract: 12.54 });
     // Never over the premium, which is live too
     expect(withLiveStop(withLivePrice(CALL, 0.5), null, null)).toMatchObject({
       cost: 250,

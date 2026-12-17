@@ -32,7 +32,7 @@ import {
   tradeTarget,
   sideTone,
   sortTrades,
-  typeTone,
+  orderTone,
   ACTIVITY_TABS,
   type ActivityTab,
   type DrawerState,
@@ -603,7 +603,7 @@ function OrdersTable({
         )}
       </td>
       <td>
-        <span className={`account-tag account-tag-${typeTone(orderType(row))}`}>
+        <span className={`account-tag account-tag-${orderTone(row)}`}>
           {orderType(row)}
         </span>
       </td>

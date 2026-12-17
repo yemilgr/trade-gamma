@@ -2,7 +2,7 @@
 // with it, how far it may go and what the dialog says. Pure: the backend
 // checks the same and decides.
 
-import { groupOrders, instrumentName, orderName } from './account.ts'
+import { groupOrders, instrumentName, isStopOrder, orderName } from './account.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 export type Resize = {
@@ -22,8 +22,7 @@ export type Resize = {
   otherStops: number
 }
 
-const STOPS = ['STP', 'STP LMT', 'TRAIL']
-const stops = (row: OrderRow) => STOPS.includes(row.type) || row.underlying_stop != null
+const stopsLoss = (row: OrderRow) => isStopOrder(row) || row.type === 'TRAIL'
 
 const left = (row: OrderRow) => row.remaining ?? row.qty
 
@@ -69,7 +68,7 @@ export function resizeOf(id: number, account: AccountMessage | null): Resize | n
     max: exit ? Math.max(Math.abs(exit.qty) - covered(account.orders, rows, exit, row.side), 0) : null,
     held: exit ? Math.abs(exit.qty) : null,
     otherStops: exit
-      ? covered(account.orders.filter(stops), rows, exit, row.side)
+      ? covered(account.orders.filter(stopsLoss), rows, exit, row.side)
       : 0,
   }
 }
@@ -105,7 +104,7 @@ export function alsoChanges(resize: Resize): string | null {
 
 /** What of the holding `quantity` would leave with no stop, when the group has one. */
 export function uncoveredWarning(quantity: number, resize: Resize): string | null {
-  if (resize.held === null || !resize.rows.some(stops)) return null
+  if (resize.held === null || !resize.rows.some(stopsLoss)) return null
   const without = resize.held - resize.otherStops - quantity
   return without > 0 ? `${without} of ${resize.held} would be left without a stop` : null
 }

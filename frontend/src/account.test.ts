@@ -32,6 +32,7 @@ import {
   legKind,
   orderName,
   orderType,
+  orderTone,
   cancelQuestion,
   bracketSummary,
   sortPositions,
@@ -542,7 +543,7 @@ describe("an option's Underlying stop in the orders list (spec 69)", () => {
     expect(orderPrice(call)).toBe("TSLA ≤ 396.00");
     expect(orderName(call)).toBe("Stop · TSLA ≤ 396.00");
     expect(orderName(put)).toBe("Stop · TSLA ≥ 1,400.50");
-    expect(typeTone(orderType(call))).toBe("stop");
+    expect(orderTone(call)).toBe("stop");
   });
 
   test("any other order keeps its type", () => {

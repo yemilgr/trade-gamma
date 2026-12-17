@@ -328,8 +328,9 @@ def _refuse_wrong_side_of_underlying(symbol: str, option: str, spot: float, stop
 def _loss_per_contract(entry: float, delta: float, spot: float, stop: float) -> float:
     """What a contract is estimated to lose with the underlying at the stop, in
     dollars: its delta by the distance, never over the premium (ADR 0028)."""
-    move = abs(delta) * _distance(spot, stop)
-    return round(min(move, entry) * CONTRACT_MULTIPLIER, 2)
+    move = min(abs(delta) * _distance(spot, stop), entry)
+    # Half a cent up, as the page works it out, without the product's noise
+    return math.floor(round(move * CONTRACT_MULTIPLIER * 100, 6) + 0.5) / 100
 
 
 def _refuse_losing_target(symbol: str, side: Side, entry: float, target: float | None):
@@ -785,7 +786,10 @@ class Orders:
         delta = round(chosen.delta, 4)
         underlying_stop, stop_percent = None, config.order_sl_percent
         if typed_stop is not None:
-            assert spot is not None
+            # Read again: the choice can take seconds, and a stop the underlying
+            # has crossed meanwhile would sell what is bought at once
+            spot = await self._spot(contract)
+            _refuse_wrong_side_of_underlying(symbol, request.option, spot, typed_stop)
             loss = _loss_per_contract(entry, delta, spot, typed_stop)
             underlying_stop = UnderlyingStop(
                 typed_stop, contract, request.option == "put", spot, loss

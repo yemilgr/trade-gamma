@@ -152,6 +152,20 @@ def test_the_place_looks_at_the_underlying_again_after_the_preview(client, ib):
     assert ib.placed == []
 
 
+def test_the_underlying_crossing_the_stop_while_a_contract_is_quoted_is_refused(client, ib):
+    quoting = ib.reqMktData
+
+    def falling(contract, *args, **kwargs):
+        if contract.secType == "OPT":
+            ib.snapshot_data["TSLA"] = {"bid": 395.0, "ask": 395.1, "last": 395.0}
+        return quoting(contract, *args, **kwargs)
+
+    ib.reqMktData = falling
+
+    assert "must be below $395.00" in refusal(place(client, quantity=1, underlying_stop=396.0))
+    assert ib.placed == []
+
+
 # --- The preview ----------------------------------------------------------------
 
 
@@ -175,6 +189,15 @@ def test_the_preview_estimates_the_loss_at_the_stop(client, ib, option, stop, pe
     # The premium's stop isn't sent
     assert (body["stop_loss"], body["stop_loss_percent"]) == (None, None)
     assert (body["take_profit"], body["take_profit_percent"]) == (1.4, 40.0)
+
+
+def test_half_a_cent_of_the_loss_goes_up_as_on_the_page(client, ib):
+    # 0.2507 x $0.50 x 100 = $12.535
+    ib.option_data["TSLA 20261022 400C"] = line(0.99, 1.01, 0.2507, volume=2000)
+
+    body = ask(client, quantity=1, underlying_stop=397.5).json()
+
+    assert body["loss_per_contract"] == 12.54
 
 
 def test_the_stop_is_previewed_on_the_cent(client):
@@ -331,3 +354,15 @@ def test_one_under_an_entry_that_has_not_filled_protects_nothing_yet(client, ib)
 
     body = {"kind": "stop", "price": 2.0, "quantity": 4}
     assert client.post(f"/api/protect/{CALL.conId}", json=body).status_code == 200
+
+
+def test_one_under_an_entry_partly_filled_protects_what_filled(client, ib):
+    ib.set_holding(CALL, 2, market_price=3.5, average_cost=300)
+    entry = ib.rest(CALL, Order(action="BUY", orderType="LMT", totalQuantity=5, lmtPrice=3.0))
+    entry.orderStatus.filled = 2
+    ib.rest(CALL, underlying_stop(5, parentId=entry.order.orderId))
+
+    body = {"kind": "stop", "price": 2.0, "quantity": 2}
+    assert REASON in refusal(client.post(f"/api/protect/{CALL.conId}", json=body))
+    assert client.get(f"/api/bracket/{CALL.conId}").json()["eligible"] is False
+    assert len(ib.placed) == 0
