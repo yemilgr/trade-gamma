@@ -207,8 +207,9 @@ export function describeMaxLoss(preview: OpenPreview): string | null {
   return preview.option ? formatDollars(preview.cost) : null
 }
 
-/** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg. */
+/** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg; none goes beside an Underlying stop. */
 export function describeTarget(preview: OpenPreview): string {
+  if (preview.underlying_stop != null) return 'not sent with an Underlying stop'
   const multiple = preview.take_profit_multiple
   if (!multiple || preview.take_profit === null)
     return describeLeg(preview.take_profit, preview.take_profit_percent, 'target')

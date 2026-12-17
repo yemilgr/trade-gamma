@@ -51,7 +51,7 @@ def test_the_stop_sells_at_market_when_the_underlying_crosses_it(client, ib, opt
     response = place(client, option, quantity=5, underlying_stop=stop)
 
     assert response.status_code == 200, response.text
-    (_, entry), (contract, sell), (_, target) = ib.placed
+    (_, entry), (contract, sell) = ib.placed
     assert contract.secType == "OPT"
     assert (sell.action, sell.orderType, sell.totalQuantity, sell.tif) == ("SELL", "MKT", 5, "GTC")
     tsla = ib._stock_con_ids["TSLA"]
@@ -62,24 +62,18 @@ def test_the_stop_sells_at_market_when_the_underlying_crosses_it(client, ib, opt
         False, False, False,
     )  # fmt: skip
     assert sell.orderRef == MARK
-    # It hangs from the entry beside the take profit, which stays on the premium
-    assert sell.parentId == target.parentId == entry.orderId
-    assert (target.orderType, target.lmtPrice) == ("LMT", 1.4)
-    assert [o.transmit for _, o in ib.placed] == [False, False, True]
+    # It hangs from the entry, alone: beside it IB holds a take profit back
+    # for margin, so the settings' isn't sent
+    assert sell.parentId == entry.orderId
+    assert [o.transmit for _, o in ib.placed] == [False, True]
 
 
-def test_without_a_take_profit_the_stop_is_what_activates_the_bracket(serve, ports, ib):
-    with serve(ports.listen(), **(TRADING | {"opt_tp_percent": None})) as client:
-        ready(ib, client)
-        assert place(client, quantity=1, underlying_stop=396.0).status_code == 200
-
-    assert [(o.orderType, o.transmit) for _, o in ib.placed] == [("LMT", False), ("MKT", True)]
-
-
-def test_with_the_field_blank_the_stop_is_the_settings_percent_of_the_premium(client, ib):
+def test_with_the_field_blank_the_legs_are_the_settings_percents_of_the_premium(client, ib):
     assert place(client, quantity=1).status_code == 200
 
-    assert [(o.orderType, o.auxPrice) for _, o in ib.placed][1] == ("STP", 0.8)
+    (_, stop), (_, target) = ib.placed[1:]
+    assert (stop.orderType, stop.auxPrice) == ("STP", 0.8)
+    assert (target.orderType, target.lmtPrice) == ("LMT", 1.4)
     assert all(o.conditions == [] for _, o in ib.placed)
 
 
@@ -186,9 +180,9 @@ def test_the_preview_estimates_the_loss_at_the_stop(client, ib, option, stop, pe
     assert (body["underlying_stop"], body["spot"]) == (stop, 398.0)
     assert (body["loss_per_contract"], body["loss_at_stop"]) == (per_contract, at_stop)
     assert body["cost"] == 500.0
-    # The premium's stop isn't sent
+    # Neither of the premium's legs is sent
     assert (body["stop_loss"], body["stop_loss_percent"]) == (None, None)
-    assert (body["take_profit"], body["take_profit_percent"]) == (1.4, 40.0)
+    assert (body["take_profit"], body["take_profit_percent"]) == (None, None)
 
 
 def test_half_a_cent_of_the_loss_goes_up_as_on_the_page(client, ib):
@@ -240,13 +234,11 @@ def test_each_order_says_the_price_of_the_underlying_it_stops_at(client, ib):
     place(client, quantity=1, underlying_stop=396.0)
     client.portal.call(ib.openOrderEvent.emit, ib.my_trades[-1])
 
-    wait_for(lambda: len(rows(client)) == 3)
+    wait_for(lambda: len(rows(client)) == 2)
     assert [row["underlying_stop"] for row in account_of(client)["orders"] if row["type"] == "MKT"] == [
         {"price": 396.0, "above": False}
     ]
-    assert [row["underlying_stop"] for row in account_of(client)["orders"] if row["type"] == "LMT"] == [
-        None, None,
-    ]  # fmt: skip
+    assert [row["underlying_stop"] for row in account_of(client)["orders"] if row["type"] == "LMT"] == [None]
 
 
 def test_it_is_known_by_its_mark_when_ib_lists_it_again(serve, ports, ib):

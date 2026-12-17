@@ -55,7 +55,7 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 12. As a trader with a Risk set, the stop blank and no `Stop loss %`, I want each contract counted at its whole premium and the Open accepted, since a bought option can't lose more.
 13. As a trader using Ctrl+Shift+C / Ctrl+Shift+P, I want the rules of a blank stop, so that the instant Open keeps working and is still sized by the Risk.
 14. As a trader, I want the Underlying stop to replace the `Stop loss %` one when I type it, so that a holding has a single stop and the premium's can't take me out first.
-15. As a trader, I want the take profit to stay a limit on the premium at `Take profit %`, and to cancel the stop when it fills, and the stop to cancel it.
+15. As a trader, I want no take profit sent beside an Underlying stop, and the dialog to say so, since IB holds it back for margin and it would never fill (ticket 03).
 16. As a trader with automatic contract selection, I want a contract whose loss per contract is over the Risk left out and the next best one taken, so that no contract is bought over the Risk.
 17. As a trader, I want the Open refused when no contract fits the Risk, with a reason that says so.
 18. As a trader with manual selection, I want the contract I picked refused when one alone is over the Risk, with both amounts in the reason.
@@ -86,8 +86,8 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 37. As a trader, I want to move the stop past where the underlying was when I entered, so that I can protect a profit.
 38. As a trader, I want the orders list to read `Stop · TSLA ≤ 396.00` (`≥` for a put), so that I don't take it for a plain market order.
 39. As a trader, I want BE Stop, BE Trail, and a stop or a trailing stop placed on the contract's chart to replace the Underlying stop, with a notice that says so, so that there is never more than one stop.
-40. As a trader, I want Bracket to offer only the take profit while an Underlying stop rests.
-41. As a trader, I want to add a take profit beside an Underlying stop, with both cancelling each other and the stop still watching the same price.
+40. As a trader, I want Bracket refused while an Underlying stop rests, with the reason.
+41. As a trader, I want a take profit beside an Underlying stop refused, with the reason, so that I don't count on an exit that IB holds back.
 42. As a trader, I want Close to cancel the Underlying stop, Close Half to shrink it, and its quantity to be changeable like any order's.
 43. As a trader, I want the app to recognise the stop after it restarts or IB reconnects.
 44. As a trader, I want the companion to know the holding has a stop at a price of the underlying, so that it doesn't say I have none.
@@ -117,7 +117,7 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 - **Dimensionado**, solo con la cantidad en blanco. Con Riesgo: `floor(riesgo $ / pérdida por contrato)`, sin ruido de coma flotante, y luego el mínimo con lo que pagan el Presupuesto (si está fijado) y el poder de compra (si IB lo da). Sin Presupuesto fijado, el Riesgo dimensiona solo con el otro tope. Sin Riesgo: el Presupuesto, como hoy.
 - **Selección.** Con Riesgo y cantidad en blanco, los filtros del contrato ganan uno: un contrato cuya pérdida supera el Riesgo queda fuera (`risk $138 > $100`), y cuenta en el resumen de por qué no cabe ninguno. La puntuación no cambia. Un contrato elegido a mano que no lo pasa se rechaza. El contrato que la vista previa recuerda para el envío depende también del stop y del Riesgo.
 - **La tabla de la selección manual** no aplica este filtro, porque se pide antes de que haya un stop: el rechazo llega con la vista previa.
-- **Patas.** Con Underlying stop, la pata de stop del Bracket es la del subyacente y la de `Stop loss %` no se envía. El take profit no cambia.
+- **Patas.** Con Underlying stop, la pata de stop del Bracket es la del subyacente y la de `Stop loss %` no se envía. El take profit tampoco: IB lo retiene por margen junto a una venta condicionada (ticket 03, ADR 0028).
 - **Sin tope por gamma ni tiempo.** Solo delta, a propósito: ver Further Notes.
 
 ### La orden
@@ -132,7 +132,7 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 
 - El Underlying stop cuenta como **el stop de la tenencia** para todas las acciones sobre ella. Es un tercer tipo en el lado de la pérdida, junto al stop y al trailing.
 - BE Stop, BE Trail y la Orden de protección de stop o trailing lo sustituyen con el orden de operaciones del ADR 0017 (cancelar, esperar, enviar el stop primero, restaurar si falla). Las vistas previas y los avisos lo nombran (`replaces the underlying stop at 396.00`).
-- Añadir un take profit lo reenvía en pareja (ADR 0020), con su condición. El Bracket pendiente no ofrece la pata de stop.
+- Añadir un take profit, o un Bracket, se rechaza mientras el Underlying stop está en reposo: IB retendría el take profit por margen (ticket 03).
 - **Mover el precio** usa el mismo camino que los demás, pero el precio es del subyacente: va a centavo y su lado se comprueba contra el precio actual del subyacente, no contra el precio medio de la tenencia. Sin precio del subyacente, se rechaza.
 - La Cantidad no se recalcula al moverlo.
 
@@ -157,7 +157,7 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 - **1. Los endpoints contra el IB falso**, que es el principal.
   - *Apertura* (como los tests de Apertura de opciones y los de Riesgo en acciones): cada fila de la tabla de arriba, en call y put; delta frente al tope de la prima; lado equivocado y stop que redondea sobre el spot; `stop_price` en opciones y `underlying_stop` en acciones; net liquidation desconocido; los dos topes y cuál gana; sin Presupuesto; cantidad escrita; Riesgo apagado con stop; contrato descartado por Riesgo y el siguiente elegido; ninguno cabe; elegido a mano; índice; línea del log.
   - *La orden*: condición, contrato vigilado, dirección, marca, y que con Underlying stop no sale la pata de `Stop loss %`.
-  - *Sobre la tenencia* (como los tests de protección, break-even, Bracket, Cierre, precio y cantidad de las órdenes): mover el precio y su lado; BE Stop, BE Trail, stop y trailing lo sustituyen, y lo restauran si falla el nuevo; **añadir un take profit lo reenvía con su condición**; Close lo cancela; Close Half y el cambio de cantidad conservan la condición; ninguna orden con la marca sale sin ella.
+  - *Sobre la tenencia* (como los tests de protección, break-even, Bracket, Cierre, precio y cantidad de las órdenes): mover el precio y su lado; BE Stop, BE Trail, stop y trailing lo sustituyen, y lo restauran si falla el nuevo; **añadir un take profit se rechaza**; Close lo cancela; Close Half y el cambio de cantidad conservan la condición; ninguna orden con la marca sale sin ella.
   - *Cuenta y companion*: la fila de la orden lleva su precio y dirección; el companion ve el stop.
 - **2. Los ajustes** (como los del Riesgo de acciones): lectura, rango, vacío, anulación.
 - **3. Los modelos puros de la página**: la Apertura (lectura del campo, recálculo en vivo, textos, Confirm bloqueado), las líneas de orden (línea en el subyacente, rango del arrastre, varias opciones, ninguna en el gráfico del contrato), la lista de órdenes y el Bracket pendiente (sin pata de stop).
@@ -189,7 +189,7 @@ Con la posición abierta, el stop se ve como una línea en el gráfico del subya
 
   Ignorar la gamma exagera la pérdida por movimiento, y ese margen compensa más o menos la primera hora de paso del tiempo. Sin corregir, la fórmula con gamma da pérdidas negativas con un stop lejano.
 - **Dónde se queda corta.** Con stops muy ceñidos, sobre todo en 0DTE y si tardan en saltar, o si cae la volatilidad implícita. Un hueco de apertura o un subyacente que se mueve muy rápido también pierden más. Por eso el diálogo marca la pérdida como estimada y enseña aparte la prima total, y conviene tener fijado el Presupuesto.
-- **Sin comprobar con IB**, para un ticket final en PAPER con el usuario:
+- **Sin comprobar con IB** al escribir el spec (lo que se ha visto está en los comentarios del ticket 03), para un ticket final en PAPER con el usuario:
   1. acepta la venta a mercado condicionada como pata de un Bracket de opciones, junto al take profit;
   2. qué estado le da mientras espera, y si la cuenta la lista como viva;
   3. al activarse cancela el take profit, y al revés, en el Bracket y en la pareja reenviada;

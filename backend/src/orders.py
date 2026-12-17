@@ -848,17 +848,23 @@ class Orders:
         timing.done()
         entry = _option_price(chosen.mid, index)
         tick = option_tick(entry, index)
-        underlying_stop, stop_percent = None, config.order_sl_percent
+        underlying_stop = None
+        stop_percent, target_percent = config.order_sl_percent, config.order_tp_percent
         if typed_stop is not None:
             # Read again: the choice can take seconds, and a stop the underlying
             # has crossed meanwhile would sell what is bought at once
             spot = await self._spot(contract)
             _refuse_wrong_side_of_underlying(symbol, request.option, spot, typed_stop)
             underlying_stop = UnderlyingStop(typed_stop, contract, request.option == "put", spot)
-            # The holding's only stop: the settings' isn't sent
-            stop_percent = None
+            # The only leg: the holding has no other stop, and beside this one
+            # IB holds a take profit back for margin, as a short sale, so it
+            # would never fill (spec 69, ticket 03)
+            stop_percent = target_percent = None
         stop_loss, take_profit = leg_prices(
-            "long", entry, replace(config, order_sl_percent=stop_percent), tick
+            "long",
+            entry,
+            replace(config, order_sl_percent=stop_percent, order_tp_percent=target_percent),
+            tick,
         )
         loss = loss_of(chosen)
         sizing = self._sized_contracts(
@@ -876,7 +882,7 @@ class Orders:
                 "con_id": bought.conId,
             },
             stop_loss_percent=stop_percent,
-            take_profit_percent=config.order_tp_percent,
+            take_profit_percent=target_percent,
             tick=tick,
             risk=risk,
             sizing=sizing,

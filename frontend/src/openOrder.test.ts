@@ -809,8 +809,8 @@ describe("an option's Underlying stop (spec 69)", () => {
     cost: 500,
     stop_loss: null,
     stop_loss_percent: null,
-    take_profit: 1.4,
-    take_profit_percent: 40,
+    take_profit: null,
+    take_profit_percent: null,
     option: { expiration: "2026-12-18", strike: 400, right: "C", delta: 0.4, con_id: 9 },
     underlying_stop: 396,
     spot: 398,
@@ -849,6 +849,12 @@ describe("an option's Underlying stop (spec 69)", () => {
     expect(describeStopLoss(PUT)).toBe("TSLA ≥ $400.00 · $2.00 away");
     expect(describeLossAtStop(CALL)).toBe("≈ $400.00");
     expect(describeMaxLoss(CALL)).toBe("$500.00");
+  });
+
+  test("the take profit's line says it isn't sent beside one", () => {
+    expect(describeTarget(CALL)).toBe("not sent with an Underlying stop");
+    expect(describeTarget({ ...PLAIN, take_profit: 1.4, take_profit_percent: 40 })).toBe("$1.40 · +40%");
+    expect(describeTarget(PLAIN)).toBe("--");
   });
 
   test("with none, the stop is the premium's", () => {
