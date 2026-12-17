@@ -24,6 +24,7 @@ from .contracts import INDICES
 from .market_session import EXTENDED, Session, limit_past, outside_rth, works_outside
 from .models import multiplier
 from .options import on_tick, option_tick
+from .protective import CLOSE_REF, Kind, duplicate, identity_of, kind_of, on_loss_side
 from .refused import Refused
 from .timing import OrderTiming
 from .rejections import WARNING_CODES
@@ -53,17 +54,11 @@ ACCEPTED = {"Filled", "Cancelled", "ApiCancelled"}
 # The order types whose price can be changed from the chart, and the order
 # field that holds it: a limit's price, a stop's trigger
 PRICE_FIELDS = {"LMT": "lmtPrice", "STP": "auxPrice", "STP LMT": "auxPrice"}
-# A stop, and the form it has outside regular hours (spec 66)
-STOP_TYPES = ("STP", "STP LMT")
-# The protective orders on the loss side, sent before a take profit
-LOSS_SIDE_TYPES = (*STOP_TYPES, "TRAIL")
 # The order types whose quantity can be changed (ADR 0019)
-RESIZE_TYPES = ("LMT", *STOP_TYPES, "TRAIL", "MKT")
+RESIZE_TYPES = ("LMT", "STP", "STP LMT", "TRAIL", "MKT")
 
-# The orderRef of a Close outside regular hours, a limit that can rest: it
-# tells it from a take profit
-CLOSE_REF = "tk:close"
-# How long such a Close is given to fill before it's told as still resting
+# How long a Close outside regular hours is given to fill before it's told as
+# still resting
 CLOSE_FILL_SECONDS = 3.0
 
 
@@ -95,7 +90,7 @@ def routable(contract):
 def _at(trade: Trade, field: str, price: float) -> Order:
     """A copy of the trade's order with its price (`field`) at `price`; a stop
     limit's limit keeps its distance to the trigger."""
-    moved = copy.copy(trade.order)
+    moved = duplicate(trade.order)
     if moved.orderType == "STP LMT" and field == "auxPrice":
         limit = price + moved.lmtPrice - moved.auxPrice
         contract = trade.contract
@@ -511,7 +506,7 @@ class Closer:
         self._refuse_if_closing(contract, name)
         await self._refuse_if_outside_legs(contract, plan.action, name)
         if any(
-            t.order.orderType == "TRAIL" and t.order.action == plan.action
+            kind_of(t.order) == "trail" and t.order.action == plan.action
             for t in self._resting(contract)
         ):
             raise Refused("Already trailing")
@@ -521,11 +516,7 @@ class Closer:
     def _stop_legs(self, contract, action: str) -> list[Trade]:
         """This client's resting stops on the closing side that protect what is
         held (a stop under an Open that hasn't filled does not)."""
-        return [
-            t
-            for t in _active_legs(self._resting(contract), action)
-            if t.order.orderType in STOP_TYPES
-        ]
+        return _of_kind("stop", _active_legs(self._resting(contract), action))
 
     async def _move_stops(self, stops: list[Trade], price: float, name: str) -> list[int]:
         """Resend each stop with its trigger at `price`; the take profit is
@@ -774,11 +765,7 @@ class Closer:
         }
 
     def _take_profits(self, contract, plan: "BreakEven") -> list[Trade]:
-        return [
-            t
-            for t in _active_legs(self._resting(contract), plan.action)
-            if _is_take_profit(t)
-        ]
+        return _of_kind("take_profit", _active_legs(self._resting(contract), plan.action))
 
     # --- Protective orders from the chart (spec 37, ADR 0010) -----------------
 
@@ -1068,10 +1055,8 @@ class Closer:
         protect the holding."""
         active = _active_legs(self._resting(contract), plan.action)
         return (
-            [t for t in active if t.order.orderType in STOP_TYPES],
-            [t for t in active if t.order.orderType == "TRAIL"],
-            [t for t in active if _is_take_profit(t)],
-        )
+            _of_kind("stop", active), _of_kind("trail", active), _of_kind("take_profit", active)
+        )  # fmt: skip
 
     async def _check_protect(self, item, plan: "BreakEven", kind: str):
         contract = item.contract
@@ -1131,21 +1116,21 @@ class Closer:
             await self._cancel_replaced(replaced, contract, name, last)
         order.ocaGroup, order.ocaType = group, 1
         sends = [(order, what)] + [
-            (_copy_order(t, group, last), f"the {_KINDS.get(t.order.orderType, 'order')}")
+            (_copy_order(t, group, last), f"the {_noun(t)}")
             for t in adopted
         ]
         if extended:
             for new, _ in sends:
                 outside_rth(new, self.offset())
         # The stop side first: it shortens the time the holding has no stop
-        sends.sort(key=lambda s: s[0].orderType not in LOSS_SIDE_TYPES)
+        sends.sort(key=lambda s: not on_loss_side(s[0]))
         sent: list[Trade] = []
         for new, label in sends:
             try:
                 sent.append(await self._send(contract, new, name, label))
             except OrderFailed as failed:
                 await self._drop_failed(failed, name)
-                if new.orderType not in LOSS_SIDE_TYPES and sent:
+                if not on_loss_side(new) and sent:
                     # The stop side is all sent and works: kept, the take
                     # profit is lost rather than put back beside it
                     raise Refused(f"{failed}{_kept(sent, adopted)}") from failed
@@ -1223,10 +1208,10 @@ class Closer:
         # parent) come back without it: put back together, they share a new
         # group, else a stop and a take profit could both fill
         loose = [t for t in cancelled if not t.order.ocaGroup]
-        sides = {t.order.orderType in LOSS_SIDE_TYPES for t in loose}
+        sides = {on_loss_side(t.order) for t in loose}
         together = self._new_group(contract) if len(sides) == 2 else None
         for old in cancelled:
-            what = _KINDS.get(old.order.orderType, "order")
+            what = _noun(old)
             group = together if together and not old.order.ocaGroup else None
             try:
                 await self._send(contract, _copy_order(old, group, last), name, f"the restored {what}")
@@ -1477,7 +1462,7 @@ class Closer:
         self.ib.orderStatusEvent += on_status
         self.ib.errorEvent += on_error
         try:
-            new = copy.copy(order)
+            new = duplicate(order)
             for key, changed in {**(changes or {}), field: value}.items():
                 setattr(new, key, changed)
             new.transmit = True  # legs of a Bracket were placed untransmitted
@@ -1591,7 +1576,7 @@ class Closer:
         def turn(t: Trade) -> int:
             if t is entry:
                 return 0 if increasing else 3
-            return 1 if t.order.orderType in LOSS_SIDE_TYPES else 2
+            return 1 if on_loss_side(t.order) else 2
 
         last = self._last(item) if item is not None else None
 
@@ -1721,17 +1706,17 @@ class Closer:
             if leg.order.parentId != order.orderId or leg.order.clientId != order.clientId:
                 continue
             up = leg.order.action == "SELL"
-            if leg.order.orderType == "LMT":
+            kind = kind_of(leg.order)
+            if kind == "take_profit":
                 other = leg.order.lmtPrice
                 bad = price >= other if up else price <= other
-                what = "take profit"
-            elif leg.order.orderType in STOP_TYPES:
+            elif kind == "stop":
                 other = leg.order.auxPrice
                 bad = price <= other if up else price >= other
-                what = "stop loss"
             else:
                 continue
             if bad:
+                what = "take profit" if kind == "take_profit" else "stop loss"
                 raise Refused(
                     f"The entry of {name} can't be moved to {price:,.2f}: its {what} at "
                     f"{other:,.2f} would be on the wrong side of it"
@@ -1857,7 +1842,7 @@ class Closer:
                     log.info("Cancelling %s [%s] on %s", leg.order.orderType, leg.order.orderId, name)
                     continue
                 # IB confirms a modify by updating the resting order: send a copy
-                smaller = copy.copy(leg.order)
+                smaller = duplicate(leg.order)
                 smaller.totalQuantity = size
                 smaller.transmit = True  # SL legs were placed untransmitted
                 settle.expect(smaller.orderId)
@@ -1933,8 +1918,6 @@ class BreakEven:
 
 
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
-# What each protective order type is called in a message
-_KINDS = {"STP": "stop", "STP LMT": "stop", "TRAIL": "trailing stop", "LMT": "take profit"}
 
 
 def _name(contract) -> str:
@@ -1946,9 +1929,15 @@ def _check_kind(kind: str):
         raise Refused(f"Unknown protective order: {kind}")
 
 
-def _is_take_profit(trade: Trade) -> bool:
-    """A resting limit on the closing side that isn't a Close of this app."""
-    return trade.order.orderType == "LMT" and trade.order.orderRef != CLOSE_REF
+def _of_kind(kind: Kind, legs: list[Trade]) -> list[Trade]:
+    """The legs that are the holding's stops, trailing stops or take profits."""
+    return [t for t in legs if kind_of(t.order) == kind]
+
+
+def _noun(trade: Trade) -> str:
+    """What an order is called in a message."""
+    kind = kind_of(trade.order)
+    return _LABELS[kind] if kind else "order"
 
 
 def _asleep(orders: list[Trade], extended: Session | None) -> bool:
@@ -1993,8 +1982,9 @@ def _active_legs(resting: list[Trade], action: str) -> list[Trade]:
 
 
 def _copy_order(trade: Trade, group: str | None, last: float | None = None) -> Order:
-    """A new order like the trade's (type, prices, TIF, outside RTH) for what
-    is left of it, with no `parentId`, in `group` (None: the OCA group it had).
+    """A new order like the trade's (type, prices, TIF, outside RTH, conditions
+    and reference) for what is left of it, with no `parentId`, in `group` (None:
+    the OCA group it had).
     A trailing stop starts where it has trailed to, as far as `last` tells:
     the more protective of its stop price and `last` less its distance."""
     old = trade.order
@@ -2008,6 +1998,7 @@ def _copy_order(trade: Trade, group: str | None, last: float | None = None) -> O
         outsideRth=old.outsideRth,
         ocaGroup=old.ocaGroup if group is None else group,
         ocaType=old.ocaType if group is None else 1,
+        **identity_of(old),
     )
     if old.orderType == "TRAIL":
         order.trailStopPrice = _trailed_to(trade, last)
@@ -2040,8 +2031,7 @@ def _kinds(trades: list[Trade]) -> str:
     """`stop`, `stops and the take profit`…: what the orders are, for a message."""
     counts: dict[str, int] = {}
     for t in trades:
-        kind = _KINDS.get(t.order.orderType, "order")
-        counts[kind] = counts.get(kind, 0) + 1
+        counts[_noun(t)] = counts.get(_noun(t), 0) + 1
     return " and the ".join(k if n == 1 else f"{k}s" for k, n in counts.items())
 
 
@@ -2069,7 +2059,7 @@ def _uncovered_notice(uncovered: int, size: int, name: str) -> str:
 
 def _labels(trades: list[Trade]) -> list[str]:
     """What each order is, for a preview's `resends`."""
-    return [_KINDS.get(t.order.orderType, "order") for t in trades]
+    return [_noun(t) for t in trades]
 
 
 def _resent_notice(resent: list[Trade]) -> str:
@@ -2085,10 +2075,10 @@ def _kept(sent: list[Trade], adopted: list[Trade]) -> str:
     was sent: what stays, and whether the holding is left with no take profit
     or which of its take profits were not resent."""
     text = f"; the new {_kinds(sent)} {'stays' if len(sent) == 1 else 'stay'} in place"
-    targets = [t for t in sent if t.order.orderType == "LMT"]
+    targets = _of_kind("take_profit", sent)
     if not targets:
         return text + "; the holding has no take profit now"
-    lost = sum(1 for t in adopted if t.order.orderType == "LMT") - len(targets)
+    lost = len(_of_kind("take_profit", adopted)) - len(targets)
     if lost > 0:
         text += f"; {lost} take profit{'s' if lost > 1 else ''} {'were' if lost > 1 else 'was'} not resent"
     return text
@@ -2101,6 +2091,6 @@ def _put_back(cancelled: list[Trade], lost: list[tuple[Trade, str]]) -> str:
         verb = "was" if len(cancelled) == 1 else "were"
         return f"; the {_kinds(cancelled)} {verb} put back"
     problems = "; ".join(text for _, text in lost)
-    if any(t.order.orderType in LOSS_SIDE_TYPES for t, _ in lost):
+    if any(on_loss_side(t.order) for t, _ in lost):
         return f"; the holding has NO stop now; {problems}"
     return f"; the take profit was not put back; {problems}"

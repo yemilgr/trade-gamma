@@ -1,10 +1,7 @@
 """A ticker's holdings as the companion's briefing says them (spec 57): built
 field by field from the account message, so no account number or balance goes."""
 
-# Closing orders that stop a loss, and those that take a profit; MIT and LIT
-# trigger as a take profit, at their stop price
-LOSS_STOP_TYPES = ("STP", "STP LMT", "TRAIL", "TRAIL LIMIT")
-TOUCH_TYPES = ("MIT", "LIT")
+from .protective import kind_of_row
 
 
 def _contract(row: dict) -> str:
@@ -32,10 +29,11 @@ def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
         if order["con_id"] != held["id"] or order["side"] != closing or order["parent_id"] in pending:
             continue
         quantity = order["remaining"]
-        if order["type"] in LOSS_STOP_TYPES:
-            trailing = order["type"].startswith("TRAIL")
+        kind = kind_of_row(order)
+        if kind in ("stop", "trail"):
+            trailing = kind == "trail"
             stops.append({"price": order["stop"], "quantity": quantity, "trailing": trailing})
-        elif order["type"] == "LMT" or order["type"] in TOUCH_TYPES:
+        elif kind == "take_profit":
             price = order["limit"] if order["type"] == "LMT" else order["stop"]
             takes.append({"price": price, "quantity": quantity})
     return stops, takes

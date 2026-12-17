@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every copy of an order that is sent again carries its conditions (and what IB needs with them) and its reference
-- [ ] The copy has conditions of its own: changing them leaves the resting order as it was
-- [ ] An order resent as a Close (the Close's reference) is still told from a take profit, and an Open's from its legs, so that the fill marks don't change
-- [ ] Each place that asks whether a resting order is the holding's stop, trailing stop or take profit asks the same one
-- [ ] pytest through the endpoints against the fake IB, with a conditional order resting on a holding: adopted beside a new take profit, shrunk, resized and put back, its condition is there each time
-- [ ] The existing suites pass untouched
+- [x] Every copy of an order that is sent again carries its conditions (and what IB needs with them) and its reference
+- [x] The copy has conditions of its own: changing them leaves the resting order as it was
+- [x] An order resent as a Close (the Close's reference) is still told from a take profit, and an Open's from its legs, so that the fill marks don't change
+- [x] Each place that asks whether a resting order is the holding's stop, trailing stop or take profit asks the same one
+- [x] pytest through the endpoints against the fake IB, with a conditional order resting on a holding: adopted beside a new take profit, shrunk, resized and put back, its condition is there each time
+- [x] The existing suites pass untouched
