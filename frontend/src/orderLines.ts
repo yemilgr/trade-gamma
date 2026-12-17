@@ -1,11 +1,13 @@
 // Order lines (spec 32, ADR 0007; spec 34): the account's live orders with a
 // price on the contract a contract chart shows, or on the stock of a ticker
-// chart, as lines that can be dragged to a new price. Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
+// chart, as lines that can be dragged to a new price; and an option's
+// Underlying stop on its underlying's chart (spec 69). Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
-import { formatPrice, isStop } from './account.ts'
+import { formatPrice, instrumentName, isStop } from './account.ts'
 import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
+import { underlyingStopProblem } from './openOrder.ts'
 import { groupRowsOf } from './orderQuantity.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
@@ -33,6 +35,11 @@ export type OrderLine = {
   resizable: boolean
   // What it cancels with: its OCA group, else its Bracket's parent; null on its own
   group: string | null
+  // An Underlying stop's (spec 69), on its underlying's chart: whose price it
+  // is, its contract (`400 C`) and whether it stops a put, over that price;
+  // null for any other line
+  underlying: { symbol: string; contract: string; above: boolean } | null
+  // Of an Underlying stop, without its side: that is rangeAt's
   range: PriceRange
   // The tick at its price, and whether the option is an index's (always false for a stock)
   tick: number
@@ -101,7 +108,7 @@ const NAMES: Record<OrderRole, string> = {
 function lockReason(order: OrderRow, stale: boolean): string | null {
   if (stale) return 'IB is not connected'
   if (order.modifiable) return null
-  if (order.type !== 'LMT' && !isStop(order.type)) return 'Only a limit or a stop order can be changed here'
+  if (!order.underlying_stop && order.type !== 'LMT' && !isStop(order.type)) return 'Only a limit or a stop order can be changed here'
   if (order.order_id === 0) return 'Placed in TWS: change its price there'
   return 'Placed by another application: only the master API client can change it'
 }
@@ -150,9 +157,14 @@ function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefi
   return { min: MIN_PRICE, max: strictlyBelow(reference, index) }
 }
 
+/** A line's quantity as its label ends: `2`, or `5 × 400 C` for an Underlying stop, whose contract isn't the chart's. */
+export function quantityLabel(line: Pick<OrderLine, 'quantity' | 'underlying'>): string {
+  return line.underlying ? `${line.quantity} × ${line.underlying.contract}` : String(line.quantity)
+}
+
 /** A line's label with the price it is shown at (`TP 4.20 · 2`). */
-export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity'>, price: number): string {
-  return `${line.prefix} ${formatPrice(price)} · ${line.quantity}`
+export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying'>, price: number): string {
+  return `${line.prefix} ${formatPrice(price)} · ${quantityLabel(line)}`
 }
 
 /**
@@ -190,6 +202,39 @@ export function stockLines(symbol: string, account: AccountMessage | null): Orde
   return build(orders, account, held, symbol, false)
 }
 
+/**
+ * The Underlying stops of the options on a ticker (spec 69), as lines of the
+ * ticker's chart, newest first: one per order, at the price of the underlying
+ * it waits for, on the cent. With or without the holding: its entry may rest.
+ */
+export function underlyingStopLines(symbol: string, account: AccountMessage | null): OrderLine[] {
+  if (!account?.available) return []
+  return account.orders
+    .flatMap((order) => {
+      const stop = order.underlying_stop
+      if (!stop || order.underlying !== symbol) return []
+      return [
+        {
+          ...common(order, account.stale),
+          price: stop.price,
+          role: 'sl' as const,
+          prefix: LABELS.sl,
+          name: instrumentName(order),
+          underlying: { symbol, contract: `${order.strike} ${order.right}`, above: stop.above },
+          range: { min: MIN_PRICE, max: null },
+          tick: MIN_PRICE,
+          index: false,
+        },
+      ]
+    })
+    .sort((a, b) => b.id - a.id)
+}
+
+/** All the lines of a ticker's chart, newest first: its shares' and its options' Underlying stops. */
+export function tickerLines(symbol: string, account: AccountMessage | null): OrderLine[] {
+  return [...stockLines(symbol, account), ...underlyingStopLines(symbol, account)].sort((a, b) => b.id - a.id)
+}
+
 // A holding's average entry price per unit, and its side
 export type HeldEntry = { price: number; long: boolean }
 
@@ -212,6 +257,19 @@ export function heldEntry(
   return { price: held.avg_price, long: held.qty > 0 }
 }
 
+// What a line has whatever its price is of
+function common(order: OrderRow, stale: boolean) {
+  const reason = lockReason(order, stale)
+  return {
+    id: order.id,
+    quantity: order.remaining ?? order.qty,
+    modifiable: reason === null,
+    lockReason: reason,
+    resizable: order.resizable && !stale,
+    group: order.oca_group ?? (order.parent_id === null ? null : `parent:${order.parent_id}`),
+  }
+}
+
 function build(
   orders: OrderRow[],
   account: Extract<AccountMessage, { available: true }>,
@@ -225,18 +283,13 @@ function build(
     .map((order) => {
       const price = (order.stop ?? order.limit)!
       const role = roleOf(order)
-      const reason = lockReason(order, account.stale)
       return {
-        id: order.id,
+        ...common(order, account.stale),
         price,
         role,
         prefix: role === 'other' ? order.type : LABELS[role],
-        quantity: order.remaining ?? order.qty,
         name,
-        modifiable: reason === null,
-        lockReason: reason,
-        resizable: order.resizable && !account.stale,
-        group: order.oca_group ?? (order.parent_id === null ? null : `parent:${order.parent_id}`),
+        underlying: null,
         range: rangeOf(order, account.orders, held, index),
         tick: optionTick(price, index),
         index,
@@ -267,8 +320,23 @@ export function stacked(lines: readonly OrderLine[]): Placed[] {
   })
 }
 
+/**
+ * Where a line may go with its underlying at `spot`: an Underlying stop stays
+ * short of it (under it, or over it for a put), as
+ * protective.refuse_wrong_side_of_underlying has it. With no price heard it is
+ * left to the backend, which asks IB for one. Any other line's is its own.
+ */
+export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
+  if (line.underlying === null || spot === null) return line.range
+  return line.underlying.above
+    ? { min: strictlyAbove(spot, false), max: null }
+    : { min: MIN_PRICE, max: strictlyBelow(spot, false) }
+}
+
 // What the line may not go to, in words
-function outsideReason(line: OrderLine, price: number): string | null {
+function outsideReason(line: OrderLine, price: number, spot: number | null): string | null {
+  if (line.underlying !== null && spot !== null)
+    return underlyingStopProblem(line.underlying.symbol, price, spot, line.underlying.above)
   const { min, max } = line.range
   const limit = line.role === 'tp' || line.role === 'lmt'
   const what = `${limit ? 'A take profit' : 'A stop loss'} on ${line.name}`
@@ -284,12 +352,18 @@ function outsideReason(line: OrderLine, price: number): string | null {
 /**
  * Where a line is while dragged to a raw price: snapped to the tick, held at
  * the edge of its side, and, if the pointer went past it, why it can't go.
+ * `spot`: the price of the chart's ticker now, which an Underlying stop's side
+ * is judged by.
  */
-export function priceDrag(line: OrderLine, raw: number): { price: number; outside: string | null } {
+export function priceDrag(
+  line: OrderLine,
+  raw: number,
+  spot: number | null = null,
+): { price: number; outside: string | null } {
   const snapped = Math.max(snapToTick(raw, line.index), MIN_PRICE)
-  const { min, max } = line.range
+  const { min, max } = rangeAt(line, spot)
   const price = Math.min(Math.max(snapped, min ?? snapped), max ?? Infinity)
-  return { price, outside: price === snapped ? null : outsideReason(line, snapped) }
+  return { price, outside: price === snapped ? null : outsideReason(line, snapped, spot) }
 }
 
 export type DropOutcome =
@@ -298,9 +372,9 @@ export type DropOutcome =
   | { kind: 'rejected'; reason: string }
 
 /** What letting go at a raw price does: nothing, send the new price, or reject it. */
-export function dropOutcome(line: OrderLine, raw: number): DropOutcome {
+export function dropOutcome(line: OrderLine, raw: number, spot: number | null = null): DropOutcome {
   if (!line.modifiable) return { kind: 'none' }
-  const { price, outside } = priceDrag(line, raw)
+  const { price, outside } = priceDrag(line, raw, spot)
   if (outside !== null) return { kind: 'rejected', reason: outside }
   if (price === line.price) return { kind: 'none' }
   return { kind: 'send', price, from: line.price }
@@ -314,24 +388,35 @@ export function dragStarted(from: { x: number; y: number }, to: { x: number; y: 
   return Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_PIXELS
 }
 
+// What the texts call the order
+function nounOf(line: OrderLine): string {
+  return line.underlying ? 'underlying stop' : NAMES[line.role]
+}
+
 /** The LIVE confirmation's question. */
 export function moveQuestion(line: OrderLine, price: number): string {
-  return `Move the ${NAMES[line.role]} on ${line.name} from ${formatPrice(line.price)} to ${formatPrice(price)}?`
+  return `Move the ${nounOf(line)} on ${line.name} from ${formatPrice(line.price)} to ${formatPrice(price)}?`
 }
 
-/** The notice for a change the backend (or the model) rejected: the line is back where it was. */
-export function rejectionNotice(line: OrderLine, reason: string): string {
-  return `Couldn't move the ${NAMES[line.role]} on ${line.name}: ${reason}`
+/**
+ * The notice for a change the backend (or the model) rejected: the line is
+ * back where it was. An Underlying stop's says from where and, when it was
+ * sent, to what `price`.
+ */
+export function rejectionNotice(line: OrderLine, reason: string, price?: number): string {
+  const from = line.underlying ? ` from ${formatPrice(line.price)}` : ''
+  const to = line.underlying && price !== undefined ? ` to ${formatPrice(price)}` : ''
+  return `Couldn't move the ${nounOf(line)} on ${line.name}${from}${to}: ${reason}`
 }
 
-/** The stock lines of each of the symbols (spec 34), one entry per distinct symbol. */
-export function stockLinesBySymbol(
+/** The lines of each of the symbols' charts, one entry per distinct symbol. */
+export function tickerLinesBySymbol(
   symbols: readonly string[],
   account: AccountMessage | null,
 ): Map<string, OrderLine[]> {
   const bySymbol = new Map<string, OrderLine[]>()
   for (const symbol of symbols) {
-    if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, stockLines(symbol, account))
+    if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, tickerLines(symbol, account))
   }
   return bySymbol
 }

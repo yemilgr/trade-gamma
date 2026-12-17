@@ -15,6 +15,7 @@ import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from operator import attrgetter
 
 from ib_async import IB, LimitOrder, MarketOrder, Order, Trade
 from ib_async.util import UNSET_DOUBLE
@@ -27,13 +28,17 @@ from .options import on_tick, option_tick
 from .protective import (
     CLOSE_REF,
     Kind,
+    at_underlying_price,
     describe_underlying_stop,
     duplicate,
     identity_of,
     kind_of,
     on_loss_side,
     refuse_unconditioned,
+    refuse_wrong_side_of_underlying,
     send,
+    underlying_price_of,
+    underlying_stop_of,
 )
 from .refused import Refused
 from .timing import OrderTiming
@@ -74,10 +79,11 @@ CLOSE_FILL_SECONDS = 3.0
 
 def modifiable(order, client_id: int) -> bool:
     """Whether this connection can change the order's price: one with a single
-    price, with a client id (a TWS order has none until that client binds it),
-    its own or, as the master client (ID 0), anyone's."""
+    price (an underlying stop's is the underlying's), with a client id (a TWS
+    order has none until that client binds it), its own or, as the master
+    client (ID 0), anyone's."""
     return (
-        order.orderType in PRICE_FIELDS
+        (order.orderType in PRICE_FIELDS or underlying_price_of(order) is not None)
         and order.orderId != 0
         and (order.clientId == client_id or client_id == 0)
     )
@@ -175,6 +181,7 @@ class Closer:
         session: Callable[[], Awaitable[Session]] | None = None,
         price: Callable[[object, str], Awaitable[float]] | None = None,
         offset: Callable[[], float] = lambda: 0.5,
+        underlying_price: Callable[[str], Awaitable[float]] | None = None,
     ):
         self.ib = ib
         # IB's live P&L of a holding (`AccountStream.live_unrealized`): the
@@ -190,6 +197,9 @@ class Closer:
         self.session = session
         self.price = price
         self.offset = offset
+        # The price of a ticker now, which an underlying stop's is checked
+        # against; raises with none
+        self.underlying_price = underlying_price
         # Tells the pages an order of ours IB turned down without an error
         # (`Rejections.report`)
         self.reject = reject
@@ -1390,11 +1400,12 @@ class Closer:
 
     async def change_price(self, order_id: int, price: float) -> dict:
         """Resend a live order with only its price changed (spec 32, ADR 0007):
-        a limit's price or a stop's trigger, snapped to the tick. Quantity,
-        side, type and the rest of its Bracket are untouched. `order_id` is the
-        one the orders list shows. Refused when this connection can't modify
-        it, the price is on the wrong side for a take profit or a stop loss,
-        or IB doesn't take the change."""
+        a limit's price or a stop's trigger, snapped to the tick, or the price
+        of the underlying an underlying stop waits for, to the cent (spec 69).
+        Quantity, side, type and the rest of its Bracket are untouched.
+        `order_id` is the one the orders list shows. Refused when this
+        connection can't modify it, the price is on the wrong side for a take
+        profit or a stop loss, or IB doesn't take the change."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         lock = self._changing.setdefault(order_id, asyncio.Lock())
@@ -1415,7 +1426,8 @@ class Closer:
         order, contract = target.order, target.contract
         name = contract.localSymbol or contract.symbol
         field = PRICE_FIELDS.get(order.orderType)
-        if field is None:
+        watching = underlying_price_of(order) is not None
+        if field is None and not watching:
             raise Refused(f"A {order.orderType} order has no single price to change here")
         if order.orderId == 0:
             raise Refused(
@@ -1426,32 +1438,51 @@ class Closer:
                 f"The order on {name} belongs to another application: IB only lets the "
                 "master API client (client ID 0) change it; set IB_CLIENT_ID=0 or change it in TWS"
             )
-        tick = option_tick(price, contract.symbol in INDICES) if contract.secType == "OPT" else 0.01
+        premium = contract.secType == "OPT" and not watching
+        tick = option_tick(price, contract.symbol in INDICES) if premium else 0.01
         snapped = on_tick(price, tick)
         if snapped <= 0:
             raise Refused("The price must be above zero")
-        if snapped == getattr(order, field):
+        price_of = underlying_price_of if watching else attrgetter(field)
+        if snapped == price_of(order):
             return {"order_id": order.orderId, "price": snapped}
-        self._refuse_wrong_side(target, trades, snapped, name)
-
-        moved = _at(target, field, snapped)
-        changes = {"lmtPrice": moved.lmtPrice} if order.orderType == "STP LMT" else None
-        await self._resend(target, field, snapped, "price", name, changes)
+        if watching:
+            await self._refuse_wrong_side_of_underlying(target, snapped)
+            moved = at_underlying_price(target.order, snapped)
+        else:
+            self._refuse_wrong_side(target, trades, snapped, name)
+            moved = _at(target, field, snapped)
+        await self._resend(target, moved, price_of, "price", name)
         return {"order_id": order.orderId, "price": snapped}
+
+    async def _refuse_wrong_side_of_underlying(self, target: Trade, price: float):
+        """An underlying stop stays short of the underlying's price now, not of
+        what the holding cost: it may go past where the underlying was at the
+        entry, to keep a profit."""
+        if self.underlying_price is None:
+            raise Refused("There is no price of the underlying to check the stop against")
+        symbol = target.contract.symbol
+        spot = await self.underlying_price(symbol)
+        # A snapshot takes up to 11 s: it may have fired, or been cancelled
+        stop = underlying_stop_of(target.order)
+        if target.isDone() or stop is None:
+            raise Refused("That order is no longer open")
+        refuse_wrong_side_of_underlying(symbol, stop["above"], spot, price)
 
     async def _resend(
         self,
         trade: Trade,
-        field: str,
-        value: float,
+        new: Order,
+        read: Callable[[Order], float | None],
         what: str,
         name: str,
-        changes: dict | None = None,
     ):
-        """Send a live order again with `field` at `value` (and `changes`) and
-        wait for IB to take it; refused when it turns it down or says nothing.
-        `what` names the field in the refusal."""
+        """Send a live order again as `new`, a copy of it with something
+        changed, and wait for IB to take it: to show what `read` finds in
+        `new`. Refused when it turns it down or says nothing. `what` names what
+        changed in the refusal."""
         order = trade.order
+        value = read(new)
 
         def same_order(t: Trade) -> bool:
             return t.order.orderId == order.orderId and t.order.clientId == order.clientId
@@ -1464,7 +1495,7 @@ class Closer:
         placed: list[Trade] = []
 
         def on_open(t: Trade):
-            if same_order(t) and getattr(t.order, field) == value:
+            if same_order(t) and read(t.order) == value:
                 seen["value"] = True
 
         def on_status(t: Trade):
@@ -1483,20 +1514,17 @@ class Closer:
                 seen["error"] is not None
                 or seen["done"]
                 or seen["value"]
-                or any(t.isDone() or getattr(t.order, field) == value for t in known())
+                or any(t.isDone() or read(t.order) == value for t in known())
             )
 
         self.ib.openOrderEvent += on_open
         self.ib.orderStatusEvent += on_status
         self.ib.errorEvent += on_error
         try:
-            new = duplicate(order)
-            for key, changed in {**(changes or {}), field: value}.items():
-                setattr(new, key, changed)
             new.transmit = True  # legs of a Bracket were placed untransmitted
             log.info(
                 "Changing %s [%s] on %s: %s %s -> %s",
-                order.orderType, order.orderId, name, field, getattr(order, field), value,
+                order.orderType, order.orderId, name, what, read(order), value,
             )
             placed.append(send(self.ib, routable(trade.contract), new))
             confirmed = await self._wait_until(settled, CANCEL_ORDER_TIMEOUT_SECONDS)
@@ -1609,10 +1637,11 @@ class Closer:
         last = self._last(item) if item is not None else None
 
         async def resize(t: Trade, total: float):
-            changes = {}
+            resized = duplicate(t.order)
+            resized.totalQuantity = total
             if t.order.orderType == "TRAIL":
-                changes["trailStopPrice"] = _trailed_to(t, last)
-            await self._resend(t, "totalQuantity", total, "quantity", name, changes)
+                resized.trailStopPrice = _trailed_to(t, last)
+            await self._resend(t, resized, attrgetter("totalQuantity"), "quantity", name)
 
         done: list[tuple[Trade, float]] = []
         for t in sorted(pending, key=turn):

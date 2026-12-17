@@ -44,7 +44,7 @@ from .options import (
     tally,
     unavailable_measures,
 )
-from .protective import underlying_stop_order
+from .protective import refuse_wrong_side_of_underlying, underlying_stop_order
 from .refused import Refused
 from .sent_bracket import SentBracket
 from .timing import OrderTiming, Timing as _Timing
@@ -336,17 +336,6 @@ def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None
     where = "below" if side == "long" else "above"
     raise Refused(
         f"{symbol}: stop ${stop:,.2f} must be {where} the entry ${entry:,.2f} for a {side}"
-    )
-
-
-def _refuse_wrong_side_of_underlying(symbol: str, option: str, spot: float, stop: float):
-    """Refuse an underlying stop at or past the underlying's price: it would
-    fire at once. A call loses as the underlying falls, a put as it rises."""
-    if stop < spot if option == "call" else stop > spot:
-        return
-    where = "below" if option == "call" else "above"
-    raise Refused(
-        f"{symbol}: underlying stop ${stop:,.2f} must be {where} ${spot:,.2f} for a {option}"
     )
 
 
@@ -784,7 +773,7 @@ class Orders:
         if typed_stop is not None:
             spot = await self._spot(contract)
             timing.stage("spot")
-            _refuse_wrong_side_of_underlying(symbol, request.option, spot, typed_stop)
+            refuse_wrong_side_of_underlying(symbol, request.option == "put", spot, typed_stop)
         # What the choice depends on: the same key, the same contract
         key = (
             symbol, request.option, message["mode"], config.opt_min_volume, config.opt_min_delta,
@@ -857,7 +846,7 @@ class Orders:
             # Read again: the choice can take seconds, and a stop the underlying
             # has crossed meanwhile would sell what is bought at once
             spot = await self._spot(contract)
-            _refuse_wrong_side_of_underlying(symbol, request.option, spot, typed_stop)
+            refuse_wrong_side_of_underlying(symbol, request.option == "put", spot, typed_stop)
             underlying_stop = UnderlyingStop(typed_stop, contract, request.option == "put", spot)
             # The only leg: the holding has no other stop, and beside this one
             # IB holds a take profit back for margin, as a short sale, so it
@@ -1112,6 +1101,11 @@ class Orders:
                 for day, rows in sorted(expirations.items())
             ],
         } | iv
+
+    async def underlying_price(self, symbol: str) -> float:
+        """The price of a ticker now, as an Open with an underlying stop takes
+        it; refused with none."""
+        return await self._spot(await self.contracts.underlying(symbol))
 
     async def _spot(self, contract: Contract) -> float:
         """The underlying's price: from the line the chart already streams if

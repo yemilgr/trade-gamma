@@ -21,7 +21,11 @@ import {
   stacked,
   stockLines,
   heldEntry,
-  stockLinesBySymbol,
+  tickerLines,
+  tickerLinesBySymbol,
+  underlyingStopLines,
+  quantityLabel,
+  rangeAt,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
 
@@ -477,10 +481,10 @@ describe("settle", () => {
   });
 });
 
-describe("stockLinesBySymbol: one entry per chart's symbol", () => {
+describe("tickerLinesBySymbol: one entry per chart's symbol", () => {
   test("repeated and empty symbols give a single entry or none", () => {
     const limit = order({ ...SHARES, qty: 100, limit: 152 });
-    const by = stockLinesBySymbol(["SPY", "QQQ", "SPY", ""], account([limit], []));
+    const by = tickerLinesBySymbol(["SPY", "QQQ", "SPY", ""], account([limit], []));
     expect([...by.keys()]).toEqual(["SPY", "QQQ"]);
     expect(by.get("SPY")?.map((line) => line.id)).toEqual([limit.id]);
     expect(by.get("QQQ")).toEqual([]);
@@ -599,5 +603,135 @@ describe("linked lines: a stop loss and a take profit that cancel each other", (
     const [c, d] = [order({ oca_group: "b" }), stop({ oca_group: "b" })];
     expect(ids([a, b, c, d]).sort((x, y) => x[0] - y[0])).toEqual([[a.id, b.id], [c.id, d.id]]);
     expect(ids([order({ oca_group: "c" }), order(), stop()])).toEqual([]);
+  });
+});
+
+describe("underlyingStopLines: an option's Underlying stop on its underlying's chart", () => {
+  const TSLA = { symbol: "TSLA", underlying: "TSLA", strike: 400, con_id: 400400 };
+  // As IB rests it: a market order, with no price of its own
+  const stop = (over: Partial<OrderRow> = {}) =>
+    order({
+      ...TSLA, type: "MKT", limit: null, stop: null, status: "PreSubmitted", qty: 5, parent_id: 900,
+      underlying_stop: { price: 396, above: false }, ...over,
+    });
+  const held = position({ ...TSLA, id: 400400, qty: 5, avg_price: 1 });
+  const lineOf = (row: OrderRow, over: Partial<AccountMessage> = {}) =>
+    underlyingStopLines("TSLA", { ...account([row], [held]), ...over } as AccountMessage)[0];
+  const put = () => stop({ strike: 396, right: "P", underlying_stop: { price: 400, above: true } });
+
+  test("a call's is its Bracket's SL, with the contract beside the quantity", () => {
+    const line = lineOf(stop());
+    expect(lineLabel(line, line.price)).toBe("SL 396.00 · 5 × 400 C");
+    expect(quantityLabel(line)).toBe("5 × 400 C");
+    expect(line).toMatchObject({ role: "sl", name: "TSLA 06 Nov 26 400 C", modifiable: true, resizable: true });
+  });
+
+  test("a put's, partly filled, with half a dollar in its strike", () => {
+    const line = lineOf({ ...put(), strike: 397.5, remaining: 2 });
+    expect(lineLabel(line, line.price)).toBe("SL 400.00 · 2 × 397.5 P");
+  });
+
+  test("the other lines' labels have no contract", () => {
+    const [line] = orderLines(TARGET, account([order()]));
+    expect(quantityLabel(line)).toBe("2");
+  });
+
+  test("one per order, with several contracts of the same underlying and of no other", () => {
+    const rows = [stop(), put(), stop({ strike: 405 }), stop({ symbol: "SPY", underlying: "SPY" })];
+    expect(underlyingStopLines("TSLA", account(rows, [held])).map((line) => line.id)).toEqual([
+      rows[2].id, rows[1].id, rows[0].id,
+    ]);
+    expect(underlyingStopLines("TSLA", null)).toEqual([]);
+  });
+
+  test("it is drawn while its entry rests, with nothing held", () => {
+    const entry = order({ ...TSLA, side: "BUY", type: "LMT", limit: 1, qty: 5 });
+    const leg = stop({ parent_id: entry.order_id });
+    expect(tickerLines("TSLA", account([entry, leg], [])).map((line) => line.id)).toEqual([leg.id]);
+  });
+
+  test("it sits beside the lines of the ticker's shares, newest first", () => {
+    const shares = { symbol: "TSLA", sec_type: "STK", underlying: "TSLA", expiry: null, strike: null, right: null };
+    const older = order({ ...shares, limit: 410 });
+    const ours = stop();
+    const newer = order({ ...shares, limit: 420 });
+    const lines = tickerLines("TSLA", account([older, ours, newer], [held]));
+    expect(lines.map((line) => line.id)).toEqual([newer.id, ours.id, older.id]);
+    expect(stockLines("TSLA", account([older, ours, newer], [held]))).toHaveLength(2);
+  });
+
+  test("none on the contract's chart, whose scale is the premium", () => {
+    const target = { conId: 400400, name: "TSLA 06 Nov 26 400 C", symbol: "TSLA" };
+    expect(orderLines(target, account([stop()], [held]))).toEqual([]);
+  });
+
+  test("a conditional order placed in TWS has no line", () => {
+    expect(underlyingStopLines("TSLA", account([stop({ underlying_stop: null })], [held]))).toEqual([]);
+  });
+
+  test("locked with the account stale, or when another application placed it", () => {
+    expect(lineOf(stop(), { stale: true })).toMatchObject({
+      modifiable: false, resizable: false, lockReason: "IB is not connected",
+    });
+    expect(lineOf(stop({ modifiable: false })).lockReason).toMatch(/another application/);
+    expect(dropOutcome(lineOf(stop({ modifiable: false })), 397, 398)).toEqual({ kind: "none" });
+  });
+
+  test("a call's stays a cent under the underlying's price now, wherever that goes", () => {
+    const line = lineOf(stop());
+    expect(rangeAt(line, 398)).toEqual({ min: 0.01, max: 397.99 });
+    expect(rangeAt(line, 398.004)).toEqual({ min: 0.01, max: 398 });
+    // Past where it was at the entry, and past the option's average price
+    expect(rangeAt(line, 405)).toEqual({ min: 0.01, max: 404.99 });
+    expect(dropOutcome(line, 403.004, 405)).toEqual({ kind: "send", price: 403, from: 396 });
+  });
+
+  test("a put's stays a cent over it", () => {
+    expect(rangeAt(lineOf(put()), 398)).toEqual({ min: 398.01, max: null });
+  });
+
+  test("the same drag is outside once the underlying crosses it", () => {
+    const line = lineOf(stop());
+    expect(priceDrag(line, 397.5, 398)).toEqual({ price: 397.5, outside: null });
+    expect(priceDrag(line, 397.5, 397)).toEqual({
+      price: 396.99,
+      outside: "TSLA: underlying stop $397.50 must be below $397.00 for a call",
+    });
+    expect(dropOutcome(lineOf(put()), 398, 398)).toEqual({
+      kind: "rejected",
+      reason: "TSLA: underlying stop $398.00 must be above $398.00 for a put",
+    });
+  });
+
+  test("with no price of the underlying here, the backend is the one that decides", () => {
+    expect(dropOutcome(lineOf(stop()), 420, null)).toEqual({ kind: "send", price: 420, from: 396 });
+  });
+
+  test("an index's goes to the cent, not on its options' nickel", () => {
+    const line = underlyingStopLines("SPX", account([
+      stop({ symbol: "SPX", underlying: "SPX", strike: 5000, underlying_stop: { price: 4990, above: false } }),
+    ]))[0];
+    expect(priceDrag(line, 4991.234, 5000).price).toBe(4991.23);
+  });
+
+  test("the LIVE question and the notices name the contract and both prices", () => {
+    const line = lineOf(stop());
+    expect(moveQuestion(line, 397)).toBe("Move the underlying stop on TSLA 06 Nov 26 400 C from 396.00 to 397.00?");
+    expect(rejectionNotice(line, "IB did not confirm", 397)).toBe(
+      "Couldn't move the underlying stop on TSLA 06 Nov 26 400 C from 396.00 to 397.00: IB did not confirm",
+    );
+    // Dropped on the wrong side: the reason says where
+    const { reason } = dropOutcome(line, 400, 398) as { reason: string };
+    expect(rejectionNotice(line, reason)).toBe(
+      "Couldn't move the underlying stop on TSLA 06 Nov 26 400 C from 396.00: " +
+        "TSLA: underlying stop $400.00 must be below $398.00 for a call",
+    );
+  });
+
+  test("a move waits until the account shows its new price", () => {
+    const row = stop();
+    const pending = [{ id: row.id, price: 397 }];
+    expect(settle(pending, [lineOf(row)])).toBe(pending);
+    expect(settle(pending, [lineOf({ ...row, underlying_stop: { price: 397, above: false } })])).toEqual([]);
   });
 });

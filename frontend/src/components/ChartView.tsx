@@ -1274,6 +1274,7 @@ export function ChartView({
         onCloseChart={onClose && (() => onClose(index))}
         onNeedEarlier={needEarlier}
         orderLines={linesShown ? orderLines : NO_ORDER_LINES}
+        livePrice={inContract ? null : (ofTicker?.spot ?? null)}
         orderPending={linesShown ? orderPending : NO_MOVES}
         fillMarks={placedMarks}
         onOrderMove={onOrderMove}

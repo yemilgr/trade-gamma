@@ -220,6 +220,9 @@ type Props = {
   // A contract chart's order lines (spec 32), none on a ticker's, and the move
   // waiting for the account to show it, which keeps its line where it was dropped
   orderLines: OrderLine[]
+  // The live price of the ticker, whatever profile is shown: what an option's
+  // Underlying stop is kept on its side of while dragged; null until one is heard
+  livePrice: number | null
   orderPending: readonly PendingMove[]
   // The fill marks (spec 33) drawn on its candles
   fillMarks: readonly PlacedMark[]
@@ -749,6 +752,15 @@ function placeCandleTimes({ series, bubbles, heatmap, drawings }: Chart, interva
   drawings.setCandles(candles)
 }
 
+// An order line being dragged, and the raw price under the pointer
+type HeldLine = { line: OrderLine; raw: number }
+
+/** Draw the line dragged where it may be, with the ticker at `spot`. */
+function showHeldLine(primitive: OrderLinesPrimitive, { line, raw }: HeldLine, spot: number | null) {
+  const { price, outside } = priceDrag(line, raw, spot)
+  primitive.setDrag({ id: line.id, price, outside: outside !== null })
+}
+
 /** The spot label's color: that of the candle in progress, up or down, as TradingView's last price. */
 function spotColor({ allCandles }: Chart): string {
   const last = allCandles.at(-1)
@@ -842,6 +854,7 @@ export function GexChart({
   onCrosshair,
   onNeedEarlier,
   orderLines,
+  livePrice,
   orderPending,
   fillMarks,
   onOrderMove,
@@ -904,12 +917,13 @@ export function GexChart({
     onDrawingSelect,
     onDrawingChange,
   })
-  // Whether the pointer holds an order line right now
+  // Whether the pointer holds an order line right now, and the one it drags
   const pressingOrderRef = useRef(false)
+  const orderDragRef = useRef<HeldLine | null>(null)
   // The order lines' handlers go by the latest of them too
-  const orderPropsRef = useRef({ orderLines, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize })
+  const orderPropsRef = useRef({ livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize })
   useEffect(() => {
-    orderPropsRef.current = { orderLines, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize }
+    orderPropsRef.current = { livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize }
   })
   // The armed protective order, which the pointer's handlers go by too
   const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
@@ -1108,6 +1122,7 @@ export function GexChart({
       null
     const stopOrderDrag = () => {
       orderPress = null
+      orderDragRef.current = null
       pressingOrderRef.current = false
       holdChart(false)
       container.style.cursor = ''
@@ -1393,8 +1408,8 @@ export function GexChart({
           const raw = series.coordinateToPrice(here.y)
           if (raw === null) return
           orderPress.raw = raw
-          const { price, outside } = priceDrag(orderPress.line, raw)
-          orderPrimitive.setDrag({ id: orderPress.line.id, price, outside: outside !== null })
+          orderDragRef.current = { line: orderPress.line, raw }
+          showHeldLine(orderPrimitive, orderDragRef.current, orderPropsRef.current.livePrice)
           container.style.cursor = 'ns-resize'
         }
         return
@@ -1516,8 +1531,8 @@ export function GexChart({
         // for a new one, elsewhere it does nothing
         if (!started && onQuantity) orderPropsRef.current.onOrderResize(line)
         if (!started || raw === null) return
-        const outcome = dropOutcome(line, raw)
-        const { onOrderMove, onOrderRejected } = orderPropsRef.current
+        const { livePrice: spot, onOrderMove, onOrderRejected } = orderPropsRef.current
+        const outcome = dropOutcome(line, raw, spot)
         if (outcome.kind === 'send') {
           // Stays where it was dropped until the account shows the new price
           orderPrimitive.setDrag({ id: line.id, price: outcome.price, outside: false })
@@ -1712,6 +1727,11 @@ export function GexChart({
   useEffect(() => {
     if (!pressingOrderRef.current) chartRef.current?.orderLines.setDrag(null)
   }, [orderPending])
+  // The limit of an Underlying stop moves with the price, the pointer still
+  useEffect(() => {
+    const current = chartRef.current
+    if (current && orderDragRef.current) showHeldLine(current.orderLines, orderDragRef.current, livePrice)
+  }, [livePrice])
 
   // Another theme or font: the colors read again and given to the chart as it is,
   // which neither reloads nor moves the view. The ones the data effects

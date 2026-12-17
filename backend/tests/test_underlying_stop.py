@@ -359,3 +359,182 @@ def test_one_under_an_entry_partly_filled_protects_what_filled(client, ib):
     assert REASON in refusal(client.post(f"/api/protect/{CALL.conId}", json=body))
     assert client.get(f"/api/bracket/{CALL.conId}").json()["eligible"] is False
     assert len(ib.placed) == 0
+
+
+# --- Moving it (ticket 06) --------------------------------------------------------
+
+
+PUT = Option("TSLA", "20261106", 396, "P", "SMART", "100", "USD", conId=396396)
+
+
+def move(client, price, order_id=1):
+    return client.put(f"/api/orders/{order_id}/price", json={"price": price})
+
+
+@pytest.fixture
+def resting(ib, client):
+    """Four calls held at 3.00, with only their Underlying stop at 396.00 and TSLA at 398."""
+    ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
+    return ib.rest(CALL, underlying_stop(permId=1, parentId=7, ocaGroup="7", ocaType=3), "PreSubmitted")
+
+
+def test_moving_it_changes_only_the_price_of_its_condition(client, ib, resting):
+    before = resting.order.conditions[0]
+
+    response = move(client, 397.254)
+
+    # To the cent
+    assert response.status_code == 200, response.text
+    assert response.json() == {"order_id": resting.order.orderId, "price": 397.25}
+    [(contract, sent)] = ib.placed
+    assert contract.conId == CALL.conId
+    assert sent.conditions == [
+        PriceCondition(isMore=False, price=397.25, conId=76792991, exch="SMART")
+    ]
+    assert (sent.orderId, sent.permId, sent.parentId) == (resting.order.orderId, 1, 7)
+    assert (sent.action, sent.orderType, sent.totalQuantity, sent.tif) == ("SELL", "MKT", 4, "GTC")
+    assert (sent.ocaGroup, sent.ocaType, sent.orderRef) == ("7", 3, MARK)
+    assert (sent.conditionsIgnoreRth, sent.conditionsCancelOrder) == (False, False)
+    assert sent.transmit is True
+    # The resting order's own condition was never touched: IB's answer replaced it
+    assert before.price == 396.0
+
+
+def test_it_can_go_past_where_the_underlying_was_at_the_entry(client, ib, resting):
+    """Over the option's average price and over the 398 it was bought at: only
+    the underlying's price now counts."""
+    ib.snapshot_data["TSLA"] = {"bid": 404.95, "ask": 405.05, "last": 405.0}
+
+    assert move(client, 403.0).status_code == 200
+    assert resting.order.conditions[0].price == 403.0
+
+
+@pytest.mark.parametrize("price", [398.0, 397.996, 400.0])
+def test_a_calls_stop_at_or_over_the_underlyings_price_is_refused(client, ib, resting, price):
+    cents = f"{round(price, 2):.2f}"
+
+    assert refusal(move(client, price)) == (
+        f"TSLA: underlying stop ${cents} must be below $398.00 for a call"
+    )
+    assert ib.placed == []
+
+
+def test_a_puts_stop_is_kept_over_the_underlyings_price(client, ib):
+    ib.set_holding(PUT, 4, market_price=3.5, average_cost=300)
+    order = underlying_stop(price=400.0, permId=1)
+    order.conditions[0].isMore = True
+    stop = ib.rest(PUT, order)
+
+    assert refusal(move(client, 397.0)) == (
+        "TSLA: underlying stop $397.00 must be above $398.00 for a put"
+    )
+    assert ib.placed == []
+    assert move(client, 398.5).status_code == 200
+    assert (stop.order.conditions[0].price, stop.order.conditions[0].isMore) == (398.5, True)
+
+
+def test_it_is_judged_by_the_underlying_while_its_entry_rests_too(client, ib):
+    """Not by the entry, whose price is the premium."""
+    entry = ib.rest(CALL, Order(action="BUY", orderType="LMT", totalQuantity=4, lmtPrice=1.0, permId=2))
+    stop = ib.rest(CALL, underlying_stop(permId=1, parentId=entry.order.orderId))
+
+    assert move(client, 397.0).status_code == 200
+    assert stop.order.conditions[0].price == 397.0
+    assert "must be below $398.00" in refusal(move(client, 399.0))
+
+
+def test_without_a_price_of_the_underlying_it_is_not_moved(client, ib, resting):
+    ib.snapshot_data["TSLA"] = {}
+
+    assert "No price available for TSLA" in refusal(move(client, 397.0))
+    assert ib.placed == []
+
+
+@pytest.mark.parametrize("price", [0, -1, 0.001])
+def test_it_is_not_moved_to_no_price(client, ib, resting, price):
+    assert refusal(move(client, price)) == "The price must be above zero"
+    assert ib.placed == []
+
+
+def test_the_price_it_has_is_answered_without_asking_ib(client, ib, resting):
+    ib.snapshot_requests.clear()
+
+    assert move(client, 396.004).json() == {"order_id": resting.order.orderId, "price": 396.0}
+    assert ib.placed == [] and "TSLA" not in ib.snapshot_requests
+
+
+def test_an_index_stop_goes_on_the_cent_not_on_the_options_tick(client, ib):
+    ib.snapshot_data["SPX"] = {"last": 5000.0}
+    call = Option("SPX", "20261106", 5000, "C", "SMART", "100", "USD", conId=5000, tradingClass="SPXW")
+    stop = ib.rest(call, underlying_stop(price=4990.0, permId=1))
+
+    assert move(client, 4991.23).json()["price"] == 4991.23
+    assert stop.order.conditions[0].price == 4991.23
+
+
+def test_one_that_ends_while_the_underlying_is_priced_is_not_sent(client, ib, resting):
+    """It fired, or a Close cancelled it."""
+    pricing = ib.reqTickersAsync
+
+    async def fired(*contracts):
+        resting.orderStatus.status = "Filled"
+        return await pricing(*contracts)
+
+    ib.reqTickersAsync = fired
+
+    assert refusal(move(client, 397.0)) == "That order is no longer open"
+    assert ib.placed == []
+
+
+def test_one_that_lost_its_condition_is_not_moved(client, ib, resting):
+    resting.order.conditions = []
+
+    assert "no single price" in refusal(move(client, 397.0))
+    assert ib.placed == []
+
+
+def test_one_of_another_application_is_not_moved(client, ib, resting):
+    resting.order.clientId = 99
+    ib.open_orders = [resting]
+
+    assert "client ID 0" in refusal(move(client, 397.0))
+    assert ib.placed == []
+
+
+def test_a_move_ib_does_not_take_is_refused_and_it_stays(client, ib, resting, monkeypatch):
+    monkeypatch.setattr("src.closing.CANCEL_ORDER_TIMEOUT_SECONDS", 0.2)
+    ib.ignores_modifications = True
+
+    assert "did not confirm the new price" in refusal(move(client, 397.0))
+    assert resting.order.conditions[0].price == 396.0
+
+
+def test_a_move_ib_rejects_says_why(client, ib, resting):
+    ib.modification_error = (201, "Order rejected - reason: conditions")
+
+    assert "IB rejected the new price" in refusal(move(client, 397.0))
+    assert resting.order.conditions[0].price == 396.0
+
+
+def test_a_move_ib_confirms_only_by_an_event_is_taken(client, ib, resting):
+    ib.modifies_by_event = True
+
+    assert move(client, 397.0).status_code == 200
+
+
+def test_the_orders_list_says_it_can_be_moved(serve, ports, ib):
+    ours, lost = make_trade(CALL, perm_id=1), make_trade(CALL, perm_id=2)
+    theirs, foreign = make_trade(CALL, perm_id=3), make_trade(CALL, perm_id=4)
+    ours.order = underlying_stop(permId=1, orderId=5, clientId=11)
+    lost.order = underlying_stop(permId=2, orderId=6, clientId=11)
+    lost.order.conditions = []
+    # A conditional order with no mark, and another application's
+    theirs.order = underlying_stop(ref="", permId=3, orderId=7, clientId=11)
+    foreign.order = underlying_stop(permId=4, orderId=8, clientId=99)
+    ib.open_orders = [ours, lost, theirs, foreign]
+
+    with serve(ports.listen()) as client:
+        wait_for(lambda: len(account_of(client).get("orders") or []) == 4)
+        movable = {row["id"]: row["modifiable"] for row in account_of(client)["orders"]}
+
+    assert movable == {1: True, 2: False, 3: False, 4: False}

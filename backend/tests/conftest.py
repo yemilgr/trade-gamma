@@ -363,12 +363,15 @@ class FakeIB:
                     stale = Trade(contract, copy.copy(trade.order), trade.orderStatus, [], [])
                     trade.order.lmtPrice = order.lmtPrice
                     trade.order.auxPrice = order.auxPrice
+                    # As ib_conn.OrderWrapper hears them back
+                    trade.order.conditions = copy.deepcopy(order.conditions)
                     self.openOrderEvent.emit(trade)
                     return stale
                 if not self.ignores_modifications:
                     trade.order.totalQuantity = order.totalQuantity
                     trade.order.lmtPrice = order.lmtPrice
                     trade.order.auxPrice = order.auxPrice
+                    trade.order.conditions = copy.deepcopy(order.conditions)
                     trade.order.ocaGroup = order.ocaGroup
                     trade.order.ocaType = order.ocaType
                 if self.rejects_modifications:

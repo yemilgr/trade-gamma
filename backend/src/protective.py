@@ -86,6 +86,35 @@ def underlying_stop_of(order: Order) -> dict | None:
     return {"price": condition.price, "above": condition.isMore}
 
 
+def underlying_price_of(order: Order) -> float | None:
+    """The price of the underlying an underlying stop waits for, None for any
+    other order."""
+    stop = underlying_stop_of(order)
+    return stop and stop["price"]
+
+
+def at_underlying_price(order: Order, price: float) -> Order:
+    """A copy of an underlying stop that waits for another price of the
+    underlying, the rest of it the same."""
+    moved = duplicate(order)
+    condition = _price_condition(moved)
+    assert condition is not None
+    condition.price = price
+    return moved
+
+
+def refuse_wrong_side_of_underlying(symbol: str, above: bool, spot: float, stop: float):
+    """Refuse an underlying stop at or past the underlying's price: it would
+    fire at once. A call loses as the underlying falls, a put (`above`) as it
+    rises."""
+    if stop > spot if above else stop < spot:
+        return
+    raise Refused(
+        f"{symbol}: underlying stop ${stop:,.2f} must be {'above' if above else 'below'} "
+        f"${spot:,.2f} for a {'put' if above else 'call'}"
+    )
+
+
 def describe_underlying_stop(contract: Contract, order: Order) -> str:
     """An underlying stop's price for a message: `TSLA ≤ 396.00`."""
     stop = underlying_stop_of(order)

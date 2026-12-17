@@ -82,7 +82,7 @@ import {
   cancellable,
   shownLinesOf,
   heldEntry,
-  stockLinesBySymbol,
+  tickerLinesBySymbol,
   rejectionNotice,
   settle,
   withMove,
@@ -618,10 +618,11 @@ function App() {
   const activeConfig = layout.charts[active]
   const shownCount = chartCount(layout.kind)
   const shownCharts = Array.from({ length: shownCount }, (_, index) => index)
-  // The orders on each ticker chart's stock (spec 34), as lines
-  const stockLinesOf = useMemo(
+  // The orders on each ticker chart's stock (spec 34), and its options'
+  // Underlying stops (spec 69), as lines
+  const tickerLinesOf = useMemo(
     () =>
-      stockLinesBySymbol(
+      tickerLinesBySymbol(
         layout.charts.slice(0, chartCount(layout.kind)).map((chart) => chart.symbol),
         account,
       ),
@@ -763,12 +764,12 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [contractKey, account],
   )
-  // The orders on each ticker chart's stock (spec 34), as lines; the chart
+  // The lines of each ticker's chart; the chart
   // showing a contract has the contract's instead
   const linesOfChart = (index: number): OrderLine[] =>
     contractTargets[index]
       ? (contractLines[index] ?? NO_LINES)
-      : (stockLinesOf.get(layout.charts[index]?.symbol ?? '') ?? NO_LINES)
+      : (tickerLinesOf.get(layout.charts[index]?.symbol ?? '') ?? NO_LINES)
   // Only those a chart draws (not on a past session, which ChartView reports),
   // each order once even when its ticker is on several charts
   const shownLines = shownLinesOf(
@@ -801,7 +802,7 @@ function App() {
         )
       } catch (failure) {
         setOrderPending((before) => withoutMove(before, line.id))
-        noticeMove(rejectionNotice(line, reasonOf(failure)))
+        noticeMove(rejectionNotice(line, reasonOf(failure), price))
       }
     },
     [noticeMove],

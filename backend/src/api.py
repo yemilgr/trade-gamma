@@ -390,6 +390,7 @@ def create_app(
         refuse_open=lambda: orders.refuse_over_daily_loss(),
         session=market_clock.session,
         price=lambda contract, action: orders.closing_price(contract, action),
+        underlying_price=lambda symbol: orders.underlying_price(symbol),
         offset=lambda: settings.effective.order_outside_rth_offset_percent,
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
@@ -749,9 +750,10 @@ def create_app(
 
     @app.put("/api/orders/{order_id}/price")
     async def change_order_price(order_id: int, body: PriceRequest):
-        """Change the price of a live order (a limit's, a stop's trigger) by
-        resending it with only that changed (spec 32, ADR 0007); `order_id` is
-        the row's `id`. The price is snapped to the tick, and the order's
+        """Change the price of a live order (a limit's, a stop's trigger, the
+        underlying's an Underlying stop waits for) by resending it with only
+        that changed (spec 32, ADR 0007); `order_id` is the row's `id`. The
+        price is snapped to the tick, and the order's
         `price` returned; a 409 `{"error"}` when refused or IB doesn't confirm."""
         require_ib()
         try:

@@ -679,9 +679,13 @@ function sizedByRisk(
 function underlyingProblem(preview: OpenPreview): string | null {
   const { underlying_stop: stop, spot, option } = preview
   if (stop == null || spot == null || !option) return null
-  const put = option.right === 'P'
+  return underlyingStopProblem(preview.symbol, stop, spot, option.right === 'P')
+}
+
+/** Why an Underlying stop can't be at that price with its underlying at `spot`, in the backend's words; null if it can. */
+export function underlyingStopProblem(symbol: string, stop: number, spot: number, put: boolean): string | null {
   if (put ? stop > spot : stop < spot) return null
-  return `${preview.symbol}: underlying stop ${formatDollars(stop)} must be ${put ? 'above' : 'below'} ${formatDollars(spot)} for a ${put ? 'put' : 'call'}`
+  return `${symbol}: underlying stop ${formatDollars(stop)} must be ${put ? 'above' : 'below'} ${formatDollars(spot)} for a ${put ? 'put' : 'call'}`
 }
 
 function tooPoor(cap: { by: Cap; dollars: number }, unit: string, entry: number): string {

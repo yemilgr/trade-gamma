@@ -8,7 +8,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { lineLabel, linkedLines, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
+import { lineLabel, linkedLines, quantityLabel, stacked, type OrderLine, type OrderRole } from '../orderLines.ts'
 import { canvasFont } from '../font.ts'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
@@ -51,7 +51,8 @@ export function textWidth(text: string): number {
 
 /**
  * Order lines (spec 32): each live order with a price on the contract as a
- * horizontal line across the pane with a pill at its right end, `TP 4.20 · 2`.
+ * horizontal line across the pane with a pill at its right end, `TP 4.20 · 2`;
+ * an option's Underlying stop on its underlying's chart, `SL 396.00 · 5 × 400 C`.
  * A movable one is a solid line in its role's color (take profit, stop loss,
  * other); a locked one is dashed and outlined, with a padlock. Lines at the
  * same price stack their pills upwards, the first on top. `lineAt` finds what
@@ -181,7 +182,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     if (!hit?.line.resizable) return null
     const { line, box } = hit
     const right = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4) + textWidth(lineLabel(line, this.priceOf(line)))
-    const left = right - textWidth(`· ${line.quantity}`)
+    const left = right - textWidth(`· ${quantityLabel(line)}`)
     return x >= left - 3 && x <= right + 3 ? line : null
   }
 
