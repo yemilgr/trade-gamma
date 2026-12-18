@@ -17,7 +17,7 @@ With a stop resting for 3 of 5 puts, a take profit for the 5 joined the stop's O
 
 ## Consequences
 
-- `ocaType` 2 is not checked against IB yet: that it takes the pair with no margin warning, and what is left of the stop after a partial fill.
+- `ocaType` 2 checked in PAPER (2026-12-18): IB takes the pair with no margin warning, and as the take profit filled in two parts it took the stop from 2 to 1, then cancelled it.
 
 - Every pairing has the window of 0017 without the resent order.
 - IB accepts the second order of a pair, also below the holding (the user accepted spec 55 in PAPER, 2026-12-15, with no detail per check). If it refuses the take profit, the stop stays (0017).
