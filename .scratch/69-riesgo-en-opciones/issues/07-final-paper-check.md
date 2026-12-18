@@ -7,7 +7,7 @@
 **Status:** ready-for-human
 
 - [x] A blank quantity with the Risk on: the quantity and the stop in TWS match the preview, and no take profit is sent
-- [ ] A tight stop that the Budget caps: the dialog and the log say so
+- [x] A tight stop that the Budget caps: the dialog and the log say so
 - [ ] Ctrl+Shift+C with the Risk on: sized from `Stop loss %`, or from the whole premium with none
 - [x] Drag the line on the underlying's chart: IB has the new price of the condition (ticket 06, a call and a put)
 - [ ] With the underlying gone the holding's way, drag the stop past where it was at the entry: accepted
@@ -24,3 +24,4 @@
 - 2026-12-18 (agent, the user placing the orders; PAPER): a stop and a take profit on a holding, in an `ocaType` 2 group (ADR 0020). 2 QQQ 18 Dec 668 C bought at 1.84 with an Underlying stop; ⌥S put a `STP` in its place, ⌥P a take profit beside it.
   - Asked from another client, IB keeps both in the app's group with type 2; the take profit is `Submitted`, with no margin warning, and the stop waits as `PreSubmitted`.
   - The take profit, dragged to 2.10, filled in two parts: at the first, IB took the stop from 2 to 1; at the second it cancelled it. Both sold at 2.10. With type 1 (2026-12-17) the stop was cancelled at the first.
+- 2026-12-18 (agent, the user placing the order; PAPER): a tight stop that the Budget caps. A blank quantity on QQQ 21 Dec 670 C with the Underlying stop at 666.00, about $1 under QQQ: the log says `Risk $175.01 (2%) / $38.85 per contract (delta 0.38 × $1.01) = 4 contracts; capped by Budget $875.07 to 3 contracts`, and 3 were bought at 2.77 ($831). The user saw the dialog's `capped by Budget`.
