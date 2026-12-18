@@ -24,6 +24,7 @@ from ib_async import IB, Contract
 
 from .account import _contract_fields
 from .answers import answered
+from .ib_conn import ib_end_time
 from .models import ET
 from .orders import OPEN_REF
 from .store import Store
@@ -51,7 +52,7 @@ async def price_at(ib: IB, contract: Contract, at: datetime) -> float | None:
     bars = await answered(
         ib.reqHistoricalDataAsync(
             contract,
-            endDateTime=f"{end:%Y%m%d %H:%M:%S} US/Eastern",
+            endDateTime=ib_end_time(end),
             durationStr="60 S",
             barSizeSetting="1 secs",
             whatToShow="TRADES",

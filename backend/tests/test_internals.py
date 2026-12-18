@@ -141,7 +141,7 @@ def test_a_past_session_is_asked_up_to_its_close(api, ib):
 
     assert (answer["session"], answer["close"]) == ("2026-10-20", at("16:00", "2026-10-20"))
     assert times(answer) == [at("09:30", "2026-10-20"), at("15:59", "2026-10-20")]
-    assert ib.historical_requests[0].endDateTime == "20261020 16:00:00 US/Eastern"
+    assert ib.historical_requests[0].endDateTime == "20261020-20:00:00"
 
 
 def test_a_past_holiday_has_no_minutes_and_not_those_of_the_day_before(api, ib):

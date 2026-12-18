@@ -6,10 +6,11 @@ from datetime import UTC, date, datetime
 from itertools import groupby
 
 import pytest
-from conftest import complete_data, greeks, option_chain, option_key
+from conftest import complete_data, greeks, option_chain, option_key, until
 
 from src.chain import GEX_REQUEST_STEP, GEX_REQUESTS_PER_SECOND, Chain, NoSpot
 from src.contracts import Contracts
+from src.level1 import Level1Lines
 from src.models import ContractRow, GammaSource
 from src.spot import NotSubscribed
 
@@ -26,7 +27,10 @@ def chain_with(ib):
     """A Chain over FakeIB, with its clock stopped (at NOW unless given)."""
 
     def chain_with(
-        batch_size: int = 80, batch_timeout: float = 1.0, now: datetime = NOW
+        batch_size: int = 80,
+        batch_timeout: float = 1.0,
+        now: datetime = NOW,
+        lines: Level1Lines | None = None,
     ) -> Chain:
         return Chain(
             ib,
@@ -35,6 +39,7 @@ def chain_with(ib):
             batch_timeout=batch_timeout,
             now=lambda: now,
             sleep=no_wait,
+            lines=lines,
         )
 
     return chain_with
@@ -620,3 +625,60 @@ async def test_a_window_by_expected_move_fetches_no_contracts_again(
     await chain.snapshot("SPY")
 
     assert len(ib.contract_details_requests) == asked
+
+
+def held_call(ib, strike: float):
+    """The SPY call of TODAY's chain at strike, as IB qualifies it."""
+    key = option_key("SPY", "20261022", strike, "C")
+    [call] = [option for option in ib._options("SPY") if option.localSymbol == key]
+    return call
+
+
+async def test_a_batch_reads_a_line_someone_else_holds_and_leaves_it_open(chain_with, ib):
+    # A dialog's quotes hold the call's line when the GEX's batch comes:
+    # requesting it again would take over its request id, leaving one line
+    # open at IB that nobody can cancel (2026-12-18's log)
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    call_key = option_key("SPY", "20261022", 100, "C")
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    ib.option_data[call_key] = {
+        "modelGreeks": greeks(0.05, iv=0.118),
+        "volume": 1200.0,
+        "callOpenInterest": 3400.0,
+        "putOpenInterest": 0.0,
+    }
+    lines = Level1Lines(ib)
+    call = held_call(ib, 100)
+    lines.hold(call)
+    await until(lambda: ib.market_data[call_key].callOpenInterest == 3400.0)
+
+    snapshot = await chain_with(lines=lines).snapshot("SPY")
+
+    # Its open interest too: every option's line asks for tick 101
+    assert by_contract(snapshot.rows)[0] == row(
+        "C", 100, gamma=0.05, volume=1200, oi=3400, gamma_source="ib", iv=0.118
+    )
+    assert ib.market_data_log.count(f"+{call_key}") == 1
+    assert call_key in ib.market_data
+    lines.release(call)
+    assert (ib.market_data, ib.leaked_lines(), ib.cancels_without_line) == ({}, {}, [])
+
+
+async def test_a_line_held_while_a_batch_has_it_open_outlives_the_batch(chain_with, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= complete_data("SPY", "20261022", [100])
+    call_key = option_key("SPY", "20261022", 100, "C")
+    ib.option_delays[call_key] = 0.05
+    lines = Level1Lines(ib)
+    call = held_call(ib, 100)
+
+    taking = asyncio.create_task(chain_with(lines=lines).snapshot("SPY"))
+    await until(lambda: call_key in ib.market_data)
+    lines.hold(call)
+    await taking
+
+    assert call_key in ib.market_data
+    lines.release(call)
+    assert (ib.market_data, ib.leaked_lines(), ib.cancels_without_line) == ({}, {}, [])

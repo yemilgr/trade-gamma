@@ -1,12 +1,14 @@
 """Connecting to whichever TWS/Gateway API port is listening, and staying connected."""
 
 import asyncio
+from datetime import datetime
 
 import pytest
 from conftest import errors, until
 
 from src.config import Config
-from src.ib_conn import IBConnection
+from src.ib_conn import IBConnection, ib_end_time
+from src.models import ET
 
 
 async def test_connects_with_its_client_id_to_the_first_port_that_listens(
@@ -266,3 +268,16 @@ async def test_keeps_retrying_after_a_guard_refusal(
 
     assert ib.connections == [("127.0.0.1", paper, 11)]
     assert connection.mode == "paper"
+
+
+@pytest.mark.parametrize(
+    ("at", "sent"),
+    [
+        # 16:00 ET is 20:00 UTC in summer time and 21:00 UTC in winter
+        (datetime(2026, 10, 2, 16, tzinfo=ET), "20261002-20:00:00"),
+        (datetime(2026, 12, 18, 16, tzinfo=ET), "20261218-21:00:00"),
+    ],
+)
+def test_a_historical_request_ends_at_an_instant_written_in_utc(at, sent):
+    # IB refuses "20261002 16:00:00 US/Eastern" for SPX with error 10314
+    assert ib_end_time(at) == sent

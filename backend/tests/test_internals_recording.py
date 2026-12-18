@@ -534,4 +534,4 @@ def test_the_backend_records_by_itself_and_lets_go_when_it_stops(serve, ports, i
     assert [m["NYSE"]["tick"] for m in answer["minutes"]] == [7, 8]
     assert answer["recorded_from"] == at("14:00")
     ends = {request.endDateTime for request in ib.historical_requests}
-    assert "20261022 16:00:00 US/Eastern" in ends
+    assert "20261022-20:00:00" in ends

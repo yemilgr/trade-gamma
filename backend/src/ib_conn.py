@@ -115,6 +115,14 @@ class PriorityClient(Client):
         log.info("Stopped throttling after %.1f s", getLoop().time() - self._throttled_at)
 
 
+def ib_end_time(at: datetime) -> str:
+    """A historical request's endDateTime for the instant at: in UTC
+    (`yyyymmdd-HH:MM:SS`), IB's preferred form. IB refuses the time zone form
+    (`yyyymmdd HH:MM:SS US/Eastern`) for an index of CBOE's such as SPX, with
+    error 10314, though it takes it for SPY."""
+    return f"{at.astimezone(UTC):%Y%m%d-%H:%M:%S}"
+
+
 def parse_execution_time(text: str) -> date | datetime:
     """An execution's time as TWS writes it. `yyyymmdd-HH:MM:SS` is UTC, which
     ib_async reads as this computer's local time, dropping the dash."""

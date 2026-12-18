@@ -14,6 +14,7 @@ from ib_async import IB, BarData, BarDataList, Contract
 from .answers import answered
 from .config import Config
 from .contracts import Contracts, NoHours
+from .ib_conn import ib_end_time
 from .models import ET
 from .store import Store
 from .streams import Stream
@@ -141,7 +142,7 @@ async def _session_bars(
 ) -> BarDataList:
     # The days up to the session's close (the regular hours' last bar, early
     # on a half day too), or up to now
-    end = f"{session:%Y%m%d} 16:00:00 US/Eastern" if session else ""
+    end = ib_end_time(_close(session)) if session else ""
     # formatDate=2: bars dated in UTC, whatever TWS's time zone
     return await ib.reqHistoricalDataAsync(
         contract,

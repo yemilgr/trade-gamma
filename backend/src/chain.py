@@ -10,6 +10,7 @@ from ib_async import IB, Contract, OptionComputation, Ticker
 from .config import Config
 from .contracts import Contracts, am_settled, expiration_of
 from .gex import black_scholes_gamma, expected_move
+from .level1 import Level1Lines
 from .models import ContractRow, DataMode, GammaSource, Snapshot
 from .spot import current_spot
 
@@ -118,8 +119,12 @@ class Chain:
         batch_timeout: float,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable] = asyncio.sleep,
+        lines: Level1Lines | None = None,
     ):
         self.ib = ib
+        # The lines' one owner, shared with the spots, charts and quotes:
+        # a line of theirs is read, not requested again
+        self.lines = lines or Level1Lines(ib)
         self._sleep = sleep
         self.contracts = contracts
         self.batch_size = batch_size
@@ -216,7 +221,8 @@ class Chain:
         """The options' data once it's complete, or as it is once the batch
         timeout passes with none of it arriving, with spot the underlying's
         price at ts; and whether IB sent any of it frozen, as at the close.
-        Their lines are all cancelled before this returns."""
+        Their lines are all released before this returns: cancelled, but
+        for those someone else holds."""
         # Frozen data is live during regular hours, and the data at the
         # close outside them, when live lines bring no greeks (nor frozen
         # ones the open interest)
@@ -236,18 +242,27 @@ class Chain:
                 progress.set()
 
         tickers: list[Ticker] = []
+        held: list[Contract] = []
         try:
             for start in range(0, len(options), GEX_REQUEST_STEP):
                 if start:
                     await self._sleep(GEX_REQUEST_STEP / GEX_REQUESTS_PER_SECOND)
                 for option in options[start : start + GEX_REQUEST_STEP]:
-                    # Tick 101 is the open interest
-                    ticker = self.ib.reqMktData(option, "101")
+                    # A line someone else holds (a chart, a dialog's quotes)
+                    # is read as it is: its ticker has what IB sent, the open
+                    # interest too (Level1Lines asks every option's for tick 101)
+                    shared = self.lines.holds(option)
+                    ticker = self.lines.hold(option)
+                    held.append(option)
                     tickers.append(ticker)
-                    # Nothing IB sends can arrive before this returns to the
-                    # event loop, but a later step lets it
-                    _forget(ticker)
-                    fields[ticker] = 0
+                    if shared:
+                        fields[ticker] = _fields_sent(ticker)
+                        missing -= fields[ticker]
+                    else:
+                        # Nothing IB sends can arrive before this returns to
+                        # the event loop, but a later step lets it
+                        _forget(ticker)
+                        fields[ticker] = 0
                     ticker.updateEvent += on_update
             # ib_async sends 45 requests a second at most, so the last of a
             # batch can go out seconds after the first: the wait is from
@@ -263,9 +278,10 @@ class Chain:
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
-                # IB forgot the lines of a connection that ended
-                if self.ib.isConnected():
-                    self.ib.cancelMktData(ticker.contract)
+            # Cancelled unless someone else holds one; not if the connection
+            # ended, as IB forgot its lines
+            for option in held:
+                self.lines.release(option)
             # The spot and candles stay on live data
             if self.ib.isConnected():
                 self.ib.reqMarketDataType(LIVE)

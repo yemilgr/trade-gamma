@@ -161,7 +161,7 @@ async def test_a_past_session_brings_the_premarket_up_to_it_only(cache, ib):
     await cache.candles("SPY", "5m", date(2026, 10, 20))
 
     [extended] = extended_requests(ib)
-    assert extended.endDateTime == "20261020 16:00:00 US/Eastern"
+    assert extended.endDateTime == "20261020-20:00:00"
 
 
 async def test_a_premarket_that_fails_still_gives_the_regular_candles_and_the_reason(

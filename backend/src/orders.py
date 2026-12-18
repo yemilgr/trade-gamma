@@ -27,6 +27,7 @@ from .closing import Refused  # one for every order: the API answers it with a 4
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
 from .iv_context import IvHistory
+from .level1 import Level1Lines
 from .market_session import EXTENDED, SHARE_TICK, Session, outside_rth
 from .options import (
     CONTRACT_MULTIPLIER,
@@ -498,10 +499,14 @@ class Orders:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         level_1: Callable[[Contract], Ticker | None] = lambda contract: None,
         session: Callable[[], Awaitable[Session]] | None = None,
+        lines: Level1Lines | None = None,
     ):
         self.ib = ib
         self.contracts = contracts
         self.account = account
+        # The lines' one owner, shared with the spots, charts and the GEX:
+        # what the quotes of the options open and cancel
+        self._lines = lines or Level1Lines(ib)
         self.config = config
         self._now = now
         # The line the chart already streams for a contract, read never requested
@@ -1169,14 +1174,14 @@ class Orders:
         everything else IB limits, so the ones opened here are cancelled before
         returning."""
         # ib_async keeps one Ticker and request id per contract: a line
-        # someone else streams (the Chain's batch) is read as it is, not
-        # requested again, and left open
+        # someone else holds (a chart, the GEX's batch) is read as it is,
+        # not requested again, and left open
         tickers: list[Ticker] = []
         opened: list[Ticker] = []
         for contract in contracts:
-            ticker = self._streaming(contract)
-            if ticker is None:
-                ticker = self.ib.reqMktData(contract, "")
+            shared = self._lines.holds(contract)
+            ticker = self._lines.hold(contract)
+            if not shared:
                 opened.append(ticker)
             tickers.append(ticker)
         # Nothing IB sends can arrive before this returns to the event loop
@@ -1222,17 +1227,10 @@ class Orders:
         finally:
             for ticker in tickers:
                 ticker.updateEvent -= on_update
-            # IB forgot the lines of a connection that ended
-            if self.ib.isConnected():
-                for ticker in opened:
-                    self.ib.cancelMktData(ticker.contract)
-
-    def _streaming(self, contract: Contract) -> Ticker | None:
-        """The ticker of contract's line if one is open already."""
-        ticker = self.ib.ticker(contract)
-        if ticker is not None and self.ib.wrapper.ticker2ReqId["mktData"].get(ticker):
-            return ticker
-        return None
+            # Cancelled unless someone else holds one; not if the connection
+            # ended, as IB forgot its lines
+            for contract in contracts:
+                self._lines.release(contract)
 
     @staticmethod
     def _daily_loss(config: Config, message: dict):

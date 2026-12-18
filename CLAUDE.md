@@ -55,7 +55,8 @@ The module-by-module reference (backend, frontend, how each spec's feature is bu
 Cross-cutting gotchas:
 
 - uvicorn and ib_async share one event loop, started in `main.py`'s `asyncio.run`. Never `util.patchAsyncio()` / `nest_asyncio`.
-- ib_async keeps one `Ticker` and one request id per contract: a second streaming line, or a batch that clears fields, can take over another consumer's. Go through `Level1Lines`, `Chain` and `answers.answered` / `all_open_orders` as the architecture doc describes.
+- ib_async keeps one `Ticker` and one request id per contract: a second streaming line, or a batch that clears fields, can take over another consumer's, leaving a line open at IB that nobody can cancel. Every `reqMktData` goes through `Level1Lines` (the GEX's `Chain` and the orders' quotes too), and every request that must be answered through `answers.answered` / `all_open_orders`, as the architecture doc describes.
+- Write a historical request's `endDateTime` with `ib_conn.ib_end_time` (UTC): IB refuses `… US/Eastern` for SPX (error 10314).
 - The `IB`'s client is `PriorityClient` (`ib_conn.make_ib`, ADR 0018): orders jump the 45-a-second request queue, the GEX paces its requests. Build an `IB` through `make_ib()`, never `IB()`.
 - Place or modify an order through `protective.send`, and copy one to send again with `protective.duplicate` or `identity_of`: an underlying stop without its condition is an immediate market sell.
 - Every IB request a snapshot depends on goes through `answers.answered` (30 s): IB can leave one unanswered for ever.

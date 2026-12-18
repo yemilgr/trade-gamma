@@ -364,7 +364,12 @@ def create_app(
         sample_seconds=config.liq_sample_seconds,
     )
     chain = Chain(
-        connection.ib, contracts, config.gex_batch_size, config.gex_batch_timeout, now=now
+        connection.ib,
+        contracts,
+        config.gex_batch_size,
+        config.gex_batch_timeout,
+        now=now,
+        lines=subscriptions.lines,
     )
     search = Search(connection.ib)
     account = AccountStream(
@@ -405,6 +410,7 @@ def create_app(
         now=now,
         level_1=subscriptions.level_1_of,
         session=market_clock.session,
+        lines=subscriptions.lines,
     )
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(

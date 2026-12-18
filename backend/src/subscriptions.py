@@ -511,6 +511,12 @@ class Subscriptions:
         except (OSError, sqlite3.Error) as error:
             log.warning("Not recording the trades of %s: %s", symbol, error)
 
+    @property
+    def lines(self) -> Level1Lines:
+        """The one owner of the market data lines, for whoever else opens
+        some (the GEX's batches, an order's quotes)."""
+        return self._level_1
+
     def hold_level_1(self, contract: Contract) -> Ticker:
         """Keep contract's Level 1 line open, whatever the clients do (the
         ticker's bid/ask, among others), until release_level_1. It's the

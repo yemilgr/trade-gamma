@@ -136,6 +136,13 @@ class FakeIB:
         self.market_data_requests: list[str] = []
         # Every line requested (+key) and cancelled (-key), in order
         self.market_data_log: list[str] = []
+        # The lines IB has open, by key: like ib_async, the fake keeps one
+        # request id per contract, so a second request on a contract takes
+        # over the first's id, and the first line stays open with no way to
+        # cancel it; a cancel with no id left cancels nothing (ib_async logs
+        # "cancelMktData: No reqId found")
+        self.lines_at_ib: dict[str, int] = {}
+        self.cancels_without_line: list[str] = []
         # Tick-by-tick lines open (by symbol), and every one requested (+symbol)
         # and cancelled (-symbol), in order
         self.tick_by_tick: dict[str, Ticker] = {}
@@ -453,6 +460,7 @@ class FakeIB:
         bar subscriptions: they must be requested again once it's back."""
         self.connected = False
         self.market_data.clear()
+        self.lines_at_ib.clear()
         self.tick_by_tick.clear()
         self.depth.clear()
         self._tickers.clear()
@@ -547,17 +555,17 @@ class FakeIB:
         midpoint: bool = False,
         held: list[BarData] | None = None,
     ) -> list[BarData]:
-        """The bars of the N sessions of "N D" up to end's date (YYYYMMDD
-        hh:mm:ss US/Eastern), or today's: with useRTH, IB counts sessions,
+        """The bars of the N sessions of "N D" up to end's ET date (end in
+        UTC, yyyymmdd-HH:MM:SS), or today's: with useRTH, IB counts sessions,
         not calendar days (docs/SPEC.md §11). Only with useRTH False, the
         bars outside 09:30-16:00 ET (pre-market and after-hours) too."""
         # "N S": the bars of the N seconds up to end
         if duration.endswith(" S"):
-            until = datetime.strptime(end[:17], "%Y%m%d %H:%M:%S").replace(tzinfo=ET)
+            until = self._end_instant(end)
             since = until - timedelta(seconds=int(duration.removesuffix(" S")))
             return [b for b in self.session_bars if since <= b.date < until]
         if end:
-            last = datetime.strptime(end[:8], "%Y%m%d").date()
+            last = self._end_instant(end).astimezone(ET).date()
         else:
             last = self.now().astimezone(ET).date()
         if held is None:
@@ -567,6 +575,12 @@ class FakeIB:
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])
         return [b for b in has if day_of[b.date] in wanted]
+
+    @staticmethod
+    def _end_instant(end: str) -> datetime:
+        """A request's endDateTime, which the backend writes in UTC: IB
+        refuses the time zone form (US/Eastern) for SPX with error 10314."""
+        return datetime.strptime(end, "%Y%m%d-%H:%M:%S").replace(tzinfo=UTC)
 
     @staticmethod
     def _regular(bar: BarData) -> bool:
@@ -634,7 +648,8 @@ class FakeIB:
                 "USD",
                 tradingClass=chain.tradingClass,
                 localSymbol=option_key(chain.tradingClass, expiration, strike, right),
-                conId=hash((chain.tradingClass, expiration, strike, right)),
+                # Positive, like IB's: the app refuses a con_id of 0 or less
+                conId=abs(hash((chain.tradingClass, expiration, strike, right))) or 1,
             )
             for chain in self.option_chains.get(symbol, [])
             if chain.exchange == "SMART"
@@ -653,6 +668,7 @@ class FakeIB:
         key = contract.localSymbol or contract.symbol
         self.market_data_requests.append(key)
         self.market_data_log.append(f"+{key}")
+        self.lines_at_ib[key] = self.lines_at_ib.get(key, 0) + 1
         ticker = self.market_data[key] = self._tickers.setdefault(key, Ticker(contract=contract))
         if key in self.market_data_refusals:
             # IB says so, and the line brings nothing
@@ -690,8 +706,22 @@ class FakeIB:
 
     def cancelMktData(self, contract):
         key = contract.localSymbol or contract.symbol
+        if key not in self.market_data:
+            self.cancels_without_line.append(key)
+            return
         del self.market_data[key]
         self.market_data_log.append(f"-{key}")
+        self.lines_at_ib[key] -= 1
+        if not self.lines_at_ib[key]:
+            del self.lines_at_ib[key]
+
+    def leaked_lines(self) -> dict[str, int]:
+        """The lines IB has open that no request id leads to any more, by
+        key: they can't be cancelled, and count towards IB's limit."""
+        leaked = {
+            key: count - (key in self.market_data) for key, count in self.lines_at_ib.items()
+        }
+        return {key: count for key, count in leaked.items() if count}
 
     def reqTickByTickData(self, contract, tickType, numberOfTicks=0, ignoreSize=False):
         """Like ib_async, the line shares the Ticker of the contract's market

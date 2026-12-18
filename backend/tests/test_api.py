@@ -264,7 +264,7 @@ def test_a_past_session_before_the_cache_is_asked_for_up_to_where_the_cache_star
     assert sessions_of(past.json())[-1] == "2026-08-20"
     # The cache starts on the 25th of September
     assert [r.endDateTime for r in ib.historical_requests[1:]] == [
-        "20260925 16:00:00 US/Eastern"
+        "20260925-20:00:00"
     ]
     sessions = sessions_of(between.json())
     assert (len(sessions), sessions[-1]) == (20, "2026-09-10")
@@ -1124,7 +1124,7 @@ def test_candles_of_a_past_session_end_at_its_close_and_are_not_kept_up_to_date(
         }
     ]
     [request] = ib.historical_requests
-    assert request.endDateTime == "20261021 16:00:00 US/Eastern"
+    assert request.endDateTime == "20261021-20:00:00"
     assert request.barSizeSetting == "5 mins"
     assert (request.useRTH, request.keepUpToDate, request.formatDate) == (True, False, 2)
 

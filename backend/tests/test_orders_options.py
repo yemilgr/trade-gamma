@@ -105,16 +105,20 @@ def test_the_lines_it_opens_are_cancelled(serve, ports, ib):
 def test_a_line_someone_else_holds_is_neither_requested_again_nor_cancelled(serve, ports, ib):
     chain_of(ib, {(TODAY, 100, "C"): line(2.00, 2.10, 0.50)})
     key = option_key("SPY", TODAY, 100, "C")
-    with serve(ports.listen(), **TRADING) as client:
+    [theirs] = [option for option in ib._options("SPY") if option.localSymbol == key]
+    ib.known_contracts[theirs.conId] = theirs
+    with serve(ports.listen(), **TRADING) as client, client.websocket_connect("/ws") as ws:
         ready(ib, client)
-        theirs = Option("SPY", TODAY, 100, "C", "SMART", "100", "USD", localSymbol=key, conId=5)
-        client.portal.call(ib.reqMktData, theirs)
+        # The contract's chart holds its line
+        ws.send_json({"type": "subscribe", "subscriptions": [{"con_id": theirs.conId}]})
+        wait_for(lambda: key in ib.market_data)
 
         buy(client)
 
         assert key in ib.market_data
         assert ib.market_data_log.count(f"+{key}") == 1
         assert f"-{key}" not in ib.market_data_log
+        assert (ib.leaked_lines(), ib.cancels_without_line) == ({}, [])
 
 
 def test_a_put_is_bought_too(serve, ports, ib):

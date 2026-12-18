@@ -1,4 +1,4 @@
-"""The Level 1 market data line of each underlying, shared by whoever needs it."""
+"""The market data line of each contract, shared by whoever needs it."""
 
 from ib_async import IB, Contract, Ticker
 
@@ -11,12 +11,21 @@ def line_key(contract: Contract) -> str:
     return contract.symbol
 
 
+def generic_ticks(contract: Contract) -> str:
+    """The generic ticks of contract's line: an option's open interest
+    (101), which the GEX needs, whoever opens the line."""
+    return "101" if contract.secType == "OPT" else ""
+
+
 class Level1Lines:
-    """The one place that requests and cancels an underlying's Level 1 line
-    (`reqMktData`): ib_async keeps one Ticker and one request id per
-    contract, so a second line would take over the first's, which could
-    then never be cancelled. The first to hold a ticker's line opens it and
-    the last to release it cancels it."""
+    """The one place that requests and cancels a market data line
+    (`reqMktData`), of an underlying or an option: the spots, the charts, the
+    dialogs' quotes, the GEX's batches and an order's quotes share it.
+    ib_async keeps one Ticker and one request id per contract, so a second
+    line would take over the first's: the first then stays open at IB, where
+    it counts towards the lines' limit, with no way to cancel it, and the
+    first holder's cancel ends the second's line. The first to hold a
+    contract's line opens it and the last to release it cancels it."""
 
     def __init__(self, ib: IB):
         self.ib = ib
@@ -30,9 +39,14 @@ class Level1Lines:
         if symbol not in self._holders:
             self._holders[symbol] = 0
             self._contracts[symbol] = contract
-            self._tickers[symbol] = self.ib.reqMktData(contract)
+            self._tickers[symbol] = self.ib.reqMktData(contract, generic_ticks(contract))
         self._holders[symbol] += 1
         return self._tickers[symbol]
+
+    def holds(self, contract: Contract) -> bool:
+        """Whether contract's line is open: holding it opens none, and its
+        ticker already has what IB sent."""
+        return line_key(contract) in self._holders
 
     def release(self, contract: Contract):
         """Let go of contract's line, cancelling it with its last holder,
@@ -54,5 +68,5 @@ class Level1Lines:
         """Request every line again, once each: the connection that held
         them ended. Returns the new tickers."""
         for symbol, contract in self._contracts.items():
-            self._tickers[symbol] = self.ib.reqMktData(contract)
+            self._tickers[symbol] = self.ib.reqMktData(contract, generic_ticks(contract))
         return list(self._tickers.values())

@@ -59,7 +59,7 @@ async def test_a_stretch_missing_is_asked_of_ib_ending_before_the_cache_starts_a
     assert (len(sessions), sessions[0], sessions[-1], end) == (20, "2026-08-28", "2026-09-24", False)
     request = ib.historical_requests[-1]
     assert (request.endDateTime, request.durationStr, request.useRTH) == (
-        "20260924 16:00:00 US/Eastern",
+        "20260924-20:00:00",
         "20 D",
         True,
     )
@@ -79,7 +79,7 @@ async def test_the_stretch_before_a_monday_ends_on_the_friday_before(cache, ib):
     # The cache starts on Friday 25 Sep; ask for the sessions before it
     await cache.earlier("SPY", "5m", at("2026-09-28"))
 
-    assert ib.historical_requests[-1].endDateTime == "20260924 16:00:00 US/Eastern"
+    assert ib.historical_requests[-1].endDateTime == "20260924-20:00:00"
 
 
 async def test_ib_with_fewer_sessions_than_asked_is_the_end(cache, ib):
