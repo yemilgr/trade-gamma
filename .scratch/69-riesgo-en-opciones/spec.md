@@ -1,6 +1,6 @@
 # 69 · Riesgo en las Aperturas de opciones, con el stop en el subyacente
 
-Status: ready-for-agent
+Status: implemented, closed by the user (2026-12-18); the PAPER check of a condition on an index (SPX) is pending
 
 Lleva a Buy Call / Buy Put el Riesgo que el [spec 51](../51-riesgo-en-acciones/spec.md) dio a las acciones. Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Riesgo**, **Stop del subyacente**, **Pérdida por contrato**, **Cantidad por riesgo**, **Cantidad automática**, **Presupuesto**, **Bracket**, **Orden de protección**, **Selección de contrato**). ADR nuevo: [0028](../../docs/adr/0028-an-options-stop-can-watch-the-underlying.md). Otros: [0006](../../docs/adr/0006-trading-from-the-app.md) (reglas en el backend), [0007](../../docs/adr/0007-modify-order-prices-from-the-chart.md) (arrastrar un precio), [0010](../../docs/adr/0010-protective-orders-from-the-chart.md), [0011](../../docs/adr/0011-open-without-confirmation.md) (Ctrl+Shift), [0017](../../docs/adr/0017-a-live-orders-oca-group-is-never-revised.md) y [0020](../../docs/adr/0020-stop-and-take-profit-are-born-as-a-pair.md) (órdenes reenviadas en pareja). Todo el texto de la UI, en inglés (ADR 0001).
 

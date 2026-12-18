@@ -37,4 +37,5 @@ Spec 51 sizes an Open of shares by what it loses at its stop. An option's stop w
 - It isn't replaced while its Open is only partly filled, nor once it has started to sell: the app refuses and says so.
 - Checked in PAPER (2026-12-17, ticket 03): IB takes the order as a leg of an option's Bracket, for a call and a put, keeps it `PreSubmitted` while it waits, and sells when the underlying crosses it.
 - Checked there too: the quantity and the condition's price of the live order can be changed, and both come back after a restart.
-- **Not checked against IB**: a condition's price changed through the API (only from TWS), conditions on an index, a reconnection with the app running, and the stop replaced or put back (ticket 05).
+- Checked in PAPER too (2026-12-18, tickets 05 to 07): the condition's price changed from the app, the stop replaced by BE Stop, BE Trail and the chart's stop and trailing stop, and moved past the entry level.
+- **Not checked against IB**: conditions on an index (no market data for SPX on the account), a reconnection with the app running, and the Underlying stop put back after a refused replacement.
