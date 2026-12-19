@@ -3,6 +3,7 @@
 import asyncio
 import math
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 from ib_async import IB, Contract, OptionComputation, Ticker
@@ -100,6 +101,31 @@ def _row(ticker: Ticker, spot: float, ts: datetime) -> ContractRow:
     )
 
 
+# A contract, as the open interest kept for a session knows it: its
+# expiration, strike, right and trading class
+OIKey = tuple[date, float, str, str]
+
+
+def _oi_key(row: ContractRow) -> OIKey:
+    return (row.expiration, row.strike, row.right, row.trading_class)
+
+
+def _with_kept_open_interest(
+    rows: list[ContractRow], kept: dict[OIKey, float]
+) -> list[ContractRow]:
+    """rows, with the open interest of those IB sent none for (or 0) the one
+    kept of the session, and kept brought up to date with those it sent.
+    The open interest is the last close's, the same all session, so a 0
+    after one that arrived is IB not sending it before the batch timeout,
+    not the open interest."""
+    filled = [
+        replace(row, oi=kept[_oi_key(row)]) if row.oi == 0 and _oi_key(row) in kept else row
+        for row in rows
+    ]
+    kept.update((_oi_key(row), row.oi) for row in rows if row.oi > 0)
+    return filled
+
+
 # A batch's requests go out in steps of this many lines, paced to at most
 # GEX_REQUESTS_PER_SECOND lines a second: a share of the client's 45 messages a
 # second, so that a slot is nearly always free for an order (spec 52, ticket 02)
@@ -139,6 +165,10 @@ class Chain:
         # its last snapshot, as a fraction of the spot: the next one's strike
         # windows
         self._relative_moves: dict[int, dict[date, float]] = {}
+        # By the underlying's conId, its session and the last open interest
+        # IB sent of each contract in it: what a snapshot's contract IB sends
+        # none for gets
+        self._open_interests: dict[int, tuple[date, dict[OIKey, float]]] = {}
 
     def apply(self, config: Config):
         """Batch by config's size and timeout from the next batch."""
@@ -197,6 +227,11 @@ class Chain:
                 )
             rows += batch
             frozen = frozen or batch_frozen
+        kept_session, kept = self._open_interests.get(underlying.conId, (session, {}))
+        if kept_session != session:
+            kept = {}
+        self._open_interests[underlying.conId] = (session, kept)
+        rows = _with_kept_open_interest(rows, kept)
         data_mode: DataMode = "frozen" if frozen else "live"
         snapshot = Snapshot(
             underlying.symbol, session, ts, spot, data_mode, window.expirations, rows

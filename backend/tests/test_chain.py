@@ -2,6 +2,7 @@
 in batches (docs/SPEC.md §7.3)."""
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from itertools import groupby
 
@@ -29,7 +30,7 @@ def chain_with(ib):
     def chain_with(
         batch_size: int = 80,
         batch_timeout: float = 1.0,
-        now: datetime = NOW,
+        now: datetime | Callable[[], datetime] = NOW,
         lines: Level1Lines | None = None,
     ) -> Chain:
         return Chain(
@@ -37,7 +38,7 @@ def chain_with(ib):
             Contracts(ib, strike_window_pct=3, em_multiple=2),
             batch_size=batch_size,
             batch_timeout=batch_timeout,
-            now=lambda: now,
+            now=now if callable(now) else lambda: now,
             sleep=no_wait,
             lines=lines,
         )
@@ -204,6 +205,77 @@ async def test_each_snapshot_reads_only_the_data_ib_sends_for_it(chain_with, ib)
 
     [put] = [r for r in snapshot.rows if r.right == "P"]
     assert (put.gamma, put.iv, put.volume, put.oi) == (None, None, 0, 0)
+
+
+def spy_100(expiration: str, call_oi: float | None, put_oi: float | None) -> dict:
+    """IB's data of SPY's 100 call and put, without the open interest of a
+    side given None."""
+    data = {}
+    for right, oi in (("C", call_oi), ("P", put_oi)):
+        fields = {"modelGreeks": greeks(0.05), "volume": 100.0}
+        if oi is not None:
+            fields |= {"callOpenInterest": 0.0, "putOpenInterest": 0.0}
+            fields["callOpenInterest" if right == "C" else "putOpenInterest"] = oi
+        data[option_key("SPY", expiration, 100, right)] = fields
+    return data
+
+
+def open_interests(snapshot) -> dict[str, float]:
+    return {r.right: r.oi for r in snapshot.rows}
+
+
+async def test_a_contract_ib_sends_no_open_interest_for_keeps_the_sessions_last(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= spy_100("20261022", call_oi=14803, put_oi=4404)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    # The call's doesn't arrive before the batch timeout
+    ib.option_data |= spy_100("20261022", call_oi=None, put_oi=4404)
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert open_interests(snapshot) == {"C": 14803, "P": 4404}
+
+
+async def test_an_open_interest_of_0_after_one_that_arrived_is_the_sessions_last(
+    chain_with, ib
+):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261022"], [100])]
+    ib.option_data |= spy_100("20261022", call_oi=14803, put_oi=4404)
+    chain = chain_with(batch_timeout=0.05)
+    await chain.snapshot("SPY")
+    ib.option_data |= spy_100("20261022", call_oi=0, put_oi=None)
+
+    second = await chain.snapshot("SPY")
+    # IB sends it again: it's the one kept from then on
+    ib.option_data |= spy_100("20261022", call_oi=15000, put_oi=4404)
+    await chain.snapshot("SPY")
+    ib.option_data |= spy_100("20261022", call_oi=None, put_oi=4404)
+    fourth = await chain.snapshot("SPY")
+
+    assert open_interests(second) == {"C": 14803, "P": 4404}
+    assert open_interests(fourth) == {"C": 15000, "P": 4404}
+
+
+async def test_a_contract_with_no_open_interest_yet_this_session_has_0(chain_with, ib):
+    ib.snapshot_data["SPY"] = {"last": 100.0}
+    ib.option_chains["SPY"] = [option_chain("SPY", ["20261023"], [100])]
+    ib.option_data |= spy_100("20261023", call_oi=14803, put_oi=4404)
+    clock = [NOW]
+    chain = chain_with(batch_timeout=0.05, now=lambda: clock[0])
+    await chain.snapshot("SPY")
+    # The next day's session: the open interest kept is the day before's
+    clock[0] = datetime(2026, 10, 23, 19, 44, tzinfo=UTC)
+    ib.option_data |= spy_100("20261023", call_oi=None, put_oi=None)
+
+    snapshot = await chain.snapshot("SPY")
+
+    assert snapshot.session_date == date(2026, 10, 23)
+    assert open_interests(snapshot) == {"C": 0, "P": 0}
 
 
 async def test_the_session_is_the_date_in_new_york(chain_with, ib):

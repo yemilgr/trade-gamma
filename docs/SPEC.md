@@ -168,6 +168,7 @@ Para un ticker:
    - **Si falta la gamma pero hay IV**, se calcula con Black-Scholes (`gamma_source = 'bs'`). La IV sale de `modelGreeks.impliedVol`; si no, de la media de las de `bidGreeks` y `askGreeks` que IB haya calculado (si solo hay una, esa). Una IV de 0 cuenta como que no hay.
    - **Si no hay ni gamma ni IV**, el contrato se descarta (gamma `NULL`).
    - **Volumen y OI que no llegan** cuentan como 0. El OI de una call se lee en `callOpenInterest` y el de una put en `putOpenInterest`.
+   - **OI de la sesión.** El OI es el del cierre anterior y no cambia en toda la sesión, así que un contrato con OI 0 (que llegó así o no llegó) toma el último OI mayor que 0 que IB envió de él en una foto anterior de la misma sesión, si lo hay. Se recuerda en memoria, por ticker y sesión: una sesión nueva, o reiniciar el backend, empieza sin ninguno. Sin esto, un OI que no llegaba a tiempo hacía desaparecer la barra de OI de su strike durante una foto.
 5. El resultado es una `Snapshot(symbol, session_date, ts, spot, data_mode, expirations, rows)`. Lleva sus dos vencimientos aunque alguno no tenga contratos en la ventana: las barras son siempre del 1.º. Su modo de datos es `frozen` si IB marca alguna de sus líneas como congelada (`marketDataType` 2), y si no `live`.
 
 Solo hay un lote en curso a la vez entre todos los tickers (un `asyncio.Lock` global). `ib_async` ya limita por su cuenta el ritmo de peticiones.
