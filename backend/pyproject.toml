@@ -10,6 +10,8 @@ authors = [
 dependencies = [
     "claude-agent-sdk>=0.2.193",
     "fastapi>=0.168.1",
+    # uvicorn parses HTTP with it, instead of h11 (pure Python), when installed
+    "httptools>=0.9.0",
     # Pinned: 2.2.0 removes wrapper.ticker2ReqId (src/orders.py) and 3.x breaks
     # the API; upgrading either is a migration
     "ib-async==2.1.0",

@@ -1,5 +1,6 @@
 """Entry point: serve the API on 127.0.0.1, connected to TWS / IB Gateway."""
 
+import argparse
 import asyncio
 import logging
 from pathlib import Path
@@ -68,9 +69,20 @@ def setup_logging(config: Config, **handlers: Any):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--frontend",
+        type=Path,
+        metavar="DIR",
+        help="also serve the built frontend in DIR (frontend/dist) at /",
+    )
+    args = parser.parse_args()
+    frontend = args.frontend.resolve() if args.frontend else None
+    if frontend is not None and not (frontend / "index.html").is_file():
+        parser.error(f"{frontend} has no index.html: run `npm run build` in frontend")
     config = Config.from_env()
     setup_logging(config)
-    asyncio.run(server(config).serve())
+    asyncio.run(server(config, frontend).serve())
 
 
 if __name__ == "__main__":

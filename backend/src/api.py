@@ -70,6 +70,22 @@ from .watchlist import WatchlistQuotes
 log = logging.getLogger(__name__)
 
 
+class BuiltFrontend(StaticFiles):
+    """The built frontend's files. Vite names each of assets/ by a hash of its
+    content, so the browser keeps them for good without asking again; the
+    rest (index.html, which names them) it asks for each time, so a new build
+    is picked up on the next load."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            immutable = path.startswith("assets/")
+            response.headers["Cache-Control"] = (
+                "public, max-age=31536000, immutable" if immutable else "no-cache"
+            )
+        return response
+
+
 # The colors a line, trend line or rectangle can be given (the frontend's
 # drawingPalette.ts); none is the theme's
 DrawingColor = Literal["blue", "cyan", "green", "yellow", "orange", "red", "purple", "gray"]
@@ -1197,6 +1213,6 @@ def create_app(
 
     # Last, so /api and /ws are matched first
     if frontend is not None:
-        app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+        app.mount("/", BuiltFrontend(directory=frontend, html=True), name="frontend")
 
     return app

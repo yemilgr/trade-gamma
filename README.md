@@ -39,12 +39,13 @@ Desde la raíz del repo:
 ```bash
 ./app.sh start              # arranca backend y frontend en segundo plano y abre el navegador
 ./app.sh start --no-open    # sin abrir el navegador
+./app.sh start --prod       # compila el frontend y lo sirve el backend, sin Vite
 ./app.sh status
-./app.sh restart
+./app.sh restart            # o restart --prod: compila antes de parar, y si falla no para nada
 ./app.sh stop
 ```
 
-La app queda en <http://127.0.0.1:5173> y la API en <http://127.0.0.1:8000>. Los logs están en `.run/`. Sin TWS ni Gateway la app arranca igual, desconectada de IB, hasta que haya uno.
+La app queda en <http://127.0.0.1:5173> y la API en <http://127.0.0.1:8000>; con `--prod`, ambas en <http://127.0.0.1:8000>. Los logs están en `.run/`. Sin TWS ni Gateway la app arranca igual, desconectada de IB, hasta que haya uno.
 
 ### Como app de escritorio (macOS)
 

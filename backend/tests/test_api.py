@@ -83,6 +83,22 @@ def test_with_a_frontend_the_page_is_served_beside_the_api(serve, ports, tmp_pat
             assert ws.receive_json()["type"] == "status"
 
 
+def test_the_built_assets_are_kept_for_good_and_the_page_asked_for_each_time(
+    serve, ports, tmp_path
+):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>TradeGamma</title>")
+    (tmp_path / "assets" / "app-1a2b3c.js").write_text("console.log(1)")
+    with serve(ports.free(), frontend=tmp_path) as client:
+        assert client.get("/").headers["cache-control"] == "no-cache"
+        assert client.get("/index.html").headers["cache-control"] == "no-cache"
+        assert (
+            client.get("/assets/app-1a2b3c.js").headers["cache-control"]
+            == "public, max-age=31536000, immutable"
+        )
+        assert "cache-control" not in client.get("/assets/missing.js").headers
+
+
 def test_without_a_frontend_nothing_is_served_at_the_root(serve, ports):
     with serve(ports.free()) as client:
         assert client.get("/").status_code == 404

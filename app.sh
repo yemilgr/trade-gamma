@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Spin the dashboard up or down: the backend (uv run main.py) and the Vite
 # dev server (npm run dev), in the background, with their pids and logs in
-# .run/.
+# .run/. With --prod the frontend is built (npm run build, into frontend/dist)
+# and the backend serves it, from its own port: no Vite, no hot reload.
 #
-#   ./app.sh start [--no-open]   start both, wait until they answer, open the browser
-#   ./app.sh stop                stop both
-#   ./app.sh restart [--no-open]
+#   ./app.sh start [--prod] [--no-open]    start both, wait until they answer, open the browser
+#   ./app.sh stop                          stop both
+#   ./app.sh restart [--prod] [--no-open]  with --prod, builds before stopping
 #   ./app.sh status
 #
 # TWS or IB Gateway should be running with the API enabled; without it the
@@ -16,6 +17,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 RUN="$ROOT/.run"
 FRONTEND_PORT=5173
+# The mode the servers were started in, dev or prod, while they run
+MODE_FILE="$RUN/mode"
 # Seconds each server has to answer after starting, and to stop
 START_TIMEOUT=90
 STOP_TIMEOUT=15
@@ -107,27 +110,64 @@ stop_server() {
   echo "$name: stopped"
 }
 
-start() {
-  local open_browser=$1
+# The mode the running servers were started in: dev or prod
+running_mode() {
+  if [ -f "$MODE_FILE" ]; then cat "$MODE_FILE"; else echo dev; fi
+}
+
+install_frontend() {
   if [ ! -d "$ROOT/frontend/node_modules" ]; then
     echo "frontend: installing dependencies"
     (cd "$ROOT/frontend" && npm install)
   fi
-  start_server backend "$(api_port)" "$ROOT/backend" uv run main.py
-  start_server frontend "$FRONTEND_PORT" "$ROOT/frontend" \
-    npm run dev -- --port "$FRONTEND_PORT" --strictPort
+}
+
+# The production build, into frontend/dist; nothing is stopped if it fails
+build_frontend() {
+  install_frontend
+  echo "frontend: building for production"
+  (cd "$ROOT/frontend" && npm run build)
+}
+
+# start MODE OPEN_BROWSER [BUILT]: BUILT yes skips the build (restart did it)
+start() {
+  local mode=$1 open_browser=$2 built=${3:-no} url
+  if pid_of backend >/dev/null && [ "$(running_mode)" != "$mode" ]; then
+    echo "already running in $(running_mode) mode: use ./app.sh restart$([ "$mode" = prod ] && echo " --prod")" >&2
+    exit 1
+  fi
+  if [ "$mode" = prod ]; then
+    [ "$built" = yes ] || build_frontend
+    start_server backend "$(api_port)" "$ROOT/backend" \
+      uv run main.py --frontend "$ROOT/frontend/dist"
+    url="$(backend_url)/"
+  else
+    install_frontend
+    start_server backend "$(api_port)" "$ROOT/backend" uv run main.py
+    start_server frontend "$FRONTEND_PORT" "$ROOT/frontend" \
+      npm run dev -- --port "$FRONTEND_PORT" --strictPort
+    url="$(frontend_url)/"
+  fi
+  echo "$mode" >"$MODE_FILE"
   wait_until backend "$(backend_url)/api/health"
-  wait_until frontend "$(frontend_url)/"
+  if [ "$mode" = prod ]; then
+    wait_until backend "$url"
+  else
+    wait_until frontend "$url"
+  fi
   status
   if [ "$open_browser" = yes ] && command -v open >/dev/null; then
-    open "$(frontend_url)/"
+    open "$url"
   fi
 }
 
 stop() {
   # The frontend first: it proxies to the backend
-  stop_server frontend
+  if [ "$(running_mode)" = dev ] || pid_of frontend >/dev/null; then
+    stop_server frontend
+  fi
   stop_server backend
+  rm -f "$MODE_FILE"
 }
 
 status() {
@@ -138,7 +178,9 @@ status() {
   else
     echo "backend:  stopped"
   fi
-  if pid=$(pid_of frontend); then
+  if [ "$(running_mode)" = prod ] && pid_of backend >/dev/null; then
+    echo "frontend: production build, served by the backend at $(backend_url)/"
+  elif pid=$(pid_of frontend); then
     echo "frontend: running (pid $pid) at $(frontend_url)/"
   else
     echo "frontend: stopped"
@@ -147,23 +189,38 @@ status() {
 }
 
 usage() {
-  echo "usage: $0 start [--no-open] | stop | restart [--no-open] | status" >&2
+  echo "usage: $0 start [--prod] [--no-open] | stop | restart [--prod] [--no-open] | status" >&2
   exit 2
 }
 
+command=${1:-}
+[ $# -gt 0 ] && shift
+mode=dev
 open_browser=yes
-case "${2:-}" in
-  "") ;;
-  --no-open) open_browser=no ;;
-  *) usage ;;
+for option in "$@"; do
+  case "$option" in
+    --prod) mode=prod ;;
+    --no-open) open_browser=no ;;
+    *) usage ;;
+  esac
+done
+case "$command" in
+  start | restart) ;;
+  *) [ $# -eq 0 ] || usage ;;
 esac
 
-case "${1:-}" in
-  start) start "$open_browser" ;;
+case "$command" in
+  start) start "$mode" "$open_browser" ;;
   stop) stop ;;
   restart)
+    # Built while the old servers still run: a failed build stops nothing
+    built=no
+    if [ "$mode" = prod ]; then
+      build_frontend
+      built=yes
+    fi
     stop
-    start "$open_browser"
+    start "$mode" "$open_browser" "$built"
     ;;
   status) status ;;
   *) usage ;;
