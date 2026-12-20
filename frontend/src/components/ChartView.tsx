@@ -3,6 +3,7 @@ import { sameGreeks } from '../contractGreeks.ts'
 import {
   ApiError,
   fetchCandles,
+  fetchDailyCandles,
   fetchContractCandles,
   fetchEarlierCandles,
   fetchFuture,
@@ -471,8 +472,8 @@ export function ChartView({
   useEffect(() => {
     if (!needsDaily) return
     let current = true
-    fetchCandles(requested.symbol, '1d', session ?? undefined).then(
-      ({ candles }) => {
+    fetchDailyCandles(requested.symbol, session ?? undefined).then(
+      (candles) => {
         if (current) setDaily({ symbol: requested.symbol, session, candles })
       },
       () => {

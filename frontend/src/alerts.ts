@@ -11,7 +11,8 @@ import { isPremarket } from './premarket.ts'
 import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts'
 import { prefs } from './prefs.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
-import { candleEnd, clockET, dateET, minuteET } from './time.ts'
+import { isContinuous } from './futures.ts'
+import { candleEnd, candleSession, clockET, dateET, futureSessionAt, minuteET } from './time.ts'
 import { METRICS, type BookSample, type Candle, type Metric, type MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -124,10 +125,22 @@ export function alerting(
   return session === 'open' || (session === 'pre' && premarket())
 }
 
-/** Whether a chart with these candles shows the pre-market of now's day (ET): its last candle is of it. */
+/**
+ * The day (ET) of a ticker at now (ms) that its alerts turn at: a stock's date, or a future's session (spec 71),
+ * which turns at 18:00 ET and not at midnight.
+ */
+export function alertDay(symbol: string, now: number): string {
+  return isContinuous(symbol) ? futureSessionAt(now) : dateET(new Date(now))
+}
+
+/**
+ * Whether a chart with these candles shows the pre-market of now's day (ET): its last candle is of it. A future's
+ * candles carry their session: it is the one of now (futureSessionAt).
+ */
 export function showsPremarket(candles: readonly Candle[], now: number): boolean {
   const last = candles.at(-1)
-  return last !== undefined && isPremarket(last) && dateET(new Date(last.time * 1000)) === dateET(new Date(now))
+  if (last === undefined || !isPremarket(last)) return false
+  return candleSession(last) === (last.session === undefined ? dateET(new Date(now)) : futureSessionAt(now))
 }
 
 /** A price level of a ticker: its key tells it apart from the others, its name is what the popup calls it. */
@@ -185,7 +198,8 @@ function gexAlertLevels(on: AlertSwitches, { metric, composite, profile }: NonNu
 }
 
 // A source chart's candles, the live ones too, and what its indicators are worked out with
-export type CandleSource = { candles: readonly Candle[]; interval: Interval; orMinutes: OrMinutes }
+// `future`: the ticker is a continuous future, whose day is its session (spec 71)
+export type CandleSource = { candles: readonly Candle[]; interval: Interval; orMinutes: OrMinutes; future?: boolean }
 
 /**
  * The VWAP, opening range, previous day's and pre-market's levels of the
@@ -194,13 +208,15 @@ export type CandleSource = { candles: readonly Candle[]; interval: Interval; orM
  * draws it. Only those that reach now's day (ET): of candles that stop at an
  * earlier one, they are that day's levels.
  */
-export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }: CandleSource, now: number): AlertLevel[] {
+export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes, future = false }: CandleSource, now: number): AlertLevel[] {
   const context = { ...DEFAULT_INDICATOR_SETTINGS, orMinutes, interval }
-  const today = dateET(new Date(now))
+  // A future's day is its session, which its evening began
+  const dayOf = (ms: number) => (future ? futureSessionAt(ms) : dateET(new Date(ms)))
+  const today = dayOf(now)
   const indicator = (id: IndicatorId) => INDICATORS.find((one) => one.id === id)!
   const level = (key: string, name: string, segments: Segment[]): AlertLevel[] => {
     const last = segments.at(-1)?.at(-1)
-    return last && dateET(new Date(last.time * 1000)) === today ? [{ key, name, price: last.value }] : []
+    return last && dayOf(last.time * 1000) === today ? [{ key, name, price: last.value }] : []
   }
   const of = (key: string, name: string, id: IndicatorId) => level(key, name, indicator(id).segments(candles, context))
   const pair = (id: IndicatorId, high: [string, string], low: [string, string]) => [
@@ -217,10 +233,19 @@ export function candleLevels(on: AlertSwitches, { candles, interval, orMinutes }
         ]
       : []),
     ...(on.previousDay ? pair('previousDay', ['pdh', 'PDH'], ['pdl', 'PDL']) : []),
-    ...(on.premarketRange && minuteET(now / 1000) >= OPEN_MINUTE
-      ? pair('premarketRange', ['pmh', 'PMH'], ['pml', 'PML'])
+    ...(on.premarketRange && rangeSettled(future, now)
+      ? future
+        ? pair('premarketRange', ['onh', 'ONH'], ['onl', 'ONL'])
+        : pair('premarketRange', ['pmh', 'PMH'], ['pml', 'PML'])
       : []),
   ]
+}
+
+// Whether the range of the hours before the open (the pre-market's, a future's overnight) stopped moving at now
+// (ms): from the 9:30 open, and for a future until the 18:00 that begins its next session
+function rangeSettled(future: boolean, now: number): boolean {
+  const minute = minuteET(now / 1000)
+  return minute >= OPEN_MINUTE && (!future || minute < 18 * 60)
 }
 
 // The switches whose levels come from the candles
@@ -249,7 +274,7 @@ export class CandleLevels {
     const from = JSON.stringify([index, interval, orMinutes, switches])
     const last = this.tickers.get(symbol)
     if (last?.from === from && now - last.at < CANDLE_READ_MS) return last.levels
-    const levels = candleLevels(on, { candles: candles(), interval, orMinutes }, now)
+    const levels = candleLevels(on, { candles: candles(), interval, orMinutes, future: isContinuous(symbol) }, now)
     this.tickers.set(symbol, { from, at: now, levels })
     return levels
   }
@@ -291,6 +316,8 @@ const SPOKEN_NAMES: Record<string, string> = {
   PDL: 'previous day low',
   PMH: 'pre-market high',
   PML: 'pre-market low',
+  ONH: 'overnight high',
+  ONL: 'overnight low',
 }
 
 /** What the voice says of a crossing (spec 62): the popup's, in words and without the time. */
@@ -344,7 +371,7 @@ export class Crossings extends Remembered<Ticker> {
   price(symbol: string, price: number, levels: readonly AlertLevel[], now: number): CrossingAlert | null {
     const heard = this.tickers.get(symbol)
     // Another day's price is another session's: what was passed between them is the opening gap
-    const day = dateET(new Date(now))
+    const day = alertDay(symbol, now)
     const before = heard?.day === day ? heard : null
     const after = new Map<string, Watched>()
     const crossed: AlertLevel[] = []
@@ -448,7 +475,7 @@ export class WallChanges extends Remembered<Walled> {
   look(symbol: string, source: WallSource, now: number): WallAlert[] {
     const { samples, recorded, options } = source
     const was = this.tickers.get(symbol)
-    const day = dateET(new Date(now))
+    const day = alertDay(symbol, now)
     const comparable =
       was?.day === day &&
       was.recorded === recorded &&

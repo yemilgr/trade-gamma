@@ -47,6 +47,17 @@ export function candleSession(candle: Pick<Candle, 'time' | 'session'>): string 
   return candle.session ?? dateET(new Date(candle.time * 1000))
 }
 
+/**
+ * The session (2026-10-20) of a future that an instant (ms) is in: the day it ends, so 18:00 ET on Monday
+ * is Tuesday's, and Sunday's evening or any time of the weekend Monday's (spec 71).
+ */
+export function futureSessionAt(ms: number): string {
+  const now = new Date(ms)
+  const date = dateET(now)
+  if (secondsSinceMidnightET(now) >= 18 * 3600) return stepSession(date, 1)
+  return isWeekend(date) ? stepSession(date, 1) : date
+}
+
 // A candle, or its start alone in Unix seconds: a candle that carries no session
 type SessionCandle = number | Pick<Candle, 'time' | 'session'>
 

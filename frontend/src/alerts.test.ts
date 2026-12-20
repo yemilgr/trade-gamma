@@ -925,3 +925,81 @@ describe('the wall and RVOL switches', () => {
     expect(alertPrefsOf(undefined)).toMatchObject({ walls: false, rvol: false })
   })
 })
+
+// A future's candles (spec 71) carry the session of the Globex day, which turns at 18:00 ET
+describe("a future's alerts", () => {
+  const night = (day: number, clock: string, session: number, high: number, low: number, close: number): Candle => ({
+    ...candle(day, clock, high, low, close),
+    session: `2026-12-${session}`,
+    ...(clock < '09:30' || clock >= '16:00' ? { overnight: true } : {}),
+  })
+  // Monday the 14th's session: the Sunday evening, then the morning and the open
+  const MONDAY = [
+    night(13, '18:00', 14, 300, 290, 295),
+    night(13, '18:30', 14, 305, 288, 300),
+    night(14, '09:30', 14, 310, 298, 305),
+    night(14, '09:35', 14, 312, 302, 308),
+  ]
+  const at = (iso: string) => Date.parse(iso)
+  const of = (on: object, candles: readonly Candle[], now: number) =>
+    candleLevels({ ...OFF, ...on }, { candles, interval: '5m', orMinutes: 15, future: true }, now)
+
+  it('watch the overnight range after the regular open: ONH and ONL', () => {
+    expect(of({ premarketRange: true }, MONDAY, at('2026-12-14T09:36:00-05:00'))).toEqual([
+      { key: 'onh', name: 'ONH', price: 305 },
+      { key: 'onl', name: 'ONL', price: 288 },
+    ])
+  })
+
+  it('do not watch it before the regular open, nor from the 18:00 that begins the next session', () => {
+    expect(of({ premarketRange: true }, MONDAY, at('2026-12-14T09:00:00-05:00'))).toEqual([])
+    const tuesday = [...MONDAY, night(14, '18:00', 15, 320, 310, 315)]
+    expect(of({ premarketRange: true }, tuesday, at('2026-12-14T18:05:00-05:00'))).toEqual([])
+  })
+
+  it('keep the levels of the session of now, which the evening before began', () => {
+    // Monday 20:05 ET is of Tuesday's session: its VWAP, from candles dated Monday in ET
+    const evening = [night(14, '18:00', 15, 320, 310, 315), night(14, '20:00', 15, 330, 320, 325)]
+    const [vwap] = of({ vwap: true }, [...MONDAY, ...evening], at('2026-12-14T20:05:00-05:00'))
+    expect(vwap).toMatchObject({ key: 'vwap', name: 'VWAP' })
+    expect(vwap.price).toBeCloseTo(320, 3)
+  })
+
+  it('drop levels of a session before the one of now', () => {
+    expect(of({ vwap: true }, MONDAY, at('2026-12-14T20:05:00-05:00'))).toEqual([])
+  })
+
+  it("show the overnight as the session's own: now's session, not its ET date", () => {
+    const evening = [night(14, '20:00', 15, 330, 320, 325)]
+    expect(showsPremarket(evening, at('2026-12-15T00:30:00-05:00'))).toBe(true)
+    expect(showsPremarket(evening, at('2026-12-16T00:30:00-05:00'))).toBe(false)
+  })
+
+  it('say ONH and ONL aloud as the pre-market high and low are', () => {
+    const levels = [{ key: 'onh', name: 'ONH', price: 305 }]
+    expect(crossingSpeech({ symbol: 'MNQ1!', direction: 'above', levels })).toBe('MNQ1! crossed above overnight high, 305.00')
+  })
+
+  it('turn the day of a crossing at 18:00 ET, not at midnight', () => {
+    const watch = new Crossings()
+    const level = [line(300)]
+    watch.price('MNQ1!', 299, level, at('2026-12-14T23:50:00-05:00'))
+    // Across midnight, of the same session: the crossing counts
+    const crossed = watch.price('MNQ1!', 301, level, at('2026-12-15T00:10:00-05:00'))
+    expect(crossed).toEqual({ symbol: 'MNQ1!', direction: 'above', levels: level })
+  })
+
+  it('take the first price after 18:00 as a baseline: another session', () => {
+    const watch = new Crossings()
+    const level = [line(300)]
+    watch.price('MNQ1!', 299, level, at('2026-12-14T17:30:00-05:00'))
+    expect(watch.price('MNQ1!', 301, level, at('2026-12-14T18:01:00-05:00'))).toBeNull()
+  })
+
+  it("leave a stock's day at midnight", () => {
+    const watch = new Crossings()
+    const level = [line(300)]
+    watch.price('SPY', 299, level, at('2026-12-14T23:50:00-05:00'))
+    expect(watch.price('SPY', 301, level, at('2026-12-15T00:10:00-05:00'))).toBeNull()
+  })
+})

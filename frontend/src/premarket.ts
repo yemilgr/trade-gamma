@@ -19,6 +19,11 @@ export function isPremarket(candle: Candle): boolean {
   return candle.premarket === true || candle.overnight === true
 }
 
+/** Whether the candles are a future's (spec 71): they carry their Globex session, as a stock's don't. */
+export function isFutureCandles(candles: readonly Candle[]): boolean {
+  return candles.at(-1)?.session !== undefined
+}
+
 /** The candles of the regular hours: those not marked. The same list when none is. */
 export function regularCandles(candles: readonly Candle[]): readonly Candle[] {
   return candles.some(isPremarket) ? candles.filter((candle) => !isPremarket(candle)) : candles

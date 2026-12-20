@@ -100,6 +100,17 @@ export async function fetchCandles(
 }
 
 /**
+ * The ticker's daily candles up to a session (the latest if none), for the ATR, the previous close and the moving
+ * averages on the daily source: a stock's 1d candles, and a future's made of each session's regular hours,
+ * 9:30 to 16:00 ET (spec 71).
+ */
+export async function fetchDailyCandles(symbol: string, session?: string): Promise<Candle[]> {
+  const date = session ? `?date=${session}` : ''
+  const response = await fetchOk(`/api/candles/${encodeURIComponent(symbol)}/daily${date}`)
+  return response.json()
+}
+
+/**
  * A contract's candles by IB's contract id (spec 31), regular hours only, and
  * what they are of: TRADES, or MIDPOINT (no volume) where IB had no trades.
  */

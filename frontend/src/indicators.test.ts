@@ -19,6 +19,8 @@ import {
   ema,
   emaCloud,
   vwap,
+  overnightLevels,
+  pairOf,
   premarketLevels,
   previousDayLevels,
   rvol,
@@ -1059,5 +1061,99 @@ describe('a moving average on the daily source', () => {
     expect(maSourceOf('daily')).toBe('daily')
     expect(maSourceOf('weekly')).toBe('current')
     expect(maSourceOf(undefined)).toBe('current')
+  })
+})
+
+// A future's candles (spec 71): 30m ones at an ET time of December (UTC-5), carrying their Globex session and,
+// outside the regular hours (9:30-16:00 ET), the overnight mark
+describe("a future's session", () => {
+  const future = (day: number, clock: string, session: number, high: number, low: number, close: number, volume = 100): Candle => {
+    const minutes = Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
+    const regular = minutes >= 570 && minutes < 960
+    return {
+      ...bar(Date.parse(`2026-12-${day}T${clock}:00-05:00`) / 1000, high, low, close, volume),
+      session: `2026-12-${session}`,
+      ...(regular ? {} : { overnight: true }),
+    }
+  }
+  // Monday's session (the 14th): from Sunday 18:00, regular hours, and the 16:00-17:00 stretch after them
+  const monday = [
+    future(13, '18:00', 14, 20, 10, 15),
+    future(13, '18:30', 14, 22, 12, 18),
+    future(14, '09:30', 14, 30, 16, 25),
+    future(14, '10:00', 14, 32, 24, 28),
+    future(14, '15:30', 14, 29, 20, 22),
+    future(14, '16:00', 14, 90, 1, 50),
+  ]
+  // Tuesday's, in progress: its evening, then the night
+  const tuesday = [
+    future(14, '18:00', 15, 40, 35, 38, 500),
+    future(14, '18:30', 15, 41, 36, 40, 500),
+    future(15, '00:00', 15, 45, 34, 44, 500),
+  ]
+
+  test('has its VWAP restart at the 18:00 candle, whatever the day before had', () => {
+    const [stretch] = vwap([...monday, ...tuesday])
+    expect(stretch.map((point) => point.time)).toEqual(tuesday.map((candle) => candle.time))
+    // The first candle's typical price alone: (40 + 35 + 38) / 3
+    expect(stretch[0].value).toBeCloseTo(37.6667, 3)
+  })
+
+  test('has moving averages and RVOL that count the overnight candles', () => {
+    expect(sma([...monday, ...tuesday], 3)[0]).toHaveLength(monday.length + tuesday.length - 2)
+    // The same time of day, 18:00, of the sessions before: here the session before alone
+    const sessions = [future(13, '18:00', 14, 20, 10, 15, 100), future(14, '18:00', 15, 20, 10, 15, 300)]
+    expect(rvol(sessions, 1)).toEqual([[{ time: sessions[1].time, value: 3 }]])
+  })
+
+  test('has an opening range that starts at 9:30, as a stock\'s, with no overnight candle in it', () => {
+    const { high, low, status } = openingRange(monday, 30, '30m')
+    expect(status).toEqual({ state: 'ready' })
+    // The 9:30 candle alone: the overnight's 22 and 10 are not in it
+    expect(high[0].at(-1)!.value).toBe(30)
+    expect(low[0].at(-1)!.value).toBe(16)
+  })
+
+  test('has the overnight range of the candles before the open of its session, not those after the close', () => {
+    const { onh, onl } = overnightLevels(monday)
+    // 22 and 10 of the evening: the 16:00 candle (90 and 1) is after the regular hours
+    expect(onh).toEqual([
+      [
+        { time: monday[0].time, value: 22 },
+        { time: monday.at(-1)!.time, value: 22 },
+      ],
+    ])
+    expect(onl[0].map((point) => point.value)).toEqual([10, 10])
+  })
+
+  test('has its overnight range move while the night runs, as the pre-market\'s does', () => {
+    const { onh, onl } = overnightLevels([...monday, ...tuesday])
+    expect(onh[0].map((point) => [point.time, point.value])).toEqual([
+      [tuesday[0].time, 45],
+      [tuesday[2].time, 45],
+    ])
+    expect(onl[0].at(-1)!.value).toBe(34)
+  })
+
+  test('has no pre-market high and low, and the range\'s lines are called ONH and ONL', () => {
+    expect(premarketLevels(monday)).toEqual({ pmh: [], pml: [] })
+    expect(pairOf(INDICATORS.find(({ id }) => id === 'premarketRange')!, monday)).toEqual(['ONH', 'ONL'])
+    expect(pairOf(INDICATORS.find(({ id }) => id === 'premarketRange')!, candlesAt(THU_OPEN, [1, 2]))).toEqual(['PMH', 'PML'])
+    const lines = indicatorLines(monday, '30m').premarketRange
+    expect(lines.segments[0][0].value).toBe(22)
+  })
+
+  test('says why it has no overnight range', () => {
+    const noNight = monday.slice(2, 5)
+    expect(indicatorLines(noNight, '30m').premarketRange.notice).toEqual({
+      text: 'needs overnight candles',
+      disables: true,
+    })
+  })
+
+  test("has the previous day's high and low of the regular hours alone, the overnight on either side out", () => {
+    const { pdh, pdl } = previousDayLevels([...monday, ...tuesday])
+    expect(pdh[0][0].value).toBe(32)
+    expect(pdl[0][0].value).toBe(16)
   })
 })

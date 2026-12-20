@@ -4,7 +4,7 @@
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { candleSession, lastSessionLength, minuteET } from './time.ts'
-import { isPremarket, premarketAllowed, regularCandles } from './premarket.ts'
+import { isFutureCandles, premarketAllowed, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
 // A value of an indicator at a candle's time, in Unix seconds
@@ -100,6 +100,8 @@ export type Indicator = {
   lower?: (candles: readonly Candle[], context: IndicatorContext) => Segment[]
   // Two lines instead of a band, the high (`segments`) and the low (`lower`): their labels
   pair?: readonly [high: string, low: string]
+  // Those of the lines over a future's candles (spec 71), where they are another range's
+  futurePair?: readonly [high: string, low: string]
   // Several lines, each with its own axis label, instead of one: `segments` is the main one
   levels?: (candles: readonly Candle[], context: IndicatorContext) => AtrLevel[]
   // A band that changes color: the CSS variable of its color while bearish
@@ -256,7 +258,13 @@ const PREVIOUS_DAY: Indicator = {
   notice: (interval) => intradayOnly(interval) ?? { text: 'no previous session', disables: true },
 }
 
-// The high and the low of the last session's pre-market, there only while its candles are (spec 30)
+/** The labels of an indicator's high and low lines over these candles: a future's (spec 71) may be another range's. */
+export function pairOf(indicator: Indicator, candles: readonly Candle[]): readonly [string, string] | undefined {
+  return isFutureCandles(candles) ? (indicator.futurePair ?? indicator.pair) : indicator.pair
+}
+
+// The high and the low of the last session's pre-market, there only while its candles are (spec 30); over a
+// future's candles, those of its overnight before the regular open (spec 71)
 const PREMARKET_RANGE: Indicator = {
   id: 'premarketRange',
   name: 'PMH/PML',
@@ -264,13 +272,17 @@ const PREMARKET_RANGE: Indicator = {
   color: '--indicator-pm',
   dash: [6, 4],
   pair: ['PMH', 'PML'],
-  segments: (candles) => premarketLevels(candles).pmh,
-  lower: (candles) => premarketLevels(candles).pml,
-  notice: (interval) =>
-    intradayOnly(interval) ?? {
-      text: premarketAllowed(interval) ? 'needs pre-market candles' : `not on ${interval}`,
-      disables: true,
-    },
+  futurePair: ['ONH', 'ONL'],
+  segments: (candles) => (isFutureCandles(candles) ? overnightLevels(candles).onh : premarketLevels(candles).pmh),
+  lower: (candles) => (isFutureCandles(candles) ? overnightLevels(candles).onl : premarketLevels(candles).pml),
+  notice: (interval, candles) =>
+    intradayOnly(interval) ??
+    (isFutureCandles(candles)
+      ? { text: 'needs overnight candles', disables: true }
+      : {
+          text: premarketAllowed(interval) ? 'needs pre-market candles' : `not on ${interval}`,
+          disables: true,
+        }),
 }
 
 const OPENING_RANGE: Indicator = {
@@ -767,31 +779,49 @@ export function previousDayLevels(candles: readonly Candle[]): {
   return { pdh: level(high), pdl: level(low) }
 }
 
+// A level as a stretch from a session's first candle to its last
+function levelOver(session: readonly Candle[], value: number): Segment[] {
+  const from = session[0].time
+  const to = session[session.length - 1].time
+  return [from === to ? [{ time: from, value }] : [{ time: from, value }, { time: to, value }]]
+}
+
 /**
  * The high and the low of the last session's pre-market candles, each as a
  * level from that session's first candle to its last: they move while the
- * pre-market runs. None without them.
+ * pre-market runs. None without them, and none for a future, whose overnight
+ * is another range (overnightLevels).
  */
 export function premarketLevels(candles: readonly Candle[]): {
   pmh: Segment[]
   pml: Segment[]
 } {
   const session = lastSession(candles)
-  const premarket = session.filter(isPremarket)
+  const premarket = session.filter((candle) => candle.premarket === true)
   if (premarket.length === 0) return { pmh: [], pml: [] }
-  const from = session[0].time
-  const to = session[session.length - 1].time
-  const level = (value: number): Segment[] => [
-    from === to
-      ? [{ time: from, value }]
-      : [
-        { time: from, value },
-        { time: to, value },
-      ],
-  ]
   return {
-    pmh: level(Math.max(...premarket.map((candle) => candle.high))),
-    pml: level(Math.min(...premarket.map((candle) => candle.low))),
+    pmh: levelOver(session, Math.max(...premarket.map((candle) => candle.high))),
+    pml: levelOver(session, Math.min(...premarket.map((candle) => candle.low))),
+  }
+}
+
+/**
+ * The high and the low of a future's overnight (spec 71): the overnight
+ * candles of the last session before its regular open (those after the
+ * close are not of this range), each as a level from the session's first
+ * candle to its last. They move while the night runs. None without them.
+ */
+export function overnightLevels(candles: readonly Candle[]): {
+  onh: Segment[]
+  onl: Segment[]
+} {
+  const session = lastSession(candles)
+  const open = session.findIndex((candle) => candle.overnight !== true)
+  const night = session.slice(0, open < 0 ? session.length : open).filter((candle) => candle.overnight === true)
+  if (night.length === 0) return { onh: [], onl: [] }
+  return {
+    onh: levelOver(session, Math.max(...night.map((candle) => candle.high))),
+    onl: levelOver(session, Math.min(...night.map((candle) => candle.low))),
   }
 }
 

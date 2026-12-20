@@ -131,6 +131,37 @@ def bar_candle(contract: Contract, bar: BarData) -> dict:
     return found
 
 
+def regular_daily(candles: list[dict]) -> list[dict]:
+    """A future's daily candles from its intraday ones (spec 71): each
+    session's regular hours, 9:30 to 16:00 ET, as one candle timed at the
+    open and carrying its session. The overnight candles, at either end of a
+    session, are left out; IB's own daily bars run to 17:00."""
+    days: dict[str, list[dict]] = {}
+    for found in candles:
+        if not found.get("overnight"):
+            days.setdefault(found["session"], []).append(found)
+    daily = []
+    for session, held in days.items():
+        volumes = [c["volume"] for c in held if c["volume"] is not None]
+        daily.append(
+            {
+                "time": int(datetime.combine(date.fromisoformat(session), OPEN, ET).timestamp()),
+                "open": held[0]["open"],
+                "high": max(c["high"] for c in held),
+                "low": min(c["low"] for c in held),
+                "close": held[-1]["close"],
+                "volume": sum(volumes) if volumes else None,
+                "session": session,
+            }
+        )
+    return daily
+
+
+# The intraday candles a future's daily ones are made of: its regular hours' edges, 9:30 and 16:00, are on
+# the half hours
+DAILY_SOURCE: Interval = "30m"
+
+
 def _duration(interval: Interval, sessions: int) -> str:
     """IB's duration for that many sessions: "N D" counts sessions with
     intraday bars (useRTH), calendar days with daily ones, so those get the
@@ -296,6 +327,15 @@ class CandleCache:
         candles.premarket_error = error
         self.mark(ticker_of(contract), interval, candles)
         return candles
+
+    async def daily(self, symbol: str, session: date | None = None) -> list[dict]:
+        """The daily candles the indicators work from (the ATR, the previous
+        close, the moving averages on the daily source): a stock's own, and
+        a future's made of its regular hours' candles (regular_daily), which
+        IB's daily bars of it, up to 17:00, are not. Raises as candles does."""
+        if not is_continuous(symbol):
+            return await self.candles(symbol, "1d", session)
+        return regular_daily(await self.candles(symbol, DAILY_SOURCE, session))
 
     async def session_minutes(self, symbol: str, session: date) -> tuple[list[dict], float, bool]:
         """A session's 1-minute candles, regular hours, those that closed

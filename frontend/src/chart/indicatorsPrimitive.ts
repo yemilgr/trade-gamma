@@ -14,6 +14,7 @@ import {
   INDICATORS,
   indicatorLines,
   indicatorStatuses,
+  pairOf,
   withLiveCandle,
   type Indicator,
   type IndicatorSettings,
@@ -260,8 +261,9 @@ export class IndicatorsPrimitive implements ISeriesPrimitive<Time> {
           }))
         }
         // A high and a low (PDH/PDL, PMH/PML, the opening range): two lines, each with its own label
-        if (indicator.pair) {
-          const [high, low] = indicator.pair
+        const pair = pairOf(indicator, candles)
+        if (pair) {
+          const [high, low] = pair
           return [
             { indicator, label: high, color, segments: lines[indicator.id].segments, lower: [], tones: [] },
             { indicator, label: low, color, segments: indicator.lower?.(candles, context) ?? [], lower: [], tones: [] },

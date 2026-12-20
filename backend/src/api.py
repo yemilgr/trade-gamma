@@ -867,6 +867,13 @@ def create_app(
             headers={"X-Candles-End": "true" if end else "false"} | premarket_headers(earlier),
         )
 
+    @app.get("/api/candles/{symbol}/daily")
+    async def daily_candles(symbol: str, date: date | None = None):
+        """The daily candles the indicators are worked out from: a stock's
+        1d candles, and a future's made of its sessions' regular hours,
+        9:30 to 16:00 ET (spec 71), which IB's daily bars of it are not."""
+        return await candle_cache.daily(symbol, date)
+
     @app.get("/api/future/{symbol}")
     async def future(symbol: str):
         """What a continuous future's chart needs (spec 71): its front month,

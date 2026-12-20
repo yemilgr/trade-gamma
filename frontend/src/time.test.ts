@@ -3,6 +3,7 @@ import { intervalSeconds, type Interval } from './interval.ts'
 import {
   candleEnd,
   candleSession,
+  futureSessionAt,
   candlesEndET,
   isDaily,
   lastSessionLength,
@@ -249,5 +250,25 @@ describe('isDaily', () => {
     expect(isDaily([0, 300])).toBe(false)
     expect(isDaily([0, 4 * 3600, 24 * 3600])).toBe(false)
     expect(isDaily([0])).toBe(false)
+  })
+})
+
+describe('futureSessionAt', () => {
+  const of = (iso: string) => futureSessionAt(Date.parse(iso))
+
+  test("is the day a session ends: Monday's 20:00 ET is Tuesday's", () => {
+    expect(of('2026-12-14T20:00:00-05:00')).toBe('2026-12-15')
+    expect(of('2026-12-14T17:59:00-05:00')).toBe('2026-12-14')
+    expect(of('2026-12-14T18:00:00-05:00')).toBe('2026-12-15')
+  })
+
+  test("goes on past midnight: Tuesday's 00:10 ET is still Tuesday's", () => {
+    expect(of('2026-12-15T00:10:00-05:00')).toBe('2026-12-15')
+  })
+
+  test("Sunday's evening opens Monday's, and Friday's after 18:00 is Monday's too", () => {
+    expect(of('2026-12-13T18:00:00-05:00')).toBe('2026-12-14')
+    expect(of('2026-12-11T18:30:00-05:00')).toBe('2026-12-14')
+    expect(of('2026-12-12T12:00:00-05:00')).toBe('2026-12-14')
   })
 })

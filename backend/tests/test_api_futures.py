@@ -56,6 +56,53 @@ def test_the_candles_of_a_future_come_with_their_session_and_the_overnight_marke
     ]
 
 
+def regular_session(day: str, previous: str, base: float, close_at_five: float):
+    """A session's 30m bars as IB gives them: the evening, the regular hours
+    (9:30, 10:00 and 15:30) and the 16:00 and 16:30 stretch after them."""
+    return [
+        bar(et(previous, "18:00"), base, base + 50, base - 50, base, volume=5),
+        bar(et(day, "09:30"), base + 1, base + 4, base - 1, base + 2, volume=10),
+        bar(et(day, "10:00"), base + 2, base + 9, base + 1, base + 6, volume=20),
+        bar(et(day, "15:30"), base + 6, base + 7, base - 3, base + 3, volume=30),
+        bar(et(day, "16:00"), base + 3, base + 80, base - 80, close_at_five, volume=40),
+    ]
+
+
+def test_the_daily_candles_of_a_future_are_its_sessions_regular_hours_alone(serve, ports, ib):
+    ib.add_future("MNQ")
+    ib.session_bars = [
+        *regular_session("2026-10-21", "2026-10-20", 100, 999),
+        *regular_session("2026-10-22", "2026-10-21", 200, 998),
+    ]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/candles/MNQ1!/daily")
+
+    assert response.status_code == 200
+    first, second = response.json()
+    # 9:30 to 16:00: the evening's 50 points and the 16:00-17:00 stretch's 80 are not in, and the close is the
+    # 16:00 one (the 15:30 candle's), not the 17:00's
+    assert (first["session"], first["open"], first["high"], first["low"], first["close"], first["volume"]) == (
+        "2026-10-21",
+        101,
+        109,
+        97,
+        103,
+        60,
+    )
+    assert (second["session"], second["close"]) == ("2026-10-22", 203)
+    # Timed at the session's 9:30 open, as IB's own daily bars are
+    assert first["time"] == int(datetime.fromisoformat(et("2026-10-21", "09:30")).timestamp())
+
+
+def test_the_daily_candles_of_a_stock_are_the_ones_the_candles_path_serves(serve, ports, ib):
+    ib.session_bars = [bar(et("2026-10-22", "09:30"), 1, 2, 0.5, 1.5, volume=1)]
+    with serve(ports.listen()) as client:
+        daily = client.get("/api/candles/SPY/daily").json()
+        candles = client.get("/api/candles/SPY", params={"interval": "1d"}).json()
+
+    assert daily == candles
+
+
 def test_the_candles_of_a_stock_carry_no_session_nor_overnight_mark(serve, ports, ib):
     ib.session_bars = [bar(et("2026-10-22", "09:30"), 1, 2, 0.5, 1.5, volume=1)]
     with serve(ports.listen()) as client:
