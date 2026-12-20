@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { rootOf } from '../futures.ts'
 import { INDICES, type Ticker } from '../launcher.ts'
 
 // The monograms' colors: dark enough for white letters, apart from one another
@@ -77,7 +78,7 @@ type Props = {
 
 /**
  * A ticker's icon: a stock's or ETF's logo once it loads, over its letters on
- * its own color, which stay if it has none; an index's monogram.
+ * its own color, which stay if it has none; an index's or a future's monogram.
  */
 export function TickerIcon({ ticker, withLogo = true, size }: Props) {
   // Rendered again once its logo loads or fails: what came of it is in
@@ -85,10 +86,13 @@ export function TickerIcon({ ticker, withLogo = true, size }: Props) {
   const [, setSettled] = useState<string | null>(null)
   const symbol = ticker.symbol
   const index = ticker.kind === 'index' ? INDICES[symbol] : undefined
+  // A future's monogram is its root: MNQ of MNQ1!
   const icon = index
     ? { text: index.monogram, color: index.color }
-    : { text: symbol.slice(0, 4), color: colorOf(symbol) }
-  const showLogo = withLogo && ticker.kind !== 'index' && !NO_LOGO.has(symbol)
+    : ticker.kind === 'future'
+      ? { text: rootOf(symbol).slice(0, 4), color: colorOf(rootOf(symbol)) }
+      : { text: symbol.slice(0, 4), color: colorOf(symbol) }
+  const showLogo = withLogo && ticker.kind === 'stock' && !NO_LOGO.has(symbol)
   const tile = TILES.get(symbol)
   return (
     <span

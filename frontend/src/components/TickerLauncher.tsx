@@ -61,7 +61,7 @@ function loadedBy(row: Row): Ticker | null {
 
 // Beside the name: what kind of ticker it is
 function tagOf(ticker: Ticker): string {
-  return ticker.kind === 'index' ? 'INDEX' : 'STOCK'
+  return { index: 'INDEX', future: 'FUTURES', stock: 'STOCK' }[ticker.kind]
 }
 
 /**
@@ -95,7 +95,7 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
   const selected =
     moved && moved.query === query && moved.recents === recents && moved.search === search && moved.tab === tab
       ? moved.index
-      : initialSelection(query, shown)
+      : initialSelection(query, shown, tab)
   const select = (index: number) => setMoved({ query, recents, search, tab, index })
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)

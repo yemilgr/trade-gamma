@@ -304,11 +304,12 @@ export type Profile = {
 export type ProfileChoice = { id: number; label: string; ts: string }
 
 // A ticker IB's search finds that can be profiled: a stock or ETF with
-// options, or an index, with its name and primary exchange
+// options, an index, or a continuous future (MNQ1!), with its name and
+// primary exchange
 export type SearchMatch = {
   symbol: string
   name: string
-  kind: 'stock' | 'index'
+  kind: 'stock' | 'index' | 'future'
   exchange: string
 }
 

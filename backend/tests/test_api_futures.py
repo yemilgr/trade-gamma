@@ -4,7 +4,7 @@ marks, its live line, and what it can't load."""
 
 from datetime import date, datetime, timedelta
 
-from conftest import bar
+from conftest import bar, description
 from test_api import live, wait_for
 
 from src.models import ET
@@ -198,3 +198,104 @@ def test_decimals_come_from_the_tick(serve, ports, ib):
     ib.add_future("ZN", exchange="CBOT", tick=1 / 64, zone="US/Central", name="10-Year Note")
     with serve(ports.listen()) as client:
         assert client.get("/api/future/ZN1!").json()["decimals"] == 6
+
+
+# The search (spec 71, ticket 05): futures from IB's own answer
+
+def future_entry(symbol, name, exchange="CME", currency="USD", derivatives=("FOP", "FUT", "BAG")):
+    """A futures product as IB's search lists it: an IND with FUT among its
+    derivatives, its exchange in primaryExchange."""
+    return description(
+        symbol, name, exchange, sec_type="IND", currency=currency, derivatives=derivatives
+    )
+
+
+def test_search_for_a_futures_root_lists_its_continuous_future(serve, ports, ib):
+    ib.add_future("MNQ")
+    ib.matching_symbols = [future_entry("MNQ", "Micro E-Mini Nasdaq-100 Index")]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/search", params={"q": "MNQ"})
+
+    assert response.json() == [
+        {
+            "symbol": "MNQ1!",
+            "name": "Micro E-Mini Nasdaq-100 Index",
+            "kind": "future",
+            "exchange": "CME",
+        }
+    ]
+
+
+def test_search_lists_both_the_stock_and_the_future_of_a_root(serve, ports, ib):
+    ib.add_future("ES", name="E-mini S&P 500")
+    ib.matching_symbols = [
+        description("ES", "EVERSOURCE ENERGY", "NYSE"),
+        future_entry("ES", "E-mini S&P 500"),
+    ]
+    with serve(ports.listen()) as client:
+        found = client.get("/api/search", params={"q": "ES"}).json()
+
+    assert [(m["symbol"], m["kind"], m["exchange"]) for m in found] == [
+        ("ES", "stock", "NYSE"),
+        ("ES1!", "future", "CME"),
+    ]
+
+
+def test_search_leaves_out_futures_of_other_exchanges_and_currencies(serve, ports, ib):
+    ib.add_future("ES", name="E-mini S&P 500")
+    ib.matching_symbols = [
+        future_entry("ES", "E-mini S&P 500"),
+        future_entry("ESTR", "Euro Short-Term Rate", currency="EUR"),
+        future_entry("ES", "E-mini S&P 500", exchange="EUREX"),
+        future_entry("FESX", "Euro Stoxx 50", exchange="ICEEU"),
+        future_entry("ESX", "Not a future", derivatives=("OPT",)),
+    ]
+    with serve(ports.listen()) as client:
+        found = client.get("/api/search", params={"q": "ES"}).json()
+
+    assert [m["symbol"] for m in found] == ["ES1!"]
+    # Only the CME product was qualified (the server qualified SPY itself)
+    assert ib.qualify_requests.count("ES") == 1
+    assert not {"ESTR", "FESX", "ESX"} & set(ib.qualify_requests)
+
+
+def test_search_lists_a_future_once_per_root_and_exchange(serve, ports, ib):
+    ib.add_future("ES", name="E-mini S&P 500")
+    ib.matching_symbols = [
+        future_entry("ES", "E-mini S&P 500"),
+        future_entry("ES", "E-mini S&P 500 again"),
+    ]
+    with serve(ports.listen()) as client:
+        found = client.get("/api/search", params={"q": "ES"}).json()
+
+    assert [(m["symbol"], m["name"]) for m in found] == [("ES1!", "E-mini S&P 500")]
+
+
+def test_search_leaves_out_a_future_whose_continuous_future_does_not_qualify(serve, ports, ib):
+    ib.add_future("MNQ")
+    ib.matching_symbols = [
+        future_entry("SPXESUP", "E-mini S&P 500 ESG"),
+        future_entry("MNQ", "Micro E-Mini Nasdaq-100 Index"),
+    ]
+    with serve(ports.listen()) as client:
+        found = client.get("/api/search", params={"q": "M"}).json()
+
+    assert [m["symbol"] for m in found] == ["MNQ1!"]
+
+
+def test_search_asks_ib_nothing_more_when_no_future_is_found(serve, ports, ib):
+    ib.matching_symbols = [description("SPY", "SPDR S&P 500 ETF TRUST", "ARCA")]
+    with serve(ports.listen()) as client:
+        client.get("/api/search", params={"q": "spy"})
+
+    assert ib.qualify_requests == ["SPY"]  # the server's own, none for the search
+
+
+def test_search_qualification_ib_does_not_answer_is_a_503(serve, ports, ib, quick_answers):
+    ib.add_future("MNQ")
+    ib.unanswered.add("MNQ")
+    ib.matching_symbols = [future_entry("MNQ", "Micro E-Mini Nasdaq-100 Index")]
+    with serve(ports.listen()) as client:
+        response = client.get("/api/search", params={"q": "MNQ"})
+
+    assert response.status_code == 503

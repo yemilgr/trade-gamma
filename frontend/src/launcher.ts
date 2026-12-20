@@ -1,8 +1,10 @@
 // The ticker launcher's rows and selection, apart from React and the DOM
 // (.scratch/04-lanzador-de-tickers/spec.md)
 
-// A stock or ETF (IB lists both as STK), or an index
-export type Kind = 'stock' | 'index'
+import { isContinuous, SUFFIX } from './futures.ts'
+
+// A stock or ETF (IB lists both as STK), an index, or a continuous future (spec 71)
+export type Kind = 'stock' | 'index' | 'future'
 
 // What a row shows of a ticker: its name and primary exchange, if known
 export type Ticker = { symbol: string; name: string | null; kind: Kind; exchange: string | null }
@@ -18,12 +20,21 @@ export const INDICES: Record<
   RUT: { name: 'Russell 2000', exchange: 'RUSSELL', monogram: '2000', color: '#6a4fb3' },
 }
 
-/** A ticker typed in: an index by its name, else a stock with nothing known but its symbol. */
+/**
+ * A ticker typed in: a continuous future with its suffix (MNQ1!), an index by its name, else a stock with nothing
+ * known but its symbol.
+ */
 export function typedTicker(symbol: string): Ticker {
+  if (isContinuous(symbol)) return { symbol, name: null, kind: 'future', exchange: null }
   const index = INDICES[symbol]
   return index
     ? { symbol, name: index.name, kind: 'index', exchange: index.exchange }
     : { symbol, name: null, kind: 'stock', exchange: null }
+}
+
+/** What a symbol typed loads in a tab: in Futures, the continuous future of its root; elsewhere, as it is. */
+export function loadedSymbol(typed: string, tab: LauncherTab): string {
+  return tab === 'futures' && !isContinuous(typed) ? `${typed}${SUFFIX}` : typed
 }
 
 // The most recent tickers kept: as many as fit with no scroll
@@ -57,14 +68,19 @@ export type SearchState =
   | { state: 'failed'; reason: string }
   | { state: 'done'; matches: Ticker[] }
 
-// The launcher's tabs, in order: All, only stocks and ETFs, only indices
-export type LauncherTab = 'all' | 'stocks' | 'indices'
+// The launcher's tabs, in order: All, only stocks and ETFs, only futures, only indices
+export type LauncherTab = 'all' | 'stocks' | 'futures' | 'indices'
 export const TABS: { id: LauncherTab; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'stocks', label: 'Stocks' },
+  { id: 'futures', label: 'Futures' },
   { id: 'indices', label: 'Indices' },
 ]
-const TAB_KIND: Record<Exclude<LauncherTab, 'all'>, Kind> = { stocks: 'stock', indices: 'index' }
+const TAB_KIND: Record<Exclude<LauncherTab, 'all'>, Kind> = {
+  stocks: 'stock',
+  futures: 'future',
+  indices: 'index',
+}
 
 /** The tab a step on (1) or back (-1) from one, round the ends. */
 export function tabAfter(tab: LauncherTab, step: 1 | -1): LauncherTab {
@@ -92,13 +108,16 @@ export function rows(
   search: SearchState,
   tab: LauncherTab = 'all',
 ): Row[] {
-  const typed = query.trim().toUpperCase()
+  const asTyped = query.trim().toUpperCase()
+  // What loading it loads: in Futures a root is its continuous future
+  const typed = asTyped && loadedSymbol(asTyped, tab)
   const inTab = (ticker: Ticker) => tab === 'all' || TAB_KIND[tab] === ticker.kind
   const matches = search.state === 'done' ? search.matches.filter(inTab) : []
   const matching = recents
     .filter(inTab)
     .filter(
-      (ticker) => ticker.symbol.startsWith(typed) || ticker.name?.toUpperCase().includes(typed),
+      (ticker) =>
+        ticker.symbol.startsWith(asTyped) || ticker.name?.toUpperCase().includes(asTyped),
     )
     .map((ticker) => filled(ticker, matches.find((match) => match.symbol === ticker.symbol)))
   const listed = new Set(matching.map((ticker) => ticker.symbol))
@@ -123,8 +142,8 @@ export function rows(
     typed &&
     !listed.has(typed) &&
     !found.some((ticker) => ticker.symbol === typed) &&
-    // In Indices only an index's row is offered; elsewhere as ever
-    (tab !== 'indices' || typedTicker(typed).kind === 'index')
+    // In Indices only an index's row is offered, or a future's by its suffix; elsewhere as ever
+    (tab !== 'indices' || typedTicker(typed).kind !== 'stock')
   ) {
     shown.push({ type: 'typed', symbol: typed })
   }
@@ -141,8 +160,12 @@ function loads(row: Row): boolean {
  * The row selected as what's typed changes: the one whose symbol it is, else
  * the first that loads something; null with none.
  */
-export function initialSelection(query: string, shown: Row[]): number | null {
-  const typed = query.trim().toUpperCase()
+export function initialSelection(
+  query: string,
+  shown: Row[],
+  tab: LauncherTab = 'all',
+): number | null {
+  const typed = loadedSymbol(query.trim().toUpperCase(), tab)
   const exact = shown.findIndex((row) => row.type === 'ticker' && row.ticker.symbol === typed)
   const first = exact === -1 ? shown.findIndex(loads) : exact
   return first === -1 ? null : first

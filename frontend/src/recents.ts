@@ -11,7 +11,7 @@ function isTicker(value: unknown): value is Ticker {
     typeof ticker === 'object' &&
     ticker !== null &&
     typeof ticker.symbol === 'string' &&
-    (ticker.kind === 'stock' || ticker.kind === 'index') &&
+    (ticker.kind === 'stock' || ticker.kind === 'index' || ticker.kind === 'future') &&
     (ticker.name === null || typeof ticker.name === 'string') &&
     (ticker.exchange === null || typeof ticker.exchange === 'string')
   )
@@ -19,7 +19,11 @@ function isTicker(value: unknown): value is Ticker {
 
 /** The recent tickers this browser kept: none if it keeps nothing (a private window) or what it kept isn't a list of them. */
 export function loadRecents(): Ticker[] {
-  const kept = prefs.get(KEY)
+  return readRecents(prefs.get(KEY))
+}
+
+/** The recent tickers in what was kept: those with a kind it knows, a future's too. */
+export function readRecents(kept: unknown): Ticker[] {
   return Array.isArray(kept) ? kept.filter(isTicker).slice(0, MAX_RECENTS) : []
 }
 

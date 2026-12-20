@@ -5,6 +5,7 @@ import {
   remember,
   rows,
   tabAfter,
+  TABS,
   typedTicker,
   type SearchState,
   type Ticker,
@@ -276,8 +277,92 @@ describe('rows by tab', () => {
 describe('tabAfter', () => {
   test('cycles forward and back, All to Indices on a step back', () => {
     expect(tabAfter('all', 1)).toBe('stocks')
-    expect(tabAfter('stocks', 1)).toBe('indices')
+    expect(tabAfter('stocks', 1)).toBe('futures')
     expect(tabAfter('indices', 1)).toBe('all')
     expect(tabAfter('all', -1)).toBe('indices')
+  })
+})
+
+const MNQ: Ticker = { symbol: 'MNQ1!', name: 'Micro E-Mini Nasdaq-100 Index', kind: 'future', exchange: 'CME' }
+const ES_STOCK: Ticker = { symbol: 'ES', name: 'EVERSOURCE ENERGY', kind: 'stock', exchange: 'NYSE' }
+const ES_FUTURE: Ticker = { symbol: 'ES1!', name: 'E-mini S&P 500', kind: 'future', exchange: 'CME' }
+
+describe('futures in the launcher (spec 71)', () => {
+  test('the tabs are All, Stocks, Futures and Indices, in that order', () => {
+    expect(TABS.map((tab) => tab.label)).toEqual(['All', 'Stocks', 'Futures', 'Indices'])
+    expect(tabAfter('stocks', 1)).toBe('futures')
+    expect(tabAfter('futures', 1)).toBe('indices')
+    expect(tabAfter('futures', -1)).toBe('stocks')
+  })
+
+  test('All lists futures with the stocks and the indices', () => {
+    expect(rows('es', [], found(ES_STOCK, ES_FUTURE), 'all')).toEqual([
+      { type: 'heading', label: 'RESULTS (2)' },
+      { type: 'ticker', ticker: ES_STOCK },
+      { type: 'ticker', ticker: ES_FUTURE },
+    ])
+  })
+
+  test('Futures lists only futures, in Recent and in Results', () => {
+    expect(rows('es', [MNQ, QQQ], found(ES_STOCK, ES_FUTURE), 'futures')).toEqual([
+      { type: 'heading', label: 'RESULTS (1)' },
+      { type: 'ticker', ticker: ES_FUTURE },
+    ])
+    expect(rows('', [MNQ, QQQ], IDLE, 'futures')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: MNQ },
+    ])
+  })
+
+  test('Stocks and Indices leave the futures out', () => {
+    expect(rows('', [MNQ, QQQ], IDLE, 'stocks')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: QQQ },
+    ])
+    expect(rows('', [MNQ, SPX], IDLE, 'indices')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: SPX },
+    ])
+  })
+
+  test('a root typed in Futures offers its continuous future to load', () => {
+    expect(rows('mnq', [], found(), 'futures')).toEqual([{ type: 'typed', symbol: 'MNQ1!' }])
+    expect(typedTicker('MNQ1!')).toEqual({ symbol: 'MNQ1!', name: null, kind: 'future', exchange: null })
+  })
+
+  test('Enter on a root typed in Futures selects the future IB found, with no second row for it', () => {
+    const shown = rows('mnq', [], found(MNQ), 'futures')
+    expect(shown).toEqual([
+      { type: 'heading', label: 'RESULTS (1)' },
+      { type: 'ticker', ticker: MNQ },
+    ])
+    expect(shown[initialSelection('mnq', shown)!]).toEqual({ type: 'ticker', ticker: MNQ })
+  })
+
+  test('selects the future of the root typed in Futures, not the first one listed', () => {
+    const ESG: Ticker = { symbol: 'ESG1!', name: 'ES ESG', kind: 'future', exchange: 'CME' }
+    const shown = rows('es', [], found(ESG, ES_FUTURE), 'futures')
+    expect(shown[initialSelection('es', shown, 'futures')!]).toEqual({ type: 'ticker', ticker: ES_FUTURE })
+  })
+
+  test('a root typed in Futures with the suffix is offered once', () => {
+    expect(rows('mnq1!', [], IDLE, 'futures')).toEqual([{ type: 'typed', symbol: 'MNQ1!' }])
+  })
+
+  test('a future typed with its suffix is offered in every tab', () => {
+    for (const tab of ['all', 'stocks', 'futures', 'indices'] as const) {
+      expect(rows('mnq1!', [], IDLE, tab)).toEqual([{ type: 'typed', symbol: 'MNQ1!' }])
+    }
+  })
+
+  test('a symbol typed with no match is still a stock in All and Stocks, and not offered in Indices', () => {
+    expect(rows('mnq', [], IDLE, 'all')).toEqual([{ type: 'typed', symbol: 'MNQ' }])
+    expect(rows('mnq', [], IDLE, 'stocks')).toEqual([{ type: 'typed', symbol: 'MNQ' }])
+    expect(rows('mnq', [], IDLE, 'indices')).toEqual([{ type: 'notice', text: 'No matches' }])
+  })
+
+  test('a recent future is remembered with its kind, and a recent stock of its root is another ticker', () => {
+    expect(remember([ES_STOCK], ES_FUTURE)).toEqual([ES_FUTURE, ES_STOCK])
+    expect(remember([ES_FUTURE, ES_STOCK], ES_STOCK)).toEqual([ES_STOCK, ES_FUTURE])
   })
 })
