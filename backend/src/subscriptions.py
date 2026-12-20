@@ -96,6 +96,8 @@ class Subscriptions:
         self.contracts = contracts
         self.candle_cache = candle_cache
         self._level_1 = Level1Lines(ib)
+        # Others that hold a continuous future's line, and move it at a roll
+        self.roll_followers: list[Callable[[], Awaitable]] = []
         # Each client's subscriptions, in the order asked for
         self._subscribed: dict[Listener, dict[Subscription, None]] = {}
         self._spots: dict[str, SpotStream] = {}
@@ -383,6 +385,8 @@ class Subscriptions:
             self.revive_stalled_candles(time.monotonic())
             try:
                 await self.follow_rolls()
+                for follow in self.roll_followers:
+                    await follow()
             except (UnknownTicker, ConnectionError) as error:
                 log.warning("Not following the rolls of the futures: %s", error)
 

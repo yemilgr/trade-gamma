@@ -3,6 +3,10 @@
 import pytest
 from conftest import until
 
+from datetime import datetime
+
+from src.models import ET
+
 from src.candles import CandleCache
 from src.contracts import Contracts
 from src.store import Store
@@ -11,8 +15,8 @@ from src.watchlist import WatchlistQuotes
 
 
 @pytest.fixture
-def subscriptions(ib, tmp_path):
-    contracts = Contracts(ib, strike_window_pct=3, em_multiple=2)
+def subscriptions(ib, tmp_path, clock):
+    contracts = Contracts(ib, strike_window_pct=3, em_multiple=2, now=clock.now)
     cache = CandleCache(ib, Store(tmp_path / "tradegamma.sqlite"), contracts, history_sessions=20)
     return Subscriptions(ib, contracts, cache)
 
@@ -337,3 +341,42 @@ async def test_a_symbol_that_couldnt_be_quoted_is_retried_when_ib_returns(
 
     await subscriptions.resubscribe()
     await until(lambda: "+LATE" in ib.market_data_log)
+
+
+async def test_a_future_is_quoted_on_its_front_month_and_follows_the_roll(
+    quotes, store, ib, heard, clock
+):
+    """Spec 71, ticket 08: MNQ1! is quoted on the front FUT, moved to the next
+    month when the roll comes."""
+    ib.add_future("MNQ")
+    await listed(store, "MNQ1!")
+
+    await quotes.watch(heard.append)
+    ib.tick("MNQZ6", last=25000.5, close=24900.0)
+    await until(lambda: heard[-1]["quotes"][0]["last"] == 25000.5)
+
+    assert ib.market_data_log[0] == "+MNQZ6"
+    assert heard[-1]["quotes"][0] == {
+        "symbol": "MNQ1!", "last": 25000.5, "prev_close": 24900.0, "subscribed": True
+    }
+
+    # Monday 14 Dec: Z6 has 5 sessions left, so the next session starts on H7
+    clock.at = datetime(2026, 12, 14, 9, tzinfo=ET)
+    assert await quotes.follow_rolls() == ["MNQ1!"]
+    assert set(ib.market_data_log[-2:]) == {"-MNQZ6", "+MNQH7"}
+    ib.tick("MNQH7", last=25100.0, close=25050.0)
+    await until(lambda: heard[-1]["quotes"][0]["last"] == 25100.0)
+    assert await quotes.follow_rolls() == []
+
+
+async def test_a_future_that_ib_does_not_list_is_left_without_a_row_quote(
+    quotes, store, ib, heard
+):
+    await listed(store, "ZZZ1!")
+
+    await quotes.watch(heard.append)
+
+    assert heard[-1]["quotes"] == [
+        {"symbol": "ZZZ1!", "last": None, "prev_close": None, "subscribed": True}
+    ]
+    assert ib.market_data_log == []

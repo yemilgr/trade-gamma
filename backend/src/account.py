@@ -11,6 +11,7 @@ from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import _each_once, all_open_orders, answered
 from .closing import modifiable, resizable
+from .futures import EXCHANGES, SUFFIX
 from .models import ET, multiplier
 from .protective import underlying_stop_of
 from .streams import Listener
@@ -69,14 +70,26 @@ def _number(value: str | float | None) -> float | None:
     return number if math.isfinite(number) and abs(number) < UNSET else None
 
 
+def _underlying_of(contract) -> str | None:
+    """The ticker a click on a holding or an order loads: a stock's or an
+    option's underlying; a future of CME Group in USD, its continuous future
+    (ES1!, spec 71); None for any other."""
+    if contract.secType in TICKER_TYPES:
+        return contract.symbol
+    exchange = contract.exchange or contract.primaryExchange
+    if contract.secType == "FUT" and exchange in EXCHANGES and contract.currency == "USD":
+        return f"{contract.symbol}{SUFFIX}"
+    return None
+
+
 def _contract_fields(contract) -> dict:
     """What names a holding or an order's instrument, for the page to show and
-    to load: the underlying's ticker is None for what isn't one (a future)."""
+    to load: the underlying's ticker is None for what isn't one."""
     option = contract.secType == "OPT"
     return {
         "symbol": contract.symbol,
         "sec_type": contract.secType,
-        "underlying": contract.symbol if contract.secType in TICKER_TYPES else None,
+        "underlying": _underlying_of(contract),
         "expiry": contract.lastTradeDateOrContractMonth if option else None,
         "strike": _number(contract.strike) if option else None,
         "right": contract.right[:1] if option and contract.right else None,

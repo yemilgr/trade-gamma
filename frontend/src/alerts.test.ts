@@ -700,6 +700,21 @@ describe('WallChanges: a wall gone', () => {
   })
 })
 
+describe('WallChanges: a future', () => {
+  it('never alerts of a wall, new or gone: a future has no walls (ADR 0030)', () => {
+    const watch = new WallChanges()
+    const recorded: BookSample[] = []
+    const look = (symbol: string, samples: BookSample[], seconds: number) =>
+      watch.look(symbol, { samples, recorded, options: { floor: 0.6, minSeconds: 60 } }, NOW + seconds * 1000)
+    look('MNQ1!', book(100), 0)
+    expect(look('MNQ1!', book(200, { price: 600, from: 120 }), 100)).toEqual([])
+    expect(look('MNQ1!', book(300, { price: 600, from: 120, to: 200 }), 200)).toEqual([])
+    // The same book is a wall of a stock
+    look('SPY', book(100), 0)
+    expect(look('SPY', book(200, { price: 600, from: 120 }), 100)).toHaveLength(1)
+  })
+})
+
 describe('WallChanges: what is no new wall', () => {
   const RECORDED: BookSample[] = []
   const OPTIONS = { floor: 0.6, minSeconds: 60 }

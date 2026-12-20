@@ -473,6 +473,8 @@ export class WallChanges extends Remembered<Walled> {
    * nothing.
    */
   look(symbol: string, source: WallSource, now: number): WallAlert[] {
+    // A future has no liquidity map, so no wall (ADR 0030)
+    if (isContinuous(symbol)) return []
     const { samples, recorded, options } = source
     const was = this.tickers.get(symbol)
     const day = alertDay(symbol, now)

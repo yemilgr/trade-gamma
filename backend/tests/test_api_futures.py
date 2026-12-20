@@ -237,7 +237,8 @@ def test_an_order_for_a_future_is_refused_and_nothing_is_sent(serve, ports, ib):
     with serve(ports.listen()) as client:
         response = client.post("/api/orders", json={"symbol": "MNQ1!", "quantity": 1})
 
-    assert response.status_code == 404
+    assert response.status_code == 409
+    assert "is a future" in response.json()["error"]
     assert ib.placed == []
 
 

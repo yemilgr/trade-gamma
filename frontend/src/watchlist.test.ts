@@ -189,6 +189,13 @@ describe('WatchlistQueue', () => {
   })
 })
 
+describe('addOutcome: a future', () => {
+  test('is added as typed, and is not the stock of its root', () => {
+    expect(addOutcome(['ES'], 'es1!')).toBe('add')
+    expect(addOutcome(['ES1!'], ' es1! ')).toBe('duplicate')
+  })
+})
+
 describe('addOutcome', () => {
   test('a new symbol is added, a repeated one (any case) ignored', () => {
     expect(addOutcome(['SPY'], 'QQQ')).toBe('add')

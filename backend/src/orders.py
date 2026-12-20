@@ -26,6 +26,7 @@ from .answers import answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
+from .futures import is_continuous
 from .iv_context import IvHistory
 from .level1 import Level1Lines
 from .market_session import EXTENDED, SHARE_TICK, Session, outside_rth
@@ -330,6 +331,14 @@ def _distance(entry: float, stop: float) -> float:
     return round(abs(entry - stop), 4)
 
 
+def _refuse_future(symbol: str):
+    """A continuous future (MNQ1!) is charted only: trading futures is a spec
+    of its own (ADR 0030)."""
+    symbol = symbol.strip().upper()
+    if is_continuous(symbol):
+        raise Refused(f"{symbol} is a future: trading futures isn't supported yet")
+
+
 def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None):
     """Refuse a stop at or past the entry: it would fire at once."""
     if stop is None or (stop < entry if side == "long" else stop > entry):
@@ -565,12 +574,14 @@ class Orders:
 
     async def preview(self, request: OpenRequest) -> dict:
         """What the Open would send, or why it's refused; sends nothing."""
+        _refuse_future(request.symbol)
         message = self._account()
         return (await self._plan(request, message)).told(message["mode"])
 
     async def place(self, request: OpenRequest) -> dict:
         """Place the Open with its Bracket and return once IB has taken the
         parent. One at a time: another meanwhile is refused."""
+        _refuse_future(request.symbol)
         if self._sending:
             raise Refused("Another order is being sent: wait for IB to answer")
         self._sending = True
@@ -1050,6 +1061,7 @@ class Orders:
         which here only warns. In `auto` there's no chain:
         the page buys what the preview says. Sends nothing; the Open of the
         contract chosen is an ordinary one with its `con_id`."""
+        _refuse_future(request.symbol)
         message = self._account()
         config = options_config(self.config())
         symbol = request.symbol.strip().upper()

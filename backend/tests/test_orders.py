@@ -412,3 +412,25 @@ def test_an_open_against_a_holding_of_the_underlying_the_other_way_is_refused_fo
         response = open_long(client)
         assert response.status_code == 409
         assert "long 1 put" in response.json()["error"]
+
+
+@pytest.mark.parametrize(
+    "path, body",
+    [
+        ("/api/orders/preview", {}),
+        ("/api/orders", {}),
+        ("/api/orders/chain", {"option": "call"}),
+        ("/api/orders/preview", {"option": "put"}),
+    ],
+)
+def test_a_continuous_future_cannot_be_traded(serve, ports, ib, path, body):
+    """Spec 71, ticket 08 (ADR 0030): trading futures is a spec of its own."""
+    paper_account(ib)
+    with serve(ports.listen(), **TRADING) as client:
+        with_trading(ib, client)
+
+        response = client.post(path, json={"symbol": "MNQ1!", "side": "long", **body})
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "MNQ1! is a future: trading futures isn't supported yet"
+    assert ib.placed == []

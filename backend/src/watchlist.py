@@ -10,6 +10,7 @@ from datetime import datetime
 from ib_async import Contract, Ticker
 
 from .contracts import UnknownTicker
+from .futures import is_continuous
 from .spot import NOT_SUBSCRIBED, spot_price
 from .store import Store
 from .streams import Listener
@@ -55,6 +56,7 @@ class WatchlistQuotes:
         self._pending: asyncio.Task | None = None
         self._retry: asyncio.Task | None = None
         subscriptions.on_reopen.append(self.reopen)
+        subscriptions.roll_followers.append(self.follow_rolls)
         subscriptions.ib.errorEvent += self._on_error
 
     def last(self) -> dict | None:
@@ -95,7 +97,9 @@ class WatchlistQuotes:
                 if symbol in self._held or not self.listeners:
                     continue
                 try:
-                    contract = await self.subscriptions.contracts.underlying(symbol)
+                    contract = await self.subscriptions.contracts.underlying(
+                        symbol, future=True
+                    )
                     self._hold(symbol, contract)
                 except (UnknownTicker, ConnectionError) as error:
                     log.warning("Not quoting %s: %s", symbol, error)
@@ -122,11 +126,28 @@ class WatchlistQuotes:
             self._retry = asyncio.create_task(self.list_changed())
         for symbol, contract in self._held.items():
             self._tickers[symbol].updateEvent -= self._on_update
-            ticker = self.subscriptions.level_1(contract.symbol)
+            ticker = self.subscriptions.level_1_of(contract)
             self._tickers[symbol] = ticker
             ticker.updateEvent += self._on_update
         if self.listeners:
             self._send()
+
+    async def follow_rolls(self) -> list[str]:
+        """Move the line of each continuous future of the list whose front
+        month changed (it rolls as a session begins, ADR 0031) to its new
+        month. Returns the tickers moved."""
+        moved = []
+        async with self._lock:
+            for symbol in [s for s in self._held if is_continuous(s)]:
+                front = (await self.subscriptions.contracts.future(symbol)).contract
+                if symbol not in self._held or self._held[symbol].conId == front.conId:
+                    continue
+                self._release(symbol)
+                self._hold(symbol, front)
+                moved.append(symbol)
+        if moved and self.listeners:
+            self._changed()
+        return moved
 
     def stop(self):
         """Let go of everything."""

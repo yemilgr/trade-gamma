@@ -12,7 +12,8 @@ from src.account import AccountStream
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("SPY", "20261106", 650, "C", "SMART", "100", "USD", conId=800650)
-ES = Future("ES", "20261218", "CME", conId=9001)
+ES = Future("ES", "20261218", "CME", currency="USD", conId=9001)
+FDAX = Future("FDAX", "20261218", "EUREX", currency="EUR", conId=9002)
 
 
 @pytest.fixture
@@ -636,9 +637,21 @@ async def test_orders_ib_never_answers_for_are_empty_and_warned_of(
     assert any("open orders" in warning for warning in warnings(caplog))
 
 
-async def test_a_future_has_no_ticker_to_load(ib, stream, messages):
+async def test_a_future_of_cme_group_in_usd_carries_its_continuous_future(
+    ib, stream, messages
+):
     ib.set_holding(ES, 1, market_price=6000, average_cost=300000)
     ib.open_orders = [make_trade(ES, limit=6000, perm_id=1)]
+
+    await stream.start()
+
+    assert messages[-1]["positions"][0]["underlying"] == "ES1!"
+    assert messages[-1]["orders"][0]["underlying"] == "ES1!"
+
+
+async def test_any_other_future_has_no_ticker_to_load(ib, stream, messages):
+    ib.set_holding(FDAX, 1, market_price=19000, average_cost=950000)
+    ib.open_orders = [make_trade(FDAX, limit=19000, perm_id=1)]
 
     await stream.start()
 
@@ -704,7 +717,7 @@ async def test_other_accounts_and_other_days_fills_are_left_out(ib, stream, mess
     await stream.start()
 
     assert [row["symbol"] for row in messages[-1]["trades"]] == ["ES"]
-    assert messages[-1]["trades"][0]["underlying"] is None
+    assert messages[-1]["trades"][0]["underlying"] == "ES1!"
 
 
 async def test_a_new_fill_and_its_report_arrive_with_the_next_poll(ib, stream, messages, clock):

@@ -29,6 +29,17 @@ describe('formatLast', () => {
   })
 })
 
+describe('the row of a future', () => {
+  const future: Quote = { symbol: 'MNQ1!', last: 25000.25, prev_close: 24900, subscribed: true }
+
+  test('shows its price and its change from the previous close like a stock', () => {
+    expect(formatLast(future)).toBe('25,000.25')
+    expect(formatChange(future)).toBe('+100.25')
+    expect(formatChangePercent(future)).toBe('+0.40%')
+    expect(quoteTone(future)).toBe('positive')
+  })
+})
+
 describe('changeOf', () => {
   test('is the last minus the previous close and its share of that close', () => {
     const found = changeOf(quote(763.5, 750))
