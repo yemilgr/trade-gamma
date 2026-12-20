@@ -4,16 +4,16 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The launcher's rows model takes the tab, and stays pure
-- [ ] All lists what it lists today; Stocks only stocks and ETFs; Indices only SPX, NDX and RUT
-- [ ] Recent and Results are both filtered by the tab; a heading with nothing under it isn't shown
-- [ ] A tab with no match says so ("No matches"), unless the search is still running or failed, which say what they say today
-- [ ] What's typed loads as today in every tab: an index by its name, else a stock; in Indices only an index's row is offered
-- [ ] Changing tab selects the first row that loads something; the arrow keys move through the rows shown only
-- [ ] Tab and Shift+Tab cycle the tabs (Shift+Tab from All goes to the last) without leaving the field; Escape and Enter behave as today
-- [ ] The launcher opens on All every time; the tab isn't kept state
-- [ ] Each row carries its kind's tag, in the UI's English
-- [ ] vitest: rows per tab with recents and results of both kinds, the typed row per tab, the selection on a change of tab
-- [ ] `docs/ARCHITECTURE.md`'s launcher entry says how the tabs filter
+- [x] The launcher's rows model takes the tab, and stays pure
+- [x] All lists what it lists today; Stocks only stocks and ETFs; Indices only SPX, NDX and RUT
+- [x] Recent and Results are both filtered by the tab; a heading with nothing under it isn't shown
+- [x] A tab with no match says so ("No matches"), unless the search is still running or failed, which say what they say today
+- [x] What's typed loads as today in every tab: an index by its name, else a stock; in Indices only an index's row is offered
+- [x] Changing tab selects the first row that loads something; the arrow keys move through the rows shown only
+- [x] Tab and Shift+Tab cycle the tabs (Shift+Tab from All goes to the last) without leaving the field; Escape and Enter behave as today
+- [x] The launcher opens on All every time; the tab isn't kept state
+- [x] Each row carries its kind's tag, in the UI's English
+- [x] vitest: rows per tab with recents and results of both kinds, the typed row per tab, the selection on a change of tab
+- [x] `docs/ARCHITECTURE.md`'s launcher entry says how the tabs filter
