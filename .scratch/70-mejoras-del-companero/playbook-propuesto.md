@@ -5,7 +5,8 @@ Intradía. Opciones cortas de QQQ y SPY, y acciones. Todas las reglas se miden s
 ## Medidas
 
 - **M**, el margen: 0,03 × ATR diario (unos 0,45 $ en QQQ, 0,35 $ en SPY).
-- **Tocar un nivel**: llegar a menos de M de él.
+- **Tocar un nivel**: llegar a menos de M de él viniendo de fuera, es decir, con la vela de confirmación anterior cerrada a más de M. Si el precio ya estaba pegado al nivel, no hay toque.
+- **Rearme**: un setup sobre un nivel que se invalidó o caducó vuelve a contar cuando el precio se ha alejado del nivel más de 0,1 × ATR.
 - **Vela de confirmación**: la del gráfico si es de 2m o 5m; si es de 1m, se agrupan de 2 en 2. Con cualquier otro intervalo no hay vela de confirmación: no se recomiendan entradas y se dice por qué.
 
 ## Niveles
@@ -25,13 +26,14 @@ Para todas:
 
 - **Entrada**: el cierre de la vela de confirmación. Si el precio ya está a más de M de ese cierre, se dice y no se persigue (confianza `low`).
 - **Stop**: más allá del extremo de la vela de confirmación o del nivel, el que esté más lejos, más M. En opciones, siempre sobre el subyacente, nunca sobre la prima.
+- **Objetivo**: el primer nivel en el camino; en E2 también cuenta el máximo o mínimo anterior del movimiento. Si no está al menos a 1,5R, N2 bloquea la entrada: no se busca uno más lejos.
 
 Setups:
 
-- **E1. Rechazo de un Nivel mayor**: el precio toca un `VOL+` o un `VOL−`, no lo cruza y una vela de confirmación cierra alejándose. Entrada en contra del nivel; objetivo, el VWAP, la Zero gamma o el siguiente nivel.
-- **E2. Rebote en el VWAP**: el precio, que venía a un lado del VWAP, lo toca, no lo cruza y una vela de confirmación cierra alejándose. Entrada en la dirección en que venía; objetivo, el máximo o mínimo anterior del movimiento o el siguiente nivel.
-- **E3. VWAP reclaim**: el precio, que estaba a un lado del VWAP, lo cruza, una vela de confirmación cierra al otro lado y respeta el VWAP en el primer retesteo. Entrada en la dirección del cruce; objetivo, el siguiente nivel.
-- **E4. Ruptura del rango de apertura** (el del gráfico; si no muestra ninguno, el de 15 minutos, 9:30–9:45 ET): una vela de confirmación cierra fuera de ORH/ORL con RVOL ≥ 1,5× en esa misma vela. Entrada en la dirección de la ruptura; objetivo, el siguiente nivel.
+- **E1. Rechazo de un Nivel mayor**: el precio toca un `VOL+` o un `VOL−`, no lo cruza y una vela de confirmación cierra alejándose. Entrada hacia el lado del que venía el precio: corto si tocó el nivel desde abajo, largo si lo tocó desde arriba.
+- **E2. Rebote en el VWAP**: el precio, que venía a un lado del VWAP (las 3 últimas velas de confirmación cerraron a ese lado), lo toca, no lo cruza y una vela de confirmación cierra alejándose. Entrada en la dirección en que venía.
+- **E3. VWAP reclaim**: el precio, que estaba a un lado del VWAP, lo cruza, una vela de confirmación cierra al otro lado y respeta el VWAP en el primer retesteo: lo toca y la vela de confirmación cierra del lado del cruce. Si no hay retesteo en 6 velas de confirmación, el setup caduca. Entrada en la dirección del cruce.
+- **E4. Ruptura del rango de apertura** (el del gráfico; si no muestra ninguno, el de 15 minutos, 9:30–9:45 ET): una vela de confirmación cierra fuera de ORH/ORL con RVOL ≥ 1,5× en esa misma vela. Entrada en la dirección de la ruptura.
 
 ## Confianza
 

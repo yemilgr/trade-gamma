@@ -1,0 +1,155 @@
+[
+ {
+  "id": "QQQ-2026-12-16-10:05",
+  "seconds": 6.0,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "QQQ-2026-12-16-11:45",
+  "seconds": 5.59,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "QQQ-2026-12-16-14:30",
+  "seconds": 5.27,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "SPY-2026-12-16-10:05",
+  "seconds": 9.92,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": [
+    {
+     "action": "Open Long",
+     "entry": 689.21,
+     "stop": 687.65,
+     "target": 691.67,
+     "invalidation": "5m close below 688",
+     "rule": "E1",
+     "confidence": "medium",
+     "why": "The 09:55 candle touched VOL\u2212 at 688 without crossing and closed away; this is against the G2 regime, with RVOL 1.72\u00d7."
+    }
+   ]
+  },
+  "raw": "{\"recommendations\":[{\"action\":\"Open Long\",\"entry\":689.21,\"stop\":687.65,\"target\":691.67,\"invalidation\":\"5m close below 688\",\"rule\":\"E1\",\"confidence\":\"medium\",\"why\":\"The 09:55 candle touched VOL\u2212 at 688 without crossing and closed away; this is against the G2 regime, with RVOL 1.72\u00d7.\"}]}"
+ },
+ {
+  "id": "SPY-2026-12-16-11:45",
+  "seconds": 6.75,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "SPY-2026-12-16-14:30",
+  "seconds": 7.52,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": [
+    {
+     "action": "Open Long",
+     "entry": 697.42,
+     "stop": 696.65,
+     "target": 701.88,
+     "invalidation": "5m close below 697",
+     "rule": "E1",
+     "confidence": "medium",
+     "why": "The 5m candle touched the VOL+ 697 level, held above it and closed away; this is against the G1 regime and RVOL is only 1.06\u00d7."
+    }
+   ]
+  },
+  "raw": "{\"recommendations\":[{\"action\":\"Open Long\",\"entry\":697.42,\"stop\":696.65,\"target\":701.88,\"invalidation\":\"5m close below 697\",\"rule\":\"E1\",\"confidence\":\"medium\",\"why\":\"The 5m candle touched the VOL+ 697 level, held above it and closed away; this is against the G1 regime and RVOL is only 1.06\u00d7.\"}]}"
+ },
+ {
+  "id": "QQQ-2026-12-18-10:05",
+  "seconds": 5.55,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "QQQ-2026-12-18-11:45",
+  "seconds": 6.11,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "QQQ-2026-12-18-14:30",
+  "seconds": 2.59,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "SPY-2026-12-18-10:05",
+  "seconds": 10.39,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": [
+    {
+     "action": "Open Long",
+     "entry": 718.03,
+     "stop": 717.2,
+     "target": 719.65,
+     "invalidation": "5m close below 717.55 VWAP",
+     "rule": "E2",
+     "confidence": "low",
+     "why": "Price touched VWAP from above without crossing and closed away; regime unknown without GEX, and PDH sits on the way."
+    }
+   ]
+  },
+  "raw": "{\"recommendations\":[{\"action\":\"Open Long\",\"entry\":718.03,\"stop\":717.2,\"target\":719.65,\"invalidation\":\"5m close below 717.55 VWAP\",\"rule\":\"E2\",\"confidence\":\"low\",\"why\":\"Price touched VWAP from above without crossing and closed away; regime unknown without GEX, and PDH sits on the way.\"}]}"
+ },
+ {
+  "id": "SPY-2026-12-18-11:45-long",
+  "seconds": 4.8,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ },
+ {
+  "id": "QQQ-2026-12-18-13:15-short",
+  "seconds": 3.81,
+  "valid": true,
+  "error": null,
+  "answer": {
+   "recommendations": []
+  },
+  "raw": "{\"recommendations\": []}"
+ }
+]

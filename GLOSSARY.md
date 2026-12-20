@@ -268,6 +268,18 @@ _Evitar_: foto (que es la de la cadena de opciones), contexto
 El registro de las Recomendaciones y de lo que hizo el precio después. No es un diario de las operaciones del usuario.
 _Evitar_: diario de operaciones, historial
 
+**Setup**:
+Una entrada del Playbook (E1–E4) con sus condiciones medibles: qué tiene que hacer el precio con un nivel y con la vela de confirmación.
+_Evitar_: señal, patrón, oportunidad
+
+**Detector**:
+El código que busca un Setup en las velas y los niveles de un ticker, lleva su estado (armado, confirmado, invalidado) y calcula sus precios: entrada, stop y objetivo. No llama al modelo (ADR 0029).
+_Evitar_: escáner, Alerta (que es un hecho del mercado sin regla del Playbook)
+
+**Banco de pruebas**:
+Los Detectores, y si se pide una muestra al Compañero, pasados por las sesiones grabadas para medir el Playbook. Sus resultados no van al Diario del compañero.
+_Evitar_: backtest, Replay (que es el de la página, para mirar)
+
 ### Dibujos
 
 **Dibujo**:
