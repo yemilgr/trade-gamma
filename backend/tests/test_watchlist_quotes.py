@@ -380,3 +380,20 @@ async def test_a_future_that_ib_does_not_list_is_left_without_a_row_quote(
         {"symbol": "ZZZ1!", "last": None, "prev_close": None, "subscribed": True}
     ]
     assert ib.market_data_log == []
+
+
+async def test_a_roll_moves_the_line_even_when_a_chart_holds_the_same_future(
+    quotes, store, ib, heard, clock, subscriptions
+):
+    ib.add_future("MNQ")
+    await listed(store, "MNQ1!")
+    front = (await subscriptions.contracts.future("MNQ1!")).contract
+    subscriptions.hold_level_1(front)
+    await quotes.watch(heard.append)
+
+    clock.at = datetime(2026, 12, 14, 9, tzinfo=ET)
+    assert await quotes.follow_rolls() == ["MNQ1!"]
+
+    assert "+MNQH7" in ib.market_data_log
+    ib.tick("MNQH7", last=25100.0, close=25050.0)
+    await until(lambda: heard[-1]["quotes"][0]["last"] == 25100.0)

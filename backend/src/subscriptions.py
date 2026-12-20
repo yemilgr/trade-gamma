@@ -385,10 +385,13 @@ class Subscriptions:
             self.revive_stalled_candles(time.monotonic())
             try:
                 await self.follow_rolls()
-                for follow in self.roll_followers:
-                    await follow()
             except (UnknownTicker, ConnectionError) as error:
                 log.warning("Not following the rolls of the futures: %s", error)
+            for follow in self.roll_followers:
+                try:
+                    await follow()
+                except (UnknownTicker, ConnectionError) as error:
+                    log.warning("Not following the rolls of the futures: %s", error)
 
     async def follow_rolls(self) -> list[str]:
         """Put the streams of each continuous future whose front month

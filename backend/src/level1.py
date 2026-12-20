@@ -2,23 +2,21 @@
 
 from ib_async import IB, Contract, Ticker
 
-from .futures import ticker_of
-
-
 def line_key(contract: Contract) -> str:
     """What a contract's line is kept by: an underlying's symbol, but an
     option's contract id, since it shares its underlying's symbol; a future
-    month's is its continuous ticker (MNQ1!), as a stock may be named MNQ."""
+    month's is its contract id too, so that at a roll the new month gets a
+    line of its own while the old one is still held (spec 71)."""
     if contract.secType == "OPT" and contract.conId:
         return f"OPT:{contract.conId}"
-    return ticker_of(contract)
-
+    if contract.secType == "FUT" and contract.conId:
+        return f"FUT:{contract.conId}"
+    return contract.symbol
 
 def generic_ticks(contract: Contract) -> str:
     """The generic ticks of contract's line: an option's open interest
     (101), which the GEX needs, whoever opens the line."""
     return "101" if contract.secType == "OPT" else ""
-
 
 class Level1Lines:
     """The one place that requests and cancels a market data line
