@@ -11,9 +11,12 @@ const OPEN_SECONDS = 9.5 * 3600
 /** A stretch of consecutive premarket candles, by the times of its first and last. */
 export type Band = { from: number; to: number }
 
-/** Whether the backend marked the candle as premarket. */
+/**
+ * Whether the backend marked the candle as premarket, or as a future's overnight: outside the regular
+ * hours, the stretch the background band covers and the premarket's layers treat alike (spec 71).
+ */
 export function isPremarket(candle: Candle): boolean {
-  return candle.premarket === true
+  return candle.premarket === true || candle.overnight === true
 }
 
 /** The candles of the regular hours: those not marked. The same list when none is. */

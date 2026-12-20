@@ -97,7 +97,7 @@ import {
 import { GammaZonesPrimitive } from './gammaZonesPrimitive.ts'
 import { PremarketPrimitive } from './premarketPrimitive.ts'
 import { EntryZonePrimitive } from './entryZonePrimitive.ts'
-import { premarketBands } from '../premarket.ts'
+import { isPremarket, premarketBands } from '../premarket.ts'
 import { GexProfilePrimitive } from './gexProfilePrimitive.ts'
 import { HeatmapPrimitive } from './heatmapPrimitive.ts'
 import { IndicatorsPrimitive } from './indicatorsPrimitive.ts'
@@ -131,6 +131,8 @@ export type GexChartHandle = {
 type Props = {
   symbol: string
   interval: Interval
+  // The decimals a price is written with: a future's, from its tick (spec 71); 2 where none is given
+  priceDecimals?: number
   // The history's candles as loaded; updates come through ref
   candles: Candle[]
   // The start, in Unix seconds, of the candle in progress, its countdown
@@ -784,7 +786,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   current.indicators.updateCandle(candle)
   const before = current.allCandles.at(-1)
   current.allCandles = withLiveCandle(current.allCandles, candle)
-  if (candle.premarket) current.premarket.setBands(premarketBands(current.allCandles))
+  if (isPremarket(candle)) current.premarket.setBands(premarketBands(current.allCandles))
   const rvol = current.indicators.rvolAt(candle.time)
   const mode = current.rvolMode
   current.series.update(candleBar(candle, mode === 'candles' ? rvol : undefined))
@@ -813,6 +815,7 @@ function resetView(current: Chart) {
 export function GexChart({
   symbol,
   interval,
+  priceDecimals = 2,
   candles,
   candleStart,
   spot,
@@ -1778,6 +1781,12 @@ export function GexChart({
     current.fillMarks.setColors(fillMarkColors())
     tintSpot(current, true)
   }, [theme, chartColors, font])
+
+  useEffect(() => {
+    chartRef.current!.series.applyOptions({
+      priceFormat: { type: 'price', precision: priceDecimals, minMove: 10 ** -priceDecimals },
+    })
+  }, [priceDecimals])
 
   useEffect(() => {
     const current = chartRef.current!

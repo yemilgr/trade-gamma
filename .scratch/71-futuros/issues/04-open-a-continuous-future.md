@@ -11,20 +11,22 @@ The history is the front contract's only; stitching across rolls comes with tick
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Answer:** `backend/src/futures.py` (ticker, front month, session and overnight, decimals), `Contracts.underlying(symbol, future=True)` (charting only; anything else gets an `UnknownTicker`, so orders, GEX and the chain can't name a future), `CandleCache.mark` (session and overnight on served candles), `GET /api/future/{symbol}`; in the page `futures.ts`, `isPremarket` counting `overnight`, the chart's decimals, closed notice and hidden controls. Not checked by hand against TWS (an open `MNQ1!` chart, `CL1!`'s error 354). The watchlist's quotes of a future and the Account's click are ticket 08; the launcher's futures rows are ticket 05; ONH/ONL and the indicators' use of the session are ticket 06; stitching across rolls is ticket 07.
 
-- [ ] A ticker ending in `1!` is a continuous future, recognised in one place in the backend and one in the frontend
-- [ ] The backend resolves `ROOT1!` to the front `FUT` of a CME Group product in USD (CME, CBOT, NYMEX, COMEX), beside the resolver of stocks and indices; an unknown root, or one outside CME Group or in another currency, is the 404 of an unknown ticker
-- [ ] The front month is the nearest one with more than 5 sessions left before its last trading day, those sessions counted from its `tradingHours`; only the months of the product's own exchange count (IB repeats ES under `QBALGO`)
-- [ ] No streaming line or historical request ever goes to the `CONTFUT` itself; the live candle and quote go to the front `FUT` through `Level1Lines`
-- [ ] `/api/candles/MNQ1!` serves the front contract's candles of the whole electronic session, each with its session's date, those outside 9:30 to 16:00 ET marked overnight; open and close from `tradingHours`, read in the contract's time zone (`US/Central` on CME), with `CLOSED` days and early closes
-- [ ] The overnight candles are always served and shown, on the premarket's band, which can cross midnight and has two stretches per session (before the regular open, after the regular close); the premarket setting doesn't apply to a future
-- [ ] A stock's candles are served as today
-- [ ] The chart shows the future closed from 17:00 to 18:00 ET, over the weekend and on holidays, from IB's sessions; the top bar's market status is unchanged
-- [ ] Prices (axis, legend, levels) carry as many decimals as the product's minimum tick needs, at most 6; no 32nds
-- [ ] Loading a future's GEX or liquidity answers 409, as an index's liquidity does; the chart doesn't offer those controls, nor the companion, recording, replay or trading
-- [ ] A future's drawings, layout and recents are kept under `ROOT1!` and come back after a restart; `ES1!` and `ES` never share anything
-- [ ] The fake IB qualifies a `ContFuture` (and refuses an unknown root), lists a product's `FUT` months with `tradingHours` in the contract's zone, minimum tick and multiplier, and serves their bars
-- [ ] pytest through the endpoints: the candles of `MNQ1!` with their sessions and marks; the next month as front 5 sessions before the last trading day; no request to the `CONTFUT`; the live line on the `FUT`; 409 on loading GEX or liquidity; 404 on an unknown root
-- [ ] vitest: the overnight bands across midnight, a session's two stretches, the decimals from a tick
-- [ ] `docs/ARCHITECTURE.md` describes the continuous future's resolver and the session and overnight marks on candles
+**Status:** done
+
+- [x] A ticker ending in `1!` is a continuous future, recognised in one place in the backend and one in the frontend
+- [x] The backend resolves `ROOT1!` to the front `FUT` of a CME Group product in USD (CME, CBOT, NYMEX, COMEX), beside the resolver of stocks and indices; an unknown root, or one outside CME Group or in another currency, is the 404 of an unknown ticker
+- [x] The front month is the nearest one with more than 5 sessions left before its last trading day, those sessions counted from its `tradingHours`; only the months of the product's own exchange count (IB repeats ES under `QBALGO`)
+- [x] No streaming line or historical request ever goes to the `CONTFUT` itself; the live candle and quote go to the front `FUT` through `Level1Lines`
+- [x] `/api/candles/MNQ1!` serves the front contract's candles of the whole electronic session, each with its session's date, those outside 9:30 to 16:00 ET marked overnight; open and close from `tradingHours`, read in the contract's time zone (`US/Central` on CME), with `CLOSED` days and early closes
+- [x] The overnight candles are always served and shown, on the premarket's band, which can cross midnight and has two stretches per session (before the regular open, after the regular close); the premarket setting doesn't apply to a future
+- [x] A stock's candles are served as today
+- [x] The chart shows the future closed from 17:00 to 18:00 ET, over the weekend and on holidays, from IB's sessions; the top bar's market status is unchanged
+- [x] Prices (axis, legend, levels) carry as many decimals as the product's minimum tick needs, at most 6; no 32nds
+- [x] Loading a future's GEX or liquidity answers 409, as an index's liquidity does; the chart doesn't offer those controls, nor the companion, recording, replay or trading
+- [x] A future's drawings, layout and recents are kept under `ROOT1!` and come back after a restart; `ES1!` and `ES` never share anything
+- [x] The fake IB qualifies a `ContFuture` (and refuses an unknown root), lists a product's `FUT` months with `tradingHours` in the contract's zone, minimum tick and multiplier, and serves their bars
+- [x] pytest through the endpoints: the candles of `MNQ1!` with their sessions and marks; the next month as front 5 sessions before the last trading day; no request to the `CONTFUT`; the live line on the `FUT`; 409 on loading GEX or liquidity; 404 on an unknown root
+- [x] vitest: the overnight bands across midnight, a session's two stretches, the decimals from a tick
+- [x] `docs/ARCHITECTURE.md` describes the continuous future's resolver and the session and overnight marks on candles

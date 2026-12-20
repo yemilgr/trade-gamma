@@ -14,6 +14,7 @@ import {
 import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
 import { notifyIfAway } from './notification.ts'
+import { isContinuous } from './futures.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
@@ -880,6 +881,8 @@ function App() {
   // was being done about an order is left: nothing orders from a replay
   const toggleReplay = () => {
     if (replaying) return replay.exit()
+    // A continuous future is charted only (spec 71): nothing of it is recorded to replay
+    if (isContinuous(view.requested.symbol)) return noticeMove('No replay for futures')
     // Space is the transport's from here, not that of the button clicked last
     if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
     setOpenOrder(null)
@@ -2039,6 +2042,8 @@ function App() {
   // chart, on its ticker's latest session; the dialog otherwise, and for calls,
   // puts and the auto shortcuts. Either replaces what was pending
   const startOpen = (kind: OpenKind, symbol: string, auto: boolean) => {
+    // A continuous future is charted only (spec 71, ADR 0030)
+    if (isContinuous(symbol)) return noticeMove('No trading for futures yet')
     if (auto || (kind !== 'long' && kind !== 'short') || !openTicket.onChart) {
       setPlacedOpen((before) => before && discardPlaced(before))
       setOpenOrder({ kind, symbol, auto })
@@ -2178,6 +2183,7 @@ function App() {
           sync={layout.sync}
           onSync={chooseSync}
           symbol={activeContract?.name ?? view.requested.symbol}
+          future={activeContract === null && isContinuous(view.requested.symbol)}
           latestSession={view.latestSession}
           session={view.session}
           recordedSessions={view.recordedSessions}

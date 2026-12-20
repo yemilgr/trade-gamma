@@ -8,11 +8,12 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple
 
-from ib_async import IB, Contract, ContractDetails, Index, Option, Stock
+from ib_async import IB, ContFuture, Contract, ContractDetails, Future, Index, Option, Stock
 from ib_async.contract import TradingSession
 
 from .answers import NoAnswer, answered
 from .config import Config
+from .futures import EXCHANGES, front_month, is_continuous, month_of, root_of, session_of
 from .models import ET
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,17 @@ class UnknownTicker(LookupError):
     pass
 
 
+class FutureInfo(NamedTuple):
+    """What IB lists of a continuous future's front month besides its
+    contract: how it ticks, its multiplier, its name and its sessions."""
+
+    contract: Contract
+    min_tick: float
+    multiplier: float
+    name: str
+    sessions: list[TradingSession]
+
+
 class NoHours(LookupError):
     """IB answered the request for an underlying's trading hours with an error."""
 
@@ -66,6 +78,13 @@ def _regular(sessions: list[TradingSession]) -> list[TradingSession]:
         )
         for s in sessions
     ]
+
+
+def _multiplier(contract: Contract) -> float:
+    try:
+        return float(contract.multiplier)
+    except ValueError:
+        return 1.0
 
 
 def weekday_before(day: date) -> date:
@@ -186,6 +205,11 @@ class Contracts:
         self._now = now
         # The contracts IB qualified, by ticker
         self._underlyings: dict[str, Contract] = {}
+        # A continuous future's product exchange, by root; its front month and
+        # what IB lists of it, by root, for the session it was worked out at
+        self._exchanges: dict[str, str] = {}
+        self._fronts: dict[str, tuple[date, FutureInfo]] = {}
+        self._future_infos: dict[int, FutureInfo] = {}
         # The market internals' indices (spec 65), by their IB symbol: not
         # tickers the user can load
         self._internals: dict[str, Contract] = {}
@@ -203,11 +227,17 @@ class Contracts:
             int, tuple[date, list[TradingSession], list[TradingSession]]
         ] = {}
 
-    async def underlying(self, symbol: str) -> Contract:
+    async def underlying(self, symbol: str, future: bool = False) -> Contract:
         """The index (SPX, NDX or RUT), stock or ETF a ticker names, asked of
-        IB the first time only. Raises UnknownTicker if IB doesn't recognise
-        it, and NoAnswer if it doesn't answer."""
+        IB the first time only; with future, a continuous future's (MNQ1!)
+        front month too, which only charting asks for: orders, the GEX and the
+        rest get an UnknownTicker for it (ADR 0030). Raises UnknownTicker if IB
+        doesn't recognise it, and NoAnswer if it doesn't answer."""
         symbol = symbol.strip().upper()
+        if is_continuous(symbol):
+            if not future:
+                raise UnknownTicker(f"{symbol} is a future: it is charted only")
+            return (await self._continuous(root_of(symbol))).contract
         if symbol in self._underlyings:
             return self._underlyings[symbol]
         index = INDICES.get(symbol)
@@ -221,6 +251,72 @@ class Contracts:
             raise UnknownTicker(f"{symbol} is not a stock or ETF IB recognises")
         self._underlyings[symbol] = contract
         return contract
+
+    def future_info(self, contract: Contract) -> FutureInfo | None:
+        """What IB listed of a future month this resolver gave, None for any
+        other contract."""
+        return self._future_infos.get(contract.conId)
+
+    def known_future(self, symbol: str) -> FutureInfo | None:
+        """The front month last worked out for a continuous future's ticker,
+        whatever session that was, None if none yet."""
+        kept = self._fronts.get(root_of(symbol))
+        return kept[1] if kept else None
+
+    async def future(self, symbol: str) -> FutureInfo:
+        """The front month of a continuous future's ticker (MNQ1!) and what
+        IB lists of it, worked out again each session. Raises UnknownTicker
+        if it isn't a futures product of CME Group in USD, and NoAnswer if IB
+        doesn't answer."""
+        return await self._continuous(root_of(symbol))
+
+    async def _continuous(self, root: str) -> FutureInfo:
+        """The front month of root's product by the roll rule (ADR 0031). The
+        product's ContFuture is only asked for to know it exists: no line or
+        history goes to it."""
+        session = session_of(self._now())
+        kept = self._fronts.get(root)
+        if kept is not None and kept[0] == session:
+            return kept[1]
+        exchange = self._exchanges.get(root) or await self._product(root)
+        found = await answered(
+            self.ib.reqContractDetailsAsync(
+                Future(root, exchange=exchange, currency="USD", includeExpired=True)
+            ),
+            f"the months of {root}'s futures",
+        )
+        # IB repeats a product's months on other exchanges (ES under QBALGO)
+        own = [d for d in found or [] if d.contract.exchange == exchange]
+        front = front_month([month_of(d) for d in own], self._now())
+        if front is None:
+            raise UnknownTicker(f"{root} has no futures month IB lists")
+        details = next(d for d in own if d.contract.conId == front.contract.conId)
+        info = FutureInfo(
+            details.contract,
+            details.minTick,
+            _multiplier(details.contract),
+            details.longName,
+            details.tradingSessions(),
+        )
+        self._future_infos[info.contract.conId] = info
+        self._fronts[root] = (session, info)
+        return info
+
+    async def _product(self, root: str) -> str:
+        """The exchange of CME Group where root is a futures product in USD,
+        found by qualifying its ContFuture on each. Raises UnknownTicker if
+        none, and NoAnswer if IB doesn't answer."""
+        qualified = await answered(
+            self.ib.qualifyContractsAsync(
+                *(ContFuture(root, exchange, currency="USD") for exchange in EXCHANGES)
+            ),
+            f"which futures product {root} is",
+        )
+        for contract in qualified:
+            if contract is not None and contract.conId:
+                self._exchanges[root] = contract.exchange
+                return contract.exchange
+        raise UnknownTicker(f"{root} is not a futures product of CME Group IB recognises")
 
     async def internal(self, symbol: str, exchange: str) -> Contract:
         """The index IB lists a market internal as (TICK-NYSE on NYSE), asked
@@ -320,6 +416,13 @@ class Contracts:
         holiday) it's the last weekday before today, though a holiday on that
         day isn't known; or today where IB lists no hours. Raises NoHours if
         IB answers with an error."""
+        info = self.future_info(underlying)
+        if info is not None:
+            # A future's session is dated by the day it ends
+            opened = [session for session in info.sessions if session.start <= now]
+            if opened:
+                return max(opened, key=lambda session: session.start).end.astimezone(ET).date()
+            return weekday_before(now.astimezone(ET).date())
         sessions = await self._sessions(underlying, now)
         opened = [session.start for session in sessions if session.start <= now]
         if opened:

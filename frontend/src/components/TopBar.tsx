@@ -104,6 +104,8 @@ type Props = {
   // The companion's panel (spec 57), open or closed
   companionOpen: boolean
   onCompanion: () => void
+  // The ticker is a continuous future (spec 71): charted only, so no replay, GEX, liquidity or companion
+  future: boolean
   onTheme: (theme: ThemeId) => void
 }
 
@@ -160,6 +162,7 @@ export function TopBar({
   onAlertPrefs,
   companionOpen,
   onCompanion,
+  future,
   onTheme,
 }: Props) {
   return (
@@ -188,30 +191,34 @@ export function TopBar({
         recorded={recordedSessions}
         onSession={onSession}
       />
-      <button
-        type="button"
-        className="menu-button replay-button"
-        aria-label="Replay"
-        aria-keyshortcuts={REPLAY_TOGGLE.keys}
-        title={`${replaying ? 'Back to live' : 'Replay this session'} (${REPLAY_TOGGLE.hint})`}
-        aria-pressed={replaying}
-        onClick={onReplay}
-      >
-        <ReplayGlyph />
-      </button>
+      {!future && (
+        <button
+          type="button"
+          className="menu-button replay-button"
+          aria-label="Replay"
+          aria-keyshortcuts={REPLAY_TOGGLE.keys}
+          title={`${replaying ? 'Back to live' : 'Replay this session'} (${REPLAY_TOGGLE.hint})`}
+          aria-pressed={replaying}
+          onClick={onReplay}
+        >
+          <ReplayGlyph />
+        </button>
+      )}
       <IntervalMenu interval={interval} onInterval={onInterval} />
-      <GexMenu
-        profileLabels={profileLabels}
-        profileLabel={profileLabel}
-        metric={metric}
-        layers={gexLayers}
-        dtes={dtes}
-        replaying={replaying}
-        onProfile={onProfile}
-        onMetric={onMetric}
-        onLayers={onGexLayers}
-      />
-      <LiquidityMenu layers={layers} theme={theme} onLayers={onLayers} />
+      {!future && (
+        <GexMenu
+          profileLabels={profileLabels}
+          profileLabel={profileLabel}
+          metric={metric}
+          layers={gexLayers}
+          dtes={dtes}
+          replaying={replaying}
+          onProfile={onProfile}
+          onMetric={onMetric}
+          onLayers={onGexLayers}
+        />
+      )}
+      {!future && <LiquidityMenu layers={layers} theme={theme} onLayers={onLayers} />}
       <IndicatorsMenu
         layers={indicatorLayers}
         statuses={indicatorStatuses}
@@ -237,16 +244,18 @@ export function TopBar({
         MIS
       </button>
       <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
-      <button
-        type="button"
-        className="menu-button"
-        aria-label="Companion"
-        title="Companion"
-        aria-pressed={companionOpen}
-        onClick={onCompanion}
-      >
-        <CompanionGlyph />
-      </button>
+      {!future && (
+        <button
+          type="button"
+          className="menu-button"
+          aria-label="Companion"
+          title="Companion"
+          aria-pressed={companionOpen}
+          onClick={onCompanion}
+        >
+          <CompanionGlyph />
+        </button>
+      )}
       <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}

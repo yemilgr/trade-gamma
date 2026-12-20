@@ -185,6 +185,22 @@ export function fetchProfiles(symbol: string, session: string): Promise<ProfileC
   return get(`/api/profiles/${encodeURIComponent(symbol)}?date=${session}`)
 }
 
+/** What a continuous future's chart needs (spec 71): its tick and sessions. */
+export type FutureInfo = {
+  symbol: string
+  month: string
+  name: string
+  min_tick: number
+  decimals: number
+  multiplier: number
+  // The sessions from now on, in Unix seconds
+  sessions: { start: number; end: number }[]
+}
+
+export function fetchFuture(symbol: string): Promise<FutureInfo> {
+  return get(`/api/future/${encodeURIComponent(symbol)}`)
+}
+
 /** The latest session (YYYY-MM-DD) to have opened: the one in progress, or the last one. */
 export function fetchSession(symbol: string): Promise<string> {
   return get(`/api/session/${encodeURIComponent(symbol)}`)

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from ib_async import IB, Contract, Ticker
 
 from .answers import answered
+from .futures import ticker_of
 from .level1 import Level1Lines, line_key
 from .models import iso_utc
 from .options import greeks_of
@@ -119,7 +120,7 @@ class SpotStream(Stream):
         else:
             self._message = {
                 "type": "spot",
-                "symbol": self.contract.symbol,
+                "symbol": ticker_of(self.contract),
                 "price": price,
                 "ts": ts,
             }

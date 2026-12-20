@@ -25,6 +25,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from eventkit import Event
@@ -40,6 +41,7 @@ from ib_async import (
     DOMLevel,
     Execution,
     Fill,
+    Future,
     Option,
     OptionChain,
     OptionComputation,
@@ -254,6 +256,11 @@ class FakeIB:
         self.search_seconds = 0.0
         self._searches_in_flight = 0
         self.most_searches_in_flight = 0
+        # The futures products IB knows by their root (spec 71), as add_future
+        # makes them, and the bars of each month by its local symbol (MNQZ6);
+        # a month with none gets session_bars
+        self.futures: dict[str, SimpleNamespace] = {}
+        self.future_bars: dict[str, list[BarData]] = {}
 
     async def connectAsync(self, host, port, clientId, timeout, **kwargs):
         self.client_id = clientId
@@ -482,6 +489,15 @@ class FakeIB:
             self.qualify_requests.append(contract.symbol)
             if contract.symbol in self.unanswered:
                 await asyncio.Future()
+            if contract.secType == "CONTFUT":
+                product = self.futures.get(contract.symbol)
+                known = (
+                    product is not None
+                    and contract.exchange == product.exchange
+                    and contract.currency in ("", product.currency)
+                )
+                qualified.append(self._continuous(contract, product) if known else None)
+                continue
             if contract.symbol in self.unknown_symbols:
                 qualified.append(None)
                 continue
@@ -489,6 +505,12 @@ class FakeIB:
             contract.conId = self._stock_con_ids.setdefault(contract.symbol, next(self._con_ids))
             qualified.append(contract)
         return qualified
+
+    def _continuous(self, contract, product) -> Contract:
+        # IB's front month of the product: the nearest, which isn't the
+        # backend's rule
+        contract.conId = product.con_id
+        return contract
 
     async def reqHistoricalDataAsync(
         self,
@@ -534,6 +556,15 @@ class FakeIB:
         if contract.symbol in self.index_bars:
             held = self.index_bars[contract.symbol]
             return BarDataList(self._bars_within(endDateTime, durationStr, useRTH, held=held))
+        if contract.secType == "CONTFUT":
+            raise AssertionError("no historical request goes to a CONTFUT")
+        if contract.secType == "FUT":
+            held = self.future_bars.get(contract.localSymbol, self.session_bars)
+            bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, held=held, globex=True))
+            bars.contract, bars.barSizeSetting = contract, barSizeSetting
+            if keepUpToDate:
+                self.bar_streams.append(bars)
+            return bars
         # (Only a MIDPOINT request names its kind, as tests may wrap _bars_within)
         kind = (True,) if whatToShow == "MIDPOINT" else ()
         bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, *kind))
@@ -554,6 +585,7 @@ class FakeIB:
         rth: bool = True,
         midpoint: bool = False,
         held: list[BarData] | None = None,
+        globex: bool = False,
     ) -> list[BarData]:
         """The bars of the N sessions of "N D" up to end's ET date (end in
         UTC, yyyymmdd-HH:MM:SS), or today's: with useRTH, IB counts sessions,
@@ -572,6 +604,12 @@ class FakeIB:
             held = self.midpoint_bars if midpoint else self.session_bars
         has = [b for b in held if not rth or self._regular(b)]
         day_of = {b.date: b.date.astimezone(ET).date() for b in has}
+        if globex:
+            # A futures session starts at 18:00 ET and is dated by the day it ends
+            day_of = {
+                b.date: day + timedelta(days=1) if b.date.astimezone(ET).time() >= time(18) else day
+                for b, day in ((b, day_of[b.date]) for b in has)
+            }
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])
         return [b for b in has if day_of[b.date] in wanted]
@@ -618,6 +656,8 @@ class FakeIB:
         if self.contract_details_errors:
             self.contract_details_errors -= 1
             return []
+        if contract.secType == "FUT":
+            return self._future_months(contract)
         if contract.secType != "OPT":
             hours = self.liquid_hours.get(contract.symbol, "")
             extended = self.trading_hours.get(contract.symbol, "")
@@ -635,6 +675,89 @@ class FakeIB:
             and contract.right in ("", option.right)
             and contract.strike in (0, option.strike)
         ]
+
+    def add_future(
+        self,
+        root: str,
+        months: tuple[tuple[str, str], ...] = (("Z6", "20261218"), ("H7", "20270319")),
+        exchange: str = "CME",
+        currency: str = "USD",
+        tick: float = 0.25,
+        multiplier: str = "2",
+        zone: str = "US/Central",
+        name: str = "Micro E-Mini Nasdaq-100 Index",
+        closed: tuple[str, ...] = (),
+        also_on: tuple[str, ...] = (),
+    ):
+        """IB knows a futures product: its months as (code, last trading day),
+        each with a conId, as `reqContractDetailsAsync(Future(root))` lists
+        them (those expired too), once on exchange and once on each of
+        also_on. Its sessions run 18:00 to 17:00 ET, as IB writes them in
+        zone, but for the days in closed."""
+        self.futures[root] = SimpleNamespace(
+            root=root,
+            months=[
+                (f"{root}{code}", last, next(self._con_ids)) for code, last in months
+            ],
+            exchange=exchange,
+            also_on=also_on,
+            currency=currency,
+            tick=tick,
+            multiplier=multiplier,
+            zone=zone,
+            name=name,
+            closed=closed,
+            con_id=next(self._con_ids),
+        )
+
+    def _future_hours(self, product: SimpleNamespace) -> str:
+        """The sessions of the next two weeks as IB writes tradingHours, in
+        the product's zone."""
+        zone = ZoneInfo(product.zone)
+        today = self.now().astimezone(ET).date()
+        written = []
+        for ahead in range(-1, 15):
+            day = today + timedelta(days=ahead)
+            if day.weekday() >= 5 or f"{day:%Y%m%d}" in product.closed:
+                written.append(f"{day:%Y%m%d}:CLOSED")
+                continue
+            # The session that ends on day, from 18:00 ET the day before
+            # (Sunday for Monday's)
+            start = datetime.combine(day - timedelta(days=1), time(18), ET)
+            end = datetime.combine(day, time(17), ET)
+            start, end = start.astimezone(zone), end.astimezone(zone)
+            written.append(f"{start:%Y%m%d:%H%M}-{end:%Y%m%d:%H%M}")
+        return ";".join(written)
+
+    def _future_months(self, contract) -> list[ContractDetails]:
+        product = self.futures.get(contract.symbol)
+        if product is None:
+            return []
+        hours = self._future_hours(product)
+        details = []
+        for exchange in (product.exchange, *product.also_on):
+            for local, last, con_id in product.months:
+                if last < f"{self.now().astimezone(ET):%Y%m%d}" and not contract.includeExpired:
+                    continue
+                details.append(
+                    ContractDetails(
+                        contract=Future(
+                            product.root,
+                            last,
+                            exchange=exchange,
+                            localSymbol=local,
+                            multiplier=product.multiplier,
+                            currency=product.currency,
+                            conId=con_id,
+                        ),
+                        longName=product.name,
+                        minTick=product.tick,
+                        timeZoneId=product.zone,
+                        tradingHours=hours,
+                        liquidHours=hours,
+                    )
+                )
+        return details
 
     def _options(self, symbol: str) -> list[Option]:
         return [

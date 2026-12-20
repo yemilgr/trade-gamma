@@ -1,0 +1,200 @@
+"""A continuous future (spec 71, ticket 04) through the API: MNQ1! resolved to
+its front month, its candles with their Globex session and their overnight
+marks, its live line, and what it can't load."""
+
+from datetime import date, datetime, timedelta
+
+from conftest import bar
+from test_api import live, wait_for
+
+from src.models import ET
+
+
+def et(day: str, at: str) -> str:
+    """An ISO instant for a time of day (HH:MM) in ET of a date."""
+    return datetime.fromisoformat(f"{day}T{at}:00").replace(tzinfo=ET).isoformat()
+
+
+def globex_day(ib, day: str, previous: str, closes: bool = True):
+    """Three bars of the session ending on day: from 18:00 ET of previous,
+    9:30 and 16:00 of day."""
+    return [
+        bar(et(previous, "18:00"), 100, 101, 99, 100.5, volume=10),
+        bar(et(day, "09:30"), 101, 102, 100, 101.5, volume=20),
+        bar(et(day, "16:00"), 102, 103, 101, 102.5, volume=30),
+    ]
+
+
+def stocked(ib, **products):
+    ib.add_future("MNQ", **products)
+    ib.session_bars = [
+        *globex_day(ib, "2026-10-21", "2026-10-20"),
+        *globex_day(ib, "2026-10-22", "2026-10-21"),
+    ]
+
+
+def get(client, symbol: str = "MNQ1!", interval: str = "30m", **params):
+    return client.get(f"/api/candles/{symbol}", params={"interval": interval, **params})
+
+
+def test_the_candles_of_a_future_come_with_their_session_and_the_overnight_marked(
+    serve, ports, ib
+):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        response = get(client)
+
+    assert response.status_code == 200
+    candles = response.json()
+    assert [(c["session"], c.get("overnight", False)) for c in candles] == [
+        ("2026-10-21", True),
+        ("2026-10-21", False),
+        ("2026-10-21", True),
+        ("2026-10-22", True),
+        ("2026-10-22", False),
+        ("2026-10-22", True),
+    ]
+
+
+def test_the_candles_of_a_stock_carry_no_session_nor_overnight_mark(serve, ports, ib):
+    ib.session_bars = [bar(et("2026-10-22", "09:30"), 1, 2, 0.5, 1.5, volume=1)]
+    with serve(ports.listen()) as client:
+        candles = client.get("/api/candles/SPY", params={"interval": "30m"}).json()
+
+    assert candles and all("session" not in c and "overnight" not in c for c in candles)
+
+
+def test_the_overnight_is_served_whatever_the_premarket_setting_says(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen(), premarket_candles=False) as client:
+        candles = get(client).json()
+
+    assert sum(c.get("overnight", False) for c in candles) == 4
+
+
+def test_history_asks_the_front_future_through_the_contract_itself_and_never_the_continuous(
+    serve, ports, ib
+):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        get(client)
+
+    requests = ib.historical_requests
+    assert requests and {r.contract.secType for r in requests} == {"FUT"}
+    # The whole electronic session: outside regular hours too
+    assert not any(r.useRTH for r in requests)
+    assert {r.contract.localSymbol for r in requests} == {"MNQZ6"}
+
+
+def test_the_front_month_is_the_next_one_when_five_sessions_are_left(serve, ports, ib, clock):
+    stocked(ib)
+    # Friday 11 Dec: Dec 11, 14, 15, 16, 17 and 18 are 6 sessions to MNQZ6's last day
+    clock.at = datetime(2026, 12, 11, 12, tzinfo=ET)
+    with serve(ports.listen()) as client:
+        get(client)
+        assert {r.contract.localSymbol for r in ib.historical_requests} == {"MNQZ6"}
+        ib.historical_requests.clear()
+        # Monday 14 Dec: 5 left, so the next month is the front
+        clock.at = datetime(2026, 12, 14, 12, tzinfo=ET)
+        get(client, interval="15m")
+
+    assert {r.contract.localSymbol for r in ib.historical_requests} == {"MNQH7"}
+
+
+def test_only_the_months_of_the_products_own_exchange_count(serve, ports, ib):
+    stocked(ib, also_on=("QBALGO",))
+    with serve(ports.listen()) as client:
+        get(client)
+
+    assert {r.contract.exchange for r in ib.historical_requests} == {"CME"}
+
+
+def test_a_root_ib_does_not_know_is_an_unknown_ticker(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        assert get(client, "ZZZ1!").status_code == 404
+
+
+def test_a_product_outside_cme_group_or_not_in_dollars_is_an_unknown_ticker(serve, ports, ib):
+    ib.add_future("FESX", exchange="EUREX", currency="EUR")
+    ib.add_future("ESTR", currency="EUR")
+    with serve(ports.listen()) as client:
+        assert get(client, "FESX1!").status_code == 404
+        assert get(client, "ESTR1!").status_code == 404
+
+
+def test_a_future_and_a_stock_of_the_same_root_are_kept_apart(serve, ports, ib, db_path):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        future = get(client).json()
+        ib.session_bars = [bar(et("2026-10-22", "09:30"), 5, 6, 4, 5.5, volume=1)]
+        stock = client.get("/api/candles/MNQ", params={"interval": "30m"}).json()
+
+    assert len(future) == 6 and len(stock) == 1 and "session" not in stock[0]
+
+
+def test_a_future_cannot_load_its_gex_or_its_liquidity(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        assert client.put("/api/loaded/MNQ1!/gex").status_code == 409
+        assert client.put("/api/loaded/MNQ1!/liquidity").status_code == 409
+        assert client.app.state.loaded.gex() == []
+        assert client.app.state.loaded.liquidity() == []
+
+
+def test_the_future_is_described_by_its_tick_and_its_sessions(serve, ports, ib):
+    stocked(ib, tick=0.25)
+    with serve(ports.listen()) as client:
+        info = client.get("/api/future/MNQ1!").json()
+
+    assert info["symbol"] == "MNQ1!" and info["month"] == "MNQZ6"
+    assert info["min_tick"] == 0.25 and info["decimals"] == 2
+    assert info["multiplier"] == 2
+    session = info["sessions"][0]
+    start, end = (datetime.fromtimestamp(session[k], ET) for k in ("start", "end"))
+    assert (start.time().hour, end.time().hour) == (18, 17)
+    assert end - start == timedelta(hours=23)
+
+
+def test_the_live_candle_and_quote_go_to_the_front_future(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json(
+            {"type": "subscribe", "subscriptions": [{"symbol": "MNQ1!", "interval": "30m"}]}
+        )
+        wait_for(lambda: ib.bar_streams and ib.market_data_requests)
+        assert ws.receive_json()["type"] == "liquidity"
+        live(client, ib, bar(et("2026-10-22", "13:30"), 103, 104, 102, 103.5, volume=5))
+        client.portal.call(lambda: ib.tick("MNQZ6", last=103.75))
+        # The last two candles IB has, then the update, and the spot
+        messages = [ws.receive_json() for _ in range(4)]
+        streamed = [b.contract.localSymbol for b in ib.bar_streams]
+
+    assert ib.market_data_requests == ["MNQZ6"]
+    assert streamed == ["MNQZ6"]
+    assert not any(r.contract.secType == "CONTFUT" for r in ib.historical_requests)
+    candles = [m for m in messages if m["type"] == "candle"]
+    assert {m["symbol"] for m in candles} == {"MNQ1!"}
+    # The caught-up candle of 16:00 is overnight, the live one of 13:30 isn't
+    assert [(m["bar"]["session"], m["bar"].get("overnight")) for m in candles] == [
+        ("2026-10-22", None),
+        ("2026-10-22", True),
+        ("2026-10-22", None),
+    ]
+    [spot] = [m for m in messages if m["type"] == "spot"]
+    assert spot["symbol"] == "MNQ1!" and spot["price"] == 103.75
+
+
+def test_an_order_for_a_future_is_refused_and_nothing_is_sent(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        response = client.post("/api/orders", json={"symbol": "MNQ1!", "quantity": 1})
+
+    assert response.status_code == 404
+    assert ib.placed == []
+
+
+def test_decimals_come_from_the_tick(serve, ports, ib):
+    ib.add_future("ZN", exchange="CBOT", tick=1 / 64, zone="US/Central", name="10-Year Note")
+    with serve(ports.listen()) as client:
+        assert client.get("/api/future/ZN1!").json()["decimals"] == 6

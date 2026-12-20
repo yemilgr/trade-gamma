@@ -429,7 +429,8 @@ class Store:
                         symbol,
                         interval,
                         c["time"],
-                        datetime.fromtimestamp(c["time"], ET).date().isoformat(),
+                        # A future's candle carries its session
+                        c.get("session") or datetime.fromtimestamp(c["time"], ET).date().isoformat(),
                         c["open"],
                         c["high"],
                         c["low"],

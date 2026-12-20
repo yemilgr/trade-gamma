@@ -2,13 +2,16 @@
 
 from ib_async import IB, Contract, Ticker
 
+from .futures import ticker_of
+
 
 def line_key(contract: Contract) -> str:
     """What a contract's line is kept by: an underlying's symbol, but an
-    option's contract id, since it shares its underlying's symbol."""
+    option's contract id, since it shares its underlying's symbol; a future
+    month's is its continuous ticker (MNQ1!), as a stock may be named MNQ."""
     if contract.secType == "OPT" and contract.conId:
         return f"OPT:{contract.conId}"
-    return contract.symbol
+    return ticker_of(contract)
 
 
 def generic_ticks(contract: Contract) -> str:

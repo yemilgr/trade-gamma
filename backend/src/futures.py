@@ -1,0 +1,129 @@
+"""A continuous future (spec 71, ADRs 0030 and 0031): its ticker (`MNQ1!`),
+the front month it follows, and the sessions of its candles. Pure but for the
+contract details it reads."""
+
+from datetime import date, datetime, time, timedelta
+from typing import NamedTuple
+
+from ib_async import Contract, ContractDetails
+from ib_async.contract import TradingSession
+
+from .models import ET
+
+# What makes a ticker a continuous future: its root followed by this
+SUFFIX = "1!"
+
+# The exchanges of CME Group, whose products in USD are the ones the app knows
+EXCHANGES = ("CME", "CBOT", "NYMEX", "COMEX")
+
+# The front month rolls to the next at the start of the session this many
+# sessions before the last trading day of the one that goes (ADR 0031): the
+# session itself counts, so 5 left is a roll
+ROLL_SESSIONS = 5
+
+# A future's session opens at this time ET and is dated by the day it ends
+GLOBEX_OPEN = time(18)
+# Its regular hours, fixed: IB's liquidHours (to 17:00) aren't used
+REGULAR_OPEN = time(9, 30)
+REGULAR_CLOSE = time(16)
+
+# The most decimals a price is written with
+MAX_DECIMALS = 6
+
+
+def is_continuous(symbol: str) -> bool:
+    """Whether a ticker is a continuous future: a root and the suffix."""
+    symbol = symbol.strip()
+    return len(symbol) > len(SUFFIX) and symbol.endswith(SUFFIX)
+
+
+def root_of(symbol: str) -> str:
+    """The root of a continuous future's ticker: MNQ of MNQ1!."""
+    return symbol.strip().upper().removesuffix(SUFFIX)
+
+
+def ticker_of(contract: Contract) -> str:
+    """The ticker a contract is kept by: its symbol, but for a future month,
+    which is its product's continuous future (MNQ1!), so a stock of the same
+    root (ES) is another ticker."""
+    return f"{contract.symbol}{SUFFIX}" if contract.secType == "FUT" else contract.symbol
+
+
+def session_of(at: datetime) -> date:
+    """The session of a future an instant is in: the day it ends, so 18:00 ET
+    on Sunday is Monday's."""
+    local = at.astimezone(ET)
+    return local.date() + timedelta(days=1) if local.time() >= GLOBEX_OPEN else local.date()
+
+
+def regular_end(session: date, sessions: list[TradingSession]) -> datetime:
+    """When the regular hours of a session end: 16:00 ET, or when the session
+    does if it closes early."""
+    end = datetime.combine(session, REGULAR_CLOSE, ET)
+    for listed in sessions:
+        if listed.end.astimezone(ET).date() == session:
+            return min(end, listed.end)
+    return end
+
+
+def is_overnight(start: datetime, length: timedelta, sessions: list[TradingSession]) -> bool:
+    """Whether a candle is of the overnight: it ends by the 9:30 open or starts
+    at or after the regular close, a session's two stretches. One that
+    overlaps the regular hours is regular, and so is a day's."""
+    session = session_of(start)
+    opens = datetime.combine(session, REGULAR_OPEN, ET)
+    return start + length <= opens or start >= regular_end(session, sessions)
+
+
+def decimals(min_tick: float) -> int:
+    """How many decimals write a price on the tick exactly, at most
+    MAX_DECIMALS: 2 for 0.25, 6 for ZN's 1/64 (0.015625)."""
+    for places in range(MAX_DECIMALS + 1):
+        if abs(round(min_tick, places) - min_tick) < 1e-9:
+            return places
+    return MAX_DECIMALS
+
+
+class Month(NamedTuple):
+    """A month of a futures product: its contract, its last trading day and
+    the days it doesn't trade."""
+
+    contract: Contract
+    last: date
+    closed: frozenset[date]
+
+
+def month_of(details: ContractDetails) -> Month:
+    """A month from the details IB lists it with: its last trading day, and
+    the days its trading hours say are CLOSED (20261220:CLOSED)."""
+    closed = {
+        datetime.strptime(entry.split(":")[0], "%Y%m%d").date()
+        for entry in details.tradingHours.split(";")
+        if entry.endswith("CLOSED")
+    }
+    last = datetime.strptime(details.contract.lastTradeDateOrContractMonth[:8], "%Y%m%d").date()
+    return Month(details.contract, last, frozenset(closed))
+
+
+def sessions_left(month: Month, session: date) -> int:
+    """How many sessions a month has from session to its last trading day,
+    both counted: weekdays that its hours don't say are closed. A holiday
+    beyond the days IB lists isn't known."""
+    count, day = 0, session
+    while day <= month.last:
+        if day.weekday() < 5 and day not in month.closed:
+            count += 1
+        day += timedelta(days=1)
+    return count
+
+
+def front_month(months: list[Month], at: datetime) -> Month | None:
+    """The month a continuous future follows at an instant: the nearest to
+    expire with more than ROLL_SESSIONS sessions left before its last trading
+    day, or the last month there is if none has. None if none is left."""
+    session = session_of(at)
+    standing = sorted((m for m in months if m.last >= session), key=lambda m: m.last)
+    for month in standing:
+        if sessions_left(month, session) > ROLL_SESSIONS:
+            return month
+    return standing[-1] if standing else None

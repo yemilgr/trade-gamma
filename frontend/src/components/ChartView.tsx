@@ -5,6 +5,8 @@ import {
   fetchCandles,
   fetchContractCandles,
   fetchEarlierCandles,
+  fetchFuture,
+  type FutureInfo,
   fetchProfile,
   fetchProfiles,
   fetchSession,
@@ -15,6 +17,7 @@ import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
 import { contractNotices, contractPrice, drawingKeyOf, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend, sameView, viewOf } from '../earlier.ts'
+import { futureClosed, isContinuous } from '../futures.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
@@ -366,11 +369,17 @@ export function ChartView({
   // or drawn
   const [tickerLoaded, setLoaded] = useState<Loaded | null>(null)
   const [tickerError, setError] = useState<string | null>(null)
+  // The future's tick and sessions as IB lists them, for the ticker it was asked of
+  const [futureInfo, setFutureInfo] = useState<{ symbol: string; info: FutureInfo } | null>(null)
+  // Seconds since the epoch, moved on while a future is shown, for when it is closed
+  const [futureClock, setFutureClock] = useState(() => Math.floor(Date.now() / 1000))
   const [contractLoaded, setContractLoaded] = useState<ContractLoaded | null>(null)
   const [contractFailure, setContractFailure] = useState<ContractFailure | null>(null)
   const contractId = contract?.conId ?? null
   const contractName = contract?.name ?? null
   const inContract = contract !== null
+  // A continuous future (spec 71): candles, indicators and drawings, but no GEX, liquidity or recordings
+  const future = !inContract && isContinuous(requested.symbol)
   // No ticker yet (a chart a bigger layout added): nothing is asked for until one is opened
   const idle = !inContract && isEmptyChart(requested)
   const contractCandles =
@@ -553,7 +562,7 @@ export function ChartView({
   }, [candleListeners, contractId, contractCandles, replaying])
 
   useEffect(() => {
-    if (inContract || isEmptyChart(profileRequest)) return
+    if (inContract || future || isEmptyChart(profileRequest)) return
     let current = true
     fetchProfile(profileRequest.symbol).then(
       (answer) => {
@@ -570,7 +579,29 @@ export function ChartView({
     return () => {
       current = false
     }
-  }, [profileRequest, onLiveProfile, inContract])
+  }, [profileRequest, onLiveProfile, inContract, future])
+
+  // The future's sessions again every ten minutes and when IB is back, and the clock every 30 seconds
+  useEffect(() => {
+    if (!future) return
+    let current = true
+    const ask = () =>
+      fetchFuture(requested.symbol).then(
+        (info) => {
+          if (current) setFutureInfo({ symbol: requested.symbol, info })
+        },
+        () => {},
+      )
+    ask()
+    const refresh = setInterval(ask, 10 * 60 * 1000)
+    const tick = setInterval(() => setFutureClock(Math.floor(Date.now() / 1000)), 30 * 1000)
+    return () => {
+      current = false
+      clearInterval(refresh)
+      clearInterval(tick)
+    }
+  }, [future, requested.symbol, comebacks])
+  const ofFuture = future && futureInfo?.symbol === requested.symbol ? futureInfo.info : null
 
   // A past session or profile freezes the view: nothing live changes it
   const frozen = session !== null || profileLabel !== null
@@ -626,7 +657,7 @@ export function ChartView({
   // What's recorded: listed again each cycle, since a new snapshot is in it
   const viewedSession = session ?? latestSession
   useEffect(() => {
-    if (!symbol) return
+    if (!symbol || isContinuous(symbol)) return
     let current = true
     Promise.all([fetchSessions(symbol), fetchProfiles(symbol, viewedSession)]).then(
       ([sessions, profiles]) => {
@@ -795,7 +826,7 @@ export function ChartView({
     ? false
     : frozen
     ? shownProfile === null && profileFailure === null
-    : !idle && profileShown && !profileAnswered
+    : !idle && !future && profileShown && !profileAnswered
   // The last candle on the chart: loaded, or live since
   const lastCandle = loaded?.candles.at(-1)?.time
   const lastLive =
@@ -944,6 +975,7 @@ export function ChartView({
     replaying && 'replay',
     candlesNotice,
     !loading && premarketNotice(loaded?.premarketError ?? null),
+    ofFuture && !replaying && !frozen && futureClosed(ofFuture.sessions, futureClock),
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),
     ...liquidityNoticeList,
     drawingsNotLoaded && 'drawings not loaded',
@@ -1211,6 +1243,7 @@ export function ChartView({
         ref={chartRef}
         symbol={contractName ?? shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
+        priceDecimals={ofFuture?.decimals}
         candles={drawnCandles}
         candleStart={
           market === 'open' && shown?.session === null && Number.isFinite(candlesThrough)
@@ -1313,7 +1346,7 @@ export function ChartView({
         error={inContract ? error : (error ?? profileFailure)}
         notices={shownNotices}
         calculated={calculated ? cycles : null}
-        loadButtons={inContract || idle || replaying ? NO_BUTTONS : loadButtons}
+        loadButtons={inContract || idle || replaying || future ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
         netGex={inContract || gexHidden ? null : netGex}

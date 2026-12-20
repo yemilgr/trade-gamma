@@ -14,6 +14,7 @@ from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .config import Config
 from .contracts import INDICES, Contracts, UnknownTicker
+from .futures import ticker_of
 from .level1 import Level1Lines, line_key
 from .liquidity import TradesStream
 from .liquidity_status import Status, liquidity_message
@@ -139,7 +140,7 @@ class Subscriptions:
             # rest back
             symbols = list(dict.fromkeys(symbol for symbol, _ in wanted))
             looked_up = await asyncio.gather(
-                *(self.contracts.underlying(symbol) for symbol in symbols),
+                *(self.contracts.underlying(symbol, future=True) for symbol in symbols),
                 *(self.contracts.by_con_id(con_id) for con_id in con_ids),
                 return_exceptions=True,
             )
@@ -156,7 +157,7 @@ class Subscriptions:
                     by_symbol[name] = result
             for symbol, interval in wanted:
                 if symbol in by_symbol:
-                    found[Subscription(by_symbol[symbol].symbol, interval)] = by_symbol[symbol]
+                    found[Subscription(ticker_of(by_symbol[symbol]), interval)] = by_symbol[symbol]
         # IB may have dropped while the tickers were looked up
         if not self.ib.isConnected():
             self._pending[client] = (wanted, con_ids)
@@ -219,7 +220,7 @@ class Subscriptions:
     def _join_ticker(self, client: Listener, contract: Contract):
         """Add client to the ticker's spot stream and, a stock or ETF's,
         its trades and book, if its liquidity is loaded or recorded (spec 26)."""
-        symbol = contract.symbol
+        symbol = ticker_of(contract)
         _join(self._spots, symbol, client, lambda: SpotStream(self._level_1, contract))
         if contract.secType == "STK" and self._liquidity_wanted(symbol):
             _join(self._books, symbol, client, lambda: self._open_book(contract))

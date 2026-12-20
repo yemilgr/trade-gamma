@@ -35,6 +35,7 @@ from .companion import (
 from .companion_journal import Journal, Mark
 from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
+from .futures import decimals, is_continuous
 from .ib_conn import IbStatus, IBConnection
 from .kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
 from .models import ET, iso_utc
@@ -866,6 +867,31 @@ def create_app(
             headers={"X-Candles-End": "true" if end else "false"} | premarket_headers(earlier),
         )
 
+    @app.get("/api/future/{symbol}")
+    async def future(symbol: str):
+        """What a continuous future's chart needs (spec 71): its front month,
+        how it ticks (its minimum tick, and the decimals a price is written
+        with), its multiplier, and its sessions from now on as IB lists them,
+        in Unix seconds. 404 for a ticker that isn't one IB knows."""
+        if not is_continuous(symbol):
+            return JSONResponse({"error": f"{symbol} is not a future"}, status_code=404)
+        require_ib()
+        info = await contracts.future(symbol)
+        at = now()
+        return {
+            "symbol": symbol.strip().upper(),
+            "month": info.contract.localSymbol,
+            "name": info.name,
+            "min_tick": info.min_tick,
+            "decimals": decimals(info.min_tick),
+            "multiplier": info.multiplier,
+            "sessions": [
+                {"start": int(s.start.timestamp()), "end": int(s.end.timestamp())}
+                for s in info.sessions
+                if s.end > at
+            ],
+        }
+
     @app.get("/api/search")
     async def search_tickers(q: str = ""):
         """The tickers that match q, by symbol or name, that can be profiled:
@@ -880,7 +906,7 @@ def create_app(
         """The latest session to have opened: the one in progress, or outside
         regular hours the last one (Friday's on a weekend), as IB lists them."""
         require_ib()
-        return await contracts.session(await contracts.underlying(symbol), now())
+        return await contracts.session(await contracts.underlying(symbol, future=True), now())
 
     @app.exception_handler(NotLoaded)
     async def not_loaded(_, error: NotLoaded):
@@ -900,6 +926,10 @@ def create_app(
         symbol = symbol.strip().upper()
         if kind not in KINDS:
             return JSONResponse({"error": f"Unknown kind: {kind}"}, status_code=422)
+        if is_continuous(symbol):
+            return JSONResponse(
+                {"error": f"{symbol} is a future: no GEX nor liquidity"}, status_code=409
+            )
         if kind == "liquidity" and symbol in INDICES:
             return JSONResponse({"error": f"{symbol} is an index: no liquidity"}, status_code=409)
         if connection.status == "connected":
