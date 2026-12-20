@@ -23,6 +23,11 @@ export type Candle = {
   volume: number | null
   // Of the 4:00-9:30 ET hours (spec 30); the regular candles don't carry it
   premarket?: boolean
+  // The date of the session it's of (2026-10-20), where the backend sends one:
+  // a future's Globex session runs from 18:00 ET and is dated by the day it
+  // ends (spec 71). Without it, its start's date in ET. Read it through
+  // candleSession (time.ts)
+  session?: string
 }
 
 export type StatusMessage = { type: 'status'; ib: IbStatus; market: Market }

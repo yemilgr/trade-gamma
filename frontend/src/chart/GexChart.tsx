@@ -718,7 +718,7 @@ function paintRvol(current: Chart, candles: readonly Candle[], mode: RvolMode) {
  * Fit the last session's candles into the chart left of the bars' strip,
  * the last one by it; the history before them is left of the chart.
  */
-function keepCandlesLeft({ chart, series, profile }: Chart) {
+function keepCandlesLeft({ chart, series, profile, allCandles }: Chart) {
   const timeScale = chart.timeScale()
   const width = timeScale.width()
   // Not laid out yet: the first size change fits them
@@ -727,7 +727,7 @@ function keepCandlesLeft({ chart, series, profile }: Chart) {
   // One bar more than there are, so the first one isn't cut in half
   const times = series.data().map((candle) => candle.time as number)
   // A day's candle is a session of its own: the last DAILY_VIEW_CANDLES fit
-  const slots = (isDaily(times) ? DAILY_VIEW_CANDLES : lastSessionLength(times)) + 1
+  const slots = (isDaily(times) ? DAILY_VIEW_CANDLES : lastSessionLength(allCandles)) + 1
   const barSpacing = Math.min(
     Math.max((width - strip - STRIP_GAP) / slots, MIN_BAR_SPACING),
     MAX_BAR_SPACING,
@@ -736,10 +736,10 @@ function keepCandlesLeft({ chart, series, profile }: Chart) {
 }
 
 /** A line before each session's first candle but the first's. */
-function markSessions({ series, sessionLines }: Chart) {
+function markSessions({ series, sessionLines, allCandles }: Chart) {
   const times = series.data().map((candle) => candle.time as number)
   // Every daily candle is a session: no line between them
-  sessionLines.setStarts(isDaily(times) ? [] : sessionStarts(times))
+  sessionLines.setStarts(isDaily(times) ? [] : sessionStarts(allCandles))
 }
 
 /** The candles' times to the bubbles, the map and the drawings, which place each instant among them. */
@@ -782,6 +782,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   const last = current.series.data().at(-1)?.time as number | undefined
   if (last !== undefined && candle.time < last) return
   current.indicators.updateCandle(candle)
+  const before = current.allCandles.at(-1)
   current.allCandles = withLiveCandle(current.allCandles, candle)
   if (candle.premarket) current.premarket.setBands(premarketBands(current.allCandles))
   const rvol = current.indicators.rvolAt(candle.time)
@@ -796,7 +797,7 @@ function updateCandle(current: Chart, candle: Candle, interval: Interval) {
   // the view as it is: at the last candle, Lightweight Charts shifts it by
   // one (shiftVisibleRangeOnNewBar, the right offset unchanged, so clear of
   // the bars); dragged away from it, it stays put
-  if (opensSession(last, candle.time)) {
+  if (opensSession(before, candle)) {
     markSessions(current)
     keepCandlesLeft(current)
   }

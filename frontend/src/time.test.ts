@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { intervalSeconds, type Interval } from './interval.ts'
 import {
   candleEnd,
+  candleSession,
   candlesEndET,
   isDaily,
   lastSessionLength,
@@ -17,6 +18,39 @@ import {
 function at(iso: string): number {
   return Date.parse(iso) / 1000
 }
+
+describe('candleSession', () => {
+  test('is the session a candle carries: 20:00 ET on Monday of Tuesday\'s Globex session', () => {
+    expect(candleSession({ time: at('2026-10-20T00:00:00Z'), session: '2026-10-20' })).toBe('2026-10-20')
+  })
+
+  test("is the date in ET of a candle's start when it carries none, as a stock's", () => {
+    expect(candleSession({ time: at('2026-10-20T00:00:00Z') })).toBe('2026-10-19')
+    expect(candleSession({ time: at('2026-10-22T13:30:00Z') })).toBe('2026-10-22')
+  })
+})
+
+describe('the sessions of candles that carry one', () => {
+  // Monday 19:50 ET, of Monday's Globex session; Monday 20:00 and Tuesday 00:05 ET, of Tuesday's
+  const candles = [
+    { time: at('2026-10-19T23:50:00Z'), session: '2026-10-19' },
+    { time: at('2026-10-20T00:00:00Z'), session: '2026-10-20' },
+    { time: at('2026-10-20T04:05:00Z'), session: '2026-10-20' },
+  ]
+
+  test('start where the session carried changes, not at midnight ET', () => {
+    expect(sessionStarts(candles)).toEqual([1])
+  })
+
+  test('count the last session from its 20:00 ET start', () => {
+    expect(lastSessionLength(candles)).toBe(2)
+  })
+
+  test('open with the candle whose carried session is another, not with the date', () => {
+    expect(opensSession(candles[0], candles[1])).toBe(true)
+    expect(opensSession(candles[1], candles[2])).toBe(false)
+  })
+})
 
 describe('lastSessionLength', () => {
   test('counts the candles of the last one of several sessions', () => {

@@ -32,6 +32,9 @@ import type { Candle } from './types.ts'
 // 2026-10-22 and 2026-10-23, 9:30 ET (13:30 UTC)
 const THU_OPEN = Date.UTC(2026, 9, 22, 13, 30) / 1000
 const FRI_OPEN = Date.UTC(2026, 9, 23, 13, 30) / 1000
+// 2026-10-19 (Monday) 20:00 ET and 2026-10-20 00:05 ET: both of Tuesday's Globex session (spec 71)
+const MON_EVENING = Date.UTC(2026, 9, 20, 0, 0) / 1000
+const TUE_AFTER_MIDNIGHT = Date.UTC(2026, 9, 20, 4, 5) / 1000
 
 // 5m candles from a session's open with these closes, a 1 point range around each
 function candlesAt(open: number, closes: number[]): Candle[] {
@@ -244,6 +247,21 @@ describe("the session's VWAP", () => {
 
   test("candles with no volume at all, as an index's, have none", () => {
     expect(vwap([bar(THU_OPEN, 12, 8, 10, null), bar(FRI_OPEN, 33, 27, 30, null)])).toEqual([])
+  })
+
+  test('restarts at the first candle of the session the candles carry, not at midnight ET', () => {
+    // Monday 19:50 ET is of Monday's Globex session, Monday 20:00 ET already of Tuesday's
+    const candles: Candle[] = [
+      { ...bar(MON_EVENING - 600, 12, 8, 10, 100), session: '2026-10-19' },
+      { ...bar(MON_EVENING, 33, 27, 30, 500), session: '2026-10-20' },
+      { ...bar(TUE_AFTER_MIDNIGHT, 42, 39, 39, 500), session: '2026-10-20' },
+    ]
+    expect(vwap(candles)).toEqual([
+      [
+        { time: MON_EVENING, value: 30 },
+        { time: TUE_AFTER_MIDNIGHT, value: 35 },
+      ],
+    ])
   })
 })
 
@@ -458,6 +476,22 @@ describe('the previous day high and low', () => {
     expect(previousDayLevels(candles.slice(0, 3)).pdh).toEqual([[{ time: FRI, value: 55 }]])
   })
 
+  test('takes the sessions the candles carry: Monday evening is already of the next session', () => {
+    const session = [
+      { ...bar(MON_EVENING - 600, 60, 30, 45, 10), session: '2026-10-19' },
+      { ...bar(MON_EVENING, 90, 10, 50, 10), session: '2026-10-20' },
+      { ...bar(TUE_AFTER_MIDNIGHT, 52, 48, 50, 10), session: '2026-10-20' },
+    ]
+    const { pdh, pdl } = previousDayLevels(session)
+    expect(pdh).toEqual([
+      [
+        { time: MON_EVENING, value: 60 },
+        { time: TUE_AFTER_MIDNIGHT, value: 60 },
+      ],
+    ])
+    expect(pdl[0].map((p) => p.value)).toEqual([30, 30])
+  })
+
   test('none with one session: no previous session, and its switch disabled', () => {
     expect(previousDayLevels(candles.slice(0, 2))).toEqual({
       pdh: [],
@@ -590,6 +624,18 @@ describe('the relative volume', () => {
     // Two candles of one session at the same minute can't exist; two at different minutes don't mix
     const same = candlesAt(THU_OPEN, [10, 10, 10])
     expect(rvol(same, 1)).toEqual([])
+  })
+
+  test('takes a session to be the one its candles carry, not their date in ET', () => {
+    // 20:00 ET on Monday and on Tuesday: carried as one session, they're never compared;
+    // carried as two, the second is compared with the first
+    const evening = (time: number, session: string, volume: number): Candle => ({
+      time, open: 10, high: 11, low: 9, close: 10, volume, session,
+    })
+    const oneSession = [evening(MON_EVENING, '2026-10-20', 100), evening(MON_EVENING + DAY, '2026-10-20', 300)]
+    expect(rvol(oneSession, 1)).toEqual([])
+    const twoSessions = [evening(MON_EVENING, '2026-10-20', 100), evening(MON_EVENING + DAY, '2026-10-21', 300)]
+    expect(rvol(twoSessions, 1)).toEqual([[{ time: MON_EVENING + DAY, value: 3 }]])
   })
 
   test('has none for an index, whose candles have no volume', () => {
@@ -764,6 +810,12 @@ describe('the ATR', () => {
     }
   })
 
+  test("takes the last session to be the one its candles carry: day 15's bar is before day 16's evening start", () => {
+    // 20:00 ET of day 15 (2026-09-16), already of day 16's Globex session
+    const evening: Candle = { ...sessionOf(16)[0], time: Date.UTC(2026, 8, 17, 0, 0) / 1000, session: '2026-09-17' }
+    expect(atr(gappedDailies(), [evening])).toBeCloseTo(37 / 14, 10)
+  })
+
   test('works without volume, as for an index', () => {
     const daily = gappedDailies().map((c) => ({ ...c, volume: null }))
     expect(atr(daily, sessionOf(16))).toBeCloseTo(37 / 14, 10)
@@ -933,6 +985,13 @@ describe('a moving average on the daily source', () => {
     const segments = dailyAverage(daily, intraday('2026-09-10', '2026-09-11'), 'sma', 3)
     expect(segments.map((s) => s[0].value)).toEqual([105, 106])
     expect(segments.every((s) => s.length === 2)).toBe(true)
+  })
+
+  test('groups the candles by the session they carry: Thursday evening is of Friday', () => {
+    // 20:00 ET on Thu 09-10 carrying Fri 09-11's session, then Fri 09-11's morning: one stretch, Friday's value
+    const evening: Candle = { time: Date.parse('2026-09-11T00:00:00Z') / 1000, open: 1, high: 1, low: 1, close: 1, volume: 1, session: '2026-09-11' }
+    const segments = dailyAverage(daily, [evening, ...intraday('2026-09-11')], 'sma', 3)
+    expect(segments.map((s) => s.map((p) => p.value))).toEqual([[106, 106, 106]])
   })
 
   test('uses the last day before a weekend or holiday', () => {

@@ -1,5 +1,6 @@
 // Times on the chart are in ET, the exchange's time zone, whatever the browser's
 import { intervalSeconds, type Interval } from './interval.ts'
+import type { Candle } from './types.ts'
 
 const ET = 'America/New_York'
 
@@ -38,15 +39,28 @@ export function dateET(now: Date): string {
 }
 
 /**
- * How many candles at the end, by their times in Unix seconds, are of the
- * last one's session: those of the same date in ET.
+ * The session (2026-10-20) a candle is of: the one it carries (a future's,
+ * spec 71), else its start's date in ET. Every grouping of candles by
+ * session goes through it.
  */
-export function lastSessionLength(times: readonly number[]): number {
-  if (!times.length) return 0
-  const last = dateET(new Date(times.at(-1)! * 1000))
-  let start = times.length - 1
-  while (start > 0 && dateET(new Date(times[start - 1] * 1000)) === last) start--
-  return times.length - start
+export function candleSession(candle: Pick<Candle, 'time' | 'session'>): string {
+  return candle.session ?? dateET(new Date(candle.time * 1000))
+}
+
+// A candle, or its start alone in Unix seconds: a candle that carries no session
+type SessionCandle = number | Pick<Candle, 'time' | 'session'>
+
+function sessionOfEach(candle: SessionCandle): string {
+  return candleSession(typeof candle === 'number' ? { time: candle } : candle)
+}
+
+/** How many candles at the end are of the last one's session (candleSession). */
+export function lastSessionLength(candles: readonly SessionCandle[]): number {
+  if (!candles.length) return 0
+  const last = sessionOfEach(candles.at(-1)!)
+  let start = candles.length - 1
+  while (start > 0 && sessionOfEach(candles[start - 1]) === last) start--
+  return candles.length - start
 }
 
 /**
@@ -58,21 +72,15 @@ export function isDaily(times: readonly number[]): boolean {
   return times.length > 1 && times.at(-1)! - times.at(-2)! >= 23 * 3600
 }
 
-/**
- * The indexes of the candles, by their times in Unix seconds, that open a
- * session after another: the first of each date in ET but the first's.
- */
-export function sessionStarts(times: readonly number[]): number[] {
-  const dates = times.map((time) => dateET(new Date(time * 1000)))
-  return dates.flatMap((date, index) => (index > 0 && date !== dates[index - 1] ? [index] : []))
+/** The indexes of the candles that open a session after another (candleSession): each session's first but the first's. */
+export function sessionStarts(candles: readonly SessionCandle[]): number[] {
+  const sessions = candles.map(sessionOfEach)
+  return sessions.flatMap((session, index) => (index > 0 && session !== sessions[index - 1] ? [index] : []))
 }
 
-/**
- * Whether a new candle, by its time in Unix seconds, opens another session
- * than the last one's (none: the first): a date in ET of its own.
- */
-export function opensSession(last: number | undefined, time: number): boolean {
-  return last === undefined || dateET(new Date(last * 1000)) !== dateET(new Date(time * 1000))
+/** Whether a new candle opens another session (candleSession) than the last one's (none: the first). */
+export function opensSession(last: SessionCandle | undefined, candle: SessionCandle): boolean {
+  return last === undefined || sessionOfEach(last) !== sessionOfEach(candle)
 }
 
 function secondsSinceMidnightET(now: Date): number {

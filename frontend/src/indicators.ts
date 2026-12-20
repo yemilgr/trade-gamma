@@ -3,7 +3,7 @@
 
 import type { IndicatorLayers } from './indicatorLayers.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
-import { dateET, lastSessionLength, minuteET } from './time.ts'
+import { candleSession, lastSessionLength, minuteET } from './time.ts'
 import { isPremarket, premarketAllowed, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
@@ -481,14 +481,15 @@ export function openingRange(
 /**
  * The relative volume of each candle: its volume over the mean volume of the
  * candles at the same time of day (ET) in the last maxSessions earlier
- * sessions. A candle gets none without volume, with fewer than minSessions
- * earlier sessions to compare, or when their mean is 0. One stretch.
+ * sessions (candleSession). A candle gets none without volume, with fewer
+ * than minSessions earlier sessions to compare, or when their mean is 0. One
+ * stretch.
  */
 export function rvol(candles: readonly Candle[], minSessions = 5, maxSessions = 20): Segment[] {
   const history = new Map<number, number[]>()
   const points: Point[] = []
   // The session in progress: its volumes join the history once it's over
-  let date = ''
+  let session = ''
   let today: [number, number][] = []
   const closeSession = () => {
     for (const [minute, volume] of today) {
@@ -498,11 +499,12 @@ export function rvol(candles: readonly Candle[], minSessions = 5, maxSessions = 
     }
     today = []
   }
-  for (const { time, volume } of candles) {
-    const day = dateET(new Date(time * 1000))
-    if (day !== date) {
+  for (const candle of candles) {
+    const { time, volume } = candle
+    const candleOf = candleSession(candle)
+    if (candleOf !== session) {
       closeSession()
-      date = day
+      session = candleOf
     }
     const minute = minuteET(time)
     if (volume === null) continue
@@ -558,7 +560,7 @@ export function ema(candles: readonly Candle[], period: number): Segment[] {
 
 /**
  * A moving average of the daily candles seen from intraday ones: each session
- * of `candles` (by ET date, its pre-market too) is a flat stretch at the value
+ * of `candles` (candleSession, its pre-market too) is a flat stretch at the value
  * the average had at the close of the last daily bar before that date, so a
  * session never sees its own day (no lookahead). No stretch for a session
  * with no such value (fewer than `period` daily bars before it).
@@ -570,17 +572,20 @@ export function dailyAverage(
   period: number,
 ): Segment[] {
   const average = (kind === 'sma' ? sma : ema)(daily, period)[0] ?? []
-  const days = average.map(({ time, value }) => ({ date: dateET(new Date(time * 1000)), value }))
+  // Each point of the average is at a daily bar's time, so of that bar's session
+  const sessionAt = new Map(daily.map((bar) => [bar.time, candleSession(bar)]))
+  const days = average.map(({ time, value }) => ({ session: sessionAt.get(time)!, value }))
   const out: Segment[] = []
   let session: string | null = null
   let value: number | null = null
   let stretch: Segment = []
-  for (const { time } of candles) {
-    const date = dateET(new Date(time * 1000))
-    if (date !== session) {
-      session = date
-      // The last day before this date (ISO dates compare as text)
-      value = days.findLast((day) => day.date < date)?.value ?? null
+  for (const candle of candles) {
+    const { time } = candle
+    const candleOf = candleSession(candle)
+    if (candleOf !== session) {
+      session = candleOf
+      // The last day before this session (ISO dates compare as text)
+      value = days.findLast((day) => day.session < candleOf)?.value ?? null
       stretch = []
       if (value !== null) out.push(stretch)
     }
@@ -724,13 +729,13 @@ function sessionVwap(candles: readonly Candle[]): { time: number; mean: number; 
   return stats
 }
 
-// The candles of the last one's date in ET
+// The candles of the last one's session
 function lastSession(candles: readonly Candle[]): readonly Candle[] {
-  return candles.slice(candles.length - lastSessionLength(candles.map((candle) => candle.time)))
+  return candles.slice(candles.length - lastSessionLength(candles))
 }
 
 /**
- * The high and the low of the session before the last one's (by ET date),
+ * The high and the low of the session before the last one's (candleSession),
  * each as a level from the last session's first candle (its pre-market's, if
  * shown) to its last; none with no session before. The previous session's
  * levels are of its regular hours: its pre-market doesn't count.
@@ -740,9 +745,9 @@ export function previousDayLevels(candles: readonly Candle[]): {
   pdl: Segment[]
 } {
   const none = { pdh: [], pdl: [] }
-  const length = lastSessionLength(candles.map((candle) => candle.time))
+  const length = lastSessionLength(candles)
   const before = candles.slice(0, candles.length - length)
-  const previousLength = lastSessionLength(before.map((candle) => candle.time))
+  const previousLength = lastSessionLength(before)
   if (previousLength === 0) return none
   const previous = regularCandles(before.slice(before.length - previousLength))
   if (previous.length === 0) return none
@@ -793,13 +798,14 @@ export function premarketLevels(candles: readonly Candle[]): {
 // The ATR's period, in daily bars
 const ATR_PERIOD = 14
 
-// The ticker's daily bars before the last session of the candles (by ET date), in order: a session never sees
-// its own day, the one in progress included
+// The ticker's daily bars before the last session of the candles (candleSession), in order: a session never
+// sees its own day, the one in progress included
 function dailiesBefore(daily: readonly Candle[], candles: readonly Candle[]): readonly Candle[] {
   const last = candles.at(-1)
   if (!last) return []
-  const date = dateET(new Date(last.time * 1000))
-  return daily.filter((bar) => dateET(new Date(bar.time * 1000)) < date)
+  const session = candleSession(last)
+  // ISO dates compare as text
+  return daily.filter((bar) => candleSession(bar) < session)
 }
 
 /**

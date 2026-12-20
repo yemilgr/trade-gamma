@@ -2,7 +2,7 @@
 // band covers, and the intervals that can show it. Pure.
 
 import { INTERVALS, intervalSeconds, type Interval } from './interval.ts'
-import { dateET } from './time.ts'
+import { candleSession } from './time.ts'
 import type { Candle } from './types.ts'
 
 // The 9:30 ET open, in seconds from midnight
@@ -23,23 +23,23 @@ export function regularCandles(candles: readonly Candle[]): readonly Candle[] {
 
 /**
  * The stretches of premarket candles, one per session: a regular candle between,
- * or another day, starts a new one.
+ * or another session (candleSession), starts a new one.
  */
 export function premarketBands(candles: readonly Candle[]): Band[] {
   const bands: Band[] = []
   let open: Band | null = null
-  let day = ''
+  let session = ''
   for (const candle of candles) {
     if (!isPremarket(candle)) {
       open = null
       continue
     }
-    const candleDay = dateET(new Date(candle.time * 1000))
-    if (open && candleDay === day) {
+    const candleOf = candleSession(candle)
+    if (open && candleOf === session) {
       open.to = candle.time
     } else {
       open = { from: candle.time, to: candle.time }
-      day = candleDay
+      session = candleOf
       bands.push(open)
     }
   }

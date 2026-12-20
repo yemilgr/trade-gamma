@@ -295,6 +295,19 @@ describe('the levels of the candles', () => {
     expect(candleLevels({ ...OFF, premarketRange: true }, { candles: [early], interval: '5m', orMinutes: 15 }, before)).toEqual([])
   })
 
+  it('group the candles by the session they carry: one of 20:00 ET the day before is of today', () => {
+    // Of today's Globex session (spec 71), so in today's VWAP and not in the day before's high and low
+    const evening = { ...candle(10, '20:00', 650, 550, 600), session: '2026-12-11' }
+    const candles = [...YESTERDAY, evening, ...TODAY]
+    const [vwap] = of({ vwap: true }, candles)
+    // The mean of the typical prices 600, 597.5, 598.333, 598.5 and 600
+    expect(vwap.price).toBeCloseTo(598.8667, 3)
+    expect(of({ previousDay: true }, candles)).toEqual([
+      { key: 'pdh', name: 'PDH', price: 596 },
+      { key: 'pdl', name: 'PDL', price: 590 },
+    ])
+  })
+
   it('are none with their switches off', () => {
     expect(of({ lines: true })).toEqual([])
   })

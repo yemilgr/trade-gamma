@@ -80,6 +80,24 @@ describe('premarketBands', () => {
     expect(premarketBands(candles)).toHaveLength(2)
   })
 
+  test('groups marked candles by the session they carry, not by their date in ET', () => {
+    // Thursday 23:50 to Friday 00:05 ET, all of Friday's Globex session (spec 71): one band across midnight
+    const thuLate = Date.UTC(2026, 9, 23, 3, 50) / 1000
+    const night = run(thuLate, 4, true).map((each) => ({ ...each, session: '2026-10-23' }))
+    expect(premarketBands(night)).toEqual([{ from: thuLate, to: thuLate + 3 * STEP }])
+    // Thursday 16:55 ET, the end of Thursday's session, then 18:00 ET, the start of Friday's: two bands
+    const thuClose = Date.UTC(2026, 9, 22, 20, 55) / 1000
+    const thuEvening = Date.UTC(2026, 9, 22, 22, 0) / 1000
+    const across = [
+      { ...candle(thuClose, true), session: '2026-10-22' },
+      { ...candle(thuEvening, true), session: '2026-10-23' },
+    ]
+    expect(premarketBands(across)).toEqual([
+      { from: thuClose, to: thuClose },
+      { from: thuEvening, to: thuEvening },
+    ])
+  })
+
   test('is empty with no premarket', () => {
     expect(premarketBands(run(THU_OPEN, 3))).toEqual([])
     expect(premarketBands([])).toEqual([])

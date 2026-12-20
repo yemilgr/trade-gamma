@@ -4,11 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Answer:** `Candle.session` (an ISO date) and `candleSession` in `frontend/src/time.ts`. The indicators, `premarketBands`, `time.ts`'s `lastSessionLength` / `sessionStarts` / `opensSession`, and through them `GexChart`'s session lines and view and the alerts' candle levels and RVOL, all group candles by it. What compares an instant with now (the alerts' "is it today", `Crossings` and `Walls`, the replay, the companion, the internals) stays on the ET date. For a future, that is left to ticket 06.
 
-- [ ] A candle may carry its session's date; the frontend's candle type says so
-- [ ] One function gives a candle's session: the one it carries, else its ET date
-- [ ] Indicators (VWAP, RVOL, opening range, previous day's levels, ATR's previous close), the premarket's bands and the alerts group candles through it
-- [ ] Places that group instants that aren't candles (the replay, the companion, the market internals) are left as they are
-- [ ] vitest: candles carrying a session that differs from their ET date (20:00 ET Monday in Tuesday's session) are grouped by the session they carry, for the VWAP's restart, the RVOL's days and the premarket's bands
-- [ ] The existing suites pass untouched
+**Status:** done
+
+- [x] A candle may carry its session's date; the frontend's candle type says so
+- [x] One function gives a candle's session: the one it carries, else its ET date
+- [x] Indicators (VWAP, RVOL, opening range, previous day's levels, ATR's previous close), the premarket's bands and the alerts group candles through it
+- [x] Places that group instants that aren't candles (the replay, the companion, the market internals) are left as they are
+- [x] vitest: candles carrying a session that differs from their ET date (20:00 ET Monday in Tuesday's session) are grouped by the session they carry, for the VWAP's restart, the RVOL's days and the premarket's bands
+- [x] The existing suites pass untouched
