@@ -4,6 +4,20 @@ El mapa de gamma exposure de un ticker con opciones, dibujado sobre su gráfico 
 
 ## Lenguaje
 
+### Tickers
+
+**Ticker**:
+Lo que muestra un gráfico: una acción o ETF, un índice o un futuro continuo. Solo las acciones, ETF e índices con opciones tienen GEX.
+_Evitar_: instrumento, activo
+
+**Futuro continuo**:
+El futuro de un producto de CME Group en USD (MNQ, ES, CL…) que sigue siempre a su contrato frontal y pasa al siguiente vencimiento en el roll. Se escribe con `1!` tras la raíz (`MNQ1!`), para no confundirse con una acción del mismo símbolo (ES). Se ve sin GEX, liquidez ni trading (ADR 0030), y su historia empalma las velas reales de cada vencimiento, sin ajustar (ADR 0031).
+_Evitar_: futuro frontal, contrato (que es un vencimiento concreto)
+
+**Roll**:
+El paso de un futuro continuo de un vencimiento al siguiente, al empezar una sesión. Lo decide IB: el frontal es el vencimiento que IB da para el continuo. Los dibujos y las alertas se quedan en su precio, aunque el precio salte.
+_Evitar_: rollover, vencimiento
+
 ### Exposición
 
 **GEX**:
@@ -47,7 +61,7 @@ _Evitar_: banda
 ### Tiempo y datos
 
 **Sesión**:
-Día de mercado, en fecha ET.
+Día de mercado, en fecha ET. La de un futuro continuo es su sesión electrónica, de las 18:00 ET a las 17:00 ET del día siguiente, con la fecha del día en que termina; su horario regular son las horas líquidas que IB da para su producto (9:30 a 16:00 ET en los de índices).
 
 **Ciclo**:
 Una pasada de refresco por todos los tickers.
@@ -92,11 +106,19 @@ Hasta qué instante la caché de velas de un ticker e intervalo está completa, 
 Las horas de negociación anteriores a la apertura de las 9:30 ET (desde las 4:00 ET). Sus velas se muestran solo si el usuario lo activa, sobre una franja de fondo distinta. Mientras se muestra, cuenta para los indicadores de todo el día (VWAP, medias y RVOL; no para el ATR, que sale de las barras diarias); no para los de la sesión regular (rango de apertura, máximo y mínimo del día anterior, cierre anterior). Apagado, no cuenta para ninguno. No hay premarket en un intervalo que no divide la apertura, ni en el diario.
 _Evitar_: horario extendido (incluye también el after-hours, que no se muestra)
 
+**Overnight**:
+Las horas de la sesión de un futuro continuo fuera de su horario regular. Sus velas se muestran siempre, sobre la franja de fondo del premarket, y cuentan para los indicadores de todo el día; el interruptor del premarket no les afecta.
+_Evitar_: premarket (que es de las acciones, desde las 4:00 ET), sesión nocturna
+
 ### Vista
 
 **Lanzador**:
 La ventana flotante (⌘K) para buscar un ticker y cambiar a él.
 _Evitar_: paleta, buscador
+
+**Pestaña (del Lanzador)**:
+Cada uno de los tipos de ticker que muestra el Lanzador: All, Stocks, Futures o Indices. Abre siempre en All.
+_Evitar_: filtro, sección (que es Recent o Results)
 
 **Ticker reciente**:
 Uno que se cargó bien en este navegador; los más recientes primero, hasta 8. Un ticker que no se pudo cargar no lo es.
@@ -187,6 +209,10 @@ _Evitar_: precio medio
 **Rango del premarket (PMH / PML)**:
 El máximo y el mínimo de las velas del premarket de la sesión. Se dibujan como dos niveles a lo largo de la sesión, solo mientras el premarket se muestra, y se mueven hasta la apertura de las 9:30 ET; las alertas los vigilan desde entonces.
 _Evitar_: rango de apertura (que es del horario regular)
+
+**Rango del overnight (ONH / ONL)**:
+El máximo y el mínimo del overnight de un futuro continuo, desde las 18:00 ET hasta su apertura regular. Es su Rango del premarket: se dibuja y se vigila igual.
+_Evitar_: rango del premarket (que es de las acciones)
 
 **Rango de apertura (Opening Range, OR)**:
 El máximo y el mínimo de los primeros N minutos de la sesión (5, 15 o 30), contados desde la apertura de las 9:30 ET. Se dibujan como dos niveles que empiezan cuando la ventana termina, y solo si las velas del intervalo mostrado la cubren exacta. El premarket no cuenta: el rango es solo del horario regular, con el premarket mostrado o no.
