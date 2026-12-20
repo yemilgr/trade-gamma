@@ -490,16 +490,13 @@ class CandleCache:
         # Plus the weekdays between session and the cached ones, if the cache
         # starts after it (0 when it starts before: the range is empty)
         count = sessions - held + _weekdays(session, end)
-        bars = await _session_bars(
-            self.ib, contract, interval, keep_up_to_date=False, session=end, days=count
-        )
-        candles = [bar_candle(contract, bar) for bar in bars]
+        candles, exhausted = await self._history(contract, interval, end, count)
         if not candles:
             raise ConnectionError(f"IB sent no earlier candles of {symbol} at {interval}")
         got = len({c.get("session") or datetime.fromtimestamp(c["time"], ET).date() for c in candles})
         # The cover stays: it already reaches now
         await self.store.save_candles(symbol, interval, candles, cover.through)
-        return got < count
+        return exhausted or got < count
 
     async def _update(
         self,
@@ -699,22 +696,61 @@ class CandleCache:
         missing = await self._missing(contract, interval, session, now)
         if missing is None:
             return
-        bars = await _session_bars(
-            self.ib,
-            contract,
-            interval,
-            keep_up_to_date=False,
-            session=missing.last,
-            days=missing.count,
-        )
+        candles, _ = await self._history(contract, interval, missing.last, missing.count)
         # ib_async answers an error, or a request IB didn't answer in time,
         # with no bars: the cache can't be said to hold those sessions
-        if not bars:
+        if not candles:
             raise ConnectionError(f"IB sent no {interval} candles of {ticker_of(contract)}")
         through = now if missing.last is None else min(_close(missing.last), now)
-        await self.store.save_candles(
-            ticker_of(contract), interval, [bar_candle(contract, bar) for bar in bars], through
-        )
+        await self.store.save_candles(ticker_of(contract), interval, candles, through)
+
+    async def _history(
+        self, contract: Contract, interval: Interval, last: date | None, count: int
+    ) -> tuple[list[dict], bool]:
+        """The candles of count sessions up to last (up to now if None), in
+        time order, and whether IB has no more before them. A stock's are one
+        request. A continuous future's are stitched (ADR 0031): each session
+        is asked of the month that was the front that session, unadjusted, so
+        a stretch across a roll takes one request for each month."""
+        if contract.secType != "FUT":
+            bars = await _session_bars(
+                self.ib, contract, interval, keep_up_to_date=False, session=last, days=count
+            )
+            return [bar_candle(contract, bar) for bar in bars], False
+        symbol = ticker_of(contract)
+        live = last is None
+        end = last or session_of(self._now())
+        candles: list[dict] = []
+        need = count
+        while need > 0:
+            month, first = await self.contracts.future_on(symbol, end)
+            days = need if first is None else min(need, _weekdays(first, end))
+            bars = await _session_bars(
+                self.ib,
+                month,
+                interval,
+                keep_up_to_date=False,
+                session=None if live else end,
+                days=days,
+            )
+            # Only the sessions this month was the front: it traded before, too
+            found = [
+                c
+                for c in (bar_candle(month, bar) for bar in bars)
+                if (first is None or c["session"] >= first.isoformat()) and c["session"] <= end.isoformat()
+            ]
+            if not found:
+                # No bars at all is an error; none further back is the end of the history
+                return candles, bool(candles)
+            candles = found + candles
+            need -= len({c["session"] for c in found})
+            if first is None:
+                return candles, need > 0
+            live = False
+            end = first - timedelta(days=1)
+            while end.weekday() >= 5:
+                end -= timedelta(days=1)
+        return candles, False
 
     async def _missing(
         self, contract: Contract, interval: Interval, session: date | None, now: datetime

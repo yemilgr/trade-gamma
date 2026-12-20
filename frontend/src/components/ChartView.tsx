@@ -18,7 +18,7 @@ import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
 import { contractNotices, contractPrice, drawingKeyOf, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend, sameView, viewOf } from '../earlier.ts'
-import { futureClosed, isContinuous } from '../futures.ts'
+import { futureClosed, isContinuous, rollNotice, rootOf } from '../futures.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
 import type { Drawing, Tool } from '../drawings.ts'
@@ -163,6 +163,8 @@ export type ChartViewHandle = {
 // The same empty arrays each render, so the chart's effects don't rerun
 // How long "GEX calculated" stays in the legend
 const CALCULATED_MS = 5000
+// How long a future's roll notice stays on the chart (spec 71)
+const ROLL_NOTICE_MS = 60_000
 
 const NO_ORDER_LINES: OrderLine[] = []
 const NO_MOVES: readonly PendingMove[] = []
@@ -372,6 +374,9 @@ export function ChartView({
   const [tickerError, setError] = useState<string | null>(null)
   // The future's tick and sessions as IB lists them, for the ticker it was asked of
   const [futureInfo, setFutureInfo] = useState<{ symbol: string; info: FutureInfo } | null>(null)
+  // The month each future was last seen following, and the roll notice on show (spec 71)
+  const monthSeen = useRef(new Map<string, string>())
+  const [rollText, setRollText] = useState<string | null>(null)
   // Seconds since the epoch, moved on while a future is shown, for when it is closed
   const [futureClock, setFutureClock] = useState(() => Math.floor(Date.now() / 1000))
   const [contractLoaded, setContractLoaded] = useState<ContractLoaded | null>(null)
@@ -586,18 +591,29 @@ export function ChartView({
   useEffect(() => {
     if (!future) return
     let current = true
+    let rolled: ReturnType<typeof setTimeout> | undefined
     const ask = () =>
       fetchFuture(requested.symbol).then(
         (info) => {
-          if (current) setFutureInfo({ symbol: requested.symbol, info })
+          if (!current) return
+          setFutureInfo({ symbol: requested.symbol, info })
+          // The front month changed while the chart was open: it says so once, for a while
+          const text = rollNotice(rootOf(requested.symbol), monthSeen.current.get(requested.symbol) ?? null, info.contract_month)
+          if (info.contract_month) monthSeen.current.set(requested.symbol, info.contract_month)
+          if (text) {
+            setRollText(text)
+            clearTimeout(rolled)
+            rolled = setTimeout(() => setRollText(null), ROLL_NOTICE_MS)
+          }
         },
         () => {},
       )
     ask()
-    const refresh = setInterval(ask, 10 * 60 * 1000)
+    const refresh = setInterval(ask, 60 * 1000)
     const tick = setInterval(() => setFutureClock(Math.floor(Date.now() / 1000)), 30 * 1000)
     return () => {
       current = false
+      clearTimeout(rolled)
       clearInterval(refresh)
       clearInterval(tick)
     }
@@ -975,6 +991,7 @@ export function ChartView({
   const notices = [
     replaying && 'replay',
     candlesNotice,
+    rollText,
     !loading && premarketNotice(loaded?.premarketError ?? null),
     ofFuture && !replaying && !frozen && futureClosed(ofFuture.sessions, futureClock),
     ...(profileLoading ? ['loading GEX profile…'] : profileNotices),

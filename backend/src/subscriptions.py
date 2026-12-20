@@ -14,7 +14,7 @@ from .book import BookStream
 from .candles import CandleCache, CandleStream, Interval
 from .config import Config
 from .contracts import INDICES, Contracts, UnknownTicker
-from .futures import ticker_of
+from .futures import is_continuous, ticker_of
 from .level1 import Level1Lines, line_key
 from .liquidity import TradesStream
 from .liquidity_status import Status, liquidity_message
@@ -376,10 +376,41 @@ class Subscriptions:
 
     async def watch_candles(self):
         """Every few seconds, revive the candle subscriptions that went
-        quiet; runs until cancelled."""
+        quiet, and move those of a continuous future that rolled to its new
+        month; runs until cancelled."""
         while True:
             await asyncio.sleep(CANDLE_CHECK)
             self.revive_stalled_candles(time.monotonic())
+            try:
+                await self.follow_rolls()
+            except (UnknownTicker, ConnectionError) as error:
+                log.warning("Not following the rolls of the futures: %s", error)
+
+    async def follow_rolls(self) -> list[str]:
+        """Put the streams of each continuous future whose front month
+        changed (it rolls as a session begins, ADR 0031) on its new month:
+        its candles and its price, with their listeners. Returns the tickers
+        moved."""
+        moved = []
+        symbols = {s for s in (*self._spots, *(sub.symbol for sub in self._candles)) if is_continuous(s)}
+        for symbol in sorted(symbols):
+            front = (await self.contracts.future(symbol)).contract
+            spot = self._spots.get(symbol)
+            if spot is not None and spot.contract.conId != front.conId:
+                listeners = set(spot.listeners)
+                spot.close()
+                self._spots[symbol] = new = SpotStream(self._level_1, front)
+                new.listeners = listeners
+                moved.append(symbol)
+            for subscription, stream in list(self._candles.items()):
+                if subscription.symbol == symbol and stream.contract.conId != front.conId:
+                    listeners = set(stream.listeners)
+                    stream.close()
+                    self._candles[subscription] = fresh = CandleStream(
+                        self.ib, front, subscription.interval, self.candle_cache
+                    )
+                    fresh.listeners = listeners
+        return moved
 
     def reopen_candles(self):
         """After the pre-market setting changed: every candle stream asks IB

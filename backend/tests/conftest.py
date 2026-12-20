@@ -22,7 +22,7 @@ import copy
 import itertools
 import socket
 from collections.abc import Callable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -560,6 +560,8 @@ class FakeIB:
             raise AssertionError("no historical request goes to a CONTFUT")
         if contract.secType == "FUT":
             held = self.future_bars.get(contract.localSymbol, self.session_bars)
+            if barSizeSetting == "1 day":
+                return BarDataList(self._daily_bars(endDateTime, durationStr, held))
             bars = BarDataList(self._bars_within(endDateTime, durationStr, useRTH, held=held, globex=True))
             bars.contract, bars.barSizeSetting = contract, barSizeSetting
             if keepUpToDate:
@@ -613,6 +615,29 @@ class FakeIB:
         sessions = sorted({day for day in day_of.values() if day <= last})
         wanted = set(sessions[-int(duration.removesuffix(" D")) :])
         return [b for b in has if day_of[b.date] in wanted]
+
+    def _daily_bars(self, end: str, duration: str, held: list[BarData]) -> list[BarData]:
+        """A future's daily bars, one for each session the bars it held
+        trade in (dated by the day it ends, as a date, as IB's are), the
+        last N of "N D" up to end's ET date."""
+        last = self._end_instant(end).astimezone(ET).date()
+        days: dict[date, list[BarData]] = {}
+        for found in held:
+            local = found.date.astimezone(ET)
+            day = local.date() + timedelta(days=1) if local.time() >= time(18) else local.date()
+            days.setdefault(day, []).append(found)
+        wanted = sorted(day for day in days if day <= last)[-int(duration.removesuffix(" D")) :]
+        return [
+            BarData(
+                date=day,
+                open=days[day][0].open,
+                high=max(b.high for b in days[day]),
+                low=min(b.low for b in days[day]),
+                close=days[day][-1].close,
+                volume=sum(b.volume for b in days[day]),
+            )
+            for day in wanted
+        ]
 
     @staticmethod
     def _end_instant(end: str) -> datetime:

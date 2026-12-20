@@ -39,3 +39,22 @@ export function futureClosed(sessions: readonly Span[], now: number): string | n
   const next = sessions.filter((session) => session.start > now).sort((a, b) => a.start - b.start)[0]
   return next ? `Closed until ${dayET(next.start)}, ${timeET(next.start)} ET` : 'Closed'
 }
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A contract month (202703) as the chart names it: Mar27. */
+export function monthName(contractMonth: string): string {
+  const year = contractMonth.slice(2, 4)
+  const month = MONTH_NAMES[Number(contractMonth.slice(4, 6)) - 1]
+  return month === undefined ? contractMonth : `${month}${year}`
+}
+
+/**
+ * What the chart says once when its future rolls (spec 71, ADR 0031): `Rolled to MNQ Mar27`, when the month it
+ * follows (YYYYMM) is another than the last one seen. None at first sight (nothing to roll from), nor with no
+ * month, nor with the same.
+ */
+export function rollNotice(root: string, seen: string | null, month: string | undefined): string | null {
+  if (!month || seen === null || seen === month) return null
+  return `Rolled to ${root} ${monthName(month)}`
+}

@@ -346,3 +346,142 @@ def test_search_qualification_ib_does_not_answer_is_a_503(serve, ports, ib, quic
         response = client.get("/api/search", params={"q": "MNQ"})
 
     assert response.status_code == 503
+
+
+# --- The history stitched across rolls (ticket 07, ADR 0031) ---
+
+# The sessions of the weeks around MNQZ6's last trading day, Friday 18 December 2026
+WEEKS = tuple(
+    f"2026-12-{day:02d}" for day in (8, 9, 10, 11, 14, 15, 16, 17, 18)
+)
+
+
+def session_bars_of(price: float, days):
+    """The bars of the sessions ending on each day (YYYY-MM-DD), at a price:
+    from 18:00 ET the day before (the Sunday for a Monday), 9:30 and 16:00."""
+    out = []
+    for day in days:
+        end = date.fromisoformat(day)
+        before = (end - timedelta(days=1)).isoformat()
+        out += [
+            bar(et(before, "18:00"), price, price + 1, price - 1, price, volume=10),
+            bar(et(day, "09:30"), price, price + 1, price - 1, price, volume=20),
+            bar(et(day, "16:00"), price, price + 1, price - 1, price, volume=30),
+        ]
+    return out
+
+
+def rolling(ib, holidays=()):
+    """MNQZ6 (last day 18 Dec) traded every session of WEEKS but its
+    holidays, at 100; MNQH7 traded them all at 110."""
+    ib.add_future("MNQ", months=(("Z6", "20261218"), ("H7", "20270319")))
+    ib.future_bars = {
+        "MNQZ6": session_bars_of(100, [d for d in WEEKS if d not in holidays]),
+        "MNQH7": session_bars_of(110, WEEKS),
+    }
+
+
+def closes_by_session(candles):
+    out = {}
+    for c in candles:
+        out.setdefault(c["session"], c["close"])
+    return out
+
+
+def test_two_sessions_either_side_of_a_roll_come_from_two_futures_unadjusted(
+    serve, ports, ib, clock
+):
+    clock.at = datetime(2026, 12, 21, 12, tzinfo=ET)
+    rolling(ib)
+    with serve(ports.listen()) as client:
+        candles = get(client).json()
+
+    # Z6 up to the 11th, H7 from the 14th (5 sessions left of Z6): H7's own 110 of the earlier days isn't in
+    closes = closes_by_session(candles)
+    assert [closes[d] for d in ("2026-12-10", "2026-12-11")] == [100, 100]
+    assert [closes[d] for d in ("2026-12-14", "2026-12-15", "2026-12-18")] == [110, 110, 110]
+    assert {r.contract.secType for r in ib.historical_requests} == {"FUT"}
+    intraday = [r for r in ib.historical_requests if r.barSizeSetting == "30 mins"]
+    assert {(r.contract.localSymbol, r.contract.includeExpired) for r in intraday} == {
+        ("MNQH7", False),
+        ("MNQZ6", True),
+    }
+    # The one of the expired month is asked up to a session of its own
+    assert all(r.endDateTime for r in intraday if r.contract.localSymbol == "MNQZ6")
+
+
+def test_a_holiday_among_the_last_sessions_moves_the_roll_earlier(serve, ports, ib, clock):
+    clock.at = datetime(2026, 12, 21, 12, tzinfo=ET)
+    # Z6 didn't trade on Wed 16 Dec: its 5 last sessions begin on Fri 11 Dec, not on Mon 14
+    rolling(ib, holidays=("2026-12-16",))
+    with serve(ports.listen()) as client:
+        closes = closes_by_session(get(client).json())
+
+    assert closes["2026-12-10"] == 100
+    assert closes["2026-12-11"] == 110
+
+
+def test_the_earlier_stretch_reaches_an_expired_month_and_ends_where_ib_has_no_more(
+    serve, ports, ib, clock
+):
+    clock.at = datetime(2026, 12, 21, 12, tzinfo=ET)
+    rolling(ib)
+    with serve(ports.listen(), candle_history_sessions=5) as client:
+        first = get(client).json()
+        before = int(datetime.fromisoformat(et("2026-12-14", "09:30")).timestamp())
+        earlier = client.get(
+            "/api/candles/MNQ1!", params={"interval": "30m", "before": before}
+        )
+
+    # The five sessions of H7 from its roll, then those of Z6 before it: four, the first it traded here
+    assert list(closes_by_session(first)) == ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+    assert closes_by_session(earlier.json()) == {
+        "2026-12-08": 100,
+        "2026-12-09": 100,
+        "2026-12-10": 100,
+        "2026-12-11": 100,
+    }
+    assert earlier.headers["X-Candles-End"] == "true"
+
+
+def test_candles_once_cached_are_not_rewritten_by_a_roll(serve, ports, ib, clock):
+    # Fri 11 Dec: Z6 is the front, with 6 sessions left
+    clock.at = datetime(2026, 12, 11, 12, tzinfo=ET)
+    rolling(ib)
+    with serve(ports.listen()) as client:
+        before = closes_by_session(get(client).json())
+        # Mon 14 Dec: H7 is the front from the session's start
+        clock.at = datetime(2026, 12, 14, 12, tzinfo=ET)
+        after = closes_by_session(get(client).json())
+
+    assert set(before.values()) == {100}
+    assert after["2026-12-11"] == 100 and after["2026-12-14"] == 110
+    assert {d: c for d, c in after.items() if d <= "2026-12-11"} == before
+
+
+def test_a_roll_during_an_open_chart_moves_its_streams_to_the_new_month(serve, ports, ib, clock):
+    clock.at = datetime(2026, 12, 11, 12, tzinfo=ET)
+    rolling(ib)
+    with serve(ports.listen()) as client, client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json(
+            {"type": "subscribe", "subscriptions": [{"symbol": "MNQ1!", "interval": "30m"}]}
+        )
+        wait_for(lambda: ib.bar_streams and ib.market_data_requests)
+        assert [b.contract.localSymbol for b in ib.bar_streams] == ["MNQZ6"]
+        # Monday 14 Dec: Z6 has 5 sessions left, the next session starts on H7
+        clock.at = datetime(2026, 12, 14, 9, tzinfo=ET)
+        moved = client.portal.call(client.app.state.subscriptions.follow_rolls)
+        wait_for(lambda: [b.contract.localSymbol for b in ib.bar_streams] == ["MNQH7"])
+        again = client.portal.call(client.app.state.subscriptions.follow_rolls)
+
+    assert moved == ["MNQ1!"] and again == []
+    assert ib.market_data_requests[-1] == "MNQH7"
+
+
+def test_the_future_says_its_contract_month(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        info = client.get("/api/future/MNQ1!").json()
+
+    assert info["month"] == "MNQZ6" and info["contract_month"] == "202612"

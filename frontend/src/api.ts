@@ -200,6 +200,8 @@ export function fetchProfiles(symbol: string, session: string): Promise<ProfileC
 export type FutureInfo = {
   symbol: string
   month: string
+  // The month it is of, YYYYMM: what the roll notice names
+  contract_month?: string
   name: string
   min_tick: number
   decimals: number

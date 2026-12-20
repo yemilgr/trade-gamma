@@ -610,6 +610,7 @@ def create_app(
     app = FastAPI(title="TradeGamma", lifespan=lifespan)
     app.state.settings = settings
     app.state.loaded = loaded
+    app.state.subscriptions = subscriptions
     # A day of liquidity is several MB of JSON
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -888,6 +889,7 @@ def create_app(
         return {
             "symbol": symbol.strip().upper(),
             "month": info.contract.localSymbol,
+            "contract_month": info.contract_month,
             "name": info.name,
             "min_tick": info.min_tick,
             "decimals": decimals(info.min_tick),

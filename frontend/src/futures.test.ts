@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { futureClosed, isContinuous, priceDecimals, rootOf } from './futures.ts'
+import { futureClosed, isContinuous, monthName, priceDecimals, rollNotice, rootOf } from './futures.ts'
 import { isPremarket, premarketBands, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
@@ -92,5 +92,28 @@ describe('futureClosed', () => {
   test('says it is closed when no session of IB is left, or none is known', () => {
     expect(futureClosed(sessions, Date.UTC(2026, 11, 23, 12, 0) / 1000)).toBe('Closed')
     expect(futureClosed([], Date.UTC(2026, 11, 21, 15, 0) / 1000)).toBeNull()
+  })
+})
+
+describe('the roll notice', () => {
+  test('names the root and the new month: Rolled to MNQ Mar27', () => {
+    expect(rollNotice('MNQ', '202612', '202703')).toBe('Rolled to MNQ Mar27')
+    expect(monthName('202706')).toBe('Jun27')
+  })
+
+  test('is said once: only when the month changes from the one seen', () => {
+    expect(rollNotice('MNQ', '202703', '202703')).toBeNull()
+    let seen: string | null = null
+    const said = ['202612', '202612', '202703', '202703', '202706'].flatMap((month) => {
+      const text = rollNotice('MNQ', seen, month)
+      seen = month
+      return text ? [text] : []
+    })
+    expect(said).toEqual(['Rolled to MNQ Mar27', 'Rolled to MNQ Jun27'])
+  })
+
+  test('is not said the first time a month is seen, nor without one', () => {
+    expect(rollNotice('MNQ', null, '202612')).toBeNull()
+    expect(rollNotice('MNQ', '202612', undefined)).toBeNull()
   })
 })

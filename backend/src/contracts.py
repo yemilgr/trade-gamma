@@ -5,6 +5,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Mapping
+from copy import copy
 from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple
 
@@ -13,7 +14,18 @@ from ib_async.contract import TradingSession
 
 from .answers import NoAnswer, answered
 from .config import Config
-from .futures import EXCHANGES, front_month, is_continuous, month_of, root_of, session_of
+from .ib_conn import ib_end_time
+from .futures import (
+    EXCHANGES,
+    Month,
+    first_session,
+    front_month,
+    front_on,
+    is_continuous,
+    month_of,
+    root_of,
+    session_of,
+)
 from .models import ET
 
 log = logging.getLogger(__name__)
@@ -55,6 +67,15 @@ class FutureInfo(NamedTuple):
     multiplier: float
     name: str
     sessions: list[TradingSession]
+    # The month it is of, YYYYMM (202703)
+    contract_month: str = ""
+
+
+def _expired(contract: Contract) -> Contract:
+    """The contract, as IB is asked for the bars of one that expired."""
+    found = copy(contract)
+    found.includeExpired = True
+    return found
 
 
 class NoHours(LookupError):
@@ -210,6 +231,10 @@ class Contracts:
         self._exchanges: dict[str, str] = {}
         self._fronts: dict[str, tuple[date, FutureInfo]] = {}
         self._future_infos: dict[int, FutureInfo] = {}
+        # The months IB lists of a product, those expired too, with the sessions each
+        # expired one traded near its end, by con_id, once known (ADR 0031)
+        self._product_months: dict[str, tuple[date, list[Month]]] = {}
+        self._traded: dict[int, frozenset[date]] = {}
         # The market internals' indices (spec 65), by their IB symbol: not
         # tickers the user can load
         self._internals: dict[str, Contract] = {}
@@ -287,7 +312,9 @@ class Contracts:
         )
         # IB repeats a product's months on other exchanges (ES under QBALGO)
         own = [d for d in found or [] if d.contract.exchange == exchange]
-        front = front_month([month_of(d) for d in own], self._now())
+        months = [month_of(d) for d in own]
+        self._product_months[root] = (session, months)
+        front = front_month(months, self._now())
         if front is None:
             raise UnknownTicker(f"{root} has no futures month IB lists")
         details = next(d for d in own if d.contract.conId == front.contract.conId)
@@ -297,10 +324,63 @@ class Contracts:
             _multiplier(details.contract),
             details.longName,
             details.tradingSessions(),
+            details.contractMonth or details.contract.lastTradeDateOrContractMonth[:6],
         )
         self._future_infos[info.contract.conId] = info
         self._fronts[root] = (session, info)
         return info
+
+    async def future_on(self, symbol: str, session: date) -> tuple[Contract, date | None]:
+        """The month a continuous future followed during a session, as the
+        contract to ask IB its bars of (expired ones included), and the first
+        session it was the front month, None for the oldest IB lists (ADR
+        0031). A month that expired counts its sessions from its daily bars,
+        asked once. Raises UnknownTicker if it isn't a futures product of CME
+        Group in USD, and NoAnswer if IB doesn't answer."""
+        root = root_of(symbol)
+        await self._continuous(root)
+        today, months = self._product_months[root]
+        # Only the months that can be the front that session need their sessions, and the one
+        # before the front, which sets when the front began
+        ordered = sorted(months, key=lambda m: m.last)
+        counted = [
+            await self._with_sessions(m) if m.last < today and m.last >= session else m
+            for m in ordered
+        ]
+        front = front_on(counted, session)
+        if front is None:
+            raise UnknownTicker(f"{root} has no futures month IB lists")
+        before = [i for i, m in enumerate(counted) if m.last < front.last]
+        if before and counted[before[-1]].last < today:
+            counted[before[-1]] = await self._with_sessions(counted[before[-1]])
+        # An expired month is asked for by its own bars
+        contract = front.contract
+        if front.last < today:
+            contract = _expired(contract)
+        return contract, first_session(counted, front)
+
+    async def _with_sessions(self, month: Month) -> Month:
+        """An expired month with the sessions it traded in its last weeks,
+        from its daily bars (IB no longer lists its hours)."""
+        con_id = month.contract.conId
+        if con_id not in self._traded:
+            bars = await answered(
+                self.ib.reqHistoricalDataAsync(
+                    _expired(month.contract),
+                    endDateTime=ib_end_time(datetime.combine(month.last, time(17), ET)),
+                    durationStr="14 D",
+                    barSizeSetting="1 day",
+                    whatToShow="TRADES",
+                    useRTH=False,
+                    formatDate=2,
+                ),
+                f"the last sessions of {month.contract.localSymbol}",
+            )
+            self._traded[con_id] = frozenset(
+                bar.date if type(bar.date) is date else bar.date.astimezone(ET).date()
+                for bar in bars or []
+            )
+        return month._replace(traded=self._traded[con_id])
 
     async def _product(self, root: str) -> str:
         """The exchange of CME Group where root is a futures product in USD,

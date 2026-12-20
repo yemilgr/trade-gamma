@@ -85,12 +85,15 @@ def decimals(min_tick: float) -> int:
 
 
 class Month(NamedTuple):
-    """A month of a futures product: its contract, its last trading day and
-    the days it doesn't trade."""
+    """A month of a futures product: its contract, its last trading day, the
+    days it doesn't trade, and (for a month that expired) the sessions it
+    traded near its end, as its daily bars say, which count holidays IB's
+    trading hours no longer list."""
 
     contract: Contract
     last: date
     closed: frozenset[date]
+    traded: frozenset[date] = frozenset()
 
 
 def month_of(details: ContractDetails) -> Month:
@@ -107,8 +110,11 @@ def month_of(details: ContractDetails) -> Month:
 
 def sessions_left(month: Month, session: date) -> int:
     """How many sessions a month has from session to its last trading day,
-    both counted: weekdays that its hours don't say are closed. A holiday
-    beyond the days IB lists isn't known."""
+    both counted: those its daily bars say it traded, or else weekdays that
+    its hours don't say are closed. A holiday beyond the days IB lists isn't
+    known."""
+    if month.traded and session >= min(month.traded):
+        return sum(session <= day <= month.last for day in month.traded)
     count, day = 0, session
     while day <= month.last:
         if day.weekday() < 5 and day not in month.closed:
@@ -117,13 +123,34 @@ def sessions_left(month: Month, session: date) -> int:
     return count
 
 
-def front_month(months: list[Month], at: datetime) -> Month | None:
-    """The month a continuous future follows at an instant: the nearest to
-    expire with more than ROLL_SESSIONS sessions left before its last trading
-    day, or the last month there is if none has. None if none is left."""
-    session = session_of(at)
+def roll_session(month: Month) -> date:
+    """The first session the next month is the front: the one that has
+    ROLL_SESSIONS sessions left of this month (ADR 0031)."""
+    day = month.last
+    while sessions_left(month, day) < ROLL_SESSIONS:
+        day -= timedelta(days=1)
+    return day
+
+
+def front_on(months: list[Month], session: date) -> Month | None:
+    """The month a continuous future follows during a session: the nearest to
+    expire that hasn't reached its roll, or the last month there is if none
+    has. None if none is left."""
     standing = sorted((m for m in months if m.last >= session), key=lambda m: m.last)
     for month in standing:
-        if sessions_left(month, session) > ROLL_SESSIONS:
+        if session < roll_session(month):
             return month
     return standing[-1] if standing else None
+
+
+def front_month(months: list[Month], at: datetime) -> Month | None:
+    """The month a continuous future follows at an instant."""
+    return front_on(months, session_of(at))
+
+
+def first_session(months: list[Month], front: Month) -> date | None:
+    """The first session front is the front month: the roll of the month
+    before it. None for the oldest month listed, whose start IB can't tell
+    (its history ends where IB has no more)."""
+    before = [m for m in months if m.last < front.last]
+    return roll_session(max(before, key=lambda m: m.last)) if before else None
