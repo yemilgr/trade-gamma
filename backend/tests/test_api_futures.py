@@ -486,3 +486,15 @@ def test_the_future_says_its_contract_month(serve, ports, ib):
         info = client.get("/api/future/MNQ1!").json()
 
     assert info["month"] == "MNQZ6" and info["contract_month"] == "202612"
+
+
+def test_a_future_can_be_added_to_the_watchlist_and_an_unknown_one_cannot(serve, ports, ib):
+    stocked(ib)
+    with serve(ports.listen()) as client:
+        added = client.put("/api/watchlist/MNQ1!")
+        unknown = client.put("/api/watchlist/ZZZ1!")
+        listed = client.get("/api/watchlist").json()
+
+    assert added.status_code == 204
+    assert unknown.status_code == 404
+    assert listed == ["MNQ1!"]

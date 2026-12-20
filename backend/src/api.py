@@ -1152,7 +1152,7 @@ def create_app(
             # Only IB can tell whether it's a ticker: with it down or silent
             # (a 503) the list stays as it was
             require_ib()
-            await contracts.underlying(symbol)
+            await contracts.underlying(symbol, future=True)
             await store.add_watchlist(symbol)
         if position is not None:
             await store.move_watchlist(symbol, position)
