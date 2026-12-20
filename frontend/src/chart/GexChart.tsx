@@ -71,7 +71,7 @@ import type {
 } from '../types.ts'
 import { METRICS } from '../types.ts'
 import { BubblesPrimitive } from './bubblesPrimitive.ts'
-import { loadDrawingStyles, rememberStyle, withLastStyle } from '../drawingStyles.ts'
+import { loadDrawingStyles, rememberStyle, withLastStyle, rememberRectangleExtension, withLastExtension } from '../drawingStyles.ts'
 import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
@@ -1261,7 +1261,7 @@ export function GexChart({
         return
       }
       draftRef.current = null
-      drawingPropsRef.current.onDrawingCreate(drawing)
+      drawingPropsRef.current.onDrawingCreate(drawing.kind === 'rect' ? withLastExtension(drawing, loadDrawingStyles()) : drawing)
     }
     // The first press of a line, rectangle or measure: its two points there,
     // the second to follow the pointer
@@ -1634,7 +1634,11 @@ export function GexChart({
       if (tool !== 'cursor' || draftRef.current) return
       const box = container.getBoundingClientRect()
       const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
-      if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) onDrawingChange(toggleExtended(hit.drawing))
+      if (hit && (hit.drawing.kind === 'rect' || hit.drawing.kind === 'trend')) {
+        const drawing = toggleExtended(hit.drawing)
+        if (drawing.kind === 'rect') rememberRectangleExtension(drawing.extended === true)
+        onDrawingChange(drawing)
+      }
     }
     container.addEventListener('pointerdown', onPointerDown, { capture: true })
     // A right click on a drawing selects it; anywhere else opens the chart menu
