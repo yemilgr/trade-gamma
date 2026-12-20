@@ -15,7 +15,7 @@ El futuro de un producto de CME Group en USD (MNQ, ES, CL…) que sigue siempre 
 _Evitar_: futuro frontal, contrato (que es un vencimiento concreto)
 
 **Roll**:
-El paso de un futuro continuo de un vencimiento al siguiente, al empezar una sesión. Lo decide IB: el frontal es el vencimiento que IB da para el continuo. Los dibujos y las alertas se quedan en su precio, aunque el precio salte.
+El paso de un futuro continuo de un vencimiento al siguiente, al empezar la sesión que está 5 sesiones antes del último día de negociación del vencimiento que sale; la misma regla vale para el pasado y para el presente. Los dibujos y las alertas se quedan en su precio, aunque el precio salte.
 _Evitar_: rollover, vencimiento
 
 ### Exposición
@@ -61,7 +61,7 @@ _Evitar_: banda
 ### Tiempo y datos
 
 **Sesión**:
-Día de mercado, en fecha ET. La de un futuro continuo es su sesión electrónica, de las 18:00 ET a las 17:00 ET del día siguiente, con la fecha del día en que termina; su horario regular son las horas líquidas que IB da para su producto (9:30 a 16:00 ET en los de índices).
+Día de mercado, en fecha ET. La de un futuro continuo es su sesión electrónica, de las 18:00 ET a las 17:00 ET del día siguiente, con la fecha del día en que termina; su horario regular es de 9:30 a 16:00 ET, como el de una acción, en cualquier producto.
 
 **Ciclo**:
 Una pasada de refresco por todos los tickers.

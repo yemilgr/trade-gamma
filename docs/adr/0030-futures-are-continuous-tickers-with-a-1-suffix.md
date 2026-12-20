@@ -8,7 +8,7 @@ The launcher is to find futures as well as stocks and indices, with All / Stocks
 
 ## Decision
 
-A future is shown as one **continuous future** per CME Group product in USD (CME, CBOT, NYMEX, COMEX). It follows its front contract, which is the month IB gives for the product's `CONTFUT`. Its ticker is the root followed by `1!` (`MNQ1!`, `ES1!`), as in TradingView. That ticker is the key everywhere a stock's symbol is, so no kept state changes shape and nothing is migrated.
+A future is shown as one **continuous future** per CME Group product in USD (CME, CBOT, NYMEX, COMEX). It follows its front contract, the month it rolls to by the rule of ADR 0031 (5 sessions before the expiring month's last trading day), not the month IB gives for the product's `CONTFUT`. Its ticker is the root followed by `1!` (`MNQ1!`, `ES1!`), as in TradingView. That ticker is the key everywhere a stock's symbol is, so no kept state changes shape and nothing is migrated.
 
 A continuous future is charted only, for now:
 - It has candles, indicators, drawings, alerts on crossings and RVOL, and the watchlist.
@@ -24,5 +24,5 @@ Trading futures, and the GEX of options on futures, are specs of their own.
 
 ## Consequences
 
-- Live data and orders can't use a `CONTFUT`: the backend qualifies it to get the front contract and streams that `FUT`.
+- Live data and orders can't use a `CONTFUT`: the backend picks the front `FUT` from the product's months and streams it. The `CONTFUT` only tells a real product from an unknown root.
 - A ticker ending in `1!` is a continuous future wherever one is read, including what is typed in the launcher.

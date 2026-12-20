@@ -40,13 +40,13 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 
 **Un futuro se abre como Futuro continuo**, con la raíz seguida de `1!`: `MNQ1!`, `ES1!`, `CL1!`.
 
-- Sigue siempre al contrato frontal, el vencimiento que IB da para su `CONTFUT`, y hace el Roll al siguiente al empezar una sesión.
+- Sigue siempre al contrato frontal y hace el Roll al siguiente al empezar la sesión que está 5 sesiones antes del último día de negociación del vencimiento que sale. Es la misma regla para el pasado y para hoy, y casi coincide con la de IB (ver [ib-futures.md](ib-futures.md)).
 - Su ticker es la clave en la caché de velas, los dibujos, la watchlist, los recientes, la disposición y las alertas, igual que el símbolo de una acción, así que `ES1!` y `ES` no se confunden.
 - Teclear `MNQ1!` en cualquier pestaña lo carga. En Futures, teclear `MNQ` y pulsar Enter carga `MNQ1!`.
 
 **Su gráfico muestra la sesión electrónica entera**, de 18:00 a 17:00 ET, con la fecha del día en que termina:
 
-- El **horario regular** son las horas líquidas que IB da para su producto: 9:30 a 16:00 ET en los de índices, otras en CL o GC.
+- El **horario regular** va de 9:30 a 16:00 ET, como el de una acción, en cualquier producto. IB da como horas líquidas de 9:30 a 17:00 ET, pero la app no las usa.
 - El **Overnight** (todo lo que queda fuera del horario regular) se muestra siempre, sobre la franja de fondo del premarket. El interruptor del premarket no le afecta.
 - **VWAP, medias y RVOL** cuentan desde las 18:00.
 - **Rango de apertura, máximo y mínimo del día anterior, Cierre anterior y ATR** salen del horario regular, como en una acción.
@@ -96,7 +96,7 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 21. As a trader, I want a session dated by the day it ends, so that Sunday evening's candles belong to Monday's session.
 22. As a trader, I want the overnight candles on the same background band the premarket uses, so that I tell them from the regular hours at a glance.
 23. As a trader, I want the overnight shown whatever the premarket setting says, so that turning premarket off for stocks doesn't hide most of a future's day.
-24. As a trader, I want a future's regular hours to be those IB lists for its product, so that CL or GC get their own day and ES and NQ get 9:30 to 16:00.
+24. As a trader, I want a future's regular hours to be 9:30 to 16:00 ET, so that its day's levels line up with the cash session and with NDX's and QQQ's.
 25. As a trader, I want the VWAP of a future to restart at 18:00, so that it matches the Globex VWAP I use elsewhere.
 26. As a trader, I want the moving averages and RVOL of a future to count the overnight candles, so that they describe the whole day.
 27. As a trader, I want the opening range of a future counted from its regular open, so that it means the same as on a stock.
@@ -113,7 +113,7 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 
 36. As a trader, I want the history of a future made of the prices that really traded, so that a level I read on an old candle is a real price.
 37. As a trader, I want a whole session to belong to one contract month, so that no session is split between two prices.
-38. As a trader, I want the roll to happen when IB moves its continuous future to the next month, so that the app and TWS agree on the front contract.
+38. As a trader, I want the roll to happen 5 sessions before the expiring month's last trading day, in history and live alike, so that the front contract is always the liquid one and the history never disagrees with the live chart.
 39. As a trader, I want the chart to tell me once that it rolled (`Rolled to MNQ Jun27`), so that the jump in price isn't a surprise.
 40. As a trader, I want my drawings and alert levels to stay at their prices after a roll, so that nothing I placed moves behind my back.
 41. As a trader, I want to scroll left into earlier sessions of a future as I do on a stock, so that I can read last quarter's levels.
@@ -141,8 +141,10 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 - No cambia la forma de ninguna clave guardada y no hay migración (ADR 0030).
 - Las rutas que llevan el símbolo en el path (`/api/candles/{symbol}`, `/api/drawings/{symbol}`, etc.) aceptan `MNQ1!`. El `!` es válido en un segmento de path.
 - El backend resuelve un continuo así:
-  - Cualifica el `ContFuture` de la raíz en la bolsa de su producto.
-  - Toma el `FUT` frontal que IB le asigna (conId, mes, multiplicador, tick mínimo, `liquidHours`, `tradingHours`, zona horaria).
+  - Cualifica el `ContFuture` de la raíz en la bolsa de su producto, solo para saber que el producto existe.
+  - Pide los meses del producto (los detalles de `FUT`, solo los de la bolsa del producto: IB repite ES en `QBALGO`).
+  - Elige el frontal por la regla del roll: el mes más cercano al que todavía le quedan más de 5 sesiones hasta su último día de negociación, contando las sesiones de sus `tradingHours`.
+  - De ese `FUT` toma el conId, el mes, el multiplicador, el tick mínimo, los `tradingHours` y su zona horaria (`US/Central` en CME, `US/Eastern` en NYMEX y COMEX).
   - Todo `reqMktData` y toda vela en vivo van contra ese `FUT`, a través de `Level1Lines` como el resto. Un `CONTFUT` no sirve para tiempo real.
   - Lo construye un único resolvedor junto al de las acciones e índices.
 - Una raíz que IB no conoce como futuro de CME Group en USD es un ticker desconocido: el mismo 404 que una acción que no existe.
@@ -152,12 +154,11 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 - La búsqueda devuelve cada resultado con su **tipo**: `stock`, `index` o `future`.
   - Un futuro sale con su ticker (`MNQ1!`), el nombre del producto y la bolsa.
   - Las acciones y los índices, como hoy.
-- **Fuente de los futuros**: la búsqueda de símbolos de IB documenta que solo devuelve acciones, con los futuros como tipo derivado. La primera tarea comprueba contra IB en vivo qué devuelve para "MNQ" y "ES". Según eso, los futuros salen:
-  - de las entradas cuyo `derivativeSecTypes` incluye `FUT`, completadas con los detalles del contrato (`longName`, bolsa, moneda);
-  - o, si no salen así, de una consulta de detalles de `FUT` por la raíz tecleada.
-
-  En los dos casos solo pasan los de CME, CBOT, NYMEX y COMEX en USD, uno por raíz y bolsa.
-- La búsqueda sigue respetando que IB no acepta otra búsqueda hasta haber contestado la anterior. Una consulta de detalles añadida pasa por `answers.answered`.
+- **Fuente de los futuros** (comprobado en la tarea 01): la búsqueda de símbolos de IB devuelve cada producto de futuros como un `IND` con `FUT` entre sus `derivativeSecTypes`, con la bolsa en `primaryExchange` y el nombre del producto en su descripción (`MNQ`: "Micro E-Mini Nasdaq-100 Index", CME).
+  - Pasan los de CME, CBOT, NYMEX y COMEX en USD, uno por símbolo y bolsa.
+  - Uno cuyo `ContFuture(símbolo, bolsa)` no cualifica se descarta (`SPXESUP` pasa el filtro y su raíz podría no ser esa).
+  - No hacen falta los detalles del contrato.
+- La búsqueda sigue respetando que IB no acepta otra búsqueda hasta haber contestado la anterior. Cada cualificación añadida pasa por `answers.answered`.
 - Las pestañas las filtra el frontend sobre lo que devuelve la búsqueda, porque también filtran Recent. El backend no recibe la pestaña.
 
 ### Modelo del Lanzador
@@ -174,8 +175,8 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 
 ### Sesiones y velas
 
-- La sesión de un futuro va de 18:00 ET a 17:00 ET del día siguiente y tiene la fecha del día en que termina. Los días y horas en que abre y cierra salen de los `tradingHours` de IB, con sus festivos y cierres anticipados.
-- El horario regular de un futuro son los `liquidHours` de IB.
+- La sesión de un futuro va de 18:00 ET a 17:00 ET del día siguiente y tiene la fecha del día en que termina. Los días y horas en que abre y cierra salen de los `tradingHours` de IB (`20261220:CLOSED` para un día cerrado, la hora de cierre en un cierre anticipado), con sus festivos.
+- El horario regular de un futuro es de 9:30 a 16:00 ET, fijo. Los `liquidHours` de IB (9:30 a 17:00 ET) no se usan. En un cierre anticipado, el horario regular acaba con la sesión.
 - **Cada vela de un futuro lleva su sesión y, si cae fuera del horario regular, la marca de Overnight.**
   - El frontend agrupa por la sesión de la vela cuando la trae. Si no la trae, la deduce de la fecha ET, como hoy.
   - Es el único cambio de contrato entre backend y frontend que pide esta spec: hoy el frontend deduce la sesión de la fecha ET, y eso parte en dos la sesión de un futuro.
@@ -184,19 +185,22 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
   - se muestra siempre, porque el ajuste del premarket no aplica a un futuro;
   - la franja puede cruzar la medianoche;
   - hay dos tramos por sesión: el de antes de la apertura regular y el de después del cierre.
-- El rango de apertura de un futuro empieza en su primera vela no marcada, no a las 9:30 fijas.
+- El rango de apertura de un futuro empieza a las 9:30 ET, como el de una acción.
 - El VWAP se reinicia en la primera vela de la sesión, que en un futuro es la de las 18:00.
 - El ONH/ONL es el máximo y el mínimo de las velas Overnight anteriores a la apertura regular de la sesión. Se dibuja y se vigila como el PMH/PML.
-- El ATR, el máximo y mínimo del día anterior y el Cierre anterior salen de las barras diarias del horario regular del contrato frontal de cada día.
+- El ATR, el máximo y mínimo del día anterior y el Cierre anterior salen de las velas de 9:30 a 16:00 ET de cada sesión, del contrato que era frontal ese día. Las barras diarias de IB con `useRTH` no sirven: llegan hasta las 17:00 ET.
 
 ### Historia y roll (ADR 0031)
 
 - Las velas de un continuo se piden sesión a sesión al `FUT` que era frontal esa sesión, con `includeExpired` para los vencidos, y se guardan en la caché de velas bajo `ROOT1!`.
 - **Calendario de frontales**: para cada sesión, el mes frontal.
-  - Hacia delante, el frontal es el que IB da al cualificar el `CONTFUT`.
-  - Hacia atrás, el backend deduce los rolls pasados del calendario de vencimientos del producto: la lista de `FUT` con `includeExpired`, más la regla de que el roll ocurre al empezar una sesión. Un roll pasado se sitúa en la sesión en que el frontal de IB habría cambiado: la de la fecha de roll de CME del producto si IB no da otra, a confirmar contra los `CONTFUT` de TWS en la primera tarea.
+  - **Regla**: el roll es al empezar la sesión que está 5 sesiones antes del último día de negociación del mes que sale.
+    - Las sesiones de un mes vencido se cuentan con sus barras diarias; las del mes en curso, con sus `tradingHours`.
+    - La misma regla vale hacia atrás y para hoy, así que el frontal en vivo y el histórico nunca se contradicen. El `CONTFUT` no decide nada.
+    - Contra IB (tarea 01), reproduce exactamente el roll de MNQ del 14 de diciembre de 2026; los de IB en MNQ caen 4 a 6 sesiones antes, y en CL, 2 a 4.
+  - Los meses salen de la lista de `FUT` con `includeExpired` (unos 2 años de vencidos), solo los de la bolsa del producto.
   - El calendario se guarda con la caché para no volver a calcularlo.
-- **Nunca se pide historia al `CONTFUT`**: IB no acepta un `endDateTime` en él (error 10339) y sus barras pueden venir ajustadas.
+- **Nunca se pide historia al `CONTFUT`**: IB no acepta un `endDateTime` en él (error 10339) y sus barras vienen ajustadas por ratio. Un `FUT` vencido sí acepta un `endDateTime`.
 - El Tramo anterior funciona como en las acciones, contra el `FUT` de cada sesión. El fin de la historia es el límite de IB para vencidos.
 - Cuando el frontal cambia durante una sesión abierta del gráfico, la sesión nueva empieza con el contrato nuevo.
   - El gráfico muestra una vez el aviso `Rolled to <ROOT> <Mon><YY>`.
@@ -224,8 +228,8 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
   - Las suites existentes pasan sin cambios: una acción sigue igual en todo.
 - **Backend: la API HTTP contra el IB falso** (`tests/conftest.py`).
   - El IB falso aprende:
-    - a cualificar un `ContFuture` al `FUT` frontal;
-    - a dar detalles de `FUT` con `liquidHours`, `tradingHours`, tick mínimo y multiplicador;
+    - a cualificar un `ContFuture`, y a no cualificar una raíz desconocida;
+    - a listar los meses de un producto, vencidos incluidos, con `tradingHours` en la zona del contrato, tick mínimo y multiplicador;
     - a servir barras históricas de `FUT` vencidos con `includeExpired`;
     - a devolver futuros en la búsqueda.
   - Antecedentes: `test_api.py` (búsqueda y velas), `test_api_candles_earlier.py` (Tramo anterior), `test_api_premarket.py` (velas marcadas), `test_watchlist_quotes.py` (cotizaciones) y `test_loaded.py` (409 de lo que no se puede cargar).
@@ -233,7 +237,8 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
     - `/api/search?q=MNQ` da `MNQ1!` de tipo `future`, con nombre y bolsa.
     - `q=ES` da la acción y el futuro.
     - Un futuro de ICE o en EUR no sale.
-    - `/api/candles/MNQ1!` da sesiones de 18:00 a 17:00 ET con su fecha y las velas Overnight marcadas, según `liquidHours`.
+    - `/api/candles/MNQ1!` da sesiones de 18:00 a 17:00 ET con su fecha, y marca como Overnight las velas de fuera de 9:30–16:00 ET.
+    - El frontal sale de la regla: a 5 sesiones del último día de negociación ya es el mes siguiente.
     - Dos sesiones a ambos lados de un roll vienen de dos `FUT` distintos, sin ajustar.
     - Con `before`, el Tramo anterior pide al vencido.
     - Ninguna petición histórica va al `CONTFUT` ni lleva un `endDateTime` en él.
@@ -251,15 +256,15 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
     - La sesión de un instante de un futuro: las 20:00 ET del lunes son de la sesión del martes.
     - Las franjas Overnight, que cruzan la medianoche, con dos tramos por sesión.
     - El VWAP de un futuro desde las 18:00.
-    - El rango de apertura desde la primera vela regular.
+    - El rango de apertura desde las 9:30.
     - ONH/ONL, y sus Cruces una vez abierta la sesión regular.
     - Ninguna alerta de Muro en un futuro.
     - Los decimales a partir del tick mínimo.
 - **A mano, contra TWS** (no automatizable):
-  - qué devuelve de verdad la búsqueda de símbolos de IB para MNQ y ES;
-  - que los `liquidHours` de ES son 9:30–16:00 ET;
-  - que el empalme cuadra con el `CONTFUT` de TWS alrededor del último roll de MNQ;
-  - qué se ve sin la suscripción de CME.
+  - Lo que IB contesta ya está comprobado en la tarea 01 ([ib-futures.md](ib-futures.md)).
+  - Al implementar quedan por mirar a mano:
+    - un gráfico de `MNQ1!` con el mercado abierto;
+    - `CL1!` sin suscripción, que debe mostrar el aviso de IB (error 354).
 
 ## Out of Scope
 
@@ -276,6 +281,6 @@ Además, el Lanzador mezcla todo en una sola lista y no hay forma de quedarse so
 
 ## Further Notes
 
-- Sin la suscripción de datos de CME, IB contesta con error o con datos retrasados. El gráfico muestra lo que diga IB y no se intenta otra fuente.
-- IB no documenta cuándo hace el roll de su `CONTFUT`. Si el calendario de frontales deducido no coincide con el de TWS en la comprobación a mano, gana el de TWS y se corrige la regla. Las velas ya guardadas de sesiones pasadas no se tocan.
+- El usuario solo tiene datos de CME en tiempo real. CBOT, NYMEX y COMEX contestan con el error 354 ("Delayed market data is available"). Esos futuros se listan igual, y el gráfico muestra el aviso de IB; no se usan los datos con retraso.
+- Lo que IB contestó a cada pregunta, y cómo se vuelve a comprobar, está en [ib-futures.md](ib-futures.md).
 - `docs/ARCHITECTURE.md` debe recoger el resolvedor de continuos, el calendario de frontales y la marca de sesión y Overnight en las velas cuando se implementen.
