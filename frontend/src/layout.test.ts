@@ -131,6 +131,19 @@ describe('addChart', () => {
     expect(three.active).toBe(2)
   })
 
+  test('successive additions keep the charts and activate each empty chart up to six', () => {
+    let current = layout('1', [chart('SPY', '1m')])
+    for (const kind of ['2-cols', '3-cols', '2x2', '3-top-2-bottom', '3x2']) {
+      const previous = current.charts
+      current = addChart(current, current.active)!
+      expect(current.kind).toBe(kind)
+      expect(current.charts.slice(0, -1)).toEqual(previous)
+      expect(current.active).toBe(previous.length)
+      expect(current.charts[current.active].symbol).toBe('')
+    }
+    expect(addChart(current, current.active)).toBeNull()
+  })
+
   test('has no room past 6 charts', () => {
     expect(addChart(setKind(layout('1', [chart('SPY')]), '3x2'), 0)).toBeNull()
   })

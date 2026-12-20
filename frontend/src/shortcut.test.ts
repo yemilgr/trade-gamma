@@ -11,6 +11,7 @@ import {
   ACCOUNT,
   LOGS,
   ACTIVATE_CHART,
+  ADD_CHART,
   activatedChart,
   BREAK_EVEN_STOP,
   BUBBLES,
@@ -821,5 +822,21 @@ describe('the replay', () => {
     expect(REPLAY_BACK.matches(press('ArrowLeft', 'ArrowLeft', { shiftKey: true }))).toBe(true)
     expect(REPLAY_FORWARD.matches(press('ArrowRight', 'ArrowRight', { shiftKey: true }))).toBe(true)
     expect(REPLAY_BACK.matches(press('ArrowLeft', 'ArrowLeft'))).toBe(false)
+  })
+})
+
+
+describe('ADD_CHART', () => {
+  test('matches Cmd+backslash on Mac and Ctrl+backslash elsewhere', () => {
+    expect(ADD_CHART.matches(press('\\', 'Backslash', { metaKey: true }), true)).toBe(true)
+    expect(ADD_CHART.matches(press('\\', 'Backslash', { ctrlKey: true }), false)).toBe(true)
+    expect(ADD_CHART.matches(press('\\', 'Backslash', { ctrlKey: true }), true)).toBe(false)
+    expect(ADD_CHART.matches(press('\\', 'Backslash'), true)).toBe(false)
+    expect(ADD_CHART.matches(press('/', 'Slash', { metaKey: true }), true)).toBe(false)
+    expect(SHORTCUTS).toContain(ADD_CHART)
+  })
+
+  test('allows modifiers needed to type backslash on other keyboard layouts', () => {
+    expect(ADD_CHART.matches(press('\\', 'IntlBackslash', { metaKey: true, altKey: true }), true)).toBe(true)
   })
 })

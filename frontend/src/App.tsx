@@ -191,6 +191,7 @@ import {
   LOGS,
   RECONNECT,
   ACTIVATE_CHART,
+  ADD_CHART,
   activatedChart,
   BUBBLES,
   HIDE_DRAWINGS,
@@ -1074,8 +1075,8 @@ function App() {
     })
   }
 
-  // A chart added from the menu of the one at index, the launcher open to fill it
-  const addChartFrom = (index: number) => {
+  // A chart added from the menu or shortcut, with the launcher optional
+  const addChartFrom = useCallback((index: number, openLauncher = true) => {
     const next = addChart(layout, index)
     if (!next) return
     // The interval the chart it comes from is on, which its config has only
@@ -1085,8 +1086,8 @@ function App() {
     setLayout(updateChart(next, next.active, { interval }))
     setMaximized(false)
     putDrawingToolAway()
-    setLauncher('')
-  }
+    if (openLauncher) setLauncher('')
+  }, [layout, reports, putDrawingToolAway])
 
   const keepSizes = useCallback((sizes: Sizes) => {
     setLayout((before) => ({ ...before, sizes }))
@@ -1182,6 +1183,10 @@ function App() {
         setOpenOrder(null)
         setCloseList(null)
         setShortcutsOpen((open) => !open)
+      } else if (ADD_CHART.matches(event)) {
+        if (dialogOpen || typing) return
+        event.preventDefault()
+        if (!event.repeat) addChartFrom(active, false)
       } else if (
         OPEN_LONG.matches(event) ||
         OPEN_SHORT.matches(event) ||
@@ -1355,6 +1360,7 @@ function App() {
     settingsOpen,
     dialogOpen,
     activeChart,
+    addChartFrom,
     shownCount,
     activate,
     toggleDrawer,

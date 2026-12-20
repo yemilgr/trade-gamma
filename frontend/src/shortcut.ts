@@ -77,6 +77,15 @@ export const SHORTCUTS_HELP: Shortcut = {
     modifier(event, mac) && !event.altKey && (event.key === '/' || event.code === 'Slash'),
 }
 
+// The character may need Alt or Shift on some keyboard layouts.
+export const ADD_CHART: Shortcut = {
+  hint: IS_MAC ? '⌘\\' : 'Ctrl \\',
+  keys: IS_MAC ? 'Meta+\\' : 'Control+\\',
+  description: 'Add an empty chart',
+  matches: (event, mac = IS_MAC) =>
+    modifier(event, mac) && event.key === '\\',
+}
+
 // By the key's place: on a Mac, ⌥R types ®
 export const RESET_VIEW: Shortcut = {
   hint: IS_MAC ? '⌥R' : 'Alt R',
@@ -506,6 +515,7 @@ export const SHORTCUTS: Shortcut[] = [
   REPLAY_PLAY,
   REPLAY_BACK,
   REPLAY_FORWARD,
+  ADD_CHART,
   MAXIMIZE_CHART,
   MAXIMIZE_CLICK,
   DUPLICATE_DRAG,
