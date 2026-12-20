@@ -4,7 +4,10 @@ import {
   initialSelection,
   move,
   rows,
+  tabAfter,
+  TABS,
   typedTicker,
+  type LauncherTab,
   type Row,
   type SearchState,
   type Ticker,
@@ -56,9 +59,9 @@ function loadedBy(row: Row): Ticker | null {
   return null
 }
 
-// Beside the name: an index is one, else its primary exchange if known
-function labelOf(ticker: Ticker): string | null {
-  return ticker.kind === 'index' ? 'index' : ticker.exchange
+// Beside the name: what kind of ticker it is
+function tagOf(ticker: Ticker): string {
+  return ticker.kind === 'index' ? 'INDEX' : 'STOCK'
 }
 
 /**
@@ -70,12 +73,14 @@ function labelOf(ticker: Ticker): string | null {
 export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, onClose }: Props) {
   const verb = mode === 'add' ? 'add' : 'load'
   const [query, setQuery] = useState(initialQuery)
+  // Opens on All every time: the tab isn't kept
+  const [tab, setTab] = useState<LauncherTab>('all')
   // IB's answer for what's typed, if it's the last one to come; an answer
   // for what was typed before is never shown
   const [answer, setAnswer] = useState<Answer | null>(null)
   const asked = query.trim()
   const search = !asked ? IDLE : answer?.query === asked ? answer.search : PENDING
-  const shown = rows(query, recents, search)
+  const shown = rows(query, recents, search, tab)
   // The row moved to with the arrows or the pointer, among the rows it was
   // moved among: once what's typed, the recent tickers (a ticker's candles
   // can load with the launcher open) or IB's answer change, the selection
@@ -84,13 +89,14 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
     query: string
     recents: Ticker[]
     search: SearchState
+    tab: LauncherTab
     index: number
   } | null>(null)
   const selected =
-    moved && moved.query === query && moved.recents === recents && moved.search === search
+    moved && moved.query === query && moved.recents === recents && moved.search === search && moved.tab === tab
       ? moved.index
       : initialSelection(query, shown)
-  const select = (index: number) => setMoved({ query, recents, search, index })
+  const select = (index: number) => setMoved({ query, recents, search, tab, index })
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const id = useId()
@@ -163,12 +169,30 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
                 event.preventDefault()
                 onClose()
               } else if (event.key === 'Tab') {
-                // The field is all there is to focus: Tab doesn't leave it
+                // Tab and Shift+Tab change tab; the field keeps its focus
                 event.preventDefault()
+                setTab(tabAfter(tab, event.shiftKey ? -1 : 1))
               }
             }}
           />
           <kbd>Esc</kbd>
+        </div>
+        <div className="launcher-tabs" role="tablist" aria-label="Kind of ticker">
+          {TABS.map((candidate) => (
+            <button
+              key={candidate.id}
+              type="button"
+              role="tab"
+              tabIndex={-1}
+              aria-selected={candidate.id === tab}
+              className="launcher-tab"
+              // The field keeps its focus
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setTab(candidate.id)}
+            >
+              {candidate.label}
+            </button>
+          ))}
         </div>
         <ul className="launcher-list" id={`${id}-list`} role="listbox" aria-label="Tickers" ref={list}>
           {shown.length === 0 && <li className="launcher-empty">Type a ticker</li>}
@@ -188,7 +212,6 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
               )
             }
             const ticker = loadedBy(row)!
-            const label = labelOf(ticker)
             return (
               <li
                 key={`${row.type}-${ticker.symbol}`}
@@ -206,11 +229,16 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
                   </span>
                 ) : (
                   <span className="launcher-row-text">
-                    <strong>{ticker.symbol}</strong>
+                    <span className="launcher-row-head">
+                      <strong>{ticker.symbol}</strong>
+                      {row.type === 'ticker' && <span className="launcher-row-tag">{tagOf(ticker)}</span>}
+                    </span>
                     {ticker.name && <span className="launcher-row-name">{ticker.name}</span>}
                   </span>
                 )}
-                {row.type === 'ticker' && label && <span className="launcher-row-label">{label}</span>}
+                {row.type === 'ticker' && ticker.exchange && (
+                  <span className="launcher-row-label">{ticker.exchange}</span>
+                )}
               </li>
             )
           })}
@@ -222,6 +250,9 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
           </span>
           <span>
             <kbd>Enter</kbd> {verb}
+          </span>
+          <span>
+            <kbd>Tab</kbd> tab
           </span>
           <span>
             <kbd>Esc</kbd> close

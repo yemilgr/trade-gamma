@@ -4,6 +4,7 @@ import {
   move,
   remember,
   rows,
+  tabAfter,
   typedTicker,
   type SearchState,
   type Ticker,
@@ -186,5 +187,97 @@ describe('typedTicker', () => {
   test('is an index, with its name, for SPX, NDX and RUT', () => {
     expect(typedTicker('SPX')).toEqual({ symbol: 'SPX', name: 'S&P 500', kind: 'index', exchange: 'CBOE' })
     expect(typedTicker('RUT')).toMatchObject({ name: 'Russell 2000', kind: 'index' })
+  })
+})
+
+const SPX: Ticker = { symbol: 'SPX', name: 'S&P 500', kind: 'index', exchange: 'CBOE' }
+const NDX: Ticker = { symbol: 'NDX', name: 'Nasdaq 100', kind: 'index', exchange: 'NASDAQ' }
+
+describe('rows by tab', () => {
+  const recents = [SPX, QQQ]
+
+  test('All lists what it listed before the tabs', () => {
+    expect(rows('', recents, IDLE, 'all')).toEqual(rows('', recents, IDLE))
+    expect(rows('', recents, IDLE, 'all')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: SPX },
+      { type: 'ticker', ticker: QQQ },
+    ])
+  })
+
+  test('Stocks lists only stocks and ETFs, in Recent and in Results', () => {
+    expect(rows('', recents, IDLE, 'stocks')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: QQQ },
+    ])
+    expect(rows('n', [], found(NDX, QQQ), 'stocks')).toEqual([
+      { type: 'heading', label: 'RESULTS (1)' },
+      { type: 'ticker', ticker: QQQ },
+      { type: 'typed', symbol: 'N' },
+    ])
+  })
+
+  test('Indices lists only indices, in Recent and in Results', () => {
+    expect(rows('', recents, IDLE, 'indices')).toEqual([
+      { type: 'heading', label: 'RECENT' },
+      { type: 'ticker', ticker: SPX },
+    ])
+    expect(rows('n', [], found(NDX, QQQ), 'indices')).toEqual([
+      { type: 'heading', label: 'RESULTS (1)' },
+      { type: 'ticker', ticker: NDX },
+    ])
+  })
+
+  test('leave out a heading with nothing under it', () => {
+    expect(rows('', [QQQ], IDLE, 'indices')).toEqual([])
+    expect(rows('q', [QQQ], found(QQQ), 'indices')).not.toContainEqual({
+      type: 'heading',
+      label: 'RECENT',
+    })
+  })
+
+  test('say there is no match in a tab with none, once the search has answered', () => {
+    expect(rows('aapl', [], found(AAPL), 'indices')).toEqual([{ type: 'notice', text: 'No matches' }])
+  })
+
+  test('say what they say today while the search runs or has failed', () => {
+    expect(rows('aapl', [], { state: 'pending' }, 'indices')).toEqual([
+      { type: 'heading', label: 'RESULTS' },
+      { type: 'notice', text: 'searching…' },
+    ])
+    expect(rows('aapl', [], { state: 'failed', reason: 'down' }, 'indices')).toEqual([
+      { type: 'heading', label: 'RESULTS' },
+      { type: 'notice', text: 'down' },
+    ])
+  })
+
+  test('offer what is typed as today, but in Indices only for an index', () => {
+    expect(rows('aapl', [], IDLE, 'stocks')).toEqual([{ type: 'typed', symbol: 'AAPL' }])
+    expect(rows('aapl', [], IDLE, 'all')).toEqual([{ type: 'typed', symbol: 'AAPL' }])
+    expect(rows('spx', [], IDLE, 'indices')).toEqual([{ type: 'typed', symbol: 'SPX' }])
+    expect(rows('spx', [], IDLE, 'indices').some((row) => row.type === 'typed')).toBe(true)
+    expect(rows('aapl', [], { state: 'pending' }, 'indices').some((row) => row.type === 'typed')).toBe(false)
+  })
+
+  test('select the first row that loads something on a change of tab', () => {
+    const all = rows('', recents, IDLE, 'all')
+    const indices = rows('', recents, IDLE, 'indices')
+    expect(initialSelection('', all)).toBe(1)
+    expect(indices[initialSelection('', indices)!]).toEqual({ type: 'ticker', ticker: SPX })
+    expect(initialSelection('aapl', rows('aapl', [], found(AAPL), 'indices'))).toBeNull()
+  })
+
+  test('the arrow keys move through the rows of the tab only', () => {
+    const shown = rows('', [SPX, QQQ, NDX], IDLE, 'stocks')
+    expect(move(shown, 1, 1)).toBe(1)
+  })
+})
+
+describe('tabAfter', () => {
+  test('cycles forward and back, All to Indices on a step back', () => {
+    expect(tabAfter('all', 1)).toBe('stocks')
+    expect(tabAfter('stocks', 1)).toBe('indices')
+    expect(tabAfter('indices', 1)).toBe('all')
+    expect(tabAfter('all', -1)).toBe('indices')
   })
 })

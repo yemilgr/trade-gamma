@@ -57,6 +57,21 @@ export type SearchState =
   | { state: 'failed'; reason: string }
   | { state: 'done'; matches: Ticker[] }
 
+// The launcher's tabs, in order: All, only stocks and ETFs, only indices
+export type LauncherTab = 'all' | 'stocks' | 'indices'
+export const TABS: { id: LauncherTab; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'stocks', label: 'Stocks' },
+  { id: 'indices', label: 'Indices' },
+]
+const TAB_KIND: Record<Exclude<LauncherTab, 'all'>, Kind> = { stocks: 'stock', indices: 'index' }
+
+/** The tab a step on (1) or back (-1) from one, round the ends. */
+export function tabAfter(tab: LauncherTab, step: 1 | -1): LauncherTab {
+  const at = TABS.findIndex((candidate) => candidate.id === tab)
+  return TABS[(at + step + TABS.length) % TABS.length].id
+}
+
 // A section's heading, a word on where IB's search is at, a ticker to
 // load, or what's typed, to load as it is
 export type Row =
@@ -71,10 +86,17 @@ export type Row =
  * finds but those, under RESULTADOS; and last, what's typed, to load as it
  * is, unless a row has that symbol.
  */
-export function rows(query: string, recents: Ticker[], search: SearchState): Row[] {
+export function rows(
+  query: string,
+  recents: Ticker[],
+  search: SearchState,
+  tab: LauncherTab = 'all',
+): Row[] {
   const typed = query.trim().toUpperCase()
-  const matches = search.state === 'done' ? search.matches : []
+  const inTab = (ticker: Ticker) => tab === 'all' || TAB_KIND[tab] === ticker.kind
+  const matches = search.state === 'done' ? search.matches.filter(inTab) : []
   const matching = recents
+    .filter(inTab)
     .filter(
       (ticker) => ticker.symbol.startsWith(typed) || ticker.name?.toUpperCase().includes(typed),
     )
@@ -97,9 +119,16 @@ export function rows(query: string, recents: Ticker[], search: SearchState): Row
     const text = search.state === 'pending' ? 'searching…' : search.reason
     shown.push({ type: 'heading', label: 'RESULTS' }, { type: 'notice', text })
   }
-  if (typed && !listed.has(typed) && !found.some((ticker) => ticker.symbol === typed)) {
+  if (
+    typed &&
+    !listed.has(typed) &&
+    !found.some((ticker) => ticker.symbol === typed) &&
+    // In Indices only an index's row is offered; elsewhere as ever
+    (tab !== 'indices' || typedTicker(typed).kind === 'index')
+  ) {
     shown.push({ type: 'typed', symbol: typed })
   }
+  if (typed && shown.length === 0) shown.push({ type: 'notice', text: 'No matches' })
   return shown
 }
 

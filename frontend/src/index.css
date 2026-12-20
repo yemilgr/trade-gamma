@@ -656,6 +656,41 @@ kbd {
   white-space: nowrap;
 }
 
+.launcher-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.launcher-tab {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.launcher-tab[aria-selected='true'] {
+  border-color: var(--spot);
+  color: var(--text);
+}
+
+.launcher-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.launcher-row-tag {
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
 .launcher-row-label {
   margin-left: auto;
   padding: 1px 6px;
