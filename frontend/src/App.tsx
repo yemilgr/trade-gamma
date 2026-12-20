@@ -1501,15 +1501,14 @@ function App() {
       }
       const outcome = addOutcome(watchlist, activeSymbol)
       addToWatchlist(activeSymbol)
-      noticeMove(
-        outcome === 'add'
-          ? `Added ${activeSymbol} to watchlist`
-          : outcome === 'full'
-            ? 'Watchlist full'
-            : `${activeSymbol} is already in the watchlist`,
-      )
+      if (outcome === 'full') noticeMove('Watchlist full')
+      else {
+        noticeInfo(
+          outcome === 'add' ? `Added ${activeSymbol} to watchlist` : `${activeSymbol} is already in the watchlist`,
+        )
+      }
     }
-  }, [watchlist, activeSymbol, addToWatchlist, noticeMove])
+  }, [watchlist, activeSymbol, addToWatchlist, noticeMove, noticeInfo])
 
   // The list, asked for at the start and when the backend is back or a
   // change was refused, with what waits laid over; what waits is sent again
