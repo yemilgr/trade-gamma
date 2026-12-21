@@ -13,7 +13,7 @@ import type { LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import { regularCandles } from './premarket.ts'
-import { candleEnd, clockET, dateET, timeET } from './time.ts'
+import { candleEnd, clockET, dateET, minuteET, timeET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -42,6 +42,9 @@ type Shown = {
 // Which of the stop and the target the price touched first, as the journal says
 export type Touched = 'target' | 'stop' | 'both' | 'neither'
 
+/** What it saved (positive) or cost at 60 minutes, in R or, with no stop to measure by, in ATR. */
+export type Management = { saved: number; atr: boolean }
+
 /** A recommendation as the backend gives it: id is its place in the journal. */
 export type Recorded = Recommendation & { id?: number | null }
 
@@ -54,6 +57,8 @@ export type RecommendationCard = Shown &
     journalId: number | null
     useful: boolean | null
     firstTouch: Touched | null
+    // What an action on a holding saved against keeping it, once measured
+    management: Management | null
   }
 
 /** A recommendation as the journal holds it. */
@@ -67,6 +72,8 @@ export type JournalRow = Recommendation & {
   account_only: boolean
   first_touch: Touched | null
   useful: boolean | null
+  management_60: number | null
+  management_atr: boolean | null
 }
 
 /** A reply in words: to a question (title), or the pre-market brief. */
@@ -372,15 +379,21 @@ export function cardsOf(
     journalId: id,
     useful: null,
     firstTouch: null,
+    management: null,
   }))
 }
 
 const journalKey = (id: number) => `journal-${id}`
 
+const measuredOf = ({ management_60, management_atr }: JournalRow): Management | null =>
+  management_60 === null ? null : { saved: management_60, atr: management_atr === true }
+
 const cardOfRow = (row: JournalRow): RecommendationCard => {
-  const { id, symbol, time, price, stale, account_only, first_touch, useful, ...recommendation } = row
+  const { id, symbol, time, price, stale, account_only, first_touch, useful, ...rest } = row
+  const { action, entry, stop, target, invalidation, rule, confidence, why } = rest
+  const recommendation = { action, entry, stop, target, invalidation, rule, confidence, why }
   const [card] = cardsOf(symbol, price, time, [{ ...recommendation, id }], { stale, accountOnly: account_only })
-  return { ...card, useful, firstTouch: first_touch }
+  return { ...card, useful, firstTouch: first_touch, management: measuredOf(row) }
 }
 
 /**
@@ -394,7 +407,7 @@ export function withJournal(cards: readonly Card[], rows: readonly JournalRow[])
     const row = byKey.get(card.id)
     byKey.delete(card.id)
     if (!row || card.kind !== 'recommendation') return card
-    return { ...card, useful: row.useful, firstTouch: row.first_touch }
+    return { ...card, useful: row.useful, firstTouch: row.first_touch, management: measuredOf(row) }
   })
   return [...shown, ...[...byKey.values()].map(cardOfRow)].sort((a, b) => b.time - a.time)
 }
@@ -428,6 +441,25 @@ export function panelLines({ on, asking, watching, symbol }: Panel): string[] {
   ]
 }
 
+// In minutes of the ET day, when the playbook's S4 has the holding closed
+const S4_MINUTES = 15 * 60 + 30
+
+function savedText({ saved, atr }: Management): string {
+  const amount = Math.abs(saved).toFixed(atr ? 2 : 1)
+  if (Number(amount) === 0) return 'no difference'
+  return `${saved > 0 ? 'saved' : 'cost'} ${amount}${atr ? ' ATR' : 'R'}`
+}
+
+/** What a card says its action saved or cost against keeping the holding; null while not measured. */
+export function managementLine({ action, time, management }: RecommendationCard): string | null {
+  if (!management) return null
+  const line = `${action}: ${savedText(management)}`
+  // A stop moved is carried to what it touches, which may be sooner
+  if (action === 'Move stop') return line
+  const toS4 = S4_MINUTES - minuteET(time / 1000)
+  return `${line} ${toS4 > 0 && toS4 < 60 ? 'by 15:30' : 'in 60 min'}`
+}
+
 /** The day's summary, a line at a time, of its cards; none with no recommendation. */
 export function daySummary(cards: readonly Card[]): string[] {
   const recommended = cards.flatMap((card) => (card.kind === 'recommendation' ? [card] : []))
@@ -436,10 +468,17 @@ export function daySummary(cards: readonly Card[]): string[] {
   const touched = (one: Touched) => recommended.filter((card) => card.firstTouch === one).length
   const marked = (useful: boolean) => recommended.filter((card) => card.useful === useful).length
   const both = touched('both')
+  const managed = recommended.flatMap((card) => (card.management ? [card.management] : []))
+  // R and ATR don't add up
+  const totals = [false, true].flatMap((atr) => {
+    const saved = managed.filter((one) => one.atr === atr).map((one) => one.saved)
+    return saved.length ? [savedText({ saved: saved.reduce((sum, one) => sum + one, 0), atr })] : []
+  })
   return [
     `Today: ${count} recommendation${count === 1 ? '' : 's'}`,
     `${touched('target')} target · ${touched('stop')} stop · ${touched('neither')} neither${both ? ` · ${both} both` : ''}`,
     `${marked(true)} useful · ${marked(false)} not useful`,
+    ...(managed.length ? [`Management: ${managed.length} · ${totals.join(' · ')}`] : []),
   ]
 }
 

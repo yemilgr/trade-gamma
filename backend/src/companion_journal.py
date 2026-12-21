@@ -8,11 +8,11 @@ import json
 import logging
 import sqlite3
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel
 
-from .candles import CandleCache
+from .candles import CandleCache, NoCandles
 from .contracts import UnknownTicker
 from .models import ET
 from .store import Store
@@ -20,10 +20,13 @@ from .store import Store
 log = logging.getLogger(__name__)
 
 # The columns the page doesn't get
-_OWN = ("session_date", "settled")
+_OWN = ("session_date", "settled", "held_side", "held_premium")
 # The least between two looks at the candles, which ask IB for them
 SETTLE_EVERY = timedelta(minutes=5)
 CANDLE_SECONDS = 60
+# The playbook's S4: by then the holding is closed
+S4 = time(15, 30)
+ATR_PERIOD = 14
 
 
 class Mark(BaseModel):
@@ -56,6 +59,97 @@ def _first_touch(row: dict, candles: list[dict], complete: bool) -> str | None:
         if hit_target or hit_stop:
             return "both" if hit_target and hit_stop else "target" if hit_target else "stop"
     return "neither" if complete else None
+
+
+def _atr(daily: list[dict], session: date) -> float | None:
+    """The daily ATR as of the close before session, as the page's (and
+    TradingView's ta.atr(14)); None with fewer than 15 daily candles."""
+    bars = [one for one in daily if datetime.fromtimestamp(one["time"], ET).date() < session]
+    if len(bars) <= ATR_PERIOD:
+        return None
+    ranges = [
+        max(bar["high"] - bar["low"], abs(bar["high"] - before["close"]), abs(bar["low"] - before["close"]))
+        for before, bar in zip(bars, bars[1:])
+    ]
+    value = sum(ranges[:ATR_PERIOD]) / ATR_PERIOD
+    for one in ranges[ATR_PERIOD:]:
+        value = (value * (ATR_PERIOD - 1) + one) / ATR_PERIOD
+    return value
+
+
+def _protective(row: dict, stop: float | None) -> float | None:
+    """The stop, if it is on the losing side of the price then."""
+    if stop is None or (row["price"] - stop) * _sign(row) <= 0:
+        return None
+    return stop
+
+
+def _sign(row: dict) -> int:
+    return 1 if row["held_side"] == "long" else -1
+
+
+def _exit(row: dict, candles: list[dict], until: float, stop: float | None, target: float | None) -> float | None:
+    """Where a holding with these exits would have been left by until: at the
+    one touched first (the stop if a candle touched both), else at the price
+    then. None without a candle after the recommendation."""
+    long = row["held_side"] == "long"
+    price = None
+    # From the first whole candle after it
+    for one in candles:
+        if not row["time"] / 1000 <= one["time"] < until:
+            continue
+        if stop is not None and (one["low"] <= stop if long else one["high"] >= stop):
+            return stop
+        if target is not None and (one["high"] >= target if long else one["low"] <= target):
+            return target
+        price = one["close"]
+    return price
+
+
+def _horizon(row: dict, minutes: int, end: float) -> float:
+    """When a measure of so many minutes stops: then, at S4's hour if it
+    comes first, or at the session's end."""
+    at = row["time"] / 1000
+    s4 = datetime.combine(date.fromisoformat(row["session_date"]), S4, ET).timestamp()
+    return min(at + minutes * 60, end, s4 if at < s4 else end)
+
+
+def _measurable(row: dict) -> bool:
+    """Whether the row's action on a holding can be measured: a new stop has
+    to be a price of the ticker on the losing side of it."""
+    if row["held_side"] is None or row["price"] is None:
+        return False
+    if row["action"] != "Move stop":
+        return True
+    return not row["held_premium"] and _protective(row, row["stop"]) is not None
+
+
+def _management(row: dict, candles: list[dict], end: float, complete: bool, atr: float | None) -> dict:
+    """What the action saved (positive) or cost against keeping the holding,
+    at 15 and at 60 minutes, in R from the price then to the holding's stop, or
+    in the daily ATR with no stop; {} until the 60 minutes are in."""
+    reached = complete or bool(candles) and candles[-1]["time"] + CANDLE_SECONDS >= _horizon(row, 60, end)
+    if not reached or not _measurable(row):
+        return {}
+    stop = _protective(row, row["held_stop"])
+    unit = atr if stop is None else abs(row["price"] - stop)
+    if not unit:
+        return {}
+    found = {}
+    for minutes in (15, 60):
+        until = _horizon(row, minutes, end)
+        if row["action"] == "Move stop":
+            target = row["held_target"] if row["held_target"] is not None else row["target"]
+            kept = _exit(row, candles, until, stop, target)
+            done = _exit(row, candles, until, row["stop"], target)
+        else:
+            kept = _exit(row, candles, until, stop, row["held_target"])
+            done = row["price"]
+        if kept is None or done is None:
+            return {}
+        saved = (done - kept) * _sign(row) / unit
+        found[f"management_{minutes}"] = round(saved * (0.5 if row["action"] == "Take partial" else 1), 4)
+    return found | {"management_atr": stop is None}
 
 
 class Journal:
@@ -190,6 +284,7 @@ class Journal:
                 "stale": bool(row["stale"]),
                 "account_only": bool(row["account_only"]),
                 "useful": None if row["useful"] is None else bool(row["useful"]),
+                "management_atr": None if row["management_atr"] is None else bool(row["management_atr"]),
             }
             for row in rows
         ]
@@ -231,8 +326,18 @@ class Journal:
             except (ConnectionError, UnknownTicker, OSError, sqlite3.Error) as error:
                 log.warning("What %s did after the %s recommendations isn't known yet: %s", symbol, session, error)
 
+    async def _daily_atr(self, symbol: str, session: date) -> float | None:
+        try:
+            return _atr(await self.candles.daily(symbol, session), session)
+        except NoCandles:
+            return None
+
     async def _settle_session(self, symbol: str, session: date, rows: list[dict]):
         candles, end, complete = await self.candles.session_minutes(symbol, session)
+        # Only what has no stop to measure by needs it
+        atr = None
+        if any(_measurable(row) and _protective(row, row["held_stop"]) is None for row in rows):
+            atr = await self._daily_atr(symbol, session)
         for row in rows:
             at = row["time"] / 1000
             outcome = {
@@ -241,4 +346,5 @@ class Journal:
                 "first_touch": _first_touch(row, candles, complete),
             }
             known = {key: value for key, value in outcome.items() if value is not None}
+            known |= _management(row, candles, end, complete, atr)
             await self.store.update_recommendation(row["id"], known | {"settled": complete})

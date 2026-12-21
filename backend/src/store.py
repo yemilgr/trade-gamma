@@ -170,7 +170,16 @@ CREATE TABLE IF NOT EXISTS recommendation (
   first_touch  TEXT,
   useful       INTEGER,
   settled      INTEGER NOT NULL DEFAULT 0,
-  call_id      INTEGER
+  call_id      INTEGER,
+  -- An action on a holding (spec 70): which way it gains, its exits that are
+  -- prices of the ticker, and what each action saved against keeping it
+  held_side    TEXT,
+  held_stop    REAL,
+  held_target  REAL,
+  held_premium INTEGER,
+  management_15  REAL,
+  management_60  REAL,
+  management_atr INTEGER
 );
 CREATE INDEX IF NOT EXISTS recommendation_session ON recommendation (session_date);
 
@@ -201,6 +210,18 @@ CREATE TABLE IF NOT EXISTS kept_state (
   updated_at TEXT NOT NULL
 );
 """
+
+
+# The recommendation table's columns added by spec 70
+MANAGEMENT_COLUMNS = {
+    "held_side": "TEXT",
+    "held_stop": "REAL",
+    "held_target": "REAL",
+    "held_premium": "INTEGER",
+    "management_15": "REAL",
+    "management_60": "REAL",
+    "management_atr": "INTEGER",
+}
 
 
 class Cover(NamedTuple):
@@ -902,6 +923,12 @@ class Store:
                     if "call_id" not in {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}:
                         db.execute("ALTER TABLE recommendation ADD COLUMN call_id INTEGER")
                         db.commit()
+                    # A journal from before it measured the management (spec 70)
+                    columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}
+                    for name, kind in MANAGEMENT_COLUMNS.items():
+                        if name not in columns:
+                            db.execute(f"ALTER TABLE recommendation ADD COLUMN {name} {kind}")
+                            db.commit()
                 self._ready = True
         return sqlite3.connect(self.path)
 

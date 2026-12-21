@@ -46,6 +46,49 @@ def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
     return stops, takes
 
 
+def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | None:
+    """What the journal measures a recommendation on a holding against (spec
+    70), of the ticker's holdings as holdings_of gives them: which way it gains
+    as the ticker rises (`side`), and its stop and take profit that are prices
+    of the ticker, the nearest to `price` if several. `premium`: an option
+    whose stop, if any, isn't such a price. Of several holdings, the shares (or
+    a future), else an option with an underlying stop, else the first. None
+    with no holding."""
+    if not holdings:
+        return None
+
+    def is_option(held: dict) -> bool:
+        return held["contract"].endswith((" C", " P"))
+
+    def underlying(held: dict) -> list[float]:
+        return [
+            price
+            for stop in held["stops"]
+            for key, price in stop.items()
+            if key.startswith("underlying_")
+        ]
+
+    held = min(holdings, key=lambda held: 0 if not is_option(held) else 1 if underlying(held) else 2)
+    long = (held["quantity"] > 0) != held["contract"].endswith(" P")
+    if is_option(held):
+        # Its take profits are premiums
+        stops, takes, premium = underlying(held), [], not underlying(held)
+    else:
+        stops = [stop["price"] for stop in held["stops"] if stop.get("price") is not None]
+        takes = [take["price"] for take in held["take_profits"]]
+        premium = False
+
+    def nearest(prices: list[float]) -> float | None:
+        return min(prices, key=lambda one: abs(one - (price or 0)), default=None)
+
+    return {
+        "side": "long" if long else "short",
+        "stop": nearest(stops),
+        "target": nearest(takes),
+        "premium": premium,
+    }
+
+
 def holdings_of(account: dict | None, symbol: str) -> list[dict] | None:
     """What the account holds of a ticker, its options too; None while that
     isn't known (nothing heard of the account, or IB dropped)."""

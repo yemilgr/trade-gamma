@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, managementLine, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
 import { RobotGlyph, SpeakerGlyph } from './icons.tsx'
@@ -146,6 +146,7 @@ function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
     ['Stop', card.stop],
     ['Target', card.target],
   ] as const
+  const managed = managementLine(card)
   return (
     <li className={className}>
       <CardHead card={card} title={card.action} tone={['companion-action', TONES[card.action]].filter(Boolean).join(' ')} />
@@ -175,6 +176,7 @@ function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
       {card.accountOnly && (
         <p className="companion-note">From the account alone: {card.symbol} is on no live chart</p>
       )}
+      {managed && <p>{managed}</p>}
       {stale}
       <div className="companion-marks">
         {card.journalId !== null &&

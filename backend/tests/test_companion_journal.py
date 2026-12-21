@@ -1,12 +1,16 @@
 """The companion's journal (spec 57, ADR 0024): each recommendation recorded,
 what the price did next, and whether the user found it useful."""
 
+import sqlite3
 import time
 from datetime import datetime, timedelta
 
 import pytest
-from conftest import NOW, bar
+from conftest import NOW, bar, make_trade
+from ib_async import BarDataList, Option, Stock
 from test_companion import BRIEFING, CROSS, TAKE_PARTIAL, FakeEngine, answer_with, wake
+
+from src.protective import underlying_stop_order
 
 # At 14:00 ET, SPY at 599.9
 OPEN_LONG = {**TAKE_PARTIAL, "action": "Open Long", "entry": 600.0, "stop": 599.0, "target": 601.0, "rule": "E1"}
@@ -90,6 +94,11 @@ def test_each_recommendation_is_recorded_with_what_woke_it_and_the_model(app):
         "price_60": None,
         "first_touch": None,
         "useful": None,
+        "held_stop": None,
+        "held_target": None,
+        "management_15": None,
+        "management_60": None,
+        "management_atr": None,
     }
 
 
@@ -110,7 +119,7 @@ def test_what_draws_no_card_is_not_recorded(app):
 
 
 def test_a_ticker_on_no_chart_is_recorded_as_judged_from_the_account(app, ib):
-    from ib_async import Stock
+    from ib_async import BarDataList, Option, Stock
 
     ib.set_holding(Stock("SPY", "SMART", "USD", conId=756733), 100, market_price=599.9, average_cost=598.0)
     client, _ = app()
@@ -215,8 +224,6 @@ def test_what_ib_fails_to_give_is_asked_for_again(app, ib, clock):
 
 
 def test_a_journal_that_cant_be_written_doesnt_lose_the_answer(app, monkeypatch):
-    import sqlite3
-
     from src.store import Store
 
     async def fail(self, rows):
@@ -242,8 +249,6 @@ def test_a_half_day_is_over_at_its_early_close(app, ib, clock):
 
 
 def test_a_price_that_is_a_holdings_average_is_shown_but_not_recorded(app, ib):
-    from ib_async import Stock
-
     ib.set_holding(Stock("SPY", "SMART", "USD", conId=756733), 100, market_price=599.9, average_cost=598.3721)
     break_even = {**TAKE_PARTIAL, "action": "Move stop", "stop": 598.37, "rule": "S2"}
     client, _ = app(answer_with(break_even))
@@ -251,3 +256,195 @@ def test_a_price_that_is_a_holdings_average_is_shown_but_not_recorded(app, ib):
     [shown] = analyze(client)
     [row] = journal(client)
     assert (shown["stop"], row["stop"], row["target"]) == (598.37, None, 600.5)
+
+
+# The management measured (spec 70): 100 SPY shares at 598, the price 599.9,
+# a stop 1 under it and a take profit 2 over it, so R is 1
+SPY = Stock("SPY", "SMART", "USD", conId=756733)
+CLOSE = {**TAKE_PARTIAL, "action": "Close", "target": None, "rule": "S3"}
+STOPPED = (600.0, 598.7, 599.0)
+
+
+def holding(ib, stop: float | None = 598.9, take: float | None = 601.9, quantity: int = 100):
+    """SPY shares held, long or short, with their stop and take profit."""
+    ib.set_holding(SPY, quantity, market_price=599.9, average_cost=598.0)
+    side = "SELL" if quantity > 0 else "BUY"
+    orders = []
+    if stop is not None:
+        orders.append(make_trade(SPY, side, abs(quantity), "STP", stop=stop, perm_id=1))
+    if take is not None:
+        orders.append(make_trade(SPY, side, abs(quantity), "LMT", limit=take, perm_id=2))
+    ib.open_orders = orders
+
+
+def managed(app, ib, clock, recommendation, bars, *, wait: int = 62) -> dict:
+    """The journal's row of recommendation, made at 14:00, once the candles
+    of the next wait minutes are in."""
+    ib.session_bars = minutes(*bars)
+    client, _ = app(answer_with(recommendation))
+    analyze(client)
+    clock.advance(wait * 60)
+    return settled(client, lambda row: row["price_15"] is not None)
+
+
+def measured(row: dict) -> tuple:
+    return row["management_15"], row["management_60"], row["management_atr"]
+
+
+def test_closing_saves_what_keeping_the_holding_would_have_lost(app, ib, clock):
+    holding(ib)
+    row = managed(app, ib, clock, CLOSE, [*flat(2), STOPPED, *flat(62, 603.0)])
+    assert (row["held_stop"], row["held_target"]) == (598.9, 601.9)
+    assert measured(row) == (1.0, 1.0, False)
+
+
+@pytest.mark.parametrize(
+    ("bars", "saved"),
+    [
+        # The take profit, 2 over the price, is touched first: closing cost 2R
+        ([*flat(2), (602.0, 599.8, 601.9), STOPPED, *flat(60)], (-2.0, -2.0)),
+        # Both in one candle: the stop
+        ([*flat(2), (602.0, 598.7, 600.0), *flat(61)], (1.0, 1.0)),
+        # Neither: the price at the end of the 15 and of the 60 minutes
+        ([*flat(14), (599.6, 599.3, 599.4), *flat(44), (601.0, 599.8, 600.9), *flat(3, 605.0)], (0.5, -1.0)),
+    ],
+)
+def test_keeping_it_is_followed_to_what_it_touches_first_or_to_the_price_at_the_end(app, ib, clock, bars, saved):
+    holding(ib)
+    row = managed(app, ib, clock, CLOSE, bars)
+    assert measured(row) == (*saved, False)
+
+
+def test_taking_a_partial_is_measured_on_half(app, ib, clock):
+    holding(ib)
+    row = managed(app, ib, clock, TAKE_PARTIAL, [*flat(2), STOPPED, *flat(60)])
+    assert measured(row) == (0.5, 0.5, False)
+
+
+def test_a_short_is_saved_by_closing_when_the_price_rises(app, ib, clock):
+    holding(ib, stop=600.9, take=597.9, quantity=-100)
+    row = managed(app, ib, clock, CLOSE, [*flat(2), (601.0, 599.8, 600.9), *flat(60)])
+    assert measured(row) == (1.0, 1.0, False)
+
+
+@pytest.mark.parametrize(
+    ("new_stop", "bars", "saved"),
+    [
+        # Raised to 599.5: it is left there, the old one still in at 599.2 at the end
+        (599.5, [*flat(2), (600.0, 599.4, 599.5), (600.0, 599.0, 599.2), *flat(59, 599.2)], 0.3),
+        # ... or it cost what the price did after it was touched
+        (599.5, [*flat(2), (600.0, 599.4, 599.5), *flat(60, 601.4)], -1.9),
+        # Both carried to the take profit: no difference
+        (599.5, [*flat(2), (602.0, 599.8, 601.9), *flat(60)], 0.0),
+    ],
+)
+def test_moving_the_stop_is_the_new_one_against_the_old(app, ib, clock, new_stop, bars, saved):
+    holding(ib)
+    move = {**TAKE_PARTIAL, "action": "Move stop", "stop": new_stop, "target": None, "rule": "S2"}
+    row = managed(app, ib, clock, move, bars)
+    assert measured(row) == (saved, saved, False)
+
+
+def test_keeping_stops_at_s4s_hour(app, ib, clock):
+    holding(ib)
+    clock.advance(70 * 60)  # 15:10
+    start = NOW + timedelta(minutes=70)
+    # From 15:30 the price falls, which no longer counts
+    ib.session_bars = minutes(*flat(19), (600.4, 599.9, 600.4), *flat(45, 590.0), start=start)
+    client, _ = app(answer_with(CLOSE))
+    analyze(client)
+    clock.advance(62 * 60)
+    row = settled(client, lambda row: row["management_60"] is not None)
+    assert measured(row) == (-0.1, -0.5, False)
+
+
+def daily_candles(ib, count: int = 20):
+    """IB's daily candles of the days before today, each with a range of 4."""
+    days = [NOW.date() - timedelta(days=i) for i in range(count, 0, -1)]
+    candles = [bar(f"{day}T13:30:00+00:00", 600.0, 602.0, 598.0, 600.0, volume=100) for day in days]
+    ask = ib.reqHistoricalDataAsync
+
+    async def asked(contract, *args, **kwargs):
+        if kwargs.get("barSizeSetting") == "1 day":
+            return BarDataList(candles)
+        return await ask(contract, *args, **kwargs)
+
+    ib.reqHistoricalDataAsync = asked
+
+
+@pytest.mark.parametrize(("stop", "held"), [(598.0, "a break-even one"), (None, "none")])
+def test_with_no_stop_kept_the_measure_is_in_atr(app, ib, clock, stop, held):
+    # One at the average price (598) is not recorded, so it is as none
+    holding(ib, stop=stop)
+    daily_candles(ib)
+    row = managed(app, ib, clock, CLOSE, [*flat(30), *flat(32, 597.9)])
+    assert (row["held_stop"], row["held_target"]) == (None, 601.9)
+    assert measured(row) == (-0.025, 0.5, True)
+
+
+def test_with_no_stop_and_too_few_days_for_the_atr_nothing_is_measured(app, ib, clock):
+    holding(ib, stop=None)
+    daily_candles(ib, count=14)
+    row = managed(app, ib, clock, CLOSE, flat(62))
+    assert measured(row) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("right", "underlying", "bars", "saved", "in_atr"),
+    [
+        # A call with an underlying stop, 1 under the price: measured on the ticker
+        ("C", 598.9, [*flat(2), STOPPED, *flat(59)], 1.0, False),
+        # A put with one over it
+        ("P", 600.9, [*flat(2), (601.0, 599.8, 600.9), *flat(59)], 1.0, False),
+        # A call with a stop on its premium: in the ticker's ATR
+        ("C", None, [*flat(2), *flat(60, 597.9)], 0.5, True),
+    ],
+)
+def test_an_options_holding_is_measured_on_its_underlying(app, ib, clock, right, underlying, bars, saved, in_atr):
+    option = Option("SPY", "20261106", 600, right, "SMART", "100", "USD", conId=600601)
+    ib.set_holding(option, 4, market_price=3.5, average_cost=300.0)
+    if underlying is None:
+        stop = make_trade(option, "SELL", 4, "STP", stop=2.0, perm_id=1)
+    else:
+        stop = make_trade(option, perm_id=1)
+        stop.order = underlying_stop_order("SELL", 4, underlying, SPY, above=right == "P")
+        stop.order.permId = 1
+    ib.open_orders = [stop]
+    daily_candles(ib)
+    row = managed(app, ib, clock, CLOSE, bars)
+    assert measured(row)[1:] == (saved, in_atr)
+
+
+def test_an_entry_and_a_holding_not_known_are_not_measured(app, ib, clock):
+    row = managed(app, ib, clock, CLOSE, flat(62))
+    assert measured(row) == (None, None, None)
+
+
+def test_the_management_waits_for_the_60_minutes(app, ib, clock):
+    holding(ib)
+    ib.session_bars = minutes(*flat(18))
+    client, _ = app(answer_with(CLOSE))
+    analyze(client)
+    clock.advance(17 * 60)
+    row = settled(client, lambda row: row["price_15"] is not None)
+    assert measured(row) == (None, None, None)
+
+    ib.session_bars = minutes(*flat(62))
+    clock.advance(50 * 60)
+    row = settled(client, lambda row: row["management_60"] is not None)
+    assert measured(row) == (-0.1, -0.1, False)
+
+
+def test_a_journal_from_before_gets_the_new_columns(app, db_path):
+    db_path.parent.mkdir(parents=True)
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "CREATE TABLE recommendation (id INTEGER PRIMARY KEY, session_date TEXT NOT NULL, time INTEGER NOT NULL,"
+            " symbol TEXT NOT NULL, price REAL, action TEXT NOT NULL, entry REAL, stop REAL, target REAL,"
+            " invalidation TEXT NOT NULL, rule TEXT NOT NULL, confidence TEXT NOT NULL, why TEXT NOT NULL,"
+            " woken_by TEXT NOT NULL, model TEXT NOT NULL, stale INTEGER NOT NULL, account_only INTEGER NOT NULL,"
+            " price_15 REAL, price_60 REAL, first_touch TEXT, useful INTEGER, settled INTEGER NOT NULL DEFAULT 0)"
+        )
+    client, _ = app()
+    [recorded] = analyze(client)
+    assert journal(client)[0]["id"] == recorded["id"] is not None

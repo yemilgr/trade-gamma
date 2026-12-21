@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
 
-from .companion_holdings import holdings_of
+from .companion_holdings import exits_followed, holdings_of
 from .companion_journal import Journal
 from .config import Config
 from .models import ET
@@ -240,17 +240,32 @@ def _kept(wake: Wake) -> str:
     return "an execution" if wake.key.startswith("fill:") else wake.text
 
 
-def _averages(briefing: Briefing) -> list[float]:
-    return [held["average_price"] for held in briefing.holdings or []]
+# The actions on a holding, which the journal measures against keeping it
+ON_A_HOLDING = ("Close", "Take partial", "Move stop")
 
 
-def _as_recorded(recommendation: Recommendation, averages: list[float]) -> dict:
-    """The recommendation as the journal keeps it: a price that is a holding's
-    average price, as a break-even stop is, is not recorded (ADR 0024)."""
+def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
+    """The recommendation as the journal keeps it, with the exits of the
+    holding it is about: a price that is a holding's average price, as a
+    break-even stop is, is not recorded (ADR 0024)."""
+    averages = [held["average_price"] for held in briefing.holdings or []]
+
+    def unless_average(price: float | None) -> float | None:
+        if price is not None and any(abs(price - average) < 0.01 for average in averages):
+            return None
+        return price
+
     kept = recommendation.model_dump()
     for name in ("entry", "stop", "target"):
-        if kept[name] is not None and any(abs(kept[name] - average) < 0.01 for average in averages):
-            kept[name] = None
+        kept[name] = unless_average(kept[name])
+    followed = exits_followed(briefing.holdings, briefing.price)
+    if recommendation.action in ON_A_HOLDING and followed:
+        kept |= {
+            "held_side": followed["side"],
+            "held_stop": unless_average(followed["stop"]),
+            "held_target": unless_average(followed["target"]),
+            "held_premium": followed["premium"],
+        }
     return kept
 
 
@@ -394,13 +409,12 @@ class Companion:
         # judged by a rule is kept with the call
         judged = [r for r in answer.recommendations if r.rule.strip()]
         to_do = [r for r in judged if r.action != "Wait"]
-        averages = _averages(briefing)
         await self.journal.finish_call(
             call_id,
             latency=latency,
             recommendations=len(to_do),
             reason=answer.reason,
-            waits=[_as_recorded(r, averages) for r in judged if r.action == "Wait"],
+            waits=[_as_recorded(r, briefing) for r in judged if r.action == "Wait"],
         )
         recommendations = await self._record(
             to_do,
@@ -451,9 +465,8 @@ class Companion:
         received: datetime,
         **noted,
     ) -> list[Recorded]:
-        averages = _averages(briefing)
         ids = await self.journal.record(
-            [_as_recorded(one, averages) for one in recommendations],
+            [_as_recorded(one, briefing) for one in recommendations],
             symbol=briefing.symbol,
             price=briefing.price,
             at=received,

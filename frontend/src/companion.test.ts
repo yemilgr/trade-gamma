@@ -7,6 +7,7 @@ import {
   cardsOf,
   clampCompanionWidth,
   daySummary,
+  managementLine,
   earlierQuestions,
   loadCompanionPanel,
   newCardsToRead,
@@ -411,6 +412,8 @@ const row = (id: number, extra: Partial<JournalRow> = {}): JournalRow => ({
   account_only: false,
   first_touch: null,
   useful: null,
+  management_60: null,
+  management_atr: null,
   ...extra,
 })
 
@@ -487,8 +490,53 @@ describe('daySummary', () => {
     ])
   })
 
+  it('adds up what the management saved or cost, what is in ATR apart', () => {
+    const measured = (id: number, saved: number, atr = false) =>
+      row(id, { action: 'Close', management_60: saved, management_atr: atr })
+    const rows = [measured(1, 1.5), measured(2, -0.3), measured(3, 0.25, true), measured(4, 0), row(5)]
+    expect(daySummary(withJournal([], rows)).at(-1)).toBe('Management: 4 · saved 1.2R · saved 0.25 ATR')
+    expect(daySummary(withJournal([], [measured(1, -0.4, true)])).at(-1)).toBe('Management: 1 · cost 0.40 ATR')
+  })
+
   it('is nothing with no recommendation', () => {
     expect(daySummary([])).toEqual([])
+  })
+})
+
+describe('managementLine', () => {
+  const line = (extra: Partial<JournalRow>) => {
+    const [card] = withJournal([], [row(1, extra)])
+    return card.kind === 'recommendation' ? managementLine(card) : undefined
+  }
+
+  it('says what closing or taking a partial saved or cost in the hour', () => {
+    expect(line({ action: 'Close', management_60: 0.6, management_atr: false })).toBe('Close: saved 0.6R in 60 min')
+    expect(line({ action: 'Take partial', management_60: -0.25, management_atr: false })).toBe(
+      'Take partial: cost 0.3R in 60 min',
+    )
+  })
+
+  it('says a stop moved saved or cost it, however long it was carried', () => {
+    expect(line({ action: 'Move stop', management_60: -0.3, management_atr: false })).toBe('Move stop: cost 0.3R')
+  })
+
+  it('says it is in ATR where there was no stop', () => {
+    expect(line({ action: 'Close', management_60: 0.025, management_atr: true })).toBe(
+      'Close: saved 0.03 ATR in 60 min',
+    )
+  })
+
+  it("stops at S4's hour when that comes first", () => {
+    // 15:10 ET
+    const time = Date.parse('2026-12-11T20:10:00Z')
+    expect(line({ action: 'Close', time, management_60: 1, management_atr: false })).toBe(
+      'Close: saved 1.0R by 15:30',
+    )
+  })
+
+  it('says it made no difference, and nothing while it is not measured', () => {
+    expect(line({ action: 'Move stop', management_60: 0, management_atr: false })).toBe('Move stop: no difference')
+    expect(line({ action: 'Close' })).toBeNull()
   })
 })
 
