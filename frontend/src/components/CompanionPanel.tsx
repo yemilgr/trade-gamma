@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, managementLine, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, managementLine, newCardsToRead, panelLines, priceText, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import type { TickerSetups } from '../setupPanel.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
@@ -48,11 +48,16 @@ const TONES: Partial<Record<Recommended['action'], string>> = {
 }
 
 function CardHead({ card, title, tone }: { card: Card; title: string; tone?: string }) {
+  const again = card.kind === 'recommendation' ? repeatText(card) : null
   return (
     <div className="companion-card-head">
-      <strong className={tone}>{title}</strong>
+      <div>
+        <strong className={tone}>{title}</strong>
+        {again && <span> {again}</span>}
+      </div>
       <span>
-        {card.symbol} {card.price !== null && priceText(card.price)} · {timeET(card.time / 1000)} ET
+        {card.symbol} {card.price !== null && priceText(card.price)} ·{' '}
+        {card.kind === 'recommendation' && again ? `last ${timeET(card.lastTime / 1000)}` : timeET(card.time / 1000)} ET
       </span>
     </div>
   )

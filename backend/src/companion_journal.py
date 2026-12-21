@@ -42,6 +42,36 @@ def _price_at(candles: list[dict], instant: float, complete: bool, end: float) -
     return next((one["close"] for one in reversed(candles) if one["time"] <= instant), None)
 
 
+def _last_said(row: dict) -> int:
+    return row["last_time"] or row["time"]
+
+
+def _repeats(recommendations: list[dict], made: list[dict], executed: list[int]) -> list[dict | None]:
+    """For each recommendation, the one of `made` it repeats, or None: the same
+    action and rule as what was last said of the same holding (of none, for an
+    entry), with no execution of the ticker since. The price doesn't count."""
+    left = list(made)
+    last: dict[str | None, int] = {}
+    for row in made:
+        last[row["holding"]] = max(_last_said(row), last.get(row["holding"], 0))
+    found = []
+    for one in recommendations:
+        row = next(
+            (
+                row
+                for row in left
+                if (row["holding"], row["action"], row["rule"]) == (one["holding"], one["action"], one["rule"])
+                and _last_said(row) == last[row["holding"]]
+                and not any(at >= _last_said(row) // 1000 for at in executed)
+            ),
+            None,
+        )
+        if row is not None:
+            left.remove(row)
+        found.append(row)
+    return found
+
+
 def _first_touch(row: dict, candles: list[dict], complete: bool) -> str | None:
     """Which of the stop and the target the price touched first, `both` if one
     candle did, `neither` once the session is over; None while it isn't known
@@ -175,12 +205,19 @@ class Journal:
         call_id: int | None,
         stale: bool,
         account_only: bool,
-    ) -> list[int | None]:
-        """Record what was recommended of symbol at an instant, and return
-        their ids: None for each if they couldn't be written."""
-        shared = {
+        executed: list[int] | None,
+    ) -> list[tuple[int | None, dict | None]]:
+        """Record what was recommended of symbol at an instant. For each, its id
+        (None if it couldn't be written) and, if it repeats one already made
+        (spec 70), that row as it now is: no other is written. `executed` are
+        the times (Unix s) of the day's executions of the ticker; None if they
+        aren't known, when nothing is taken to be a repeat."""
+        said = {
             "session_date": at.astimezone(ET).date().isoformat(),
             "time": int(at.timestamp() * 1000),
+        }
+        shared = {
+            **said,
             "symbol": symbol,
             "price": price,
             "woken_by": woken_by,
@@ -190,10 +227,44 @@ class Journal:
             "account_only": account_only,
         }
         try:
-            return await self.store.record_recommendations([shared | one for one in recommendations])
+            repeats = [None] * len(recommendations)
+            if executed is not None:
+                made = await self._of_ticker(symbol, at.astimezone(ET).date())
+                repeats = _repeats(recommendations, made, executed)
+            for one, row in zip(recommendations, repeats, strict=True):
+                if row is None:
+                    continue
+                changed = {"times": row["times"] + 1, "last_time": said["time"], "why": one["why"]}
+                row.update(changed)
+                await self.store.update_recommendation(row["id"], changed)
+            new = [shared | one for one, row in zip(recommendations, repeats, strict=True) if row is None]
+            ids = iter(await self.store.record_recommendations(new))
         except (OSError, sqlite3.Error) as error:
             log.warning("The companion's recommendations couldn't be recorded: %s", error)
-            return [None] * len(recommendations)
+            return [(None, None)] * len(recommendations)
+        return [(next(ids), None) if row is None else (row["id"], row) for row in repeats]
+
+    async def executions(self) -> list[dict] | None:
+        """The day's (ET) executions; None if they can't be read."""
+        try:
+            return await self.store.executions(self.now().astimezone(ET).date())
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The day's executions couldn't be read: %s", error)
+            return None
+
+    async def first_of_the_last(self, symbol: str, count: int) -> int | None:
+        """When the oldest of the ticker's last `count` recommendations of the
+        day was first made (Unix s); None with none."""
+        try:
+            made = await self._of_ticker(symbol, self.now().astimezone(ET).date())
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The companion's recommendations couldn't be read: %s", error)
+            return None
+        last = sorted(made, key=_last_said, reverse=True)[:count]
+        return min((row["time"] // 1000 for row in last), default=None)
+
+    async def _of_ticker(self, symbol: str, session: date) -> list[dict]:
+        return [row for row in await self.store.recommendations(session) if row["symbol"] == symbol]
 
     async def start_call(
         self,
@@ -235,6 +306,7 @@ class Journal:
         recommendations: int = 0,
         reason: str = "",
         waits: list[dict] | None = None,
+        repeated: list[int] | None = None,
         error: str | None = None,
     ):
         """What a call came to, after latency seconds."""
@@ -245,6 +317,7 @@ class Journal:
             "recommendations": recommendations,
             "reason": reason,
             "waits": json.dumps(waits or []),
+            "repeated": json.dumps(repeated or []),
             "error": error,
         }
         try:
@@ -269,6 +342,7 @@ class Journal:
             {key: value for key, value in row.items() if key != "session_date"}
             | {
                 "waits": json.loads(row["waits"]),
+                "repeated": json.loads(row["repeated"]),
                 "asked": bool(row["asked"]),
                 "in_words": bool(row["in_words"]),
             }

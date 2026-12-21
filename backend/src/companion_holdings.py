@@ -1,10 +1,15 @@
 """A ticker's holdings as the companion's briefing says them (spec 57): built
 field by field from the account message, so no account number or balance goes."""
 
+from datetime import datetime
+
+from .account import TICKER_TYPES
+from .futures import is_continuous, root_of
+from .models import ET
 from .protective import kind_of_row
 
 
-def _contract(row: dict) -> str:
+def contract_name(row: dict) -> str:
     if row["sec_type"] != "OPT":
         return f"{row['symbol']} shares" if row["sec_type"] == "STK" else f"{row['symbol']} {row['sec_type']}"
     expiry = row["expiry"] or ""
@@ -101,7 +106,7 @@ def holdings_of(account: dict | None, symbol: str) -> list[dict] | None:
         stops, takes = _exits(account["orders"], row)
         holdings.append(
             {
-                "contract": _contract(row),
+                "contract": contract_name(row),
                 "quantity": row["qty"],
                 "average_price": round(row["avg_price"], 4),
                 "price": _price(row),
@@ -112,3 +117,24 @@ def holdings_of(account: dict | None, symbol: str) -> list[dict] | None:
             }
         )
     return holdings
+
+
+def _of_ticker(execution: dict, symbol: str) -> bool:
+    if is_continuous(symbol):
+        return execution["sec_type"] == "FUT" and execution["symbol"] == root_of(symbol)
+    return execution["sec_type"] in TICKER_TYPES and execution["symbol"] == symbol
+
+
+def executions_of(executions: list[dict], symbol: str) -> list[dict]:
+    """A ticker's executions (its options' too), of the store's."""
+    return [execution for execution in executions if _of_ticker(execution, symbol)]
+
+
+def as_told(execution: dict) -> dict:
+    """An execution as the briefing says it: no quantity."""
+    return {
+        "time": f"{datetime.fromtimestamp(execution['time'], ET):%H:%M:%S} ET",
+        "side": execution["action"].lower(),
+        "contract": contract_name(execution),
+        "price": round(execution["price"], 4),
+    }

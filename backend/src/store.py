@@ -179,7 +179,12 @@ CREATE TABLE IF NOT EXISTS recommendation (
   held_premium INTEGER,
   management_15  REAL,
   management_60  REAL,
-  management_atr INTEGER
+  management_atr INTEGER,
+  -- The holding it is about, as the briefing names it; how many times it has
+  -- been said, and when last (spec 70): null while said once
+  holding      TEXT,
+  times        INTEGER NOT NULL DEFAULT 1,
+  last_time    INTEGER
 );
 CREATE INDEX IF NOT EXISTS recommendation_session ON recommendation (session_date);
 
@@ -200,7 +205,9 @@ CREATE TABLE IF NOT EXISTS companion_call (
   waits           TEXT NOT NULL DEFAULT '[]',
   asked           INTEGER NOT NULL,
   in_words        INTEGER NOT NULL,
-  error           TEXT
+  error           TEXT,
+  -- The recommendations it repeated, the JSON of their ids
+  repeated        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS companion_call_session ON companion_call (session_date);
 
@@ -339,6 +346,11 @@ class Store:
     async def delete_drawing(self, symbol: str, drawing_id: str):
         """Delete a drawing of symbol, if there is one with this id."""
         await asyncio.to_thread(self._delete_drawings, symbol, drawing_id)
+
+    async def executions(self, session: date) -> list[dict]:
+        """A session's executions, those of an order for a contract as one, at
+        its average price and the time of its last, the oldest first."""
+        return await asyncio.to_thread(self._executions, session.isoformat())
 
     async def record_recommendations(self, rows: list[dict]) -> list[int]:
         """Record rows (the recommendation table's columns), and return their ids."""
@@ -784,6 +796,18 @@ class Store:
                     "DELETE FROM drawing WHERE symbol = ? AND id = ?", (symbol, drawing_id)
                 )
 
+    def _executions(self, session: str) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            found = db.execute(
+                "SELECT symbol, sec_type, expiry, strike, opt_right AS right, action,"
+                " SUM(shares * price) / SUM(shares) AS price, MAX(time) AS time"
+                " FROM fill WHERE session_date = ? GROUP BY order_key, con_id, action"
+                " HAVING SUM(shares) > 0 ORDER BY MAX(time), order_key",
+                (session,),
+            ).fetchall()
+        return [dict(row) for row in found]
+
     def _record_recommendations(self, rows: list[dict]) -> list[int]:
         with closing(self._connect()) as db, db:
             return [
@@ -922,6 +946,12 @@ class Store:
                     # A database from before the recommendations knew their call (spec 70)
                     if "call_id" not in {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}:
                         db.execute("ALTER TABLE recommendation ADD COLUMN call_id INTEGER")
+                    said = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}
+                    for column in ("holding TEXT", "times INTEGER NOT NULL DEFAULT 1", "last_time INTEGER"):
+                        if column.split()[0] not in said:
+                            db.execute(f"ALTER TABLE recommendation ADD COLUMN {column}")
+                    if "repeated" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
+                        db.execute("ALTER TABLE companion_call ADD COLUMN repeated TEXT NOT NULL DEFAULT '[]'")
                         db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}

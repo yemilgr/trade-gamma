@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
 
-from .companion_holdings import exits_followed, holdings_of
+from .companion_holdings import as_told, executions_of, exits_followed, holdings_of
 from .companion_journal import Journal
 from .config import Config
 from .models import ET
@@ -32,6 +32,8 @@ SAME_EVENT = timedelta(seconds=60)
 BUSY_SECONDS = 5
 PAUSED_SECONDS = 60
 WINDOWS = ("five_hour", "seven_day")
+# The recommendations of a ticker the page's briefing carries, the last ones
+PREVIOUS = 5
 
 
 class EngineError(Exception):
@@ -121,6 +123,8 @@ class Recommendation(BaseModel):
     rule: str
     confidence: Literal["low", "medium", "high"]
     why: str
+    # The `contract` of the holding it is about
+    holding: str | None = None
 
 
 class Answer(BaseModel):
@@ -154,6 +158,12 @@ class Recorded(Recommendation):
     None if it couldn't be written there."""
 
     id: int | None = None
+    # How many times it has been said; past 1 it repeats a card already made
+    # (spec 70), and then when it was last said and first, and the price then
+    times: int = 1
+    last_time: int | None = None
+    since: int | None = None
+    price_then: float | None = None
 
 
 class Analysis(BaseModel):
@@ -191,7 +201,9 @@ The holdings are the account's open positions in the ticker: apply the exit rule
 {STOPS}Never invent data the briefing says is missing or stale. Answer in English.
 The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if".
 `reason`: about 12 words saying why you recommend what you do, or nothing (such as "no rule applies: price between levels"). Always give it, with an empty list too.
-Your words (why, invalidation, reason) are kept: never say in them a holding's quantity, average price or P&L.
+Your words (why, invalidation, reason) are kept: never say in them a holding's quantity, average price or P&L, nor an execution's price.
+`holding`: for Take partial, Close and Move stop, the `contract` of the holding it is about, exactly as `holdings` names it; null otherwise.
+`previous_recommendations` are what you already told the user of this ticker, and `executions` what the user did since. Don't repeat advice that still stands, unless the user asked for your view, and don't change it without a rule of the playbook that justifies it.
 Give only the prices that apply to the action, entry only for Open Long and Open Short. A Move stop always has its new stop in `stop`, the average price too for break-even.
 If no rule applies, recommend nothing: an empty list.
 """
@@ -244,6 +256,38 @@ def _kept(wake: Wake) -> str:
 ON_A_HOLDING = ("Close", "Take partial", "Move stop")
 
 
+def _of_holding(recommendation: Recommendation, briefing: Briefing) -> Recommendation:
+    """The recommendation with its holding as the briefing names it: none for
+    one that isn't about a holding, and the only one there is if it named no
+    holding there is."""
+    names = [held["contract"] for held in briefing.holdings or []]
+    holding = recommendation.holding if recommendation.holding in names else None
+    if holding is None and len(names) == 1:
+        holding = names[0]
+    if recommendation.action not in ON_A_HOLDING:
+        holding = None
+    return recommendation.model_copy(update={"holding": holding})
+
+
+def _noted(recommendation: Recommendation, recommendation_id: int | None, repeat: dict | None) -> Recorded:
+    """The recommendation as the page gets it: one that repeats a card is that
+    card's, as the journal holds it."""
+    if repeat is None:
+        return Recorded(**recommendation.model_dump(), id=recommendation_id)
+    return Recorded(
+        **{name: repeat[name] for name in Recommendation.model_fields},
+        id=recommendation_id,
+        times=repeat["times"],
+        last_time=repeat["last_time"],
+        since=repeat["time"],
+        price_then=repeat["price"],
+    )
+
+
+def _repeated(recommendations: list[Recorded]) -> list[int]:
+    return [one.id for one in recommendations if one.times > 1 and one.id is not None]
+
+
 def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
     """The recommendation as the journal keeps it, with the exits of the
     holding it is about: a price that is a holding's average price, as a
@@ -258,7 +302,8 @@ def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
     kept = recommendation.model_dump()
     for name in ("entry", "stop", "target"):
         kept[name] = unless_average(kept[name])
-    followed = exits_followed(briefing.holdings, briefing.price)
+    named = [held for held in briefing.holdings or [] if held["contract"] == recommendation.holding]
+    followed = exits_followed(named or briefing.holdings, briefing.price)
     if recommendation.action in ON_A_HOLDING and followed:
         kept |= {
             "held_side": followed["side"],
@@ -313,24 +358,30 @@ class Companion:
         briefing = self._with_holdings(briefing)
         woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
+            briefing, executed = await self._with_executions(briefing)
             call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True)
             answer = await self._answered_call(call_id, asked_at, self._recommend(briefing))
             latency = self._since(asked_at)
-        stale = self._stale(received)
-        # What the user asks for always gets an answer
-        recommended = answer.recommendations or [NOTHING_TO_DO]
-        await self.journal.finish_call(
-            call_id, latency=latency, recommendations=len(recommended), reason=answer.reason
-        )
-        recommendations = await self._record(
-            recommended,
-            briefing,
-            received,
-            woken_by=woken_by,
-            call_id=call_id,
-            stale=stale,
-            account_only=account_only,
-        )
+            stale = self._stale(received)
+            # What the user asks for always gets an answer
+            recommended = [_of_holding(one, briefing) for one in answer.recommendations] or [NOTHING_TO_DO]
+            recommendations = await self._record(
+                recommended,
+                briefing,
+                received,
+                executed,
+                woken_by=woken_by,
+                call_id=call_id,
+                stale=stale,
+                account_only=account_only,
+            )
+            await self.journal.finish_call(
+                call_id,
+                latency=latency,
+                recommendations=len(recommended),
+                reason=answer.reason,
+                repeated=_repeated(recommendations),
+            )
         return Analysis(
             recommendations=recommendations,
             price=briefing.price,
@@ -351,6 +402,7 @@ class Companion:
         briefing = self._with_holdings(briefing)
         woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
+            briefing, _ = await self._with_executions(briefing)
             call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True, in_words=True)
             reply = await self._answered_call(
                 call_id, asked_at, self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
@@ -399,32 +451,35 @@ class Companion:
         what = "; ".join(wake.text for wake in events or [review])
         kept = "; ".join(_kept(wake) for wake in events or [review])
         async with self._calling:
+            briefing, executed = await self._with_executions(briefing)
             call_id, asked_at = await self._start_call(briefing, received, kept, asked=False)
             answer = await self._answered_call(
                 call_id, asked_at, self._recommend(briefing.model_copy(update={"woken_by": what}))
             )
             latency = self._since(asked_at)
-        stale = self._stale(received)
-        # By itself it says nothing unless there is something to do; a Wait it
-        # judged by a rule is kept with the call
-        judged = [r for r in answer.recommendations if r.rule.strip()]
-        to_do = [r for r in judged if r.action != "Wait"]
-        await self.journal.finish_call(
-            call_id,
-            latency=latency,
-            recommendations=len(to_do),
-            reason=answer.reason,
-            waits=[_as_recorded(r, briefing) for r in judged if r.action == "Wait"],
-        )
-        recommendations = await self._record(
-            to_do,
-            briefing,
-            received,
-            woken_by=kept,
-            call_id=call_id,
-            stale=stale,
-            account_only=woken.briefing.price is None,
-        )
+            stale = self._stale(received)
+            # By itself it says nothing unless there is something to do; a Wait
+            # it judged by a rule is kept with the call
+            judged = [_of_holding(r, briefing) for r in answer.recommendations if r.rule.strip()]
+            to_do = [r for r in judged if r.action != "Wait"]
+            recommendations = await self._record(
+                to_do,
+                briefing,
+                received,
+                executed,
+                woken_by=kept,
+                call_id=call_id,
+                stale=stale,
+                account_only=woken.briefing.price is None,
+            )
+            await self.journal.finish_call(
+                call_id,
+                latency=latency,
+                recommendations=len(to_do),
+                reason=answer.reason,
+                waits=[_as_recorded(r, briefing) for r in judged if r.action == "Wait"],
+                repeated=_repeated(recommendations),
+            )
         return Woken(
             recommendations=recommendations,
             price=briefing.price,
@@ -463,17 +518,32 @@ class Companion:
         recommendations: list[Recommendation],
         briefing: Briefing,
         received: datetime,
+        executed: list[int] | None,
         **noted,
     ) -> list[Recorded]:
-        ids = await self.journal.record(
+        written = await self.journal.record(
             [_as_recorded(one, briefing) for one in recommendations],
             symbol=briefing.symbol,
             price=briefing.price,
             at=received,
             model=self.engine.model,
+            executed=executed,
             **noted,
         )
-        return [Recorded(**one.model_dump(), id=i) for one, i in zip(recommendations, ids, strict=True)]
+        return [_noted(one, i, row) for one, (i, row) in zip(recommendations, written, strict=True)]
+
+    async def _with_executions(self, briefing: Briefing) -> tuple[Briefing, list[int] | None]:
+        """The briefing with the ticker's executions since the oldest of the
+        recommendations it carries, and the times of the day's ones; None if
+        they can't be read."""
+        executions = await self.journal.executions()
+        if executions is None:
+            missing = [*briefing.missing, "Executions: not available"]
+            return briefing.model_copy(update={"executions": None, "missing": missing}), None
+        executions = executions_of(executions, briefing.symbol)
+        since = await self.journal.first_of_the_last(briefing.symbol, PREVIOUS)
+        told = [as_told(one) for one in executions if since is not None and one["time"] >= since]
+        return briefing.model_copy(update={"executions": told}), [one["time"] for one in executions]
 
     def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
         served = self._served.get((symbol, wake.key))

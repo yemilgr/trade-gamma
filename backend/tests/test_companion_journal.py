@@ -99,6 +99,8 @@ def test_each_recommendation_is_recorded_with_what_woke_it_and_the_model(app):
         "management_15": None,
         "management_60": None,
         "management_atr": None,
+        "times": 1,
+        "last_time": None,
     }
 
 

@@ -26,6 +26,8 @@ export type Recommendation = {
   rule: string
   confidence: 'low' | 'medium' | 'high'
   why: string
+  // The contract of the holding it is about; none for an entry
+  holding?: string | null
 }
 
 // What every card has: of a ticker, at a time (ms) and at its price then
@@ -45,8 +47,18 @@ export type Touched = 'target' | 'stop' | 'both' | 'neither'
 /** What it saved (positive) or cost at 60 minutes, in R or, with no stop to measure by, in ATR. */
 export type Management = { saved: number; atr: boolean }
 
-/** A recommendation as the backend gives it: id is its place in the journal. */
-export type Recorded = Recommendation & { id?: number | null }
+/**
+ * A recommendation as the backend gives it: id is its place in the journal. Past
+ * 1, times says it repeats one already made (spec 70): the rest says when it was
+ * last said and first (ms), and the price then.
+ */
+export type Recorded = Recommendation & {
+  id?: number | null
+  times?: number
+  last_time?: number | null
+  since?: number | null
+  price_then?: number | null
+}
 
 export type RecommendationCard = Shown &
   Recommendation & {
@@ -59,6 +71,9 @@ export type RecommendationCard = Shown &
     firstTouch: Touched | null
     // What an action on a holding saved against keeping it, once measured
     management: Management | null
+    // How many times it has been said, and when last (ms); its time is the first
+    times: number
+    lastTime: number
   }
 
 /** A recommendation as the journal holds it. */
@@ -74,6 +89,9 @@ export type JournalRow = Recommendation & {
   useful: boolean | null
   management_60: number | null
   management_atr: boolean | null
+  times: number
+  // ms; null while said once
+  last_time: number | null
 }
 
 /** A reply in words: to a question (title), or the pre-market brief. */
@@ -136,10 +154,11 @@ const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 const candleRow = ({ time, open, high, low, close, volume }: Candle) =>
   `${dateET(new Date(time * 1000)).slice(5)} ${timeET(time)},${open},${high},${low},${close},${volume ?? ''}`
 
-// The ticker's last recommendations, of the cards (the newest first)
+// The ticker's last said recommendations, of the cards
 function previousOf(cards: readonly Card[], symbol: string) {
   return cards
     .flatMap((card) => (card.kind === 'recommendation' && card.symbol === symbol ? [card] : []))
+    .sort((a, b) => b.lastTime - a.lastTime)
     .slice(0, PREVIOUS)
     .map((card) => ({
       time: `${timeET(card.time / 1000)} ET`,
@@ -152,6 +171,8 @@ function previousOf(cards: readonly Card[], symbol: string) {
       rule: card.rule,
       confidence: card.confidence,
       why: card.why,
+      holding: card.holding ?? null,
+      repeated: card.times - 1,
     }))
 }
 
@@ -369,9 +390,10 @@ export function cardsOf(
   recommendations: readonly Recorded[],
   { stale = false, accountOnly = false } = {},
 ): RecommendationCard[] {
-  return recommendations.map(({ id = null, ...one }) => ({
+  return recommendations.map(({ id = null, times = 1, last_time, since, price_then, ...one }) => ({
     ...one,
-    ...shownAs(symbol, price, time, stale),
+    // A repeat is the card first made
+    ...shownAs(symbol, times > 1 ? (price_then ?? null) : price, since ?? time, stale),
     // The same card as the journal's row, when that comes
     ...(id === null ? {} : { id: journalKey(id) }),
     kind: 'recommendation',
@@ -380,6 +402,8 @@ export function cardsOf(
     useful: null,
     firstTouch: null,
     management: null,
+    times,
+    lastTime: last_time ?? time,
   }))
 }
 
@@ -389,16 +413,21 @@ const measuredOf = ({ management_60, management_atr }: JournalRow): Management |
   management_60 === null ? null : { saved: management_60, atr: management_atr === true }
 
 const cardOfRow = (row: JournalRow): RecommendationCard => {
-  const { id, symbol, time, price, stale, account_only, first_touch, useful, ...rest } = row
-  const { action, entry, stop, target, invalidation, rule, confidence, why } = rest
-  const recommendation = { action, entry, stop, target, invalidation, rule, confidence, why }
+  const { id, symbol, time, price, stale, account_only, first_touch, useful, times, last_time, ...rest } = row
+  const { action, entry, stop, target, invalidation, rule, confidence, why, holding } = rest
+  const recommendation = { action, entry, stop, target, invalidation, rule, confidence, why, holding }
   const [card] = cardsOf(symbol, price, time, [{ ...recommendation, id }], { stale, accountOnly: account_only })
-  return { ...card, useful, firstTouch: first_touch, management: measuredOf(row) }
+  return { ...card, useful, firstTouch: first_touch, management: measuredOf(row), times, lastTime: last_time ?? time }
+}
+
+// What a repeat brings to the card already shown; an older one, nothing
+function repeated(card: RecommendationCard, times: number, lastTime: number, why: string): RecommendationCard {
+  return times > card.times ? { ...card, times, lastTime, why } : card
 }
 
 /**
- * The cards with the journal's rows: one already shown takes its mark and
- * outcome, one not shown (after a reload, or answered to another page) is
+ * The cards with the journal's rows: one already shown takes its mark, outcome
+ * and repeats, one not shown (after a reload, or answered to another page) is
  * added. The newest first.
  */
 export function withJournal(cards: readonly Card[], rows: readonly JournalRow[]): Card[] {
@@ -407,15 +436,37 @@ export function withJournal(cards: readonly Card[], rows: readonly JournalRow[])
     const row = byKey.get(card.id)
     byKey.delete(card.id)
     if (!row || card.kind !== 'recommendation') return card
-    return { ...card, useful: row.useful, firstTouch: row.first_touch, management: measuredOf(row) }
+    const said = repeated(card, row.times, row.last_time ?? row.time, row.why)
+    return { ...said, useful: row.useful, firstTouch: row.first_touch, management: measuredOf(row) }
   })
   return [...shown, ...[...byKey.values()].map(cardOfRow)].sort((a, b) => b.time - a.time)
 }
 
-/** The cards with those that just arrived on top; one the journal already brought is replaced. */
+/**
+ * The cards with those that just arrived on top; one the journal already brought
+ * is replaced. A repeat of a card shown only updates it, where it is.
+ */
 export function withCards(cards: readonly Card[], added: readonly Card[]): Card[] {
-  const ids = new Set(added.map((card) => card.id))
-  return [...added, ...cards.filter((card) => !ids.has(card.id))]
+  const shown = new Set(cards.map((card) => card.id))
+  const repeats = new Map(
+    added.flatMap((card) =>
+      card.kind === 'recommendation' && card.times > 1 && shown.has(card.id) ? [[card.id, card] as const] : [],
+    ),
+  )
+  const top = added.filter((card) => !repeats.has(card.id))
+  const ids = new Set(top.map((card) => card.id))
+  const rest = cards.flatMap((card) => {
+    if (ids.has(card.id)) return []
+    const again = repeats.get(card.id)
+    if (!again || card.kind !== 'recommendation') return [card]
+    return [repeated(card, again.times, again.lastTime, again.why)]
+  })
+  return [...top, ...rest]
+}
+
+/** `×9 since 09:42` for a card said more than once; null for any other. */
+export function repeatText({ times, time }: RecommendationCard): string | null {
+  return times > 1 ? `×${times} since ${timeET(time / 1000)}` : null
 }
 
 type Panel = {
@@ -493,13 +544,15 @@ export type CompanionCall = {
   recommendations: number
   // Why, in the model's words; empty for an answer in words or a failed call
   reason: string
+  // The cards it only repeated, by their place in the journal
+  repeated: number[]
   asked: boolean
   // A question's or the pre-market brief's: its card is the reply
   in_words: boolean
   error: string | null
 }
 
-const cardsFrom = (call: CompanionCall) => (call.error !== null ? 0 : call.in_words ? 1 : call.recommendations)
+const cardsFrom = (call: CompanionCall) => (call.error !== null ? 0 : call.in_words ? 1 : call.recommendations - call.repeated.length)
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
@@ -614,10 +667,10 @@ const ON_A_HOLDING: Partial<Record<Recommendation['action'], (card: Recommendati
   Close: () => ['', null],
 }
 
-/** What pops up of a recommendation about a holding; null for any other, which stays in the panel. */
+/** What pops up of a new recommendation about a holding; null for any other, which stays in the panel. */
 export function popupText(card: RecommendationCard): string | null {
   const priceOf = ON_A_HOLDING[card.action]
-  if (!priceOf) return null
+  if (!priceOf || card.times > 1) return null
   const [word, price] = priceOf(card)
   const at = price === null ? '' : ` ${word} ${priceText(price)}`
   const rule = card.rule && ` (${card.rule})`

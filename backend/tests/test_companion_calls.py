@@ -42,6 +42,7 @@ def test_a_silent_automatic_call_leaves_a_row_with_its_reason(app, clock):  # no
         "recommendations": 0,
         "reason": "no rule applies: price between levels",
         "waits": [],
+        "repeated": [],
         "asked": False,
         "in_words": False,
         "error": None,

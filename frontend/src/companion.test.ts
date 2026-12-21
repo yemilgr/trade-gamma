@@ -14,6 +14,7 @@ import {
   panelLines,
   popupText,
   premarketRefusal,
+  repeatText,
   replyCard,
   FRESH_MS,
   freshCards,
@@ -277,6 +278,20 @@ describe('buildBriefing', () => {
       confidence: 'low',
     })
   })
+
+  it('says of each which holding it is about and how often it was repeated, the last said first', () => {
+    const [close] = cardsOf('SPY', 600, NOW - 600_000, [{ ...wait('close'), id: 1, holding: 'SPY shares' }])
+    const [entry] = cardsOf('SPY', 601, NOW - 300_000, [{ ...wait('entry'), id: 2 }])
+    const repeated = cardsOf('SPY', 602, NOW, [
+      { ...wait('close again'), id: 1, holding: 'SPY shares', times: 3, last_time: NOW, since: NOW - 600_000, price_then: 600 },
+    ])
+    const previous = withCards([entry, close], repeated)
+
+    expect(buildBriefing(source({ previous }), NOW).previous_recommendations).toMatchObject([
+      { why: 'close again', holding: 'SPY shares', repeated: 2, time: '10:32 ET' },
+      { why: 'entry', holding: null, repeated: 0 },
+    ])
+  })
 })
 
 function wait(why: string): Recommendation {
@@ -414,6 +429,9 @@ const row = (id: number, extra: Partial<JournalRow> = {}): JournalRow => ({
   useful: null,
   management_60: null,
   management_atr: null,
+  holding: null,
+  times: 1,
+  last_time: null,
   ...extra,
 })
 
@@ -439,6 +457,60 @@ describe('withCards', () => {
     const read = withJournal([], [row(7)])
     const arrived = cardsOf('SPY', 600, NOW, [{ ...wait('row 7'), id: 7 }])
     expect(withCards(read, arrived)).toEqual(arrived)
+  })
+})
+
+describe('a repeated recommendation', () => {
+  const FIRST = NOW - 30 * 60_000
+  const closed = { ...wait('Lost the VWAP.'), action: 'Close' as const, rule: 'S3', id: 7 }
+  const shown = () => {
+    const [first] = cardsOf('SPY', 600, FIRST, [closed])
+    const [newer] = cardsOf('QQQ', 500, NOW - 60_000, [{ ...wait('other'), id: 8 }])
+    return [newer, { ...first, useful: true, firstTouch: 'neither' as const }]
+  }
+  // As the backend answers the ninth time
+  const answered = () =>
+    cardsOf('SPY', 598, NOW, [
+      { ...closed, why: 'Still below the VWAP.', times: 9, last_time: NOW, since: FIRST, price_then: 600 },
+    ])
+
+  it('updates its card where it is: a count, the last time and the last why', () => {
+    const before = shown()
+    expect(withCards(before, answered())).toEqual([
+      before[0],
+      { ...before[1], why: 'Still below the VWAP.', times: 9, lastTime: NOW },
+    ])
+  })
+
+  it('is told apart by its count since the first time, and only from the second', () => {
+    expect(repeatText(answered()[0])).toBe('×9 since 10:12')
+    expect(repeatText(shown()[1])).toBeNull()
+  })
+
+  it('has its first time and price on a page that had not its card', () => {
+    expect(withCards([], answered())[0]).toMatchObject({ time: FIRST, price: 600, times: 9, lastTime: NOW })
+  })
+
+  it('pops up nothing and reads nothing aloud', () => {
+    const before = shown()
+    const seen = new Set(before.map((card) => card.id))
+    expect(popupText(answered()[0])).toBeNull()
+    expect(newCardsToRead(withCards(before, answered()), seen, NOW)).toEqual([])
+    expect(newCardsToRead(withCards([], answered()), new Set(), NOW)).toEqual([])
+  })
+
+  it("reaches another page's card with the journal, and an older read doesn't undo it", () => {
+    const seen = row(7, { time: FIRST, why: 'Still below the VWAP.', times: 9, last_time: NOW })
+    const cards = withJournal(shown(), [seen])
+    expect(cards.find((card) => card.id === 'journal-7')).toMatchObject({
+      why: 'Still below the VWAP.',
+      times: 9,
+      lastTime: NOW,
+    })
+    expect(withJournal(cards, [row(7, { time: FIRST })]).find((card) => card.id === 'journal-7')).toMatchObject({
+      why: 'Still below the VWAP.',
+      times: 9,
+    })
   })
 })
 
@@ -649,6 +721,7 @@ describe('the day\'s calls', () => {
     asked: false,
     in_words: false,
     error: null,
+    repeated: [],
     ...over,
   })
 
@@ -661,6 +734,11 @@ describe('the day\'s calls', () => {
     ]
     expect(callLog(calls)?.summary).toBe('4 calls · 3 cards · 2 silent')
     expect(callLog([call({ recommendations: 1 })])?.summary).toBe('1 call · 1 card · 0 silent')
+  })
+
+  it('counts no card for what only repeated one', () => {
+    const calls = [call({ id: 2, recommendations: 2, repeated: [7] }), call({ id: 1, recommendations: 1, repeated: [7] })]
+    expect(callLog(calls)?.summary).toBe('2 calls · 1 card · 1 silent')
   })
 
   it('lists each call with no card with its time, ticker, what woke it and why', () => {

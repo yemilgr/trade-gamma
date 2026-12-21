@@ -23,6 +23,7 @@ TAKE_PARTIAL = {
     "rule": "S1",
     "confidence": "medium",
     "why": "Price reached the first level against.",
+    "holding": None,
 }
 
 
@@ -66,7 +67,8 @@ def answer_with(*recommendations, reason: str = "the level was reached") -> str:
 
 def recommended(answer: dict) -> list[dict]:
     """The recommendations of an answer, without their place in the journal."""
-    return [{key: value for key, value in one.items() if key != "id"} for one in answer["recommendations"]]
+    noted = ("id", "times", "last_time", "since", "price_then")
+    return [{key: value for key, value in one.items() if key not in noted} for one in answer["recommendations"]]
 
 
 BRIEFING = {"symbol": "SPY", "price": 599.9, "vwap": 598.2}
