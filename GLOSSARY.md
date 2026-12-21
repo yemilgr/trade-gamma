@@ -11,11 +11,15 @@ Lo que muestra un gráfico: una acción o ETF, un índice o un futuro continuo. 
 _Evitar_: instrumento, activo
 
 **Futuro continuo**:
-El futuro de un producto de CME Group en USD (MNQ, ES, CL…) que sigue siempre a su contrato frontal y pasa al siguiente vencimiento en el roll. Se escribe con `1!` tras la raíz (`MNQ1!`), para no confundirse con una acción del mismo símbolo (ES). Se ve sin GEX, liquidez ni trading (ADR 0030), y su historia empalma las velas reales de cada vencimiento, sin ajustar (ADR 0031).
+El futuro de un producto de CME Group en USD (MNQ, ES, CL…) que sigue siempre a su contrato frontal y pasa al siguiente vencimiento en el roll. Se escribe con `1!` tras la raíz (`MNQ1!`), para no confundirse con una acción del mismo símbolo (ES). Se ve sin GEX ni liquidez (ADR 0030), y solo se operan los futuros de índice. Su historia empalma las velas reales de cada vencimiento, sin ajustar (ADR 0031).
 _Evitar_: futuro frontal, contrato (que es un vencimiento concreto)
 
+**Futuro de índice (index future)**:
+Un futuro sobre un índice de bolsa que se liquida en efectivo: ES, MES, NQ, MNQ, RTY, M2K, YM y MYM. Son los únicos futuros que se operan desde la app; los demás solo se ven, porque los de entrega física entran en su periodo de aviso antes del roll.
+_Evitar_: índice (que es SPX, NDX o RUT, y no se opera)
+
 **Roll**:
-El paso de un futuro continuo de un vencimiento al siguiente, al empezar la sesión que está 5 sesiones antes del último día de negociación del vencimiento que sale; la misma regla vale para el pasado y para el presente. Los dibujos y las alertas se quedan en su precio, aunque el precio salte.
+El paso de un futuro continuo de un vencimiento al siguiente, al empezar la sesión que está 5 sesiones antes del último día de negociación del vencimiento que sale; la misma regla vale para el pasado y para el presente. Los dibujos y las alertas se quedan en su precio, aunque el precio salte. Una tenencia no pasa de vencimiento con él: sigue en el suyo hasta que el usuario la cierra.
 _Evitar_: rollover, vencimiento
 
 ### Exposición
@@ -346,7 +350,7 @@ El cajón de la parte baja de la app, abierto o cerrado, que muestra la cuenta d
 _Evitar_: panel (que se evita para el gráfico), portafolio
 
 **Tenencia**:
-Lo que el broker dice que hay abierto en la cuenta: un valor (acción u opción) con su cantidad, su coste y su valor de mercado. No es un dibujo: no se confunde con la posición.
+Lo que el broker dice que hay abierto en la cuenta: un valor (acción, opción o un vencimiento de un futuro) con su cantidad, su coste y su valor de mercado. No es un dibujo: no se confunde con la posición.
 _Evitar_: posición (que es el plan dibujado)
 
 **Tab de tenencias (position tab)**:
@@ -392,7 +396,7 @@ _Evitar_: configuración, localStorage, perfil
 ### Trading
 
 **Apertura larga / corta (Open Long / Open Short)**:
-Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones, la larga compra y la corta vende lo que no se tiene; en opciones, la apertura es siempre una compra: un call es la larga y un put la corta, y nunca se venden opciones al descubierto. **Apertura** es cualquiera de las dos: añade riesgo y nunca reduce ni invierte una tenencia en sentido contrario.
+Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones y en futuros de índice, la larga compra y la corta vende lo que no se tiene; en opciones, la apertura es siempre una compra: un call es la larga y un put la corta, y nunca se venden opciones al descubierto. La de un futuro de índice va siempre al vencimiento frontal y necesita un stop. **Apertura** es cualquiera de las dos: añade riesgo y nunca reduce ni invierte una tenencia en sentido contrario.
 _Evitar_: comprar, vender, posición (que es el plan dibujado), operación (que es una ejecución de la cinta), trade
 
 **Cierre (Close)**:
@@ -420,18 +424,22 @@ La línea horizontal con el precio que sigue al cursor mientras está armado el 
 _Evitar_: cursor de orden, línea fantasma
 
 **Presupuesto (Budget)**:
-El dinero que cada Apertura puede gastar: un porcentaje fijo del cash de la cuenta, recalculado en cada Apertura. No hay una bolsa para el día. Sin cash conocido no hay Presupuesto y se rechaza la Apertura que lo necesite.
+El dinero que cada Apertura puede gastar o, en un futuro, inmovilizar como Margen: un porcentaje fijo del cash de la cuenta, uno para las acciones, otro para las opciones y otro para los futuros, recalculado en cada Apertura. No hay una bolsa para el día. Sin cash conocido no hay Presupuesto y se rechaza la Apertura que lo necesite.
 _Evitar_: presupuesto diario, bolsa, asignación
 
+**Margen (initial margin)**:
+El dinero que IB retiene para abrir un contrato de futuros, según lo que pide en ese momento. No es un coste ni un límite de lo que se puede perder: de eso se ocupa el Riesgo.
+_Evitar_: coste, valor nocional (precio por multiplicador)
+
 **Cantidad automática (Auto Quantity)**:
-La cantidad que sale cuando el usuario deja la cantidad en blanco: en una Apertura con un Riesgo fijado, la Cantidad por riesgo; si no, las acciones o contratos enteros que el Presupuesto paga al precio de entrada.
+La cantidad que sale cuando el usuario deja la cantidad en blanco: en una Apertura con un Riesgo fijado, la Cantidad por riesgo; si no, las acciones o contratos enteros que el Presupuesto paga al precio de entrada o, en un futuro, a su Margen por contrato.
 
 **Riesgo (Risk)**:
-Lo que una Apertura puede perder si se ejecuta su stop: un porcentaje fijo del net liquidation, uno para las acciones y otro para las opciones, recalculado en cada Apertura. En opciones es una estimación (Pérdida por contrato). Sin net liquidation conocido (o si es ≤ 0) no hay Riesgo y se rechaza la Apertura que dimensionaría. No cuenta el deslizamiento ni las comisiones. Es distinto del sentido general de «añadir riesgo» (lo que hace una Apertura y nunca un Cierre).
+Lo que una Apertura puede perder si se ejecuta su stop: un porcentaje fijo del net liquidation, uno para las acciones, otro para las opciones y otro para los futuros, recalculado en cada Apertura. En opciones es una estimación (Pérdida por contrato). Sin net liquidation conocido (o si es ≤ 0) no hay Riesgo y se rechaza la Apertura que dimensionaría. No cuenta el deslizamiento ni las comisiones. Es distinto del sentido general de «añadir riesgo» (lo que hace una Apertura y nunca un Cierre).
 _Evitar_: R, riesgo por posición
 
 **Cantidad por riesgo (Risk Quantity)**:
-Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrada y el stop, o los contratos enteros que paga a su Pérdida por contrato, limitados por lo que paga el Presupuesto (si lo hay) y por el poder de compra (si IB lo da). En acciones necesita un stop; sin él se rechaza la Apertura. En opciones, sin stop, cada contrato cuenta por su prima entera.
+Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrada y el stop, o los contratos enteros que paga a su Pérdida por contrato (en un futuro, a esa distancia por su multiplicador), limitados por lo que paga el Presupuesto (si lo hay) y por el poder de compra (si IB lo da; en un futuro, por los fondos disponibles, que son los que pagan su Margen). En acciones necesita un stop; sin él se rechaza la Apertura. En opciones, sin stop, cada contrato cuenta por su prima entera.
 
 **Stop del subyacente (Underlying Stop)**:
 El stop de una tenencia de opciones puesto a un precio del subyacente, no de la prima: cuando el subyacente lo cruza (hacia abajo en un call, hacia arriba en un put), la opción se vende a mercado. Es el único stop de la tenencia: uno puesto después sobre la prima (stop, trailing o break-even) lo sustituye, y no admite un take profit ni un Bracket a su lado.

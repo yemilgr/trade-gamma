@@ -1,6 +1,6 @@
 # 30. Futures are continuous tickers with a `1!` suffix
 
-Date: 2026-12-20 · Status: accepted
+Date: 2026-12-20 · Status: accepted · Amended by 0032 in "no trading": index futures are traded
 
 ## Context
 
