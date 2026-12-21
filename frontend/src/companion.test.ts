@@ -429,6 +429,7 @@ const row = (id: number, extra: Partial<JournalRow> = {}): JournalRow => ({
   useful: null,
   management_60: null,
   management_atr: null,
+  held_option: null,
   holding: null,
   times: 1,
   last_time: null,
@@ -598,12 +599,20 @@ describe('managementLine', () => {
     )
   })
 
-  it("stops at S4's hour when that comes first", () => {
+  it("stops at S4's hour of what is held when that comes first", () => {
     // 15:10 ET
     const time = Date.parse('2026-12-11T20:10:00Z')
-    expect(line({ action: 'Close', time, management_60: 1, management_atr: false })).toBe(
-      'Close: saved 1.0R by 15:30',
-    )
+    const measured = { action: 'Close', time, management_60: 1, management_atr: false } as const
+    expect(line({ ...measured, held_option: true })).toBe('Close: saved 1.0R by 15:30')
+    expect(line({ ...measured, held_option: false })).toBe('Close: saved 1.0R by 15:55')
+  })
+
+  it('gives shares their hour where an option would have been closed already', () => {
+    // 14:40 ET: the hour ends before 15:55, not before 15:30
+    const time = Date.parse('2026-12-11T19:40:00Z')
+    const measured = { action: 'Close', time, management_60: 1, management_atr: false } as const
+    expect(line({ ...measured, held_option: true })).toBe('Close: saved 1.0R by 15:30')
+    expect(line({ ...measured, held_option: false })).toBe('Close: saved 1.0R in 60 min')
   })
 
   it('says it made no difference, and nothing while it is not measured', () => {

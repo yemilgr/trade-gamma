@@ -290,9 +290,17 @@ _Evitar_: estrategia, prompt, skill
 Lo que se manda al Compañero en cada llamada: precio, velas, niveles, volumen, muros y tenencias de un ticker, diciendo lo que falta o está viejo.
 _Evitar_: foto (que es la de la cadena de opciones), contexto
 
+**Estado de la tarjeta**:
+Si una Recomendación sigue en pie. Se calcula en la página, no se guarda. Una tarjeta está **activa** hasta lo primero que le pase. Una de entrada queda **tomada** (una ejecución en su dirección), **invalidada** (se cumplió su invalidación), **caducada** (el precio se alejó de la entrada, o pasó la hora de N1) o **sustituida** (hay otra más nueva del ticker). Una de gestión queda **seguida** (la ejecución o el stop que pedía), **sustituida** (hay otra más nueva de la Tenencia) o **ya no aplica** (la Tenencia se cerró de otra forma). Un esperar y las respuestas en palabras no tienen estado.
+_Evitar_: cumplida, cancelada, vencida
+
 **Diario del compañero**:
-El registro de las Recomendaciones y de lo que hizo el precio después. No es un diario de las operaciones del usuario.
+El registro de las llamadas al Compañero (con Recomendación o sin ella), de sus Recomendaciones, de lo que hizo el precio después y de la Medida de la gestión. No es un diario de las operaciones del usuario.
 _Evitar_: diario de operaciones, historial
+
+**Medida de la gestión**:
+Lo que un Cierre, un parcial o un mover el stop ahorró o costó frente a seguir con el stop y el take profit que tenía la Tenencia, a los 60 minutos o hasta la hora de S4: en R (la distancia del precio al stop), o en ATR si no había stop. Con un stop o un take profit en el precio medio no se mide.
+_Evitar_: rendimiento, P&L
 
 **Setup**:
 Una entrada del Playbook (E1–E4) con sus condiciones medibles: qué tiene que hacer el precio con un nivel y con la vela de confirmación.

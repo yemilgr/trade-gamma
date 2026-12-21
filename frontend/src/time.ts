@@ -241,3 +241,6 @@ const monthLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'l
 export function monthLabelOf(session: string): string {
   return monthLabel.format(sessionDay(session))
 }
+
+/** 9:35: a minute of the day, as a time. */
+export const clockOf = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`

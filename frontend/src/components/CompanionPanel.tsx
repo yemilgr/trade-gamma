@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, invalidationText, managementLine, newCardsToRead, panelLines, priceText, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, invalidationText, managementLine, newCardsToRead, panelLines, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { priceText } from '../priceText.ts'
 import { outcomeLine, panelCards, type CardState } from '../cardStates.ts'
 import type { TickerSetups } from '../setupPanel.ts'
 import { timeET } from '../time.ts'

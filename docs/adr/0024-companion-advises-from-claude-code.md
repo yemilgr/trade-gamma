@@ -29,3 +29,5 @@ The user wants an AI companion that watches price, gamma, volume and holdings an
 - Anthropic's docs neither allow nor forbid a personal app on one's own subscription login (read 2026-12-11); the terms may change.
 - Holdings leave the machine each time the companion looks at them.
 - No advice with the app closed.
+- Since spec 70 the day's executions of the ticker (time, side, contract and price, never the quantity), from the oldest of the recommendations the briefing carries, are sent to the model too, so it knows what the user did with its advice. They are not recorded in the journal.
+- Since spec 70 the journal keeps a holding's stop and take profit, to measure what an action on it saved. One at the average price is kept only as the fact that there was one, and that action is not measured.

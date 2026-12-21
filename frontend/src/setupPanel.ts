@@ -6,6 +6,7 @@ import { sourceChart, watchedCharts, type ShownChart, type WatchedChart } from '
 import type { Card } from './companion.ts'
 import { invalidatedAt, type Detection, type DetectorContext, type Setup } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
+import { priceText } from './priceText.ts'
 import { timeET } from './time.ts'
 import type { Candle, Metric, MetricProfile } from './types.ts'
 
@@ -31,16 +32,16 @@ export function invalidatedCards(
   now: number,
 ): Map<string, number> {
   const sources = detectorCharts(charts, false)
-  const held = new Map<string, number>()
+  const times = new Map<string, number>()
   for (const card of cards) {
     if (card.kind !== 'recommendation' || typeof card.invalidation !== 'object' || !card.invalidation) continue
     const source = sources.find((chart) => chart.symbol === card.symbol)
     if (!source) continue
     const { index, interval } = source
     const time = invalidatedAt(card.invalidation, candlesOf(index), interval, now, card.time / 1000)
-    if (time !== null) held.set(card.id, time)
+    if (time !== null) times.set(card.id, time)
   }
-  return held
+  return times
 }
 
 // What of a GEX profile the detectors take
@@ -69,7 +70,6 @@ export function detectorContext(
 /** A ticker's part of the panel: its regime and a line for each setup. */
 export type TickerSetups = { symbol: string; regime: Detection['regime']; lines: string[] }
 
-const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
 
 function setupLine({ rule, state, level, since, time, signal }: Setup): string {
   if (state === 'armed') {

@@ -105,8 +105,10 @@ export function useSetups(args: Args): Found {
       const { charts, configs, candlesOf, dailyOf, samplesOf, drawingsOf, replay, cards } = latest.current
       const now = replay ? replay.clock : Date.now() / 1000
       // The cards are of today's live prices, which a replay's candles are not
-      const held = replay ? new Map<string, number>() : invalidatedCards(cards, charts, candlesOf, now)
-      setInvalidated((before) => (JSON.stringify([...before]) === JSON.stringify([...held]) ? before : held))
+      const invalidations = replay ? new Map<string, number>() : invalidatedCards(cards, charts, candlesOf, now)
+      setInvalidated((before) =>
+        JSON.stringify([...before]) === JSON.stringify([...invalidations]) ? before : invalidations,
+      )
       // Not while replaying: the states stay as they were live
       if (!replay) {
         const { fills, account, tickers } = latest.current
@@ -125,7 +127,7 @@ export function useSetups(args: Args): Found {
             return source ? atr(dailyOf(source.index), candlesOf(source.index)) : null
           },
           price: (symbol) => tickers[symbol]?.spot ?? null,
-          invalidated: held,
+          invalidated: invalidations,
         })
         setStates((before) => (JSON.stringify([...before]) === JSON.stringify([...worked]) ? before : worked))
       }

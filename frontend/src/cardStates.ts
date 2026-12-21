@@ -117,7 +117,7 @@ function movedAway(card: RecommendationCard, facts: StateFacts, entry: number): 
   return price !== null && Math.abs(price - entry) > margin ? facts.now / 1000 : null
 }
 
-// S4's hour of the day the card is of
+// N1's last hour for an entry, of the day the card is of
 function cutoffOf(card: RecommendationCard): number {
   const since = Math.floor(card.time / 1000)
   return since - (since % 60) + (PLAYBOOK.closeMinute - minuteET(since)) * 60

@@ -10,6 +10,7 @@ import { sessionAt, type Hours } from './marketStatus.ts'
 import { isPremarket } from './premarket.ts'
 import { DEFAULT_ALERT_TONE, isAlertTone, type AlertTone } from './alertSound.ts'
 import { prefs } from './prefs.ts'
+import { priceText } from './priceText.ts'
 import { MAX_GAP_SECONDS, walls, wallSize, type WallOptions } from './liquidity.ts'
 import { isContinuous } from './futures.ts'
 import { candleEnd, candleSession, clockET, dateET, futureSessionAt, minuteET } from './time.ts'
@@ -292,7 +293,6 @@ export function alertLevels(on: AlertSwitches, { drawings, gex, candle = [] }: L
   ]
 }
 
-const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
 const timeText = (now: number) => `${clockET(now / 1000)} ET`
 
 /** What the popup says of a crossing at now (ms). */

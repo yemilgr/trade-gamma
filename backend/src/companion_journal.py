@@ -20,12 +20,13 @@ from .store import Store
 log = logging.getLogger(__name__)
 
 # The columns the page doesn't get
-_OWN = ("session_date", "settled", "held_side", "held_premium")
+_OWN = ("session_date", "settled", "held_side", "held_premium", "held_at_average")
 # The least between two looks at the candles, which ask IB for them
 SETTLE_EVERY = timedelta(minutes=5)
 CANDLE_SECONDS = 60
-# The playbook's S4: by then the holding is closed
-S4 = time(15, 30)
+# The playbook's S4: by then options are closed, and by then shares
+S4_OPTIONS = time(15, 30)
+S4_SHARES = time(15, 55)
 ATR_PERIOD = 14
 
 
@@ -150,17 +151,20 @@ def _exit(row: dict, candles: list[dict], until: float, stop: float | None, targ
 
 
 def _horizon(row: dict, minutes: int, end: float) -> float:
-    """When a measure of so many minutes stops: then, at S4's hour if it
-    comes first, or at the session's end."""
+    """When a measure of so many minutes stops: then, at S4's hour of what is
+    held if it comes first, or at the session's end."""
     at = row["time"] / 1000
-    s4 = datetime.combine(date.fromisoformat(row["session_date"]), S4, ET).timestamp()
+    hour = S4_OPTIONS if row["held_option"] else S4_SHARES
+    s4 = datetime.combine(date.fromisoformat(row["session_date"]), hour, ET).timestamp()
     return min(at + minutes * 60, end, s4 if at < s4 else end)
 
 
 def _measurable(row: dict) -> bool:
-    """Whether the row's action on a holding can be measured: a new stop has
-    to be a price of the ticker on the losing side of it."""
-    if row["held_side"] is None or row["price"] is None:
+    """Whether the row's action on a holding can be measured: not with an exit
+    at the average price, which isn't known, so neither is what keeping it
+    would have done; and a new stop has to be a price of the ticker on the
+    losing side of it."""
+    if row["held_side"] is None or row["price"] is None or row["held_at_average"]:
         return False
     if row["action"] != "Move stop":
         return True
@@ -372,6 +376,7 @@ class Journal:
                 "stale": bool(row["stale"]),
                 "account_only": bool(row["account_only"]),
                 "useful": None if row["useful"] is None else bool(row["useful"]),
+                "held_option": None if row["held_option"] is None else bool(row["held_option"]),
                 "management_atr": None if row["management_atr"] is None else bool(row["management_atr"]),
             }
             for row in rows

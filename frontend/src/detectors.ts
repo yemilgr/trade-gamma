@@ -9,8 +9,9 @@ import { openingRange, OPEN_MINUTE, premarketLevels, previousDayLevels, rvol, vw
 import { intervalSeconds, type Interval } from './interval.ts'
 import { walls, type WallOptions } from './liquidity.ts'
 import { regularCandles } from './premarket.ts'
+import { priceText } from './priceText.ts'
 import { countUpTo } from './replay.ts'
-import { alignedStart, candleSession, minuteET } from './time.ts'
+import { alignedStart, candleSession, clockOf, minuteET } from './time.ts'
 import type { BookSample, Candle } from './types.ts'
 
 /** The playbook's numbers. M, the stop's margin and the rearm are fractions of the daily ATR. */
@@ -29,6 +30,9 @@ export type DetectorParams = {
   openMinute: number
   closeMinute: number
 }
+
+// S4: the minute of the day (ET) by which a holding is closed
+export const S4_MINUTE = { options: 15 * 60 + 30, shares: 15 * 60 + 55 }
 
 export const PLAYBOOK: DetectorParams = {
   margin: 0.03,
@@ -213,7 +217,6 @@ export function liveWalls(
 }
 
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000
-const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
 
 /** The regime at a price: N3 within M of the zero gamma; none without it. */
 function regimeOf(price: number, zeroGamma: number | null | undefined, margin: number): Regime | null {
@@ -464,5 +467,3 @@ export function detect(input: DetectorInput): Detection | null {
 function asSetup({ key, rule, direction, state, level, since, time, signal }: Setup): Setup {
   return { key, rule, direction, state, level, since, time, signal }
 }
-
-const clockOf = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`

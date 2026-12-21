@@ -5,7 +5,7 @@
 // and saveCompanionPanel.
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
-import type { Invalidation } from './detectors.ts'
+import { S4_MINUTE, type Invalidation } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
 import { atr, openingRange, premarketLevels, rvol, type OrMinutes, type Segment } from './indicators.ts'
 import type { Interval } from './interval.ts'
@@ -13,8 +13,9 @@ import { walls, type WallOptions } from './liquidity.ts'
 import type { LoadedState } from './loaded.ts'
 import { sessionAt, type Hours } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
+import { priceText } from './priceText.ts'
 import { regularCandles } from './premarket.ts'
-import { candleEnd, clockET, dateET, minuteET, timeET } from './time.ts'
+import { candleEnd, clockET, clockOf, dateET, minuteET, timeET } from './time.ts'
 import type { BookSample, Candle, Metric, MetricProfile } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
@@ -47,7 +48,7 @@ type Shown = {
 export type Touched = 'target' | 'stop' | 'both' | 'neither'
 
 /** What it saved (positive) or cost at 60 minutes, in R or, with no stop to measure by, in ATR. */
-export type Management = { saved: number; atr: boolean }
+export type Management = { saved: number; atr: boolean; option: boolean }
 
 /**
  * A recommendation as the backend gives it: id is its place in the journal. Past
@@ -91,6 +92,8 @@ export type JournalRow = Recommendation & {
   useful: boolean | null
   management_60: number | null
   management_atr: boolean | null
+  // Whether the holding the action was on is an option
+  held_option: boolean | null
   times: number
   // ms; null while said once
   last_time: number | null
@@ -372,7 +375,6 @@ export function premarketRefusal(asked: Asked): string | null {
 }
 
 /** A price as the companion's cards and popups say it. */
-export const priceText = (price: number) => price.toFixed(price < 1 ? 4 : 2)
 
 let cardsMade = 0
 
@@ -411,8 +413,8 @@ export function cardsOf(
 
 const journalKey = (id: number) => `journal-${id}`
 
-const measuredOf = ({ management_60, management_atr }: JournalRow): Management | null =>
-  management_60 === null ? null : { saved: management_60, atr: management_atr === true }
+const measuredOf = ({ management_60, management_atr, held_option }: JournalRow): Management | null =>
+  management_60 === null ? null : { saved: management_60, atr: management_atr === true, option: held_option === true }
 
 const cardOfRow = (row: JournalRow): RecommendationCard => {
   const { id, symbol, time, price, stale, account_only, first_touch, useful, times, last_time, ...rest } = row
@@ -494,10 +496,7 @@ export function panelLines({ on, asking, watching, symbol }: Panel): string[] {
   ]
 }
 
-// In minutes of the ET day, when the playbook's S4 has the holding closed
-const S4_MINUTES = 15 * 60 + 30
-
-function savedText({ saved, atr }: Management): string {
+function savedText({ saved, atr }: Pick<Management, 'saved' | 'atr'>): string {
   const amount = Math.abs(saved).toFixed(atr ? 2 : 1)
   if (Number(amount) === 0) return 'no difference'
   return `${saved > 0 ? 'saved' : 'cost'} ${amount}${atr ? ' ATR' : 'R'}`
@@ -509,8 +508,9 @@ export function managementLine({ action, time, management }: RecommendationCard)
   const line = `${action}: ${savedText(management)}`
   // A stop moved is carried to what it touches, which may be sooner
   if (action === 'Move stop') return line
-  const toS4 = S4_MINUTES - minuteET(time / 1000)
-  return `${line} ${toS4 > 0 && toS4 < 60 ? 'by 15:30' : 'in 60 min'}`
+  const s4 = management.option ? S4_MINUTE.options : S4_MINUTE.shares
+  const toS4 = s4 - minuteET(time / 1000)
+  return `${line} ${toS4 > 0 && toS4 < 60 ? `by ${clockOf(s4)}` : 'in 60 min'}`
 }
 
 /** The day's summary, a line at a time, of its cards; none with no recommendation. */

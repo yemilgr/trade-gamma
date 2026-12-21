@@ -55,8 +55,8 @@ def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | N
     """What the journal measures a recommendation on a holding against (spec
     70), of the ticker's holdings as holdings_of gives them: which way it gains
     as the ticker rises (`side`), and its stop and take profit that are prices
-    of the ticker, the nearest to `price` if several. `premium`: an option
-    whose stop, if any, isn't such a price. Of several holdings, the shares (or
+    of the ticker, the nearest to `price` if several. `option`: it is one.
+    `premium`: an option whose stop, if any, isn't such a price. Of several holdings, the shares (or
     a future), else an option with an underlying stop, else the first. None
     with no holding."""
     if not holdings:
@@ -90,6 +90,7 @@ def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | N
         "side": "long" if long else "short",
         "stop": nearest(stops),
         "target": nearest(takes),
+        "option": is_option(held),
         "premium": premium,
     }
 

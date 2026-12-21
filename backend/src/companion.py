@@ -303,7 +303,8 @@ def _repeated(recommendations: list[Recorded]) -> list[int]:
 def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
     """The recommendation as the journal keeps it, with the exits of the
     holding it is about: a price that is a holding's average price, as a
-    break-even stop is, is not recorded (ADR 0024)."""
+    break-even stop is, is not recorded (ADR 0024), only that the holding had
+    an exit there."""
     averages = [held["average_price"] for held in briefing.holdings or []]
 
     def unless_average(price: float | None) -> float | None:
@@ -321,11 +322,13 @@ def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
     named = [held for held in briefing.holdings or [] if held["contract"] == recommendation.holding]
     followed = exits_followed(named or briefing.holdings, briefing.price)
     if recommendation.action in ON_A_HOLDING and followed:
-        kept |= {
+        exits = {f"held_{name}": followed[name] for name in ("stop", "target")}
+        recorded = {name: unless_average(price) for name, price in exits.items()}
+        kept |= recorded | {
             "held_side": followed["side"],
-            "held_stop": unless_average(followed["stop"]),
-            "held_target": unless_average(followed["target"]),
+            "held_option": followed["option"],
             "held_premium": followed["premium"],
+            "held_at_average": recorded != exits,
         }
     return kept
 
@@ -375,9 +378,9 @@ class Companion:
         woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
             briefing, executed = await self._with_executions(briefing)
-            call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True)
-            answer = await self._answered_call(call_id, asked_at, self._recommend(briefing))
-            latency = self._since(asked_at)
+            call_id, answer, latency = await self._call(
+                briefing, received, woken_by, self._recommend(briefing), asked=True
+            )
             stale = self._stale(received)
             # What the user asks for always gets an answer
             recommended = [_of_holding(one, briefing) for one in answer.recommendations] or [NOTHING_TO_DO]
@@ -419,11 +422,10 @@ class Companion:
         woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
             briefing, _ = await self._with_executions(briefing)
-            call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True, in_words=True)
-            reply = await self._answered_call(
-                call_id, asked_at, self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
+            asking = self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
+            call_id, reply, latency = await self._call(
+                briefing, received, woken_by, asking, asked=True, in_words=True
             )
-            latency = self._since(asked_at)
         await self.journal.finish_call(call_id, latency=latency)
         stale = self._stale(received)
         return Told(answer=reply.answer, price=briefing.price, stale=stale, status=await self.status())
@@ -468,11 +470,8 @@ class Companion:
         kept = "; ".join(_kept(wake) for wake in events or [review])
         async with self._calling:
             briefing, executed = await self._with_executions(briefing)
-            call_id, asked_at = await self._start_call(briefing, received, kept, asked=False)
-            answer = await self._answered_call(
-                call_id, asked_at, self._recommend(briefing.model_copy(update={"woken_by": what}))
-            )
-            latency = self._since(asked_at)
+            asking = self._recommend(briefing.model_copy(update={"woken_by": what}))
+            call_id, answer, latency = await self._call(briefing, received, kept, asking, asked=False)
             stale = self._stale(received)
             # By itself it says nothing unless there is something to do; a Wait
             # it judged by a rule is kept with the call
@@ -503,10 +502,19 @@ class Companion:
             status=await self.status(),
         )
 
-    async def _start_call(
-        self, briefing: Briefing, received: datetime, woken_by: str, *, asked: bool, in_words: bool = False
-    ) -> tuple[int | None, datetime]:
-        """The row of a call about to be made, and when the engine is asked."""
+    async def _call[A](
+        self,
+        briefing: Briefing,
+        received: datetime,
+        woken_by: str,
+        asking: Awaitable[A],
+        *,
+        asked: bool,
+        in_words: bool = False,
+    ) -> tuple[int | None, A, float]:
+        """Make a call, its row written before the engine is asked: the row's
+        id, the answer and the seconds it took. One that fails is noted in the
+        row; finishing the row of the rest is the caller's."""
         call_id = await self.journal.start_call(
             symbol=briefing.symbol,
             price=briefing.price,
@@ -516,15 +524,13 @@ class Companion:
             asked=asked,
             in_words=in_words,
         )
-        return call_id, self.now()
-
-    async def _answered_call[A](self, call_id: int | None, asked_at: datetime, asking: Awaitable[A]) -> A:
-        """The call's answer; one that fails is noted in its row."""
+        asked_at = self.now()
         try:
-            return await asking
+            answer = await asking
         except Exception as error:
             await self.journal.finish_call(call_id, latency=self._since(asked_at), error=str(error))
             raise
+        return call_id, answer, self._since(asked_at)
 
     def _since(self, instant: datetime) -> float:
         return (self.now() - instant).total_seconds()

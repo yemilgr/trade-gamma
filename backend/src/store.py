@@ -172,11 +172,15 @@ CREATE TABLE IF NOT EXISTS recommendation (
   settled      INTEGER NOT NULL DEFAULT 0,
   call_id      INTEGER,
   -- An action on a holding (spec 70): which way it gains, its exits that are
-  -- prices of the ticker, and what each action saved against keeping it
+  -- prices of the ticker, whether it is an option, whether an exit was at the
+  -- average price (only that, ADR 0024), and what each action saved against
+  -- keeping it
   held_side    TEXT,
   held_stop    REAL,
   held_target  REAL,
   held_premium INTEGER,
+  held_option  INTEGER,
+  held_at_average INTEGER,
   management_15  REAL,
   management_60  REAL,
   management_atr INTEGER,
@@ -264,6 +268,8 @@ MANAGEMENT_COLUMNS = {
     "held_stop": "REAL",
     "held_target": "REAL",
     "held_premium": "INTEGER",
+    "held_option": "INTEGER",
+    "held_at_average": "INTEGER",
     "management_15": "REAL",
     "management_60": "REAL",
     "management_atr": "INTEGER",

@@ -3,13 +3,13 @@
 // figures per rule. Pure; scripts/bench.ts brings the data and keeps the
 // results. Times are Unix seconds.
 
-import { closedAcross, confirmationCandles, detect, gathered, liveWalls, type DetectorParams, type Direction, type Invalidation, type Signal } from './detectors.ts'
+import { closedAcross, confirmationCandles, detect, gathered, liveWalls, S4_MINUTE, type DetectorParams, type Direction, type Invalidation, type Signal } from './detectors.ts'
 import { atr } from './indicators.ts'
 import { WALL_OPTIONS } from './liquidity.ts'
 import { regularCandles } from './premarket.ts'
 import { snapshotAt, type SnapshotAt } from './replay.ts'
 import { detectorContext } from './setupPanel.ts'
-import { candleSession, minuteET } from './time.ts'
+import { candleSession, clockOf, minuteET } from './time.ts'
 import type { BookSample, Candle } from './types.ts'
 
 /** The source chart the bench reads: a 1m one confirms on 2-minute candles, as a 2m one does. */
@@ -126,12 +126,8 @@ export function simulate(trade: Trade, { minutes, confirmations, exitMinute }: A
 const OR_MINUTES = 15
 const METRIC = 'VOL'
 
-// S4: the hour of the options the playbook trades, and of shares
-const OPTIONS_EXIT = 15 * 60 + 30
-const SHARES_EXIT = 15 * 60 + 55
-
 /** The playbook trades options of these, and shares of the rest. */
-export const exitMinuteOf = (symbol: string): number => (['QQQ', 'SPY'].includes(symbol) ? OPTIONS_EXIT : SHARES_EXIT)
+export const exitMinuteOf = (symbol: string): number => (['QQQ', 'SPY'].includes(symbol) ? S4_MINUTE.options : S4_MINUTE.shares)
 
 /** A setup of a run, as the backend keeps it. */
 export type BenchSetup = {
@@ -211,8 +207,6 @@ export function sessionWindows(minutes: readonly Candle[], history: number): { s
   }))
 }
 
-const clockOf = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
-
 /**
  * The setups of a session, the blocked ones too, each with what it gave. A
  * setup confirmed again (same rule, direction and level) while the trade of
@@ -254,9 +248,9 @@ export function runSession(data: SessionData, options: Options = {}): SessionRun
     const { rule, direction, level, time, entry, stop, target, regime, blocked } = signal
     const outcome = simulate(signal, { minutes, confirmations: found.candles, exitMinute })
     const key = `${rule} ${direction} ${level.name}`
-    const own = blocked.length ? open.blocked : open.confirmed
-    const repeated = time < (open.confirmed.get(key) ?? 0) || time < (own.get(key) ?? 0)
-    if (!repeated && outcome) own.set(key, outcome.exitTime)
+    const openOfKind = blocked.length ? open.blocked : open.confirmed
+    const repeated = time < (open.confirmed.get(key) ?? 0) || time < (openOfKind.get(key) ?? 0)
+    if (!repeated && outcome) openOfKind.set(key, outcome.exitTime)
     return {
       symbol,
       session_date: session,

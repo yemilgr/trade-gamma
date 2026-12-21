@@ -96,6 +96,7 @@ def test_each_recommendation_is_recorded_with_what_woke_it_and_the_model(app):
         "useful": None,
         "held_stop": None,
         "held_target": None,
+        "held_option": None,
         "management_15": None,
         "management_60": None,
         "management_atr": None,
@@ -366,17 +367,39 @@ def test_moving_the_stop_is_the_new_one_against_the_old(app, ib, clock, new_stop
     assert measured(row) == (saved, saved, False)
 
 
-def test_keeping_stops_at_s4s_hour(app, ib, clock):
-    holding(ib)
+def option_held(ib, right: str = "C", underlying: float | None = 598.9):
+    """4 SPY options held, with a stop on the underlying or one on the premium."""
+    option = Option("SPY", "20261106", 600, right, "SMART", "100", "USD", conId=600601)
+    ib.set_holding(option, 4, market_price=3.5, average_cost=300.0)
+    if underlying is None:
+        stop = make_trade(option, "SELL", 4, "STP", stop=2.0, perm_id=1)
+    else:
+        stop = make_trade(option, perm_id=1)
+        stop.order = underlying_stop_order("SELL", 4, underlying, SPY, above=right == "P")
+        stop.order.permId = 1
+    ib.open_orders = [stop]
+
+
+# The playbook's S4: options are closed by 15:30, shares by 15:55
+@pytest.mark.parametrize(
+    ("held", "option", "saved"),
+    [
+        # From 15:30 the price falls, which no longer counts for the option
+        (option_held, True, (-0.1, -0.5, False)),
+        # ... and does for the shares, stopped there
+        (holding, False, (-0.1, 1.0, False)),
+    ],
+)
+def test_keeping_stops_at_s4s_hour_of_what_is_held(app, ib, clock, held, option, saved):
+    held(ib)
     clock.advance(70 * 60)  # 15:10
     start = NOW + timedelta(minutes=70)
-    # From 15:30 the price falls, which no longer counts
     ib.session_bars = minutes(*flat(19), (600.4, 599.9, 600.4), *flat(45, 590.0), start=start)
     client, _ = app(answer_with(CLOSE))
     analyze(client)
     clock.advance(62 * 60)
     row = settled(client, lambda row: row["management_60"] is not None)
-    assert measured(row) == (-0.1, -0.5, False)
+    assert (row["held_option"], measured(row)) == (option, saved)
 
 
 def daily_candles(ib, count: int = 20):
@@ -393,14 +416,34 @@ def daily_candles(ib, count: int = 20):
     ib.reqHistoricalDataAsync = asked
 
 
-@pytest.mark.parametrize(("stop", "held"), [(598.0, "a break-even one"), (None, "none")])
-def test_with_no_stop_kept_the_measure_is_in_atr(app, ib, clock, stop, held):
-    # One at the average price (598) is not recorded, so it is as none
-    holding(ib, stop=stop)
+def test_with_no_stop_the_measure_is_in_atr(app, ib, clock):
+    holding(ib, stop=None)
     daily_candles(ib)
     row = managed(app, ib, clock, CLOSE, [*flat(30), *flat(32, 597.9)])
     assert (row["held_stop"], row["held_target"]) == (None, 601.9)
     assert measured(row) == (-0.025, 0.5, True)
+
+
+MOVE = {**TAKE_PARTIAL, "action": "Move stop", "stop": 599.5, "target": None, "rule": "S2"}
+
+
+# 598 is the average price
+@pytest.mark.parametrize(
+    ("stop", "take", "recommendation"),
+    [(598.0, 601.9, CLOSE), (598.0, 601.9, TAKE_PARTIAL), (598.0, 601.9, MOVE), (598.9, 598.0, CLOSE)],
+)
+def test_an_exit_at_the_average_price_leaves_the_action_unmeasured(app, ib, clock, db_path, stop, take, recommendation):
+    # It isn't recorded (ADR 0024), so keeping it can't be followed; nor is it
+    # the same as having none
+    holding(ib, stop=stop, take=take)
+    daily_candles(ib)
+    row = managed(app, ib, clock, recommendation, flat(62))
+    assert measured(row) == (None, None, None)
+    assert 598.0 not in (row["held_stop"], row["held_target"])
+    assert "held_at_average" not in row
+    with sqlite3.connect(db_path) as db:
+        # Only that there was one
+        assert db.execute("SELECT held_at_average FROM recommendation").fetchall() == [(1,)]
 
 
 def test_with_no_stop_and_too_few_days_for_the_atr_nothing_is_measured(app, ib, clock):
@@ -422,15 +465,7 @@ def test_with_no_stop_and_too_few_days_for_the_atr_nothing_is_measured(app, ib, 
     ],
 )
 def test_an_options_holding_is_measured_on_its_underlying(app, ib, clock, right, underlying, bars, saved, in_atr):
-    option = Option("SPY", "20261106", 600, right, "SMART", "100", "USD", conId=600601)
-    ib.set_holding(option, 4, market_price=3.5, average_cost=300.0)
-    if underlying is None:
-        stop = make_trade(option, "SELL", 4, "STP", stop=2.0, perm_id=1)
-    else:
-        stop = make_trade(option, perm_id=1)
-        stop.order = underlying_stop_order("SELL", 4, underlying, SPY, above=right == "P")
-        stop.order.permId = 1
-    ib.open_orders = [stop]
+    option_held(ib, right, underlying)
     daily_candles(ib)
     row = managed(app, ib, clock, CLOSE, bars)
     assert measured(row)[1:] == (saved, in_atr)
