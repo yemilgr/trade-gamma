@@ -18,6 +18,7 @@ import { isContinuous } from './futures.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
+import { useSetups } from './useSetups.ts'
 import { useInternals } from './useInternals.ts'
 import { loadMisPrefs, panelSession, saveMisPrefs } from './mis.ts'
 import { ReplayBar } from './components/ReplayBar.tsx'
@@ -1565,6 +1566,17 @@ function App() {
     drawingsOf,
     onHolding: noticeAlert,
   })
+  // The setups its panel shows (spec 70), in the replay too
+  const setups = useSetups({
+    open: companionPanel.open,
+    charts: reports,
+    configs: layout.charts,
+    candlesOf,
+    dailyOf,
+    samplesOf,
+    drawingsOf,
+    replay: replay.chart,
+  })
   // After the machine slept, or the page was out of sight a while, the charts
   // may have missed candles: load them again
   const onWake = useCallback(() => setComebacks((n) => n + 1), [])
@@ -2442,7 +2454,7 @@ function App() {
                 market={market}
                 replay={replay.chart}
                 comebacks={comebacks}
-                wantsDaily={companion.on}
+                wantsDaily={companion.on || companionPanel.open}
                 tool={isActive ? tool : 'cursor'}
                 selectedDrawing={isActive ? selectedDrawing : null}
                 contract={contractTargets[index] ?? null}
@@ -2606,6 +2618,7 @@ function App() {
           spent={companion.spent}
           cards={companion.cards}
           calls={companion.calls}
+          setups={setups}
           onMark={companion.mark}
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}

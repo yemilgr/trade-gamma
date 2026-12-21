@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, managementLine, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import type { TickerSetups } from '../setupPanel.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
 import { RobotGlyph, SpeakerGlyph } from './icons.tsx'
@@ -28,6 +29,8 @@ type Props = {
   cards: readonly Card[]
   // The day's calls, with a card or without, the newest first
   calls: readonly CompanionCall[]
+  // Each ticker's regime and setups (spec 70), found with no call
+  setups: readonly TickerSetups[]
   // Marks a recommendation useful or not; null unmarks it
   onMark: (card: Recommended, useful: boolean | null) => void
   onOn: (on: boolean) => void
@@ -302,6 +305,21 @@ export function CompanionPanel(props: Props) {
         </p>
       )}
       {paused && <p className="companion-status companion-note">{paused}</p>}
+      {props.setups.length > 0 && (
+        <section className="companion-setups companion-note" aria-label="Setups">
+          {props.setups.map((ticker) => (
+            <div key={ticker.symbol}>
+              <strong>
+                {ticker.symbol}
+                {ticker.regime && ` · ${ticker.regime}`}
+              </strong>
+              {ticker.lines.map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
       {cards.length === 0 ? (
         <p className="companion-note companion-empty">No recommendations yet today.</p>
       ) : (
