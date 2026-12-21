@@ -114,7 +114,7 @@ export function formatPrice(price: number): string {
 // As many decimals as the price has, two at least: a future's tick can be finer than a cent
 const TICKED = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
-  maximumFractionDigits: 6,
+  maximumFractionDigits: 10,
 });
 
 const MONTHS = [

@@ -27,12 +27,11 @@ import type { AccountMessage, BracketPreview, OrderRow, PositionRow, ProtectPrev
 export const KINDS: readonly LegKind[] = ['stop', 'take_profit']
 export const NAMES: Record<LegKind, string> = { stop: 'stop', take_profit: 'take profit' }
 export const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP' }
-const MIN_PRICE = 0.01
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const BESIDE_UNDERLYING =
   'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
 // Its chart doesn't draw a futures holding until spec 72's ticket 05
-const NOT_ON_A_FUTURE = 'Not on a future yet: place its stop and take profit in TWS'
+const NOT_ON_A_FUTURE = 'Not available on a future yet'
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
@@ -145,9 +144,9 @@ function refusalOf(pending: PendingBracket, kind: LegKind, price: number): strin
   return legRefusal(kind, price, context(pending, price, Math.abs(pending.quantity)))
 }
 
-// A price on the tick, a cent at least
+// A price on the tick, one at least
 function onTick(pending: PendingBracket, raw: number): number {
-  return Math.max(snapped(raw, pending), MIN_PRICE)
+  return Math.max(snapped(raw, pending), tickAt(raw, pending))
 }
 
 // The nearest price on the leg's side of the market, a tick away at least
@@ -156,7 +155,7 @@ function byTheMarket(pending: PendingBracket, kind: LegKind): number {
   const at = (tick: number) => {
     const steps = (pending.last + (below ? -tick : tick)) / tick
     const whole = below ? Math.floor(steps + 1e-6) : Math.ceil(steps - 1e-6)
-    return Math.max(snap(whole * tick, tick), MIN_PRICE)
+    return Math.max(snap(whole * tick, tick), tick)
   }
   const near = at(tickAt(pending.last, pending))
   // Past $3 an index option's tick is the new price's, which may be coarser

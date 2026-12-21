@@ -22,7 +22,7 @@ from ib_async.util import UNSET_DOUBLE
 
 from .answers import all_open_orders
 from .contracts import FutureInfo
-from .futures import closed_until, decimals, month_name
+from .futures import SENT_DECIMALS, closed_until, decimals, month_name
 from .market_session import EXTENDED, SHARE_TICK, Session, limit_past, outside_rth, works_outside
 from .models import ET, multiplier
 from .options import on_tick
@@ -413,6 +413,13 @@ class Closer:
         self._futures[contract.conId] = info
         return info
 
+    async def _learn_order(self, target: Trade):
+        """`_learn` of a live order's contract: IB can take 30 s, and the
+        order be gone by then."""
+        await self._learn(target.contract)
+        if target.isDone():
+            raise Refused("That order is no longer open")
+
     async def _held_known(self, con_id: int, quantity: float | None):
         """`_holding`, with what a future's needs of IB: read again after
         asking, as IB can take 30 s and the holding change meanwhile."""
@@ -425,6 +432,11 @@ class Closer:
         """The contract's tick at each price; a future's once `_learn`ed."""
         info = self._futures.get(contract.conId)
         return tick_rule(contract, info and info.min_tick)
+
+    def _point_value(self, contract) -> float:
+        """What a point of the contract's price is worth: IB's costs over it are prices."""
+        info = self._futures.get(contract.conId)
+        return info.point_value if info else multiplier(contract)
 
     def _routed(self, contract):
         """`routable`, a future through its own exchange: SMART has none."""
@@ -544,7 +556,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, None)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         try:
             self._check_free(con_id)
             await self._check_break_even(item, plan)
@@ -592,7 +604,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         await self._check_break_even(item, plan)
         contract = self._routed(item.contract)
         name = self._name_of(contract)
@@ -830,7 +842,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, None)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         try:
             self._check_free(con_id)
             await self._check_break_even(item, plan, "BE Trail")
@@ -873,7 +885,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         await self._check_break_even(item, plan, "BE Trail")
         contract = self._routed(item.contract)
         name = self._name_of(contract)
@@ -1074,7 +1086,7 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, None)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         last = self._last(item)
         stop_eligible = False
         try:
@@ -1094,7 +1106,7 @@ class Closer:
             "reason": reason,
             "stop_eligible": stop_eligible,
             "quantity": item.position,
-            "average": item.averageCost / multiplier(item.contract),
+            "average": item.averageCost / self._point_value(item.contract),
             "last": last,
             "tick": plan.tick_at(last) if last else plan.tick,
             "option": plan.option,
@@ -1130,7 +1142,7 @@ class Closer:
             if price is not None:
                 await self._check_protect(item, self._plan_at(item, price), kind)
         contract = self._routed(item.contract)
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         self._refuse_beside_underlying_stop(contract, plan.action, self._name_of(contract))
         stops, trails, targets = self._protective(contract, plan)
         existing = stops + trails + targets
@@ -1199,10 +1211,15 @@ class Closer:
             notices.append(note)
         return {"quantity": item.position, "order_ids": ids, "notice": "; ".join(notices)}
 
+    def _plan(self, item) -> "BreakEven":
+        """The holding's side, size and tick, at its break-even."""
+        average = item.averageCost / self._point_value(item.contract)
+        return BreakEven.of(item, average, self._tick_at(item.contract))
+
     def _plan_at(self, item, price: float) -> "BreakEven":
         """The holding's side, size and tick, with `price` snapped to the tick
         of that price (an option's tick changes with its price)."""
-        plan = BreakEven.of(item, self._tick_at(item.contract))
+        plan = self._plan(item)
         tick = plan.tick_at(price)
         return replace(plan, price=on_tick(price, tick), tick=tick)
 
@@ -1394,13 +1411,17 @@ class Closer:
         (what the page shows) when known: (cost + P&L) / (size x multiplier);
         else the portfolio's `marketPrice`, which IB refreshes slowly."""
         live = self.live_unrealized(item.contract.conId) if self.live_unrealized else None
-        size = item.position * multiplier(item.contract)
+        size = item.position * self._point_value(item.contract)
+        future = item.contract.secType == "FUT"
         # A future's tick can be finer than four decimals (6E's is 0.00005)
-        places = 6 if item.contract.secType == "FUT" else 4
+        places = SENT_DECIMALS if future else 4
         if live is not None and size:
             last = round((item.averageCost * item.position + live) / size, places)
             if last > 0:
                 return last
+        if future and size and math.isfinite(item.marketValue):
+            # In dollars, where the price of one quoted in cents might not be
+            return round(item.marketValue / size, places)
         return item.marketPrice
 
     def _holding(self, con_id: int, quantity: float | None):
@@ -1551,9 +1572,7 @@ class Closer:
         if target is None:
             raise Refused("That order is no longer open")
         order, contract = target.order, target.contract
-        await self._learn(contract)
-        if target.isDone():
-            raise Refused("That order is no longer open")
+        await self._learn_order(target)
         name = self._name_of(contract)
         field = PRICE_FIELDS.get(order.orderType)
         watching = underlying_price_of(order) is not None
@@ -1713,9 +1732,7 @@ class Closer:
         target, trades = await self._find_order(order_id)
         group = self._bracket_of(target, trades)
         contract = target.contract
-        await self._learn(contract)
-        if target.isDone():
-            raise Refused("That order is no longer open")
+        await self._learn_order(target)
         name = self._name_of(contract)
         client_id = self.client_id()
         if not all(resizable(t.order, client_id) for t in group):
@@ -1870,7 +1887,7 @@ class Closer:
                 or (held.position < 0 and order.action == "BUY")
             )
             if closes:
-                reference = held.averageCost / multiplier(held.contract)
+                reference = held.averageCost / self._point_value(held.contract)
         if reference is None:
             return
         tick = self._tick_at(target.contract)(price)
@@ -2078,9 +2095,8 @@ class BreakEven:
     option: bool = False
 
     @classmethod
-    def of(cls, item, tick_at: TickAt) -> "BreakEven":
+    def of(cls, item, average: float, tick_at: TickAt) -> "BreakEven":
         contract = item.contract
-        average = item.averageCost / multiplier(contract)
         long = item.position > 0
         tick = tick_at(average)
         steps = round(average / tick, 6)  # floats: 100.0 / 0.01 may be 10000.000000000002
@@ -2127,7 +2143,7 @@ _NOUNS = _LABELS | {"underlying_stop": "underlying stop"}
 
 def _price_text(price: float, tick: float) -> str:
     """A price as a message writes it: to the cent, or the decimals of a finer tick."""
-    return f"{price:,.{max(2, decimals(tick))}f}"
+    return f"{price:,.{max(2, decimals(tick, SENT_DECIMALS))}f}"
 
 
 def _name(contract) -> str:

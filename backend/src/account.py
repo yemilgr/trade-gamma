@@ -469,7 +469,7 @@ class AccountStream:
             **_contract_fields(item.contract),
             "id": item.contract.conId,
             "qty": item.position,
-            "avg_price": item.averageCost / multiplier(item.contract),
+            "avg_price": item.averageCost / self._point_value(item.contract),
             "cost": cost,
             "market_value": _number(item.marketValue),
             "unrealized": unrealized,
@@ -486,7 +486,7 @@ class AccountStream:
         row = next((r for r in self._trades if r["id"] == item.contract.conId), None)
         if row is None or row["realized"] is None:
             return 0.0
-        size = multiplier(item.contract)
+        size = self._point_value(item.contract)
         if item.position >= 0:
             closed = row["sells"] * (row["avg_sell"] or 0.0) * size - row["realized"]
         else:
@@ -565,6 +565,11 @@ class AccountStream:
         # The largest first; one with no market value last
         return sorted(rows, key=lambda row: -(row["market_value"] or 0))
 
+    def _point_value(self, contract) -> float:
+        """What a point of the contract's price is worth: IB's costs over it are prices."""
+        info = self._futures.get(contract.conId)
+        return info.point_value if info else multiplier(contract)
+
     def _with_months(self, rows: list[dict]) -> list[dict]:
         """The rows, those of a future with its month (202612), its multiplier
         and its tick, None until IB has said what it is."""
@@ -572,16 +577,23 @@ class AccountStream:
             row | self._month_fields(row) if row["sec_type"] == "FUT" else row for row in rows
         ]
 
-    def _month_fields(self, row: dict) -> dict:
-        con_id = row.get("con_id", row["id"])
-        info = self._futures.get(con_id)
-        if info is None:
-            if self._future is not None and con_id not in self._asking:
+    def _ask_unknown_months(self, rows: list[dict]):
+        """Ask IB, in the background, what the futures of the rows it hasn't said are."""
+        if self._future is None:
+            return
+        for row in rows:
+            con_id = row.get("con_id", row["id"])
+            if row["sec_type"] == "FUT" and con_id not in (self._futures.keys() | self._asking.keys()):
                 self._asking[con_id] = asyncio.create_task(self._ask_month(con_id, row["symbol"]))
+
+    def _month_fields(self, row: dict) -> dict:
+        info = self._futures.get(row.get("con_id", row["id"]))
+        if info is None:
             return {"contract_month": None, "multiplier": None, "tick": None}
         return {
             "contract_month": info.contract_month,
-            "multiplier": info.multiplier,
+            # What a point of the price is worth
+            "multiplier": info.point_value,
             "tick": info.min_tick,
         }
 
@@ -603,6 +615,8 @@ class AccountStream:
         net_liquidation = self._balance(NET_LIQUIDATION_TAGS, "BASE")
         daily_pnl = self._daily_pnl
         started = None if net_liquidation is None or daily_pnl is None else net_liquidation - daily_pnl
+        positions = self._positions()
+        self._ask_unknown_months([*positions, *self._orders, *self._trades])
         self._message = {
             "type": "account",
             "available": True,
@@ -616,7 +630,7 @@ class AccountStream:
             "buying_power": self._balance(BUYING_POWER_TAGS, "USD"),
             "daily_pnl": daily_pnl,
             "daily_pnl_pct": daily_pnl / started * 100 if started else None,
-            "positions": self._with_months(self._positions()),
+            "positions": self._with_months(positions),
             "orders": self._with_months(
                 sorted(self._orders, key=lambda row: row["id"], reverse=True)
             ),

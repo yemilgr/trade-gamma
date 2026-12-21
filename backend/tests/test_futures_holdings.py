@@ -398,3 +398,58 @@ def test_a_quantity_changed_keeps_the_order_working_at_night(api, ib):
 )
 def test_the_fixed_hours_tell_when_a_future_opens_if_ib_lists_none(at, opens):
     assert closed_until([], at) == opens
+
+
+# --- Products that aren't an index's --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "root, tick, average, last, stop",
+    [
+        ("ZF", 0.0078125, 107.0078125, 107.5, 107.0078125),  # 1/128
+        ("ZT", 0.00390625, 103.00390625, 103.5, 103.00390625),  # 1/256
+        ("6J", 0.0000005, 0.0065125, 0.0066, 0.0065125),
+    ],
+)
+def test_the_finest_ticks_are_kept_whole(api, ib, root, tick, average, last, stop):
+    ib.add_future(root, exchange="CBOT", tick=tick, multiplier="1000")
+    held = hold(ib, root, average=average, last=last)
+
+    response = act(api, "break-even-stop", held, quantity=2)
+
+    assert response.status_code == 200, response.json()
+    assert ib.placed[0][1].auxPrice == stop
+
+
+def test_a_product_quoted_in_cents_breaks_even_at_its_quoted_price(api, ib):
+    # Corn at 450 cents a bushel, 5,000 bushels: IB says its average cost in dollars, 22,500
+    ib.add_future("ZC", exchange="CBOT", tick=0.25, multiplier="5000", magnifier=100)
+    held = ib.future_month("ZC")
+    corn = {"market_price": 400.0, "average_cost": 22_500.0, "market_value": -20_000.0}
+    api.portal.call(lambda: ib.set_holding(held, -1, **corn))  # on the app's loop, as IB would
+
+    preview = api.get(f"/api/bracket/{held.conId}").json()
+    response = act(api, "break-even-stop", held, quantity=-1)
+
+    assert (preview["average"], preview["last"]) == (450.0, 400.0)
+    assert response.json()["break_even"] == 450.0
+    assert (ib.placed[0][1].action, ib.placed[0][1].auxPrice) == ("BUY", 450.0)
+    told = account_with(api, lambda m: any(p["multiplier"] for p in m["positions"]))
+    [row] = told["positions"]
+    # What a point of the price is worth
+    assert (row["avg_price"], row["multiplier"]) == (450.0, 50.0)
+
+
+def test_a_fill_says_which_month_was_traded(api, ib):
+    held = hold(ib)
+    act(api, "break-even-stop", held, quantity=2)  # IB has said what it is
+    trade = ib.rest(held, Order(action="SELL", totalQuantity=2, orderType="MKT"))
+
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        fill = make_fill(held, side="SLD", shares=2, price=25100.0)
+        api.portal.call(ib.execDetailsEvent.emit, trade, fill)
+        while (told := ws.receive_json())["type"] != "order_filled":
+            pass
+
+    assert (told["symbol"], told["contract_month"]) == ("MNQ", "202612")

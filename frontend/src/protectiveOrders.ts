@@ -6,7 +6,7 @@
 
 import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
 import { INDICES } from './launcher.ts'
-import { multiplierOf, onTick, tickAt } from './tick.ts'
+import { exact, multiplierOf, onTick, tickAt } from './tick.ts'
 import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
 
 export type ProtectKind = 'stop' | 'take_profit' | 'trail'
@@ -54,10 +54,10 @@ export function protectionOf(held: PositionRow | undefined, name: string): Prote
   const future = held.sec_type === 'FUT'
   const multiplier = multiplierOf(held)
   if (multiplier === null || (future && !held.tick)) return null
-  // A future's tick can be finer than four decimals
-  const places = future ? 1e6 : 1e4
   const size = held.qty * multiplier
-  const live = held.unrealized === null ? null : Math.round((held.avg_price + held.unrealized / size) * places) / places
+  const marked = held.unrealized === null ? null : held.avg_price + held.unrealized / size
+  // A future's tick can be finer than four decimals
+  const live = marked === null ? null : future ? exact(marked) : Math.round(marked * 1e4) / 1e4
   const last = live !== null && live > 0 ? live : held.market_value === null ? null : Math.abs(held.market_value / size)
   return {
     id: held.id,
@@ -108,7 +108,7 @@ export type Bar = {
  * valid: it locks profit.
  */
 export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
-  const price = Math.max(onTick(raw, protection), 0.01)
+  const price = Math.max(onTick(raw, protection), tickAt(raw, protection))
   const label =
     kind === 'trail'
       ? `${PREFIXES[kind]} ${formatPrice(price)} · ${formatPrice(trailDistance(price, protection))}`

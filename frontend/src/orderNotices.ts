@@ -89,6 +89,8 @@ export type OrderFilledMessage = {
   expiry: string | null
   strike: number | null
   right: string | null
+  // A future's month (202612), null if IB hadn't said it
+  contract_month?: string | null
   action: 'BUY' | 'SELL'
   shares: number
   price: number

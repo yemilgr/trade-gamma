@@ -30,6 +30,8 @@ REGULAR_CLOSE = time(16)
 
 # The most decimals a price is written with
 MAX_DECIMALS = 6
+# And of one sent to IB, which has to be on the tick to the last (ZT's is 1/256)
+SENT_DECIMALS = 10
 
 
 def is_continuous(symbol: str) -> bool:
@@ -76,13 +78,13 @@ def is_overnight(start: datetime, length: timedelta, sessions: list[TradingSessi
     return start + length <= opens or start >= regular_end(session, sessions)
 
 
-def decimals(min_tick: float) -> int:
-    """How many decimals write a price on the tick exactly, at most
-    MAX_DECIMALS: 2 for 0.25, 6 for ZN's 1/64 (0.015625)."""
-    for places in range(MAX_DECIMALS + 1):
+def decimals(min_tick: float, most: int = MAX_DECIMALS) -> int:
+    """How many decimals write a price on the tick exactly, at most `most`:
+    2 for 0.25, 6 for ZN's 1/64 (0.015625)."""
+    for places in range(most + 1):
         if abs(round(min_tick, places) - min_tick) < 1e-9:
             return places
-    return MAX_DECIMALS
+    return most
 
 
 class Month(NamedTuple):

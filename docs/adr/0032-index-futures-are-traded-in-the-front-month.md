@@ -1,6 +1,6 @@
 # 32. Index futures are traded, in their front month, always with a stop
 
-Date: 2026-12-21 · Status: accepted, not implemented yet · Spec 72 · Amends 0030 in "no trading"
+Date: 2026-12-21 · Status: accepted; managing a futures holding implemented (spec 72, ticket 02), opening one not yet · Spec 72 · Amends 0030 in "no trading"
 
 ## Context
 

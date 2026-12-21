@@ -14,10 +14,15 @@ export function tickAt(price: number, { index, tick }: Ticking): number {
   return tick ?? optionTick(price, index)
 }
 
+/** A number without the noise of floats, with the decimals of the finest tick (ZT's is 0.00390625). */
+export function exact(value: number): number {
+  return Number(value.toFixed(10))
+}
+
 /** A price on the tick there, without the noise of the product (2.3 / 0.01 is 229.99999999999997). */
 export function onTick(price: number, ticking: Ticking): number {
   const tick = tickAt(price, ticking)
-  return Math.round(Math.round(price / tick) * tick * 1e6) / 1e6
+  return exact(Math.round(price / tick) * tick)
 }
 
 /** What a price per unit is multiplied by: 100 for an option, a future's own, 1 for a share; null while unknown. */

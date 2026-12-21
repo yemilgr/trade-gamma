@@ -3,9 +3,11 @@
 import { describe, expect, test } from 'vitest'
 import { breakEvenDisabled, breakEvenPlan, closeQuestion, instrumentName, orderPrice } from './account.ts'
 import { marksOf, type FillMark } from './fillMarks.ts'
+import { fillText } from './orderNotices.ts'
 import { resizeOf, unitOf } from './orderQuantity.ts'
 import { bracketDisabled } from './pendingBracket.ts'
 import { barAt, protectionOf, trailDistance } from './protectiveOrders.ts'
+import { onTick } from './tick.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 const MONTH = { contract_month: '202612', multiplier: 2, tick: 0.25 }
@@ -44,6 +46,19 @@ describe('the name of a futures month', () => {
   test('it is the root alone until IB has said which month', () => {
     expect(instrumentName(held({ contract_month: null }))).toBe('MNQ')
   })
+})
+
+test('a fill says which month was bought', () => {
+  const fill = {
+    type: 'order_filled' as const, order_id: 1, symbol: 'MNQ', sec_type: 'FUT', underlying: 'MNQ1!', expiry: null,
+    strike: null, right: null, contract_month: '202612', action: 'SELL' as const, shares: 2, price: 25_000.25,
+  }
+  expect(fillText(fill)).toBe('Sold 2 MNQ Dec26 @ 25,000.25')
+})
+
+test('the finest ticks are kept whole', () => {
+  expect(onTick(103.0039, { index: false, tick: 0.00390625 })).toBe(103.00390625)
+  expect(onTick(0.00651251, { index: false, tick: 0.0000005 })).toBe(0.0065125)
 })
 
 test('a futures order counts contracts', () => {
@@ -86,7 +101,7 @@ describe('protecting a futures holding', () => {
 })
 
 test('a Bracket is not offered: the chart does not draw a futures holding yet', () => {
-  expect(bracketDisabled(held(), [])).toBe('Not on a future yet: place its stop and take profit in TWS')
+  expect(bracketDisabled(held(), [])).toBe('Not available on a future yet')
 })
 
 test('a stock and a future of the same symbol do not share their fill marks', () => {

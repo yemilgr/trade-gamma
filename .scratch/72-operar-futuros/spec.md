@@ -146,7 +146,7 @@ Una cantidad en blanco que el Riesgo no cubre se rechaza nombrando el micro, si 
 - El Bracket es el de acciones: la entrada (`LMT` o `MKT`, según el ajuste), el stop `STP` y el take profit `LMT`, los tres GTC, enviados juntos, con la entrada marcada como Apertura.
 - Todas llevan `outsideRth`, porque el horario regular de IB en un futuro es solo una parte de su sesión. No hay conversión a `STP LMT` ni margen de precio: eso es de las acciones (ADR 0026).
 - Lo mismo vale para lo que se pone, mueve o reenvía después sobre una tenencia de futuros (Orden de protección, Bracket, BE Stop, BE Trail, reducción por un Close Half): un trailing stop también lleva `outsideRth`.
-- Un Cierre es un `MKT` DAY. Con el mercado cerrado se acepta y espera, con un aviso: `Close MNQ Mar27: waits for the market to open (Sun 18:00 ET). The holding has no stop meanwhile`.
+- Un Cierre es un `MKT` DAY. Con el mercado cerrado se acepta y espera, con un aviso: `Close MNQ Mar27: sell 2 waits for the market to open (Sun 18:00 ET). What it closes has no stop meanwhile`.
 - **Por comprobar en PAPER** (tickets 01 y 08): que IB trabaje así los `STP`, `TRAIL` y `MKT` en el Overnight, y qué hace con un `MKT` enviado de 17:00 a 18:00.
 
 ### El tick

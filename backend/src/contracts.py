@@ -59,8 +59,9 @@ class UnknownTicker(LookupError):
 
 
 class FutureInfo(NamedTuple):
-    """What IB lists of a continuous future's front month besides its
-    contract: how it ticks, its multiplier, its name and its sessions."""
+    """What IB lists of a future month, the one a continuous future follows
+    or one held, besides its contract: how it ticks, its multiplier, its name
+    and its sessions."""
 
     contract: Contract
     min_tick: float
@@ -69,6 +70,14 @@ class FutureInfo(NamedTuple):
     sessions: list[TradingSession]
     # The month it is of, YYYYMM (202703)
     contract_month: str = ""
+    # What IB multiplies the dollars by to quote it: 100 for corn, in cents
+    price_magnifier: int = 1
+
+    @property
+    def point_value(self) -> float:
+        """The dollars a point of the quoted price is worth, which IB's costs
+        and P&L are divided by to be a price again."""
+        return self.multiplier / self.price_magnifier
 
 
 def _expired(contract: Contract) -> Contract:
@@ -315,6 +324,7 @@ class Contracts:
             details.longName,
             details.tradingSessions(),
             details.contractMonth or details.contract.lastTradeDateOrContractMonth[:6],
+            details.priceMagnifier or 1,
         )
 
     def known_future(self, symbol: str) -> FutureInfo | None:

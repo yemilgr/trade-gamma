@@ -9,7 +9,7 @@ import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { groupRowsOf } from './orderQuantity.ts'
-import { optionTick } from './tick.ts'
+import { onTick, optionTick } from './tick.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
@@ -56,8 +56,7 @@ const MIN_PRICE = 0.01
 
 /** A price on the tick (the backend snaps the same way). */
 export function snapToTick(price: number, index: boolean): number {
-  const tick = optionTick(price, index)
-  return Math.round((Math.round(price / tick) * tick) * 100) / 100
+  return onTick(price, { index })
 }
 
 // The nearest price on the tick above (or below) a reference, never at it

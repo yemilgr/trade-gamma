@@ -425,6 +425,7 @@ class FakeIB:
         unrealized: float = 0.0,
         realized: float = 0.0,
         account: str | None = None,
+        market_value: float | None = None,
     ):
         """IB sends a holding of the account; one of 0 closes it."""
         account = account or self.accounts[0]
@@ -432,7 +433,7 @@ class FakeIB:
             contract,
             position,
             market_price,
-            market_price * position * multiplier(contract),
+            market_price * position * multiplier(contract) if market_value is None else market_value,
             average_cost,
             unrealized,
             realized,
@@ -725,6 +726,7 @@ class FakeIB:
         name: str = "Micro E-Mini Nasdaq-100 Index",
         closed: tuple[str, ...] = (),
         also_on: tuple[str, ...] = (),
+        magnifier: int = 1,
     ):
         """IB knows a futures product: its months as (code, last trading day),
         each with a conId, as `reqContractDetailsAsync(Future(root))` lists
@@ -738,6 +740,7 @@ class FakeIB:
             ],
             exchange=exchange,
             also_on=also_on,
+            magnifier=magnifier,
             currency=currency,
             tick=tick,
             multiplier=multiplier,
@@ -798,6 +801,7 @@ class FakeIB:
                         ),
                         longName=product.name,
                         minTick=product.tick,
+                        priceMagnifier=product.magnifier,
                         timeZoneId=product.zone,
                         tradingHours=hours,
                         liquidHours=hours,

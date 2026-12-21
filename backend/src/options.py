@@ -15,7 +15,7 @@ from typing import NamedTuple
 from ib_async import Contract, Ticker
 
 from .config import Config
-from .futures import decimals
+from .futures import SENT_DECIMALS, decimals
 from .iv_context import IvContext
 
 # Shares per contract
@@ -277,5 +277,5 @@ def option_tick(mid: float, index: bool) -> float:
 
 
 def on_tick(price: float, tick: float) -> float:
-    # A cent at least, and what the tick of a future needs (ZN's is 0.015625)
-    return round(round(price / tick) * tick, max(2, decimals(tick)))
+    # A cent at least, and what the tick of a future needs (ZT's is 0.00390625)
+    return round(round(price / tick) * tick, max(2, decimals(tick, SENT_DECIMALS)))

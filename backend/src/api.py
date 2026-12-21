@@ -534,6 +534,7 @@ def create_app(
         store,
         account.held,
         underlying_price,
+        contracts.future_info,
     )
     # The executions IB sends no event for (TWS's, another client's) are in its answers
     account.on_executions = fills.catch_up

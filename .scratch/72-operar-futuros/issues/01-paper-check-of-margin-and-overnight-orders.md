@@ -13,4 +13,5 @@
 - [ ] Overnight (18:00 to 9:30 ET), an `STP` and a `TRAIL` with `outsideRth` trigger and fill, and an `MKT` fills; whether they do without the mark
 - [ ] What IB does with an `MKT` DAY sent between 17:00 and 18:00 ET, and at the weekend: held, refused or cancelled, and with which code
 - [ ] Whether IB sends 2109 (its outside-RTH mark ignored) for a future's `MKT` with `outsideRth`, which the app shows as "not working yet", and which `exchange` its portfolio gives a `FUT`
+- [ ] For a product quoted in cents (ZC), that `priceMagnifier` is 100 and the portfolio's `averageCost` is in dollars (price × multiplier / 100), as ticket 02 assumes from memory
 - [ ] The answers that contradict the spec are taken to the user before tickets 03 and 04 rely on them

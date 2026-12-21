@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from ib_async import IB, Contract
 
 from .account import _contract_fields
+from .contracts import FutureInfo
 from .answers import answered
 from .ib_conn import ib_end_time
 from .models import ET
@@ -75,6 +76,7 @@ class Fills:
         store: Store | None = None,
         held: Callable[[], set[int] | None] = lambda: None,
         underlying_price: Callable[[str, datetime], Awaitable[float | None]] | None = None,
+        future_info: Callable[[Contract], FutureInfo | None] = lambda contract: None,
     ):
         self.ib = ib
         self.account = account
@@ -86,6 +88,8 @@ class Fills:
         self.held = held
         # What a ticker was worth at an instant, for an option's Open
         self.underlying_price = underlying_price
+        # What IB has said of a future month, None if it hasn't
+        self.future_info = future_info
         # That price for each order and contract, asked once for all its pieces
         self._prices: dict[tuple, asyncio.Task] = {}
         # One execution is recorded and told at a time, so an order's marks go out in order
@@ -248,12 +252,16 @@ class Fills:
         price = sum(f.execution.shares * f.execution.price for _, f in fills) / shares
         action = "BUY" if first.execution.side == "BOT" else "SELL"
         order_id = trade.order.orderId if trade is not None else first.execution.orderId
+        future = first.contract.secType == "FUT"
+        month = self.future_info(first.contract) if future else None
         log.info("Filled %s %s %s @ %s", action, shares, first.contract.symbol, price)
         self.notify(
             {
                 "type": "order_filled",
                 "order_id": order_id,
                 **_contract_fields(first.contract),
+                # Two months of a future are told apart by it
+                **({"contract_month": month and month.contract_month} if future else {}),
                 "action": action,
                 "shares": shares,
                 "price": price,
