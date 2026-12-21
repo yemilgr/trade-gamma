@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmationCandles, detect, liveWalls, type DetectorContext, type DetectorInput } from './detectors.ts'
+import { confirmationCandles, detect, invalidatedAt, liveWalls, type DetectorContext, type DetectorInput } from './detectors.ts'
 import type { Candle } from './types.ts'
 
 // Unix seconds of an ET time of a winter day
@@ -294,5 +294,44 @@ describe('the live walls of an instant', () => {
     const wallsAt = liveWalls(samples, { floor: 0.6, minSeconds: 60 })
     expect(wallsAt(50)).toEqual([])
     expect(wallsAt(80)).toEqual([99])
+  })
+})
+
+describe('when an invalidation holds', () => {
+  const candles = from('10:00', [[100, 100.5, 99.5, 100], [100, 101.5, 100, 101], [101, 101, 98.5, 99]])
+  const now = at(DAY, '12:00')
+  const below = { level: 100, side: 'below', label: '5m close below 100' } as const
+  const above = { level: 100.5, side: 'above', label: '5m close above 100.50' } as const
+
+  it('is at the first candle that closes on that side of the level', () => {
+    expect(invalidatedAt(below, candles, '5m', now, at(DAY, '10:00'))).toBe(at(DAY, '10:15'))
+    expect(invalidatedAt(above, candles, '5m', now, at(DAY, '10:00'))).toBe(at(DAY, '10:10'))
+  })
+
+  it('takes only candles that closed, and after the instant it was said', () => {
+    expect(invalidatedAt(below, candles, '5m', at(DAY, '10:14'), at(DAY, '10:00'))).toBeNull()
+    expect(invalidatedAt(above, candles, '5m', now, at(DAY, '10:10'))).toBeNull()
+  })
+
+  it('takes the VWAP at its value at each candle', () => {
+    // It closes under the first VWAP (100) only after the VWAP has risen to about 103
+    const rising = from('09:30', [
+      [100, 100, 100, 100, 1],
+      [106, 106.5, 105.5, 106, 1],
+      [106, 106.2, 101.8, 102, 0.001],
+    ])
+    const vwapBelow = { level: 'VWAP', side: 'below', label: '5m close below VWAP' } as const
+    expect(invalidatedAt(vwapBelow, rising, '5m', now, at(DAY, '09:30'))).toBe(at(DAY, '09:45'))
+    expect(invalidatedAt({ ...vwapBelow, level: 100 }, rising, '5m', now, at(DAY, '09:30'))).toBeNull()
+  })
+
+  it('groups a 1m chart in twos', () => {
+    // 09:30 closes under 100 but its pair closes over it
+    const minutes = from('09:30', [[100, 101, 99, 99], [99, 101, 99, 101], [101, 101, 99, 100.5], [100.5, 101, 99, 99.5]], 1)
+    expect(invalidatedAt(below, minutes, '1m', now, at(DAY, '09:30'))).toBe(at(DAY, '09:34'))
+  })
+
+  it('is not looked at on a chart with no confirmation candle', () => {
+    expect(invalidatedAt(below, candles, '15m', now, at(DAY, '10:00'))).toBeNull()
   })
 })

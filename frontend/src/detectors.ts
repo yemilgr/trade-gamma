@@ -154,6 +154,41 @@ export function confirmationCandles(
   return of ? gathered(regularCandles(candles), of).filter((candle) => candle.end <= now) : null
 }
 
+// The confirmation candles, each with the chart's VWAP at the last of its candles
+function withVwap(confirmations: readonly ConfirmationCandle[], regular: readonly Candle[]): Bar[] {
+  const values = new Map((vwap(regular)[0] ?? []).map((point) => [point.time, point.value]))
+  return confirmations.map((candle) => {
+    const inside = regular.findLast((one) => one.time < candle.end)
+    const value = inside && values.get(inside.time)
+    return { ...candle, vwap: value === undefined ? null : round4(value) }
+  })
+}
+
+// Whether a confirmation candle closed on the invalidation's side of its level
+function closedAcross({ level, side }: Invalidation, bar: Bar): boolean {
+  const price = level === 'VWAP' ? bar.vwap : level
+  return price !== null && (side === 'above' ? bar.close > price : bar.close < price)
+}
+
+/**
+ * When an invalidation held: the end of the first confirmation candle that
+ * closed, after since and by now, on its side of its level (the VWAP at its
+ * value then); null while it hasn't, and at an interval with no confirmation
+ * candle.
+ */
+export function invalidatedAt(
+  invalidation: Invalidation,
+  candles: readonly Candle[],
+  interval: Interval,
+  now: number,
+  since: number,
+): number | null {
+  const confirmations = confirmationCandles(candles, interval, now)
+  if (!confirmations) return null
+  const bars = withVwap(confirmations, regularCandles(candles))
+  return bars.find((bar) => bar.end > since && closedAcross(invalidation, bar))?.end ?? null
+}
+
 /**
  * The prices of the walls alive at an instant, from the samples taken by then
  * alone, so a replayed or recorded session knows no more than the live one
@@ -227,16 +262,7 @@ export function detect(input: DetectorInput): Detection | null {
     return nothing
   }
 
-  const vwaps = new Map((vwap(regular)[0] ?? []).map((point) => [point.time, point.value]))
-  const today = regular.filter((candle) => candleSession(candle) === session)
-  const bars: Bar[] = every
-    .filter((candle) => candleSession(candle) === session)
-    .map((candle) => {
-      // The chart's VWAP at the last of its candles in this one
-      const inside = today.findLast((one) => one.time < candle.end)
-      const value = inside && vwaps.get(inside.time)
-      return { ...candle, vwap: value === undefined ? null : round4(value) }
-    })
+  const bars = withVwap(every.filter((candle) => candleSession(candle) === session), regular)
   const volumes = new Map((rvol(every)[0] ?? []).map((point) => [point.time, point.value]))
 
   // Levels of the whole session: the day before's, the pre-market's and the opening range's
@@ -299,9 +325,7 @@ export function detect(input: DetectorInput): Detection | null {
 
     for (const setup of setups.values()) {
       if (setup.state === 'confirmed') {
-        const { level, side } = setup.signal!.invalidation
-        const price = level === 'VWAP' ? bar.vwap : level
-        if (price !== null && (side === 'above' ? bar.close > price : bar.close < price)) fail(setup, 'invalidated')
+        if (closedAcross(setup.signal!.invalidation, bar)) fail(setup, 'invalidated')
       }
       // A major that moved leaves nothing to wait for
       else if (setup.state === 'armed' && setup.rule === 'E1' && priceOf(setup.key) === null) setups.delete(setup.key)

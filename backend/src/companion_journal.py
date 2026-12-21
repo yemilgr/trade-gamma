@@ -29,6 +29,19 @@ S4 = time(15, 30)
 ATR_PERIOD = 14
 
 
+def _stored(invalidation: dict | None) -> str:
+    """The invalidation as its column keeps it: its JSON, or nothing."""
+    return json.dumps(invalidation) if invalidation else ""
+
+
+def read_invalidation(invalidation: str) -> dict | str | None:
+    """The invalidation a column holds; a row from before it was data has its
+    words alone."""
+    if invalidation.startswith("{"):
+        return json.loads(invalidation)
+    return invalidation or None
+
+
 class Mark(BaseModel):
     useful: bool | None
 
@@ -237,7 +250,7 @@ class Journal:
                 changed = {"times": row["times"] + 1, "last_time": said["time"], "why": one["why"]}
                 row.update(changed)
                 await self.store.update_recommendation(row["id"], changed)
-            new = [shared | one for one, row in zip(recommendations, repeats, strict=True) if row is None]
+            new = [shared | one | {"invalidation": _stored(one["invalidation"])} for one, row in zip(recommendations, repeats, strict=True) if row is None]
             ids = iter(await self.store.record_recommendations(new))
         except (OSError, sqlite3.Error) as error:
             log.warning("The companion's recommendations couldn't be recorded: %s", error)
@@ -355,6 +368,7 @@ class Journal:
         return [
             {key: value for key, value in row.items() if key not in _OWN}
             | {
+                "invalidation": read_invalidation(row["invalidation"]),
                 "stale": bool(row["stale"]),
                 "account_only": bool(row["account_only"]),
                 "useful": None if row["useful"] is None else bool(row["useful"]),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, managementLine, newCardsToRead, panelLines, priceText, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, invalidationText, managementLine, newCardsToRead, panelLines, priceText, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import type { TickerSetups } from '../setupPanel.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
@@ -31,6 +31,8 @@ type Props = {
   calls: readonly CompanionCall[]
   // Each ticker's regime and setups (spec 70), found with no call
   setups: readonly TickerSetups[]
+  // When each card's invalidation held (Unix seconds), by its id
+  invalidated: ReadonlyMap<string, number>
   // Marks a recommendation useful or not; null unmarks it
   onMark: (card: Recommended, useful: boolean | null) => void
   onOn: (on: boolean) => void
@@ -125,12 +127,14 @@ const MARKS = [
 type CardProps = {
   card: Card
   fresh: boolean
+  // When its invalidation held, if it has
+  invalidated: number | undefined
   onMark: Props['onMark']
   // Null where nothing can read aloud
   speech: { reading: boolean; toggle: () => void } | null
 }
 
-function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
+function CompanionCard({ card, fresh, invalidated, onMark, speech }: CardProps) {
   const className = fresh ? 'companion-card companion-card-fresh' : 'companion-card'
   const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
   const label = speech?.reading ? 'Stop reading' : 'Read aloud'
@@ -155,6 +159,7 @@ function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
     ['Target', card.target],
   ] as const
   const managed = managementLine(card)
+  const condition = invalidationText(card.invalidation)
   return (
     <li className={className}>
       <CardHead card={card} title={card.action} tone={['companion-action', TONES[card.action]].filter(Boolean).join(' ')} />
@@ -172,9 +177,10 @@ function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
         </dl>
       )}
       <p>{card.why}</p>
-      {card.invalidation && (
+      {condition && (
         <p>
-          <span className="companion-note">Invalid if:</span> {card.invalidation}
+          <span className="companion-note">Invalid if:</span> {condition}
+          {invalidated !== undefined && <strong> · Invalidated at {timeET(invalidated)} ET</strong>}
         </p>
       )}
       <p className="companion-note">
@@ -334,6 +340,7 @@ export function CompanionPanel(props: Props) {
               key={card.id}
               card={card}
               fresh={fresh.has(card.id)}
+              invalidated={props.invalidated.get(card.id)}
               onMark={props.onMark}
               speech={
                 speech.supported

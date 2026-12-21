@@ -274,7 +274,7 @@ describe('buildBriefing', () => {
       time: '10:41 ET',
       price: 607,
       // What a later call needs to say the idea is invalidated
-      invalidation: '',
+      invalidation: null,
       confidence: 'low',
     })
   })
@@ -300,7 +300,7 @@ function wait(why: string): Recommendation {
     entry: null,
     stop: null,
     target: null,
-    invalidation: '',
+    invalidation: null,
     rule: '',
     confidence: 'low',
     why,
@@ -689,7 +689,7 @@ describe('spokenText', () => {
         entry: 600,
         stop: 598.5,
         target: null,
-        invalidation: '5m close below 599',
+        invalidation: { level: 599, side: 'below', label: '5m close below 599' },
         rule: 'E2',
         confidence: 'medium',
         why: 'Bounce off the VWAP.',
@@ -698,6 +698,11 @@ describe('spokenText', () => {
     expect(spokenText(card)).toBe(
       'SPY. Open Long. Entry 600.00. Stop 598.50. Bounce off the VWAP. Invalid if: 5m close below 599.',
     )
+  })
+
+  it('reads the words of a row from before the invalidation was data', () => {
+    const [card] = cardsOf('SPY', 600, 0, [{ ...wait('Flat.'), invalidation: '5m close below 599' }])
+    expect(spokenText(card)).toBe('SPY. Wait. Flat. Invalid if: 5m close below 599.')
   })
 
   it("reads a reply's text, with its title unless it was a question", () => {

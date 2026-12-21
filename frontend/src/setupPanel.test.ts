@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ShownChart } from './alerts.ts'
 import type { Detection, Setup, Signal } from './detectors.ts'
-import { detectorCharts, detectorContext, setupLines } from './setupPanel.ts'
+import { cardsOf, replyCard } from './companion.ts'
+import { detectorCharts, detectorContext, invalidatedCards, setupLines } from './setupPanel.ts'
 
 const at = (time: string) => Date.parse(`2026-12-16T${time}:00-05:00`) / 1000
 
@@ -110,5 +111,28 @@ describe('setupLines', () => {
       regime: null,
       lines: ['Setups need a 1m, 2m or 5m chart'],
     })
+  })
+})
+
+describe('invalidatedCards', () => {
+  const candles = [{ time: at('10:00'), open: 100, high: 100.5, low: 98.5, close: 99, volume: 1 }]
+  const said = (symbol: string, invalidation: Signal['invalidation'] | string | null) =>
+    cardsOf(symbol, 100, at('10:00') * 1000, [
+      { action: 'Open Long', entry: 100, stop: 99, target: 102, invalidation, rule: 'E1', confidence: 'low', why: 'x' },
+    ])[0]
+  const below = { level: 100, side: 'below', label: '5m close below 100' } as const
+
+  it('says when each card’s invalidation held, on its ticker’s source chart', () => {
+    const held = said('SPY', below)
+    const others = [
+      said('SPY', { ...below, side: 'above' }),
+      said('SPY', 'a row’s words'),
+      said('SPY', null),
+      // On no chart
+      said('QQQ', below),
+      replyCard('SPY', 100, at('10:00') * 1000, 'Brief', 'x', {}),
+    ]
+    const found = invalidatedCards([held, ...others], [chart('SPY', '5m')], () => candles, at('11:00'))
+    expect([...found]).toEqual([[held.id, at('10:05')]])
   })
 })

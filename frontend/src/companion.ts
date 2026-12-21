@@ -5,6 +5,7 @@
 // and saveCompanionPanel.
 
 import { alertGex, alerting, candleLevels, sideAt } from './alerts.ts'
+import type { Invalidation } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
 import { atr, openingRange, premarketLevels, rvol, type OrMinutes, type Segment } from './indicators.ts'
 import type { Interval } from './interval.ts'
@@ -22,7 +23,8 @@ export type Recommendation = {
   entry: number | null
   stop: number | null
   target: number | null
-  invalidation: string
+  // Words alone on a journal row from before it was data; null with no price condition
+  invalidation: Invalidation | string | null
   rule: string
   confidence: 'low' | 'medium' | 'high'
   why: string
@@ -613,11 +615,15 @@ export function spokenText(card: Card): string {
           card.stop !== null ? `Stop ${priceText(card.stop)}` : '',
           card.target !== null ? `Target ${priceText(card.target)}` : '',
           card.why,
-          card.invalidation && `Invalid if: ${card.invalidation}`,
+          invalidationText(card.invalidation) && `Invalid if: ${invalidationText(card.invalidation)}`,
         ]
   const sentence = (part: string) => (/[.!?:]$/.test(part) ? part : `${part}.`)
   return [...parts, card.stale ? 'Stale' : ''].filter(Boolean).map(sentence).join(' ')
 }
+
+/** An invalidation in words; '' with no price condition. */
+export const invalidationText = (invalidation: Recommendation['invalidation']) =>
+  typeof invalidation === 'string' ? invalidation : (invalidation?.label ?? '')
 
 /** How long the newest card is told apart. */
 export const FRESH_MS = 30_000

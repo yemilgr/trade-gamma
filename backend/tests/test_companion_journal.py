@@ -260,6 +260,25 @@ def test_a_price_that_is_a_holdings_average_is_shown_but_not_recorded(app, ib):
     assert (shown["stop"], row["stop"], row["target"]) == (598.37, None, 600.5)
 
 
+def test_an_invalidation_at_a_holdings_average_is_shown_but_not_recorded(app, ib):
+    ib.set_holding(Stock("SPY", "SMART", "USD", conId=756733), 100, market_price=599.9, average_cost=598.3721)
+    at_average = {"level": 598.37, "side": "below", "label": "5m close below 598.37"}
+    client, _ = app(answer_with({**TAKE_PARTIAL, "invalidation": at_average}))
+
+    [shown] = analyze(client)
+    [row] = journal(client)
+    assert (shown["invalidation"], row["invalidation"]) == (at_average, None)
+
+
+@pytest.mark.parametrize(("stored", "read"), [("5m close below 599", "5m close below 599"), ("", None)])
+def test_a_row_from_before_the_invalidation_was_data_still_reads(app, db_path, stored, read):
+    client, _ = app()
+    analyze(client)
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE recommendation SET invalidation = ?", (stored,))
+    assert journal(client)[0]["invalidation"] == read
+
+
 # The management measured (spec 70): 100 SPY shares at 598, the price 599.9,
 # a stop 1 under it and a take profit 2 over it, so R is 1
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
@@ -450,3 +469,12 @@ def test_a_journal_from_before_gets_the_new_columns(app, db_path):
     client, _ = app()
     [recorded] = analyze(client)
     assert journal(client)[0]["id"] == recorded["id"] is not None
+
+
+def test_a_repeat_of_a_row_from_before_the_invalidation_was_data_reads(app, db_path):
+    client, _ = app()
+    [first] = analyze(client)
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE recommendation SET invalidation = '5m close below 599'")
+    [again] = analyze(client)
+    assert (again["id"], again["times"], again["invalidation"]) == (first["id"], 2, "5m close below 599")

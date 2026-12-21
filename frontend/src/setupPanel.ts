@@ -3,10 +3,11 @@
 // candles don't have. Pure.
 
 import { sourceChart, watchedCharts, type ShownChart, type WatchedChart } from './alerts.ts'
-import type { Detection, DetectorContext, Setup } from './detectors.ts'
+import type { Card } from './companion.ts'
+import { invalidatedAt, type Detection, type DetectorContext, type Setup } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
 import { timeET } from './time.ts'
-import type { Metric, MetricProfile } from './types.ts'
+import type { Candle, Metric, MetricProfile } from './types.ts'
 
 /** Each ticker's source chart: among the live ones, or in a replay, among those showing its session. */
 export function detectorCharts(charts: readonly (ShownChart | undefined)[], replaying: boolean): WatchedChart[] {
@@ -16,6 +17,30 @@ export function detectorCharts(charts: readonly (ShownChart | undefined)[], repl
       )
     : watchedCharts(charts)
   return [...new Set(watched.map((chart) => chart.symbol))].map((symbol) => sourceChart(watched, symbol)!)
+}
+
+/**
+ * When each card's invalidation held, by its id, on the confirmation candles
+ * of its ticker's source chart by now (Unix seconds): none for a ticker on no
+ * live chart.
+ */
+export function invalidatedCards(
+  cards: readonly Card[],
+  charts: readonly (ShownChart | undefined)[],
+  candlesOf: (index: number) => readonly Candle[],
+  now: number,
+): Map<string, number> {
+  const sources = detectorCharts(charts, false)
+  const held = new Map<string, number>()
+  for (const card of cards) {
+    if (card.kind !== 'recommendation' || typeof card.invalidation !== 'object' || !card.invalidation) continue
+    const source = sources.find((chart) => chart.symbol === card.symbol)
+    if (!source) continue
+    const { index, interval } = source
+    const time = invalidatedAt(card.invalidation, candlesOf(index), interval, now, card.time / 1000)
+    if (time !== null) held.set(card.id, time)
+  }
+  return held
 }
 
 // What of a GEX profile the detectors take

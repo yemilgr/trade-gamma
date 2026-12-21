@@ -13,7 +13,7 @@ from typing import Annotated, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, ValidationError
 
 from .companion_holdings import as_told, executions_of, exits_followed, holdings_of
-from .companion_journal import Journal
+from .companion_journal import Journal, read_invalidation
 from .config import Config
 from .models import ET
 
@@ -114,12 +114,21 @@ class Question(BaseModel):
     earlier: list[Exchange] = []
 
 
+class Invalidation(BaseModel):
+    """What undoes a recommendation: a candle closing on that side of the
+    level, a price of the ticker or the VWAP, which moves (spec 70)."""
+
+    level: FiniteFloat | Literal["VWAP"]
+    side: Literal["above", "below"]
+    label: str
+
+
 class Recommendation(BaseModel):
     action: Literal["Wait", "Open Long", "Open Short", "Take partial", "Close", "Move stop"]
     entry: FiniteFloat | None
     stop: FiniteFloat | None
     target: FiniteFloat | None
-    invalidation: str
+    invalidation: Invalidation | None
     rule: str
     confidence: Literal["low", "medium", "high"]
     why: str
@@ -158,6 +167,8 @@ class Recorded(Recommendation):
     None if it couldn't be written there."""
 
     id: int | None = None
+    # A repeat's is its card's, which may be from before it was data: words alone
+    invalidation: Invalidation | str | None
     # How many times it has been said; past 1 it repeats a card already made
     # (spec 70), and then when it was last said and first, and the price then
     times: int = 1
@@ -199,7 +210,7 @@ INSTRUCTIONS = f"""You are an intraday trading companion. You only advise: you c
 Judge the market briefing strictly by the user's playbook and cite the id of the rule you apply. Never propose a quantity.
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
 {STOPS}Never invent data the briefing says is missing or stale. Answer in English.
-The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if".
+The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: the price condition that undoes the advice, met when a 2 or 5 minute candle closes on `side` of `level`, a price of the ticker or "VWAP"; its `label` is at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if". null with no price condition.
 `reason`: about 12 words saying why you recommend what you do, or nothing (such as "no rule applies: price between levels"). Always give it, with an empty list too.
 Your words (why, invalidation, reason) are kept: never say in them a holding's quantity, average price or P&L, nor an execution's price.
 `holding`: for Take partial, Close and Move stop, the `contract` of the holding it is about, exactly as `holdings` names it; null otherwise.
@@ -231,7 +242,7 @@ NOTHING_TO_DO = Recommendation(
     entry=None,
     stop=None,
     target=None,
-    invalidation="",
+    invalidation=None,
     rule="",
     confidence="low",
     why="No playbook rule applies now.",
@@ -275,7 +286,8 @@ def _noted(recommendation: Recommendation, recommendation_id: int | None, repeat
     if repeat is None:
         return Recorded(**recommendation.model_dump(), id=recommendation_id)
     return Recorded(
-        **{name: repeat[name] for name in Recommendation.model_fields},
+        **{name: repeat[name] for name in Recommendation.model_fields if name != "invalidation"},
+        invalidation=read_invalidation(repeat["invalidation"]),
         id=recommendation_id,
         times=repeat["times"],
         last_time=repeat["last_time"],
@@ -302,6 +314,10 @@ def _as_recorded(recommendation: Recommendation, briefing: Briefing) -> dict:
     kept = recommendation.model_dump()
     for name in ("entry", "stop", "target"):
         kept[name] = unless_average(kept[name])
+    condition = kept["invalidation"]
+    # Its label says the price too, so all of it goes
+    if condition and condition["level"] != "VWAP" and unless_average(condition["level"]) is None:
+        kept["invalidation"] = None
     named = [held for held in briefing.holdings or [] if held["contract"] == recommendation.holding]
     followed = exits_followed(named or briefing.holdings, briefing.price)
     if recommendation.action in ON_A_HOLDING and followed:

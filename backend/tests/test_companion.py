@@ -19,7 +19,7 @@ TAKE_PARTIAL = {
     "entry": None,
     "stop": None,
     "target": 600.5,
-    "invalidation": "A 5m close back under 599.",
+    "invalidation": {"level": 599.0, "side": "below", "label": "5m close below 599"},
     "rule": "S1",
     "confidence": "medium",
     "why": "Price reached the first level against.",
@@ -131,6 +131,35 @@ def test_a_blank_or_huge_playbook_isnt_saved(serve, ports, db_path, text):
 def test_a_fenced_answer_is_read(analyze):
     response = analyze(FakeEngine(f"```json\n{answer_with(TAKE_PARTIAL)}\n```"))
     assert recommended(response.json()) == [TAKE_PARTIAL]
+
+
+@pytest.mark.parametrize(
+    "invalidation",
+    [
+        {"level": "VWAP", "side": "above", "label": "5m close above VWAP"},
+        {"level": 598.5, "side": "below", "label": "5m close below 598.50"},
+        # No price condition
+        None,
+    ],
+)
+def test_an_invalidation_is_a_level_and_a_side_or_none(analyze, invalidation):
+    response = analyze(FakeEngine(answer_with({**TAKE_PARTIAL, "invalidation": invalidation})))
+    [given] = recommended(response.json())
+    assert given["invalidation"] == invalidation
+
+
+@pytest.mark.parametrize(
+    "invalidation",
+    [
+        "5m close below 599",
+        {"level": "EMA", "side": "below", "label": "5m close below EMA"},
+        {"level": 599, "side": "under", "label": "5m close below 599"},
+        {"level": 599, "label": "5m close below 599"},
+        {"level": 599, "side": "below"},
+    ],
+)
+def test_an_invalidation_of_another_shape_cant_be_read(analyze, invalidation):
+    assert analyze(FakeEngine(answer_with({**TAKE_PARTIAL, "invalidation": invalidation}))).status_code == 502
 
 
 @pytest.mark.parametrize(
