@@ -1,0 +1,9 @@
+{
+  // The Node scripts over the app's pure modules (spec 70's test bench)
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.scripts.tsbuildinfo",
+    "types": ["node", "vite/client"]
+  },
+  "include": ["scripts"]
+}

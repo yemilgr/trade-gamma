@@ -211,6 +211,45 @@ CREATE TABLE IF NOT EXISTS companion_call (
 );
 CREATE INDEX IF NOT EXISTS companion_call_session ON companion_call (session_date);
 
+-- The test bench's runs (spec 70), apart from the journal: what each ran
+-- with, and each setup it confirmed. answer is the model's, if it was asked
+CREATE TABLE IF NOT EXISTS bench_run (
+  id       INTEGER PRIMARY KEY,
+  time     TEXT NOT NULL,
+  playbook TEXT NOT NULL,
+  variants TEXT NOT NULL,
+  engine   TEXT,
+  tickers  TEXT NOT NULL,
+  sessions TEXT NOT NULL,
+  missing  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bench_setup (
+  id           INTEGER PRIMARY KEY,
+  run_id       INTEGER NOT NULL REFERENCES bench_run (id),
+  symbol       TEXT NOT NULL,
+  session_date TEXT NOT NULL,
+  rule         TEXT NOT NULL,
+  direction    TEXT NOT NULL,
+  time         INTEGER NOT NULL,
+  level_name   TEXT NOT NULL,
+  level_price  REAL NOT NULL,
+  entry        REAL NOT NULL,
+  stop         REAL NOT NULL,
+  target       REAL,
+  regime       TEXT,
+  blocked      TEXT NOT NULL,
+  repeated     INTEGER NOT NULL,
+  result_r     REAL,
+  mfe_r        REAL,
+  mae_r        REAL,
+  first_touch  TEXT,
+  ended        TEXT,
+  exit_time    INTEGER,
+  answer       TEXT
+);
+CREATE INDEX IF NOT EXISTS bench_setup_run ON bench_setup (run_id);
+
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -283,6 +322,14 @@ class Store:
         """Every snapshot recorded of symbol in a session, its id and when it
         was taken, oldest first: what a replay goes through."""
         return await asyncio.to_thread(self._snapshots_of, symbol, session)
+
+    async def candle_symbols(self, interval: str) -> list[str]:
+        """The tickers with cached candles at interval, in order."""
+        return await asyncio.to_thread(self._candle_symbols, interval)
+
+    async def save_bench_run(self, run: dict, setups: list[dict]) -> int:
+        """Record a run of the test bench with its setups, and return its id."""
+        return await asyncio.to_thread(self._save_bench_run, run, setups)
 
     async def save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
         """Record the groups of trades (liquidity.py) of symbol in a session."""
@@ -583,6 +630,28 @@ class Store:
             | ({"premarket": True} if pre else {})
             for t, o, h, low, c, v, pre in found
         ]
+
+    def _candle_symbols(self, interval: str) -> list[str]:
+        with closing(self._connect()) as db:
+            found = db.execute(
+                "SELECT DISTINCT symbol FROM candle WHERE interval = ? ORDER BY symbol", (interval,)
+            ).fetchall()
+        return [symbol for [symbol] in found]
+
+    def _save_bench_run(self, run: dict, setups: list[dict]) -> int:
+        with closing(self._connect()) as db, db:
+            run_id = db.execute(
+                f"INSERT INTO bench_run ({', '.join(run)}) VALUES ({', '.join('?' * len(run))})",
+                tuple(run.values()),
+            ).lastrowid
+            assert run_id is not None
+            for setup in setups:
+                row = {"run_id": run_id} | setup
+                db.execute(
+                    f"INSERT INTO bench_setup ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                    tuple(row.values()),
+                )
+        return run_id
 
     def _cached_sessions(self, symbol: str, interval: str, until: date | None) -> int:
         with closing(self._connect()) as db:

@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "preview": "vite preview",
+    "bench": "node scripts/bench.ts",
     "test": "vitest run"
   },
   "dependencies": {

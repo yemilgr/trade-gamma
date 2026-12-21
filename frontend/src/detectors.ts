@@ -125,8 +125,8 @@ const CONFIRMATION: Partial<Record<Interval, Interval>> = { '1m': '2m', '2m': '2
 /** Whether a chart of this interval has a confirmation candle. */
 export const hasConfirmation = (interval: Interval): boolean => CONFIRMATION[interval] !== undefined
 
-// The candles gathered into confirmation candles, each with when it ends
-function gathered(candles: readonly Candle[], interval: Interval): ConfirmationCandle[] {
+/** The candles gathered into those of a longer interval, each with when it ends. */
+export function gathered(candles: readonly Candle[], interval: Interval): ConfirmationCandle[] {
   const length = intervalSeconds(interval)
   const out: ConfirmationCandle[] = []
   for (const candle of candles) {
@@ -165,7 +165,7 @@ function withVwap(confirmations: readonly ConfirmationCandle[], regular: readonl
 }
 
 // Whether a confirmation candle closed on the invalidation's side of its level
-function closedAcross({ level, side }: Invalidation, bar: Bar): boolean {
+export function closedAcross({ level, side }: Invalidation, bar: { close: number; vwap: number | null }): boolean {
   const price = level === 'VWAP' ? bar.vwap : level
   return price !== null && (side === 'above' ? bar.close > price : bar.close < price)
 }

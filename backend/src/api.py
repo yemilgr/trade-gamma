@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 from . import gex
 from .account import AccountStream
+from .bench import Run as BenchRun
 from .candles import INTERVALS, CandleCache, Interval, NoCandles
 from .chain import Chain, NoSpot
 from .claude_engine import ClaudeEngine
@@ -996,6 +997,43 @@ def create_app(
             "samples": await store.book_samples(symbol, session),
             "groups": await store.trade_groups(symbol, session),
         }
+
+    @app.get("/api/bench/symbols")
+    async def bench_symbols() -> list[str]:
+        """The tickers with 1-minute candles recorded: what the test bench
+        (spec 70) runs over with none given."""
+        return await store.candle_symbols("1m")
+
+    @app.get("/api/bench/candles/{symbol}")
+    async def bench_candles(symbol: str):
+        """Every 1-minute and daily candle recorded of a ticker, asking IB
+        nothing, even connected: the pre-market's too while its setting is on,
+        as the charts have them, and the sessions of history a chart loads."""
+        symbol = symbol.strip().upper()
+        every = 1_000_000
+        minutes = await store.candles(
+            symbol, "1m", every, premarket=candle_cache.premarket and not is_continuous(symbol)
+        )
+        return {
+            "minutes": candle_cache.mark(symbol, "1m", minutes),
+            "daily": candle_cache.mark(symbol, "1d", await store.candles(symbol, "1d", every)),
+            "history_sessions": candle_cache.history_sessions,
+        }
+
+    @app.post("/api/bench/runs")
+    async def bench_run(run: BenchRun):
+        """Keep a run of the test bench and its setups."""
+        row = {
+            "time": iso_utc(now()),
+            "playbook": run.playbook,
+            "variants": json.dumps(run.variants),
+            "engine": run.engine,
+            "tickers": json.dumps(run.tickers),
+            "sessions": json.dumps(run.sessions),
+            "missing": json.dumps(run.missing),
+        }
+        setups = [s.model_dump() | {"blocked": json.dumps(s.blocked)} for s in run.setups]
+        return {"id": await store.save_bench_run(row, setups)}
 
     @app.get("/api/internals")
     async def get_internals(session: date | None = None):
