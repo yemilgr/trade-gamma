@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, invalidationText, managementLine, newCardsToRead, panelLines, priceText, repeatText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { outcomeLine, panelCards, type CardState } from '../cardStates.ts'
 import type { TickerSetups } from '../setupPanel.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
@@ -33,6 +34,8 @@ type Props = {
   setups: readonly TickerSetups[]
   // When each card's invalidation held (Unix seconds), by its id
   invalidated: ReadonlyMap<string, number>
+  // Each recommendation card's state, by its id
+  states: ReadonlyMap<string, CardState>
   // Marks a recommendation useful or not; null unmarks it
   onMark: (card: Recommended, useful: boolean | null) => void
   onOn: (on: boolean) => void
@@ -49,13 +52,26 @@ const TONES: Partial<Record<Recommended['action'], string>> = {
   'Open Short': 'companion-short',
 }
 
-function CardHead({ card, title, tone }: { card: Card; title: string; tone?: string }) {
+const STATE_LABELS: Record<CardState, string> = {
+  active: 'Active',
+  taken: 'Taken',
+  invalidated: 'Invalidated',
+  expired: 'Expired',
+  superseded: 'Superseded',
+  followed: 'Followed',
+  'no longer applies': 'No longer applies',
+}
+
+type HeadProps = { card: Card; title: string; tone?: string; state?: CardState }
+
+function CardHead({ card, title, tone, state }: HeadProps) {
   const again = card.kind === 'recommendation' ? repeatText(card) : null
   return (
     <div className="companion-card-head">
       <div>
         <strong className={tone}>{title}</strong>
         {again && <span> {again}</span>}
+        {state && state !== 'active' && <em className="companion-state">{STATE_LABELS[state]}</em>}
       </div>
       <span>
         {card.symbol} {card.price !== null && priceText(card.price)} ·{' '}
@@ -129,12 +145,14 @@ type CardProps = {
   fresh: boolean
   // When its invalidation held, if it has
   invalidated: number | undefined
+  // None for a Wait, a reply, or one not worked out yet
+  state: CardState | undefined
   onMark: Props['onMark']
   // Null where nothing can read aloud
   speech: { reading: boolean; toggle: () => void } | null
 }
 
-function CompanionCard({ card, fresh, invalidated, onMark, speech }: CardProps) {
+function CompanionCard({ card, fresh, invalidated, state, onMark, speech }: CardProps) {
   const className = fresh ? 'companion-card companion-card-fresh' : 'companion-card'
   const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
   const label = speech?.reading ? 'Stop reading' : 'Read aloud'
@@ -160,9 +178,16 @@ function CompanionCard({ card, fresh, invalidated, onMark, speech }: CardProps) 
   ] as const
   const managed = managementLine(card)
   const condition = invalidationText(card.invalidation)
+  // Once it no longer stands, what came of it: what was let go too
+  const outcome = state && state !== 'active' ? outcomeLine(card) : null
   return (
     <li className={className}>
-      <CardHead card={card} title={card.action} tone={['companion-action', TONES[card.action]].filter(Boolean).join(' ')} />
+      <CardHead
+        card={card}
+        title={card.action}
+        tone={['companion-action', TONES[card.action]].filter(Boolean).join(' ')}
+        state={state}
+      />
       {prices.some(([, value]) => value !== null) && (
         <dl className="companion-prices">
           {prices.map(
@@ -191,6 +216,7 @@ function CompanionCard({ card, fresh, invalidated, onMark, speech }: CardProps) 
         <p className="companion-note">From the account alone: {card.symbol} is on no live chart</p>
       )}
       {managed && <p>{managed}</p>}
+      {outcome && <p>{outcome}</p>}
       {stale}
       <div className="companion-marks">
         {card.journalId !== null &&
@@ -208,6 +234,46 @@ function CompanionCard({ card, fresh, invalidated, onMark, speech }: CardProps) 
         {read}
       </div>
     </li>
+  )
+}
+
+type CardsProps = {
+  cards: readonly Card[]
+  states: ReadonlyMap<string, CardState>
+  // Those just arrived, to highlight
+  fresh: ReadonlySet<string>
+  render: (card: Card) => ReactNode
+}
+
+/** The active cards under Now, the rest folded under Earlier today. */
+function Cards({ cards, states, fresh, render }: CardsProps) {
+  const { now, earlier } = panelCards(cards, states)
+  const [open, setOpen] = useState(false)
+  // A card with no state that just arrived is what the user asked for: unfolded to show it
+  const arrived = earlier
+    .filter((card) => fresh.has(card.id) && !states.has(card.id))
+    .map((card) => card.id)
+    .join()
+  const [shownFor, setShownFor] = useState('')
+  if (arrived !== shownFor) {
+    setShownFor(arrived)
+    if (arrived) setOpen(true)
+  }
+  return (
+    <div className="companion-cards">
+      {now.length > 0 && (
+        <section aria-label="Now">
+          <h3 className="companion-group">Now</h3>
+          <ul>{now.map(render)}</ul>
+        </section>
+      )}
+      {earlier.length > 0 && (
+        <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+          <summary className="companion-group">Earlier today ({earlier.length})</summary>
+          <ul>{earlier.map(render)}</ul>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -334,13 +400,17 @@ export function CompanionPanel(props: Props) {
       {cards.length === 0 ? (
         <p className="companion-note companion-empty">No recommendations yet today.</p>
       ) : (
-        <ul className="companion-cards">
-          {cards.map((card) => (
+        <Cards
+          cards={cards}
+          states={props.states}
+          fresh={fresh}
+          render={(card) => (
             <CompanionCard
               key={card.id}
               card={card}
               fresh={fresh.has(card.id)}
               invalidated={props.invalidated.get(card.id)}
+              state={props.states.get(card.id)}
               onMark={props.onMark}
               speech={
                 speech.supported
@@ -348,8 +418,8 @@ export function CompanionPanel(props: Props) {
                   : null
               }
             />
-          ))}
-        </ul>
+          )}
+        />
       )}
       <div className="companion-foot">
         <form className="companion-ask" onSubmit={(event) => void send(event)}>

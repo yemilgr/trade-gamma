@@ -1,5 +1,5 @@
-// The companion panel's setups (spec 70, ADR 0029) and which cards are
-// invalidated: the detectors run over each ticker's source chart, asking no
+// The companion panel's setups (spec 70, ADR 0029), which cards are
+// invalidated and each card's state: the detectors run over each ticker's source chart, asking no
 // model, in the replay at its clock. They are
 // worked out again from the session's first candle each time, with the GEX
 // that was recorded by each candle's close, so a reload says the same.
@@ -7,16 +7,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { alertDay, type ShownChart } from './alerts.ts'
 import { fetchProfile, fetchSnapshots } from './api.ts'
+import { cardStates, type CardState } from './cardStates.ts'
 import type { Card } from './companion.ts'
 import { rangeOf } from './companionEvents.ts'
 import { detect, hasConfirmation, liveWalls } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
+import type { FillMark } from './fillMarks.ts'
 import { atr } from './indicators.ts'
 import type { ChartConfig } from './layout.ts'
 import { snapshotAt, type SnapshotAt } from './replay.ts'
 import { detectorCharts, detectorContext, invalidatedCards, setupLines, type TickerSetups } from './setupPanel.ts'
 import { candleSession } from './time.ts'
-import type { BookSample, Candle, Profile } from './types.ts'
+import type { TickersData } from './tickerData.ts'
+import type { AccountMessage, BookSample, Candle, Profile } from './types.ts'
 import type { ChartReplay } from './useReplay.ts'
 
 // How often the candles are looked at
@@ -34,15 +37,27 @@ type Args = {
   replay: ChartReplay | null
   // The companion's, the day's
   cards: readonly Card[]
+  // What their states are told from
+  fills: readonly FillMark[]
+  account: AccountMessage | null
+  tickers: TickersData
 }
 
-export function useSetups(args: Args): { setups: TickerSetups[]; invalidated: ReadonlyMap<string, number> } {
+type Found = {
+  setups: TickerSetups[]
+  invalidated: ReadonlyMap<string, number>
+  // Each recommendation card's state, by its id
+  states: ReadonlyMap<string, CardState>
+}
+
+export function useSetups(args: Args): Found {
   const latest = useRef(args)
   useEffect(() => {
     latest.current = args
   })
   const [shown, setShown] = useState<TickerSetups[]>([])
   const [invalidated, setInvalidated] = useState<ReadonlyMap<string, number>>(new Map())
+  const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map())
   // What was asked of the backend: each session's snapshots, and each profile (null: it failed)
   const [cache] = useState(() => ({
     snapshots: new Map<string, { at: number; found: SnapshotAt[] | null }>(),
@@ -92,6 +107,28 @@ export function useSetups(args: Args): { setups: TickerSetups[]; invalidated: Re
       // The cards are of today's live prices, which a replay's candles are not
       const held = replay ? new Map<string, number>() : invalidatedCards(cards, charts, candlesOf, now)
       setInvalidated((before) => (JSON.stringify([...before]) === JSON.stringify([...held]) ? before : held))
+      // Not while replaying: the states stay as they were live
+      if (!replay) {
+        const { fills, account, tickers } = latest.current
+        const sources = detectorCharts(charts, false)
+        const sourceOf = (symbol: string) => sources.find((chart) => chart.symbol === symbol)
+        const worked = cardStates(cards, {
+          now: now * 1000,
+          fills,
+          account,
+          candlesOf: (symbol) => {
+            const source = sourceOf(symbol)
+            return source ? { candles: candlesOf(source.index), interval: source.interval } : null
+          },
+          atr: (symbol) => {
+            const source = sourceOf(symbol)
+            return source ? atr(dailyOf(source.index), candlesOf(source.index)) : null
+          },
+          price: (symbol) => tickers[symbol]?.spot ?? null,
+          invalidated: held,
+        })
+        setStates((before) => (JSON.stringify([...before]) === JSON.stringify([...worked]) ? before : worked))
+      }
       const found = detectorCharts(charts, replay !== null).map(({ index, symbol, interval }): TickerSetups => {
         if (!hasConfirmation(interval)) return setupLines(symbol, null)
         const loading = cache.last.get(symbol) ?? { symbol, regime: null, lines: ['Loading…'] }
@@ -152,5 +189,5 @@ export function useSetups(args: Args): { setups: TickerSetups[]; invalidated: Re
     [session, cache],
   )
 
-  return { setups: shown, invalidated }
+  return { setups: shown, invalidated, states }
 }

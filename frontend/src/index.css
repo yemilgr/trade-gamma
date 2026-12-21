@@ -4636,8 +4636,32 @@ tr:hover .account-close button:disabled {
   min-height: 0;
   margin: 0;
   padding: 0;
-  list-style: none;
   overflow-y: auto;
+}
+
+.companion-cards ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.companion-group {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+summary.companion-group {
+  cursor: pointer;
+}
+
+.companion-state {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-style: normal;
 }
 
 .companion-card {

@@ -1567,7 +1567,7 @@ function App() {
     onHolding: noticeAlert,
   })
   // The setups its panel shows (spec 70), in the replay too
-  const { setups, invalidated } = useSetups({
+  const { setups, invalidated, states: cardStates } = useSetups({
     open: companionPanel.open,
     charts: reports,
     configs: layout.charts,
@@ -1577,6 +1577,9 @@ function App() {
     drawingsOf,
     replay: replay.chart,
     cards: companion.cards,
+    fills: fillMarks,
+    account,
+    tickers,
   })
   // After the machine slept, or the page was out of sight a while, the charts
   // may have missed candles: load them again
@@ -2621,6 +2624,7 @@ function App() {
           calls={companion.calls}
           setups={setups}
           invalidated={invalidated}
+          states={cardStates}
           onMark={companion.mark}
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}
