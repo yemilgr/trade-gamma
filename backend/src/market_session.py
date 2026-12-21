@@ -99,6 +99,8 @@ class MarketClock:
     async def _known_hours(self, now: datetime):
         """The regular and extended hours IB lists, None (with a WARNING) if
         it fails to within HOURS_SECONDS."""
+        if not getattr(self.contracts.ib, "upstream_available", True):
+            return None
         asked = asyncio.ensure_future(self._hours(now))
         await asyncio.wait({asked}, timeout=HOURS_SECONDS)
         if not asked.done():

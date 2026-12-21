@@ -888,3 +888,19 @@ async def test_once_stopped_the_orders_events_are_not_listened_to(ib, stream, me
     await asyncio.sleep(0.05)
 
     assert len(messages) == sent
+
+
+async def test_upstream_pause_preserves_account_and_resumes_polling(ib, stream, messages, clock):
+    await stream.start()
+    count = ib.open_orders_requests
+    ib.upstream_available = False
+    stream.interrupt()
+    assert messages[-1]["stale"]
+    await stream.refresh_orders()
+    assert ib.open_orders_requests == count
+    ib.upstream_available = True
+    stream.resume()
+    await asyncio.sleep(0)
+    clock.advance(account.ORDERS_POLL_SECONDS)
+    await until(lambda: ib.open_orders_requests > count and not messages[-1]["stale"])
+    stream.stop()

@@ -745,3 +745,15 @@ async def test_loading_a_ticker_outside_hours_takes_a_frozen_snapshot_if_its_rec
     await until(lambda: profiles(client))
     latest = await store.load("SPY", "latest")
     assert latest.data_mode == "frozen"
+
+
+async def test_upstream_outage_skips_cycle_until_restored(ib, scheduler, watchlist):
+    watchlist.append("SPY")
+    trading(ib, "SPY")
+    before = requests(ib)
+    ib.upstream_available = False
+    await scheduler._check_and_cycle()
+    assert requests(ib) == before
+    ib.upstream_available = True
+    await scheduler._check_and_cycle()
+    assert requests(ib) != before

@@ -386,3 +386,14 @@ async def test_lookups_of_the_same_con_id_at_once_share_the_request(ib):
 
     assert first is second
     assert ib.qualify_requests == ["conId 7"]
+
+
+async def test_concurrent_future_resolution_uses_one_known_exchange(ib, clock):
+    ib.add_future("MES")
+    contracts = Contracts(ib, 3, 2, now=clock.now)
+    front, underlying, again = await asyncio.gather(
+        contracts.future("MES1!"), contracts.underlying("MES1!", future=True), contracts.future("MES1!")
+    )
+    assert front is again
+    assert underlying.conId == front.contract.conId
+    assert ib.qualify_requests.count("MES") == 1

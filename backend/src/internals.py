@@ -9,6 +9,7 @@ import asyncio
 import logging
 import math
 import sqlite3
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
@@ -90,9 +91,9 @@ INDICES = tuple(
         ("VOL", {"bid": "up_vol", "ask": "down_vol"}),
     )
 )
-# TICK and TRIN, followed while somebody watches; and ADD and VOLD, recorded
+# TICK and TRIN streamed to watchers; ADD, VOLD and TRIN recorded
 STREAMED = tuple(index for index in INDICES if index.has_history)
-RECORDED = tuple(index for index in INDICES if not index.has_history)
+RECORDED = tuple(index for index in INDICES if "tick" not in index.fields.values())
 RECORDED_FIELDS = tuple(dict.fromkeys(f for index in RECORDED for f in index.fields.values()))
 SYMBOLS = frozenset(index.symbol for index in INDICES)
 
@@ -215,7 +216,8 @@ class _Lines:
         missing = [i for i in self.indices if i.symbol not in done]
         opening = self._opening is not None and not self._opening.done()
         now = self.now()
-        if self.up and missing and not opening and now >= self._retry_at:
+        if (self.up and getattr(self.subscriptions.ib, "upstream_available", True)
+                and missing and not opening and now >= self._retry_at):
             self._retry_at = now + RETRY
             self._opening = asyncio.create_task(self._open(missing))
 
@@ -240,10 +242,14 @@ class _Lines:
         self.up = False
         self._refused.clear()
         self._unknown.clear()
+        self.pause()
+
+    def pause(self):
         for line in self._held.values():
             line.since = None
         if self._opening is not None:
             self._opening.cancel()
+        self._retry_at = NEVER
 
     def since(self, symbol: str) -> datetime | None:
         """Since when an index's line is followed without a gap, None if it
@@ -304,11 +310,13 @@ class _Lines:
             return
         self._drop(index.symbol)
         handler = partial(self._on_update, index)
+        shared = self.subscriptions.level_1_of(contract) is not None
         ticker = self.subscriptions.hold_level_1(contract)
-        # ib_async hands out the same ticker each time, with the values it had
-        # when the line was last held
-        for sent in index.fields:
-            setattr(ticker, sent, math.nan)
+        # A newly opened line can still have old values in ib_async. A shared
+        # line is already live and must retain the other consumer’s values.
+        if not shared:
+            for sent in index.fields:
+                setattr(ticker, sent, math.nan)
         ticker.updateEvent += handler
         line = self._held[index.symbol] = _Line(contract, ticker, handler)
         line.since = self.now()
@@ -355,7 +363,7 @@ def _merged(before: dict[int, Values], after: dict[int, Values]) -> dict[int, Va
 
 
 class _Recorder:
-    """The ADD and VOLD of each minute, followed and recorded while the market
+    """The ADD, VOLD and TRIN of each minute, followed and recorded while the market
     is open, whoever watches.
 
     A minute has what was heard in it, never a value carried over: one with
@@ -417,7 +425,8 @@ class _Recorder:
         heard = self._heard.get(at, {})
         if at != _minute_of(self.now()):
             return heard
-        before = {of: v for of, (minute, v) in self._latest.items() if minute == at - MINUTE}
+        before = {of: v for of, (minute, v) in self._latest.items()
+                  if minute == at - MINUTE and of[1] != "trin"}
         return before | heard
 
     @property
@@ -428,7 +437,8 @@ class _Recorder:
     async def look(self):
         """One look at the clock: hold the lines if the market is open, or let
         go of them, and write what was heard if it's time to."""
-        if self.lines.up and _minute_of(self.now()) != self._hours.read_in:
+        if (self.lines.up and getattr(self.lines.subscriptions.ib, "upstream_available", True)
+                and _minute_of(self.now()) != self._hours.read_in):
             await self._hours.read()
         if self._hours.open_at(self.now()):
             self.lines.hold()
@@ -480,13 +490,14 @@ class _Recorder:
         minutes: dict[int, Values] = {}
         for row in rows:
             minutes.setdefault(row["time"], {}).update(
-                {(row["market"], f): row[f] for f in RECORDED_FIELDS if row[f] is not None}
+                {(row["market"], f): row[f] for f in RECORDED_FIELDS if row.get(f) is not None}
             )
         return minutes
 
     def _on_update(self, index: InternalIndex, ticker: Ticker):
-        """IB sent something of an index: keep its two values, never one
-        without the other."""
+        """Keep the values heard together from an index."""
+        if not getattr(self.lines.subscriptions.ib, "upstream_available", True):
+            return
         heard = {
             (index.market, field): _reading(field, getattr(ticker, sent))
             for sent, field in index.fields.items()
@@ -511,8 +522,8 @@ class Internals:
 
     `session` gives those of a session, from IB's history and what was heard
     live. Who watches is sent the minute in progress as it changes, at most
-    once a second, and each minute once as it ends; the Level 1 lines of TICK
-    and TRIN are held only while somebody does. From start to stop, ADD and
+    once a second, and each minute once as it ends; the Level 1 line of TICK
+    is held only while somebody does. From start to stop, TRIN, ADD and
     VOLD are recorded in store whoever watches."""
 
     def __init__(
@@ -535,10 +546,13 @@ class Internals:
         # What IB answered, by index and session, and the requests in progress
         self._histories: dict[tuple[str, date], _History] = {}
         self._asking: dict[tuple[str, date], asyncio.Task[_History]] = {}
+        self._history_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         # Why IB refused an index's history, by its symbol
         self._no_history: dict[str, Refusal] = {}
         # The indices whose history IB answered with another error
         self._history_errors: set[str] = set()
+        self._no_data: set[str] = set()
+        self._empty_attempts: dict[tuple[str, date], int] = {}
         self._listeners: set[Listener] = set()
         self._looking: asyncio.Task | None = None
         # The live TICK and TRIN of each minute, and the last of each, which the
@@ -560,7 +574,7 @@ class Internals:
         self.ib.errorEvent += self._on_error
 
     def start(self):
-        """Record ADD and VOLD from now on, whoever watches."""
+        """Record ADD, VOLD and TRIN from now on, whoever watches."""
         self._recorder.start()
 
     def watch(self, listener: Listener):
@@ -583,9 +597,23 @@ class Internals:
         self._lines.interrupt()
         self._forget()
         self._no_history.clear()
+        self._empty_attempts.clear()
         for key, history in self._histories.items():
             if history.failed:
                 self._histories[key] = history._replace(asked=NEVER, failed=False)
+
+    def pause(self):
+        """The upstream connection failed, but the live subscriptions still exist."""
+        if self._minute is not None:
+            for field in self._carried:
+                self._live[self._minute].pop(field, None)
+        self._carried.clear()
+        self._forget()
+        self._lines.pause()
+        self._recorder.lines.pause()
+        self._recorder._latest.clear()
+        for task in self._asking.values():
+            task.cancel()
 
     def stop(self):
         """Let go of everything."""
@@ -610,11 +638,16 @@ class Internals:
         if symbol not in SYMBOLS:
             return
         if refusal is None:
-            if code == HISTORY_ERROR and "no data" not in message.lower():
-                self._history_errors.add(symbol)
+            if code == HISTORY_ERROR:
+                if "no data" in message.lower():
+                    self._no_data.add(symbol)
+                else:
+                    self._history_errors.add(symbol)
             return
-        if any(symbol == index.symbol for index in RECORDED):
+        if code != HISTORY_ERROR and any(symbol == index.symbol for index in RECORDED):
             news = self._recorder.lines.refuse(symbol, refusal)
+            if self._listeners and any(symbol == index.symbol for index in STREAMED):
+                news = self._lines.refuse(symbol, refusal) or news
         elif code != HISTORY_ERROR and self._listeners:
             news = self._lines.refuse(symbol, refusal)
         else:
@@ -627,13 +660,14 @@ class Internals:
     async def look(self):
         """One look at the clock: send the minute that ended and the one in
         progress, if it's time to, and open the lines that aren't."""
-        if self.now().astimezone(ET).date() != self._hours.day:
+        if self.now().astimezone(ET).date() != self._hours.day and getattr(self.ib, "upstream_available", True):
             await self._read_hours()
         now = self.now()
         self._drop_quiet(now)
         self._turn(now)
         self._send_progress(now)
-        if self._lines.up and _minute_of(now) != self._hours.read_in:
+        if (self._lines.up and getattr(self.ib, "upstream_available", True)
+                and _minute_of(now) != self._hours.read_in):
             await self._read_hours()
         self._lines.hold()
 
@@ -647,6 +681,8 @@ class Internals:
     def _on_update(self, index: InternalIndex, ticker: Ticker):
         """IB sent something of an index: keep its values, if it's in the
         session (the pre-market's mean nothing)."""
+        if not getattr(self.ib, "upstream_available", True):
+            return
         now = self.now()
         for sent, field in index.fields.items():
             value = _reading(field, getattr(ticker, sent))
@@ -786,7 +822,7 @@ class Internals:
 
     def _notice(self, day: date | None) -> Notice | None:
         """Why some of a day's are missing, None if nothing is known of it."""
-        if not self._lines.up:
+        if not self._lines.up or not getattr(self.ib, "upstream_available", True):
             return "disconnected"
         refused = {
             *self._no_history.values(),
@@ -820,7 +856,8 @@ class Internals:
                     value = history.closes.get(at, value)
                 minute[index.market][field] = value
         for (market, field), value in (recorded | self._recorder.values(at)).items():
-            minute[market][field] = value
+            if field != "trin" or minute[market][field] is None:
+                minute[market][field] = value
         return minute
 
     def _followed(self, index: InternalIndex, day: date, history: _History) -> bool:
@@ -840,8 +877,12 @@ class Internals:
         key = (index.symbol, day)
         kept = self._histories.get(key, NO_HISTORY)
         every = HISTORY_RETRY if self._broken(index, day) else RECENT
+        attempts = self._empty_attempts.get(key, 0)
+        if attempts:
+            every = HISTORY_RETRY * min(2 ** (attempts - 1), 20)
         recent = self.now() - kept.asked < every
-        if not self._lines.up or recent or _whole(kept, close):
+        if (not self._lines.up or not getattr(self.ib, "upstream_available", True)
+                or recent or _whole(kept, close)):
             return kept
         if self._followed(index, day, kept):
             return kept
@@ -850,13 +891,25 @@ class Internals:
             task = self._asking[key] = asyncio.create_task(self._ask(index, day))
             task.add_done_callback(lambda _: self._asking.pop(key, None))
         # Shielded: a caller giving up doesn't cancel the others' request
-        return await asyncio.shield(task)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled() and not getattr(self.ib, "upstream_available", True):
+                return kept
+            raise
 
     async def _ask(self, index: InternalIndex, day: date) -> _History:
+        # IB reports historical errors by contract, so requests for different
+        # days of the same index take turns.
+        async with self._history_locks[index.symbol]:
+            return await self._ask_history(index, day)
+
+    async def _ask_history(self, index: InternalIndex, day: date) -> _History:
         key = (index.symbol, day)
         asked = self.now()
         current = day == asked.astimezone(ET).date()
         self._history_errors.discard(index.symbol)
+        self._no_data.discard(index.symbol)
         try:
             contract = await self.contracts.internal(index.symbol, index.market)
             bars = await answered(
@@ -873,9 +926,15 @@ class Internals:
         [field] = index.fields.values()
         closes = {_minute_of(one.date): _reading(field, one.close) for one in bars}
         if bars:
+            self._empty_attempts.pop(key, None)
             self._no_history.pop(index.symbol, None)
             history = _History({t: c for t, c in closes.items() if c is not None}, asked, asked)
         else:
+            if index.symbol in self._no_data:
+                attempts = self._empty_attempts.get(key, 0)
+                if attempts == 0:
+                    log.info("IB has no history of %s for %s; backing off retries", index.symbol, day)
+                self._empty_attempts[key] = min(attempts + 1, 6)
             # ib_async answers an error with no bars: what there was stays
             history = self._histories.get(key, NO_HISTORY)._replace(
                 asked=asked, failed=index.symbol in self._history_errors

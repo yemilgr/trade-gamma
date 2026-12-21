@@ -1059,3 +1059,22 @@ def test_with_nobody_watching_neither_tick_nor_trin_is_followed(api, ib):
     api.get("/api/internals")
 
     assert ib.market_data_log == []
+
+
+async def test_no_data_history_backs_off_and_retries(internals, ib, clock):
+    ib.history_refusals["TRIN-NYSE"] = (162, "HMDS query returned no data")
+    def requests():
+        return sum(r.contract.symbol == "TRIN-NYSE" for r in ib.historical_requests)
+
+    await internals.session()
+    assert requests() == 1
+    clock.advance(180)
+    await internals.session()
+    assert requests() == 2
+    clock.advance(180)
+    await internals.session()
+    assert requests() == 2
+    clock.advance(180)
+    ib.history_refusals.clear()
+    await internals.session()
+    assert requests() == 3

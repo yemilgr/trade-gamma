@@ -35,6 +35,31 @@ class CancelledQueryFilter(logging.Filter):
         return True
 
 
+class FutureDiscoveryFilter(logging.Filter):
+    """An exchange probe can legitimately return no continuous contract."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if "ContFuture(" in message and (
+            message.startswith("Error 200,") or message.startswith("Unknown contract:")
+        ):
+            record.levelno = logging.DEBUG
+            record.levelname = "DEBUG"
+        return True
+
+
+class InternalHistoryFilter(logging.Filter):
+    """An empty TRIN history is handled by the internal recorder and backoff."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if (message.startswith("Error 162,") and "HMDS query returned no data" in message
+                and ("TRIN-NYSE@NYSE" in message or "TRIN-NASD@NASDAQ" in message)):
+            record.levelno = logging.DEBUG
+            record.levelname = "DEBUG"
+        return True
+
+
 class LateAnswerFilter(logging.Filter):
     """After IB drops and comes back (Error 1100, then 1102) it can answer
     requests ib_async already ended: for a contract's details (message 10) the

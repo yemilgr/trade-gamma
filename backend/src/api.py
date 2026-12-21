@@ -574,6 +574,18 @@ def create_app(
             starting_account.add(task)
             task.add_done_callback(starting_account.discard)
 
+    def on_connectivity(available: bool):
+        if available:
+            account.resume()
+        else:
+            scheduler.interrupt()
+            account.interrupt()
+            internals.pause()
+        notify_clients(status_message(ib_status(), scheduler.market))
+
+    def ib_status() -> IbStatus:
+        return connection.status if connection.ib.upstream_available else "disconnected"
+
     async def load_settings():
         """Apply the overrides kept in the kept state, before anything starts:
         no page needs to be open for them to be in force."""
@@ -590,6 +602,7 @@ def create_app(
         await kept_state_backup.restore()
         await load_settings()
         connection.on_status.append(on_ib_status)
+        connection.on_connectivity.append(on_connectivity)
         rejections.start()
         fills.start()
         await connection.start()
@@ -611,6 +624,7 @@ def create_app(
         rejections.stop()
         fills.stop()
         connection.on_status.remove(on_ib_status)
+        connection.on_connectivity.remove(on_connectivity)
         for task in resubscribing | starting_account:
             task.cancel()
         await kept_state_backup.flush()
@@ -624,7 +638,7 @@ def create_app(
 
     # What asks IB, while it's down, is a 503 rather than an answer never coming
     def require_ib():
-        if connection.status != "connected":
+        if connection.status != "connected" or not connection.ib.upstream_available:
             raise ConnectionError("IB is disconnected")
 
     @app.exception_handler(UnknownTicker)
@@ -666,7 +680,7 @@ def create_app(
 
     @app.get("/api/health")
     def health():
-        return {"ib": connection.status, "market": scheduler.market}
+        return {"ib": ib_status(), "market": scheduler.market}
 
     @app.get("/api/market-hours")
     async def market_hours():
@@ -690,7 +704,8 @@ def create_app(
     async def reconnect_ib():
         """Try IB now instead of at the end of the wait; the status once the
         attempt has finished (connected already, nothing is done)."""
-        return {"ib": await connection.reconnect_now()}
+        await connection.reconnect_now()
+        return {"ib": ib_status()}
 
     @app.post("/api/close/{con_id}")
     async def close_holding(con_id: int, body: CloseRequest):
@@ -949,7 +964,7 @@ def create_app(
             )
         if kind == "liquidity" and symbol in INDICES:
             return JSONResponse({"error": f"{symbol} is an index: no liquidity"}, status_code=409)
-        if connection.status == "connected":
+        if ib_status() == "connected":
             await contracts.underlying(symbol)
         loaded.set(symbol, kind, True)  # type: ignore[arg-type]
 
@@ -1265,7 +1280,7 @@ def create_app(
 
         # A change of either IB's status or the market's
         def on_status(_: IbStatus | Market):
-            send(status_message(connection.status, scheduler.market))
+            send(status_message(ib_status(), scheduler.market))
 
         connection.on_status.append(on_status)
         scheduler.on_market.append(on_status)

@@ -96,3 +96,30 @@ def test_a_late_answer_to_an_ended_contract_request_is_not_an_error():
         assert LateAnswerFilter().filter(found)
     assert (late.levelno, late.levelname) == (logging.DEBUG, "DEBUG")
     assert other_message.levelno == other_error.levelno == logging.ERROR
+
+
+def test_expected_continuous_future_probe_is_debug():
+    from src.logbuffer import FutureDiscoveryFilter
+
+    for message, level in [
+        ("Error 200, reqId 1: no definition, contract: ContFuture(symbol='MES')", logging.ERROR),
+        ("Unknown contract: ContFuture(symbol='MES')", logging.WARNING),
+        ("Error 200, reqId 2: no definition, contract: Future(symbol='MES')", logging.ERROR),
+    ]:
+        entry = logging.LogRecord("ib_async.wrapper", level, __file__, 1, message, None, None)
+        assert FutureDiscoveryFilter().filter(entry)
+        assert entry.levelno == (logging.DEBUG if "ContFuture" in message else level)
+
+
+def test_empty_trin_history_is_debug_but_permission_errors_remain_errors():
+    from src.logbuffer import InternalHistoryFilter
+
+    for message, expected in [
+        ("Error 162, reqId 1: HMDS query returned no data: TRIN-NYSE@NYSE Trades", logging.DEBUG),
+        ("Error 162, reqId 2: HMDS query returned no data: TRIN-NASD@NASDAQ Trades", logging.DEBUG),
+        ("Error 162, reqId 3: HMDS query returned no data: TICK-NYSE@NYSE Trades", logging.ERROR),
+        ("Error 162, reqId 4: No market data permissions for TRIN-NYSE@NYSE", logging.ERROR),
+    ]:
+        entry = logging.LogRecord("ib_async.wrapper", logging.ERROR, __file__, 1, message, None, None)
+        assert InternalHistoryFilter().filter(entry)
+        assert entry.levelno == expected

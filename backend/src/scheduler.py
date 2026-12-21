@@ -153,7 +153,7 @@ class Scheduler:
             self._round.cancel()
 
     def _ib_up(self) -> bool:
-        return self.contracts.ib.isConnected()
+        return self.contracts.ib.isConnected() and getattr(self.contracts.ib, "upstream_available", True)
 
     async def cycle(self):
         """A snapshot of each ticker in the watchlist or loaded, in its regular

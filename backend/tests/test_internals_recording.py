@@ -19,7 +19,7 @@ from src.subscriptions import Subscriptions
 
 # The clock starts at 14:00 ET of Thursday 2026-10-22
 THURSDAY = date(2026, 10, 22)
-LINES = ["AD-NASD", "AD-NYSE", "VOL-NASD", "VOL-NYSE"]
+LINES = ["AD-NASD", "AD-NYSE", "TRIN-NASD", "TRIN-NYSE", "VOL-NASD", "VOL-NYSE"]
 
 
 def et(text: str, day: str = "2026-10-22") -> datetime:
@@ -63,7 +63,7 @@ def started(subscriptions, store, clock):
 async def internals(started, ib):
     """The internals of a backend that records, its four lines open."""
     internals = started()
-    await until(lambda: len(ib.market_data) == 4)
+    await until(lambda: len(ib.market_data) == 6)
     return internals
 
 
@@ -232,7 +232,7 @@ async def test_the_lines_are_open_from_the_open_to_the_close(started, ib, store,
     assert ib.market_data_log == []
 
     clock.at = et("09:30:00")
-    await until(lambda: len(ib.market_data) == 4)
+    await until(lambda: len(ib.market_data) == 6)
     ib.tick("AD-NYSE", bid=844.0, ask=1896.0)
     clock.at = et("15:59:58")
     await looked()
@@ -255,7 +255,7 @@ async def test_the_next_session_starts_with_nothing_of_the_last(internals, ib, s
     clock.at = et("16:00")
     await until(lambda: ib.market_data == {})
     clock.at = et("09:30", "2026-10-23")
-    await until(lambda: len(ib.market_data) == 4)
+    await until(lambda: len(ib.market_data) == 6)
     # ib_async hands out the ticker of the day before, with its values
     ib.tick("AD-NYSE", bid=12.0)
     await looked()
@@ -318,7 +318,7 @@ async def test_started_with_ib_down_it_records_once_its_back(
 
     ib.connected = True
     await subscriptions.resubscribe()
-    await until(lambda: len(ib.market_data) == 4)
+    await until(lambda: len(ib.market_data) == 6)
 
 
 async def test_stopping_lets_go_of_the_lines(internals, ib):
@@ -367,7 +367,7 @@ async def test_with_a_store_that_cant_be_read_the_rest_is_served(
 async def test_a_line_ib_refuses_is_the_notice_until_it_brings_a_value(started, ib, clock):
     ib.market_data_refusals["VOL-NYSE"] = (354, "Requested market data is not subscribed.")
     internals = started()
-    await until(lambda: len(ib.market_data) == 4)
+    await until(lambda: len(ib.market_data) == 6)
 
     assert (await internals.session())["notice"] == "subscription"
 
@@ -378,7 +378,7 @@ async def test_a_line_ib_refuses_is_the_notice_until_it_brings_a_value(started, 
 async def test_an_index_ib_doesnt_know_doesnt_stop_the_others(started, ib, clock, caplog):
     ib.unknown_symbols.add("AD-NASD")
     started()
-    await until(lambda: len(ib.market_data) == 3)
+    await until(lambda: len(ib.market_data) == 5)
     clock.advance(300)
     await looked()
 
@@ -516,14 +516,14 @@ async def test_a_minute_starts_with_the_last_values_but_records_only_its_own(
 
 def test_the_backend_records_by_itself_and_lets_go_when_it_stops(serve, ports, ib, clock):
     with serve(ports.listen(), recording=True) as api:
-        api.portal.call(until, lambda: len(ib.market_data) == 4)
+        api.portal.call(until, lambda: len(ib.market_data) == 6)
         assert sorted(ib.market_data) == LINES
         api.portal.call(lambda: ib.tick("AD-NYSE", bid=844.0, ask=1896.0))
         clock.advance(5)
         api.portal.call(looked)
         assert ad_nyse(api.get("/api/internals").json()) == [(at("14:00"), 844, 1896)]
 
-    assert sorted(ib.market_data_log[4:]) == [f"-{line}" for line in LINES]
+    assert sorted(ib.market_data_log[6:]) == [f"-{line}" for line in LINES]
 
     clock.at = et("14:00", "2026-10-23")
     ib.index_bars["TICK-NYSE"] = closes({"09:30": 7, "14:00": 8})
@@ -535,3 +535,26 @@ def test_the_backend_records_by_itself_and_lets_go_when_it_stops(serve, ports, i
     assert answer["recorded_from"] == at("14:00")
     ends = {request.endDateTime for request in ib.historical_requests}
     assert "20261022-20:00:00" in ends
+
+
+async def test_trin_recorded_without_watchers_survives_restart(internals, ib, clock, store, started):
+    ib.tick("TRIN-NYSE", last=1.25)
+    clock.advance(60)
+    await until_recorded(store, 1)
+    internals.stop()
+    restarted = started()
+    ib.history_refusals["TRIN-NYSE"] = (162, "HMDS query returned no data")
+    answer = await restarted.session()
+    minute = next(m for m in answer["minutes"] if m["time"] == at("14:00"))
+    assert minute["NYSE"]["trin"] == 1.25
+
+
+async def test_watching_trin_shares_the_recorders_line(internals, ib):
+    ib.tick("TRIN-NYSE", last=1.25)
+    listener = lambda _: None
+    internals.watch(listener)
+    await until(lambda: len(ib.market_data) == 8)
+    assert ib.market_data_log.count("+TRIN-NYSE") == 1
+    assert ib.market_data["TRIN-NYSE"].last == 1.25
+    internals.unwatch(listener)
+    assert "TRIN-NYSE" in ib.market_data

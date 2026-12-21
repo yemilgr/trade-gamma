@@ -281,3 +281,37 @@ async def test_keeps_retrying_after_a_guard_refusal(
 def test_a_historical_request_ends_at_an_instant_written_in_utc(at, sent):
     # IB refuses "20261002 16:00:00 US/Eastern" for SPX with error 10314
     assert ib_end_time(at) == sent
+
+
+async def test_upstream_outage_and_recovery_with_data_maintained(connection_to, ib):
+    connection = connection_to()
+    changes = []
+    connection.on_connectivity.append(changes.append)
+    ib.errorEvent.emit(-1, 1100, "lost", None)
+    ib.errorEvent.emit(-1, 1100, "lost", None)
+    assert not ib.upstream_available
+    ib.errorEvent.emit(-1, 1102, "maintained", None)
+    assert ib.upstream_available
+    assert changes == [False, True]
+
+
+def test_upstream_outage_is_reported_by_health_and_ib_requests_are_unavailable(serve, ports, ib):
+    with serve(ports.listen()) as client:
+        assert client.get("/api/health").json()["ib"] == "connected"
+        client.portal.call(ib.errorEvent.emit, -1, 1100, "lost", None)
+        assert client.get("/api/health").json()["ib"] == "disconnected"
+        assert client.get("/api/market-hours").status_code == 503
+        client.portal.call(ib.errorEvent.emit, -1, 1102, "maintained", None)
+        assert client.get("/api/health").json()["ib"] == "connected"
+        assert len(ib.connections) == 1
+
+
+async def test_upstream_recovery_with_data_lost_reconnects(connection_to, ib, ports):
+    connection = connection_to(ports.listen())
+    await connection.connect()
+    ib.errorEvent.emit(-1, 1100, "lost", None)
+    ib.errorEvent.emit(-1, 1101, "data lost", None)
+    assert connection.status == "disconnected"
+    await connection.connect()
+    assert connection.status == "connected"
+    assert len(ib.connections) == 2

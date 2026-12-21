@@ -62,3 +62,17 @@ async def test_the_old_samples_are_still_dropped_and_these_arent(path):
     with closing(sqlite3.connect(path)) as db:
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master")}
     assert "internal_minute" in tables and "internal_sample" not in tables
+
+
+async def test_trin_is_added_to_existing_database_without_losing_values(path):
+    path.parent.mkdir()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE internal_minute (market TEXT, session_date TEXT, time INTEGER, "
+                   "adv REAL, dec REAL, up_vol REAL, down_vol REAL, PRIMARY KEY (market, time))")
+        db.execute("INSERT INTO internal_minute VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   ("NYSE", THURSDAY.isoformat(), at("09:30"), 1, 2, 3, 4))
+    store = Store(path)
+    await store.save_internal_minutes([row("NYSE", at("09:30"), trin=1.2)])
+    assert await store.internal_minutes(THURSDAY) == [
+        row("NYSE", at("09:30"), adv=1, dec=2, up_vol=3, down_vol=4, trin=1.2)
+    ]

@@ -272,8 +272,16 @@ class AccountStream:
         cancelled: the connection that held the subscriptions is gone."""
         self._stale = True
         self._stop_polling()
+        if self._refreshing:
+            self._refreshing.cancel()
+            self._refreshing = None
         if self._message and self._message["available"]:
             self._send_state()
+
+    def resume(self):
+        """The broker restored the existing subscriptions."""
+        self._stop_polling()
+        self._polling = asyncio.create_task(self._poll_orders())
 
     async def _request(self):
         accounts = self.ib.managedAccounts()
@@ -312,6 +320,8 @@ class AccountStream:
                 self._changed()
 
     async def _poll_orders_once(self):
+        if not getattr(self.ib, "upstream_available", True):
+            return
         try:
             trades = await all_open_orders(self.ib)
         except ConnectionError as error:
@@ -322,6 +332,9 @@ class AccountStream:
         # What other applications have open, for the events to keep as they are
         self._others = [self._order_row(trade) for trade in live if not self._is_own(trade)]
         await self._poll_trades_once()
+        if self._stale:
+            self._stale = False
+            self._send_state()
 
     async def refresh_orders(self):
         """Ask IB for the orders now (after one was cancelled) and send them."""

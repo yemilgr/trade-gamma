@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS internal_minute (
   dec          REAL,
   up_vol       REAL,
   down_vol     REAL,
+  trin         REAL,
   PRIMARY KEY (market, time)
 );
 CREATE INDEX IF NOT EXISTS internal_minute_session ON internal_minute (session_date, time);
@@ -842,11 +843,11 @@ class Store:
     def _save_internal_minutes(self, minutes: list[dict]):
         with closing(self._connect()) as db, db:
             db.executemany(
-                "INSERT INTO internal_minute VALUES (?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO internal_minute (market, session_date, time, adv, dec, up_vol, down_vol, trin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (market, time) DO UPDATE SET"
                 " adv = coalesce(excluded.adv, adv), dec = coalesce(excluded.dec, dec),"
                 " up_vol = coalesce(excluded.up_vol, up_vol),"
-                " down_vol = coalesce(excluded.down_vol, down_vol)",
+                " down_vol = coalesce(excluded.down_vol, down_vol), trin = coalesce(excluded.trin, trin)",
                 [
                     (
                         m["market"],
@@ -856,6 +857,7 @@ class Store:
                         m["dec"],
                         m["up_vol"],
                         m["down_vol"],
+                        m.get("trin"),
                     )
                     for m in minutes
                 ],
@@ -865,11 +867,11 @@ class Store:
         with closing(self._connect()) as db:
             db.row_factory = sqlite3.Row
             found = db.execute(
-                "SELECT market, time, adv, dec, up_vol, down_vol FROM internal_minute"
+                "SELECT market, time, adv, dec, up_vol, down_vol, trin FROM internal_minute"
                 " WHERE session_date = ? ORDER BY time, market",
                 (session.isoformat(),),
             ).fetchall()
-        return [dict(row) for row in found]
+        return [{k: v for k, v in dict(row).items() if k != "trin" or v is not None} for row in found]
 
     def _drawings(self, symbol: str) -> list[dict]:
         with closing(self._connect()) as db:
@@ -1033,6 +1035,9 @@ class Store:
                     # Readers don't wait for a write
                     db.execute("PRAGMA journal_mode=WAL")
                     db.executescript(SCHEMA)
+                    if "trin" not in {row[1] for row in db.execute("PRAGMA table_info(internal_minute)")}:
+                        db.execute("ALTER TABLE internal_minute ADD COLUMN trin REAL")
+                        db.commit()
                     # A database from before the pre-market candles (spec 30)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(candle)")}
                     if "premarket" not in columns:

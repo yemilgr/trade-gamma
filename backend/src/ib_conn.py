@@ -218,6 +218,9 @@ class IBConnection:
         # Callers of reconnect_now() waiting for the next attempt to finish
         self._attempt_waiters: list[asyncio.Future] = []
         self.ib.disconnectedEvent += self._on_disconnected
+        self.ib.errorEvent += self._on_connectivity_error
+        self.on_connectivity: list[Callable[[bool], None]] = []
+        self.ib.upstream_available = True
 
     def apply(self, config: Config):
         """Use config from the next attempt on; a new host or client ID ends
@@ -318,7 +321,22 @@ class IBConnection:
         for listener in list(self.on_status):
             listener(status)
 
+    def _on_connectivity_error(self, req_id, code, message, contract):
+        if code not in (1100, 1101, 1102):
+            return
+        available = code != 1100
+        if code == 1101:
+            # The broker lost subscriptions; reconnect through the normal path.
+            self.ib.disconnect()
+            return
+        if available == self.ib.upstream_available:
+            return
+        self.ib.upstream_available = available
+        for listener in list(self.on_connectivity):
+            listener(available)
+
     def _on_disconnected(self):
+        self.ib.upstream_available = True
         log.info("Disconnected from TWS/Gateway")
         self._set_status("disconnected")
         self._ended.set()

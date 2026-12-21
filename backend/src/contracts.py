@@ -238,6 +238,7 @@ class Contracts:
         # A continuous future's product exchange, by root; its front month and
         # what IB lists of it, by root, for the session it was worked out at
         self._exchanges: dict[str, str] = {}
+        self._front_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._fronts: dict[str, tuple[date, FutureInfo]] = {}
         self._future_infos: dict[int, FutureInfo] = {}
         # The months IB lists of a product, those expired too, with the sessions each
@@ -271,7 +272,7 @@ class Contracts:
         if is_continuous(symbol):
             if not future:
                 raise UnknownTicker(f"{symbol} is a future: it is charted only")
-            return (await self._continuous(root_of(symbol))).contract
+            return (await self.future(symbol)).contract
         if symbol in self._underlyings:
             return self._underlyings[symbol]
         index = INDICES.get(symbol)
@@ -338,7 +339,9 @@ class Contracts:
         IB lists of it, worked out again each session. Raises UnknownTicker
         if it isn't a futures product of CME Group in USD, and NoAnswer if IB
         doesn't answer."""
-        return await self._continuous(root_of(symbol))
+        root = root_of(symbol)
+        async with self._front_locks[root]:
+            return await self._continuous(root)
 
     async def _continuous(self, root: str) -> FutureInfo:
         """The front month of root's product by the roll rule (ADR 0031). The
@@ -376,7 +379,7 @@ class Contracts:
         asked once. Raises UnknownTicker if it isn't a futures product of CME
         Group in USD, and NoAnswer if IB doesn't answer."""
         root = root_of(symbol)
-        await self._continuous(root)
+        await self.future(symbol)
         today, months = self._product_months[root]
         # Only the months that can be the front that session need their sessions, and the one
         # before the front, which sets when the front began
@@ -424,16 +427,22 @@ class Contracts:
         """The exchange of CME Group where root is a futures product in USD,
         found by qualifying its ContFuture on each. Raises UnknownTicker if
         none, and NoAnswer if IB doesn't answer."""
-        qualified = await answered(
-            self.ib.qualifyContractsAsync(
-                *(ContFuture(root, exchange, currency="USD") for exchange in EXCHANGES)
-            ),
-            f"which futures product {root} is",
-        )
-        for contract in qualified:
-            if contract is not None and contract.conId:
-                self._exchanges[root] = contract.exchange
-                return contract.exchange
+        preferred = {
+            "ES": "CME", "MES": "CME", "NQ": "CME", "MNQ": "CME",
+            "RTY": "CME", "M2K": "CME", "YM": "CBOT", "MYM": "CBOT",
+            "CL": "NYMEX", "MCL": "NYMEX", "GC": "COMEX", "MGC": "COMEX",
+        }.get(root)
+        exchanges = (preferred,) if preferred else ()
+        exchanges += tuple(exchange for exchange in EXCHANGES if exchange != preferred)
+        for exchange in exchanges:
+            qualified = await answered(
+                self.ib.qualifyContractsAsync(ContFuture(root, exchange, currency="USD")),
+                f"which futures product {root} is on {exchange}",
+            )
+            for contract in qualified:
+                if contract is not None and contract.conId:
+                    self._exchanges[root] = contract.exchange
+                    return contract.exchange
         raise UnknownTicker(f"{root} is not a futures product of CME Group IB recognises")
 
     async def internal(self, symbol: str, exchange: str) -> Contract:

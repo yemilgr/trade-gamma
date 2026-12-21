@@ -382,6 +382,8 @@ class Subscriptions:
         month; runs until cancelled."""
         while True:
             await asyncio.sleep(CANDLE_CHECK)
+            if not getattr(self.ib, "upstream_available", True):
+                continue
             self.revive_stalled_candles(time.monotonic())
             try:
                 await self.follow_rolls()
