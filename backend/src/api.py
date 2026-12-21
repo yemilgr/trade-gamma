@@ -392,7 +392,11 @@ def create_app(
     )
     search = Search(connection.ib)
     account = AccountStream(
-        connection.ib, now=now, sleep=sleep, client_id=lambda: connection.config.ib_client_id
+        connection.ib,
+        now=now,
+        sleep=sleep,
+        client_id=lambda: connection.config.ib_client_id,
+        future=contracts.future_month,
     )
     journal = Journal(store, candle_cache, now=now)
     companion = Companion(
@@ -415,6 +419,7 @@ def create_app(
         session=market_clock.session,
         price=lambda contract, action: orders.closing_price(contract, action),
         underlying_price=lambda symbol: orders.underlying_price(symbol),
+        future=contracts.future_month,
         offset=lambda: settings.effective.order_outside_rth_offset_percent,
     )
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)

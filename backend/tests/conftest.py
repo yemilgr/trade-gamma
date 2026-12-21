@@ -60,7 +60,7 @@ from src import account, answers, book, internals, liquidity
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
-from src.models import ET
+from src.models import ET, multiplier
 
 # Where the clock starts: 14:00 on a Thursday in New York
 NOW = datetime(2026, 10, 22, 14, 0, tzinfo=ET)
@@ -432,7 +432,7 @@ class FakeIB:
             contract,
             position,
             market_price,
-            market_price * position * (100 if contract.secType == "OPT" else 1),
+            market_price * position * multiplier(contract),
             average_cost,
             unrealized,
             realized,
@@ -683,6 +683,18 @@ class FakeIB:
             return []
         if contract.secType == "FUT":
             return self._future_months(contract)
+        # Asked for by its conId alone: a futures month held
+        if contract.conId and not contract.symbol:
+            if contract.conId in self.unanswered_con_ids:
+                await asyncio.Future()
+            return [
+                details
+                for product in self.futures.values()
+                for details in self._future_months(
+                    Future(product.root, includeExpired=True)
+                )
+                if details.contract.conId == contract.conId
+            ]
         if contract.secType != "OPT":
             hours = self.liquid_hours.get(contract.symbol, "")
             extended = self.trading_hours.get(contract.symbol, "")
@@ -734,6 +746,15 @@ class FakeIB:
             closed=closed,
             con_id=next(self._con_ids),
         )
+
+    def future_month(self, root: str, month: int = 0) -> Future:
+        """A month of a product as IB's portfolio names it: with no exchange."""
+        product = self.futures[root]
+        local, last, con_id = product.months[month]
+        return Future(
+            root, last, localSymbol=local, multiplier=product.multiplier,
+            currency=product.currency, conId=con_id,
+        )  # fmt: skip
 
     def _future_hours(self, product: SimpleNamespace) -> str:
         """The sessions of the next two weeks as IB writes tradingHours, in

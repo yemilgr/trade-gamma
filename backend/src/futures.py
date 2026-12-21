@@ -23,6 +23,7 @@ ROLL_SESSIONS = 5
 
 # A future's session opens at this time ET and is dated by the day it ends
 GLOBEX_OPEN = time(18)
+GLOBEX_CLOSE = time(17)
 # Its regular hours, fixed: IB's liquidHours (to 17:00) aren't used
 REGULAR_OPEN = time(9, 30)
 REGULAR_CLOSE = time(16)
@@ -154,3 +155,29 @@ def first_session(months: list[Month], front: Month) -> date | None:
     (its history ends where IB has no more)."""
     before = [m for m in months if m.last < front.last]
     return roll_session(max(before, key=lambda m: m.last)) if before else None
+
+
+def closed_until(sessions: list[TradingSession], now: datetime) -> datetime | None:
+    """When a future that isn't trading at now opens next, None while it
+    trades: by the sessions IB lists of it, or by the fixed hours (18:00 to
+    17:00 ET, Sunday to Friday), which know no holidays, if none tells."""
+    if any(s.start <= now < s.end for s in sessions):
+        return None
+    ahead = [s.start for s in sessions if s.start > now]
+    if ahead:
+        return min(ahead)
+    local = now.astimezone(ET)
+    in_break = GLOBEX_CLOSE <= local.time() < GLOBEX_OPEN
+    if session_of(now).weekday() < 5 and not in_break:
+        return None
+    day = local.date()
+    while True:
+        opens = datetime.combine(day, GLOBEX_OPEN, ET)
+        if opens > now and session_of(opens).weekday() < 5:
+            return opens
+        day += timedelta(days=1)
+
+
+def month_name(root: str, contract_month: str) -> str:
+    """A future month as the page names it: MNQ Dec26 of 202612."""
+    return f"{root} {datetime.strptime(contract_month, '%Y%m'):%b%y}"

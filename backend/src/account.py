@@ -4,13 +4,14 @@ IB and kept in memory only (docs/adr/0003)."""
 import asyncio
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
-from ib_async import IB, Fill, PnL, PnLSingle, PortfolioItem, Trade
+from ib_async import IB, Contract, Fill, PnL, PnLSingle, PortfolioItem, Trade
 
 from .answers import _each_once, all_open_orders, answered
 from .closing import modifiable, resizable
+from .contracts import FutureInfo
 from .futures import EXCHANGES, SUFFIX
 from .models import ET, multiplier
 from .protective import underlying_stop_of
@@ -27,6 +28,9 @@ ORDER_SEND_EVERY_SECONDS = 0.2
 # How often the open orders are asked for again: IB keeps the orders of other
 # applications out of the events, so this is how they appear and go
 ORDERS_POLL_SECONDS = 5.0
+
+# How long before IB is asked again what a future is, when it didn't say
+MONTH_RETRY_SECONDS = 60.0
 
 # The statuses of an order still alive; any other (Cancelled, Filled…) is gone
 LIVE_STATUSES = ("Submitted", "PreSubmitted", "PendingSubmit")
@@ -146,12 +150,24 @@ class AccountStream:
     """The account's header, sent to every listener as an account message on
     each change."""
 
-    def __init__(self, ib: IB, now: Callable, sleep: Callable, client_id: Callable[[], int]):
+    def __init__(
+        self,
+        ib: IB,
+        now: Callable,
+        sleep: Callable,
+        client_id: Callable[[], int],
+        future: Callable[[Contract], Awaitable[FutureInfo]] | None = None,
+    ):
         self.ib = ib
         # The effective client ID, which a settings change may move
         self.client_id = client_id
         self.now = now
         self.sleep = sleep
+        # What IB lists of a future month (`Contracts.future_month`), what it has
+        # said, by conId, and what it is being asked (spec 72)
+        self._future = future
+        self._futures: dict[int, FutureInfo] = {}
+        self._asking: dict[int, asyncio.Task] = {}
         self.listeners: set[Listener] = set()
         # Called each time IB has answered with the day's executions
         self.on_executions: Callable[[], None] = lambda: None
@@ -243,6 +259,8 @@ class AccountStream:
         if self._refreshing:
             self._refreshing.cancel()
             self._refreshing = None
+        for asked in self._asking.values():
+            asked.cancel()
         if self._account and self.ib.isConnected():
             self.ib.cancelPnL(self._account)
             for con_id in self._singles:
@@ -547,6 +565,40 @@ class AccountStream:
         # The largest first; one with no market value last
         return sorted(rows, key=lambda row: -(row["market_value"] or 0))
 
+    def _with_months(self, rows: list[dict]) -> list[dict]:
+        """The rows, those of a future with its month (202612), its multiplier
+        and its tick, None until IB has said what it is."""
+        return [
+            row | self._month_fields(row) if row["sec_type"] == "FUT" else row for row in rows
+        ]
+
+    def _month_fields(self, row: dict) -> dict:
+        con_id = row.get("con_id", row["id"])
+        info = self._futures.get(con_id)
+        if info is None:
+            if self._future is not None and con_id not in self._asking:
+                self._asking[con_id] = asyncio.create_task(self._ask_month(con_id, row["symbol"]))
+            return {"contract_month": None, "multiplier": None, "tick": None}
+        return {
+            "contract_month": info.contract_month,
+            "multiplier": info.multiplier,
+            "tick": info.min_tick,
+        }
+
+    async def _ask_month(self, con_id: int, symbol: str):
+        """Ask IB what a future held or ordered is, and send the account again
+        with it; not asked again for a while if it doesn't say."""
+        try:
+            self._futures[con_id] = await self._future(
+                Contract(conId=con_id, secType="FUT", symbol=symbol)
+            )
+            self._changed()
+        except (LookupError, ConnectionError) as error:
+            log.warning("IB didn't say which future %s [%s] is: %s", symbol, con_id, error)
+            await self.sleep(MONTH_RETRY_SECONDS)
+        finally:
+            self._asking.pop(con_id, None)
+
     def _send_state(self):
         net_liquidation = self._balance(NET_LIQUIDATION_TAGS, "BASE")
         daily_pnl = self._daily_pnl
@@ -564,8 +616,10 @@ class AccountStream:
             "buying_power": self._balance(BUYING_POWER_TAGS, "USD"),
             "daily_pnl": daily_pnl,
             "daily_pnl_pct": daily_pnl / started * 100 if started else None,
-            "positions": self._positions(),
-            "orders": sorted(self._orders, key=lambda row: row["id"], reverse=True),
-            "trades": self._trades,
+            "positions": self._with_months(self._positions()),
+            "orders": self._with_months(
+                sorted(self._orders, key=lambda row: row["id"], reverse=True)
+            ),
+            "trades": self._with_months(self._trades),
         }
         self._send()

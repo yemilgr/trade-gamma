@@ -9,6 +9,7 @@ import type { ContractTarget } from './contractChart.ts'
 import { INDICES } from './launcher.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { groupRowsOf } from './orderQuantity.ts'
+import { optionTick } from './tick.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
@@ -48,15 +49,10 @@ export type OrderLine = {
 
 const MIN_PRICE = 0.01
 
-// The tick rules mirror the backend's (options.option_tick / on_tick, the
+// The tick rules (tick.ts) mirror the backend's (options.option_tick / on_tick, the
 // indices being contracts.INDICES, which launcher.ts's INDICES mirrors); the
 // backend snaps again and decides. The same sample prices are pinned on both
 // sides (test_order_price.py's SNAPS, orderLines.test.ts) so they can't drift.
-
-/** The option's tick at a price: a cent, or a nickel from $3 for an index's. */
-export function optionTick(price: number, index: boolean): number {
-  return index && price >= 3 ? 0.05 : 0.01
-}
 
 /** A price on the tick (the backend snaps the same way). */
 export function snapToTick(price: number, index: boolean): number {

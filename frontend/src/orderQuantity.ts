@@ -107,7 +107,7 @@ export function changesQuantity(quantity: number, resize: Resize): boolean {
 }
 
 export function unitOf(resize: Resize): string {
-  return resize.row.sec_type === 'OPT' ? 'Contracts' : 'Shares'
+  return ['OPT', 'FUT'].includes(resize.row.sec_type) ? 'Contracts' : 'Shares'
 }
 
 export function quantityQuestion(resize: Resize): string {

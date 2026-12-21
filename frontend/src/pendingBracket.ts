@@ -19,8 +19,8 @@ import {
   type Remembered,
 } from './bracket.ts'
 import { INDICES } from './launcher.ts'
-import { optionTick, snapToTick } from './orderLines.ts'
 import { protectionOf, type ProtectRequest } from './protectiveOrders.ts'
+import { multiplierOf, onTick as snapped, tickAt } from './tick.ts'
 import type { AccountMessage, BracketPreview, OrderRow, PositionRow, ProtectPreview } from './types.ts'
 
 // A pending thing's legs, the stop first, as a pending Open has them too
@@ -31,6 +31,8 @@ const MIN_PRICE = 0.01
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const BESIDE_UNDERLYING =
   'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
+// Its chart doesn't draw a futures holding until spec 72's ticket 05
+const NOT_ON_A_FUTURE = 'Not on a future yet: place its stop and take profit in TWS'
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
@@ -48,6 +50,9 @@ export type PendingBracket = {
   option: boolean
   // An index's option, whose tick is a nickel from $3
   index: boolean
+  // A future's tick and what a point of it is worth
+  tick?: number
+  multiplier?: number
   average: number
   // The market price per share or contract
   last: number
@@ -118,6 +123,7 @@ export function missingLegs(position: PositionRow, orders: readonly OrderRow[]):
 
 /** Why the holding's Bracket button and menu entry are disabled, null if they aren't. */
 export function bracketDisabled(position: PositionRow, orders: readonly OrderRow[]): string | null {
+  if (position.sec_type === 'FUT') return NOT_ON_A_FUTURE
   if (underlyingStops(position, orders).length > 0) return BESIDE_UNDERLYING
   return missingLegs(position, orders).length === 0 ? BOTH_ON : null
 }
@@ -127,10 +133,10 @@ function context(pending: PendingBracket, price: number, size: number): Context 
   return {
     long: pending.quantity > 0,
     size,
-    multiplier: pending.option ? 100 : 1,
+    multiplier: pending.multiplier ?? (pending.option ? 100 : 1),
     average: pending.average,
     last: pending.last,
-    tick: optionTick(price, pending.index),
+    tick: tickAt(price, pending),
     option: pending.option,
   }
 }
@@ -141,7 +147,7 @@ function refusalOf(pending: PendingBracket, kind: LegKind, price: number): strin
 
 // A price on the tick, a cent at least
 function onTick(pending: PendingBracket, raw: number): number {
-  return Math.max(snapToTick(raw, pending.index), MIN_PRICE)
+  return Math.max(snapped(raw, pending), MIN_PRICE)
 }
 
 // The nearest price on the leg's side of the market, a tick away at least
@@ -152,9 +158,9 @@ function byTheMarket(pending: PendingBracket, kind: LegKind): number {
     const whole = below ? Math.floor(steps + 1e-6) : Math.ceil(steps - 1e-6)
     return Math.max(snap(whole * tick, tick), MIN_PRICE)
   }
-  const near = at(optionTick(pending.last, pending.index))
+  const near = at(tickAt(pending.last, pending))
   // Past $3 an index option's tick is the new price's, which may be coarser
-  return refusalOf(pending, kind, near) === null ? near : at(optionTick(near, pending.index))
+  return refusalOf(pending, kind, near) === null ? near : at(tickAt(near, pending))
 }
 
 // Where a leg starts: its distance in percent from the average price, or by
@@ -182,6 +188,8 @@ function emptyPending(
   const option = position.sec_type === 'OPT'
   if (option && position.qty < 0) return refuse('Only long options are protected')
   if (!Number.isInteger(position.qty)) return refuse('Only whole shares or contracts are protected')
+  const multiplier = multiplierOf(position)
+  if (position.sec_type === 'FUT' && (multiplier === null || !position.tick)) return refuse('IB has not given its tick yet')
   const name = instrumentName(position)
   if (!(last > 0)) return refuse(`${name} has no market price yet`)
   const pending: PendingBracket = {
@@ -191,6 +199,7 @@ function emptyPending(
     quantity: position.qty,
     option,
     index: option && position.symbol in INDICES,
+    ...(position.sec_type === 'FUT' && multiplier && position.tick ? { tick: position.tick, multiplier } : {}),
     average,
     last,
     legs: {},

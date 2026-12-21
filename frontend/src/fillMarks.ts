@@ -54,12 +54,12 @@ export function withMark(marks: readonly FillMark[], mark: FillMark): FillMark[]
   return marks.map((m, i) => (i === at ? mark : m))
 }
 
-/** The marks of the shares of a ticker, or of an option contract, as a chart of it shows. */
+/** The marks of the shares of a ticker, or of an option contract, as a chart of it shows; not a future's of the same symbol (ES). */
 export function marksOf(marks: readonly FillMark[], target: MarkTarget): FillMark[] {
   return marks.filter((mark) =>
     target.kind === 'contract'
       ? mark.con_id === target.conId
-      : mark.sec_type !== 'OPT' && mark.symbol === target.symbol,
+      : mark.sec_type !== 'OPT' && mark.sec_type !== 'FUT' && mark.symbol === target.symbol,
   )
 }
 

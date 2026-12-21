@@ -282,6 +282,41 @@ class Contracts:
         other contract."""
         return self._future_infos.get(contract.conId)
 
+    async def future_month(self, contract: Contract) -> FutureInfo:
+        """What IB lists of a future month held or ordered, the front one or
+        not, of any product: its tick, its month and its sessions. Asked by
+        its conId, and again only once the sessions listed are over. Raises
+        UnknownTicker if IB lists nothing of it, and NoAnswer if it doesn't
+        answer."""
+        con_id = contract.conId
+        kept = self._future_infos.get(con_id)
+        if kept is not None and any(s.end > self._now() for s in kept.sessions):
+            return kept
+        name = contract.localSymbol or contract.symbol
+        found = await answered(
+            self.ib.reqContractDetailsAsync(Contract(conId=con_id)), f"the details of {name}"
+        )
+        # IB repeats a month on other exchanges (ES under QBALGO)
+        exchange = contract.exchange or contract.primaryExchange
+        own = [d for d in found or [] if d.contract.exchange == exchange]
+        own = own or [d for d in found or [] if d.contract.exchange in EXCHANGES]
+        details = next(iter(own or found or []), None)
+        if details is None:
+            raise UnknownTicker(f"IB lists nothing of {name}")
+        self._future_infos[con_id] = self._info_of(details)
+        return self._future_infos[con_id]
+
+    @staticmethod
+    def _info_of(details: ContractDetails) -> FutureInfo:
+        return FutureInfo(
+            details.contract,
+            details.minTick,
+            _multiplier(details.contract),
+            details.longName,
+            details.tradingSessions(),
+            details.contractMonth or details.contract.lastTradeDateOrContractMonth[:6],
+        )
+
     def known_future(self, symbol: str) -> FutureInfo | None:
         """The front month last worked out for a continuous future's ticker,
         whatever session that was, None if none yet."""
@@ -318,14 +353,7 @@ class Contracts:
         if front is None:
             raise UnknownTicker(f"{root} has no futures month IB lists")
         details = next(d for d in own if d.contract.conId == front.contract.conId)
-        info = FutureInfo(
-            details.contract,
-            details.minTick,
-            _multiplier(details.contract),
-            details.longName,
-            details.tradingSessions(),
-            details.contractMonth or details.contract.lastTradeDateOrContractMonth[:6],
-        )
+        info = self._info_of(details)
         self._future_infos[info.contract.conId] = info
         self._fronts[root] = (session, info)
         return info

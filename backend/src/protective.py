@@ -9,8 +9,8 @@ from ib_async import IB, Contract, MarketOrder, Order, PriceCondition, Trade
 
 from .refused import Refused
 
-# The orderRef of a Close outside regular hours, a limit that can rest: it
-# tells it from a take profit
+# The orderRef of a Close that can rest, a limit outside regular hours or a
+# future's market: it tells it from a take profit
 CLOSE_REF = "tk:close"
 # The orderRef of an underlying stop: what it's known by, since its type is
 # any market order's
@@ -136,8 +136,12 @@ def refuse_unconditioned(order: Order):
 
 
 def send(ib: IB, contract: Contract, order: Order) -> Trade:
-    """Place or modify an order: every order of the app goes through here."""
+    """Place or modify an order: every order of the app goes through here. A
+    future trades from 18:00 to 17:00 ET and IB's regular hours are only part
+    of that, so its orders always work outside them (spec 72)."""
     refuse_unconditioned(order)
+    if contract.secType == "FUT":
+        order.outsideRth = True
     return ib.placeOrder(contract, order)
 
 

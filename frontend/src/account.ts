@@ -8,6 +8,7 @@ import type {
   PositionRow,
   TradeSummaryRow,
 } from "./types.ts";
+import { monthName } from "./futures.ts";
 import { prefs } from "./prefs.ts";
 import type { Session } from "./marketStatus.ts";
 import type { Values } from "./settings.ts";
@@ -110,6 +111,12 @@ export function formatPrice(price: number): string {
   return CENTS.format(price);
 }
 
+// As many decimals as the price has, two at least: a future's tick can be finer than a cent
+const TICKED = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
 const MONTHS = [
   "Jan",
   "Feb",
@@ -132,9 +139,10 @@ function expiryName(expiry: string): string {
   return match && month ? `${match[4]} ${month} ${match[2]}` : expiry;
 }
 
-/** What a holding or an order is of: `SPY`, or an option as `SPY 06 Nov 26 650 C`. */
+/** What a holding or an order is of: `SPY`, an option as `SPY 06 Nov 26 650 C`, or a future's month as `MNQ Dec26`. */
 export function instrumentName(instrument: Instrument): string {
-  const { symbol, expiry, strike, right } = instrument;
+  const { symbol, expiry, strike, right, contract_month } = instrument;
+  if (instrument.sec_type === "FUT" && contract_month) return `${symbol} ${monthName(contract_month)}`;
   if (instrument.sec_type !== "OPT" || !expiry || strike === null || !right)
     return symbol;
   return `${symbol} ${expiryName(expiry)} ${strike} ${right}`;
@@ -284,6 +292,8 @@ export type PositionAction =
 export function breakEvenDisabled(position: PositionRow, orders: OrderRow[]): string | null {
   const closing = position.qty > 0 ? "SELL" : "BUY";
   const same = (order: OrderRow) =>
+    // Two months of a future share everything else
+    (position.sec_type !== "FUT" || order.con_id === position.id) &&
     order.sec_type === position.sec_type &&
     order.symbol === position.symbol &&
     order.expiry === position.expiry &&
@@ -315,7 +325,7 @@ export function breakEvenPlan(
   preview: BreakEvenPreview,
 ): { lines: string[]; refusal: string | null } {
   if (!preview.eligible) return { lines: [], refusal: preview.reason ?? "Refused" };
-  const price = CENTS.format(preview.break_even);
+  const price = TICKED.format(preview.break_even);
   const lines = [`Break-even ${price}`];
   if (kind === "stop") {
     const does = { move: "Move stop to", replace: "Replace its stop with one at", create: "Create stop at" };
@@ -323,7 +333,7 @@ export function breakEvenPlan(
     if (preview.uncovered)
       lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a stop`);
   } else {
-    lines.push(`Trail from ${price}, ${CENTS.format(preview.distance ?? 0)} behind`);
+    lines.push(`Trail from ${price}, ${TICKED.format(preview.distance ?? 0)} behind`);
     if (preview.take_profit_kept) lines.push("The take profit stays");
     if (preview.uncovered)
       lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a trailing stop`);
@@ -523,17 +533,18 @@ export function netTone(net: number): NetTone {
  */
 export function orderPrice(order: OrderRow): string {
   const watched = order.underlying_stop;
+  const written = order.sec_type === "FUT" ? (price: number) => TICKED.format(price) : formatPrice;
   if (watched) return `${order.symbol} ${watched.above ? "≥" : "≤"} ${formatPrice(watched.price)}`;
   const prices = [order.stop, order.limit].filter(
     (price): price is number => price !== null,
   );
   const trail =
     order.trail_amount !== null
-      ? `trail ${formatPrice(order.trail_amount)}`
+      ? `trail ${written(order.trail_amount)}`
       : order.trail_percent !== null
         ? `trail ${order.trail_percent}%`
         : null;
-  const shown = prices.map(formatPrice).join(" / ");
+  const shown = prices.map(written).join(" / ");
   if (trail === null) return prices.length === 0 ? "--" : shown;
   return prices.length === 0 ? trail : `${shown} (${trail})`;
 }

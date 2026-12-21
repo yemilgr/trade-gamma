@@ -6,7 +6,7 @@
 
 import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
 import { INDICES } from './launcher.ts'
-import { optionTick, snapToTick } from './orderLines.ts'
+import { multiplierOf, onTick, tickAt } from './tick.ts'
 import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
 
 export type ProtectKind = 'stop' | 'take_profit' | 'trail'
@@ -33,13 +33,16 @@ export type Protection = {
   long: boolean
   option: boolean
   index: boolean
+  // A future's tick; none for the rest, whose own depends on the price
+  tick?: number
   // The market price per share or contract, null while unknown
   last: number | null
 }
 
 /**
  * The holding as the bar needs it: null when there is nothing to protect
- * (no holding, a short option, a fractional quantity). The market price is what
+ * (no holding, a short option, a fractional quantity,
+ * a future IB hasn't given the tick of). The market price is what
  * the holding's live P&L makes it, as the backend's `_last`; with none, its
  * market value per share or contract, which IB's portfolio refreshes slowly.
  */
@@ -48,9 +51,13 @@ export function protectionOf(held: PositionRow | undefined, name: string): Prote
   const option = held.sec_type === 'OPT'
   if (option && held.qty < 0) return null
   if (!Number.isInteger(held.qty)) return null
-  const multiplier = option ? 100 : 1
+  const future = held.sec_type === 'FUT'
+  const multiplier = multiplierOf(held)
+  if (multiplier === null || (future && !held.tick)) return null
+  // A future's tick can be finer than four decimals
+  const places = future ? 1e6 : 1e4
   const size = held.qty * multiplier
-  const live = held.unrealized === null ? null : Math.round((held.avg_price + held.unrealized / size) * 1e4) / 1e4
+  const live = held.unrealized === null ? null : Math.round((held.avg_price + held.unrealized / size) * places) / places
   const last = live !== null && live > 0 ? live : held.market_value === null ? null : Math.abs(held.market_value / size)
   return {
     id: held.id,
@@ -59,6 +66,7 @@ export function protectionOf(held: PositionRow | undefined, name: string): Prote
     long: held.qty > 0,
     option,
     index: option && held.symbol in INDICES,
+    ...(future && held.tick ? { tick: held.tick } : {}),
     last: last !== null && Number.isFinite(last) && last > 0 ? last : null,
   }
 }
@@ -73,11 +81,6 @@ export function armRefusal(
   if (protection === null) return `There is no holding here to place a ${NAMES[kind]} on`
   if (protection.last === null) return `${protection.name} has no market price yet`
   return null
-}
-
-// The tick at a price: an option's rules, a cent for a share
-function tickAt(price: number, protection: Protection): number {
-  return protection.option ? optionTick(price, protection.index) : 0.01
 }
 
 /** The trailing distance a trail started at `price` trails by: on the coarser tick of that price and the market. */
@@ -105,7 +108,7 @@ export type Bar = {
  * valid: it locks profit.
  */
 export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
-  const price = Math.max(snapToTick(raw, protection.index), 0.01)
+  const price = Math.max(onTick(raw, protection), 0.01)
   const label =
     kind === 'trail'
       ? `${PREFIXES[kind]} ${formatPrice(price)} · ${formatPrice(trailDistance(price, protection))}`

@@ -49,6 +49,10 @@ export type Instrument = {
   expiry: string | null
   strike: number | null
   right: string | null
+  // A future's (spec 72): its month (202612), what a point is worth and its tick, null until IB has said
+  contract_month?: string | null
+  multiplier?: number | null
+  tick?: number | null
 }
 
 // A holding of the account
