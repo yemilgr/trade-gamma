@@ -12,13 +12,13 @@
 - [x] The regime: G1, G2 or N3
 - [x] Panel, per ticker, with no call: the regime and the armed or confirmed setups with their time (`E3: crossed VWAP at 10:05, waiting for the retest`); `Setups need a 1m, 2m or 5m chart` otherwise
 - [x] The same in the replay, at its clock (the companion stays off there, ADR 0025)
-- [ ] The playbook marks which rules have a detector, and that changing their text doesn't change it (`backend/data/playbook.md` and `playbook_default.md`)
+- [x] The playbook marks which rules have a detector, and that changing their text doesn't change it (`backend/data/playbook.md` and `playbook_default.md`)
 - [x] vitest: each setup on hand-made candles, armed, confirmed, invalidated, expired and rearmed; the prices against the 2026-12-20 cases (SPY 16-dic 10:05: stop 687.65); N1 and N2 blocking; the 1m grouping
 - [x] Docs: `docs/ARCHITECTURE.md` for the modules touched, and `CLAUDE.md`'s test list if a module with tests is added
 
 ## Answer
 
-`frontend/src/detectors.ts` (pure, run by Node as is), `setupPanel.ts` and `useSetups.ts`; see `docs/ARCHITECTURE.md`. The default playbook (`playbook_default.md`) is now the rewritten one with `[detector]` marks. The user's own `backend/data/playbook.md` is not in the repo and was not edited, so that box stays open: add the same paragraph and marks to it.
+`frontend/src/detectors.ts` (pure, run by Node as is), `setupPanel.ts` and `useSetups.ts`; see `docs/ARCHITECTURE.md`. The default playbook (`playbook_default.md`) is now the rewritten one with `[detector]` marks. The user's own `backend/data/playbook.md` (not in the repo) got the same paragraph and marks on 2026-12-21, at the user's request.
 
 How the playbook's ambiguities were read:
 
