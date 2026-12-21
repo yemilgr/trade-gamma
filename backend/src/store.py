@@ -211,7 +211,9 @@ CREATE TABLE IF NOT EXISTS companion_call (
   in_words        INTEGER NOT NULL,
   error           TEXT,
   -- The recommendations it repeated, the JSON of their ids
-  repeated        TEXT NOT NULL DEFAULT '[]'
+  repeated        TEXT NOT NULL DEFAULT '[]',
+  -- The test bench's, which the day's calls leave out
+  bench           INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS companion_call_session ON companion_call (session_date);
 
@@ -442,7 +444,8 @@ class Store:
         await asyncio.to_thread(self._update_call, call_id, values)
 
     async def calls(self, session: date) -> list[dict]:
-        """The companion's calls of an ET day, the newest first."""
+        """The companion's calls of an ET day, the newest first, but the test
+        bench's."""
         return await asyncio.to_thread(self._calls, session.isoformat())
 
     async def automatic_calls(self, session: date) -> int:
@@ -955,7 +958,8 @@ class Store:
         with closing(self._connect()) as db:
             db.row_factory = sqlite3.Row
             found = db.execute(
-                "SELECT * FROM companion_call WHERE session_date = ? ORDER BY time DESC, id DESC", (session,)
+                "SELECT * FROM companion_call WHERE session_date = ? AND NOT bench ORDER BY time DESC, id DESC",
+                (session,),
             ).fetchall()
         return [dict(row) for row in found]
 
@@ -1053,6 +1057,9 @@ class Store:
                             db.execute(f"ALTER TABLE recommendation ADD COLUMN {column}")
                     if "repeated" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
                         db.execute("ALTER TABLE companion_call ADD COLUMN repeated TEXT NOT NULL DEFAULT '[]'")
+                        db.commit()
+                    if "bench" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
+                        db.execute("ALTER TABLE companion_call ADD COLUMN bench INTEGER NOT NULL DEFAULT 0")
                         db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}

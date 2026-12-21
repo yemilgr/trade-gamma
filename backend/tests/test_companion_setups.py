@@ -3,6 +3,8 @@ it and never changes its prices (spec 70, ADR 0029)."""
 
 import json
 
+import pytest
+from src.companion import EngineError
 from test_companion import (
     BRIEFING,
     TAKE_PARTIAL,
@@ -152,3 +154,31 @@ def test_a_wake_with_no_setup_is_asked_as_before(app):  # noqa: F811
     wake(client, {"key": "fill:1:100", "text": "an execution", "age": 0}, briefing={**BRIEFING, "setups": [E2]})
     assert "setups" not in sent(engine)
     assert "accept" not in engine.calls[0][0]
+
+
+def post(client, *wakes):
+    return client.post("/api/companion/wake", json={"briefing": BRIEFING, "wakes": list(wakes)})
+
+
+HOUR = {"key": "s4:2026-10-12:options", "text": "it is 15:30 ET (S4) and options are still open", "age": 0}
+
+
+@pytest.mark.parametrize("failure", [EngineError("The companion took too long"), "no JSON"])
+@pytest.mark.parametrize("happened", [SETUP, HOUR])
+def test_what_happens_once_is_judged_after_a_failed_call_and_then_never_again(app, clock, failure, happened):  # noqa: F811
+    client, engine = app(FakeEngine(failure, judged()))
+    assert post(client, happened).status_code in (502, 503)
+    # Still held to the least minutes between calls
+    assert post(client, happened).json()["retry_in"] > 0
+    for _ in range(2):
+        clock.advance(600)
+        assert post(client, happened).status_code == 200
+    assert len(engine.calls) == 2
+
+
+def test_what_keeps_failing_is_tried_three_times(app, clock):  # noqa: F811
+    client, engine = app(FakeEngine(EngineError("The companion took too long")))
+    for _ in range(5):
+        post(client, SETUP)
+        clock.advance(600)
+    assert len(engine.calls) == 3

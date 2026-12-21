@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +31,8 @@ REVIEW = "review"
 S4 = "s4:"
 # How the key of a card's invalidation begins: a card is invalidated only once
 INVALIDATED = "invalidated:"
+# The calls that may fail on what happens once before it is given up
+MAX_TRIES = 3
 # How far apart two pages may see one event
 SAME_EVENT = timedelta(seconds=60)
 # When to ask again: another call is in flight, or a limit holds
@@ -323,6 +325,11 @@ def _unfenced(text: str) -> str:
     return text
 
 
+def _once(wake: Wake) -> bool:
+    """Whether what woke it happens once: a setup, S4's hour, an invalidation."""
+    return wake.setup is not None or wake.key.startswith((S4, INVALIDATED))
+
+
 def _kept(wake: Wake) -> str:
     """What the journal says of a wake: an execution's text has the quantity
     and the price, which are not recorded (ADR 0024)."""
@@ -475,6 +482,8 @@ class Companion:
         # event was last answered
         self._asked: dict[str, datetime] = {}
         self._served: dict[tuple[str, str], datetime] = {}
+        # The calls that have failed on each thing that happens once
+        self._failed: dict[tuple[str, str], int] = {}
 
     async def status(self) -> Status:
         return Status(
@@ -593,7 +602,11 @@ class Companion:
             if setups:
                 update["setups"] = _as_judged(setups)
             asking = self._recommend(briefing.model_copy(update=update), judging=bool(setups))
-            call_id, answer, latency = await self._call(briefing, received, kept, asking, asked=False)
+            try:
+                call_id, answer, latency = await self._call(briefing, received, kept, asking, asked=False)
+            except BaseException:
+                self._unserve((symbol, wake.key) for wake in events if _once(wake))
+                raise
             stale = self._stale(received)
             # By itself it says nothing unless there is something to do; a Wait
             # it judged by a rule is kept with the call
@@ -635,8 +648,10 @@ class Companion:
 
     async def judge(self, asked: BenchQuestion) -> BenchReply:
         """The engine's verdict on a setup of the test bench (spec 70), asked
-        as a live wake is. It leaves no call nor card, so it doesn't count for
-        the day's automatic calls, but the 5-hour window holds it."""
+        as a live wake is. The user asked for it, so its row doesn't count for
+        the day's automatic calls, but the 5-hour window holds it. It makes no
+        card."""
+        received = self.now()
         limits = self.limits()
         async with self._calling:
             used = self._usage("five_hour")
@@ -651,10 +666,14 @@ class Companion:
                     "setups": _as_judged([asked.setup]),
                 }
             )
+            asking = self._recommend(briefing, judging=True)
             try:
-                answer = await self._recommend(briefing, judging=True)
+                call_id, answer, latency = await self._call(
+                    briefing, received, asked.text, asking, asked=True, bench=True
+                )
             except UnreadableAnswer as error:
                 return BenchReply(answer={"accept": None, "reason": str(error)})
+            await self.journal.finish_call(call_id, latency=latency, reason=answer.reason)
         verdict = next((one for one in answer.setups if one.setup == 1), None)
         said = {"accept": None} if verdict is None else verdict.model_dump(exclude={"setup"})
         return BenchReply(answer={**said, "reason": answer.reason})
@@ -668,6 +687,7 @@ class Companion:
         *,
         asked: bool,
         in_words: bool = False,
+        bench: bool = False,
     ) -> tuple[int | None, A, float]:
         """Make a call, its row written before the engine is asked: the row's
         id, the answer and the seconds it took. One that fails is noted in the
@@ -680,6 +700,7 @@ class Companion:
             model=self.engine.model,
             asked=asked,
             in_words=in_words,
+            bench=bench,
         )
         asked_at = self.now()
         try:
@@ -726,10 +747,16 @@ class Companion:
 
     def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
         served = self._served.get((symbol, wake.key))
-        # A setup, S4's hour and an invalidation happen once, however late
-        # another page tells of them
-        once = wake.setup is not None or wake.key.startswith((S4, INVALIDATED))
-        return served is not None and (once or served >= now - timedelta(seconds=wake.age) - SAME_EVENT)
+        # What happens once is answered once, however late another page tells of it
+        return served is not None and (_once(wake) or served >= now - timedelta(seconds=wake.age) - SAME_EVENT)
+
+    def _unserve(self, events: Iterable[tuple[str, str]]):
+        """What happens once, unanswered by a failed call, may be asked about
+        again, until MAX_TRIES calls have failed on it."""
+        for event in events:
+            self._failed[event] = self._failed.get(event, 0) + 1
+            if self._failed[event] < MAX_TRIES:
+                del self._served[event]
 
     def _stale(self, since: datetime) -> bool:
         return (self.now() - since).total_seconds() > STALE_SECONDS

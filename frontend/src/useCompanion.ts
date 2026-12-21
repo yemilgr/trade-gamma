@@ -217,7 +217,7 @@ export function useCompanion(args: Args) {
     const now = Date.now()
     const charted = briefingOf(asked.symbol, now)
     // A chart with no candle yet has no price to judge
-    if (charted && charted.price === null) return waiting.failed(asked, now)
+    if (charted && charted.price === null) return waiting.deferred(asked, now)
     const briefing = charted ?? accountBriefing(asked.symbol, now, todaysCards(cards, now))
     try {
       const answer = await wakeCompanion(briefing, asked.wakes)

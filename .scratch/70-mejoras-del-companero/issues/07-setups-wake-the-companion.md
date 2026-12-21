@@ -7,7 +7,7 @@
 **Status:** resolved
 
 - [ ] Before starting: a bench run (05) over QQQ and SPY, looked at with the user, says the confirmed setups look like what they'd see on the chart
-  - The user was shown the QQQ/SPY run and then told me to start ticket 07. ("me" is the coordinating agent; nothing was recorded about whether the setups look right, so the box is left unticked.)
+  - The user was shown the QQQ/SPY run and then asked to start ticket 07. ("me" is the coordinating agent; nothing was recorded about whether the setups look right, so the box is left unticked.)
 - [x] A confirmed setup is a wake, with the setup (rule, direction, entry, stop, target, invalidation, time, regime) in the briefing
 - [x] The answer to a setup: accept with a confidence and a `why`, or reject with a reason; an accepted one is a recommendation with the detector's prices; a rejected one only leaves the call's row
 - [x] An entry E1–E4 the model proposes with no confirmed setup (Analyze now, for one) shows `not confirmed by the detector`

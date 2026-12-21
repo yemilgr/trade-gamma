@@ -296,6 +296,7 @@ class Journal:
         model: str,
         asked: bool,
         in_words: bool,
+        bench: bool = False,
     ) -> int | None:
         """Record a call about to be made, so that it counts though it never
         ends; None if it couldn't be written."""
@@ -311,6 +312,7 @@ class Journal:
             "model": model,
             "asked": asked,
             "in_words": in_words,
+            "bench": bench,
         }
         try:
             return await self.store.record_call(row)
@@ -356,10 +358,10 @@ class Journal:
             return made
 
     async def calls(self) -> list[dict]:
-        """The day's (ET) calls, the newest first."""
+        """The day's (ET) calls, the newest first; the test bench's aren't the day's."""
         rows = await self.store.calls(self.now().astimezone(ET).date())
         return [
-            {key: value for key, value in row.items() if key != "session_date"}
+            {key: value for key, value in row.items() if key not in ("session_date", "bench")}
             | {
                 "waits": json.loads(row["waits"]),
                 "repeated": json.loads(row["repeated"]),

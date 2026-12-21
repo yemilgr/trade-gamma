@@ -267,6 +267,67 @@ describe('WakeQueue', () => {
     expect(queue.next([], NOW + 16 * 60_000)).toBeNull()
   })
 
+  const hour = { symbol: 'SPY', key: 's4:2026-12-11:shares', text: 'S4', once: true }
+  const setup = { symbol: 'SPY', key: 'setup:E2', text: 'E2', setup: { rule: 'E2' } as Signal, once: true }
+  const keys = (asked: ReturnType<WakeQueue['next']>) => asked?.wakes.map((wake) => wake.key)
+
+  it('asks again of what happens once after a failed call, three times at most', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    queue.add(hour, NOW)
+    queue.failed(queue.next([], NOW)!, NOW)
+    expect(queue.next([], NOW + 30_000)).toBeNull()
+    expect(keys(queue.next([], NOW + 60_000))).toEqual([hour.key])
+    queue.add(hour, NOW + 60_000)
+    expect(queue.next([], NOW + 60_000)).toBeNull()
+
+    const again = new WakeQueue()
+    again.add(hour, NOW)
+    for (let minute = 0; minute < 3; minute++) {
+      again.failed(again.next([], NOW + minute * 60_000)!, NOW + minute * 60_000)
+    }
+    again.add(hour, NOW + 3 * 60_000)
+    expect(again.next([], NOW + 3 * 60_000)).toBeNull()
+  })
+
+  it("doesn't count as a try what had no price to be asked with", () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    queue.add(hour, NOW)
+    for (let minute = 0; minute < 5; minute++) {
+      queue.deferred(queue.next([], NOW + minute * 60_000)!, NOW + minute * 60_000)
+    }
+    expect(queue.next([], NOW + 5 * 60_000)).toEqual({ symbol: 'SPY', wakes: [{ key: hour.key, text: 'S4', age: 300 }] })
+  })
+
+  it('keeps what happens once under a limit, to ask when it lifts', () => {
+    const queue = new WakeQueue()
+    queue.add(cross, NOW)
+    queue.add(hour, NOW)
+    queue.answered(queue.next([], NOW)!, { retry_in: 60, paused: 'Daily limit' }, NOW)
+    expect(keys(queue.next([], NOW + 60_000))).toEqual([hour.key])
+  })
+
+  it('never loses S4 or an invalidation by age within the day', () => {
+    const queue = new WakeQueue()
+    queue.add(hour, NOW)
+    queue.failed(queue.next([], NOW)!, NOW)
+    expect(keys(queue.next([], NOW + 40 * 60_000))).toEqual([hour.key])
+    queue.failed({ symbol: 'SPY', wakes: [{ key: hour.key, text: 'S4', age: 2400 }] }, NOW + 40 * 60_000)
+    expect(queue.next([], NOW + 24 * 3600_000)).toBeNull()
+  })
+
+  it('lets a setup not yet judged expire a quarter of an hour after it was seen', () => {
+    for (const retried of ['failed', 'paused'] as const) {
+      const queue = new WakeQueue()
+      queue.add(setup, NOW)
+      const asked = queue.next([], NOW)!
+      if (retried === 'failed') queue.failed(asked, NOW)
+      else queue.answered(asked, { retry_in: 60, paused: 'Daily limit' }, NOW)
+      expect(queue.next([], NOW + 16 * 60_000)).toBeNull()
+    }
+  })
+
   it('waits a minute before another try of a failed one', () => {
     const queue = new WakeQueue()
     queue.failed(queue.next(['SPY'], NOW)!, NOW)

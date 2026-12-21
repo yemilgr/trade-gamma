@@ -176,9 +176,19 @@ def test_a_setup_is_asked_about_as_live_and_its_answer_kept(app, db_path):  # no
     assert engine.calls[0][0] == engine.calls[1][0]
 
 
-def test_the_bench_leaves_no_call_nor_card_so_the_daily_limit_does_not_count_it(app):  # noqa: F811
-    client, _ = app(FakeEngine(judged(verdict())))
-    judge(client, kept_run(client))
+def rows(db_path) -> list[tuple]:
+    with sqlite3.connect(db_path) as db:
+        return db.execute("SELECT asked, bench, reason, error FROM companion_call").fetchall()
+
+
+def test_the_bench_leaves_a_row_marked_as_asked_that_the_day_does_not_show(app, db_path):  # noqa: F811
+    client, _ = app(FakeEngine(judged(verdict()), "no JSON"))
+    setup_id = kept_run(client)
+    judge(client, setup_id)
+    judge(client, setup_id)
+    assert sorted(rows(db_path), key=str) == sorted(
+        [(1, 1, "a clean bounce", None), (1, 1, "", "The companion's answer couldn't be read")], key=str
+    )
     assert client.get("/api/companion/status").json()["automatic_calls"] == 0
     assert calls(client) == []
     assert client.get("/api/companion/journal").json() == []

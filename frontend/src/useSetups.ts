@@ -17,6 +17,7 @@ import { detect, hasConfirmation, liveWalls, type Detection } from './detectors.
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
 import { atr } from './indicators.ts'
+import type { Interval } from './interval.ts'
 import type { ChartConfig } from './layout.ts'
 import { snapshotAt, type SnapshotAt } from './replay.ts'
 import { detectorCharts, detectorContext, invalidatedCards, setupLines, type TickerSetups } from './setupPanel.ts'
@@ -148,18 +149,17 @@ export function useSetups(args: Args): Found {
         setStates((before) => (JSON.stringify([...before]) === JSON.stringify([...worked]) ? before : worked))
       }
       // The cards are of today's live prices, so a replay says nothing of them
-      const mark = (symbol: string, detection: Pick<Detection, 'signals' | 'candles'>, chart: readonly Candle[]) => {
+      // With no result of the detectors, what was last said of a card stands
+      const mark = (symbol: string, detection: Detection, chart: readonly Candle[], interval: Interval) => {
         if (replay) return
         for (const card of cards) {
           if (card.kind !== 'recommendation' || card.symbol !== symbol) continue
-          cache.marks.set(card.id, unconfirmedEntry(card, detection, chart))
+          const without = unconfirmedEntry(card, detection, chart, interval)
+          if (without !== null) cache.marks.set(card.id, without)
         }
       }
       const found = detectorCharts(charts, replay !== null).map(({ index, symbol, interval }): TickerSetups => {
-        if (!hasConfirmation(interval)) {
-          mark(symbol, { signals: [], candles: [] }, candlesOf(index))
-          return setupLines(symbol, null)
-        }
+        if (!hasConfirmation(interval)) return setupLines(symbol, null)
         const loading = cache.last.get(symbol) ?? { symbol, regime: null, lines: ['Loading…'] }
         const candles = candlesOf(index)
         const newest = candles.at(-1)
@@ -197,9 +197,9 @@ export function useSetups(args: Args): Found {
         })
         if (pending) return loading
         if (detection) {
-          mark(symbol, detection, candles)
+          mark(symbol, detection, candles, interval)
           const { since, onWakes } = latest.current
-          if (!replay && since !== null) onWakes(setupWakes(symbol, detection, candles, since, now))
+          if (!replay && since !== null) onWakes(setupWakes(symbol, detection, candles, interval, since, now))
         }
         const lines = setupLines(symbol, detection)
         cache.last.set(symbol, lines)

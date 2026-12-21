@@ -132,9 +132,13 @@ const REVIEW_TEXT = 'periodic review of the open holding'
 const EVENT_AGE_MS = 15 * 60_000
 // The longest it waits before asking the backend again: the limits may have changed
 const MAX_WAIT_SECONDS = 60
+// The calls that may fail on what happens once, as the backend counts them
+const MAX_TRIES = 3
+
+type Waiting = { text: string; at: number; setup?: WakeSetup }
 
 type Ticker = {
-  events: Map<string, { text: string; at: number; setup?: WakeSetup }>
+  events: Map<string, Waiting>
   // Not asked before these (ms)
   eventsAt: number
   reviewAt: number
@@ -146,8 +150,9 @@ type Ticker = {
  */
 export class WakeQueue {
   private tickers = new Map<string, Ticker>()
-  // What happens once and was added
-  private had = new Set<string>()
+  // What happens once and was added: the calls that failed on it, and whether
+  // one did or a limit held it back, and when it was first seen (ms)
+  private had = new Map<string, { at: number; tries: number; late: boolean }>()
 
   private of(symbol: string): Ticker {
     let ticker = this.tickers.get(symbol)
@@ -159,18 +164,28 @@ export class WakeQueue {
     const { events } = this.of(symbol)
     if (once) {
       if (this.had.has(`${symbol} ${key}`)) return
-      this.had.add(`${symbol} ${key}`)
+      this.had.set(`${symbol} ${key}`, { at: now, tries: 0, late: false })
     }
     if (!events.has(key)) events.set(key, { text, at: now, ...(setup && { setup }) })
+  }
+
+  // Whether what waits is too old to ask about. Its age doesn't count while
+  // the backend had it wait. What happens once and isn't a setup, S4's hour and
+  // an invalidation, stands all its day; a setup not judged at the first go
+  // expires a quarter of an hour after it was seen
+  private old(symbol: string, key: string, { at, setup }: Waiting, eventsAt: number, now: number): boolean {
+    const once = this.had.get(`${symbol} ${key}`)
+    const since = once?.late ? once.at : Math.max(at, eventsAt)
+    if (once && !setup) return dateET(new Date(once.at)) !== dateET(new Date(now))
+    return now - since > EVENT_AGE_MS
   }
 
   /** The next to ask about at now (ms): what happened first, then the held tickers due a review. */
   next(held: readonly string[], now: number): Asking | null {
     const review: Wake = { key: REVIEW, text: REVIEW_TEXT, age: 0 }
     for (const [symbol, ticker] of this.tickers) {
-      // Its age doesn't count while the backend had it wait
-      for (const [key, { at }] of ticker.events) {
-        if (now - Math.max(at, ticker.eventsAt) > EVENT_AGE_MS) ticker.events.delete(key)
+      for (const [key, event] of ticker.events) {
+        if (this.old(symbol, key, event, ticker.eventsAt, now)) ticker.events.delete(key)
       }
       if (ticker.events.size === 0 || now < ticker.eventsAt) continue
       const wakes = [...ticker.events].map(([key, { at, ...event }]) => ({ key, ...event, age: Math.round((now - at) / 1000) }))
@@ -189,21 +204,64 @@ export class WakeQueue {
   ) {
     const ticker = this.of(symbol)
     const until = now + Math.min(retry_in ?? MAX_WAIT_SECONDS, MAX_WAIT_SECONDS) * 1000
-    const events = wakes.filter((wake) => wake.key !== REVIEW)
-    if (retry_in === null || paused !== null || events.length === 0) {
+    let events = wakes.filter((wake) => wake.key !== REVIEW)
+    if (paused !== null) {
+      // Under a limit, only what won't happen again waits for it to lift
+      events = events.filter((wake) => this.late(symbol, wake.key))
+      ticker.reviewAt = until
+    }
+    if (retry_in === null || events.length === 0) {
       ticker.reviewAt = until
       return
     }
-    ticker.events = new Map([
-      ...events.map(({ key, age, ...event }) => [key, { ...event, at: now - age * 1000 }] as const),
-      ...ticker.events,
-    ])
+    this.putBack(symbol, events, now)
     ticker.eventsAt = until
   }
 
-  /** A call that failed: what woke it is dropped, and the ticker waits. */
-  failed({ symbol }: Asking, now: number) {
+  /**
+   * A call that failed at now (ms): the ticker waits, and of what woke it only
+   * what happens once is asked again, until MAX_TRIES calls have failed on it.
+   */
+  failed({ symbol, wakes }: Asking, now: number) {
+    this.hold(
+      symbol,
+      wakes.filter((wake) => {
+        const once = this.had.get(`${symbol} ${wake.key}`)
+        return once !== undefined && ++once.tries < MAX_TRIES
+      }),
+      now,
+    )
+  }
+
+  /** Nothing to ask with yet, as with no price: what happens once waits, no call made. */
+  deferred({ symbol, wakes }: Asking, now: number) {
+    this.hold(
+      symbol,
+      wakes.filter((wake) => this.had.has(`${symbol} ${wake.key}`)),
+      now,
+    )
+  }
+
+  private hold(symbol: string, wakes: readonly Wake[], now: number) {
+    for (const wake of wakes) this.late(symbol, wake.key)
+    this.putBack(symbol, wakes, now)
     const ticker = this.of(symbol)
     ticker.eventsAt = ticker.reviewAt = now + MAX_WAIT_SECONDS * 1000
+  }
+
+  // Notes that what happens once wasn't judged at the first go; false for the rest
+  private late(symbol: string, key: string): boolean {
+    const once = this.had.get(`${symbol} ${key}`)
+    if (once) once.late = true
+    return once !== undefined
+  }
+
+  // Back ahead of what arrived since
+  private putBack(symbol: string, wakes: readonly Wake[], now: number) {
+    const ticker = this.of(symbol)
+    ticker.events = new Map([
+      ...wakes.map(({ key, age, ...event }) => [key, { ...event, at: now - age * 1000 }] as const),
+      ...ticker.events,
+    ])
   }
 }

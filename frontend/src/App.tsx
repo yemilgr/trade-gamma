@@ -418,7 +418,7 @@ function App() {
   }, [alertPrefs.notify, soundAlert])
   // A market alert, said aloud too if wanted (spec 62); the companion's are not
   const noticeMarketAlert = useCallback(
-    (text: string, _symbol: string, _key: string, spoken: string) => {
+    (text: string, spoken: string) => {
       noticeAlert(text)
       const { speak, voice, sound, tone } = alertPrefs
       if (speak) speakAlert(spoken, voice, sound ? toneSeconds(tone) * 1000 : 0)

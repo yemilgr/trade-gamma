@@ -40,8 +40,10 @@ export type Outcome = {
 }
 
 export type After = {
-  // The session's 1-minute candles of the regular hours
+  // The session's candles of the regular hours: the bench's are of 1 minute,
+  // the live ones of the source chart's interval, their length in seconds
   minutes: readonly Candle[]
+  length?: number
   // Its confirmation candles, with when each ends and its VWAP
   confirmations: readonly { end: number; close: number; vwap: number | null }[]
   // S4: nothing is held from this minute of the day (ET) on
@@ -57,7 +59,7 @@ const round2 = (value: number) => Math.round(value * 100) / 100 || 0
  * that reaches the stop and a level is read as stopped, the order inside it
  * being unknown. null with no minute left to hold it.
  */
-export function simulate(trade: Trade, { minutes, confirmations, exitMinute }: After): Outcome | null {
+export function simulate(trade: Trade, { minutes, length = 60, confirmations, exitMinute }: After): Outcome | null {
   const { entry, target, invalidation } = trade
   const left = minutes.filter((candle) => candle.time >= trade.time && minuteET(candle.time) < exitMinute)
   if (!left.length) return null
@@ -97,7 +99,7 @@ export function simulate(trade: Trade, { minutes, confirmations, exitMinute }: A
   for (const candle of left) {
     const open = inR(candle.open)
     const [worst, best] = sign === 1 ? [inR(candle.low), inR(candle.high)] : [inR(candle.high), inR(candle.low)]
-    const end = candle.time + 60
+    const end = candle.time + length
     if (worst <= stop) {
       const fill = Math.min(open, stop)
       mae = Math.max(mae, -fill)
