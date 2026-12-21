@@ -4,7 +4,7 @@
 import { exitMinuteOf, tradesOf } from './bench.ts'
 import type { RecommendationCard } from './companion.ts'
 import type { Happened } from './companionEvents.ts'
-import type { Detection } from './detectors.ts'
+import type { Detection, Signal } from './detectors.ts'
 import { regularCandles } from './premarket.ts'
 import { candleSession, timeET } from './time.ts'
 import type { Candle } from './types.ts'
@@ -25,6 +25,10 @@ function sessionTrades(symbol: string, { signals, candles }: Found, chart: reado
   return tradesOf(signals, { minutes, confirmations: candles, exitMinute: exitMinuteOf(symbol) })
 }
 
+/** What a setup's wake says of it. */
+export const setupText = ({ rule, direction, time }: Pick<Signal, 'rule' | 'direction' | 'time'>): string =>
+  `${rule} ${direction} confirmed at ${timeET(time)} ET`
+
 /**
  * The setups that wake the companion at now (Unix seconds): confirmed since it
  * began to watch, the first of its trade, blocked by no N, and with a candle
@@ -37,8 +41,7 @@ export function setupWakes(symbol: string, found: Found, chart: readonly Candle[
     const { blocked, ...setup } = signal
     const { rule, direction, time } = setup
     if (repeated || blocked.length || time < since || now - time > SETUP_AGE_SECONDS || newest < time) return []
-    const text = `${rule} ${direction} confirmed at ${timeET(time)} ET`
-    return [{ symbol, key: `setup:${rule}:${direction}:${time}`, text, setup, once: true }]
+    return [{ symbol, key: `setup:${rule}:${direction}:${time}`, text: setupText(signal), setup, once: true }]
   })
 }
 

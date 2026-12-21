@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listText, parseArgs, summaryText } from './benchText.ts'
+import { judgedText, listText, parseArgs, summaryText } from './benchText.ts'
 import type { BenchSetup } from './bench.ts'
 
 const URL = 'http://127.0.0.1:8000'
@@ -40,6 +40,14 @@ describe("the bench's arguments", () => {
     expect(parseArgs([], URL)).toMatchObject({ tickers: [], sessions: [], params: {} })
   })
 
+  it('asks the model only with --sample, 100 setups unless a number is given', () => {
+    expect(parseArgs(['QQQ'], URL).sample).toBeUndefined()
+    expect(parseArgs(['--sample'], URL).sample).toBe(100)
+    expect(parseArgs(['--sample', '30', 'QQQ'], URL)).toMatchObject({ sample: 30, tickers: ['QQQ'] })
+    expect(parseArgs(['--sample', '2026-12-16', '--list'], URL)).toMatchObject({ sample: 100, sessions: ['2026-12-16'], list: true })
+    expect(() => parseArgs(['--sample', '0'], URL)).toThrow('Not a sample size: 0')
+  })
+
   it('says what it cannot read', () => {
     expect(() => parseArgs(['--set', 'stop=1'], URL)).toThrow('Unknown number: stop')
     expect(() => parseArgs(['--set', 'minR='], URL)).toThrow('Not a number: minR=')
@@ -53,6 +61,21 @@ describe('what the bench prints', () => {
     const text = summaryText([blocked])
     expect(text).toContain('Blocked by N1 or N2: what they would have given')
     expect(text).toMatch(/E1 +1 +100% +1 +0 +100% +0% +\+0\.78 +\+0\.78/)
+  })
+
+  it("gives the accepted and the rejected the same figures per rule, and counts the rest", () => {
+    const of = (rule: BenchSetup['rule'], result_r: number, ended: BenchSetup['ended']) => ({ ...blocked, rule, blocked: [], result_r, ended })
+    const text = judgedText([
+      { setup: of('E2', 1.5, 'target'), accept: true },
+      { setup: of('E2', -1, 'stop'), accept: false },
+      { setup: of('E4', 0.5, 'S4'), accept: true },
+      { setup: of('E4', 2, 'target'), accept: null },
+    ])
+    const [accepted, rejected] = text.split('Rejected by the model')
+    expect(accepted).toMatch(/E2 +1 +100% +0% +0 +0 +0 +\+1\.50 +\+1\.50/)
+    expect(accepted).toMatch(/All +2 +50% +0% +0 +0 +1 +\+1\.00 +\+2\.00/)
+    expect(rejected).toMatch(/All +1 +0% +100% +0 +0 +0 +-1\.00 +-1\.00/)
+    expect(text).toContain('No verdict: 1')
   })
 
   it('lists each setup on a line', () => {

@@ -333,9 +333,18 @@ class Store:
         """The tickers with cached candles at interval, in order."""
         return await asyncio.to_thread(self._candle_symbols, interval)
 
-    async def save_bench_run(self, run: dict, setups: list[dict]) -> int:
-        """Record a run of the test bench with its setups, and return its id."""
+    async def save_bench_run(self, run: dict, setups: list[dict]) -> tuple[int, list[int]]:
+        """Record a run of the test bench with its setups, and return its id
+        and theirs, in order."""
         return await asyncio.to_thread(self._save_bench_run, run, setups)
+
+    async def has_bench_setup(self, setup_id: int) -> bool:
+        return await asyncio.to_thread(self._has_bench_setup, setup_id)
+
+    async def save_bench_answer(self, setup_id: int, answer: str, engine: str):
+        """Keep the engine's answer in a setup's row, and which engine in its
+        run's."""
+        await asyncio.to_thread(self._save_bench_answer, setup_id, answer, engine)
 
     async def save_trade_groups(self, symbol: str, session: date, groups: list[dict]):
         """Record the groups of trades (liquidity.py) of symbol in a session."""
@@ -644,20 +653,37 @@ class Store:
             ).fetchall()
         return [symbol for [symbol] in found]
 
-    def _save_bench_run(self, run: dict, setups: list[dict]) -> int:
+    def _save_bench_run(self, run: dict, setups: list[dict]) -> tuple[int, list[int]]:
         with closing(self._connect()) as db, db:
             run_id = db.execute(
                 f"INSERT INTO bench_run ({', '.join(run)}) VALUES ({', '.join('?' * len(run))})",
                 tuple(run.values()),
             ).lastrowid
             assert run_id is not None
+            ids = []
             for setup in setups:
                 row = {"run_id": run_id} | setup
-                db.execute(
+                setup_id = db.execute(
                     f"INSERT INTO bench_setup ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                     tuple(row.values()),
-                )
-        return run_id
+                ).lastrowid
+                assert setup_id is not None
+                ids.append(setup_id)
+        return run_id, ids
+
+    def _has_bench_setup(self, setup_id: int) -> bool:
+        with closing(self._connect()) as db:
+            found = db.execute("SELECT 1 FROM bench_setup WHERE id = ?", (setup_id,)).fetchone()
+        return found is not None
+
+    def _save_bench_answer(self, setup_id: int, answer: str, engine: str):
+        with closing(self._connect()) as db, db:
+            db.execute("UPDATE bench_setup SET answer = ? WHERE id = ?", (answer, setup_id))
+            db.execute(
+                "UPDATE bench_run SET engine = ?"
+                " WHERE id = (SELECT run_id FROM bench_setup WHERE id = ?)",
+                (engine, setup_id),
+            )
 
     def _cached_sessions(self, symbol: str, interval: str, until: date | None) -> int:
         with closing(self._connect()) as db:

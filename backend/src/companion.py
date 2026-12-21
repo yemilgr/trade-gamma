@@ -130,6 +130,23 @@ class Wakes(BaseModel):
     wakes: list[Wake] = Field(min_length=1)
 
 
+class BenchQuestion(BaseModel):
+    """A setup of the test bench to ask about (spec 70): the briefing the page
+    would have built at its instant and what the wake would have said."""
+
+    briefing: Briefing
+    text: str
+    setup: DetectedSetup
+
+
+class BenchReply(BaseModel):
+    """What the engine said of it, as the setup's row keeps it: accept is None
+    if it gave no verdict. None with paused, the limit that holds."""
+
+    answer: dict | None
+    paused: str | None = None
+
+
 class Playbook(BaseModel):
     """The playbook's text, as the page shows and saves it. It goes whole with
     every call, so it's held to a size."""
@@ -331,6 +348,14 @@ def _of_holding(recommendation: Recommendation, briefing: Briefing) -> Recommend
 
 def _clock(time: int) -> str:
     return f"{datetime.fromtimestamp(time, ET):%H:%M} ET"
+
+
+def _as_judged(setups: list[DetectedSetup]) -> list[dict]:
+    """The setups as the briefing carries them, numbered for the answer."""
+    return [
+        {**setup.model_dump(), "setup": number, "time": _clock(setup.time)}
+        for number, setup in enumerate(setups, 1)
+    ]
 
 
 def _action_of(setup: DetectedSetup) -> str:
@@ -566,10 +591,7 @@ class Companion:
             briefing, executed = await self._with_executions(briefing)
             update = {"woken_by": what}
             if setups:
-                update["setups"] = [
-                    {**setup.model_dump(), "setup": number, "time": _clock(setup.time)}
-                    for number, setup in enumerate(setups, 1)
-                ]
+                update["setups"] = _as_judged(setups)
             asking = self._recommend(briefing.model_copy(update=update), judging=bool(setups))
             call_id, answer, latency = await self._call(briefing, received, kept, asking, asked=False)
             stale = self._stale(received)
@@ -610,6 +632,32 @@ class Companion:
             stale=stale,
             status=await self.status(),
         )
+
+    async def judge(self, asked: BenchQuestion) -> BenchReply:
+        """The engine's verdict on a setup of the test bench (spec 70), asked
+        as a live wake is. It leaves no call nor card, so it doesn't count for
+        the day's automatic calls, but the 5-hour window holds it."""
+        limits = self.limits()
+        async with self._calling:
+            used = self._usage("five_hour")
+            if used is not None and used.percent >= limits.companion_max_usage_percent:
+                return BenchReply(answer=None, paused=f"{used.percent}% of the 5-hour window used")
+            # Nothing of the account: the bench's setups are of past sessions
+            briefing = asked.briefing.model_copy(
+                update={
+                    "holdings": [],
+                    "executions": [],
+                    "woken_by": asked.text,
+                    "setups": _as_judged([asked.setup]),
+                }
+            )
+            try:
+                answer = await self._recommend(briefing, judging=True)
+            except UnreadableAnswer as error:
+                return BenchReply(answer={"accept": None, "reason": str(error)})
+        verdict = next((one for one in answer.setups if one.setup == 1), None)
+        said = {"accept": None} if verdict is None else verdict.model_dump(exclude={"setup"})
+        return BenchReply(answer={**said, "reason": answer.reason})
 
     async def _call[A](
         self,

@@ -24,6 +24,7 @@ from .chain import Chain, NoSpot
 from .claude_engine import ClaudeEngine
 from .closing import Closer
 from .companion import (
+    BenchQuestion,
     Briefing,
     Companion,
     Playbook,
@@ -1022,7 +1023,7 @@ def create_app(
 
     @app.post("/api/bench/runs")
     async def bench_run(run: BenchRun):
-        """Keep a run of the test bench and its setups."""
+        """Keep a run of the test bench and its setups: its id and theirs."""
         row = {
             "time": iso_utc(now()),
             "playbook": run.playbook,
@@ -1033,7 +1034,20 @@ def create_app(
             "missing": json.dumps(run.missing),
         }
         setups = [s.model_dump() | {"blocked": json.dumps(s.blocked)} for s in run.setups]
-        return {"id": await store.save_bench_run(row, setups)}
+        run_id, setup_ids = await store.save_bench_run(row, setups)
+        return {"id": run_id, "setups": setup_ids}
+
+    @app.post("/api/bench/setups/{setup_id}/judge")
+    async def bench_judge(setup_id: int, asked: BenchQuestion):
+        """Ask the companion about a setup of a run and keep its answer (spec
+        70, step 2): a call on the user's subscription."""
+        # Looked for first: a call with nowhere to keep it would be wasted
+        if not await store.has_bench_setup(setup_id):
+            return JSONResponse({"error": "No such setup"}, status_code=404)
+        reply = await companion.judge(asked)
+        if reply.answer is not None:
+            await store.save_bench_answer(setup_id, json.dumps(reply.answer), companion.engine.model)
+        return reply
 
     @app.get("/api/internals")
     async def get_internals(session: date | None = None):

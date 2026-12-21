@@ -123,8 +123,8 @@ export function simulate(trade: Trade, { minutes, confirmations, exitMinute }: A
 }
 
 // The opening range the playbook takes where the chart shows none
-const OR_MINUTES = 15
-const METRIC = 'VOL'
+export const OR_MINUTES = 15
+export const METRIC = 'VOL'
 
 /** The playbook trades options of these, and shares of the rest. */
 export const exitMinuteOf = (symbol: string): number => (['QQQ', 'SPY'].includes(symbol) ? S4_MINUTE.options : S4_MINUTE.shares)
@@ -175,10 +175,11 @@ export type Options = {
   interval?: ChartInterval
 }
 
-export type SessionRun = { setups: BenchSetup[]; missing: string[] }
+// signals: what each of the setups was, in the same order
+export type SessionRun = { setups: BenchSetup[]; signals: Signal[]; missing: string[] }
 
 // The chart's candles, from the recorded 1-minute ones
-const chartCandles = (minutes: readonly Candle[], interval: ChartInterval) =>
+export const chartCandles = (minutes: readonly Candle[], interval: ChartInterval) =>
   interval === '1m' ? minutes : gathered(minutes, interval)
 
 /** The ids of the snapshots a session's confirmation candles are read with. */
@@ -282,7 +283,7 @@ export function runSession(data: SessionData, options: Options = {}): SessionRun
       exit_time: outcome?.exitTime ?? null,
     }
   })
-  return { setups, missing }
+  return { setups, signals: found.signals, missing }
 }
 
 /** The figures of a group of trades; those with no time to trade count in none but `count`. */
