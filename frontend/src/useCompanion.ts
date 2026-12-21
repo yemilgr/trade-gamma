@@ -10,6 +10,7 @@ import { alerting, sourceChart, watchedCharts, type ShownChart } from './alerts.
 import {
   analyzeBriefing,
   askCompanion,
+  fetchCalls,
   fetchCompanionStatus,
   fetchJournal,
   fetchMarketHours,
@@ -31,6 +32,7 @@ import {
   withCards,
   withJournal,
   type Card,
+  type CompanionCall,
   type CompanionStatus,
   type RecommendationCard,
 } from './companion.ts'
@@ -94,6 +96,7 @@ export function useCompanion(args: Args) {
   const [paused, setPaused] = useState<string | null>(null)
   const [spent, setSpent] = useState<CompanionStatus | null>(null)
   const [cards, setCards] = useState<Card[]>([])
+  const [calls, setCalls] = useState<CompanionCall[]>([])
   const add = (added: Card[]) => {
     setCards((before) => todaysCards(withCards(before, added), Date.now()))
     for (const card of added) {
@@ -112,6 +115,7 @@ export function useCompanion(args: Args) {
         const today = todaysCards(before, Date.now())
         return today.length === before.length ? before : today
       })
+      fetchCalls().then(setCalls, () => {})
       const marked = marks.current
       fetchJournal().then(
         (rows) => {
@@ -141,6 +145,10 @@ export function useCompanion(args: Args) {
   useEffect(() => {
     fetchCompanionStatus().then(setSpent, () => {})
   }, [on])
+  // Each call ends in an answer or an error: the day's calls are read again then
+  useEffect(() => {
+    fetchCalls().then(setCalls, () => {})
+  }, [spent, error])
 
   // Replaced when switched off, so what was still on its way goes to the old one
   const queue = useRef(new WakeQueue())
@@ -353,6 +361,7 @@ export function useCompanion(args: Args) {
     paused,
     spent,
     cards,
+    calls,
     mark,
     analyzeNow,
     premarket,

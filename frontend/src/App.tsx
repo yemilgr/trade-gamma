@@ -2605,6 +2605,7 @@ function App() {
           paused={companion.paused}
           spent={companion.spent}
           cards={companion.cards}
+          calls={companion.calls}
           onMark={companion.mark}
           onOn={companion.setOn}
           onAnalyze={() => void companion.analyzeNow()}

@@ -4,7 +4,7 @@ briefing against the user's playbook with an AI engine. It only advises."""
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -125,6 +125,8 @@ class Recommendation(BaseModel):
 
 class Answer(BaseModel):
     recommendations: list[Recommendation]
+    # Why, in a few words, also with none to give
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class Reply(BaseModel):
@@ -188,7 +190,8 @@ Judge the market briefing strictly by the user's playbook and cite the id of the
 The holdings are the account's open positions in the ticker: apply the exit rules to them.
 {STOPS}Never invent data the briefing says is missing or stale. Answer in English.
 The user reads your words at a glance while trading. `why`: one plain sentence of at most 20 words, the reason first, without repeating the action or the prices you give. `invalidation`: at most 10 words, the condition alone (such as "5m close below 599"), without "Invalid if".
-Your words (why, invalidation) are kept: never say in them a holding's quantity, average price or P&L.
+`reason`: about 12 words saying why you recommend what you do, or nothing (such as "no rule applies: price between levels"). Always give it, with an empty list too.
+Your words (why, invalidation, reason) are kept: never say in them a holding's quantity, average price or P&L.
 Give only the prices that apply to the action, entry only for Open Long and Open Short. A Move stop always has its new stop in `stop`, the average price too for break-even.
 If no rule applies, recommend nothing: an empty list.
 """
@@ -237,6 +240,10 @@ def _kept(wake: Wake) -> str:
     return "an execution" if wake.key.startswith("fill:") else wake.text
 
 
+def _averages(briefing: Briefing) -> list[float]:
+    return [held["average_price"] for held in briefing.holdings or []]
+
+
 def _as_recorded(recommendation: Recommendation, averages: list[float]) -> dict:
     """The recommendation as the journal keeps it: a price that is a holding's
     average price, as a break-even stop is, is not recorded (ADR 0024)."""
@@ -245,38 +252,6 @@ def _as_recorded(recommendation: Recommendation, averages: list[float]) -> dict:
         if kept[name] is not None and any(abs(kept[name] - average) < 0.01 for average in averages):
             kept[name] = None
     return kept
-
-
-class CallCount:
-    """The day's automatic calls (ET), kept in a file so a restart doesn't
-    give the day's cap again."""
-
-    def __init__(self, path: Path, now: Callable[[], datetime]):
-        self.path = path
-        self.now = now
-        self.day, self.calls = "", 0
-        try:
-            kept = json.loads(path.read_text())
-            self.day, self.calls = str(kept["day"]), int(kept["calls"])
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            log.warning("The companion's calls couldn't be read, counting from 0: %s", error)
-
-    def _today(self) -> str:
-        return self.now().astimezone(ET).date().isoformat()
-
-    def today(self) -> int:
-        return self.calls if self.day == self._today() else 0
-
-    def add(self):
-        self.calls = self.today() + 1
-        self.day = self._today()
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"day": self.day, "calls": self.calls}))
-        except OSError as error:
-            log.warning("The companion's calls couldn't be kept: %s", error)
 
 
 class Companion:
@@ -298,16 +273,15 @@ class Companion:
         self.account = account
         self.limits = limits
         self.now = now
-        self.calls = CallCount(playbook.with_name("companion-calls.json"), now)
         self._calling = asyncio.Lock()
         # When each ticker was last asked about by itself, and what each
         # event was last answered
         self._asked: dict[str, datetime] = {}
         self._served: dict[tuple[str, str], datetime] = {}
 
-    def status(self) -> Status:
+    async def status(self) -> Status:
         return Status(
-            automatic_calls=self.calls.today(),
+            automatic_calls=await self.journal.automatic_calls(),
             daily_calls=self.limits().companion_daily_calls,
             usage={name: self._usage(name) for name in WINDOWS},
         )
@@ -322,15 +296,23 @@ class Companion:
         received = self.now()
         account_only = briefing.price is None
         briefing = self._with_holdings(briefing)
+        woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
-            answer = await self._recommend(briefing)
+            call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True)
+            answer = await self._answered_call(call_id, asked_at, self._recommend(briefing))
+            latency = self._since(asked_at)
         stale = self._stale(received)
         # What the user asks for always gets an answer
+        recommended = answer.recommendations or [NOTHING_TO_DO]
+        await self.journal.finish_call(
+            call_id, latency=latency, recommendations=len(recommended), reason=answer.reason
+        )
         recommendations = await self._record(
-            answer.recommendations or [NOTHING_TO_DO],
+            recommended,
             briefing,
             received,
-            woken_by=str((briefing.model_extra or {}).get("woken_by") or ""),
+            woken_by=woken_by,
+            call_id=call_id,
             stale=stale,
             account_only=account_only,
         )
@@ -338,7 +320,7 @@ class Companion:
             recommendations=recommendations,
             price=briefing.price,
             stale=stale,
-            status=self.status(),
+            status=await self.status(),
         )
 
     async def ask(self, asked: Question) -> Told:
@@ -352,19 +334,29 @@ class Companion:
     async def _in_words(self, task: str, briefing: Briefing) -> Told:
         received = self.now()
         briefing = self._with_holdings(briefing)
+        woken_by = str((briefing.model_extra or {}).get("woken_by") or "")
         async with self._calling:
-            reply = await self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
-        return Told(answer=reply.answer, price=briefing.price, stale=self._stale(received), status=self.status())
+            call_id, asked_at = await self._start_call(briefing, received, woken_by, asked=True, in_words=True)
+            reply = await self._answered_call(
+                call_id, asked_at, self._ask(IN_WORDS + task + SCHEMA_OF, briefing.model_dump_json(), Reply)
+            )
+            latency = self._since(asked_at)
+        await self.journal.finish_call(call_id, latency=latency)
+        stale = self._stale(received)
+        return Told(answer=reply.answer, price=briefing.price, stale=stale, status=await self.status())
 
     async def wake(self, woken: Wakes) -> Woken:
         """The answer to what happened to a ticker, if the limits allow a call."""
         received = self.now()
         briefing = self._with_holdings(woken.briefing)
         symbol = briefing.symbol
+        # Read before looking at what is held below: nothing is awaited from
+        # there to the call, so two wakes can't pass the same limit
+        status = await self.status()
 
         def not_asked(retry_in: float | None = None, paused: str | None = None) -> Woken:
             return Woken(
-                recommendations=[], price=briefing.price, status=self.status(), retry_in=retry_in, paused=paused
+                recommendations=[], price=briefing.price, status=status, retry_in=retry_in, paused=paused
             )
 
         events = [wake for wake in woken.wakes if wake.key != REVIEW and not self._answered(symbol, wake, received)]
@@ -373,7 +365,7 @@ class Companion:
         if not events and not review or briefing.price is None and not briefing.holdings:
             return not_asked()
         limits = self.limits()
-        if self.calls.today() >= limits.companion_daily_calls:
+        if status.automatic_calls >= limits.companion_daily_calls:
             return not_asked(PAUSED_SECONDS, f"Daily limit of {limits.companion_daily_calls} automatic calls reached")
         used = self._usage("five_hour")
         if used is not None and used.percent >= limits.companion_max_usage_percent:
@@ -386,21 +378,36 @@ class Companion:
         if self._calling.locked():
             return not_asked(BUSY_SECONDS)
 
-        # Counted before asking: a call that fails is spent too
-        self.calls.add()
         self._asked[symbol] = received
         for wake in events:
             self._served[symbol, wake.key] = received
         what = "; ".join(wake.text for wake in events or [review])
+        kept = "; ".join(_kept(wake) for wake in events or [review])
         async with self._calling:
-            answer = await self._recommend(briefing.model_copy(update={"woken_by": what}))
+            call_id, asked_at = await self._start_call(briefing, received, kept, asked=False)
+            answer = await self._answered_call(
+                call_id, asked_at, self._recommend(briefing.model_copy(update={"woken_by": what}))
+            )
+            latency = self._since(asked_at)
         stale = self._stale(received)
-        # By itself it says nothing unless there is something to do
+        # By itself it says nothing unless there is something to do; a Wait it
+        # judged by a rule is kept with the call
+        judged = [r for r in answer.recommendations if r.rule.strip()]
+        to_do = [r for r in judged if r.action != "Wait"]
+        averages = _averages(briefing)
+        await self.journal.finish_call(
+            call_id,
+            latency=latency,
+            recommendations=len(to_do),
+            reason=answer.reason,
+            waits=[_as_recorded(r, averages) for r in judged if r.action == "Wait"],
+        )
         recommendations = await self._record(
-            [r for r in answer.recommendations if r.action != "Wait" and r.rule.strip()],
+            to_do,
             briefing,
             received,
-            woken_by="; ".join(_kept(wake) for wake in events or [review]),
+            woken_by=kept,
+            call_id=call_id,
             stale=stale,
             account_only=woken.briefing.price is None,
         )
@@ -408,8 +415,34 @@ class Companion:
             recommendations=recommendations,
             price=briefing.price,
             stale=stale,
-            status=self.status(),
+            status=await self.status(),
         )
+
+    async def _start_call(
+        self, briefing: Briefing, received: datetime, woken_by: str, *, asked: bool, in_words: bool = False
+    ) -> tuple[int | None, datetime]:
+        """The row of a call about to be made, and when the engine is asked."""
+        call_id = await self.journal.start_call(
+            symbol=briefing.symbol,
+            price=briefing.price,
+            at=received,
+            woken_by=woken_by,
+            model=self.engine.model,
+            asked=asked,
+            in_words=in_words,
+        )
+        return call_id, self.now()
+
+    async def _answered_call[A](self, call_id: int | None, asked_at: datetime, asking: Awaitable[A]) -> A:
+        """The call's answer; one that fails is noted in its row."""
+        try:
+            return await asking
+        except Exception as error:
+            await self.journal.finish_call(call_id, latency=self._since(asked_at), error=str(error))
+            raise
+
+    def _since(self, instant: datetime) -> float:
+        return (self.now() - instant).total_seconds()
 
     async def _record(
         self,
@@ -418,7 +451,7 @@ class Companion:
         received: datetime,
         **noted,
     ) -> list[Recorded]:
-        averages = [held["average_price"] for held in briefing.holdings or []]
+        averages = _averages(briefing)
         ids = await self.journal.record(
             [_as_recorded(one, averages) for one in recommendations],
             symbol=briefing.symbol,

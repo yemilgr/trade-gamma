@@ -443,6 +443,43 @@ export function daySummary(cards: readonly Card[]): string[] {
   ]
 }
 
+/** A call of the companion as the backend gives it (spec 70), with a card or without. */
+export type CompanionCall = {
+  id: number
+  // ms
+  time: number
+  symbol: string
+  woken_by: string
+  // How many recommendation cards it made
+  recommendations: number
+  // Why, in the model's words; empty for an answer in words or a failed call
+  reason: string
+  asked: boolean
+  // A question's or the pre-market brief's: its card is the reply
+  in_words: boolean
+  error: string | null
+}
+
+const cardsFrom = (call: CompanionCall) => (call.error !== null ? 0 : call.in_words ? 1 : call.recommendations)
+
+const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
+
+/** What's said of the day's calls (the newest first): their count, and those with no card; null with none. */
+export function callLog(calls: readonly CompanionCall[]) {
+  if (!calls.length) return null
+  const silent = calls.filter((call) => cardsFrom(call) === 0)
+  const cards = calls.reduce((sum, call) => sum + cardsFrom(call), 0)
+  return {
+    summary: `${counted(calls.length, 'call')} · ${counted(cards, 'card')} · ${silent.length} silent`,
+    silent: silent.map((call) => ({
+      id: call.id,
+      head: `${call.symbol} · ${timeET(call.time / 1000)} ET`,
+      wokenBy: call.woken_by,
+      reason: call.error !== null ? `Failed: ${call.error}` : call.reason,
+    })),
+  }
+}
+
 export function replyCard(
   symbol: string,
   price: number | null,

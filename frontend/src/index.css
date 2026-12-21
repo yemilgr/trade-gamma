@@ -4581,6 +4581,27 @@ tr:hover .account-close button:disabled {
   gap: 8px;
 }
 
+.companion-calls summary {
+  cursor: pointer;
+}
+
+.companion-calls ul {
+  max-height: 30vh;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.companion-calls li {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.companion-reason {
+  color: var(--text);
+}
+
 .companion-ask input {
   flex: 1;
   min-width: 0;

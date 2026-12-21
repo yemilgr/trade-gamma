@@ -3,6 +3,7 @@ import {
   analyzeRefusal,
   buildBriefing,
   accountBriefing,
+  callLog,
   cardsOf,
   clampCompanionWidth,
   daySummary,
@@ -22,6 +23,7 @@ import {
   withCards,
   withJournal,
   type BriefingSource,
+  type CompanionCall,
   type JournalRow,
   type Recommendation,
 } from './companion.ts'
@@ -585,5 +587,55 @@ describe('spokenText', () => {
     expect(spokenText(replyCard('SPY', 600, 0, '¿Y ahora?', 'Wait.', { question: true, stale: true }))).toBe(
       'SPY. Wait. Stale.',
     )
+  })
+})
+
+describe('the day\'s calls', () => {
+  const call = (over: Partial<CompanionCall> = {}): CompanionCall => ({
+    id: 1,
+    time: NOW,
+    symbol: 'QQQ',
+    woken_by: 'QQQ crossed above VWAP 612.30',
+    recommendations: 0,
+    reason: 'no rule applies: price between levels',
+    asked: false,
+    in_words: false,
+    error: null,
+    ...over,
+  })
+
+  it('says how many there were, their cards and the silent ones', () => {
+    const calls = [
+      call({ id: 4, recommendations: 2 }),
+      call({ id: 3, asked: true, in_words: true, reason: '' }),
+      call({ id: 2 }),
+      call({ id: 1 }),
+    ]
+    expect(callLog(calls)?.summary).toBe('4 calls · 3 cards · 2 silent')
+    expect(callLog([call({ recommendations: 1 })])?.summary).toBe('1 call · 1 card · 0 silent')
+  })
+
+  it('lists each call with no card with its time, ticker, what woke it and why', () => {
+    const calls = [call({ id: 3, recommendations: 1 }), call({ id: 2, symbol: 'SPY', time: NOW - 60_000 })]
+    expect(callLog(calls)?.silent).toEqual([
+      {
+        id: 2,
+        head: 'SPY · 10:41 ET',
+        wokenBy: 'QQQ crossed above VWAP 612.30',
+        reason: 'no rule applies: price between levels',
+      },
+    ])
+  })
+
+  it('says why a failed one has no card', () => {
+    const failed = call({ reason: '', error: "You've hit your limit", asked: true, in_words: true })
+    expect(callLog([failed])).toMatchObject({
+      summary: '1 call · 0 cards · 1 silent',
+      silent: [{ reason: "Failed: You've hit your limit" }],
+    })
+  })
+
+  it('is nothing with no call', () => {
+    expect(callLog([])).toBeNull()
   })
 })

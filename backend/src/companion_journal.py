@@ -1,8 +1,10 @@
 """The companion's journal (spec 57, ADR 0024): each recommendation in SQLite,
 what the price did after it, from 1-minute candles, and whether the user found
-it useful. Never a quantity, an average price or a P&L."""
+it useful; and each call, with a recommendation or without (spec 70). Never a
+quantity, an average price or a P&L."""
 
 import asyncio
+import json
 import logging
 import sqlite3
 from collections.abc import Callable
@@ -63,6 +65,9 @@ class Journal:
         self.now = now
         self._settling: asyncio.Task | None = None
         self._settled_at: datetime | None = None
+        # The automatic calls made since the backend started, by ET day: what
+        # holds the day's cap if the table can't be written or read
+        self._automatic: dict[date, int] = {}
 
     async def record(
         self,
@@ -73,6 +78,7 @@ class Journal:
         at: datetime,
         woken_by: str,
         model: str,
+        call_id: int | None,
         stale: bool,
         account_only: bool,
     ) -> list[int | None]:
@@ -85,6 +91,7 @@ class Journal:
             "price": price,
             "woken_by": woken_by,
             "model": model,
+            "call_id": call_id,
             "stale": stale,
             "account_only": account_only,
         }
@@ -93,6 +100,86 @@ class Journal:
         except (OSError, sqlite3.Error) as error:
             log.warning("The companion's recommendations couldn't be recorded: %s", error)
             return [None] * len(recommendations)
+
+    async def start_call(
+        self,
+        *,
+        symbol: str,
+        price: float | None,
+        at: datetime,
+        woken_by: str,
+        model: str,
+        asked: bool,
+        in_words: bool,
+    ) -> int | None:
+        """Record a call about to be made, so that it counts though it never
+        ends; None if it couldn't be written."""
+        session = at.astimezone(ET).date()
+        if not asked:
+            self._automatic[session] = self._automatic.get(session, 0) + 1
+        row = {
+            "session_date": session.isoformat(),
+            "time": int(at.timestamp() * 1000),
+            "symbol": symbol,
+            "price": price,
+            "woken_by": woken_by,
+            "model": model,
+            "asked": asked,
+            "in_words": in_words,
+        }
+        try:
+            return await self.store.record_call(row)
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The companion's call couldn't be recorded: %s", error)
+            return None
+
+    async def finish_call(
+        self,
+        call_id: int | None,
+        *,
+        latency: float,
+        recommendations: int = 0,
+        reason: str = "",
+        waits: list[dict] | None = None,
+        error: str | None = None,
+    ):
+        """What a call came to, after latency seconds."""
+        if call_id is None:
+            return
+        values = {
+            "latency_ms": round(latency * 1000),
+            "recommendations": recommendations,
+            "reason": reason,
+            "waits": json.dumps(waits or []),
+            "error": error,
+        }
+        try:
+            await self.store.update_call(call_id, values)
+        except (OSError, sqlite3.Error) as failure:
+            log.warning("What came of the companion's call couldn't be recorded: %s", failure)
+
+    async def automatic_calls(self) -> int:
+        """The day's (ET) calls the user didn't ask for."""
+        session = self.now().astimezone(ET).date()
+        made = self._automatic.get(session, 0)
+        try:
+            return max(made, await self.store.automatic_calls(session))
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The companion's calls couldn't be counted: %s", error)
+            return made
+
+    async def calls(self) -> list[dict]:
+        """The day's (ET) calls, the newest first."""
+        rows = await self.store.calls(self.now().astimezone(ET).date())
+        return [
+            {key: value for key, value in row.items() if key != "session_date"}
+            | {
+                "waits": json.loads(row["waits"]),
+                "asked": bool(row["asked"]),
+                "in_words": bool(row["in_words"]),
+            }
+            for row in rows
+        ]
 
     async def today(self) -> list[dict]:
         """The day's (ET) recommendations, the newest first."""

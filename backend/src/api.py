@@ -1129,10 +1129,15 @@ def create_app(
         if not await journal.mark(recommendation_id, mark.useful):
             return JSONResponse({"error": "No such recommendation"}, status_code=404)
 
+    @app.get("/api/companion/calls")
+    async def companion_calls():
+        """The day's calls, with a recommendation or without (spec 70)."""
+        return await journal.calls()
+
     @app.get("/api/companion/status")
     async def companion_status():
         """The day's automatic calls and the subscription's usage."""
-        return companion.status()
+        return await companion.status()
 
     @app.get("/api/watchlist")
     async def watchlist():

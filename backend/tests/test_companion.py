@@ -60,8 +60,8 @@ class HeldEngine(FakeEngine):
         return await super().ask(system, prompt)
 
 
-def answer_with(*recommendations) -> str:
-    return json.dumps({"recommendations": list(recommendations)})
+def answer_with(*recommendations, reason: str = "the level was reached") -> str:
+    return json.dumps({"recommendations": list(recommendations), "reason": reason})
 
 
 def recommended(answer: dict) -> list[dict]:

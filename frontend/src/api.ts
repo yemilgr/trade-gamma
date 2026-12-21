@@ -1,5 +1,5 @@
 import type { SnapshotAt } from './replay.ts'
-import type { Briefing, CompanionStatus, JournalRow, Recorded } from './companion.ts'
+import type { Briefing, CompanionCall, CompanionStatus, JournalRow, Recorded } from './companion.ts'
 import type { Wake } from './companionEvents.ts'
 import type { Hours } from './marketStatus.ts'
 import type {
@@ -482,6 +482,11 @@ export function premarketBrief(briefing: Briefing): Promise<CompanionAnswer & { 
 /** The day's recommendations, with what the price did since as far as known. */
 export function fetchJournal(): Promise<JournalRow[]> {
   return get('/api/companion/journal')
+}
+
+/** The day's calls, with a recommendation or without (spec 70). */
+export function fetchCalls(): Promise<CompanionCall[]> {
+  return get('/api/companion/calls')
 }
 
 export function markRecommendation(id: number, useful: boolean | null): Promise<void> {

@@ -169,9 +169,31 @@ CREATE TABLE IF NOT EXISTS recommendation (
   price_60     REAL,
   first_touch  TEXT,
   useful       INTEGER,
-  settled      INTEGER NOT NULL DEFAULT 0
+  settled      INTEGER NOT NULL DEFAULT 0,
+  call_id      INTEGER
 );
 CREATE INDEX IF NOT EXISTS recommendation_session ON recommendation (session_date);
+
+-- Every call of the companion (spec 70), with a card or without. latency_ms
+-- is null while it's in flight, or if it was cancelled; waits, the JSON of
+-- the Wait judgements that made no card
+CREATE TABLE IF NOT EXISTS companion_call (
+  id              INTEGER PRIMARY KEY,
+  session_date    TEXT NOT NULL,
+  time            INTEGER NOT NULL,
+  symbol          TEXT NOT NULL,
+  price           REAL,
+  woken_by        TEXT NOT NULL,
+  model           TEXT NOT NULL,
+  latency_ms      INTEGER,
+  recommendations INTEGER NOT NULL DEFAULT 0,
+  reason          TEXT NOT NULL DEFAULT '',
+  waits           TEXT NOT NULL DEFAULT '[]',
+  asked           INTEGER NOT NULL,
+  in_words        INTEGER NOT NULL,
+  error           TEXT
+);
+CREATE INDEX IF NOT EXISTS companion_call_session ON companion_call (session_date);
 
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
@@ -314,6 +336,23 @@ class Store:
     async def update_recommendation(self, recommendation_id: int, values: dict) -> bool:
         """Set values (columns) of a recommendation; False if there is none."""
         return await asyncio.to_thread(self._update_recommendation, recommendation_id, values)
+
+    async def record_call(self, row: dict) -> int:
+        """Record a call of the companion (the companion_call table's
+        columns), and return its id."""
+        return await asyncio.to_thread(self._record_call, row)
+
+    async def update_call(self, call_id: int, values: dict):
+        """Set values (columns) of a call."""
+        await asyncio.to_thread(self._update_call, call_id, values)
+
+    async def calls(self, session: date) -> list[dict]:
+        """The companion's calls of an ET day, the newest first."""
+        return await asyncio.to_thread(self._calls, session.isoformat())
+
+    async def automatic_calls(self, session: date) -> int:
+        """How many calls of an ET day the user didn't ask for."""
+        return await asyncio.to_thread(self._automatic_calls, session.isoformat())
 
     async def kept_state(self) -> dict[str, object]:
         """The kept state (ADR 0013): every key held, with its JSON value."""
@@ -752,6 +791,34 @@ class Store:
             )
             return updated.rowcount > 0
 
+    def _record_call(self, row: dict) -> int:
+        with closing(self._connect()) as db, db:
+            return db.execute(
+                f"INSERT INTO companion_call ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                tuple(row.values()),
+            ).lastrowid
+
+    def _update_call(self, call_id: int, values: dict):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                f"UPDATE companion_call SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
+                (*values.values(), call_id),
+            )
+
+    def _calls(self, session: str) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            found = db.execute(
+                "SELECT * FROM companion_call WHERE session_date = ? ORDER BY time DESC, id DESC", (session,)
+            ).fetchall()
+        return [dict(row) for row in found]
+
+    def _automatic_calls(self, session: str) -> int:
+        with closing(self._connect()) as db:
+            return db.execute(
+                "SELECT COUNT(*) FROM companion_call WHERE session_date = ? AND NOT asked", (session,)
+            ).fetchone()[0]
+
     def _kept_state(self) -> dict[str, object]:
         with closing(self._connect()) as db:
             found = db.execute("SELECT key, value FROM kept_state").fetchall()
@@ -830,6 +897,10 @@ class Store:
                     # ... or what an option's underlying was worth at the fill
                     if "underlying_price" not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
                         db.execute("ALTER TABLE fill ADD COLUMN underlying_price REAL")
+                        db.commit()
+                    # A database from before the recommendations knew their call (spec 70)
+                    if "call_id" not in {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}:
+                        db.execute("ALTER TABLE recommendation ADD COLUMN call_id INTEGER")
                         db.commit()
                 self._ready = True
         return sqlite3.connect(self.path)

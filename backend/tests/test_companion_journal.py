@@ -83,6 +83,7 @@ def test_each_recommendation_is_recorded_with_what_woke_it_and_the_model(app):
         "price": 599.9,
         "woken_by": "the user asked (Analyze now)",
         "model": "fake-model",
+        "call_id": rows[0]["call_id"],
         "stale": False,
         "account_only": False,
         "price_15": None,

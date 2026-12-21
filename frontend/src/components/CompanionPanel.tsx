@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { clampCompanionWidth, daySummary, FRESH_MS, freshCards, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
+import { callLog, clampCompanionWidth, daySummary, FRESH_MS, freshCards, newCardsToRead, panelLines, priceText, spokenText, statusLines, type Card, type CompanionCall, type CompanionStatus, type RecommendationCard as Recommended } from '../companion.ts'
 import { timeET } from '../time.ts'
 import { useReadAloud } from '../useReadAloud.ts'
 import { RobotGlyph, SpeakerGlyph } from './icons.tsx'
@@ -26,6 +26,8 @@ type Props = {
   spent: CompanionStatus | null
   // The day's, the newest first
   cards: readonly Card[]
+  // The day's calls, with a card or without, the newest first
+  calls: readonly CompanionCall[]
   // Marks a recommendation useful or not; null unmarks it
   onMark: (card: Recommended, useful: boolean | null) => void
   onOn: (on: boolean) => void
@@ -193,6 +195,26 @@ function CompanionCard({ card, fresh, onMark, speech }: CardProps) {
   )
 }
 
+/** The day's calls, folded: unfolded, why each with no card had none. */
+function Calls({ calls }: { calls: readonly CompanionCall[] }) {
+  const log = callLog(calls)
+  if (!log) return null
+  return (
+    <details className="companion-calls companion-note">
+      <summary>{log.summary}</summary>
+      <ul>
+        {log.silent.map((call) => (
+          <li key={call.id}>
+            <div>{call.head}</div>
+            <div>{call.wokenBy}</div>
+            <div className="companion-reason">{call.reason}</div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 /** The trading companion (spec 57, ADR 0024), right of the charts: it only advises. */
 export function CompanionPanel(props: Props) {
   const { on, symbol, watching, asking, error, paused, spent, cards, onOn, onClose } = props
@@ -311,7 +333,13 @@ export function CompanionPanel(props: Props) {
             Ask
           </button>
         </form>
-        {[...daySummary(cards), ...(spent ? statusLines(spent) : [])].map((line) => (
+        {daySummary(cards).map((line) => (
+          <p key={line} className="companion-note">
+            {line}
+          </p>
+        ))}
+        <Calls calls={props.calls} />
+        {(spent ? statusLines(spent) : []).map((line) => (
           <p key={line} className="companion-note">
             {line}
           </p>
