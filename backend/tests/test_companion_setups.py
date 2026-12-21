@@ -135,6 +135,18 @@ def test_s4s_hour_wakes_once_however_late_another_page_sees_it(app, clock):  # n
     assert len(engine.calls) == 1
 
 
+def test_an_invalidation_wakes_once_however_late_another_page_sees_it(app, clock):  # noqa: F811
+    text = "S3: the Open Long (E1) of 10:00 ET, which QQQ shares took, was invalidated at 10:15 ET: 5m close below 599"
+    invalidated = {"key": "invalidated:journal-7", "text": text, "age": 0}
+    client, engine = app(FakeEngine(answer_with()))
+    wake(client, invalidated)
+    assert sent(engine)["woken_by"] == text
+    # A second page, or one reloaded
+    clock.advance(600)
+    wake(client, invalidated)
+    assert len(engine.calls) == 1
+
+
 def test_a_wake_with_no_setup_is_asked_as_before(app):  # noqa: F811
     client, engine = app()
     wake(client, {"key": "fill:1:100", "text": "an execution", "age": 0}, briefing={**BRIEFING, "setups": [E2]})

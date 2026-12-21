@@ -1,5 +1,6 @@
 // What wakes the companion by itself (spec 57, spec 70): a setup a detector
-// confirmed (setupWakes.ts), S4's hour with a holding open, an execution of the
+// confirmed (setupWakes.ts), the invalidation of the recommendation a holding
+// was taken from (cardStates.ts), S4's hour with a holding open, an execution of the
 // account, the price near a holding's stop or take profit, and the review of
 // what is held; and the queue of what waits for the backend, which holds the
 // limits. Level crossings, walls and RVOL are alerts for the user alone. Pure.

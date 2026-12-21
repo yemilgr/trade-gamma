@@ -2,12 +2,13 @@
 // price, its invalidation, the executions, the orders and the later cards, and
 // never stored: a reload says the same. Pure.
 
-import type { Card, RecommendationCard, Touched } from './companion.ts'
+import { invalidationText, type Card, type RecommendationCard, type Touched } from './companion.ts'
+import type { Happened } from './companionEvents.ts'
 import { PLAYBOOK } from './detectors.ts'
 import type { FillMark } from './fillMarks.ts'
 import { isContinuous, rootOf } from './futures.ts'
 import type { Interval } from './interval.ts'
-import { candleEnd, dayET, minuteET } from './time.ts'
+import { candleEnd, dayET, minuteET, timeET } from './time.ts'
 import type { AccountMessage, Candle, OrderRow, PositionRow } from './types.ts'
 
 export type CardState =
@@ -210,6 +211,44 @@ export function cardStates(cards: readonly Card[], facts: StateFacts): Map<strin
     states.set(card.id, ends.sort((a, b) => a[0] - b[0])[0]?.[1] ?? 'active')
   }
   return states
+}
+
+// The holding the execution that took an entry opened, if it is still open:
+// none once an execution since has closed it, whatever was bought again
+function holdingTaken(card: RecommendationCard, facts: StateFacts, account: Account, direction: 'long' | 'short') {
+  const since = Math.floor(card.time / 1000)
+  const executions = executionsOf(facts, account, card.symbol, since)
+  const at = executions.findIndex((one) => one.mark.time >= since && takes(one, direction))
+  if (at < 0) return null
+  const id = executions[at].mark.con_id
+  if (executions.slice(at + 1).some((one) => one.mark.con_id === id && closes(one))) return null
+  return account.positions.find((row) => row.id === id && row.qty !== 0) ?? null
+}
+
+/**
+ * The wakes of S3 (spec 70): each taken entry whose invalidation held at since
+ * (Unix seconds, when the companion was switched on) or later, its holding
+ * still open. Its key is the card's, so every page and reload says it the same.
+ * One waits for the candle after, so that the last one of the confirmation
+ * candle that closed across is final.
+ */
+export function invalidationWakes(cards: readonly Card[], facts: StateFacts, since: number): Happened[] {
+  const account = facts.account?.available && !facts.account.stale ? facts.account : null
+  if (!account) return []
+  const states = cardStates(cards, facts)
+  return cards.flatMap((card) => {
+    if (card.kind !== 'recommendation' || states.get(card.id) !== 'taken') return []
+    const { id, symbol, action, rule, time } = card
+    const held = facts.invalidated.get(id)
+    const newest = facts.candlesOf(symbol)?.candles.at(-1)?.time ?? 0
+    if (held === undefined || held < since || newest < held) return []
+    const holding = holdingTaken(card, facts, account, ENTRIES[action as keyof typeof ENTRIES])
+    if (!holding) return []
+    const text =
+      `S3: the ${action} (${rule}) of ${timeET(time / 1000)} ET, which ${contractName(holding)} took, ` +
+      `was invalidated at ${timeET(held)} ET: ${invalidationText(card.invalidation)}`
+    return [{ symbol, key: `invalidated:${id}`, text, once: true }]
+  })
 }
 
 const seen = (card: Card) => (card.kind === 'recommendation' ? card.lastTime : card.time)

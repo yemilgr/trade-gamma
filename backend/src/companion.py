@@ -29,6 +29,8 @@ STALE_SECONDS = 60
 REVIEW = "review"
 # How the key of S4's hour begins: a day's, so it is answered only once
 S4 = "s4:"
+# How the key of a card's invalidation begins: a card is invalidated only once
+INVALIDATED = "invalidated:"
 # How far apart two pages may see one event
 SAME_EVENT = timedelta(seconds=60)
 # When to ask again: another call is in flight, or a limit holds
@@ -676,8 +678,9 @@ class Companion:
 
     def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
         served = self._served.get((symbol, wake.key))
-        # A setup and S4's hour happen once, however late another page tells of them
-        once = wake.setup is not None or wake.key.startswith(S4)
+        # A setup, S4's hour and an invalidation happen once, however late
+        # another page tells of them
+        once = wake.setup is not None or wake.key.startswith((S4, INVALIDATED))
         return served is not None and (once or served >= now - timedelta(seconds=wake.age) - SAME_EVENT)
 
     def _stale(self, since: datetime) -> bool:

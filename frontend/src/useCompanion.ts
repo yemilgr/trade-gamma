@@ -1,7 +1,8 @@
 // The page's asking of the companion (spec 57): what the user asks about the
 // active chart's ticker, and what wakes it by itself about the tickers the
-// charts show and the account holds: the detectors' setups (spec 70), which
-// useSetups hands in, and the holdings' events. Alerts don't. A ticker is
+// charts show and the account holds: the detectors' setups and the
+// invalidations of what was taken (spec 70), which useSetups hands in, and the
+// holdings' events. Alerts don't. A ticker is
 // briefed from its source chart.
 // The day's recommendations come back from the backend's journal; the replies
 // are in memory. The rules are in companion.ts and companionEvents.ts, the
@@ -274,8 +275,8 @@ export function useCompanion(args: Args) {
     setSince(next ? Date.now() / 1000 : null)
   }
 
-  /** Setups the detectors confirmed. */
-  const onSetups = (happened: readonly Happened[]) => {
+  /** What useSetups saw: setups confirmed, taken cards invalidated. */
+  const onWakes = (happened: readonly Happened[]) => {
     for (const one of happened) queue.current.add(one, Date.now())
   }
 
@@ -363,7 +364,7 @@ export function useCompanion(args: Args) {
     premarket,
     question,
     since,
-    onSetups,
+    onWakes,
     onFill,
   }
 }

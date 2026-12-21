@@ -1574,7 +1574,7 @@ function App() {
   } = useSetups({
     open: companionPanel.open,
     since: companion.since,
-    onSetups: companion.onSetups,
+    onWakes: companion.onWakes,
     charts: reports,
     configs: layout.charts,
     candlesOf,

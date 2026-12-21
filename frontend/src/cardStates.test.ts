@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { cardStates, outcomeLine, panelCards, type StateFacts } from './cardStates.ts'
+import { cardStates, invalidationWakes, outcomeLine, panelCards, type StateFacts } from './cardStates.ts'
 import { cardsOf, replyCard, type Recorded, type RecommendationCard } from './companion.ts'
+import { WakeQueue } from './companionEvents.ts'
 import type { FillMark } from './fillMarks.ts'
 import type { AccountMessage, Candle, OrderRow, PositionRow } from './types.ts'
 
@@ -289,5 +290,70 @@ describe('outcomeLine', () => {
     expect(outcomeLine({ ...one, firstTouch: 'target' })).toBe('Outcome: target first')
     expect(outcomeLine({ ...one, firstTouch: 'neither' })).toBe('Outcome: neither target nor stop')
     expect(outcomeLine(one)).toBeNull()
+  })
+})
+
+describe('an invalidation that wakes the companion', () => {
+  const invalidation = { level: 599, side: 'below' as const, label: '5m close below 599' }
+  const taken = card('10:00', { invalidation })
+  // Taken at 10:01 and invalidated at 10:15, seen at 10:16
+  const given = (over: Partial<StateFacts> = {}) =>
+    facts('10:16', {
+      account: account([holding(100)]),
+      fills: [mark('10:01')],
+      candlesOf: candles(candle('10:14', 598, 599), candle('10:15', 598, 599)),
+      invalidated: new Map([[taken.id, at('10:15')]]),
+      ...over,
+    })
+  const wakes = (one = given(), since = at('09:30')) => invalidationWakes([taken], one, since)
+
+  it('says which card, what holding and what was invalidated, the same for every page', () => {
+    expect(wakes()).toEqual([
+      {
+        symbol: 'QQQ',
+        key: `invalidated:${taken.id}`,
+        text: 'S3: the Open Long (E1) of 10:00 ET, which QQQ shares took, was invalidated at 10:15 ET: 5m close below 599',
+        once: true,
+      },
+    ])
+  })
+
+  it('wakes once, however often it is looked at', () => {
+    const queue = new WakeQueue()
+    const now = at('10:16') * 1000
+    for (const one of wakes()) queue.add(one, now)
+    expect(queue.next([], now)?.wakes).toHaveLength(1)
+    for (const one of wakes()) queue.add(one, now + 1000)
+    expect(queue.next([], now + 1000)).toBeNull()
+  })
+
+  it('does not wake with the holding closed, even if the contract is held again', () => {
+    const sold = mark('10:05', { action: 'SELL' })
+    expect(wakes(given({ account: account(), fills: [mark('10:01'), sold] }))).toEqual([])
+    expect(wakes(given({ fills: [mark('10:01'), sold, mark('10:10')] }))).toEqual([])
+  })
+
+  it('wakes while part of the holding is left', () => {
+    const half = mark('10:05', { action: 'SELL', shares: 50 })
+    expect(wakes(given({ account: account([holding(50)]), fills: [mark('10:01'), half] }))).toHaveLength(1)
+  })
+
+  it('does not wake for a card not taken', () => {
+    expect(wakes(given({ fills: [] }))).toEqual([])
+    // Taken only after it was invalidated
+    expect(wakes(given({ fills: [mark('10:15', { time: at('10:15') + 30 })] }))).toEqual([])
+  })
+
+  it('does not wake with no invalidation, or one from before the companion was switched on', () => {
+    expect(wakes(given({ invalidated: new Map() }))).toEqual([])
+    expect(wakes(given(), at('10:15') + 1)).toEqual([])
+  })
+
+  it('waits for the candle after, so that the one that closed across is final', () => {
+    expect(wakes(given({ candlesOf: candles(candle('10:14', 598, 599)) }))).toEqual([])
+  })
+
+  it('does not take a stale account for an open holding', () => {
+    expect(wakes(given({ account: { ...account([holding(100)]), stale: true } as AccountMessage }))).toEqual([])
   })
 })
