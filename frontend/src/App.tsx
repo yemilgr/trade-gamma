@@ -1560,15 +1560,21 @@ function App() {
     candlesOf,
     dailyOf,
     samplesOf,
-    recorded: keptRecorded,
     tickers,
     loaded,
     drawingsOf,
     onHolding: noticeAlert,
   })
   // The setups its panel shows (spec 70), in the replay too
-  const { setups, invalidated, states: cardStates } = useSetups({
+  const {
+    setups,
+    invalidated,
+    states: cardStates,
+    unconfirmed,
+  } = useSetups({
     open: companionPanel.open,
+    since: companion.since,
+    onSetups: companion.onSetups,
     charts: reports,
     configs: layout.charts,
     candlesOf,
@@ -1586,13 +1592,7 @@ function App() {
   const onWake = useCallback(() => setComebacks((n) => n + 1), [])
   useWake(onWake)
   // What the price passed while the machine slept is no crossing
-  const resetCompanion = companion.reset
-  useSleep(
-    useCallback(() => {
-      resetAlerts()
-      resetCompanion()
-    }, [resetAlerts, resetCompanion]),
-  )
+  useSleep(resetAlerts)
 
   // The market internals (spec 65), only while their panel is on the page (spec
   // 68), folded or not: those of the replay, of the active chart's past session
@@ -1642,7 +1642,6 @@ function App() {
     else if (message.type === 'candle') {
       candleListeners.send(message)
       alertOnCandle(message.symbol, message.interval)
-      companion.onCandle(message.symbol, message.interval)
     }
     else if (message.type === 'contract_spot') candleListeners.sendContract(message)
     else if (message.type === 'watchlist') {
@@ -1652,7 +1651,6 @@ function App() {
     else {
       if (message.type === 'spot') {
         alertOnPrice(message.symbol, message.price)
-        companion.onPrice(message.symbol, message.price)
       }
       setTickers((before) => receive(before, message))
     }
@@ -2624,6 +2622,7 @@ function App() {
           calls={companion.calls}
           setups={setups}
           invalidated={invalidated}
+          unconfirmed={unconfirmed}
           states={cardStates}
           onMark={companion.mark}
           onOn={companion.setOn}

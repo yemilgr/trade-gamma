@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel
@@ -223,12 +223,14 @@ class Journal:
         stale: bool,
         account_only: bool,
         executed: list[int] | None,
+        new: Collection[int] = (),
     ) -> list[tuple[int | None, dict | None]]:
         """Record what was recommended of symbol at an instant. For each, its id
         (None if it couldn't be written) and, if it repeats one already made
         (spec 70), that row as it now is: no other is written. `executed` are
         the times (Unix s) of the day's executions of the ticker; None if they
-        aren't known, when nothing is taken to be a repeat."""
+        aren't known, when nothing is taken to be a repeat. Those at the `new`
+        places repeat none."""
         said = {
             "session_date": at.astimezone(ET).date().isoformat(),
             "time": int(at.timestamp() * 1000),
@@ -248,6 +250,7 @@ class Journal:
             if executed is not None:
                 made = await self._of_ticker(symbol, at.astimezone(ET).date())
                 repeats = _repeats(recommendations, made, executed)
+                repeats = [None if i in new else row for i, row in enumerate(repeats)]
             for one, row in zip(recommendations, repeats, strict=True):
                 if row is None:
                     continue

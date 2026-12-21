@@ -4,6 +4,7 @@ briefing against the user's playbook with an AI engine. It only advises."""
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -26,6 +27,8 @@ DEFAULT_PLAYBOOK = Path(__file__).with_name("playbook_default.md")
 STALE_SECONDS = 60
 # What wakes it to look again at a ticker held, nothing having happened
 REVIEW = "review"
+# How the key of S4's hour begins: a day's, so it is answered only once
+S4 = "s4:"
 # How far apart two pages may see one event
 SAME_EVENT = timedelta(seconds=60)
 # When to ask again: another call is in flight, or a limit holds
@@ -77,6 +80,36 @@ class Briefing(BaseModel):
     missing: list[str] = []
 
 
+class Invalidation(BaseModel):
+    """What undoes a recommendation: a candle closing on that side of the
+    level, a price of the ticker or the VWAP, which moves (spec 70)."""
+
+    level: FiniteFloat | Literal["VWAP"]
+    side: Literal["above", "below"]
+    label: str
+
+
+class Level(BaseModel):
+    name: str
+    price: FiniteFloat
+
+
+class DetectedSetup(BaseModel):
+    """A setup a detector of the page confirmed (spec 70, ADR 0029), with the
+    prices the playbook's formulas give it."""
+
+    rule: Literal["E1", "E2", "E3", "E4"]
+    direction: Literal["long", "short"]
+    level: Level
+    # Unix seconds: the close of its confirmation candle
+    time: int
+    entry: FiniteFloat
+    stop: FiniteFloat
+    target: FiniteFloat
+    invalidation: Invalidation
+    regime: Literal["G1", "G2", "N3"] | None
+
+
 class Wake(BaseModel):
     """One thing that happened to a ticker, as a page saw it."""
 
@@ -86,6 +119,8 @@ class Wake(BaseModel):
     text: str
     # Seconds since the page saw it
     age: float = Field(ge=0)
+    # The setup to judge, if that is what happened
+    setup: DetectedSetup | None = None
 
 
 class Wakes(BaseModel):
@@ -114,15 +149,6 @@ class Question(BaseModel):
     earlier: list[Exchange] = []
 
 
-class Invalidation(BaseModel):
-    """What undoes a recommendation: a candle closing on that side of the
-    level, a price of the ticker or the VWAP, which moves (spec 70)."""
-
-    level: FiniteFloat | Literal["VWAP"]
-    side: Literal["above", "below"]
-    label: str
-
-
 class Recommendation(BaseModel):
     action: Literal["Wait", "Open Long", "Open Short", "Take partial", "Close", "Move stop"]
     entry: FiniteFloat | None
@@ -140,6 +166,23 @@ class Answer(BaseModel):
     recommendations: list[Recommendation]
     # Why, in a few words, also with none to give
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class Judgement(BaseModel):
+    """Whether the engine takes a setup it was given."""
+
+    # Its number in the briefing's `setups`
+    setup: int
+    accept: bool
+    confidence: Literal["low", "medium", "high"]
+    # Why it takes it or why not
+    why: str
+
+
+class SetupsAnswer(Answer):
+    """The answer to a call with setups to judge."""
+
+    setups: list[Judgement]
 
 
 class Reply(BaseModel):
@@ -219,6 +262,10 @@ Give only the prices that apply to the action, entry only for Open Long and Open
 If no rule applies, recommend nothing: an empty list.
 """
 
+# Told only with setups to judge
+JUDGE_SETUPS = """`setups` are entries the code has just confirmed by the playbook's rules, with their prices. Judge each one in your answer's `setups`: its `setup` number, whether you `accept` it, your `confidence` and `why` (one plain sentence of at most 20 words, the reason you take it or reject it). You never change its prices, and you don't repeat it in `recommendations`.
+"""
+
 SCHEMA_OF = """
 Reply with only a JSON object matching this schema, no code fence:
 """
@@ -278,6 +325,50 @@ def _of_holding(recommendation: Recommendation, briefing: Briefing) -> Recommend
     if recommendation.action not in ON_A_HOLDING:
         holding = None
     return recommendation.model_copy(update={"holding": holding})
+
+
+def _clock(time: int) -> str:
+    return f"{datetime.fromtimestamp(time, ET):%H:%M} ET"
+
+
+def _action_of(setup: DetectedSetup) -> str:
+    return "Open Long" if setup.direction == "long" else "Open Short"
+
+
+def _of_setup(recommendation: Recommendation, setups: list[DetectedSetup]) -> bool:
+    """Whether the recommendation is the engine's own of a setup it was given."""
+    return any(
+        recommendation.action == _action_of(setup) and re.search(rf"\b{setup.rule}\b", recommendation.rule)
+        for setup in setups
+    )
+
+
+def _judge(setups: list[DetectedSetup], judgements: list[Judgement]) -> tuple[list[Recommendation], list[str]]:
+    """The recommendations of the accepted setups, with the detector's prices,
+    and what the call's row says of the rest."""
+    said = {one.setup: one for one in judgements}
+    accepted, rest = [], []
+    for number, setup in enumerate(setups, 1):
+        judgement = said.get(number)
+        name = f"{setup.rule} {setup.direction}"
+        if judgement is None:
+            rest.append(f"{name} not judged")
+        elif not judgement.accept:
+            rest.append(f"{name} rejected: {judgement.why}")
+        else:
+            accepted.append(
+                Recommendation(
+                    action=_action_of(setup),
+                    entry=setup.entry,
+                    stop=setup.stop,
+                    target=setup.target,
+                    invalidation=setup.invalidation,
+                    rule=setup.rule,
+                    confidence=judgement.confidence,
+                    why=judgement.why,
+                )
+            )
+    return accepted, rest
 
 
 def _noted(recommendation: Recommendation, recommendation_id: int | None, repeat: dict | None) -> Recorded:
@@ -445,6 +536,7 @@ class Companion:
             )
 
         events = [wake for wake in woken.wakes if wake.key != REVIEW and not self._answered(symbol, wake, received)]
+        setups = [wake.setup for wake in events if wake.setup]
         review = next((wake for wake in woken.wakes if wake.key == REVIEW), None)
         # Answered to another page already, or nothing to judge it from
         if not events and not review or briefing.price is None and not briefing.holdings:
@@ -470,13 +562,27 @@ class Companion:
         kept = "; ".join(_kept(wake) for wake in events or [review])
         async with self._calling:
             briefing, executed = await self._with_executions(briefing)
-            asking = self._recommend(briefing.model_copy(update={"woken_by": what}))
+            update = {"woken_by": what}
+            if setups:
+                update["setups"] = [
+                    {**setup.model_dump(), "setup": number, "time": _clock(setup.time)}
+                    for number, setup in enumerate(setups, 1)
+                ]
+            asking = self._recommend(briefing.model_copy(update=update), judging=bool(setups))
             call_id, answer, latency = await self._call(briefing, received, kept, asking, asked=False)
             stale = self._stale(received)
             # By itself it says nothing unless there is something to do; a Wait
             # it judged by a rule is kept with the call
-            judged = [_of_holding(r, briefing) for r in answer.recommendations if r.rule.strip()]
+            judged = [
+                _of_holding(r, briefing)
+                for r in answer.recommendations
+                if r.rule.strip() and not _of_setup(r, setups)
+            ]
             to_do = [r for r in judged if r.action != "Wait"]
+            accepted, rest = _judge(setups, answer.setups if setups else [])
+            # A setup is a trade of its own: never the repeat of an earlier card
+            new = range(len(to_do), len(to_do) + len(accepted))
+            to_do += accepted
             recommendations = await self._record(
                 to_do,
                 briefing,
@@ -486,12 +592,13 @@ class Companion:
                 call_id=call_id,
                 stale=stale,
                 account_only=woken.briefing.price is None,
+                new=new,
             )
             await self.journal.finish_call(
                 call_id,
                 latency=latency,
                 recommendations=len(to_do),
-                reason=answer.reason,
+                reason="; ".join([answer.reason, *rest]),
                 waits=[_as_recorded(r, briefing) for r in judged if r.action == "Wait"],
                 repeated=_repeated(recommendations),
             )
@@ -569,7 +676,9 @@ class Companion:
 
     def _answered(self, symbol: str, wake: Wake, now: datetime) -> bool:
         served = self._served.get((symbol, wake.key))
-        return served is not None and served >= now - timedelta(seconds=wake.age) - SAME_EVENT
+        # A setup and S4's hour happen once, however late another page tells of them
+        once = wake.setup is not None or wake.key.startswith(S4)
+        return served is not None and (once or served >= now - timedelta(seconds=wake.age) - SAME_EVENT)
 
     def _stale(self, since: datetime) -> bool:
         return (self.now() - since).total_seconds() > STALE_SECONDS
@@ -584,10 +693,14 @@ class Companion:
         if price is None:
             shares = (h["price"] for h in holdings or [] if h["contract"] == f"{briefing.symbol} shares")
             price = next(shares, None)
-        return briefing.model_copy(update={"holdings": holdings, "missing": missing, "price": price})
+        briefing = briefing.model_copy(update={"holdings": holdings, "missing": missing, "price": price})
+        # The setups to judge are only those of the wakes
+        briefing.model_extra.pop("setups", None)
+        return briefing
 
-    async def _recommend(self, briefing: Briefing) -> Answer:
-        return await self._ask(INSTRUCTIONS + SCHEMA_OF, briefing.model_dump_json(), Answer)
+    async def _recommend(self, briefing: Briefing, *, judging: bool = False) -> Answer:
+        instructions, shape = (INSTRUCTIONS + JUDGE_SETUPS, SetupsAnswer) if judging else (INSTRUCTIONS, Answer)
+        return await self._ask(instructions + SCHEMA_OF, briefing.model_dump_json(), shape)
 
     async def _ask[A: BaseModel](self, instructions: str, prompt: str, shape: type[A]) -> A:
         """The engine's answer to prompt, told instructions, the schema of

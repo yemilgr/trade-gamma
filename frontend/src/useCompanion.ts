@@ -1,6 +1,8 @@
 // The page's asking of the companion (spec 57): what the user asks about the
 // active chart's ticker, and what wakes it by itself about the tickers the
-// charts show and the account holds. A ticker is briefed from its source chart.
+// charts show and the account holds: the detectors' setups (spec 70), which
+// useSetups hands in, and the holdings' events. Alerts don't. A ticker is
+// briefed from its source chart.
 // The day's recommendations come back from the backend's journal; the replies
 // are in memory. The rules are in companion.ts and companionEvents.ts, the
 // limits in the backend.
@@ -37,14 +39,13 @@ import {
   type RecommendationCard,
 } from './companion.ts'
 import {
-  COMPANION_WATCH,
   fillWake,
   heldTickers,
   Proximity,
-  rangeOf,
+  s4Wakes,
   WakeQueue,
-  WATCH_NOTHING,
   type Asking,
+  type Happened,
 } from './companionEvents.ts'
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
@@ -54,7 +55,6 @@ import type { Hours } from './marketStatus.ts'
 import type { TickersData } from './tickerData.ts'
 import { dateET } from './time.ts'
 import type { AccountMessage, BookSample, Candle } from './types.ts'
-import { useAlerts } from './useAlerts.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 // How often what waits is asked
@@ -74,7 +74,6 @@ type Args = {
   // The ticker's daily candles a chart has, for the ATR
   dailyOf: (index: number) => readonly Candle[]
   samplesOf: (index: number, symbol: string) => readonly BookSample[] | null
-  recorded: Record<string, { samples: readonly BookSample[] } | undefined>
   tickers: TickersData
   loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
@@ -88,6 +87,8 @@ export function useCompanion(args: Args) {
   const { status, charts, configs, active } = args
   // Off each time the app opens, so nothing is spent without asking
   const [on, setOn] = useState(false)
+  // When it was switched on (Unix seconds): setups confirmed before wake nothing
+  const [since, setSince] = useState<number | null>(null)
   // The ticker the user's request is about
   const [asking, setAsking] = useState<string | null>(null)
   const busy = useRef(false)
@@ -177,18 +178,6 @@ export function useCompanion(args: Args) {
     return market.current.answered && alerting(status, now, market.current.hours)
   }
 
-  const watch = useAlerts({
-    ...args,
-    prefs: on ? COMPANION_WATCH : WATCH_NOTHING,
-    orMinutesOf: rangeOf,
-    onAlert: (text, symbol, key) => {
-      // Which opening range it was that was crossed
-      const minutes = /or[hl]:(\d+)/.exec(key)?.[1]
-      const said = minutes ? `${text} (${minutes}-minute opening range)` : text
-      queue.current.add({ symbol, key, text: said }, Date.now())
-    },
-  })
-
   // What it looks at by itself: the tickers the charts show live, and those held
   const watching = [...new Set([...watchedCharts(charts).map((chart) => chart.symbol), ...heldTickers(args.account)])]
   const shown = charts[active]?.shownSymbol ?? null
@@ -249,6 +238,7 @@ export function useCompanion(args: Args) {
     if (!on || !inSession(now)) return
     const priceOf = (ticker: string) => args.tickers[ticker]?.spot ?? null
     for (const near of proximity.look(args.account, priceOf)) queue.current.add(near, now)
+    for (const hour of s4Wakes(args.account, now)) queue.current.add(hour, now)
     if (autoBusy.current) return
     const waiting = queue.current
     const next = waiting.next(heldTickers(args.account), now)
@@ -281,6 +271,12 @@ export function useCompanion(args: Args) {
       setPaused(null)
     }
     setOn(next)
+    setSince(next ? Date.now() / 1000 : null)
+  }
+
+  /** Setups the detectors confirmed. */
+  const onSetups = (happened: readonly Happened[]) => {
+    for (const one of happened) queue.current.add(one, Date.now())
   }
 
   /** An execution of the account, as its fill mark says. */
@@ -366,9 +362,8 @@ export function useCompanion(args: Args) {
     analyzeNow,
     premarket,
     question,
-    onPrice: watch.onPrice,
-    onCandle: watch.onCandle,
-    reset: watch.reset,
+    since,
+    onSetups,
     onFill,
   }
 }

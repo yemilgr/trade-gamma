@@ -25,7 +25,6 @@ import {
 } from './alerts.ts'
 import { fetchMarketHours } from './api.ts'
 import type { Drawing } from './drawings.ts'
-import type { OrMinutes } from './indicators.ts'
 import type { ChartConfig } from './layout.ts'
 import type { Interval } from './interval.ts'
 import type { LoadedState } from './loaded.ts'
@@ -54,8 +53,6 @@ type Args = {
   // The tickers whose GEX or liquidity is loaded
   loaded: LoadedState
   drawingsOf: Record<string, Drawing[]>
-  // The opening range's minutes of a source chart; those it is set to, if not given
-  orMinutesOf?: (config: ChartConfig) => OrMinutes
   // Hears each alert's text, its ticker, a key that tells what happened and
   // what a voice says of it
   onAlert: (text: string, symbol: string, key: string, spoken: string) => void
@@ -78,7 +75,6 @@ export function useAlerts({
   tickers,
   loaded,
   drawingsOf,
-  orMinutesOf = (config) => config.orMinutes,
   onAlert,
 }: Args) {
   const [crossings] = useState(() => new Crossings())
@@ -175,7 +171,7 @@ export function useAlerts({
     const source = sourceChart(watched, symbol)
     if (!source) return
     const { metric, gex: { composite } } = configs[source.index]
-    const orMinutes = orMinutesOf(configs[source.index])
+    const orMinutes = configs[source.index].orMinutes
     const { latestSession } = charts[source.index]!
     const gex = alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
     const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)

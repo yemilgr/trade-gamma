@@ -35,6 +35,8 @@ type Props = {
   setups: readonly TickerSetups[]
   // When each card's invalidation held (Unix seconds), by its id
   invalidated: ReadonlyMap<string, number>
+  // The ids of the entry cards no detector confirmed
+  unconfirmed: ReadonlySet<string>
   // Each recommendation card's state, by its id
   states: ReadonlyMap<string, CardState>
   // Marks a recommendation useful or not; null unmarks it
@@ -146,6 +148,7 @@ type CardProps = {
   fresh: boolean
   // When its invalidation held, if it has
   invalidated: number | undefined
+  unconfirmed: boolean
   // None for a Wait, a reply, or one not worked out yet
   state: CardState | undefined
   onMark: Props['onMark']
@@ -153,7 +156,7 @@ type CardProps = {
   speech: { reading: boolean; toggle: () => void } | null
 }
 
-function CompanionCard({ card, fresh, invalidated, state, onMark, speech }: CardProps) {
+function CompanionCard({ card, fresh, invalidated, unconfirmed, state, onMark, speech }: CardProps) {
   const className = fresh ? 'companion-card companion-card-fresh' : 'companion-card'
   const stale = card.stale && <p className="companion-note">Stale: over a price more than a minute old</p>
   const label = speech?.reading ? 'Stop reading' : 'Read aloud'
@@ -202,6 +205,7 @@ function CompanionCard({ card, fresh, invalidated, state, onMark, speech }: Card
           )}
         </dl>
       )}
+      {unconfirmed && <p className="companion-note">not confirmed by the detector</p>}
       <p>{card.why}</p>
       {condition && (
         <p>
@@ -411,6 +415,7 @@ export function CompanionPanel(props: Props) {
               card={card}
               fresh={fresh.has(card.id)}
               invalidated={props.invalidated.get(card.id)}
+              unconfirmed={props.unconfirmed.has(card.id)}
               state={props.states.get(card.id)}
               onMark={props.onMark}
               speech={

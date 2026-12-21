@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fillWake, heldTickers, Proximity, rangeOf, WakeQueue } from './companionEvents.ts'
+import { fillWake, heldTickers, Proximity, rangeOf, s4Wakes, WakeQueue } from './companionEvents.ts'
+import type { Signal } from './detectors.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
 
 // 10:42:07 ET on a Friday of December
@@ -162,6 +163,29 @@ describe('Proximity', () => {
   })
 })
 
+describe('s4Wakes', () => {
+  // 15:30 ET of that Friday
+  const S4 = Date.parse('2026-12-11T20:30:00Z')
+  const option = position({ id: 2, symbol: 'QQQ', underlying: 'QQQ', sec_type: 'OPT' })
+
+  it('wakes with options still open at 15:30 ET, and shares at 15:55', () => {
+    const held = account([position(), option])
+    expect(s4Wakes(held, S4 - 1000)).toEqual([])
+    expect(s4Wakes(held, S4)).toEqual([
+      { symbol: 'QQQ', key: 's4:2026-12-11:options', text: 'it is 15:30 ET (S4) and options are still open', once: true },
+    ])
+    expect(s4Wakes(held, S4 + 25 * 60_000).map((one) => one.key)).toEqual([
+      's4:2026-12-11:shares',
+      's4:2026-12-11:options',
+    ])
+  })
+
+  it('wakes with nothing held, or with an account that is old', () => {
+    expect(s4Wakes(account([]), S4)).toEqual([])
+    expect(s4Wakes(account([option], [], true), S4)).toEqual([])
+  })
+})
+
 describe('WakeQueue', () => {
   const cross = { symbol: 'SPY', key: 'cross:above:vwap', text: 'SPY crossed above VWAP' }
 
@@ -173,6 +197,23 @@ describe('WakeQueue', () => {
       wakes: [{ key: cross.key, text: cross.text, age: 5 }],
     })
     expect(queue.next([], NOW + 6000)).toBeNull()
+  })
+
+  it('takes only once what happens once, however often it is told', () => {
+    const queue = new WakeQueue()
+    const hour = { symbol: 'SPY', key: 's4:2026-12-11:shares', text: 'S4', once: true }
+    queue.add(hour, NOW)
+    expect(queue.next([], NOW)?.wakes).toHaveLength(1)
+    queue.add(hour, NOW + 5000)
+    expect(queue.next([], NOW + 5000)).toBeNull()
+  })
+
+  it('keeps the setup of a wake while the backend says to wait', () => {
+    const queue = new WakeQueue()
+    const setup = { rule: 'E2' } as Signal
+    queue.add({ symbol: 'SPY', key: 'setup:E2', text: 'E2', setup, once: true }, NOW)
+    queue.answered(queue.next([], NOW)!, { retry_in: 30, paused: null }, NOW)
+    expect(queue.next([], NOW + 30_000)?.wakes).toEqual([{ key: 'setup:E2', text: 'E2', age: 30, setup }])
   })
 
   it('looks over each held ticker, after what happened', () => {

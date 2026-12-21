@@ -1,6 +1,8 @@
 // The companion panel's setups (spec 70, ADR 0029), which cards are
-// invalidated and each card's state: the detectors run over each ticker's source chart, asking no
-// model, in the replay at its clock. They are
+// invalidated, each card's state and which entries no detector confirmed: the
+// detectors run over each ticker's source chart, asking no model, in the replay
+// at its clock. With the companion on they run with the panel closed too, and
+// what they confirm wakes it, never in the replay. They are
 // worked out again from the session's first candle each time, with the GEX
 // that was recorded by each candle's close, so a reload says the same.
 
@@ -9,14 +11,15 @@ import { alertDay, type ShownChart } from './alerts.ts'
 import { fetchProfile, fetchSnapshots } from './api.ts'
 import { cardStates, type CardState } from './cardStates.ts'
 import type { Card } from './companion.ts'
-import { rangeOf } from './companionEvents.ts'
-import { detect, hasConfirmation, liveWalls } from './detectors.ts'
+import { rangeOf, type Happened } from './companionEvents.ts'
+import { detect, hasConfirmation, liveWalls, type Detection } from './detectors.ts'
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
 import { atr } from './indicators.ts'
 import type { ChartConfig } from './layout.ts'
 import { snapshotAt, type SnapshotAt } from './replay.ts'
 import { detectorCharts, detectorContext, invalidatedCards, setupLines, type TickerSetups } from './setupPanel.ts'
+import { setupWakes, unconfirmedEntry } from './setupWakes.ts'
 import { candleSession } from './time.ts'
 import type { TickersData } from './tickerData.ts'
 import type { AccountMessage, BookSample, Candle, Profile } from './types.ts'
@@ -26,8 +29,12 @@ import type { ChartReplay } from './useReplay.ts'
 const LOOK_MS = 1000
 
 type Args = {
-  // Whether the panel is on screen: nothing is worked out otherwise
+  // Whether the panel is on screen: with it closed and the companion off,
+  // nothing is worked out
   open: boolean
+  // When the companion was switched on (Unix seconds); null while off
+  since: number | null
+  onSetups: (happened: readonly Happened[]) => void
   charts: readonly (ShownChart | undefined)[]
   configs: readonly ChartConfig[]
   candlesOf: (index: number) => readonly Candle[]
@@ -48,6 +55,8 @@ type Found = {
   invalidated: ReadonlyMap<string, number>
   // Each recommendation card's state, by its id
   states: ReadonlyMap<string, CardState>
+  // The ids of the entry cards no detector confirmed
+  unconfirmed: ReadonlySet<string>
 }
 
 export function useSetups(args: Args): Found {
@@ -58,6 +67,7 @@ export function useSetups(args: Args): Found {
   const [shown, setShown] = useState<TickerSetups[]>([])
   const [invalidated, setInvalidated] = useState<ReadonlyMap<string, number>>(new Map())
   const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map())
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(new Set())
   // What was asked of the backend: each session's snapshots, and each profile (null: it failed)
   const [cache] = useState(() => ({
     snapshots: new Map<string, { at: number; found: SnapshotAt[] | null }>(),
@@ -65,11 +75,13 @@ export function useSetups(args: Args): Found {
     last: new Map<string, TickerSetups>(),
     // Each ticker's walls, by instant
     walls: new Map<string, Map<string, number[]>>(),
+    // Whether each entry card is unconfirmed, as last worked out
+    marks: new Map<string, boolean>(),
   }))
 
-  const { open } = args
+  const working = args.open || args.since !== null
   useEffect(() => {
-    if (!open) return
+    if (!working) return
     // The session's snapshots, null until the first answer
     const snapshotsOf = (symbol: string, session: string): SnapshotAt[] | null => {
       const key = `${symbol} ${session}`
@@ -131,8 +143,19 @@ export function useSetups(args: Args): Found {
         })
         setStates((before) => (JSON.stringify([...before]) === JSON.stringify([...worked]) ? before : worked))
       }
+      // The cards are of today's live prices, so a replay says nothing of them
+      const mark = (symbol: string, detection: Pick<Detection, 'signals' | 'candles'>, chart: readonly Candle[]) => {
+        if (replay) return
+        for (const card of cards) {
+          if (card.kind !== 'recommendation' || card.symbol !== symbol) continue
+          cache.marks.set(card.id, unconfirmedEntry(card, detection, chart))
+        }
+      }
       const found = detectorCharts(charts, replay !== null).map(({ index, symbol, interval }): TickerSetups => {
-        if (!hasConfirmation(interval)) return setupLines(symbol, null)
+        if (!hasConfirmation(interval)) {
+          mark(symbol, { signals: [], candles: [] }, candlesOf(index))
+          return setupLines(symbol, null)
+        }
         const loading = cache.last.get(symbol) ?? { symbol, regime: null, lines: ['Loading…'] }
         const candles = candlesOf(index)
         const newest = candles.at(-1)
@@ -169,17 +192,24 @@ export function useSetups(args: Args): Found {
           },
         })
         if (pending) return loading
+        if (detection) {
+          mark(symbol, detection, candles)
+          const { since, onSetups } = latest.current
+          if (!replay && since !== null) onSetups(setupWakes(symbol, detection, candles, since, now))
+        }
         const lines = setupLines(symbol, detection)
         cache.last.set(symbol, lines)
         return lines
       })
       setShown((before) => (JSON.stringify(before) === JSON.stringify(found) ? before : found))
+      const marked = [...cache.marks].flatMap(([id, without]) => (without ? [id] : []))
+      setUnconfirmed((before) => (marked.join() === [...before].join() ? before : new Set(marked)))
     }
 
     look()
     const timer = window.setInterval(look, LOOK_MS)
     return () => window.clearInterval(timer)
-  }, [open, cache])
+  }, [working, cache])
 
   // Another replay or none: what was last said of a ticker is of another day
   const session = args.replay?.session ?? null
@@ -191,5 +221,5 @@ export function useSetups(args: Args): Found {
     [session, cache],
   )
 
-  return { setups: shown, invalidated, states }
+  return { setups: shown, invalidated, states, unconfirmed }
 }

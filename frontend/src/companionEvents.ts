@@ -1,27 +1,28 @@
-// What wakes the companion by itself (spec 57): what alerts.ts detects, with
-// every kind on whatever the Alerts switches say, an execution of the account,
-// the price near a holding's stop or take profit, and the review of what is
-// held; and the queue of what waits for the backend, which holds the limits.
-// Pure.
+// What wakes the companion by itself (spec 57, spec 70): a setup a detector
+// confirmed (setupWakes.ts), S4's hour with a holding open, an execution of the
+// account, the price near a holding's stop or take profit, and the review of
+// what is held; and the queue of what waits for the backend, which holds the
+// limits. Level crossings, walls and RVOL are alerts for the user alone. Pure.
 
-import { ALERT_SWITCHES, alertPrefsOf, type AlertPrefs } from './alerts.ts'
+import { S4_MINUTE, type Signal } from './detectors.ts'
 import type { FillMark } from './fillMarks.ts'
 import type { OrMinutes } from './indicators.ts'
+import { clockOf, dateET, minuteET } from './time.ts'
 import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
-
-/** What useAlerts watches for the companion, on and off. */
-export const COMPANION_WATCH: AlertPrefs = alertPrefsOf(
-  Object.fromEntries(ALERT_SWITCHES.map(({ id }) => [id, true])),
-)
-export const WATCH_NOTHING: AlertPrefs = alertPrefsOf(null)
 
 /** The opening range the companion uses of a source chart: the one it shows, else 15 minutes. */
 export function rangeOf(config: { indicators: { openingRange: boolean }; orMinutes: OrMinutes }): OrMinutes {
   return config.indicators.openingRange ? config.orMinutes : 15
 }
 
-/** Something that happened to a ticker; its key is the same for two pages that saw it. */
-export type Happened = { symbol: string; key: string; text: string }
+/** A confirmed setup as the backend takes it. */
+export type WakeSetup = Omit<Signal, 'blocked'>
+
+/**
+ * Something that happened to a ticker; its key is the same for two pages that
+ * saw it. setup: what there is to judge. once: it doesn't happen again.
+ */
+export type Happened = { symbol: string; key: string; text: string; setup?: WakeSetup; once?: boolean }
 
 const holdingsOf = (account: AccountMessage | null): PositionRow[] =>
   account?.available && !account.stale ? account.positions.filter((row) => row.qty !== 0) : []
@@ -29,6 +30,20 @@ const holdingsOf = (account: AccountMessage | null): PositionRow[] =>
 /** The tickers the account holds something of, an option's under its underlying. */
 export function heldTickers(account: AccountMessage | null): string[] {
   return [...new Set(holdingsOf(account).flatMap((row) => row.underlying ?? []))]
+}
+
+/** S4's hour (spec 70) for each ticker with a holding still open at now (ms): options from 15:30 ET, shares from 15:55. */
+export function s4Wakes(account: AccountMessage | null, now: number): Happened[] {
+  const minute = minuteET(now / 1000)
+  const woken = new Map<string, Happened>()
+  for (const { underlying, sec_type } of holdingsOf(account)) {
+    const what = sec_type === 'OPT' ? 'options' : 'shares'
+    if (underlying === null || minute < S4_MINUTE[what]) continue
+    const key = `s4:${dateET(new Date(now))}:${what}`
+    const text = `it is ${clockOf(S4_MINUTE[what])} ET (S4) and ${what} are still open`
+    woken.set(`${underlying} ${what}`, { symbol: underlying, key, text, once: true })
+  }
+  return [...woken.values()]
 }
 
 // An execution older than this was recorded late (the app opened, or IB came back)
@@ -106,7 +121,7 @@ export class Proximity {
   }
 }
 
-export type Wake = { key: string; text: string; age: number }
+export type Wake = { key: string; text: string; age: number; setup?: WakeSetup }
 export type Asking = { symbol: string; wakes: Wake[] }
 
 // As the backend calls it
@@ -118,7 +133,7 @@ const EVENT_AGE_MS = 15 * 60_000
 const MAX_WAIT_SECONDS = 60
 
 type Ticker = {
-  events: Map<string, { text: string; at: number }>
+  events: Map<string, { text: string; at: number; setup?: WakeSetup }>
   // Not asked before these (ms)
   eventsAt: number
   reviewAt: number
@@ -130,6 +145,8 @@ type Ticker = {
  */
 export class WakeQueue {
   private tickers = new Map<string, Ticker>()
+  // What happens once and was added
+  private had = new Set<string>()
 
   private of(symbol: string): Ticker {
     let ticker = this.tickers.get(symbol)
@@ -137,9 +154,13 @@ export class WakeQueue {
     return ticker
   }
 
-  add({ symbol, key, text }: Happened, now: number) {
+  add({ symbol, key, text, setup, once }: Happened, now: number) {
     const { events } = this.of(symbol)
-    if (!events.has(key)) events.set(key, { text, at: now })
+    if (once) {
+      if (this.had.has(`${symbol} ${key}`)) return
+      this.had.add(`${symbol} ${key}`)
+    }
+    if (!events.has(key)) events.set(key, { text, at: now, ...(setup && { setup }) })
   }
 
   /** The next to ask about at now (ms): what happened first, then the held tickers due a review. */
@@ -151,7 +172,7 @@ export class WakeQueue {
         if (now - Math.max(at, ticker.eventsAt) > EVENT_AGE_MS) ticker.events.delete(key)
       }
       if (ticker.events.size === 0 || now < ticker.eventsAt) continue
-      const wakes = [...ticker.events].map(([key, { text, at }]) => ({ key, text, age: Math.round((now - at) / 1000) }))
+      const wakes = [...ticker.events].map(([key, { at, ...event }]) => ({ key, ...event, age: Math.round((now - at) / 1000) }))
       ticker.events.clear()
       return { symbol, wakes: held.includes(symbol) ? [...wakes, review] : wakes }
     }
@@ -173,7 +194,7 @@ export class WakeQueue {
       return
     }
     ticker.events = new Map([
-      ...events.map(({ key, text, age }) => [key, { text, at: now - age * 1000 }] as const),
+      ...events.map(({ key, age, ...event }) => [key, { ...event, at: now - age * 1000 }] as const),
       ...ticker.events,
     ])
     ticker.eventsAt = until

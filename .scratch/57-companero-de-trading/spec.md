@@ -38,6 +38,8 @@ Lo que se le manda en cada llamada. La página lo arma (ahí se calculan VWAP, r
 
 ## Cuándo piensa
 
+> Cambiado por el spec 70 ([*Qué despierta al Compañero*](../70-mejoras-del-companero/spec.md)): lo despiertan los Setups confirmados, la hora de S4 y las Tenencias; los cruces de nivel, los muros y el RVOL ya no, siguen como Alertas.
+
 Eventos, detectados en la página con la lógica de `alerts.ts` pero independientes de los interruptores de Alerts:
 
 - Cruce de un nivel, Muro nuevo, RVOL ≥ 2×.

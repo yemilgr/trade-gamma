@@ -208,11 +208,26 @@ export function sessionWindows(minutes: readonly Candle[], history: number): { s
 }
 
 /**
- * The setups of a session, the blocked ones too, each with what it gave. A
- * setup confirmed again (same rule, direction and level) while the trade of
- * the earlier one is still open is the same trade: marked as repeated, not
- * one more. A blocked one holds nothing open for a confirmed one.
+ * Each signal with what its trade gave. A setup confirmed again (same rule,
+ * direction and level) while the trade of the earlier one is still open is
+ * the same trade: marked as repeated, not one more. A blocked one holds
+ * nothing open for a confirmed one.
  */
+export function tradesOf(signals: readonly Signal[], after: After) {
+  // Until when each trade is open, by rule, direction and level
+  const open = { confirmed: new Map<string, number>(), blocked: new Map<string, number>() }
+  return signals.map((signal) => {
+    const { rule, direction, level, time, blocked } = signal
+    const outcome = simulate(signal, after)
+    const key = `${rule} ${direction} ${level.name}`
+    const openOfKind = blocked.length ? open.blocked : open.confirmed
+    const repeated = time < (open.confirmed.get(key) ?? 0) || time < (openOfKind.get(key) ?? 0)
+    if (!repeated && outcome) openOfKind.set(key, outcome.exitTime)
+    return { signal, outcome, repeated }
+  })
+}
+
+/** The setups of a session, the blocked ones too, each with what it gave. */
 export function runSession(data: SessionData, options: Options = {}): SessionRun {
   const { symbol, session, candles, daily, snapshots, profileOf, samples } = data
   const exitMinute = options.exitMinute ?? exitMinuteOf(symbol)
@@ -242,15 +257,9 @@ export function runSession(data: SessionData, options: Options = {}): SessionRun
   if (candles.length === own.length) missing.push('no earlier session: no PDH nor PDL')
   if (last && minuteET(last.time) + 1 < exitMinute) missing.push(`candles end at ${clockOf(minuteET(last.time) + 1)}`)
 
-  // Until when each trade is open, by rule, direction and level
-  const open = { confirmed: new Map<string, number>(), blocked: new Map<string, number>() }
-  const setups = found.signals.map((signal): BenchSetup => {
+  const after = { minutes, confirmations: found.candles, exitMinute }
+  const setups = tradesOf(found.signals, after).map(({ signal, outcome, repeated }): BenchSetup => {
     const { rule, direction, level, time, entry, stop, target, regime, blocked } = signal
-    const outcome = simulate(signal, { minutes, confirmations: found.candles, exitMinute })
-    const key = `${rule} ${direction} ${level.name}`
-    const openOfKind = blocked.length ? open.blocked : open.confirmed
-    const repeated = time < (open.confirmed.get(key) ?? 0) || time < (openOfKind.get(key) ?? 0)
-    if (!repeated && outcome) openOfKind.set(key, outcome.exitTime)
     return {
       symbol,
       session_date: session,
