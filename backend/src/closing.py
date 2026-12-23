@@ -1349,7 +1349,7 @@ class Closer:
             if quiet:
                 self._trail_quiet |= ids
             try:
-                await self._move_orders(stops, price, self._name_of(stops[0].contract), label="Trail")
+                await self._put_trail_stops(con_id, stops, price)
             finally:
                 self._trail_quiet -= ids
             return True
@@ -1367,7 +1367,7 @@ class Closer:
         stops = self.trail_stops(con_id)
         if not stops:
             raise Refused(f"{self._name_of(contract)} has no stop to move")
-        await self._move_orders(stops, plan.price, self._name_of(contract), label="Trail")
+        await self._put_trail_stops(con_id, stops, plan.price)
         return plan.price
 
     async def hand_trail_to_ib(
@@ -1426,6 +1426,40 @@ class Closer:
             "uncovered": plan.size - size,
             "notice": notice,
         }
+
+    async def _put_trail_stops(self, con_id: int, stops: list[Trade], price: float):
+        """A trail's stops at `price`. Shares' stops that don't work outside
+        regular hours are, at their first change there, replaced by one that
+        does (ADR 0026), the take profit sent again beside it; a stop limit's
+        limit keeps its distance from then on."""
+        contract = self._routed(stops[0].contract)
+        name = self._name_of(contract)
+        if not _asleep(stops, await self._extended(contract)):
+            await self._move_orders(stops, price, name, label="Trail")
+            return
+        item = self._holding(con_id, None)
+        plan = self._plan_at(item, price)
+        targets = self._take_profits(contract, plan)
+        # Never for more than the stops it replaces
+        size = min(sum(_left(t) for t in stops), _paired(plan.size, targets))
+        order = Order(
+            action=plan.action,
+            totalQuantity=size,
+            orderType="STP",
+            auxPrice=plan.price,
+            tif="GTC",
+            outsideRth=False,
+        )
+        try:
+            await self._swap(
+                contract, name, stops, targets, order, "the stop", last=self._last(item)
+            )
+        except Refused as refused:
+            # The engine only logs a refusal: with no stop left, the pages
+            # have to hear of it
+            if self.reject and not self.trail_stops(con_id):
+                self.reject(stops[0], 0, str(refused))
+            raise
 
     # --- A Bracket put on a holding (spec 45, ADR 0015) -----------------------
 
