@@ -1,5 +1,6 @@
 // The Open dialog's model (spec 25): pure, so vitest reads it.
 
+import { monthName } from './futures.ts'
 import type { Session } from './marketStatus.ts'
 
 export type Side = 'long' | 'short'
@@ -15,6 +16,9 @@ export type OpenOption = {
   delta: number
   con_id: number
 }
+
+/** The month an Open of an index future goes to, and what a point of its price is worth. */
+export type OpenFuture = { root: string; contract_month: string; multiplier: number }
 
 /**
  * What the IV filter says of an option's underlying (spec 36): all absent
@@ -45,6 +49,9 @@ export type OpenPreview = IvReport & {
   tick: number
   // Only for an option
   option?: OpenOption
+  // Only for an index future (spec 72): its month, and the notional the position controls
+  future?: OpenFuture
+  notional?: number
 } & Partial<SizingPreview> & Partial<OptionPreview> & Partial<SharesPreview>
 
 /**
@@ -177,6 +184,21 @@ export function openTitle(kind: OpenKind, symbol: string): string {
   return `${verb} ${term} ${symbol}`
 }
 
+/** `Mar27`, the month a future's Open goes to; null for anything else. */
+export function describeMonth(preview: OpenPreview | null): string | null {
+  return preview?.future ? monthName(preview.future.contract_month) : null
+}
+
+// A leg of a future, in points from the entry: a loss for the stop, a gain for the target
+function pointsLeg(preview: OpenPreview, price: number | null, leg: 'stop' | 'target'): string {
+  if (price === null) return '--'
+  return `${formatDollars(price)} · ${leg === 'stop' ? '−' : '+'}${formatPoints(stopDistance(preview.entry, price))}`
+}
+
+function formatPoints(points: number): string {
+  return `${points.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} pts`
+}
+
 /** A leg with the percent of the entry the settings give it: `$0.34 · −20%` (stop loss), `$0.60 · +40%`; `--` with no price. */
 export function describeLeg(price: number | null, percent: number | null, leg: 'stop' | 'target'): string {
   if (price === null) return '--'
@@ -190,6 +212,7 @@ export function describeLeg(price: number | null, percent: number | null, leg: '
  */
 export function describeStopLoss(preview: OpenPreview | null): string {
   const { underlying_stop: stop, spot, option } = preview ?? {}
+  if (preview?.future) return pointsLeg(preview, preview.stop_loss, 'stop')
   if (preview === null || stop == null || spot == null)
     return describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')
   const side = option?.right === 'P' ? '≥' : '≤'
@@ -210,6 +233,7 @@ export function describeMaxLoss(preview: OpenPreview): string | null {
 /** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg; none goes beside an Underlying stop. */
 export function describeTarget(preview: OpenPreview): string {
   if (preview.underlying_stop != null) return 'not sent with an Underlying stop'
+  if (preview.future) return pointsLeg(preview, preview.take_profit, 'target')
   const multiple = preview.take_profit_multiple
   if (!multiple || preview.take_profit === null)
     return describeLeg(preview.take_profit, preview.take_profit_percent, 'target')
@@ -224,6 +248,7 @@ export function describeTarget(preview: OpenPreview): string {
  */
 export function describeRisk(preview: OpenPreview): string | null {
   if (preview.risk === undefined) return null
+  if (preview.future) return describeFutureRisk(preview)
   if (preview.risk === null) return 'Off'
   const percent = `${Number(preview.risk.percent.toFixed(2))}%`
   if (preview.risk.dollars === null) return `N/A (${percent}, no net liquidation)`
@@ -234,6 +259,19 @@ export function describeRisk(preview: OpenPreview): string | null {
       : stopDistance(preview.entry, preview.stop_loss)
   const each = loss === null ? '' : ` · ${formatDollars(loss)}/${preview.option ? 'contract' : 'share'}`
   return `${formatDollars(preview.risk.dollars)} (${percent})${each}`
+}
+
+// `$500.00 (1%) · 40.00 pts = $80.00/contract`: a future's says what a contract loses, Risk or none
+function describeFutureRisk(preview: OpenPreview): string {
+  const { risk, loss_per_contract: loss, stop_loss: stop } = preview
+  const percent = risk ? `${Number(risk.percent.toFixed(2))}%` : ''
+  const said = !risk
+    ? 'Off'
+    : risk.dollars === null
+      ? `N/A (${percent}, no net liquidation)`
+      : `${formatDollars(risk.dollars)} (${percent})`
+  if (stop === null || loss == null) return said
+  return `${said} · ${formatPoints(stopDistance(preview.entry, stop))} = ${formatDollars(loss)}/contract`
 }
 
 /**
@@ -269,7 +307,7 @@ export function formatDollars(value: number): string {
 
 /** The preview's cost as a sum, its quantity apart: `2` and ` × $100.00 = $200.00`; an option's counts its 100 shares. */
 export function describeCost(preview: OpenPreview): { quantity: string; sum: string } {
-  const times = preview.option ? ' × 100' : ''
+  const times = preview.option ? ' × 100' : preview.future ? ` × ${preview.future.multiplier}` : ''
   return {
     quantity: preview.quantity.toLocaleString('en-US'),
     sum: ` × ${formatDollars(preview.entry)}${times} = ${formatDollars(preview.cost)}`,
@@ -780,7 +818,8 @@ export function withLiveOption(preview: OpenPreview, spot: number | null, delta:
 export function repriced(preview: OpenPreview, price: number): OpenPreview {
   const entry = preview.option ? onTick(price, preview.tick) : price
   const { side, tick, risk, caps, take_profit_multiple: multiple } = preview
-  const multiplier = preview.option ? 100 : 1
+  const { future } = preview
+  const multiplier = future ? future.multiplier : preview.option ? 100 : 1
   const stop = preview.stop_price ?? legPrice(side, entry, preview.stop_loss_percent, -1, tick)
   const distance = stop === null ? null : stopDistance(entry, stop)
   const typed = preview.take_profit_price ?? null
@@ -794,15 +833,19 @@ export function repriced(preview: OpenPreview, price: number): OpenPreview {
   // (an option's is sized by `withLiveOption`, which knows its underlying and its delta)
   if (!preview.option && preview.sized_by === 'risk' && risk?.dollars != null && caps && stop !== null && !stopIsWrong(side, entry, stop))
     ({ quantity, cap } = riskQuantity(risk.dollars, entry, stop, caps))
+  const cost = toCents(quantity * entry * multiplier)
+  // What a share loses at the stop, or a future's contract with its multiplier
+  const each = distance === null ? null : future ? toCents(distance * multiplier) : distance
   return {
     ...preview,
     entry,
     quantity,
-    cost: Math.round(quantity * entry * multiplier * 100) / 100,
+    cost,
     stop_loss: stop,
     take_profit: target,
     ...(preview.option || preview.sized_by === undefined
       ? {}
-      : { cap, loss_at_stop: distance === null ? null : Math.round(quantity * distance * 100) / 100 }),
+      : { cap, loss_at_stop: each === null ? null : Math.round(quantity * each * 100) / 100 }),
+    ...(future ? { notional: cost, loss_per_contract: each } : {}),
   }
 }

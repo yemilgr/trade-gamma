@@ -232,16 +232,6 @@ def test_the_live_candle_and_quote_go_to_the_front_future(serve, ports, ib):
     assert spot["symbol"] == "MNQ1!" and spot["price"] == 103.75
 
 
-def test_an_order_for_a_future_is_refused_and_nothing_is_sent(serve, ports, ib):
-    stocked(ib)
-    with serve(ports.listen()) as client:
-        response = client.post("/api/orders", json={"symbol": "MNQ1!", "quantity": 1})
-
-    assert response.status_code == 409
-    assert "is a future" in response.json()["error"]
-    assert ib.placed == []
-
-
 def test_decimals_come_from_the_tick(serve, ports, ib):
     ib.add_future("ZN", exchange="CBOT", tick=1 / 64, zone="US/Central", name="10-Year Note")
     with serve(ports.listen()) as client:

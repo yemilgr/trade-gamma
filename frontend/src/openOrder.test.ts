@@ -38,6 +38,7 @@ import {
   withLiveOption,
   describeCap,
   describeRisk,
+  describeMonth,
   describeSession,
   describeTarget,
   describeStopLoss,
@@ -970,3 +971,46 @@ describe("an option's Underlying stop (spec 69)", () => {
     });
   });
 });
+
+describe('an Open of an index future (spec 72)', () => {
+  const future: OpenPreview = {
+    symbol: 'MNQ1!', side: 'long', mode: 'paper', order_type: 'LMT', entry: 25000, quantity: 2, cost: 100000,
+    notional: 100000, stop_loss: 24960, take_profit: 25080, stop_loss_percent: null, take_profit_percent: null,
+    tick: 0.25, stop_price: 24960, take_profit_price: null, take_profit_multiple: 2, loss_per_contract: 80,
+    loss_at_stop: 160, risk: null, sized_by: 'typed', cap: null, caps: null,
+    future: { root: 'MNQ', contract_month: '202703', multiplier: 2 },
+  }
+
+  test('the title names its month', () => {
+    expect(describeMonth(future)).toBe('Mar27')
+    expect(describeMonth(null)).toBeNull()
+  })
+
+  test('its legs read in points, not percent', () => {
+    expect(describeStopLoss(future)).toBe('$24,960.00 · −40.00 pts')
+    expect(describeTarget(future)).toBe('$25,080.00 · +80.00 pts')
+    expect(describeStopLoss({ ...future, side: 'short', stop_loss: 25040 })).toBe('$25,040.00 · −40.00 pts')
+  })
+
+  test('the Risk line has points and dollars per contract', () => {
+    expect(describeRisk(future)).toBe('Off · 40.00 pts = $80.00/contract')
+    expect(describeRisk({ ...future, risk: { dollars: 500, percent: 1 } })).toBe(
+      '$500.00 (1%) · 40.00 pts = $80.00/contract',
+    )
+  })
+
+  test('the notional counts the multiplier', () => {
+    expect(describeCost(future)).toEqual({ quantity: '2', sum: ' × $25,000.00 × 2 = $100,000.00' })
+  })
+
+  test('a live price works the legs, the notional and the loss out again on its tick and multiplier', () => {
+    // A typed stop stays put: 50 points at 2 dollars for 2 contracts
+    const live = withLivePrice(future, 25010)
+    expect(live).toMatchObject({
+      entry: 25010, stop_loss: 24960, take_profit: 25110, loss_per_contract: 100, loss_at_stop: 200,
+      notional: 100040, cost: 100040,
+    })
+    const percent = { ...future, stop_price: null, stop_loss_percent: 0.15, take_profit_multiple: null, take_profit_percent: 0.3 }
+    expect(withLivePrice(percent, 25010)).toMatchObject({ stop_loss: 24972.5, take_profit: 25085 })
+  })
+})

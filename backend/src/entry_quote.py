@@ -110,7 +110,8 @@ class EntryQuotes:
     async def _contract(self, symbol: str, con_id: int | None) -> Contract:
         contracts = self.subscriptions.contracts
         if con_id is None:
-            return await contracts.underlying(symbol)
+            # A future's too: its Open is quoted from its front month
+            return await contracts.underlying(symbol, future=True)
         return await contracts.by_con_id(con_id)
 
     def _build(self, watch: _Watch) -> dict:

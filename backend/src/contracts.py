@@ -435,6 +435,7 @@ class Contracts:
         preferred = {
             "ES": "CME", "MES": "CME", "NQ": "CME", "MNQ": "CME",
             "RTY": "CME", "M2K": "CME", "YM": "CBOT", "MYM": "CBOT",
+            "NES": "CME", "NNQ": "CME", "N2K": "CME", "NDOW": "CBOT",
             "CL": "NYMEX", "MCL": "NYMEX", "GC": "COMEX", "MGC": "COMEX",
         }.get(root)
         exchanges = (preferred,) if preferred else ()

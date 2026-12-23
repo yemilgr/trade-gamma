@@ -29,6 +29,10 @@ export type SettingKey =
   | 'order_tp_r'
   | 'order_outside_rth_offset_percent'
   | 'order_ticket'
+  | 'fut_order_type'
+  | 'fut_sl_percent'
+  | 'fut_tp_percent'
+  | 'fut_tp_r'
   | 'opt_budget_percent'
   | 'opt_risk_percent'
   | 'opt_order_type'
@@ -294,6 +298,48 @@ export const SETTINGS: readonly Setting[] = [
     max: 10,
     hint: "Outside regular hours stops and closes are sent as limits: how far past the stop's trigger, or the quote when closing, the limit is",
     effect: 'Read at each order',
+  },
+  {
+    key: 'fut_order_type', env: 'FUT_ORDER_TYPE',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Order type',
+    kind: 'choice',
+    options: ORDER_TYPES,
+    effect: 'Read at each order',
+  },
+  {
+    key: 'fut_sl_percent', env: 'FUT_SL_PERCENT',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Stop loss %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    hint: 'An Open of a future always needs a stop. 0.15% of NQ at 25,000 is 37.5 points',
+    effect: 'Read at each order · Unset: the stop must be typed',
+  },
+  {
+    key: 'fut_tp_percent', env: 'FUT_TP_PERCENT',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Take profit %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    effect: 'Read at each order · Unset: no take profit',
+  },
+  {
+    key: 'fut_tp_r', env: 'FUT_TP_R',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Take profit (× stop distance)',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'Instead of Take profit %: 2 puts the target twice as far from the entry as the stop',
+    effect: 'Read at each order · Unset: Take profit % is used',
   },
   {
     key: 'opt_budget_percent', env: 'OPT_BUDGET_PERCENT',

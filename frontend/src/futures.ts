@@ -7,6 +7,22 @@ import type { Span } from './marketStatus.ts'
 // What makes a ticker a continuous future: its root followed by this. The backend's rule (futures.py) too
 export const SUFFIX = '1!'
 
+// The index futures the app trades (spec 72), each index's three sizes, the largest first; futures.py has the same
+export const INDEX_FUTURES: readonly (readonly string[])[] = [
+  ['ES', 'MES', 'NES'],
+  ['NQ', 'MNQ', 'NNQ'],
+  ['RTY', 'M2K', 'N2K'],
+  ['YM', 'MYM', 'NDOW'],
+]
+
+/** Why an Open can't be asked for on a continuous future's ticker, null if it can: only an index's, and no options of it. */
+export function futureOpenRefusal(ticker: string, option: boolean): string | null {
+  const root = rootOf(ticker)
+  if (!INDEX_FUTURES.some((sizes) => sizes.includes(root)))
+    return `${ticker} is charted only: the app trades index futures (ES, NQ, RTY, YM, their micros and nanos)`
+  return option ? `${ticker}: Options on futures aren’t supported` : null
+}
+
 // The most decimals a price is written with
 const MAX_DECIMALS = 6
 

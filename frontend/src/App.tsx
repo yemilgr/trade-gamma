@@ -14,7 +14,7 @@ import {
 import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
 import { notifyIfAway } from './notification.ts'
-import { isContinuous } from './futures.ts'
+import { futureOpenRefusal, isContinuous } from './futures.ts'
 import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
@@ -2151,9 +2151,11 @@ function App() {
   // chart, on its ticker's latest session; the dialog otherwise, and for calls,
   // puts and the auto shortcuts. Either replaces what was pending
   const startOpen = (kind: OpenKind, symbol: string, auto: boolean) => {
-    // A continuous future is charted only (spec 71, ADR 0030)
-    if (isContinuous(symbol)) return noticeMove('No trading for futures yet')
-    if (auto || (kind !== 'long' && kind !== 'short') || !openTicket.onChart) {
+    // Index futures alone are traded, and not their options (spec 72); they open from the dialog so far
+    const future = isContinuous(symbol)
+    const refusal = future ? futureOpenRefusal(symbol, kind === 'call' || kind === 'put') : null
+    if (refusal) return noticeMove(refusal)
+    if (auto || future || (kind !== 'long' && kind !== 'short') || !openTicket.onChart) {
       setPlacedOpen((before) => before && discardPlaced(before))
       setOpenOrder({ kind, symbol, auto })
       return

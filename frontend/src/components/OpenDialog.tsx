@@ -29,6 +29,7 @@ import {
   describeCap,
   describeLossAtStop,
   describeMaxLoss,
+  describeMonth,
   describeRisk,
   describeSession,
   describeStopLoss,
@@ -45,6 +46,7 @@ import {
   type OpenPreview,
   type Pick,
 } from '../openOrder.ts'
+import { isContinuous } from '../futures.ts'
 import type { ChainQuotesMessage } from '../types.ts'
 import type { ChainWatch } from '../ws.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
@@ -103,6 +105,7 @@ export function OpenDialog({
   const side = sideOf(kind)
   const action = openAction(kind)
   const isOption = kind === 'call' || kind === 'put'
+  const isFuture = isContinuous(symbol)
   const [text, setText] = useState('')
   const [stopText, setStopText] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -213,6 +216,7 @@ export function OpenDialog({
   const lossAtStop = preview && describeLossAtStop(preview)
   const maxLoss = preview && describeMaxLoss(preview)
   const cap = preview && describeCap(preview)
+  const month = describeMonth(preview)
   const session = preview && describeSession(preview)
   // The underlying's: the manual chain says it too, while a pick is previewed
   const iv = describeIv(symbol, recorded ?? manual)
@@ -290,6 +294,7 @@ export function OpenDialog({
         <div className="open-dialog-head" data-dialog-handle>
           <h2 id={`${id}-title`}>
             {action.verb} <span className={`term term-${action.tone}`}>{action.term}</span> {symbol}
+            {month && ` · ${month}`}
           </h2>
           {mode !== null && (
             <span className={`account-mode account-mode-${mode}`}>{mode === 'paper' ? 'PAPER' : 'LIVE'}</span>
@@ -330,7 +335,7 @@ export function OpenDialog({
             <input
               id={`${id}-stop`}
               value={stopText}
-              placeholder="optional"
+              placeholder={isFuture ? 'from Settings' : 'optional'}
               inputMode="decimal"
               autoComplete="off"
               spellCheck={false}
@@ -376,7 +381,7 @@ export function OpenDialog({
               '--'
             )}
           </dd>
-          <dt>Cost</dt>
+          <dt>{isFuture ? 'Notional' : 'Cost'}</dt>
           <dd>
             {cost ? (
               <>

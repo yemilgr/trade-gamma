@@ -138,6 +138,12 @@ class Config:
     # The % of net liquidation a blank quantity of options risks (spec 69)
     opt_risk_percent: float | None = None
     opt_selection: str = "auto"
+    # The index futures' (spec 72), apart from the shares': unset is off, never
+    # theirs
+    fut_order_type: str = "LMT"
+    fut_sl_percent: float | None = None
+    fut_tp_percent: float | None = None
+    fut_tp_r: float | None = None
     # The option selection's filters, environment only (spec 25)
     opt_min_volume: int = 500
     opt_min_delta: float = 0.25
@@ -179,6 +185,9 @@ class Config:
             )
             for name in ("ORDER_RISK_PERCENT", "ORDER_TP_R", "OPT_RISK_PERCENT")
         )
+        fut_tp_r = _env_cap(
+            "FUT_TP_R", lambda n: 0 < n <= 100, "a number over 0, up to 100", warnings, "setting"
+        )
         outside_rth_offset = _env_cap(
             "ORDER_OUTSIDE_RTH_OFFSET_PERCENT",
             lambda n: OFFSET_PERCENT_MIN <= n <= OFFSET_PERCENT_MAX,
@@ -219,6 +228,10 @@ class Config:
             opt_tp_percent=_env_optional_number("OPT_TP_PERCENT"),
             opt_risk_percent=opt_risk_percent,
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
+            fut_order_type=_env_choice("FUT_ORDER_TYPE", ORDER_TYPES, cls.fut_order_type),
+            fut_sl_percent=_env_optional_number("FUT_SL_PERCENT"),
+            fut_tp_percent=_env_optional_number("FUT_TP_PERCENT"),
+            fut_tp_r=fut_tp_r,
             opt_min_volume=_env_number("OPT_MIN_VOLUME", cls.opt_min_volume),
             opt_min_delta=_env_number("OPT_MIN_DELTA", cls.opt_min_delta),
             opt_target_delta=_env_number("OPT_TARGET_DELTA", cls.opt_target_delta),

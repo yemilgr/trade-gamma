@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { futureClosed, isContinuous, monthName, priceDecimals, rollNotice, rootOf } from './futures.ts'
+import { futureOpenRefusal, futureClosed, isContinuous, monthName, priceDecimals, rollNotice, rootOf } from './futures.ts'
 import { isPremarket, premarketBands, regularCandles } from './premarket.ts'
 import type { Candle } from './types.ts'
 
@@ -115,5 +115,18 @@ describe('the roll notice', () => {
   test('is not said the first time a month is seen, nor without one', () => {
     expect(rollNotice('MNQ', null, '202612')).toBeNull()
     expect(rollNotice('MNQ', '202612', undefined)).toBeNull()
+  })
+})
+
+describe('what can be opened on a future (spec 72)', () => {
+  test('the four indices in their three sizes', () => {
+    for (const root of ['ES', 'MES', 'NES', 'NQ', 'MNQ', 'NNQ', 'RTY', 'M2K', 'N2K', 'YM', 'MYM', 'NDOW'])
+      expect(futureOpenRefusal(`${root}1!`, false)).toBeNull()
+  })
+
+  test('any other future is charted only, and no option of any', () => {
+    expect(futureOpenRefusal('CL1!', false)).toMatch(/^CL1! is charted only/)
+    expect(futureOpenRefusal('CL1!', true)).toMatch(/charted only/)
+    expect(futureOpenRefusal('MNQ1!', true)).toMatch(/Options on futures/)
   })
 })

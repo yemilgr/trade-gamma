@@ -76,6 +76,11 @@ FIELDS: dict[str, Field] = {
     "opt_sl_percent": Field("optional", 0, 100),
     "opt_tp_percent": Field("optional", 0, 100),
     "opt_selection": Field("choice", choices=OPT_SELECTIONS),
+    # The index futures' (spec 72)
+    "fut_order_type": Field("choice", choices=ORDER_TYPES),
+    "fut_sl_percent": Field("optional", 0, 100),
+    "fut_tp_percent": Field("optional", 0, 100),
+    "fut_tp_r": Field("optional", 0, 100, exclusive_low=True),
     "opt_min_volume": Field("int", 0, 1_000_000),
     "opt_min_delta": Field("float", 0, 1),
     "opt_target_delta": Field("float", 0, 1),

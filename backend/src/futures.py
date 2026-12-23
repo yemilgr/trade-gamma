@@ -16,6 +16,16 @@ SUFFIX = "1!"
 # The exchanges of CME Group, whose products in USD are the ones the app knows
 EXCHANGES = ("CME", "CBOT", "NYMEX", "COMEX")
 
+# The index futures the app trades (spec 72, ADR 0032), each index's three
+# sizes, the largest first: each is a tenth of the one before. The page's
+# `futures.ts` has the same list
+INDEX_FUTURES: tuple[tuple[str, ...], ...] = (
+    ("ES", "MES", "NES"),
+    ("NQ", "MNQ", "NNQ"),
+    ("RTY", "M2K", "N2K"),
+    ("YM", "MYM", "NDOW"),
+)
+
 # The front month rolls to the next at the start of the session this many
 # sessions before the last trading day of the one that goes (ADR 0031): the
 # session itself counts, so 5 left is a roll
@@ -43,6 +53,12 @@ def is_continuous(symbol: str) -> bool:
 def root_of(symbol: str) -> str:
     """The root of a continuous future's ticker: MNQ of MNQ1!."""
     return symbol.strip().upper().removesuffix(SUFFIX)
+
+
+def sizes_of(root: str) -> tuple[str, ...] | None:
+    """The three sizes of the index a root is of, None for a root that isn't
+    an index future's."""
+    return next((sizes for sizes in INDEX_FUTURES if root in sizes), None)
 
 
 def ticker_of(contract: Contract) -> str:

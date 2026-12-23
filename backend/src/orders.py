@@ -15,7 +15,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker
@@ -28,10 +28,11 @@ from .answers import answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
-from .futures import is_continuous
+from .futures import closed_until, is_continuous, is_overnight, root_of, sizes_of
 from .iv_context import IvHistory
 from .level1 import Level1Lines
 from .market_session import EXTENDED, SHARE_TICK, Session, outside_rth
+from .models import ET
 from .options import (
     CONTRACT_MULTIPLIER,
     Criteria,
@@ -220,8 +221,10 @@ class Plan:
     stop_loss: float | None
     take_profit: float | None
     # Shares per unit, and the option's contract data if it's one
-    multiplier: int = 1
+    multiplier: float = 1
     option: dict | None = None
+    # An index future's (spec 72): {root, contract_month, multiplier}
+    future: dict | None = None
     # What the legs were worked out from, so a page quoting the entry live can
     # work them out again
     stop_loss_percent: float | None = None
@@ -285,6 +288,12 @@ class Plan:
                 "spot": stop and stop.spot,
                 "loss_per_contract": self.loss_per_contract,
             }
+        if self.future:
+            told |= {
+                "future": self.future,
+                "notional": round(self.quantity * self.entry * self.multiplier, 2),
+                "loss_per_contract": self.loss_per_contract,
+            }
         return told | {
             "stop_price": self.stop_price,
             "take_profit_price": self.take_profit_price,
@@ -296,6 +305,8 @@ class Plan:
     @property
     def loss_at_stop(self) -> float | None:
         """What a share or a contract loses at its stop; None with no stop."""
+        if self.future:
+            return self.loss_per_contract
         if not self.option:
             return self.stop_distance
         if self.underlying_stop is None and self.stop_loss is None:
@@ -357,6 +368,21 @@ def options_config(config: Config) -> Config:
     )
 
 
+def futures_config(config: Config) -> Config:
+    """The config an Open of an index future reads (spec 72), as
+    `options_config` does: its own settings in the fields the shares' are in,
+    with nothing of theirs where one is unset."""
+    return replace(
+        config,
+        order_budget_percent=None,
+        order_type=config.fut_order_type,
+        order_sl_percent=config.fut_sl_percent,
+        order_tp_percent=config.fut_tp_percent,
+        order_risk_percent=None,
+        order_tp_r=config.fut_tp_r,
+    )
+
+
 CAP_NAMES = {"budget": "Budget", "buying_power": "buying power"}
 
 
@@ -366,12 +392,17 @@ def _distance(entry: float, stop: float) -> float:
     return round(abs(entry - stop), 4)
 
 
-def _refuse_future(symbol: str):
-    """A continuous future (MNQ1!) is charted only: trading futures is a spec
-    of its own (ADR 0030)."""
-    symbol = symbol.strip().upper()
-    if is_continuous(symbol):
-        raise Refused(f"{symbol} is a future: trading futures isn't supported yet")
+def _refuse_untradable_future(request: OpenRequest, symbol: str):
+    """An index future is the only future the app trades (spec 72, ADR 0032),
+    and not its options."""
+    root = root_of(symbol)
+    if sizes_of(root) is None:
+        raise Refused(
+            f"{symbol} is charted only: the app trades index futures "
+            "(ES, NQ, RTY, YM, their micros and nanos)"
+        )
+    if request.option is not None or request.underlying_stop is not None:
+        raise Refused(f"{symbol}: Options on futures aren't supported")
 
 
 def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None):
@@ -410,16 +441,16 @@ def _refuse_losing_target(symbol: str, side: Side, entry: float, target: float |
     )
 
 
-def _typed_price(price: float | None, what: str) -> float | None:
+def _typed_price(price: float | None, what: str, tick: float = SHARE_TICK) -> float | None:
     """A price of shares as typed (a leg's, or an option's underlying stop), put
     on the tick; refused if it isn't positive there."""
     if price is None:
         return None
     if price <= 0:
         raise Refused(f"{what} must be positive (got {price:g})")
-    price = on_tick(price, SHARE_TICK)
-    if price < SHARE_TICK:
-        raise Refused(f"{what} must be at least ${SHARE_TICK:.2f}")
+    price = on_tick(price, tick)
+    if price < tick:
+        raise Refused(f"{what} must be at least ${tick:.2f}")
     return price
 
 
@@ -609,14 +640,12 @@ class Orders:
 
     async def preview(self, request: OpenRequest) -> dict:
         """What the Open would send, or why it's refused; sends nothing."""
-        _refuse_future(request.symbol)
         message = self._account()
         return (await self._plan(request, message)).told(message["mode"])
 
     async def place(self, request: OpenRequest) -> dict:
         """Place the Open with its Bracket and return once IB has taken the
         parent. One at a time: another meanwhile is refused."""
-        _refuse_future(request.symbol)
         if self._sending:
             raise Refused("Another order is being sent: wait for IB to answer")
         self._sending = True
@@ -661,6 +690,8 @@ class Orders:
         """The rules of an Open of shares, in order, and the plan they leave."""
         config = self.config()
         symbol = request.symbol.strip().upper()
+        if is_continuous(symbol):
+            return await self._plan_future(request, message, futures_config(config), symbol)
         if request.option is not None:
             typed = {"Stop": request.stop_price, "Take profit": request.take_profit_price}
             for what, price in typed.items():
@@ -729,6 +760,111 @@ class Orders:
             session=session,
             outside_rth_offset=config.order_outside_rth_offset_percent if extended else None,
         )  # fmt: skip
+
+    async def _plan_future(
+        self, request: OpenRequest, message: dict, config: Config, symbol: str
+    ) -> Plan:
+        """The rules of an Open of an index future, in order (spec 72): its
+        front month, the Daily Loss Limit, no holding of the product the other
+        way, the typed values on its tick, the market open, its price and a
+        stop, which it can't go without."""
+        _refuse_untradable_future(request, symbol)
+        info = await self.contracts.future(symbol)
+        tick, multiplier = info.min_tick, info.multiplier
+        root = root_of(symbol)
+        self._daily_loss(config, message)
+        self._opposite_future(symbol, root, request.side, message)
+        if request.quantity is not None and request.quantity <= 0:
+            raise Refused(f"Quantity must be positive (got {request.quantity})")
+        typed_stop = _typed_price(request.stop_price, "Stop price", tick)
+        typed_target = _typed_price(request.take_profit_price, "Take profit price", tick)
+        now = self._now()
+        if (opens := closed_until(info.sessions, now)) is not None:
+            opens = opens.astimezone(ET)
+            raise Refused(f"{symbol} is closed: it opens {opens:%b} {opens.day}, {opens:%H:%M} ET")
+        entry = await self._future_entry(info.contract, symbol, request.side, info.sessions)
+        stop_loss = typed_stop
+        if stop_loss is None:
+            stop_loss = _percent_leg(
+                request.side, entry, config.order_sl_percent, -1, "Stop loss", tick
+            )
+        # Always, whatever sizes it: a leveraged position never goes unprotected
+        if stop_loss is None:
+            raise Refused(
+                "An Open of a future needs a stop: type a Stop price or set Stop loss % "
+                "in Settings, Trading, Futures"
+            )
+        _refuse_wrong_side(symbol, request.side, entry, stop_loss)
+        _refuse_losing_target(symbol, request.side, entry, typed_target)
+        loss = round(_distance(entry, stop_loss) * multiplier, 2)
+        if request.quantity is None:
+            raise Refused(f"{symbol}: type a quantity")
+        sizing = Sizing(request.quantity, "typed")
+        take_profit, multiple, percent = typed_target, None, None
+        if typed_target is None:
+            take_profit = target_price(request.side, entry, stop_loss, config, tick)
+            multiple = config.order_tp_r or None
+            percent = config.order_tp_percent if multiple is None else None
+        return Plan(
+            info.contract, symbol, request.side, config.order_type,
+            entry, sizing.quantity, stop_loss, take_profit, multiplier,
+            stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
+            take_profit_percent=percent,
+            tick=tick,
+            stop_price=typed_stop,
+            take_profit_price=typed_target,
+            take_profit_multiple=multiple,
+            sizing=sizing,
+            loss_per_contract=loss,
+            future={"root": root, "contract_month": info.contract_month, "multiplier": multiplier},
+        )  # fmt: skip
+
+    async def _future_entry(
+        self, contract: Contract, symbol: str, side: Side, sessions: list
+    ) -> float:
+        """The price of a future's entry: the side's, else the last, from the
+        open line if it ticked recently (SPOT_FRESH_SECONDS in regular hours,
+        EXTENDED_FRESH_SECONDS overnight), else from a snapshot. A stale line is
+        never the price: a future trades all day. With none, what IB says."""
+        overnight = is_overnight(self._now(), timedelta(0), sessions)
+        fresh = EXTENDED_FRESH_SECONDS if overnight else SPOT_FRESH_SECONDS
+        line = self._level_1(contract)
+        if line is not None and (price := _entry_price(line, side)) is not None:
+            if line.time is not None and (self._now() - line.time).total_seconds() <= fresh:
+                return price
+        said: list[str] = []
+
+        def on_error(req_id: int, code: int, text: str, refused: Contract | None):
+            if refused is not None and refused.conId == contract.conId:
+                said.append(text)
+
+        self.ib.errorEvent += on_error
+        try:
+            [ticker] = await answered(
+                self.ib.reqTickersAsync(contract), f"the price of {symbol}"
+            )
+        finally:
+            self.ib.errorEvent -= on_error
+        price = _entry_price(ticker, side)
+        if price is None:
+            why = f": {said[0]}" if said else ""
+            raise Refused(f"No price available for {symbol}; order not sent{why}")
+        return price
+
+    @staticmethod
+    def _opposite_future(symbol: str, root: str, side: Side, message: dict):
+        """Refuse an Open against a holding of the same product the other way,
+        in any month: it's never netted by the app. A stock of the same symbol
+        (ES) is another instrument."""
+        way = 1 if side == "long" else -1
+        held = sum(
+            row["qty"]
+            for row in message["positions"]
+            if row["sec_type"] == "FUT" and row["symbol"] == root and row["qty"] * way < 0
+        )
+        if held:
+            described = f"{'long' if held > 0 else 'short'} {abs(held):,.0f}"
+            raise Refused(f"{symbol}: already {described}; close it before opening {side}")
 
     @staticmethod
     def _risk(config: Config, message: dict) -> dict | None:
@@ -1096,12 +1232,13 @@ class Orders:
         which here only warns. In `auto` there's no chain:
         the page buys what the preview says. Sends nothing; the Open of the
         contract chosen is an ordinary one with its `con_id`."""
-        _refuse_future(request.symbol)
         message = self._account()
         config = options_config(self.config())
         symbol = request.symbol.strip().upper()
         if request.option is None:
             raise Refused("The chain is for a call or a put")
+        if is_continuous(symbol):
+            _refuse_untradable_future(request, symbol)
         if config.opt_selection != "manual":
             return {"selection": "auto"}
         contract = await self.contracts.underlying(symbol)
