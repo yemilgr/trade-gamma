@@ -1,6 +1,6 @@
 # 34. The app moves a holding's trailing stop, over a real stop that rests at IB
 
-Date: 2026-12-23 · Status: accepted, implemented; not checked against IB · Spec 74 · Amends 0007 in "LIVE asks first" (once per trail, not per move), 0009 in "BE Trail sends a `TRAIL`", 0010 in "the trail shortcut sends a `TRAIL`" and 0026 in "a trailing stop has no form that works outside regular hours"
+Date: 2026-12-23 · Status: accepted, implemented; tried by the user (2026-12-23) · Spec 74 · Amends 0007 in "LIVE asks first" (once per trail, not per move), 0009 in "BE Trail sends a `TRAIL`", 0010 in "the trail shortcut sends a `TRAIL`" and 0026 in "a trailing stop has no form that works outside regular hours"
 
 ## Context
 
@@ -32,7 +32,7 @@ The trailing stop was IB's `TRAIL`. The chart only knows where IB has moved it w
 - Every path that cancels a stop and sends it again (0017, 0020) gives it a new order id: the trail belongs to the holding and has to follow the new order.
 - `Hand to IB` has the moment without a stop of 0017.
 - Outside regular hours the shares' stop is an `STP LMT` (0026) and may not fill.
-- **Not checked against IB**:
+- **Not confirmed item by item** (the user reported the PAPER check done, with no detail):
   - changing one order's price as often as once a second for a long time;
   - changing an Underlying stop's condition price again and again;
   - whether IB cancels an order whose modification it rejects, which would leave no stop;

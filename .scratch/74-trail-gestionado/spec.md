@@ -1,6 +1,6 @@
 # 74 · Trail gestionado
 
-Status: implemented (tickets 01-08); the PAPER check (ticket 09) is pending
+Status: implemented, closed by the user (2026-12-23)
 
 Un trailing stop que mueve la app, que se ve en el gráfico y que se puede configurar.
 
