@@ -520,11 +520,12 @@ kbd {
 }
 
 /* The dialogs (the ticker launcher, the shortcuts): centered near the top,
-   over the page dimmed */
+   over the page dimmed: above what a chart draws over itself (20) and the
+   fixed menus (30), under the toasts (40) */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 35;
   display: flex;
   justify-content: center;
   align-items: flex-start;
