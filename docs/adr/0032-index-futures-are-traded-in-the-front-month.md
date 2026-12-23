@@ -17,7 +17,7 @@ ADR 0030 left continuous futures charted only. The user wants to open them long 
 - The **Budget is counted in initial margin**, as IB's what-if order gives it for one contract. The second cap is IB's available funds, in place of the shares' buying power.
 - **Every Open of a future needs a stop**, whatever sizes it. Shares and options keep theirs optional.
 - It has settings of its own (`FUT_*`), in percentages, that inherit nothing from the shares'.
-- Its whole session is treated alike: orders carry `outsideRth` (but market ones, which fill without it and draw IB's warning 2109) and keep their types, with none of ADR 0026's limits. With the market closed an Open is refused and a Close is accepted.
+- Its whole session is treated alike: orders carry `outsideRth` (but market and limit ones, which work without it and draw IB's warning 2109) and keep their types, with none of ADR 0026's limits. With the market closed an Open is refused and a Close is accepted.
 
 ## Considered options
 

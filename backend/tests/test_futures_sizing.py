@@ -191,6 +191,8 @@ def test_the_what_if_is_marked_and_is_not_an_order(trading, ib):
     contract, order = ib.what_ifs[-1]
     assert (contract.secType, order.action, order.totalQuantity) == ("FUT", "SELL", 1)
     assert order.whatIf is True
+    # Without it TWS answers error 10349 (its preset's TIF), which ends the request with no margin
+    assert order.tif == "DAY"
     assert ib.placed == [] and ib.my_trades == []
 
 

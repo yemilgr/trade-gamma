@@ -74,3 +74,10 @@ Miércoles 2026-12-23, 17:21 ET, con NNQ:
 - Que un `STP` salte de noche, con la marca y sin ella (fase `stops` del script).
 - El Margen de noche.
 - Un `LMT` de noche, y el fin de semana.
+
+## Desde la app (miércoles 2026-12-23, 18:54 ET, NES Mar27, PAPER)
+
+- **Un `LMT` con `outsideRth` da el aviso 2109**, como el `MKT`: salió en la entrada y en el take profit, no en el stop `STP`. La entrada se ejecutó igualmente, a 7,455.00. Corregido: `protective.send` solo marca los stops (`STP`, `TRAIL`).
+- **Un *what-if* sin `tif` recibe el error 10349** (`Order TIF was set to DAY based on order preset`), que `ib_async` toma como el final de la petición: se quedaba sin Margen. Corregido: la simulación va con `tif` `DAY`.
+- Sin comprobar: que un take profit `LMT` sin la marca se ejecute de noche.
+

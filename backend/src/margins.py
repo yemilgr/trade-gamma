@@ -76,8 +76,11 @@ class Margins:
 
     async def _fetch(self, key: tuple, contract: Contract, action: str) -> Margin:
         """IB's answer, an unknown Margin if it gives none, which isn't kept."""
+        # Its TIF said: with none TWS answers error 10349 (the one of its preset),
+        # which ib_async takes for the end of the request, with no margin
+        order = MarketOrder(action, 1, tif="DAY")
         try:
-            state = await what_if(self.ib, contract, MarketOrder(action, 1))
+            state = await what_if(self.ib, contract, order)
         except Exception as error:  # noqa: BLE001 - an unknown margin, asked again
             log.warning("No margin for %s: %r", contract.localSymbol, error)
             return Margin()

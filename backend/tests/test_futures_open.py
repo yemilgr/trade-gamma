@@ -73,7 +73,8 @@ def test_the_open_goes_to_the_front_month_with_its_bracket_on_the_products_tick(
     # Twice the 40 points of the stop
     assert (target.orderType, target.lmtPrice) == ("LMT", 25080.0)
     assert [o.tif for o in orders(ib)] == ["GTC"] * 3
-    assert [o.outsideRth for o in orders(ib)] == [True] * 3
+    # IB ignores the mark on a limit of a future and warns of it (2109)
+    assert [o.outsideRth for o in orders(ib)] == [False, True, False]
     assert entry.orderRef == "tk:open"
 
 

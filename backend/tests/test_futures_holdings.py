@@ -124,7 +124,8 @@ def test_a_protective_order_goes_on_the_tick_in_a_form_the_future_keeps(api, ib,
     assert response.json()["price"] == sent
     ((_, order),) = ib.placed
     assert order.orderType == {"stop": "STP", "take_profit": "LMT", "trail": "TRAIL"}[kind]
-    assert order.outsideRth is True
+    # A limit goes without the mark: IB ignores it there and warns of it (2109)
+    assert order.outsideRth is (kind != "take_profit")
 
 
 def test_at_night_a_futures_stop_is_a_plain_stop_not_a_stop_limit(api, ib, clock):
@@ -147,7 +148,7 @@ def test_a_bracket_goes_on_the_tick(api, ib):
     stop, target = [o for _, o in ib.placed]
     assert (stop.orderType, stop.auxPrice) == ("STP", 24960.25)
     assert (target.orderType, target.lmtPrice) == ("LMT", 25200.0)
-    assert all(o.outsideRth for _, o in ib.placed)
+    assert [o.outsideRth for _, o in ib.placed] == [True, False]
 
 
 def test_the_bracket_preview_gives_the_products_tick(api, ib):
@@ -164,7 +165,7 @@ def test_a_take_profit_sent_again_beside_a_new_stop_works_at_night_too(api, ib):
 
     act(api, "protect", held, kind="stop", price=24960, quantity=2)
 
-    assert [(o.orderType, o.outsideRth) for _, o in ib.placed] == [("STP", True), ("LMT", True)]
+    assert [(o.orderType, o.outsideRth) for _, o in ib.placed] == [("STP", True), ("LMT", False)]
 
 
 def test_a_price_dragged_lands_on_the_tick(api, ib):
@@ -468,3 +469,12 @@ def test_a_row_says_whether_its_month_is_the_one_its_continuous_future_follows(s
         told = account_with(client, lambda m: any(p.get("tick") for p in m["positions"]) and m["orders"])
 
     assert (told["positions"][0]["followed"], told["orders"][0]["followed"]) == (followed, followed)
+
+
+def test_a_limit_resting_with_the_mark_loses_it_when_it_is_changed(api, ib):
+    held = hold(ib)
+    leg(ib, held, "LMT", 25200.0, perm_id=7, outsideRth=True)
+
+    api.put("/api/orders/7/price", json={"price": 25210})
+
+    assert [(o.lmtPrice, o.outsideRth) for _, o in ib.placed] == [(25210.0, False)]
