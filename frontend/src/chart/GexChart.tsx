@@ -2071,7 +2071,12 @@ export function GexChart({
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
       {protect?.kind === 'trail' && protect.protection.trail && (
-        <TrailPanel settings={protect.protection.trail} startText={protect.protection.trailStart ?? ''} />
+        <TrailPanel
+          settings={protect.protection.trail}
+          startText={protect.protection.trailStart ?? ''}
+          chart={protect.protection.trailChart ?? '5m'}
+          chosen={protect.protection.trailInterval ?? ''}
+        />
       )}
       {(() => {
         const target = drawings.find((drawing) => drawing.id === selectedDrawing)

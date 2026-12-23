@@ -6,11 +6,15 @@ import {
   readTrailSettings,
   startPriceOf,
   switchMode,
+  trailIntervalOf,
   trailRequestOf,
   trailsShown,
   typedValue,
+  usesCandles,
 } from "./trail.ts";
 import type { TrailRow } from "./types.ts";
+
+const NONE = { $: "", "%": "", atr: "", candles: "" };
 
 const row = (over: Partial<TrailRow> = {}): TrailRow => ({
   con_id: 1,
@@ -34,30 +38,30 @@ const row = (over: Partial<TrailRow> = {}): TrailRow => ({
 
 describe("the panel's settings", () => {
   test("from the factory: in $, with nothing typed, starting now", () => {
-    expect(readTrailSettings(undefined)).toEqual({ mode: "$", values: { $: "", "%": "" }, start: "now" });
+    expect(readTrailSettings(undefined)).toEqual({ mode: "$", values: NONE, move: "live", start: "now" });
   });
 
   test("what was last used is kept, and junk dropped", () => {
-    const kept = { mode: "%", values: { $: "0.80", "%": "2" }, start: "price" };
+    const kept = { mode: "atr", values: { $: "0.80", "%": "2", atr: "1.5", candles: "5" }, move: "close", start: "price" };
     expect(readTrailSettings(kept)).toEqual(kept);
-    expect(readTrailSettings({ mode: "atr", values: { $: 3 } })).toEqual(readTrailSettings(null));
+    expect(readTrailSettings({ mode: "vwap", move: "never", values: { $: 3 } })).toEqual(readTrailSettings(null));
   });
 
   test("nothing typed leaves the distance to the click; a typed value counts, of its mode", () => {
-    expect(typedValue({ mode: "$", values: { $: " ", "%": "2" }, start: "now" })).toBeNull();
-    expect(typedValue({ mode: "%", values: { $: "", "%": "2" }, start: "now" })).toBe(2);
-    expect(typedValue({ mode: "$", values: { $: "0.8", "%": "" }, start: "now" })).toBe(0.8);
+    expect(typedValue({ mode: "$", values: { ...NONE, $: " ", "%": "2" }, move: "live", start: "now" })).toBeNull();
+    expect(typedValue({ mode: "%", values: { ...NONE, "%": "2" }, move: "live", start: "now" })).toBe(2);
+    expect(typedValue({ mode: "$", values: { ...NONE, $: "0.8" }, move: "live", start: "now" })).toBe(0.8);
   });
 
   test("a value that can't trail is not a number", () => {
-    for (const $ of ["0", "-1", "a"]) expect(typedValue({ mode: "$", values: { $, "%": "" }, start: "now" })).toBeNaN();
-    expect(typedValue({ mode: "%", values: { $: "", "%": "100" }, start: "now" })).toBeNaN();
+    for (const $ of ["0", "-1", "a"]) expect(typedValue({ mode: "$", values: { ...NONE, $ }, move: "live", start: "now" })).toBeNaN();
+    expect(typedValue({ mode: "%", values: { ...NONE, "%": "100" }, move: "live", start: "now" })).toBeNaN();
   });
 });
 
 describe("what a click sends", () => {
   test("the price followed, the settings and the chart's interval", () => {
-    const settings = { mode: "%" as const, values: { $: "", "%": "1.5" }, start: "now" as const };
+    const settings = { ...readTrailSettings(null), mode: "%" as const, values: { ...NONE, "%": "1.5" } };
     expect(trailRequestOf({ price: 99.5, quantity: 5 }, settings, false, "15m")).toEqual({
       quantity: 5,
       source: "share",
@@ -100,7 +104,7 @@ describe("editing a trail", () => {
   const form = editFormOf(row());
 
   test("the panel opens with what it has", () => {
-    expect(form).toEqual({ mode: "$", value: "1.2", start: "now", startText: "" });
+    expect(form).toEqual({ mode: "$", value: "1.2", move: "live", interval: "5m", start: "now", startText: "" });
     expect(editFormOf(row({ state: "waiting", start_price: 615 }))).toMatchObject({ start: "price", startText: "615" });
   });
 
@@ -131,6 +135,66 @@ describe("editing a trail", () => {
     expect(editOf({ ...editFormOf(waiting), startText: "x" }, waiting, 5)).toEqual({
       problem: "The trail's start must be a price above zero",
     });
+  });
+});
+
+describe("trailing by candles", () => {
+  const settings = (mode: "$" | "atr" | "candles", text = "", move: "live" | "close" = "live") => ({
+    ...readTrailSettings(null),
+    mode,
+    move,
+    values: { ...NONE, [mode]: text },
+  });
+
+  test("a number of candles is whole, one at least", () => {
+    expect(typedValue(settings("candles", "3"))).toBe(3);
+    for (const text of ["0", "2.5"]) expect(typedValue(settings("candles", text))).toBeNaN();
+    expect(typedValue(settings("atr", "1.5"))).toBe(1.5);
+  });
+
+  test("candles move at the close, whatever the kept Move", () => {
+    const click = { price: 99, quantity: 5 };
+    expect(trailRequestOf(click, settings("candles"), false, "15m")).toMatchObject({ value: null, move: "close" });
+    expect(trailRequestOf(click, settings("atr", "", "close"), false, "15m")).toMatchObject({ move: "close" });
+    expect(trailRequestOf(click, settings("atr"), false, "15m")).toMatchObject({ move: "live", interval: "15m" });
+  });
+
+  test("the interval is the chart's, 5m on a daily one, unless another is chosen", () => {
+    expect(trailIntervalOf("15m", "")).toBe("15m");
+    expect(trailIntervalOf("1d", "")).toBe("5m");
+    expect(trailIntervalOf("1d", "1h")).toBe("1h");
+    expect(trailRequestOf({ price: 99, quantity: 5 }, settings("atr"), false, "1d").interval).toBe("5m");
+  });
+
+  test("a mode works from candles if it is ATR or Candles, or moves at the close", () => {
+    expect(usesCandles("$", "live")).toBe(false);
+    expect(usesCandles("%", "close")).toBe(true);
+    expect(usesCandles("atr", "live")).toBe(true);
+    expect(usesCandles("candles", "live")).toBe(true);
+  });
+
+  test("editing into them starts from 2 ATR or 3 candles", () => {
+    const form = editFormOf(row());
+    expect(switchMode(form, "atr", row()).value).toBe("2");
+    expect(switchMode(form, "candles", row()).value).toBe("3");
+    const candles = row({ mode: "candles", value: 4, distance: null, move: "close" });
+    expect(switchMode(editFormOf(candles), "$", candles).value).toBe("");
+    expect(editOf(switchMode(form, "candles", row()), row(), 5)).toEqual({
+      quantity: 5,
+      mode: "candles",
+      value: 3,
+      move: "close",
+    });
+  });
+
+  test("the interval and Move are sent only when they change", () => {
+    const atr = row({ mode: "atr", value: 2 });
+    const open = editFormOf(atr);
+    expect(editOf(open, atr, 5)).toBeNull();
+    expect(editOf({ ...open, interval: "15m" }, atr, 5)).toEqual({ quantity: 5, interval: "15m" });
+    expect(editOf({ ...open, move: "close" }, atr, 5)).toEqual({ quantity: 5, move: "close" });
+    // Nothing of candles in it: the interval says nothing
+    expect(editOf({ ...editFormOf(row()), interval: "15m" }, row(), 5)).toBeNull();
   });
 });
 

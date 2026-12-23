@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS managed_trail (
     last_sent REAL NOT NULL,
     path TEXT NOT NULL,  -- JSON [[unix_s, price]], the stop's price since placed
     created_ms INTEGER NOT NULL,
+    held_level REAL,  -- a dragged atr or candles trail: the level it must get past
     PRIMARY KEY (account, con_id)
 );
 CREATE TABLE IF NOT EXISTS kept_state (
@@ -1117,6 +1118,10 @@ class Store:
                         db.commit()
                     if "bench" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
                         db.execute("ALTER TABLE companion_call ADD COLUMN bench INTEGER NOT NULL DEFAULT 0")
+                        db.commit()
+                    # A trail kept before it could be dragged by candles (spec 74)
+                    if "held_level" not in {row[1] for row in db.execute("PRAGMA table_info(managed_trail)")}:
+                        db.execute("ALTER TABLE managed_trail ADD COLUMN held_level REAL")
                         db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}

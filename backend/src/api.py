@@ -41,6 +41,7 @@ from .futures import decimals, is_continuous
 from .ib_conn import IbStatus, IBConnection
 from .kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
 from .models import ET, iso_utc
+from .managed_trail import Mode
 from .orders import (
     BreakEvenRequest,
     CloseRequest,
@@ -66,6 +67,7 @@ from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
+from .trail_candles import TrailCandles
 from .trail_engine import TrailEngine
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
@@ -435,6 +437,7 @@ def create_app(
         account,
         subscriptions,
         market_clock.session,
+        TrailCandles(subscriptions, candle_cache, now=now),
         now=now,
         sleep=sleep,
     )
@@ -801,15 +804,19 @@ def create_app(
     async def trail_preview(
         con_id: int,
         price: float,
-        mode: Literal["$", "%"],
+        mode: Mode,
         source: Literal["share", "premium"] | None = None,
         value: float | None = None,
         start_price: float | None = None,
+        interval: Interval = "5m",
+        move: Literal["live", "close"] = "live",
     ):
         """What placing a Managed Trail would do to the holding now: as a
         stop's preview, with the `value` and `distance` it would trail by.
         Sends nothing."""
-        return await trails.preview(con_id, source, price, mode, value, start_price)
+        return await trails.preview(
+            con_id, source, price, mode, value, start_price, interval, move
+        )
 
     @app.post("/api/trail/{con_id}")
     async def place_trail(con_id: int, body: TrailRequest):

@@ -174,8 +174,10 @@ describe("barAt: tick and label", () => {
   });
 
   test("a trail's label has a typed value over the click's distance", () => {
-    const typed = (mode: "$" | "%", text: string) =>
-      long({ trail: { mode, values: { $: "", "%": "", [mode]: text }, start: "now" } });
+    const typed = (mode: "$" | "%" | "atr" | "candles", text: string) =>
+      long({ trail: { mode, values: { $: "", "%": "", atr: "", candles: "", [mode]: text }, move: "live", start: "now" } });
+    expect(barAt("trail", 99.5, typed("atr", "")).label).toBe("TRAIL 99.50 · 2 ATR");
+    expect(barAt("trail", 99.5, typed("candles", "4")).label).toBe("TRAIL 99.50 · 4 candles");
     expect(barAt("trail", 99.5, typed("$", "")).label).toBe("TRAIL 99.50 · 2.00");
     expect(barAt("trail", 99.5, typed("$", "0.8")).label).toBe("TRAIL 99.50 · 0.80");
     expect(barAt("trail", 99.5, typed("%", "2")).label).toBe("TRAIL 99.50 · 2%");
@@ -186,7 +188,7 @@ describe("barAt: tick and label", () => {
   });
 
   test("a trail whose typed start is no price can't be placed", () => {
-    const trail = { mode: "$" as const, values: { $: "", "%": "" }, start: "price" as const };
+    const trail = { mode: "$" as const, values: { $: "", "%": "", atr: "", candles: "" }, move: "live" as const, start: "price" as const };
     expect(barAt("trail", 99.5, long({ trail, trailStart: "x" }))).toMatchObject({
       valid: false,
       reason: "The trail's start must be a price above zero",
@@ -290,8 +292,26 @@ describe("the LIVE confirmation", () => {
       `Creates a stop at 99.50 for the whole holding. Trails 2.00 behind the price. ${moved}`,
     );
     const percent = preview({ price: 99.5, distance: 2, action: "replace", replaces: "stop", value: 2 });
-    expect(protectDetail(percent, "trail", "%")).toBe(
+    expect(protectDetail(percent, "trail", { mode: "%", move: "live", interval: "5m" })).toBe(
       `Replaces its stop with a stop at 99.50. Trails 2% behind the price. ${moved}`,
+    );
+  });
+
+  test("says what an ATR or a candles trail will do, and at which candles", () => {
+    const moved = "The app will then move this stop by itself, only in your favor";
+    const atr = preview({ price: 99.5, distance: 1.6, value: 2 });
+    expect(protectDetail(atr, "trail", { mode: "atr", move: "live", interval: "15m" })).toBe(
+      `Creates a stop at 99.50 for the whole holding. Trails 2× the 15m candle ATR (1.60) behind the price. ${moved}`,
+    );
+    const candles = preview({ price: 99.5, distance: null, value: 3 });
+    expect(protectDetail(candles, "trail", { mode: "candles", move: "close", interval: "5m" })).toBe(
+      `Creates a stop at 99.50 for the whole holding. Trails the low of the last 3 closed 5m candles. ${moved}`,
+    );
+    expect(protectDetail({ ...candles, quantity: -10 }, "trail", { mode: "candles", move: "close", interval: "5m" })).toContain(
+      "Trails the high of the last 3 closed 5m candles",
+    );
+    expect(protectDetail(preview({ price: 99.5, distance: 2 }), "trail", { mode: "$", move: "close", interval: "5m" })).toContain(
+      "Trails 2.00 behind each 5m candle's close",
     );
   });
 

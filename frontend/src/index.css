@@ -4786,6 +4786,15 @@ summary.companion-group {
   background: var(--panel);
   font-size: 12px;
   white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 16px);
+}
+
+.trail-fields button:disabled,
+.trail-panel button:disabled {
+  opacity: 0.4;
 }
 
 /* The same fields in a trail's dialog, which opens from its label */
@@ -4813,6 +4822,15 @@ summary.companion-group {
   width: 80px;
   height: 22px;
   padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.trail-panel-select {
+  height: 22px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);

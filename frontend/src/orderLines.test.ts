@@ -764,6 +764,13 @@ describe("a Managed Trail on the lines (spec 74)", () => {
     expect(line).toMatchObject({ role: "sl", paused: false, modifiable: true });
   });
 
+  test("by candles it says how many are behind it; by ATR with none known yet, nothing", () => {
+    const [candles] = orderLines(TARGET, account([stop()]), [trail({ mode: "candles", value: 3, distance: null })]);
+    expect(lineLabel(candles, candles.price)).toBe("TRAIL 2.40 · 3 candles behind · 2");
+    const [atr] = orderLines(TARGET, account([stop()]), [trail({ mode: "atr", value: 2, distance: null })]);
+    expect(lineLabel(atr, atr.price)).toBe("TRAIL 2.40 · 2");
+  });
+
   test("paused, or with no price to follow, it says so", () => {
     for (const over of [{ state: "paused" as const }, { lost: true }]) {
       const [line] = orderLines(TARGET, account([stop()]), [trail(over)]);

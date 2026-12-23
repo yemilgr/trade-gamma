@@ -21,6 +21,8 @@ from typing import Literal
 from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker
 from pydantic import BaseModel, FiniteFloat, Field, model_validator
 
+from .candles import Interval
+from .managed_trail import Mode
 from .account import AccountStream
 from .answers import answered
 from .closing import Refused  # one for every order: the API answers it with a 409
@@ -145,10 +147,11 @@ class TrailRequest(BaseModel):
     quantity: FiniteFloat
     source: Literal["share", "premium"]
     price: FiniteFloat
-    mode: Literal["$", "%"]
+    mode: Mode
     value: FiniteFloat | None = None
-    interval: str = "5m"
-    move: Literal["live"] = "live"
+    interval: Interval = "5m"
+    # `close`: at each candle's close, as candles always are
+    move: Literal["live", "close"] = "live"
     # On the profit side of the market; None starts it now
     start_price: FiniteFloat | None = None
 
@@ -159,8 +162,10 @@ class TrailEditRequest(BaseModel):
     null: now; left out: as it was)."""
 
     quantity: FiniteFloat
-    mode: Literal["$", "%"] | None = None
+    mode: Mode | None = None
     value: FiniteFloat | None = None
+    interval: Interval | None = None
+    move: Literal["live", "close"] | None = None
     stop: FiniteFloat | None = None
     start_price: FiniteFloat | None = None
 

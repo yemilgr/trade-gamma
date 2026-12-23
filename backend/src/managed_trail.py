@@ -7,7 +7,48 @@ from typing import Literal
 
 from .options import on_tick
 
-Mode = Literal["$", "%"]
+Mode = Literal["$", "%", "atr", "candles"]
+
+# The candles the Candle ATR is of
+ATR_PERIOD = 14
+# What a mode trails by with nothing typed: the other two's is the click's
+DEFAULT_VALUES = {"atr": 2.0, "candles": 3.0}
+
+
+def wilder_atr(candles: list[dict], period: int = ATR_PERIOD) -> float | None:
+    """The average true range of closed `candles`, Wilder's: the mean of the
+    first `period` ranges, smoothed over the rest; None with fewer ranges than
+    that (each counts its gap from the close before)."""
+    if len(candles) <= period:
+        return None
+    ranges = [
+        max(c["high"] - c["low"], abs(c["high"] - p["close"]), abs(c["low"] - p["close"]))
+        for p, c in zip(candles, candles[1:])
+    ]
+    value = sum(ranges[:period]) / period
+    for one in ranges[period:]:
+        value = (value * (period - 1) + one) / period
+    return value
+
+
+def mode_level(
+    mode: Mode, value: float, price: float, candles: list[dict], tick: float, below: bool
+) -> float | None:
+    """The mode's level with the price at `price` (a candle's close, for a
+    trail that moves at the close) and `candles` the closed ones; None with too
+    few of them. Not yet on the tick."""
+    side = 1 if below else -1
+    if mode == "atr":
+        atr = wilder_atr(candles)
+        return None if atr is None else price - side * value * atr
+    if mode == "candles":
+        count = int(value)
+        if len(candles) < count:
+            return None
+        last = candles[-count:]
+        extreme = min(c["low"] for c in last) if below else max(c["high"] for c in last)
+        return extreme - side * tick
+    return level_of(mode, value, price, below)
 
 
 def level_of(mode: Mode, value: float, price: float, below: bool) -> float:

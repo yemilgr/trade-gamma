@@ -261,7 +261,7 @@ import {
   type TickersData,
 } from './tickerData.ts'
 import { TrailDialog } from './components/TrailDialog.tsx'
-import { readTrailSettings, trailRequestOf, typedStart, type TrailRequest } from './trail.ts'
+import { chosenInterval, readTrailSettings, trailIntervalOf, trailRequestOf, typedStart, type TrailRequest } from './trail.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
@@ -488,6 +488,7 @@ function App() {
   const keptTrail = useSyncExternalStore(subscribePrefs, () => prefs.get('trail'))
   const trailSettings = useMemo(() => readTrailSettings(keptTrail), [keptTrail])
   const trailStart = useSyncExternalStore(typedStart.subscribe, typedStart.get)
+  const trailInterval = useSyncExternalStore(chosenInterval.subscribe, chosenInterval.get)
   // The holding whose trail's panel is open, by conId
   const [trailOpen, setTrailOpen] = useState<number | null>(null)
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
@@ -875,10 +876,12 @@ function App() {
         ? {
             kind: armed.kind,
             protection:
-              armed.kind === 'trail' ? { ...activeProtection, trail: trailSettings, trailStart } : activeProtection,
+              armed.kind === 'trail'
+                ? { ...activeProtection, trail: trailSettings, trailStart, trailInterval, trailChart: activeConfig.interval }
+                : activeProtection,
           }
         : null,
-    [armed, active, dialogOpen, view.linesShown, activeProtection, trailSettings, trailStart],
+    [armed, active, dialogOpen, view.linesShown, activeProtection, trailSettings, trailStart, trailInterval, activeConfig.interval],
   )
   if (armed !== null && armedOnActive === null) setArmed(null)
   const noticeInfo = useCallback((text: string) => {
@@ -905,7 +908,7 @@ function App() {
       // A trail is a Managed one (spec 74): the backend moves its stop
       const trail =
         request.kind === 'trail' && protection.trail
-          ? trailRequestOf(request, protection.trail, protection.option, activeConfig.interval, {
+          ? trailRequestOf(request, protection.trail, protection.option, trailIntervalOf(activeConfig.interval, protection.trailInterval ?? ''), {
               text: protection.trailStart ?? '',
               last: protection.last ?? request.price,
             })
@@ -919,7 +922,7 @@ function App() {
             noticeMove(failureNotice(request.kind, protection, preview.reason ?? 'not possible'))
             return
           }
-          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind, trail?.mode), trail })
+          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind, trail), trail })
         } catch (failure) {
           noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
         }

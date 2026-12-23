@@ -100,6 +100,10 @@ export function TrailDialog({ trail, name, quantity, mode, onClose }: Props) {
             value={form.value}
             onMode={(one) => setForm(switchMode(form, one, trail))}
             onValue={(value) => setForm({ ...form, value })}
+            move={form.move}
+            onMove={(move) => setForm({ ...form, move })}
+            interval={form.interval}
+            onInterval={(interval) => setForm({ ...form, interval })}
             start={waits ? form.start : null}
             startText={form.startText}
             onStart={(start) =>

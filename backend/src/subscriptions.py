@@ -117,6 +117,11 @@ class Subscriptions:
         # Called when IB is back and the Level 1 lines have been requested again
         self.on_reopen: list[Callable[[], None]] = []
 
+    def candles_of(self, symbol: str, interval: Interval) -> list[dict]:
+        """The candles a ticker's open stream holds; none without one."""
+        stream = self._candles.get(Subscription(symbol, interval))
+        return stream.candles() if stream else []
+
     async def subscribe(
         self,
         client: Listener,

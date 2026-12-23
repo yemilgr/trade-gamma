@@ -379,7 +379,13 @@ function trailOf(order: OrderRow, trails: readonly TrailRow[], held: PositionRow
   return {
     role: 'sl',
     prefix: paused ? 'TRAIL paused' : 'TRAIL',
-    behind: paused ? undefined : formatPrice(trail.distance),
+    behind: paused
+      ? undefined
+      : trail.mode === 'candles'
+        ? `${trail.value} candles`
+        : trail.distance === null
+          ? undefined
+          : formatPrice(trail.distance),
     managed: true,
     paused,
     trail: { conId: trail.con_id, below: trail.below, quantity: held?.qty ?? 0 },

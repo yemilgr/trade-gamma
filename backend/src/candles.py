@@ -365,11 +365,13 @@ class CandleCache:
         end = candles[-1]["time"] + 60 if complete and candles else close.timestamp()
         return candles, end, complete
 
-    async def contract_candles(self, con_id: int, interval: Interval) -> tuple[list[dict], str]:
+    async def contract_candles(
+        self, con_id: int, interval: Interval, since: datetime | None = None
+    ) -> tuple[list[dict], str]:
         """The candles of the contract IB knows by con_id (an option position's
         id), regular hours, as many sessions as a ticker's, and what they were
         built from: IB's TRADES, or its MIDPOINT if it has no trades (no
-        volume then). Straight from IB, not the candles cache, which is
+        volume then). What was kept from before `since` isn't served. Straight from IB, not the candles cache, which is
         keyed by ticker. Raises UnknownTicker if IB doesn't recognise it,
         NoCandles if it has none of either kind, and ConnectionError while IB
         is down or if it fails to answer."""
@@ -377,7 +379,8 @@ class CandleCache:
             raise ConnectionError("IB is disconnected")
         kept = self._contract_cache.get((con_id, interval))
         if kept is not None and self._now() < kept[0]:
-            return list(kept[1]), kept[2]
+            if since is None or kept[0] - CONTRACT_CANDLES_TTL >= since:
+                return list(kept[1]), kept[2]
         contract = await self.contracts.by_con_id(con_id)
         for what in ("TRADES", "MIDPOINT"):
             bars = await answered(
@@ -876,6 +879,10 @@ class CandleStream(Stream):
         bars.updateEvent += self._on_update
         for message in self.catch_up():
             self._send(message)
+
+    def candles(self) -> list[dict]:
+        """The candles the subscription holds, the one in progress last."""
+        return [found for bar in self._bars or [] if (found := self._candle(bar))]
 
     def catch_up(self) -> list[dict]:
         """The last two candles: a listener loaded the session's candles
