@@ -8,6 +8,7 @@ import { useDismiss } from './useDismiss.ts'
 type Props = {
   row: PositionRow
   orders: OrderRow[]
+  trails: readonly { con_id: number }[]
   // Where the right click was, in the window
   at: { x: number; y: number }
   onAction: (action: PositionAction) => void
@@ -18,9 +19,9 @@ type Props = {
 }
 
 /** The menu a right click on a holding's row opens: all of its actions, the ones that can't be done now disabled with the reason, and the tabs it can move to. */
-export function PositionMenu({ row, orders, at, moveTo, onMove, onAction, onClose }: Props) {
+export function PositionMenu({ row, orders, trails, at, moveTo, onMove, onAction, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null)
-  const items = positionMenuItems(row, orders)
+  const items = positionMenuItems(row, orders, trails)
   const { left, top } = positionMenuAt(at, { width: window.innerWidth, height: window.innerHeight }, items.length + (moveTo.length > 0 ? moveTo.length + 1 : 0))
   const close = useCallback(() => onClose(), [onClose])
   useDismiss(true, root, close)

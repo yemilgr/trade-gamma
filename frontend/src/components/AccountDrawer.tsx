@@ -73,6 +73,8 @@ type Props = {
   // Whether the question to close one of them is open, likewise
   onTabDialog: (open: boolean) => void;
   // A holding's Close, Close Half or BE button clicked: App opens its dialog
+  // The Managed Trails (spec 74)
+  trails: readonly { con_id: number }[];
   onPositionAction: (action: PositionAction) => void;
 };
 
@@ -105,6 +107,7 @@ export function AccountDrawer({
   onLoadContract,
   onClosing,
   onPositionAction,
+  trails,
   positionTabs,
   onPositionTabs,
   onTabDialog,
@@ -206,6 +209,7 @@ export function AccountDrawer({
             <PositionsPanel
               positions={account.positions}
               orders={account.orders}
+              trails={trails}
               tabs={positionTabs}
               onTabs={onPositionTabs}
               onDialog={onTabDialog}

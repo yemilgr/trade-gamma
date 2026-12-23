@@ -2449,6 +2449,7 @@ function App() {
           name={instrumentName(openedHolding)}
           quantity={openedHolding.qty}
           mode={account.mode}
+          onNotice={noticeInfo}
           onClose={() => setTrailOpen(null)}
         />
       )}
@@ -2634,6 +2635,7 @@ function App() {
         onLoad={(symbol, ownChart) => clickRow({ kind: 'ticker', symbol }, ownChart)}
         onLoadContract={(contract, ownChart) => clickRow({ kind: 'contract', contract }, ownChart)}
         onClosing={setCloseDialogOpen}
+        trails={trails}
         positionTabs={positionTabs}
         onPositionTabs={setPositionTabs}
         onTabDialog={setTabDialogOpen}

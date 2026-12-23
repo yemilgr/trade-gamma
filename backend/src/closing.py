@@ -583,17 +583,18 @@ class Closer:
         if self.reject is not None:
             self.reject(trade, code, text)
 
-    async def break_even_preview(self, con_id: int) -> dict:
-        """What BE Stop would do now, for the dialog: nothing is sent. A holding
-        no longer held is refused; any other reason it can't run is returned
-        with `eligible` false."""
+    async def break_even_preview(self, con_id: int, label: str = "BE Stop") -> dict:
+        """What BE Stop (or the stop BE Trail starts with, `label`) would do
+        now, for the dialog: nothing is sent. A holding no longer held is
+        refused; any other reason it can't run is returned with `eligible`
+        false."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, None)
         plan = self._plan(item)
         try:
             self._check_free(con_id)
-            await self._check_break_even(item, plan)
+            await self._check_break_even(item, plan, label)
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -630,12 +631,14 @@ class Closer:
         async with self.working(con_id):
             return await self._break_even_stop(con_id, quantity)
 
-    async def _break_even_stop(self, con_id: int, quantity: float) -> dict:
+    async def _break_even_stop(
+        self, con_id: int, quantity: float, label: str = "BE Stop"
+    ) -> dict:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
         plan = self._plan(item)
-        await self._check_break_even(item, plan)
+        await self._check_break_even(item, plan, label)
         contract = self._routed(item.contract)
         name = self._name_of(contract)
         stops = self._stop_legs(contract, plan.action)
@@ -688,7 +691,12 @@ class Closer:
             for t in self._resting(contract)
         ):
             raise Refused("Already trailing")
-        if not plan.in_profit(self._last(item)):
+        managed = label == "BE Trail" and _app_trails(contract)
+        if managed and self.trails is not None and self.trails.has(contract.conId):
+            raise Refused("Already trailing")
+        last = self._last(item)
+        # A trail needs a distance too, on the coarser tick of the two prices
+        if not plan.in_profit(last) or (managed and plan.distance(last) < plan.tick):
             raise Refused("Not in profit yet")
 
     def _stop_legs(self, contract, action: str) -> list[Trade]:
@@ -874,6 +882,14 @@ class Closer:
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, None)
         plan = self._plan(item)
+        if _app_trails(item.contract):
+            seen = await self.break_even_preview(con_id, "BE Trail")
+            eligible = seen["eligible"]
+            return seen | {
+                "managed": True,
+                "distance": plan.distance(seen["last"]) if eligible else None,
+                "take_profit_kept": eligible and bool(self._take_profits(item.contract, plan)),
+            }
         try:
             self._check_free(con_id)
             await self._check_break_even(item, plan, "BE Trail")
@@ -881,6 +897,7 @@ class Closer:
         except Refused as refused:
             reason = str(refused)
         return {
+            "managed": False,
             "eligible": reason is None,
             "reason": reason,
             "break_even": plan.price,
@@ -897,18 +914,42 @@ class Closer:
         }
 
     async def break_even_trail(self, con_id: int, quantity: float) -> dict:
+        """Trail the holding from its break-even (spec 35, ADR 0009): its stop
+        goes there, as BE Stop puts it, and a `$` Managed Trail follows the
+        price at the distance there is now (spec 74). `quantity` is the signed
+        holding the trader confirmed. One action at a time per holding.
+        What the app doesn't trail (a future) gets IB's `TRAIL` instead."""
+        async with self.working(con_id):
+            item = await self._held_known(con_id, quantity)
+            if _app_trails(item.contract):
+                return await self._break_even_trail(con_id, quantity, item)
+            return await self._break_even_ib_trail(con_id, quantity)
+
+    async def _break_even_trail(self, con_id: int, quantity: float, item) -> dict:
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        plan = self._plan(item)
+        # Read before the stop is sent: the price moves while IB answers
+        last = self._last(item)
+        distance = plan.distance(last) if plan.in_profit(last) else None
+        done = await self._break_even_stop(con_id, quantity, "BE Trail")
+        await self.trails.follow(con_id, done["break_even"], distance)
+        rest = done["notice"].removeprefix(f"Stop at {plan.text(plan.price)}")
+        return done | {
+            "action": "trail",
+            "distance": distance,
+            "take_profit_kept": bool(self._take_profits(item.contract, plan)),
+            "notice": f"Trailing from {plan.text(plan.price)}, {plan.text(distance)} behind{rest}",
+        }
+
+    async def _break_even_ib_trail(self, con_id: int, quantity: float) -> dict:
         """Replace the holding's stop with a GTC trailing stop that starts at
-        its break-even (spec 35, ADR 0009). The take profit and the `TRAIL`
+        its break-even. The take profit and the `TRAIL`
         share an OCA group so only one can close the holding (an option is
         never left short): the stop legs, and a take profit outside a group of
         ours, are cancelled and confirmed, then the `TRAIL` is sent and the take
         profit again beside it (spec 38); if one fails what was cancelled is put
-        back. `quantity` is the signed holding the trader confirmed.
-        One action at a time per holding."""
-        async with self.working(con_id):
-            return await self._break_even_trail(con_id, quantity)
-
-    async def _break_even_trail(self, con_id: int, quantity: float) -> dict:
+        back."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
@@ -1328,6 +1369,63 @@ class Closer:
             raise Refused(f"{self._name_of(contract)} has no stop to move")
         await self._move_orders(stops, plan.price, self._name_of(contract), label="Trail")
         return plan.price
+
+    async def hand_trail_to_ib(
+        self, con_id: int, quantity: float, by: Callable[[float, float, float], tuple]
+    ) -> dict:
+        """Put IB's `TRAIL` in the place of a Managed Trail's stops, from the
+        level they are at now; `by(stop, price, tick)` says the amount or the
+        percent it trails by. If IB turns it down the stops are put back.
+        Within `working`."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = await self._held_known(con_id, quantity)
+        prices = [t.order.auxPrice for t in self.trail_stops(con_id)]
+        if not prices:
+            raise Refused(f"{self._name_of(item.contract)} has no stop to hand to IB")
+        plan = self._plan_at(item, max(prices) if item.position > 0 else min(prices))
+        await self._check_protect(item, plan, "trail")
+        contract = self._routed(item.contract)
+        name = self._name_of(contract)
+        stops, trails, targets = self._protective(contract, plan)
+        underlying = self._underlying_stops(contract, plan.action)
+        last = self._last(item)
+        tick = max(plan.tick, plan.tick_at(last))
+        amount, percent = by(plan.price, last, tick)
+        size = _paired(plan.size, targets)
+        order = Order(
+            action=plan.action,
+            totalQuantity=size,
+            orderType="TRAIL",
+            trailStopPrice=plan.price,
+            tif="GTC",
+            outsideRth=False,
+        )
+        if percent is None:
+            order.auxPrice = amount
+        else:
+            order.trailingPercent = percent
+        sent = await self._swap(
+            contract, name, stops + trails + underlying, targets, order,
+            "the trailing stop", last=last,
+        )
+        self._protection_replaced(con_id)
+        behind = plan.text(amount) if percent is None else f"{percent:g}%"
+        notice = f"IB trails it from {plan.text(plan.price)}, {behind} behind"
+        notice += _replaced_notice(underlying)
+        notice += _uncovered_notice(plan.size - size, plan.size, name)
+        notice += _resent_notice(targets)
+        notice += _noted(self._session_note("trail", await self._extended(contract)))
+        return {
+            "resends": _labels(targets),
+            "action": "hand_to_ib",
+            "price": plan.price,
+            "quantity": item.position,
+            "order_ids": [sent],
+            "distance": amount,
+            "uncovered": plan.size - size,
+            "notice": notice,
+        }
 
     # --- A Bracket put on a holding (spec 45, ADR 0015) -----------------------
 
@@ -2426,6 +2524,12 @@ def _price_text(price: float, tick: float) -> str:
 
 def _name(contract) -> str:
     return contract.localSymbol or contract.symbol
+
+
+def _app_trails(contract) -> bool:
+    """Whether the app trails a holding of this contract itself (spec 74):
+    shares and options. A future's trail is still IB's."""
+    return contract.secType in ("STK", "OPT")
 
 
 def _is_put(contract) -> bool:

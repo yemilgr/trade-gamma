@@ -8,6 +8,7 @@ import {
 import type { ContractTarget } from "../contractChart.ts";
 import {
   breakEvenDisabled,
+  breakEvenTrailDisabled,
   formatAmount,
   formatQty,
   instrumentName,
@@ -65,6 +66,8 @@ type Drag = {
 type Props = {
   positions: PositionRow[];
   orders: OrderRow[];
+  // The Managed Trails: a holding with one is not trailed again
+  trails: readonly { con_id: number }[];
   tabs: PositionTabs;
   onTabs: (change: (before: PositionTabs) => PositionTabs) => void;
   onLoad: (symbol: string, ownChart: boolean) => void;
@@ -82,6 +85,7 @@ type Props = {
 export function PositionsPanel({
   positions,
   orders,
+  trails,
   tabs,
   onTabs,
   onLoad,
@@ -248,9 +252,11 @@ export function PositionsPanel({
                 <td className="account-close">
                   {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
                     const reason =
-                      kind === "be-stop" || kind === "be-trail"
+                      kind === "be-stop"
                         ? breakEvenDisabled(row, orders)
-                        : kind === "bracket"
+                        : kind === "be-trail"
+                          ? breakEvenTrailDisabled(row, orders, trails)
+                          : kind === "bracket"
                           ? bracketDisabled(row, orders)
                           : null;
                     const name =
@@ -293,6 +299,7 @@ export function PositionsPanel({
         <PositionMenu
           row={menu.row}
           orders={orders}
+          trails={trails}
           at={menu}
           // The tabs it isn't on: it was right clicked on the one shown
           moveTo={names.filter((tab) => tab.id !== tabs.active)}

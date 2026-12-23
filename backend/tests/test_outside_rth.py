@@ -404,10 +404,8 @@ def test_a_bracket_on_a_holding_works_outside_regular_hours(api, ib):
 def test_a_trailing_stop_says_it_waits_for_regular_hours(api, ib):
     hold(ib)
 
-    told = api.get(f"/api/break-even-trail/{SPY.conId}").json()
     body = protect(api, "trail", 99.0).json()
 
-    assert "only works in regular hours" in told["note"]
     assert "only works in regular hours" in body["notice"]
 
 

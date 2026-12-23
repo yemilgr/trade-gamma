@@ -87,3 +87,24 @@ def trailed_distance(mode: Mode, value: float, stop: float, below: bool, tick: f
     if mode == "$":
         return value
     return on_tick(stop * value / (100 - value if below else 100 + value), tick)
+
+
+def hand_refusal(source: str, start_price: float | None) -> str | None:
+    """Why a trail can't be turned into IB's `TRAIL` (`Hand to IB`), None if it
+    can."""
+    if source == "underlying":
+        return "IB has no trailing stop that moves an Underlying stop: it stays with the app"
+    if start_price is not None:
+        return "The trail is waiting to start: it can go to IB once it trails"
+    return None
+
+
+def handed_over(
+    mode: str, value: float, stop: float, price: float, tick: float
+) -> tuple[float | None, float | None]:
+    """What IB's `TRAIL` trails by when a trail at `stop`, with the price at
+    `price`, is handed to it: an amount or a percent. `$` and `%` keep theirs;
+    the other modes take the distance there is."""
+    if mode == "%":
+        return None, value
+    return value if mode == "$" else on_tick(abs(price - stop), tick), None

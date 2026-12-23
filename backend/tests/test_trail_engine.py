@@ -459,11 +459,6 @@ def break_even_stop(api, ib):
     assert response.status_code == 200, response.text
 
 
-def break_even_trail(api, ib):
-    response = api.post(f"/api/break-even-trail/{SPY.conId}", json={"quantity": 10})
-    assert response.status_code == 200, response.text
-
-
 def close_it(api, ib):
     api.post(f"/api/close/{SPY.conId}", json={"quantity": 10, "half": False})
 
@@ -484,7 +479,6 @@ def put_bracket(api, ib):
         replace_with("stop", 98.0),
         replace_with("trail", 98.0),
         break_even_stop,
-        break_even_trail,
         close_it,
         put_bracket,
     ],

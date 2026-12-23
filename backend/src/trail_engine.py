@@ -9,6 +9,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from ib_async import IB, Contract, Ticker
 
@@ -19,6 +20,8 @@ from .managed_trail import (
     ATR_PERIOD,
     DEFAULT_VALUES,
     clicked_value,
+    hand_refusal,
+    handed_over,
     mode_level,
     next_stop,
     trailed_distance,
@@ -283,27 +286,16 @@ class TrailEngine:
             candles = await self._enough(item, asked.mode, value, interval, move)
             done = await self.closer.place_trail_stop(con_id, asked.price, asked.quantity)
             price = done["price"]
-            trail = Trail(
-                account=self._account(),
-                con_id=con_id,
-                symbol=item.contract.symbol,
+            trail = await self._begin(
+                item,
+                price,
                 source=source,
-                below=item.position > 0,
                 mode=asked.mode,
                 value=self._value(asked.mode, asked.value, price, self.closer.last_price(item), item),
                 interval=interval,
                 move=move,
                 start_price=start,
-                state="trailing" if start is None else "waiting",
-                pause_reason=None,
-                last_sent=price,
-                path=[[int(self.now().timestamp()), price]],
-                created_ms=int(self.now().timestamp() * 1000),
-                quantity=self._size(self.closer.trail_stops(con_id)),
             )
-            self._trails[trail.account, con_id] = trail
-            self._attach(trail)
-            await self._save(trail.account, con_id)
         self._publish()
         tick = tick_rule(item.contract)(price)
         distance = _distance(trail.mode, trail.value, price, trail.below, tick, candles)
@@ -319,6 +311,43 @@ class TrailEngine:
                 f"Stop at {price:,.2f}; trails {behind} once the price reaches {start:,.2f}"
             )
         return done | {"distance": distance, "notice": notice + rest}
+
+    async def follow(self, con_id: int, price: float, distance: float):
+        """BE Trail: a `$` trail, `distance` behind, on the stop just put at
+        `price`. Within `closer.working`."""
+        item = self._item(con_id)
+        await self._begin(
+            item,
+            price,
+            source=self._check_source(item, None),
+            mode="$",
+            value=distance,
+            interval="5m",
+            move="live",
+            start_price=None,
+        )
+        self._publish()
+
+    async def _begin(self, item, price: float, **how) -> Trail:
+        """Keep a new trail on the holding, whose stop was just put at `price`."""
+        con_id = item.contract.conId
+        trail = Trail(
+            account=self._account(),
+            con_id=con_id,
+            symbol=item.contract.symbol,
+            below=item.position > 0,
+            state="trailing" if how["start_price"] is None else "waiting",
+            pause_reason=None,
+            last_sent=price,
+            path=[[int(self.now().timestamp()), price]],
+            created_ms=int(self.now().timestamp() * 1000),
+            quantity=self._size(self.closer.trail_stops(con_id)),
+            **how,
+        )
+        self._trails[trail.account, con_id] = trail
+        self._attach(trail)
+        await self._save(trail.account, con_id)
+        return trail
 
     async def edit(self, con_id: int, asked) -> dict:
         async with self.closer.working(con_id):
@@ -417,6 +446,17 @@ class TrailEngine:
             await self._save(trail.account, con_id)
         self._publish()
         return {"state": trail.state}
+
+    async def hand_to_ib(self, con_id: int, quantity: float) -> dict:
+        """Turn the trail into IB's `TRAIL`, which trails with the app closed
+        too; it is over once IB has it."""
+        async with self.closer.working(con_id):
+            trail = self._trail(con_id)
+            if reason := hand_refusal(trail.source, trail.start_price):
+                raise Refused(reason)
+            return await self.closer.hand_trail_to_ib(
+                con_id, quantity, partial(handed_over, trail.mode, trail.value)
+            )
 
     async def end(self, con_id: int):
         trail = self._trail(con_id)

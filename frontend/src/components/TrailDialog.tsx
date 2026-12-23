@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { editTrail, pauseTrail, reasonOf, resumeTrail } from '../api.ts'
-import { editFormOf, editOf, switchMode, type TrailEdit } from '../trail.ts'
+import { editTrail, handTrailToIb, pauseTrail, reasonOf, resumeTrail } from '../api.ts'
+import { editFormOf, editOf, handToIbRefusal, MANAGED_DETAIL, switchMode, type TrailEdit } from '../trail.ts'
 import type { TrailRow } from '../types.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
@@ -13,6 +13,8 @@ type Props = {
   name: string
   quantity: number
   mode: 'paper' | 'live'
+  // What was done with the holding's orders, to be told
+  onNotice: (notice: string) => void
   onClose: () => void
 }
 
@@ -22,15 +24,15 @@ const PAUSED = {
   rejected: 'Paused: IB turned down its changes',
 }
 
-const LIVE_DETAIL = 'The app will then move this stop by itself, only in your favor'
+const HAND_DETAIL = 'IB will then trail this stop itself, also with the app closed'
 
-/** A trail's panel, opened from its label (spec 74): change how it trails, pause it or resume it. */
-export function TrailDialog({ trail, name, quantity, mode, onClose }: Props) {
+/** A trail's panel, opened from its label (spec 74): change how it trails, pause it, resume it or hand it to IB. */
+export function TrailDialog({ trail, name, quantity, mode, onNotice, onClose }: Props) {
   const [form, setForm] = useState(() => editFormOf(trail))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // LIVE: what is being asked about before it is sent
-  const [asked, setAsked] = useState<{ edit: TrailEdit } | 'resume' | null>(null)
+  const [asked, setAsked] = useState<{ edit: TrailEdit } | 'resume' | 'hand' | null>(null)
   const edit = editOf(form, trail, quantity)
   const problem = edit !== null && 'problem' in edit ? edit.problem : null
   const paused = trail.state === 'paused'
@@ -52,20 +54,26 @@ export function TrailDialog({ trail, name, quantity, mode, onClose }: Props) {
   }
   const save = (body: TrailEdit) => send(() => editTrail(trail.con_id, body))
   const resume = () => send(() => resumeTrail(trail.con_id))
+  const hand = () => send(async () => onNotice((await handTrailToIb(trail.con_id, quantity)).notice))
+  const noHand = handToIbRefusal(trail)
 
   if (asked !== null) {
     return (
       <ConfirmDialog
-        question={`${asked === 'resume' ? 'Resume' : 'Change'} the trailing stop on ${name}?`}
-        confirm={asked === 'resume' ? 'Resume' : 'Save'}
+        question={
+          asked === 'hand'
+            ? `Hand the trailing stop on ${name} to IB?`
+            : `${asked === 'resume' ? 'Resume' : 'Change'} the trailing stop on ${name}?`
+        }
+        confirm={asked === 'hand' ? 'Hand to IB' : asked === 'resume' ? 'Resume' : 'Save'}
         busy={busy}
         detail={
           <p className="close-detail">
-            <span className="account-mode account-mode-live">LIVE</span> {LIVE_DETAIL}
+            <span className="account-mode account-mode-live">LIVE</span> {asked === 'hand' ? HAND_DETAIL : MANAGED_DETAIL}
           </p>
         }
         onCancel={() => !busy && setAsked(null)}
-        onConfirm={() => void (asked === 'resume' ? resume() : save(asked.edit))}
+        onConfirm={() => void (asked === 'hand' ? hand() : asked === 'resume' ? resume() : save(asked.edit))}
       />
     )
   }
@@ -112,6 +120,7 @@ export function TrailDialog({ trail, name, quantity, mode, onClose }: Props) {
             onStartText={(startText) => setForm({ ...form, startText })}
           />
         </div>
+        {noHand && <p className="close-detail">{noHand}</p>}
         {(problem || error) && (
           <p className="close-error" role="alert">
             {problem ?? error}
@@ -129,6 +138,14 @@ export function TrailDialog({ trail, name, quantity, mode, onClose }: Props) {
             }}
           >
             {paused ? 'Resume' : 'Pause'}
+          </button>
+          <button
+            type="button"
+            className="confirm-cancel"
+            disabled={busy || noHand !== null}
+            onClick={() => (mode === 'live' ? setAsked('hand') : void hand())}
+          >
+            Hand to IB
           </button>
           <button type="button" className="confirm-cancel" onClick={onClose}>
             Cancel

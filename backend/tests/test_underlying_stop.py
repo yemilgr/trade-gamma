@@ -333,7 +333,7 @@ TRAIL = {"kind": "trail", "price": 2.0}
 # What each action leaves on the holding: the order's type, its price and where a trail starts
 REPLACING = [
     ("break-even-stop", {}, "STP", (3.0,)),
-    ("break-even-trail", {}, "TRAIL", (0.5, 3.0)),
+    ("break-even-trail", {}, "STP", (3.0,)),
     ("protect", STOP, "STP", (2.0,)),
     ("protect", TRAIL, "TRAIL", (1.5, 2.0)),
 ]

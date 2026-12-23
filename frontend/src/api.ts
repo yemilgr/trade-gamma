@@ -458,6 +458,11 @@ export function pauseTrail(id: number): Promise<unknown> {
   return post(`/api/trail/${id}/pause`, undefined)
 }
 
+/** Turn a Managed Trail into IB's `TRAIL` (spec 74); `quantity` is the signed holding shown. */
+export function handTrailToIb(id: number, quantity: number): Promise<{ notice: string }> {
+  return post(`/api/trail/${id}/hand-to-ib`, { quantity })
+}
+
 export function resumeTrail(id: number): Promise<unknown> {
   return post(`/api/trail/${id}/resume`, undefined)
 }

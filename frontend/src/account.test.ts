@@ -42,6 +42,7 @@ import {
   breakEvenDisabled,
   breakEvenQuestion,
   breakEvenPlan,
+  breakEvenTrailDisabled,
   heldPosition,
   resendLine,
 } from "./account.ts";
@@ -803,6 +804,14 @@ describe("break-even buttons and dialog", () => {
     expect(breakEvenDisabled(held(10, 5), [watching])).toBeNull();
   });
 
+  test("a Managed Trail on the holding disables BE Trail only", () => {
+    const on = held(10, 5);
+    expect(breakEvenTrailDisabled(on, [], [{ con_id: on.id }])).toBe("Already trailing");
+    expect(breakEvenTrailDisabled(on, [], [{ con_id: on.id + 1 }])).toBeNull();
+    expect(breakEvenTrailDisabled(held(10, -3), [], [])).toBe("Not in profit yet");
+    expect(breakEvenDisabled(on, [])).toBeNull();
+  });
+
   test("the question names the action and the holding", () => {
     expect(breakEvenQuestion("stop", held(10, 5))).toBe("BE Stop: protect 10 SPY at its break-even?");
     expect(breakEvenQuestion("trail", held(-3, 5))).toBe("BE Trail: trail 3 SPY from its break-even?");
@@ -823,6 +832,14 @@ describe("break-even buttons and dialog", () => {
       "The take profit stays",
     ]);
     expect(breakEvenPlan("trail", { ...trailing, take_profit_kept: false })?.lines).not.toContain("The take profit stays");
+  });
+
+  test("a trail the app manages leaves what it doesn't cover without a stop", () => {
+    const managed = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, distance: 0.4, managed: true, uncovered: 4 };
+    expect(breakEvenPlan("trail", managed).lines).toContain("4 of 10 stay without a stop");
+    expect(breakEvenPlan("trail", { ...managed, managed: false }).lines).toContain(
+      "4 of 10 stay without a trailing stop",
+    );
   });
 
   test("the plan says a stop that doesn't work now is replaced, and what to know of it", () => {

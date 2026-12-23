@@ -54,7 +54,7 @@ La app queda en <http://127.0.0.1:5173> y la API en <http://127.0.0.1:8000>; con
 ./build-app.sh major    # siguiente versión mayor
 ```
 
-Genera `TradeGamma.app` y la instala en `/Applications`, sustituyendo la anterior (ciérrala antes). Cada build crea un tag de git con su versión. Al abrir la app arranca su backend; al cerrar la ventana o con `⌘Q`, se detiene.
+Genera `TradeGamma.app` y la instala en `/Applications`, sustituyendo la anterior (ciérrala antes). Cada build crea un tag de git con su versión. Al abrir la app arranca su backend; al cerrar la ventana o con `⌘Q`, se detiene. Con un trail gestionado activo pregunta antes: al cerrarla, el stop queda en IB pero deja de seguir al precio.
 
 La app de escritorio tiene su propio `.env` y su propia base de datos en `~/Library/Application Support/TradeGamma`, y su log en `~/Library/Logs/TradeGamma`.
 
@@ -109,7 +109,7 @@ Cajón inferior (`⌥A`) con el modo de la cuenta (paper o live), saldo, P&L del
 
 - **Abrir:** Open Long y Open Short de acciones; Buy Call y Buy Put, con selección de contrato automática o manual. La cantidad sale del presupuesto (o del riesgo, en acciones) si no la escribes.
 - **Cerrar:** todo, la mitad o un porcentaje de la tenencia.
-- **Proteger:** stop loss y take profit (bracket), stop de break-even, trailing desde break-even, y stop, take profit o trailing con un atajo y un clic en el gráfico.
+- **Proteger:** stop loss y take profit (bracket), stop de break-even, trailing desde break-even, y stop, take profit o trailing con un atajo y un clic en el gráfico. El trailing lo mueve la app mientras está abierta (`Hand to IB` lo pasa a un `TRAIL` de IB).
 - **Modificar:** arrastra la línea de una orden para cambiar su precio; cambia su cantidad desde la línea o la lista de órdenes.
 - **Límites de riesgo:** presupuesto por apertura y límite de pérdida diaria, aplicados en el backend.
 

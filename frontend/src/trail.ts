@@ -243,3 +243,13 @@ export function placePath(path: readonly (readonly [number, number])[], candles:
   corners.push({ time: candles[candles.length - 1].time, price: price! })
   return corners
 }
+
+/** What LIVE is told before a trail is placed, edited or resumed. */
+export const MANAGED_DETAIL = "The app will then move this stop by itself, only in your favor";
+
+/** Why a trail can't be turned into IB's `TRAIL` (Hand to IB), null if it can. */
+export function handToIbRefusal(trail: TrailRow): string | null {
+  if (trail.source === "underlying") return "IB has no trailing stop that moves an Underlying stop";
+  if (trail.start_price !== null) return "Hand to IB is offered once the trail has started";
+  return null;
+}

@@ -1,6 +1,6 @@
 // The menu a right click on a holding's row opens (spec 45): its actions, and where it opens
 
-import { breakEvenDisabled, type PositionAction } from './account.ts'
+import { breakEvenDisabled, breakEvenTrailDisabled, type PositionAction } from './account.ts'
 import { bracketDisabled } from './pendingBracket.ts'
 import type { OrderRow, PositionRow } from './types.ts'
 
@@ -15,13 +15,17 @@ export type PositionMenuItem = {
 }
 
 /** Every action of a holding, the ones that can't be done now with their reason. */
-export function positionMenuItems(row: PositionRow, orders: OrderRow[]): PositionMenuItem[] {
+export function positionMenuItems(
+  row: PositionRow,
+  orders: OrderRow[],
+  trails: readonly { con_id: number }[] = [],
+): PositionMenuItem[] {
   const breakEven = breakEvenDisabled(row, orders)
   return [
     { label: 'Close', kind: 'close', reason: null },
     { label: 'Close Half', kind: 'half', reason: null },
     { label: 'BE Stop', kind: 'be-stop', reason: breakEven },
-    { label: 'BE Trail', kind: 'be-trail', reason: breakEven },
+    { label: 'BE Trail', kind: 'be-trail', reason: breakEvenTrailDisabled(row, orders, trails) },
     { label: 'Create Bracket', kind: 'bracket', reason: bracketDisabled(row, orders) },
   ]
 }

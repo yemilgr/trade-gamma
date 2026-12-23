@@ -853,6 +853,17 @@ def create_app(
         finally:
             account.refresh_orders_soon()
 
+    @app.post("/api/trail/{con_id}/hand-to-ib")
+    async def hand_trail_to_ib(con_id: int, body: BreakEvenRequest):
+        """Turn a trail into IB's `TRAIL`, from the level its stop is at now;
+        `quantity` is the signed holding the trader saw. If IB turns it down
+        the stop is put back and the trail goes on. A 409 `{"error"}` when
+        refused."""
+        try:
+            return await trails.hand_to_ib(con_id, body.quantity)
+        finally:
+            account.refresh_orders_soon()
+
     @app.delete("/api/trail/{con_id}", status_code=204)
     async def end_trail(con_id: int):
         """End the trail; its stop stays."""

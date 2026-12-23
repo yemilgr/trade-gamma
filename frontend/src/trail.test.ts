@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   editFormOf,
   editOf,
+  handToIbRefusal,
   placePath,
   readTrailSettings,
   startPriceOf,
@@ -244,5 +245,24 @@ describe("the stepped path on the candles", () => {
 
   test("no candles, no path", () => {
     expect(placePath([[1, 2]], [])).toEqual([]);
+  });
+});
+
+describe("handToIbRefusal (Hand to IB)", () => {
+  test("a trail that trails or is paused can go to IB", () => {
+    expect(handToIbRefusal(row())).toBeNull();
+    expect(handToIbRefusal(row({ state: "paused", pause_reason: "user" }))).toBeNull();
+  });
+
+  test("not while it waits to start, saying why", () => {
+    expect(handToIbRefusal(row({ state: "waiting", start_price: 615 }))).toBe(
+      "Hand to IB is offered once the trail has started",
+    );
+  });
+
+  test("not on an Underlying stop, saying why", () => {
+    expect(handToIbRefusal(row({ source: "underlying" }))).toBe(
+      "IB has no trailing stop that moves an Underlying stop",
+    );
   });
 });

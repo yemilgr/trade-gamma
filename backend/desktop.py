@@ -1,6 +1,7 @@
 """The desktop app, TradeGamma (spec 16): the API and the frontend it serves in a window
 of their own. Opening the app starts the backend; closing its window, or
-quitting it (⌘Q), stops it, disconnecting from IB, before the app exits."""
+quitting it (⌘Q), stops it, disconnecting from IB, before the app exits. With a
+Managed Trail active it asks first (spec 74)."""
 
 import asyncio
 import fcntl
@@ -17,6 +18,7 @@ import webview
 from main import server, setup_logging
 from src.config import Config
 from src.notifications import Notifications, mac_center
+from src.quit_guard import quit_question
 
 log = logging.getLogger("desktop")
 
@@ -144,6 +146,17 @@ def move_old_folders() -> list[str]:
     return moved
 
 
+def confirm_quit(question: str) -> bool:
+    """A native Quit / Cancel, on the main thread; whether to quit."""
+    from AppKit import NSAlert, NSAlertFirstButtonReturn
+
+    alert = NSAlert.alloc().init()
+    alert.setMessageText_(question)
+    alert.addButtonWithTitle_("Quit")
+    alert.addButtonWithTitle_("Cancel")
+    return alert.runModal() == NSAlertFirstButtonReturn
+
+
 def single_instance():
     """A lock on the data folder, held until the app exits, or None if
     another instance holds it (two would share the port and IB client ID)."""
@@ -194,6 +207,10 @@ def main():
     # stop it in the background would cancel a logout too
     def on_closing():
         if backend.running:
+            # With a stop the app trails, asked first: False keeps it open
+            question = quit_question(backend.url)
+            if question is not None and not confirm_quit(question):
+                return False
             # Hidden at once (we're on the main thread), not left frozen
             window.native.orderOut_(None)
             backend.stop()

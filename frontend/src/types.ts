@@ -106,6 +106,8 @@ export type BreakEvenPreview = {
   // a take profit stays
   distance?: number | null
   take_profit_kept?: boolean
+  // BE Trail only: whether the app trails it (a Managed Trail), else IB does
+  managed?: boolean
   // The orders cancelled and sent again in the stop's OCA group (spec 38):
   // ['take profit'], none for a move
   resends?: string[]

@@ -307,6 +307,16 @@ export function breakEvenDisabled(position: PositionRow, orders: OrderRow[]): st
   return null;
 }
 
+/** `breakEvenDisabled` for BE Trail, which a Managed Trail on the holding disables too. */
+export function breakEvenTrailDisabled(
+  position: PositionRow,
+  orders: OrderRow[],
+  trails: readonly { con_id: number }[],
+): string | null {
+  if (trails.some((trail) => trail.con_id === position.id)) return "Already trailing";
+  return breakEvenDisabled(position, orders);
+}
+
 /** The BE Stop / BE Trail dialog's question. */
 export function breakEvenQuestion(kind: BreakEvenKind, position: PositionRow): string {
   const size = Math.abs(Math.round(position.qty));
@@ -336,7 +346,9 @@ export function breakEvenPlan(
     lines.push(`Trail from ${price}, ${TICKED.format(preview.distance ?? 0)} behind`);
     if (preview.take_profit_kept) lines.push("The take profit stays");
     if (preview.uncovered)
-      lines.push(`${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a trailing stop`);
+      lines.push(
+        `${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a ${preview.managed ? "stop" : "trailing stop"}`,
+      );
   }
   if (preview.replaces_underlying?.length)
     lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying)}`);

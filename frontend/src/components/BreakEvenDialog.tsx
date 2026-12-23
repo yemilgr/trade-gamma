@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { breakEvenPlan, breakEvenQuestion, type BreakEvenKind } from '../account.ts'
 import { breakEven, fetchBreakEven, reasonOf } from '../api.ts'
+import { MANAGED_DETAIL } from '../trail.ts'
 import type { BreakEvenPreview, PositionRow } from '../types.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 
@@ -14,8 +15,8 @@ type Props = {
 
 /**
  * Asks to protect a holding at its break-even (spec 35, ADR 0009): BE Stop
- * moves or creates its stop, BE Trail swaps it for a trailing stop that starts
- * there. Shows the backend's preview (nothing is sent until Confirm) with the
+ * moves or creates its stop, BE Trail does the same and has the app trail it
+ * from there (spec 74; a future's gets IB's `TRAIL`). Shows the backend's preview (nothing is sent until Confirm) with the
  * account's PAPER / LIVE badge; PAPER sends on Confirm, and LIVE asks first
  * (ADR 0007): the first Confirm only arms it, a second one sends. If the
  * backend refuses the dialog stays with its reason.
@@ -80,6 +81,9 @@ export function BreakEvenDialog({ kind, position, mode, onDone, onCancel }: Prop
               </span>
             ))}
           </p>
+          {mode === 'live' && preview?.managed && !refusal && (
+            <p className="close-detail">{MANAGED_DETAIL}</p>
+          )}
           {armed && !busy && (
             <p className="close-detail" role="status">
               This is the LIVE account: confirm again to send it.
