@@ -804,11 +804,12 @@ def create_app(
         mode: Literal["$", "%"],
         source: Literal["share", "premium"] | None = None,
         value: float | None = None,
+        start_price: float | None = None,
     ):
         """What placing a Managed Trail would do to the holding now: as a
         stop's preview, with the `value` and `distance` it would trail by.
         Sends nothing."""
-        return await trails.preview(con_id, source, price, mode, value)
+        return await trails.preview(con_id, source, price, mode, value, start_price)
 
     @app.post("/api/trail/{con_id}")
     async def place_trail(con_id: int, body: TrailRequest):
@@ -823,8 +824,8 @@ def create_app(
 
     @app.put("/api/trail/{con_id}")
     async def edit_trail(con_id: int, body: TrailEditRequest):
-        """Change how a trail trails, or drag its stop (`stop`), which in `$`
-        and `%` changes the distance."""
+        """Change how a trail trails, drag its stop (`stop`), which in `$` and
+        `%` changes the distance, or move a waiting one's `start_price`."""
         require_ib()
         try:
             return await trails.edit(con_id, body)

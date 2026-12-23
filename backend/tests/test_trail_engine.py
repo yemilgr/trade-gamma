@@ -341,6 +341,22 @@ def test_a_restart_resumes_it_from_the_price_then(serve, ports, ib, clock):
         last(api, clock, ib, "SPY", 104.0, expect=101.5)
 
 
+def test_a_waiting_trail_is_still_waiting_after_a_restart(serve, ports, ib, clock):
+    ib.accounts = ["DU815011"]
+    port = ports.listen()
+    long_spy(ib)
+    with serve(port) as api:
+        place(api, start_price=105.0)
+    ib.market_data.clear()
+    ib.lines_at_ib.clear()
+    ib._tickers.clear()
+
+    with serve(port) as api:
+        (trail,) = trails(api)
+        assert (trail["state"], trail["start_price"]) == ("waiting", 105.0)
+        last(api, clock, ib, "SPY", 106.0, expect=103.5)
+
+
 def test_a_stop_moved_while_the_app_was_closed_pauses_it(serve, ports, ib, clock):
     ib.accounts = ["DU815011"]
     port = ports.listen()
@@ -647,3 +663,118 @@ def test_only_the_change_that_pauses_it_is_told_as_a_rejection(api, ib, clock):
                 break
     # The change's and its putting back, as for a dragged line
     assert len(told) == 2
+
+
+# --- Starting at a price (ticket 03) ------------------------------------------
+
+
+def test_it_waits_for_the_start_price_and_once_started_never_goes_back(api, ib, clock):
+    long_spy(ib)
+
+    response = place(api, start_price=105.0)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["notice"] == (
+        "Stop at 99.00; trails 2.50 behind once the price reaches 105.00"
+    )
+    (trail,) = trails(api)
+    assert (trail["state"], trail["start_price"], trail["value"]) == ("waiting", 105.0, 2.5)
+    last(api, clock, ib, "SPY", 104.99)
+    settle()
+    assert stop_of(ib).auxPrice == 99.0
+
+    last(api, clock, ib, "SPY", 105.0, expect=102.5)
+    (trail,) = trails(api)
+    assert (trail["state"], trail["start_price"]) == ("trailing", None)
+
+    # Back under the start price: it stays started
+    last(api, clock, ib, "SPY", 103.0)
+    last(api, clock, ib, "SPY", 106.0, expect=103.5)
+
+
+def test_a_short_starts_under_the_market(api, ib, clock):
+    ib.set_holding(SPY, -10, market_price=99.0, average_cost=100.0)
+    place(api, price=101.0, quantity=-10, start_price=95.0)
+
+    last(api, clock, ib, "SPY", 96.0)
+    settle()
+    assert stop_of(ib).auxPrice == 101.0
+
+    last(api, clock, ib, "SPY", 95.0, expect=97.0)
+
+
+@pytest.mark.parametrize("start", [101.5, 100.0, -1.0])
+def test_a_start_price_off_the_profit_side_is_refused_and_nothing_sent(api, ib, start):
+    long_spy(ib)
+
+    response = place(api, start_price=start)
+
+    assert response.status_code == 409
+    assert response.json()["error"] == "The trail's start must be above the market (101.50)"
+    assert new_orders(ib, "STP") == []
+    preview = api.get(
+        f"/api/trail/{SPY.conId}", params={"price": 99.0, "mode": "$", "start_price": start}
+    ).json()
+    assert (preview["eligible"], preview["reason"]) == (False, response.json()["error"])
+
+
+def test_the_start_price_is_moved_while_waiting_only_on_the_profit_side(api, ib, clock):
+    long_spy(ib)
+    place(api, start_price=105.0)
+
+    assert edit(api, start_price=101.0).status_code == 409
+    assert edit(api, start_price=103.0).status_code == 200
+    assert trails(api)[0]["start_price"] == 103.0
+
+    last(api, clock, ib, "SPY", 103.0, expect=100.5)
+    refused = edit(api, start_price=110.0)
+    assert refused.json()["error"] == "The trail has already started"
+    # Saying "now" of a started one changes nothing
+    assert edit(api, start_price=None).status_code == 200
+
+
+def test_starting_now_drops_the_wait_and_an_edit_without_it_keeps_it(api, ib, clock):
+    long_spy(ib)
+    place(api, start_price=105.0)
+    last(api, clock, ib, "SPY", 101.5)
+
+    edit(api, mode="$", value=1.0)
+    assert trails(api)[0]["state"] == "waiting"
+    edit(api, start_price=None)
+
+    wait(lambda: stop_of(ib).auxPrice == 100.5)
+    assert (trails(api)[0]["state"], trails(api)[0]["start_price"]) == ("trailing", None)
+
+
+def test_paused_while_waiting_it_does_not_start_and_resumes_waiting(api, ib, clock):
+    long_spy(ib)
+    place(api, start_price=105.0)
+
+    api.post(f"/api/trail/{SPY.conId}/pause")
+    last(api, clock, ib, "SPY", 106.0)
+    settle()
+    assert (trails(api)[0]["state"], stop_of(ib).auxPrice) == ("paused", 99.0)
+    last(api, clock, ib, "SPY", 101.0)
+    api.post(f"/api/trail/{SPY.conId}/resume")
+
+    assert trails(api)[0]["state"] == "waiting"
+
+
+def test_an_option_does_not_start_outside_regular_hours(api, ib, clock):
+    ib.set_holding(CALL, 2, market_price=5.0, average_cost=400.0)
+    assert place(api, CALL, price=4.0, quantity=2, start_price=6.0).status_code == 200
+    wait(lambda: CALL.localSymbol in ib.market_data)
+
+    clock.advance(3 * 3600)  # 17:00 in New York
+    api.portal.call(lambda: ib.tick(CALL.localSymbol, last=7.0))
+    settle()
+
+    assert trails(api)[0]["state"] == "waiting"
+
+
+def test_a_percent_trail_dragged_changes_its_percent_and_the_wrong_side_is_refused(api, ib):
+    long_spy(ib, last=100.0)
+    place(api, price=98.0, mode="%")
+    assert edit(api, stop=95.0).json()["value"] == 5.0
+    assert edit(api, stop=100.5).json()["error"] == "A stop must be below the market (100.00)"
+    assert stop_of(ib).auxPrice == 95.0

@@ -7,8 +7,11 @@ import type { Interval } from './interval.ts'
 import { prefs } from './prefs.ts'
 import type { TrailMode, TrailRow } from './types.ts'
 
-/** The panel: the mode, and what is typed for each; empty, the click sets the distance. */
-export type TrailSettings = { mode: TrailMode; values: Record<TrailMode, string> }
+/** Whether a trail trails at once or from a price on the profit side. */
+export type TrailStart = 'now' | 'price'
+
+/** The panel: the mode, what is typed for each (empty, the click sets the distance) and when it starts. */
+export type TrailSettings = { mode: TrailMode; values: Record<TrailMode, string>; start: TrailStart }
 
 export const TRAIL_MODES: readonly TrailMode[] = ['$', '%']
 
@@ -22,6 +25,7 @@ export function readTrailSettings(kept: unknown): TrailSettings {
   return {
     mode: TRAIL_MODES.find((mode) => mode === raw.mode) ?? '$',
     values: { $: text(values.$), '%': text(values['%']) },
+    start: raw.start === 'price' ? 'price' : 'now',
   }
 }
 
@@ -41,6 +45,39 @@ export function typedValue({ mode, values }: TrailSettings): number | null {
   return value > 0 && !(mode === '%' && value >= 100) ? value : NaN
 }
 
+// The start price typed while a trail is armed: of one ticker's click, so not
+// kept (the choice of starting at a price is)
+let armedStart = ''
+const startListeners = new Set<() => void>()
+export const typedStart = {
+  get: () => armedStart,
+  set(text: string) {
+    armedStart = text
+    for (const listener of startListeners) listener()
+  },
+  subscribe(listener: () => void) {
+    startListeners.add(listener)
+    return () => void startListeners.delete(listener)
+  },
+}
+
+const priceOf = (text: string): number => {
+  const price = Number(text.trim())
+  return price > 0 ? price : NaN
+}
+
+export const START_PROBLEM = "The trail's start must be a price above zero"
+
+/**
+ * The price a trail placed with the stop at `stop` and the market at `last`
+ * starts at; null: now, NaN: what is typed is no price. With nothing typed,
+ * as far past the market as the stop is short of it.
+ */
+export function startPriceOf(settings: TrailSettings, typed: string, stop: number, last: number): number | null {
+  if (settings.start === 'now') return null
+  return typed.trim() === '' ? Math.round((2 * last - stop) * 100) / 100 : priceOf(typed)
+}
+
 /** Why a typed value can't trail, in the backend's words. */
 export function valueProblem(mode: TrailMode): string {
   return `The trail's value must be above zero${mode === '%' ? ' and under 100' : ''}`
@@ -55,7 +92,7 @@ export type TrailRequest = {
   value: number | null
   interval: Interval
   move: 'live'
-  start_price: null
+  start_price: number | null
 }
 
 export function trailRequestOf(
@@ -63,6 +100,8 @@ export function trailRequestOf(
   settings: TrailSettings,
   option: boolean,
   interval: Interval,
+  // What is typed as the start price, and the market a start not typed mirrors the stop about
+  start: { text: string; last: number } = { text: '', last: click.price },
 ): TrailRequest {
   return {
     quantity: click.quantity,
@@ -72,8 +111,44 @@ export function trailRequestOf(
     value: typedValue(settings),
     interval,
     move: 'live',
-    start_price: null,
+    start_price: startPriceOf(settings, start.text, click.price, start.last),
   }
+}
+
+/** The panel of a trail being edited; `start` only counts while it waits. */
+export type TrailForm = { mode: TrailMode; value: string; start: TrailStart; startText: string }
+
+export function editFormOf(trail: TrailRow): TrailForm {
+  return {
+    mode: trail.mode,
+    value: String(trail.value),
+    start: trail.start_price === null ? 'now' : 'price',
+    startText: trail.start_price === null ? '' : String(trail.start_price),
+  }
+}
+
+/** The form in another mode, with that mode's value: its own, else 1 % or how far behind it is in $. */
+export function switchMode(form: TrailForm, mode: TrailMode, trail: TrailRow): TrailForm {
+  if (mode === form.mode) return form
+  return { ...form, mode, value: String(mode === trail.mode ? trail.value : mode === '%' ? 1 : trail.distance) }
+}
+
+/** What the backend is sent to change a trail: only what changed. */
+export type TrailEdit = { quantity: number; mode?: TrailMode; value?: number; stop?: number; start_price?: number | null }
+
+/** What saving the form sends: null with nothing changed, or why it can't be sent. */
+export function editOf(form: TrailForm, trail: TrailRow, quantity: number): TrailEdit | { problem: string } | null {
+  const value = typedValue({ mode: form.mode, values: { $: form.value, '%': form.value }, start: 'now' })
+  if (value === null || Number.isNaN(value)) return { problem: valueProblem(form.mode) }
+  const edit: TrailEdit = { quantity }
+  if (form.mode !== trail.mode || value !== trail.value) Object.assign(edit, { mode: form.mode, value })
+  // A trail that has started never waits again
+  if (trail.start_price !== null) {
+    const start = form.start === 'now' ? null : priceOf(form.startText)
+    if (Number.isNaN(start)) return { problem: START_PROBLEM }
+    if (start !== trail.start_price) edit.start_price = start
+  }
+  return Object.keys(edit).length === 1 ? null : edit
 }
 
 /** The trails a chart draws the path of: its contract's, else its ticker's shares'. */

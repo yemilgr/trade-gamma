@@ -46,6 +46,12 @@ export type OrderLine = {
   behind?: string
   managed?: boolean
   paused?: boolean
+  // Of a Managed Trail's lines: its holding, whether it is under the price
+  // (a long) and the signed holding as shown
+  trail?: { conId: number; below: boolean; quantity: number }
+  // The line of a waiting trail's start price, not an order: no cross, no
+  // quantity
+  start?: boolean
   // Of an Underlying stop, without its side: that is rangeAt's
   range: PriceRange
   // The tick at its price, and whether the option is an index's (always false for a stock)
@@ -164,7 +170,11 @@ export function quantityLabel(line: Pick<OrderLine, 'quantity' | 'underlying'>):
 }
 
 /** A line's label with the price it is shown at (`TP 4.20 · 2`, `TRAIL 612.40 · 1.20 behind · 5`). */
-export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying' | 'behind'>, price: number): string {
+export function lineLabel(
+  line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying' | 'behind' | 'start'>,
+  price: number,
+): string {
+  if (line.start) return `${line.prefix} ${formatPrice(price)}`
   const behind = line.behind ? ` · ${line.behind} behind` : ''
   return `${line.prefix} ${formatPrice(price)}${behind} · ${quantityLabel(line)}`
 }
@@ -310,15 +320,42 @@ function build(
         tick: optionTick(price, index),
         index,
       }
-      return { ...own, ...trailOf(order, trails) }
+      return { ...own, ...trailOf(order, trails, held) }
     })
+    .flatMap((line, index, lines) =>
+      lines.findIndex((one) => one.trail?.conId === line.trail?.conId) === index
+        ? startLineOf(line, trails)
+        : [line],
+    )
+}
+
+// The line with, under it in the list, the start price of the waiting trail it is the stop of
+function startLineOf(line: OrderLine, trails: readonly TrailRow[]): OrderLine[] {
+  const trail = line.trail && trails.find((one) => one.con_id === line.trail?.conId)
+  if (!trail || trail.start_price === null) return [line]
+  const start: OrderLine = {
+    ...line,
+    // An id of its own, the same while the trail waits
+    id: -trail.con_id,
+    price: trail.start_price,
+    role: 'sl',
+    prefix: 'TRAIL starts',
+    behind: undefined,
+    managed: false,
+    paused: false,
+    start: true,
+    resizable: false,
+    group: null,
+    range: { min: MIN_PRICE, max: null },
+  }
+  return [line, start]
 }
 
 const NO_TRAILS: readonly TrailRow[] = []
 
 // What a trail makes of an order's line: IB's TRAIL says how far behind it is;
 // the stop a Managed Trail moves is this client's on the holding's closing side
-function trailOf(order: OrderRow, trails: readonly TrailRow[]): Partial<OrderLine> {
+function trailOf(order: OrderRow, trails: readonly TrailRow[], held: PositionRow | undefined): Partial<OrderLine> {
   if (order.type === 'TRAIL') {
     const behind =
       order.trail_percent !== null && order.trail_percent !== undefined
@@ -345,6 +382,7 @@ function trailOf(order: OrderRow, trails: readonly TrailRow[]): Partial<OrderLin
     behind: paused ? undefined : formatPrice(trail.distance),
     managed: true,
     paused,
+    trail: { conId: trail.con_id, below: trail.below, quantity: held?.qty ?? 0 },
     // May lock a profit: the backend judges it by the market
     range: { min: MIN_PRICE, max: null },
   }
@@ -380,6 +418,12 @@ export function stacked(lines: readonly OrderLine[]): Placed[] {
  * left to the backend, which asks IB for one. Any other line's is its own.
  */
 export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
+  if (line.trail && spot !== null) {
+    // The stop short of the market, and its start price past it
+    return line.trail.below === Boolean(line.start)
+      ? { min: strictlyAbove(spot, line.index), max: null }
+      : { min: MIN_PRICE, max: strictlyBelow(spot, line.index) }
+  }
   if (line.underlying === null || spot === null) return line.range
   return line.underlying.above
     ? { min: strictlyAbove(spot, false), max: null }
@@ -390,6 +434,11 @@ export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
 function outsideReason(line: OrderLine, price: number, spot: number | null): string | null {
   if (line.underlying !== null && spot !== null)
     return underlyingStopProblem(line.underlying.symbol, price, spot, line.underlying.above)
+  if (line.trail && spot !== null) {
+    const where = line.trail.below === Boolean(line.start) ? 'above' : 'below'
+    const what = line.start ? "The trail's start" : 'A stop loss'
+    return `${what} on ${line.name} must be ${where} the market (${formatPrice(spot)})`
+  }
   const { min, max } = line.range
   const limit = line.role === 'tp' || line.role === 'lmt'
   const what = `${limit ? 'A take profit' : 'A stop loss'} on ${line.name}`
@@ -443,6 +492,7 @@ export function dragStarted(from: { x: number; y: number }, to: { x: number; y: 
 
 // What the texts call the order
 function nounOf(line: OrderLine): string {
+  if (line.start) return "trail's start"
   if (line.managed) return 'trailing stop'
   return line.underlying ? 'underlying stop' : NAMES[line.role]
 }

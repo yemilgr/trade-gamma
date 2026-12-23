@@ -149,18 +149,20 @@ class TrailRequest(BaseModel):
     value: FiniteFloat | None = None
     interval: str = "5m"
     move: Literal["live"] = "live"
-    # Starting at a price is not built: one asked for is refused, not ignored
-    start_price: None = None
+    # On the profit side of the market; None starts it now
+    start_price: FiniteFloat | None = None
 
 
 class TrailEditRequest(BaseModel):
-    """A change to a Managed Trail: how it trails, or `stop`, where the user
-    drags it to."""
+    """A change to a Managed Trail: how it trails, `stop`, where the user
+    drags it to, or `start_price`, the price a waiting one starts at (sent as
+    null: now; left out: as it was)."""
 
     quantity: FiniteFloat
     mode: Literal["$", "%"] | None = None
     value: FiniteFloat | None = None
     stop: FiniteFloat | None = None
+    start_price: FiniteFloat | None = None
 
 
 class PriceRequest(BaseModel):

@@ -478,7 +478,7 @@ export type TrailRow = {
 export type TrailsMessage = { type: 'trails'; trails: TrailRow[] }
 
 // As a stop's preview, with the value and distance the trail would trail by
-export type TrailPreview = ProtectPreview & { value?: number | null }
+export type TrailPreview = ProtectPreview & { value?: number | null; start_price?: number | null }
 
 export type ServerMessage =
   | TrailsMessage

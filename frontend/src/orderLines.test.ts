@@ -772,6 +772,42 @@ describe("a Managed Trail on the lines (spec 74)", () => {
     }
   });
 
+  describe("waiting for its start price", () => {
+    const waiting = () => trail({ state: "waiting", start_price: 3.1 });
+    const startLine = () => orderLines(TARGET, account([stop()]), [waiting()]).find((line) => line.start)!;
+
+    test("a second line says where it starts, and drags", () => {
+      const line = startLine();
+      expect(lineLabel(line, line.price)).toBe("TRAIL starts 3.10");
+      expect(line).toMatchObject({ price: 3.1, role: "sl", modifiable: true, resizable: false, group: null });
+      expect(line.id).toBeLessThan(0);
+    });
+
+    test("it stays on the profit side of the market", () => {
+      expect(priceDrag(startLine(), 2.5, 2.8)).toEqual({
+        price: 2.81,
+        outside: `The trail's start on ${TARGET.name} must be above the market (2.80)`,
+      });
+      expect(priceDrag(startLine(), 3.5, 2.8)).toEqual({ price: 3.5, outside: null });
+    });
+
+    test("none once started, and none with no stop drawn for it", () => {
+      expect(orderLines(TARGET, account([stop()]), [trail()]).some((line) => line.start)).toBe(false);
+      expect(orderLines(TARGET, account([]), [waiting()])).toEqual([]);
+    });
+
+    test("LIVE asks, and a refusal says what didn't move", () => {
+      expect(moveQuestion(startLine(), 3.2)).toBe(`Move the trail's start on ${TARGET.name} from 3.10 to 3.20?`);
+      expect(rejectionNotice(startLine(), "no")).toBe(`Couldn't move the trail's start on ${TARGET.name}: no`);
+    });
+  });
+
+  test("its line is held short of the market while dragged, where the chart has a price", () => {
+    const [line] = orderLines(TARGET, account([stop()]), [trail()]);
+    expect(priceDrag(line, 3, 2.8).price).toBe(2.79);
+    expect(priceDrag(line, 1, 2.8)).toEqual({ price: 1, outside: null });
+  });
+
   test("it may be dragged past what the holding cost: the backend judges it by the market", () => {
     const [line] = orderLines(TARGET, account([stop()]), [trail()]);
     expect(dropOutcome(line, 5)).toEqual({ kind: "send", price: 5, from: 2.4 });

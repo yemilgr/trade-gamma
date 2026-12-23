@@ -8,7 +8,7 @@
 import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { INDICES } from './launcher.ts'
-import { typedValue, valueProblem, type TrailSettings } from './trail.ts'
+import { START_PROBLEM, startPriceOf, typedValue, valueProblem, type TrailSettings } from './trail.ts'
 import { exact, multiplierOf, onTick, tickAt } from './tick.ts'
 import type { AccountMessage, PositionRow, TrailMode, TrailPreview } from './types.ts'
 
@@ -46,6 +46,8 @@ export type Protection = {
   underlying?: { symbol: string; contract: string; replaces: string[] }
   // A trail's (spec 74): its panel, while its shortcut is armed
   trail?: TrailSettings
+  // What is typed as the price it starts at
+  trailStart?: string
 }
 
 /**
@@ -130,6 +132,8 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
     return { kind, price, valid: false, reason: valueProblem(protection.trail!.mode), label: `${PREFIXES[kind]} ${formatPrice(price)}` }
   const last = protection.last
   if (last === null) return { kind, price, valid: false, reason: `${protection.name} has no market price yet`, label }
+  if (kind === 'trail' && protection.trail && Number.isNaN(startPriceOf(protection.trail, protection.trailStart ?? '', price, last)))
+    return { kind, price, valid: false, reason: START_PROBLEM, label }
   const below = protection.long === (kind !== 'take_profit')
   // Rounded as the backend does: 100.0 / 0.01 is not whole in floats
   const gap = Math.round(((price - last) / tickAt(price, protection)) * 1e6) / 1e6
@@ -211,10 +215,11 @@ export function protectDetail(preview: TrailPreview, kind: ProtectKind, mode: Tr
   return [action, resent, preview.note, kind === 'trail' && trailDetail(preview, mode)].filter(Boolean).join('. ')
 }
 
-function trailDetail({ distance, value }: TrailPreview, mode: TrailMode): string {
+function trailDetail({ distance, value, start_price }: TrailPreview, mode: TrailMode): string {
   const behind =
     mode === '%' && value != null ? `${value}%` : distance === null ? null : formatPrice(distance)
-  const trails = behind === null ? '' : `Trails ${behind} behind the price. `
+  const from = start_price == null ? '' : ` once it reaches ${formatPrice(start_price)}`
+  const trails = behind === null ? '' : `Trails ${behind} behind the price${from}. `
   return `${trails}The app will then move this stop by itself, only in your favor`
 }
 

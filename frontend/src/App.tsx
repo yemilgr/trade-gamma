@@ -38,6 +38,7 @@ import {
   fetchProtect,
   fetchTrail,
   placeTrail,
+  editTrail,
   cancelOrder,
   fetchFillMarks,
   fetchLiquidity,
@@ -259,7 +260,8 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
-import { readTrailSettings, trailRequestOf, type TrailRequest } from './trail.ts'
+import { TrailDialog } from './components/TrailDialog.tsx'
+import { readTrailSettings, trailRequestOf, typedStart, type TrailRequest } from './trail.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
@@ -485,6 +487,9 @@ function App() {
   const [trails, setTrails] = useState<TrailRow[]>(NO_TRAILS)
   const keptTrail = useSyncExternalStore(subscribePrefs, () => prefs.get('trail'))
   const trailSettings = useMemo(() => readTrailSettings(keptTrail), [keptTrail])
+  const trailStart = useSyncExternalStore(typedStart.subscribe, typedStart.get)
+  // The holding whose trail's panel is open, by conId
+  const [trailOpen, setTrailOpen] = useState<number | null>(null)
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
   // index; and, in LIVE, the one asked about first, with what it would do
   // An Underlying stop's says which option it is for (spec 73)
@@ -660,6 +665,7 @@ function App() {
     cancelAsk !== null ||
     quantityAsk !== null ||
     protectAsk !== null ||
+    trailOpen !== null ||
     positionAction !== null ||
     closeList !== null ||
     stopList !== null ||
@@ -813,11 +819,17 @@ function App() {
   const sendMove = useCallback(
     async (line: OrderLine, price: number) => {
       setOrderPending((before) => withMove(before, { id: line.id, price }))
+      // A trail's start line is no order: it is the trail that is changed
+      const change = async () => {
+        if (!line.start || !line.trail) return (await changeOrderPrice(line.id, price)).price
+        const done = await editTrail(line.trail.conId, { quantity: line.trail.quantity, start_price: price })
+        return done.start_price ?? price
+      }
       try {
-        const done = await changeOrderPrice(line.id, price)
+        const taken = await change()
         // The backend's tick is the one that counts
         setOrderPending((before) =>
-          before.some((move) => move.id === line.id) ? withMove(before, { id: line.id, price: done.price }) : before,
+          before.some((move) => move.id === line.id) ? withMove(before, { id: line.id, price: taken }) : before,
         )
       } catch (failure) {
         setOrderPending((before) => withoutMove(before, line.id))
@@ -862,10 +874,11 @@ function App() {
       activeProtection?.last != null
         ? {
             kind: armed.kind,
-            protection: armed.kind === 'trail' ? { ...activeProtection, trail: trailSettings } : activeProtection,
+            protection:
+              armed.kind === 'trail' ? { ...activeProtection, trail: trailSettings, trailStart } : activeProtection,
           }
         : null,
-    [armed, active, dialogOpen, view.linesShown, activeProtection, trailSettings],
+    [armed, active, dialogOpen, view.linesShown, activeProtection, trailSettings, trailStart],
   )
   if (armed !== null && armedOnActive === null) setArmed(null)
   const noticeInfo = useCallback((text: string) => {
@@ -892,7 +905,10 @@ function App() {
       // A trail is a Managed one (spec 74): the backend moves its stop
       const trail =
         request.kind === 'trail' && protection.trail
-          ? trailRequestOf(request, protection.trail, protection.option, activeConfig.interval)
+          ? trailRequestOf(request, protection.trail, protection.option, activeConfig.interval, {
+              text: protection.trailStart ?? '',
+              last: protection.last ?? request.price,
+            })
           : undefined
       if (account?.available && account.mode === 'live') {
         try {
@@ -923,6 +939,7 @@ function App() {
     setPositionAction(null)
     setCloseList(null)
     setStopList(null)
+    setTrailOpen(null)
     setArmed(null)
     if (bracket !== null && !bracket.pending.sending) setBracket(null)
     setPlacedOpen((before) => before && discardPlaced(before))
@@ -959,6 +976,7 @@ function App() {
     // The drawing tool goes back to the cursor, as for another chart
     setTool('cursor')
     setSelectedDrawing(null)
+    typedStart.set('')
     setArmed({ kind: next, index: active, option })
   }
 
@@ -997,6 +1015,11 @@ function App() {
     [account, noticeMove],
   )
   const resizeOrderLine = useCallback((line: OrderLine) => setQuantityAsk(line.id), [])
+  const openTrail = useCallback((line: OrderLine) => setTrailOpen(line.trail?.conId ?? null), [])
+  // The trail whose panel is open, while it and its holding are still there
+  const openedTrail = trails.find((trail) => trail.con_id === trailOpen)
+  const openedHolding = account?.available ? account.positions.find((position) => position.id === trailOpen) : undefined
+  if (trailOpen !== null && (!openedTrail || !openedHolding)) setTrailOpen(null)
   const resizing = quantityAsk === null ? null : resizeOf(quantityAsk, account)
   const rejectOrder = useCallback(
     (line: OrderLine, reason: string) => noticeMove(rejectionNotice(line, reason)),
@@ -2416,6 +2439,16 @@ function App() {
           onCancel={() => setQuantityAsk(null)}
         />
       )}
+      {openedTrail && openedHolding && account?.available && (
+        <TrailDialog
+          key={openedTrail.con_id}
+          trail={openedTrail}
+          name={instrumentName(openedHolding)}
+          quantity={openedHolding.qty}
+          mode={account.mode}
+          onClose={() => setTrailOpen(null)}
+        />
+      )}
       {protectAsk !== null && (
         <ConfirmDialog
           question={protectQuestion(protectAsk.request, protectAsk.protection)}
@@ -2527,6 +2560,7 @@ function App() {
                 onOrderRejected={rejectOrder}
                 onOrderCancel={cancelOrderLine}
                 onOrderResize={resizeOrderLine}
+                onTrailOpen={openTrail}
                 orderCancellable={cancellable(account)}
                 protect={isActive ? armedOnActive : null}
                 onProtect={placeProtect}

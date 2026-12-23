@@ -4788,6 +4788,20 @@ summary.companion-group {
   white-space: nowrap;
 }
 
+/* The same fields in a trail's dialog, which opens from its label */
+.trail-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.trail-pause {
+  margin-right: auto;
+}
+
 .trail-panel-label {
   display: flex;
   align-items: center;

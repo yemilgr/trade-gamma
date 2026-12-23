@@ -237,6 +237,8 @@ type Props = {
   onOrderRejected: (line: OrderLine, reason: string) => void
   // The quantity on a line's pill was clicked (ADR 0019)
   onOrderResize: (line: OrderLine) => void
+  // A click on the label of a Managed Trail's line (spec 74): its panel
+  onTrailOpen: (line: OrderLine) => void
   // The cross on a line's pill was clicked; `orderCancellable` shows it
   onOrderCancel: (line: OrderLine) => void
   orderCancellable: boolean
@@ -871,6 +873,7 @@ export function GexChart({
   onOrderRejected,
   onOrderCancel,
   onOrderResize,
+  onTrailOpen,
   orderCancellable,
   protect,
   onProtect,
@@ -931,9 +934,9 @@ export function GexChart({
   const pressingOrderRef = useRef(false)
   const orderDragRef = useRef<HeldLine | null>(null)
   // The order lines' handlers go by the latest of them too
-  const orderPropsRef = useRef({ livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize })
+  const orderPropsRef = useRef({ livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize, onTrailOpen })
   useEffect(() => {
-    orderPropsRef.current = { livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize }
+    orderPropsRef.current = { livePrice, onOrderMove, onOrderRejected, onOrderCancel, onOrderResize, onTrailOpen }
   })
   // The armed protective order, which the pointer's handlers go by too
   const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
@@ -1134,7 +1137,7 @@ export function GexChart({
     let crossPress: { line: OrderLine; from: { x: number; y: number } } | null = null
     // A press on the quantity of a line that can't be dragged
     let quantityPress: { line: OrderLine; from: { x: number; y: number } } | null = null
-    let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null; onQuantity: boolean } | null =
+    let orderPress: { line: OrderLine; from: { x: number; y: number }; started: boolean; raw: number | null; onQuantity: boolean; onLabel: boolean } | null =
       null
     const stopOrderDrag = () => {
       orderPress = null
@@ -1354,7 +1357,8 @@ export function GexChart({
         }
         if (orderHit.modifiable) {
           holdChart(true)
-          orderPress = { line: orderHit, from: point, started: false, raw: null, onQuantity }
+          const onLabel = Boolean(orderHit.managed) && orderPrimitive.pillAt(point.x, point.y)?.id === orderHit.id
+          orderPress = { line: orderHit, from: point, started: false, raw: null, onQuantity, onLabel }
           pressingOrderRef.current = true
           setHover(null)
         }
@@ -1455,7 +1459,14 @@ export function GexChart({
       const crossHit = tool === 'cursor' && !measuring && point ? orderPrimitive.crossAt(point.x, point.y) : null
       const quantityHit =
         tool === 'cursor' && !measuring && point ? orderPrimitive.quantityAt(point.x, point.y) : null
-      container.title = crossHit ? 'Cancel order' : quantityHit ? 'Change quantity' : (orderHit?.lockReason ?? '')
+      const trailHit = tool === 'cursor' && !measuring && point ? orderPrimitive.pillAt(point.x, point.y)?.managed : false
+      container.title = crossHit
+        ? 'Cancel order'
+        : quantityHit
+          ? 'Change quantity'
+          : trailHit
+            ? 'Edit trailing stop'
+            : (orderHit?.lockReason ?? '')
       const overPane = tool === 'cursor' && !measuring && point !== null && linesRef.current !== null
       const legCross = overPane ? bracketPrimitive.crossAt(point.x, point.y) : null
       const leg = overPane ? bracketPrimitive.legAt(point.x, point.y) : null
@@ -1542,11 +1553,13 @@ export function GexChart({
         return
       }
       if (orderPress) {
-        const { line, started, raw, onQuantity } = orderPress
+        const { line, started, raw, onQuantity, onLabel } = orderPress
         stopOrderDrag()
         // A press that never moved far is a click: on the quantity it asks
-        // for a new one, elsewhere it does nothing
+        // for a new one, on a trail's label it opens its panel, elsewhere it
+        // does nothing
         if (!started && onQuantity) orderPropsRef.current.onOrderResize(line)
+        else if (!started && onLabel) orderPropsRef.current.onTrailOpen(line)
         if (!started || raw === null) return
         const { livePrice: spot, onOrderMove, onOrderRejected } = orderPropsRef.current
         const outcome = dropOutcome(line, raw, spot)
@@ -2057,7 +2070,9 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
-      {protect?.kind === 'trail' && protect.protection.trail && <TrailPanel settings={protect.protection.trail} />}
+      {protect?.kind === 'trail' && protect.protection.trail && (
+        <TrailPanel settings={protect.protection.trail} startText={protect.protection.trailStart ?? ''} />
+      )}
       {(() => {
         const target = drawings.find((drawing) => drawing.id === selectedDrawing)
         if (!target || !drawingBox || tool !== 'cursor') return null

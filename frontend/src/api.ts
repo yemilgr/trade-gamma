@@ -1,4 +1,4 @@
-import type { TrailRequest } from './trail.ts'
+import type { TrailEdit, TrailRequest } from './trail.ts'
 import type { SnapshotAt } from './replay.ts'
 import type { Briefing, CompanionCall, CompanionStatus, JournalRow, Recorded } from './companion.ts'
 import type { Wake } from './companionEvents.ts'
@@ -435,8 +435,8 @@ export function protect(id: number, request: ProtectRequest): Promise<ProtectRes
 }
 
 /** What placing a Managed Trail would do to a holding now; sends nothing (spec 74). */
-export function fetchTrail(id: number, { source, price, mode, value }: TrailRequest): Promise<TrailPreview> {
-  const typed = value === null ? '' : `&value=${value}`
+export function fetchTrail(id: number, { source, price, mode, value, start_price }: TrailRequest): Promise<TrailPreview> {
+  const typed = (value === null ? '' : `&value=${value}`) + (start_price === null ? '' : `&start_price=${start_price}`)
   return get(`/api/trail/${id}?source=${source}&price=${price}&mode=${encodeURIComponent(mode)}${typed}`)
 }
 
@@ -446,6 +446,20 @@ export function fetchTrail(id: number, { source, price, mode, value }: TrailRequ
  */
 export function placeTrail(id: number, request: TrailRequest): Promise<{ notice: string }> {
   return post(`/api/trail/${id}`, request)
+}
+
+/** Change how a holding's trail trails, or the price it starts at (spec 74); resolves with them as taken. */
+export function editTrail(id: number, edit: TrailEdit): Promise<{ start_price: number | null }> {
+  return post(`/api/trail/${id}`, edit, 'PUT')
+}
+
+/** The trail's stop stays where it is until it is resumed. */
+export function pauseTrail(id: number): Promise<unknown> {
+  return post(`/api/trail/${id}/pause`, undefined)
+}
+
+export function resumeTrail(id: number): Promise<unknown> {
+  return post(`/api/trail/${id}/resume`, undefined)
 }
 
 /** What a holding's pending Bracket starts from; sends nothing (specs 45 and 55). */

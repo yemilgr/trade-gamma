@@ -175,7 +175,7 @@ describe("barAt: tick and label", () => {
 
   test("a trail's label has a typed value over the click's distance", () => {
     const typed = (mode: "$" | "%", text: string) =>
-      long({ trail: { mode, values: { $: "", "%": "", [mode]: text } } });
+      long({ trail: { mode, values: { $: "", "%": "", [mode]: text }, start: "now" } });
     expect(barAt("trail", 99.5, typed("$", "")).label).toBe("TRAIL 99.50 · 2.00");
     expect(barAt("trail", 99.5, typed("$", "0.8")).label).toBe("TRAIL 99.50 · 0.80");
     expect(barAt("trail", 99.5, typed("%", "2")).label).toBe("TRAIL 99.50 · 2%");
@@ -183,6 +183,15 @@ describe("barAt: tick and label", () => {
       valid: false,
       reason: "The trail's value must be above zero and under 100",
     });
+  });
+
+  test("a trail whose typed start is no price can't be placed", () => {
+    const trail = { mode: "$" as const, values: { $: "", "%": "" }, start: "price" as const };
+    expect(barAt("trail", 99.5, long({ trail, trailStart: "x" }))).toMatchObject({
+      valid: false,
+      reason: "The trail's start must be a price above zero",
+    });
+    expect(barAt("trail", 99.5, long({ trail, trailStart: "" })).valid).toBe(true);
   });
 
   test("the label has the kind and the price, a trail also its distance", () => {

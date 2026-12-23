@@ -137,7 +137,8 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
       const price = this.priceOf(line)
       const y = series.priceToCoordinate(price)
       if (y === null) continue
-      const width = textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4) + this.crossWidth()
+      const width =
+        textWidth(lineLabel(line, price)) + 2 * PADDING + (line.modifiable ? 0 : LOCK + 4) + this.crossWidth(line)
       // A line held elsewhere leaves the stack it was in
       const above = this.drag?.id === line.id ? 0 : depth
       const top = Math.round(y - HEIGHT / 2) - above * (HEIGHT + GAP)
@@ -159,8 +160,17 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     return placed.find((p) => Math.abs(p.y - y) <= NEAR)?.line ?? null
   }
 
-  private crossWidth(): number {
-    return this.cancellable ? CROSS + CROSS_GAP : 0
+  // A trail's start line is no order: nothing to cancel
+  private crossWidth(line: OrderLine): number {
+    return this.cancellable && !line.start ? CROSS + CROSS_GAP : 0
+  }
+
+  /** The line whose pill the pointer is on, at a point of the pane in CSS pixels. */
+  pillAt(x: number, y: number): OrderLine | null {
+    return (
+      this.place().find(({ box }) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT)
+        ?.line ?? null
+    )
   }
 
   /** The line whose cancel cross the pointer is on, at a point of the pane in CSS pixels. */
@@ -169,7 +179,8 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
     const zone = CROSS + CROSS_GAP + PADDING / 2
     return (
       this.place().find(
-        ({ box }) => x >= box.left + box.width - zone && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT,
+        ({ line, box }) =>
+          !line.start && x >= box.left + box.width - zone && x <= box.left + box.width && y >= box.top && y <= box.top + HEIGHT,
       )?.line ?? null
     )
   }
@@ -219,7 +230,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
         const color = held && this.drag?.outside ? this.colors.plain : this.colorOf(line.role)
         const row = Math.round(y) + 0.5
         context.strokeStyle = color
-        context.setLineDash(line.modifiable && !line.paused ? [] : [3, 3])
+        context.setLineDash(line.modifiable && !line.paused && !line.start ? [] : [3, 3])
         context.globalAlpha = line.modifiable ? 1 : 0.6
         context.beginPath()
         context.moveTo(0, row)
@@ -242,7 +253,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
         }
         const textLeft = box.left + PADDING + (line.modifiable ? 0 : LOCK + 4)
         context.fillText(lineLabel(line, this.priceOf(line)), textLeft, box.top + HEIGHT / 2 + 1)
-        if (this.cancellable) drawCross(context, box.left + box.width - PADDING - CROSS + 1, box.top + HEIGHT / 2, line.modifiable ? this.colors.text : color)
+        if (this.cancellable && !line.start) drawCross(context, box.left + box.width - PADDING - CROSS + 1, box.top + HEIGHT / 2, line.modifiable ? this.colors.text : color)
         if (!line.modifiable) drawLock(context, box.left + PADDING, box.top + HEIGHT / 2, color)
       }
     })
