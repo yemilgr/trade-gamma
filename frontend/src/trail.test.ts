@@ -63,7 +63,7 @@ describe("the panel's settings", () => {
 describe("what a click sends", () => {
   test("the price followed, the settings and the chart's interval", () => {
     const settings = { ...readTrailSettings(null), mode: "%" as const, values: { ...NONE, "%": "1.5" } };
-    expect(trailRequestOf({ price: 99.5, quantity: 5 }, settings, false, "15m")).toEqual({
+    expect(trailRequestOf({ price: 99.5, quantity: 5 }, settings, "share", "15m")).toEqual({
       quantity: 5,
       source: "share",
       price: 99.5,
@@ -73,7 +73,7 @@ describe("what a click sends", () => {
       move: "live",
       start_price: null,
     });
-    const request = trailRequestOf({ price: 2, quantity: 3 }, readTrailSettings(null), true, "5m");
+    const request = trailRequestOf({ price: 2, quantity: 3 }, readTrailSettings(null), "premium", "5m");
     expect(request).toMatchObject({ source: "premium", mode: "$", value: null });
   });
 });
@@ -96,7 +96,7 @@ describe("a trail that starts at a price", () => {
   });
 
   test("the click sends it", () => {
-    const request = trailRequestOf({ price: 99, quantity: 5 }, settings, false, "5m", { text: "", last: 101.5 });
+    const request = trailRequestOf({ price: 99, quantity: 5 }, settings, "share", "5m", { text: "", last: 101.5 });
     expect(request.start_price).toBe(104);
   });
 });
@@ -155,16 +155,16 @@ describe("trailing by candles", () => {
 
   test("candles move at the close, whatever the kept Move", () => {
     const click = { price: 99, quantity: 5 };
-    expect(trailRequestOf(click, settings("candles"), false, "15m")).toMatchObject({ value: null, move: "close" });
-    expect(trailRequestOf(click, settings("atr", "", "close"), false, "15m")).toMatchObject({ move: "close" });
-    expect(trailRequestOf(click, settings("atr"), false, "15m")).toMatchObject({ move: "live", interval: "15m" });
+    expect(trailRequestOf(click, settings("candles"), "share", "15m")).toMatchObject({ value: null, move: "close" });
+    expect(trailRequestOf(click, settings("atr", "", "close"), "share", "15m")).toMatchObject({ move: "close" });
+    expect(trailRequestOf(click, settings("atr"), "share", "15m")).toMatchObject({ move: "live", interval: "15m" });
   });
 
   test("the interval is the chart's, 5m on a daily one, unless another is chosen", () => {
     expect(trailIntervalOf("15m", "")).toBe("15m");
     expect(trailIntervalOf("1d", "")).toBe("5m");
     expect(trailIntervalOf("1d", "1h")).toBe("1h");
-    expect(trailRequestOf({ price: 99, quantity: 5 }, settings("atr"), false, "1d").interval).toBe("5m");
+    expect(trailRequestOf({ price: 99, quantity: 5 }, settings("atr"), "share", "1d").interval).toBe("5m");
   });
 
   test("a mode works from candles if it is ATR or Candles, or moves at the close", () => {
@@ -210,6 +210,12 @@ describe("the trails a chart draws the path of", () => {
 
   test("a contract's chart: the contract's", () => {
     expect(trailsShown([share, premium, other], { conId: 7 }, "SPY")).toEqual([premium]);
+  });
+
+  test("one on an option's underlying is the ticker chart's, its price being the ticker's", () => {
+    const underlying = row({ con_id: 7, source: "underlying" });
+    expect(trailsShown([share, underlying, other], null, "SPY")).toEqual([share, underlying]);
+    expect(trailsShown([underlying], { conId: 7 }, "SPY")).toEqual([]);
   });
 });
 

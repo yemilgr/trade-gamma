@@ -5,7 +5,9 @@ import {
   nextArmed,
   protectConfirm,
   protectDetail,
+  protectionOf,
   protectQuestion,
+  sourceOf,
   refusalNotice,
   requestOf,
 } from './protectiveOrders.ts'
@@ -118,5 +120,49 @@ describe('the LIVE confirmation of an Underlying stop', () => {
     )
     expect(detail({ action: 'move', uncovered: 2 })).toBe('Moves the underlying stop to 396.00; 2 of 5 are not covered by it')
     expect(detail({ note: 'Only in regular hours' })).toMatch(/holding\. Only in regular hours$/)
+  })
+})
+
+describe('the bar of a trail on the underlying (spec 74)', () => {
+  const trail = (mode: '$' | '%', typed = '') => ({
+    mode, values: { $: '', '%': '', atr: '', candles: '', [mode]: typed }, move: 'live' as const, start: 'now' as const,
+  })
+  const bar = (id: number, price: number, orders: OrderRow[] = [], settings = trail('$')) =>
+    barAt('trail', price, { ...on(id, 398, orders), trail: settings })
+
+  test("a call's goes under the ticker's price and a put's over it, with how far behind", () => {
+    expect(bar(2, 396)).toMatchObject({ kind: 'trail', valid: true, label: 'TRAIL 396.00 · 2.00 · 5 × 400 C' })
+    expect(bar(3, 400)).toMatchObject({ valid: true, label: 'TRAIL 400.00 · 2.00 · 2 × 396 P' })
+    expect(bar(2, 400).reason).toBe('TSLA: underlying stop $400.00 must be below $398.00 for a call')
+    expect(bar(2, 396, [], trail('%', '1')).label).toBe('TRAIL 396.00 · 1% · 5 × 400 C')
+  })
+
+  test('says what it replaces before the click, and refuses a value that cannot trail', () => {
+    const pair = [order({ id: 10, order_id: 10, type: 'LMT' }), order({})]
+    expect(bar(2, 396, pair).label).toBe('TRAIL 396.00 · 2.00 · 5 × 400 C · replaces stop and take profit')
+    expect(bar(2, 396, [], trail('%', '200'))).toMatchObject({
+      valid: false, reason: "The trail's value must be above zero and under 100",
+    })
+  })
+
+  test('follows the underlying, not the premium', () => {
+    expect(sourceOf(on(2))).toBe('underlying')
+    expect(sourceOf(protectionOf(CALL, 'c')!)).toBe('premium')
+    expect(sourceOf(protectionOf(SHARES, 's')!)).toBe('share')
+  })
+
+  test('the LIVE question says what it cancels and how it trails', () => {
+    const preview = {
+      eligible: true, reason: null, price: 400, quantity: 2, last: 398, action: 'replace' as const, size: 2,
+      distance: 2, replaces: null, cancels: ['stop', 'take profit'], value: 2,
+    }
+    const how = { mode: '$' as const, move: 'live' as const, interval: '5m' as const, source: 'underlying' as const, below: false }
+    expect(protectDetail(preview, 'trail', how)).toBe(
+      'Replaces its stop and take profit with an underlying stop at 400.00 for the whole holding. ' +
+        'Trails 2.00 behind the price. The app will then move this stop by itself, only in your favor',
+    )
+    expect(protectDetail({ ...preview, value: 3 }, 'trail', { ...how, mode: 'candles', move: 'close' })).toContain(
+      'Trails the high of the last 3 closed 5m candles',
+    )
   })
 })

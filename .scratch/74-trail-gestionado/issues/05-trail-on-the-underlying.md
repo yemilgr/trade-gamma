@@ -4,11 +4,11 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Calls trail under the price, puts over it, to the cent
-- [ ] The order is never sent without its condition
-- [ ] With several holdings on the ticker the list of spec 73 asks which one
-- [ ] It replaces what protects the holding, take profit included, and says so before the click; Underlying stops alone are all moved, each with its quantity
-- [ ] Outside regular hours it doesn't move, and goes on at the open
-- [ ] The line names the contract, as the Underlying stop's does
+- [x] Calls trail under the price, puts over it, to the cent
+- [x] The order is never sent without its condition
+- [x] With several holdings on the ticker the list of spec 73 asks which one
+- [x] It replaces what protects the holding, take profit included, and says so before the click; Underlying stops alone are all moved, each with its quantity
+- [x] Outside regular hours it doesn't move, and goes on at the open
+- [x] The line names the contract, as the Underlying stop's does

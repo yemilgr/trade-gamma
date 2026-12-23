@@ -228,12 +228,17 @@ export function stockLines(
  * ticker's chart, newest first: one per order, at the price of the underlying
  * it waits for, on the cent. With or without the holding: its entry may rest.
  */
-export function underlyingStopLines(symbol: string, account: AccountMessage | null): OrderLine[] {
+export function underlyingStopLines(
+  symbol: string,
+  account: AccountMessage | null,
+  trails: readonly TrailRow[] = NO_TRAILS,
+): OrderLine[] {
   if (!account?.available) return []
-  return account.orders
-    .flatMap((order) => {
+  const lines = account.orders
+    .flatMap((order): OrderLine[] => {
       const stop = order.underlying_stop
       if (!stop || order.underlying !== symbol) return []
+      const held = account.positions.find((position) => position.id === order.con_id)
       return [
         {
           ...common(order, account.stale),
@@ -245,10 +250,12 @@ export function underlyingStopLines(symbol: string, account: AccountMessage | nu
           range: { min: MIN_PRICE, max: null },
           tick: MIN_PRICE,
           index: false,
+          ...underlyingTrailOf(order, trails, held),
         },
       ]
     })
     .sort((a, b) => b.id - a.id)
+  return withStartLines(lines, trails)
 }
 
 /** All the lines of a ticker's chart, newest first: its shares' and its options' Underlying stops. */
@@ -257,7 +264,8 @@ export function tickerLines(
   account: AccountMessage | null,
   trails: readonly TrailRow[] = NO_TRAILS,
 ): OrderLine[] {
-  return [...stockLines(symbol, account, trails), ...underlyingStopLines(symbol, account)].sort((a, b) => b.id - a.id)
+  const own = stockLines(symbol, account, trails)
+  return [...own, ...underlyingStopLines(symbol, account, trails)].sort((a, b) => b.id - a.id)
 }
 
 // A holding's average entry price per unit, and its side
@@ -303,7 +311,7 @@ function build(
   index: boolean,
   trails: readonly TrailRow[],
 ): OrderLine[] {
-  return orders
+  const lines = orders
     .filter((order) => (order.stop ?? order.limit) !== null)
     .sort((a, b) => b.id - a.id)
     .map((order) => {
@@ -322,11 +330,14 @@ function build(
       }
       return { ...own, ...trailOf(order, trails, held) }
     })
-    .flatMap((line, index, lines) =>
-      lines.findIndex((one) => one.trail?.conId === line.trail?.conId) === index
-        ? startLineOf(line, trails)
-        : [line],
-    )
+  return withStartLines(lines, trails)
+}
+
+// One start line per waiting trail, however many stops it moves
+function withStartLines(lines: OrderLine[], trails: readonly TrailRow[]): OrderLine[] {
+  return lines.flatMap((line, index) =>
+    lines.findIndex((one) => one.trail?.conId === line.trail?.conId) === index ? startLineOf(line, trails) : [line],
+  )
 }
 
 // The line with, under it in the list, the start price of the waiting trail it is the stop of
@@ -346,6 +357,8 @@ function startLineOf(line: OrderLine, trails: readonly TrailRow[]): OrderLine[] 
     start: true,
     resizable: false,
     group: null,
+    // No order: not an Underlying stop's line, whatever it is under
+    underlying: null,
     range: { min: MIN_PRICE, max: null },
   }
   return [line, start]
@@ -374,7 +387,21 @@ function trailOf(order: OrderRow, trails: readonly TrailRow[], held: PositionRow
       order.modifiable &&
       !order.underlying_stop,
   )
-  if (!trail) return {}
+  return trail ? managedBy(trail, held) : {}
+}
+
+// The same of an option's Underlying stop, matched by the option's conId
+function underlyingTrailOf(
+  order: OrderRow,
+  trails: readonly TrailRow[],
+  held: PositionRow | undefined,
+): Partial<OrderLine> {
+  const trail = trails.find((one) => one.source === 'underlying' && one.con_id === order.con_id && order.modifiable)
+  return trail ? managedBy(trail, held) : {}
+}
+
+// What a Managed Trail makes of the line of a stop it moves
+function managedBy(trail: TrailRow, held: PositionRow | undefined): Partial<OrderLine> {
   const paused = trail.state === 'paused' || trail.lost
   return {
     role: 'sl',

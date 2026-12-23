@@ -381,7 +381,7 @@ export const PLACE_TAKE_PROFIT: Shortcut = {
 export const PLACE_TRAIL: Shortcut = {
   hint: IS_MAC ? '⌥⇧S' : 'Alt Shift S',
   keys: 'Alt+Shift+S',
-  description: 'Place a trailing stop on the chart (click)',
+  description: "Place a trailing stop on the chart (click): on a ticker's, its options' too, at the ticker's price",
   matches: (event) => altShiftOnly(event) && event.code === 'KeyS',
 }
 

@@ -805,7 +805,7 @@ def create_app(
         con_id: int,
         price: float,
         mode: Mode,
-        source: Literal["share", "premium"] | None = None,
+        source: Literal["share", "premium", "underlying"] | None = None,
         value: float | None = None,
         start_price: float | None = None,
         interval: Interval = "5m",

@@ -98,6 +98,12 @@ export function armRefusal(
   return null
 }
 
+/** The price a trail placed on the bar follows. */
+export function sourceOf(protection: Protection): TrailRequest['source'] {
+  if (protection.underlying) return 'underlying'
+  return protection.option ? 'premium' : 'share'
+}
+
 /** The trailing distance a trail started at `price` trails by: on the coarser tick of that price and the market. */
 export function trailDistance(price: number, protection: Protection): number {
   const last = protection.last ?? price
@@ -135,17 +141,25 @@ export type Bar = {
  */
 export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
   const price = Math.max(onTick(raw, protection), tickAt(raw, protection))
-  if (protection.underlying) return underlyingBarAt(price, protection, protection.underlying)
+  // A trail on an underlying is a trail's bar, with what an Underlying stop's says
+  const on = protection.underlying
+  if (on && !(kind === 'trail' && protection.trail)) return underlyingBarAt(price, protection, on)
   const typed = kind === 'trail' && protection.trail ? typedValue(protection.trail) : null
   const behind = trailBehind(typed, price, protection)
   const label =
-    kind === 'trail' ? `${PREFIXES[kind]} ${formatPrice(price)} · ${behind}` : `${PREFIXES[kind]} ${formatPrice(price)}`
+    kind === 'trail'
+      ? `${PREFIXES[kind]} ${formatPrice(price)} · ${behind}${on ? contractAndReplaced(on) : ''}`
+      : `${PREFIXES[kind]} ${formatPrice(price)}`
   if (Number.isNaN(typed))
     return { kind, price, valid: false, reason: valueProblem(protection.trail!.mode), label: `${PREFIXES[kind]} ${formatPrice(price)}` }
   const last = protection.last
   if (last === null) return { kind, price, valid: false, reason: `${protection.name} has no market price yet`, label }
   if (kind === 'trail' && protection.trail && Number.isNaN(startPriceOf(protection.trail, protection.trailStart ?? '', price, last)))
     return { kind, price, valid: false, reason: START_PROBLEM, label }
+  if (on) {
+    const reason = underlyingStopProblem(on.symbol, price, last, !protection.long)
+    return { kind, price, valid: reason === null, reason, label }
+  }
   const below = protection.long === (kind !== 'take_profit')
   // Rounded as the backend does: 100.0 / 0.01 is not whole in floats
   const gap = Math.round(((price - last) / tickAt(price, protection)) * 1e6) / 1e6
@@ -160,11 +174,16 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
 
 // An Underlying stop's: judged against its underlying's price, in the backend's words
 function underlyingBarAt(price: number, { last, long }: Protection, on: NonNullable<Protection['underlying']>): Bar {
-  const replaces = on.replaces.length > 0 ? ` · replaces ${listed(on.replaces)}` : ''
-  const label = `${PREFIXES.underlying_stop} ${formatPrice(price)} · ${on.contract}${replaces}`
+  const label = `${PREFIXES.underlying_stop} ${formatPrice(price)}${contractAndReplaced(on)}`
   const reason =
     last === null ? `${on.symbol} has no market price yet` : underlyingStopProblem(on.symbol, price, last, !long)
   return { kind: 'underlying_stop', price, valid: reason === null, reason, label }
+}
+
+// What an Underlying stop's label ends with: its contract and what it replaces
+function contractAndReplaced(on: NonNullable<Protection['underlying']>): string {
+  const replaces = on.replaces.length > 0 ? ` · replaces ${listed(on.replaces)}` : ''
+  return ` · ${on.contract}${replaces}`
 }
 
 function listed(names: readonly string[]): string {
@@ -219,7 +238,8 @@ export function protectConfirm(kind: ProtectKind): string {
   return `Place ${NAMES[kind]}`
 }
 
-type TrailHow = Pick<TrailRequest, 'mode' | 'move' | 'interval'>
+// `below`: whether the stop is under the price followed; by default a long holding's is
+type TrailHow = Pick<TrailRequest, 'mode' | 'move' | 'interval'> & { source?: TrailRequest['source']; below?: boolean }
 
 /** What the order will do with the holding's other orders, from the preview; a trail's as `how` it trails. */
 export function protectDetail(
@@ -229,7 +249,8 @@ export function protectDetail(
 ): string {
   const resent = resendLine(preview.resends)
   // A trail is placed as a stop is, which the app then moves
-  const action = actionDetail(preview, kind === 'trail' ? 'stop' : kind)
+  const placed = how.source === 'underlying' ? 'underlying_stop' : 'stop'
+  const action = actionDetail(preview, kind === 'trail' ? placed : kind)
   return [action, resent, preview.note, kind === 'trail' && trailDetail(preview, how)].filter(Boolean).join('. ')
 }
 
@@ -243,10 +264,10 @@ function trailDetail(preview: TrailPreview, how: TrailHow): string {
 
 // What the trail keeps its stop behind
 function trailsBy({ value, quantity }: TrailPreview, how: TrailHow, distance: number | null): string | null {
-  const { mode, move, interval } = how
+  const { mode, move, interval, below = quantity > 0 } = how
   const price = move === 'close' ? `each ${interval} candle's close` : 'the price'
   if (mode === 'candles')
-    return value == null ? null : `the ${quantity > 0 ? 'low' : 'high'} of the last ${value} closed ${interval} candles`
+    return value == null ? null : `the ${below ? 'low' : 'high'} of the last ${value} closed ${interval} candles`
   if (mode === 'atr') {
     if (value == null) return null
     const now = distance === null ? '' : ` (${formatPrice(distance)})`

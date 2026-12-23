@@ -1177,7 +1177,8 @@ class Closer:
         moved: list[tuple[Trade, float]] = []
         for trade in stops:
             before = underlying_price_of(trade.order)
-            if before is None or before == price:
+            # One that fired while another was being moved is left alone
+            if trade.isDone() or before is None or before == price:
                 continue
             try:
                 await self._resend(
@@ -1314,11 +1315,20 @@ class Closer:
 
     # --- Managed Trails (spec 74, ADR 0034) -----------------------------------
 
-    def trail_stops(self, con_id: int) -> list[Trade]:
+    def trail_stops(self, con_id: int, underlying: bool = False) -> list[Trade]:
         """The stops a Managed Trail moves: this client's that protect the
-        holding, found anew each time, as a resend gives one another id."""
+        holding, found anew each time, as a resend gives one another id. With
+        `underlying`, its Underlying stops, but one that has started to sell or
+        lost its condition."""
         item = self._holding(con_id, None)
-        return self._stop_legs(item.contract, self._plan(item).action)
+        action = self._plan(item).action
+        if not underlying:
+            return self._stop_legs(item.contract, action)
+        return [
+            t
+            for t in self._underlying_stops(item.contract, action)
+            if underlying_price_of(t.order) is not None and not t.orderStatus.filled
+        ]
 
     def check_held(self, con_id: int, quantity: float):
         """Refuse unless the holding is still the one the trader saw."""
@@ -1328,12 +1338,18 @@ class Closer:
         """The holding's last price, which a protective order is checked against."""
         return self._last(item)
 
-    async def place_trail_stop(self, con_id: int, price: float, quantity: float) -> dict:
-        """The stop a trail starts with, placed as `protect` places a stop.
-        Within `working`."""
+    async def place_trail_stop(
+        self, con_id: int, price: float, quantity: float, underlying: bool = False
+    ) -> dict:
+        """The stop a trail starts with, placed as `protect` places a stop, or
+        an underlying stop. Within `working`."""
+        if underlying:
+            return await self._protect_underlying(con_id, price, quantity)
         return await self._protect(con_id, "stop", price, quantity)
 
-    async def move_trail_stop(self, con_id: int, price: float, quiet: bool) -> bool:
+    async def move_trail_stop(
+        self, con_id: int, price: float, quiet: bool, underlying: bool = False
+    ) -> bool:
         """The trail's own move of its stops to `price`; False, and nothing
         sent, while an action runs on the holding. With `quiet` IB's rejection
         is not told to the pages."""
@@ -1342,33 +1358,39 @@ class Closer:
         async with self._trail_locks.setdefault(con_id, asyncio.Lock()):
             if con_id in self._closing:
                 return False
-            stops = self.trail_stops(con_id)
+            stops = self.trail_stops(con_id, underlying)
             if not stops:
                 return False
             ids = {t.order.orderId for t in stops}
             if quiet:
                 self._trail_quiet |= ids
             try:
-                await self._put_trail_stops(con_id, stops, price)
+                await self._move_trail_stops(con_id, stops, price, underlying)
             finally:
                 self._trail_quiet -= ids
             return True
 
-    async def drag_trail_stop(self, con_id: int, price: float, quantity: float | None) -> float:
+    async def drag_trail_stop(
+        self, con_id: int, price: float, quantity: float | None, underlying: bool = False
+    ) -> float:
         """Move a trail's stops where the user puts them, further from the
         market too, only short of it; the price on the tick. Within
         `working`."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
-        plan = self._plan_at(item, price)
-        await self._check_protect(item, plan, "stop")
-        contract = self._routed(item.contract)
-        stops = self.trail_stops(con_id)
+        if underlying:
+            price = on_tick(price, SHARE_TICK)
+            await self._check_underlying_stop(item, self._plan(item), price)
+        else:
+            plan = self._plan_at(item, price)
+            await self._check_protect(item, plan, "stop")
+            price = plan.price
+        stops = self.trail_stops(con_id, underlying)
         if not stops:
-            raise Refused(f"{self._name_of(contract)} has no stop to move")
-        await self._put_trail_stops(con_id, stops, plan.price)
-        return plan.price
+            raise Refused(f"{self._name_of(item.contract)} has no stop to move")
+        await self._move_trail_stops(con_id, stops, price, underlying)
+        return price
 
     async def hand_trail_to_ib(
         self, con_id: int, quantity: float, by: Callable[[float, float, float], tuple]
@@ -1426,6 +1448,14 @@ class Closer:
             "uncovered": plan.size - size,
             "notice": notice,
         }
+
+    async def _move_trail_stops(
+        self, con_id: int, stops: list[Trade], price: float, underlying: bool
+    ):
+        if underlying:
+            await self._move_underlying_stops(stops, price, self._name_of(stops[0].contract))
+        else:
+            await self._put_trail_stops(con_id, stops, price)
 
     async def _put_trail_stops(self, con_id: int, stops: list[Trade], price: float):
         """A trail's stops at `price`. Shares' stops that don't work outside
@@ -1967,7 +1997,9 @@ class Closer:
             order = trade.order
             if (order.permId or order.orderId) == order_id and self._manageable(trade):
                 con_id = trade.contract.conId
-                if self.trails.has(con_id) and trade in self.trail_stops(con_id):
+                if self.trails.has(con_id) and trade in self.trail_stops(
+                    con_id, self.trails.follows_underlying(con_id)
+                ):
                     return trade
         return None
 

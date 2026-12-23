@@ -246,6 +246,7 @@ import {
   protectionOf,
   protectQuestion,
   type ProtectKind,
+  sourceOf,
   type ProtectRequest,
   type Protection,
 } from './protectiveOrders.ts'
@@ -496,7 +497,7 @@ function App() {
   // An Underlying stop's says which option it is for (spec 73)
   const [armed, setArmed] = useState<{ kind: ProtectKind; index: number; option?: number } | null>(null)
   // The holdings of the active chart's ticker the stop's shortcut asks to choose from
-  const [stopList, setStopList] = useState<(PickList & { symbol: string }) | null>(null)
+  const [stopList, setStopList] = useState<(PickList & { symbol: string; kind: 'stop' | 'trail' }) | null>(null)
   const [protectAsk, setProtectAsk] = useState<{
     request: ProtectRequest
     protection: Protection
@@ -908,7 +909,7 @@ function App() {
       // A trail is a Managed one (spec 74): the backend moves its stop
       const trail =
         request.kind === 'trail' && protection.trail
-          ? trailRequestOf(request, protection.trail, protection.option, trailIntervalOf(activeConfig.interval, protection.trailInterval ?? ''), {
+          ? trailRequestOf(request, protection.trail, sourceOf(protection), trailIntervalOf(activeConfig.interval, protection.trailInterval ?? ''), {
               text: protection.trailStart ?? '',
               last: protection.last ?? request.price,
             })
@@ -922,7 +923,8 @@ function App() {
             noticeMove(failureNotice(request.kind, protection, preview.reason ?? 'not possible'))
             return
           }
-          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind, trail), trail })
+          const how = trail && { ...trail, below: protection.long }
+          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind, how), trail })
         } catch (failure) {
           noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
         }
@@ -968,7 +970,8 @@ function App() {
 
   // The bar on the active chart: for `option`, bought on its ticker, else for its own holding
   const arm = (kind: ProtectKind, option?: number) => {
-    const next = option === undefined ? kind : 'underlying_stop'
+    // A trail is a trail on the underlying too; a stop there is an Underlying stop
+    const next = option !== undefined && kind === 'stop' ? 'underlying_stop' : kind
     const protection = option === undefined ? holdingProtection : optionProtection(option)
     const refusal = armRefusal(next, view.linesShown, protection)
     if (refusal !== null) {
@@ -990,12 +993,13 @@ function App() {
     armRef.current = (kind) => {
       const next = nextArmed(armedOnActive?.kind ?? null, kind)
       if (next === null) return setArmed(null)
-      // On a ticker's chart the stop may be its shares' or one of its options'
-      const rows = next === 'stop' && activeContract === null ? stoppable(account, activeConfig.symbol) : []
-      if (view.linesShown && rows.length > 1) {
+      // On a ticker's chart a stop or a trail may be its shares' or one of its options'
+      const picks = next === 'stop' || next === 'trail' ? next : null
+      const rows = picks && activeContract === null ? stoppable(account, activeConfig.symbol) : []
+      if (picks && view.linesShown && rows.length > 1) {
         setArmed(null)
         const list = openStopList(account, activeConfig.symbol)
-        setStopList(list && { ...list, symbol: activeConfig.symbol })
+        setStopList(list && { ...list, symbol: activeConfig.symbol, kind: picks })
         return
       }
       arm(next, rows[0]?.sec_type === 'OPT' ? rows[0].id : undefined)
@@ -2670,11 +2674,12 @@ function App() {
         <StopListDialog
           list={stopList}
           symbol={stopList.symbol}
+          kind={stopList.kind}
           account={account}
-          onChange={(list) => setStopList({ ...list, symbol: stopList.symbol })}
+          onChange={(list) => setStopList({ ...list, symbol: stopList.symbol, kind: stopList.kind })}
           onChoose={(row) => {
             setStopList(null)
-            arm('stop', row.sec_type === 'OPT' ? row.id : undefined)
+            arm(stopList.kind, row.sec_type === 'OPT' ? row.id : undefined)
           }}
           onClose={() => setStopList(null)}
         />

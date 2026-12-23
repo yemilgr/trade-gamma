@@ -27,8 +27,9 @@ from .managed_trail import (
     trailed_distance,
     wilder_atr,
 )
-from .market_session import Session
+from .market_session import SHARE_TICK, Session
 from .options import on_tick
+from .protective import underlying_price_of
 from .refused import Refused
 from .spot import spot_price
 from .store import Store
@@ -79,6 +80,10 @@ class Trail:
     sent_at: datetime | None = field(default=None, metadata={"live": True})
     failures: int = field(default=0, metadata={"live": True})
     moving: bool = field(default=False, metadata={"live": True})
+    # An underlying's: the market was closed, and no price has come since it
+    # opened. What traded after hours is no price to move an option's stop by
+    closed: bool = field(default=False, metadata={"live": True})
+    stale: bool = field(default=False, metadata={"live": True})
     quantity: int = field(default=0, metadata={"live": True})  # the stops' own
     # When it started trailing; None: when it was placed
     since: datetime | None = field(default=None, metadata={"live": True})
@@ -195,10 +200,12 @@ class TrailEngine:
             if trail.account != account:
                 continue
             item = self._item(trail.con_id)
-            tick = tick_rule(item.contract)(trail.stop) if item else 0.01
+            tick = _tick(trail.source, item.contract, trail.stop) if item else SHARE_TICK
             candles = []
             if item and trail.mode == "atr":
-                candles = self.candles.closed(self._candle_key(item, trail.interval))
+                candles = self.candles.closed(
+                    self._candle_key(item, trail.interval, trail.source)
+                )
             rows.append(
                 {
                     "con_id": trail.con_id,
@@ -238,6 +245,10 @@ class TrailEngine:
     def has(self, con_id: int) -> bool:
         return (self._account(), con_id) in self._trails
 
+    def follows_underlying(self, con_id: int) -> bool:
+        """Whether the holding's trail moves its Underlying stops."""
+        return self._trail(con_id).source == "underlying"
+
     async def preview(
         self,
         con_id: int,
@@ -249,24 +260,29 @@ class TrailEngine:
         interval: str = "5m",
         move: str = "live",
     ) -> dict:
-        preview = await self.closer.protect_preview(con_id, "stop", price)
+        kind = "underlying_stop" if source == "underlying" else "stop"
+        preview = await self.closer.protect_preview(con_id, kind, price)
         item = self._item(con_id)
         candles = []
         try:
-            self._check_source(item, source)
+            source = self._check_source(item, source)
             if preview["eligible"]:
-                value = self._value(mode, value, preview["price"], preview["last"], item)
+                if source == "underlying":
+                    preview["last"] = await self._spot(item, source)
+                value = self._value(
+                    mode, value, preview["price"], preview["last"], item.contract, source
+                )
                 interval, move = _interval_of(interval), _move_of(mode, move)
-                candles = await self._enough(item, mode, value, interval, move)
+                candles = await self._enough(item, source, mode, value, interval, move)
                 if start_price is not None:
-                    start_price = self._start(item, start_price)
+                    start_price = await self._start(item, source, start_price)
         except Refused as refused:
             preview |= {"eligible": False, "reason": str(refused)}
         distance = None
         if preview["eligible"]:
-            tick = tick_rule(item.contract)(preview["price"])
+            tick = _tick(source, item.contract, preview["price"])
             distance = _distance(
-                mode, value, preview["price"], item.position > 0, tick, candles
+                mode, value, preview["price"], _below(item, source), tick, candles
             )
         return preview | {"value": value, "distance": distance, "start_price": start_price}
 
@@ -280,36 +296,45 @@ class TrailEngine:
             # click's is read once it is, a tick from the market at least
             if asked.value is not None:
                 self._check_value(asked.mode, asked.value)
-            start = None if asked.start_price is None else self._start(item, asked.start_price)
+            start = None
+            if asked.start_price is not None:
+                start = await self._start(item, source, asked.start_price)
             interval, move = _interval_of(asked.interval), _move_of(asked.mode, asked.move)
             value = DEFAULT_VALUES.get(asked.mode) if asked.value is None else asked.value
-            candles = await self._enough(item, asked.mode, value, interval, move)
-            done = await self.closer.place_trail_stop(con_id, asked.price, asked.quantity)
+            candles = await self._enough(item, source, asked.mode, value, interval, move)
+            underlying = source == "underlying"
+            done = await self.closer.place_trail_stop(
+                con_id, asked.price, asked.quantity, underlying
+            )
             price = done["price"]
+            last = await self._spot(item, source) if asked.value is None else None
             trail = await self._begin(
                 item,
                 price,
                 source=source,
                 mode=asked.mode,
-                value=self._value(asked.mode, asked.value, price, self.closer.last_price(item), item),
+                value=self._value(asked.mode, asked.value, price, last, item.contract, source),
                 interval=interval,
                 move=move,
                 start_price=start,
             )
         self._publish()
-        tick = tick_rule(item.contract)(price)
+        tick = _tick(source, item.contract, price)
         distance = _distance(trail.mode, trail.value, price, trail.below, tick, candles)
         behind = (
             f"{int(trail.value)} candles behind" if distance is None else f"{distance:,.2f} behind"
         )
         # What the stop's own notice adds: the take profit sent again, the session
-        rest = done["notice"].removeprefix(f"Stop at {price:,.2f}")
-        if start is None:
-            notice = f"Trailing from {price:,.2f}, {behind}"
+        if underlying:
+            at = f"{trail.symbol} {'≤' if trail.below else '≥'} {price:,.2f}"
+            placed = f"Underlying stop at {at}"
         else:
-            notice = (
-                f"Stop at {price:,.2f}; trails {behind} once the price reaches {start:,.2f}"
-            )
+            at, placed = f"{price:,.2f}", f"Stop at {price:,.2f}"
+        rest = done["notice"].removeprefix(placed)
+        if start is None:
+            notice = f"Trailing from {at}, {behind}"
+        else:
+            notice = f"Stop at {at}; trails {behind} once the price reaches {start:,.2f}"
         return done | {"distance": distance, "notice": notice + rest}
 
     async def follow(self, con_id: int, price: float, distance: float):
@@ -335,17 +360,19 @@ class TrailEngine:
             account=self._account(),
             con_id=con_id,
             symbol=item.contract.symbol,
-            below=item.position > 0,
+            below=_below(item, how["source"]),
             state="trailing" if how["start_price"] is None else "waiting",
             pause_reason=None,
             last_sent=price,
             path=[[int(self.now().timestamp()), price]],
             created_ms=int(self.now().timestamp() * 1000),
-            quantity=self._size(self.closer.trail_stops(con_id)),
+            quantity=self._size(
+                self.closer.trail_stops(con_id, how["source"] == "underlying")
+            ),
             **how,
         )
         self._trails[trail.account, con_id] = trail
-        self._attach(trail)
+        await self._attach(trail)
         await self._save(trail.account, con_id)
         return trail
 
@@ -364,7 +391,7 @@ class TrailEngine:
             changed = how != (trail.mode, trail.value, trail.interval, trail.move)
             # A drag alone changes a distance only, never what the candles must be
             if changed and (asked.value is not None or asked.stop is None):
-                await self._enough(self._item(con_id), *how)
+                await self._enough(self._item(con_id), trail.source, *how)
             start = trail.start_price
             if "start_price" in asked.model_fields_set:
                 if asked.start_price is None:
@@ -372,11 +399,15 @@ class TrailEngine:
                 elif start is None:
                     raise Refused("The trail has already started")
                 else:
-                    start = self._start(self._item(con_id), asked.start_price)
+                    start = await self._start(
+                        self._item(con_id), trail.source, asked.start_price
+                    )
             if asked.stop is not None:
-                price = await self.closer.drag_trail_stop(con_id, asked.stop, asked.quantity)
+                price = await self.closer.drag_trail_stop(
+                    con_id, asked.stop, asked.quantity, trail.source == "underlying"
+                )
                 if asked.value is None:
-                    value = self._dragged_value(trail, mode, price)
+                    value = await self._dragged_value(trail, mode, price)
                 trail.mode, trail.value = mode, value
                 trail.interval, trail.move = interval, move
                 before = trail.stop
@@ -406,8 +437,9 @@ class TrailEngine:
         """The stop's line dragged as any order's is: the same as an edit."""
         async with self.closer.working(con_id):
             trail = self._trail(con_id)
-            price = await self.closer.drag_trail_stop(con_id, price, None)
-            trail.value = self._dragged_value(trail, trail.mode, price)
+            underlying = trail.source == "underlying"
+            price = await self.closer.drag_trail_stop(con_id, price, None, underlying)
+            trail.value = await self._dragged_value(trail, trail.mode, price)
             before = trail.stop
             self._moved_to(trail, price)
             self._hold(trail, before)
@@ -428,14 +460,15 @@ class TrailEngine:
     async def resume(self, con_id: int) -> dict:
         async with self.closer.working(con_id):
             trail = self._trail(con_id)
-            stops = self.closer.trail_stops(con_id)
+            underlying = trail.source == "underlying"
+            stops = self.closer.trail_stops(con_id, underlying)
             if not stops:
                 raise Refused("The holding has no stop to trail")
-            prices = [t.order.auxPrice for t in stops]
+            prices = [_stop_price(trail, t.order) for t in stops]
             price = max(prices) if trail.below else min(prices)
             # Stops left at different prices go to the most protective one
             if len(set(prices)) > 1:
-                price = await self.closer.drag_trail_stop(con_id, price, None)
+                price = await self.closer.drag_trail_stop(con_id, price, None, underlying)
             self._moved_to(trail, price)
             trail.state = "trailing" if trail.start_price is None else "waiting"
             # Trailing again from a stop moved elsewhere: no drag holds it
@@ -496,7 +529,7 @@ class TrailEngine:
         for trail in self._trails.values():
             item = self._item(trail.con_id) if trail.account == account else None
             if item is not None and trail.by_candles:
-                keys.add(self._candle_key(item, trail.interval))
+                keys.add(self._candle_key(item, trail.interval, trail.source))
         self.candles.want(keys)
 
     async def _look(self, trail: Trail):
@@ -516,23 +549,31 @@ class TrailEngine:
         # an action is between a cancel and a send
         if not self.account.downloaded or self.account.held() is None:
             return
+        # Attached first: an underlying's contract may be asked of IB, and an
+        # action can start meanwhile
+        await self._attach(trail)
+        if self._trails.get(key) is not trail:
+            return
         if trail.moving or self.closer.busy(trail.con_id):
             return
         item = self._item(trail.con_id)
-        stops = self.closer.trail_stops(trail.con_id) if item else []
+        underlying = trail.source == "underlying"
+        stops = self.closer.trail_stops(trail.con_id, underlying) if item else []
         if not stops:
             await self._end(*key)
             return
-        self._attach(trail)
         trail.quantity = self._size(stops)
-        if await self._follow_stop(trail, [t.order.auxPrice for t in stops]):
+        if await self._follow_stop(trail, [_stop_price(trail, t.order) for t in stops]):
+            return
+        if underlying and await self._asleep(trail):
             return
         if trail.state == "waiting" and trail.reached is not None:
             await self._start_trailing(trail, item.contract)
         if trail.state != "trailing" or trail.price is None:
             trail.wanted = None
             return
-        self._aim(trail)
+        if not trail.stale:
+            self._aim(trail)
         if trail.sent_at and (self.now() - trail.sent_at).total_seconds() < CHANGE_SECONDS:
             return
         target = self._target(trail, item.contract)
@@ -541,6 +582,16 @@ class TrailEngine:
             return
         trail.moving = True
         self._spawn(self._move(trail, item.contract, target), self._tasks)
+
+    async def _asleep(self, trail: Trail) -> bool:
+        """Whether the options' market is closed, so an underlying's trail
+        holds still; back open, it waits for a price of then."""
+        if await self.session() != "open":
+            trail.closed, trail.wanted, trail.reached = True, None, None
+            return True
+        if trail.closed:
+            trail.closed, trail.stale, trail.wanted, trail.reached = False, True, None, None
+        return False
 
     async def _follow_stop(self, trail: Trail, prices: list[float]) -> bool:
         """Take in a stop that is not where the trail left it; whether there
@@ -595,7 +646,9 @@ class TrailEngine:
             return None
         candles = []
         if trail.by_candles:
-            candles = self.candles.closed(self._candle_key(item, trail.interval))
+            candles = self.candles.closed(
+                self._candle_key(item, trail.interval, trail.source)
+            )
             if not candles:
                 return None
         if trail.move == "close":
@@ -608,7 +661,7 @@ class TrailEngine:
                 return None
         if price is None:
             return None
-        tick = tick_rule(item.contract)(trail.stop)
+        tick = _tick(trail.source, item.contract, trail.stop)
         return mode_level(trail.mode, trail.value, price, candles, tick, trail.below)
 
     def _hold(self, trail: Trail, before: float):
@@ -625,20 +678,23 @@ class TrailEngine:
         else:
             trail.held_level = level
 
-    def _candle_key(self, item, interval: str) -> Key:
-        """An option's candles are its contract's, a share's its ticker's."""
+    def _candle_key(self, item, interval: str, source: str) -> Key:
+        """An option's premium has its contract's candles; a share and an
+        option's underlying their ticker's."""
         contract = item.contract
-        of = contract.conId if contract.secType == "OPT" else ticker_of(contract)
+        of = contract.conId if source == "premium" else ticker_of(contract)
         return Key(of, interval)
 
-    async def _enough(self, item, mode: str, value: float, interval: str, move: str) -> list[dict]:
+    async def _enough(
+        self, item, source: str, mode: str, value: float, interval: str, move: str
+    ) -> list[dict]:
         """The candles a trail so set starts from; refused with too few."""
         if not _by_candles(mode, move):
             return []
-        name = item.contract.localSymbol if item.contract.secType == "OPT" else item.contract.symbol
+        name = item.contract.localSymbol if source == "premium" else item.contract.symbol
         needed = {"atr": ATR_PERIOD + 1, "candles": int(value)}.get(mode, 1)
         try:
-            candles = await self.candles.load(self._candle_key(item, interval))
+            candles = await self.candles.load(self._candle_key(item, interval, source))
         except CandlesUnavailable as error:
             raise Refused(f"No {interval} candles of {name}: {error}") from error
         if len(candles) < needed:
@@ -651,7 +707,7 @@ class TrailEngine:
     def _target(self, trail: Trail, contract: Contract) -> float | None:
         if trail.wanted is None or trail.price is None:
             return None
-        tick = tick_rule(contract)(trail.wanted)
+        tick = _tick(trail.source, contract, trail.wanted)
         return next_stop(trail.stop, trail.wanted, trail.price, tick, trail.below)
 
     async def _move(self, trail: Trail, contract: Contract, price: float):
@@ -674,7 +730,10 @@ class TrailEngine:
             # Kept before it is sent: a stop found there later is the app's
             await self._save(*key)
             quiet = trail.failures < MAX_FAILURES - 1
-            if not still() or not await self.closer.move_trail_stop(trail.con_id, price, quiet):
+            underlying = trail.source == "underlying"
+            if not still() or not await self.closer.move_trail_stop(
+                trail.con_id, price, quiet, underlying
+            ):
                 return
             trail.failures = 0
             self._moved_to(trail, price)
@@ -708,12 +767,18 @@ class TrailEngine:
 
     # --- Prices -----------------------------------------------------------------
 
-    def _attach(self, trail: Trail):
+    async def _attach(self, trail: Trail):
+        """Hold the line of the price the trail follows."""
         key = (trail.account, trail.con_id)
         item = self._item(trail.con_id)
         if key in self._lines or item is None or not self.ib.isConnected():
             return
-        contract = routable(item.contract)
+        if trail.source == "underlying":
+            contract = await self.closer.underlying(item.contract.symbol)
+            if key in self._lines or self._trails.get(key) is not trail:
+                return
+        else:
+            contract = routable(item.contract)
         ticker = self.subscriptions.hold_level_1(contract)
 
         def on_update(ticker: Ticker):
@@ -744,7 +809,9 @@ class TrailEngine:
         price = _live_price(ticker)
         if price is None:
             return
-        trail.price = price
+        trail.price, trail.stale = price, False
+        if trail.closed:
+            return
         # Every price counts, though the stop changes once a second
         if trail.state == "trailing":
             self._aim(trail)
@@ -801,15 +868,21 @@ class TrailEngine:
 
     @staticmethod
     def _check_source(item, source: str | None) -> str:
-        sources = {"STK": "share", "OPT": "premium"}
+        sources = {"STK": ("share",), "OPT": ("premium", "underlying")}
         if item is None:
             raise Refused("The holding is no longer held; nothing was sent")
         found = sources.get(item.contract.secType)
         if found is None:
             raise Refused("Only shares and options are trailed here")
-        if source not in (None, found):
-            raise Refused(f"A trail of this holding follows its {found} price")
-        return found
+        if source not in (None, *found):
+            raise Refused(f"A trail of this holding follows its {found[0]} price")
+        return source or found[0]
+
+    async def _spot(self, item, source: str) -> float:
+        """The price followed now, as a stop is checked against it."""
+        if source == "underlying":
+            return await self.closer.underlying_price(item.contract.symbol)
+        return self.closer.last_price(item)
 
     @staticmethod
     def _check_value(mode: str, value: float):
@@ -819,33 +892,55 @@ class TrailEngine:
             top = " and under 100" if mode == "%" else ""
             raise Refused(f"The trail's value must be above zero{top}")
 
-    def _start(self, item, price: float) -> float:
+    async def _start(self, item, source: str, price: float) -> float:
         """The price a waiting trail starts at, on the tick: a tick at least on
         the profit side of the market."""
-        last = self.closer.last_price(item)
+        last = await self._spot(item, source)
         if not last or last <= 0:
             raise Refused(f"No market price for {item.contract.symbol} yet")
-        tick = tick_rule(item.contract)(price)
+        tick = _tick(source, item.contract, price)
         start = on_tick(price, tick)
-        side = 1 if item.position > 0 else -1
+        side = 1 if _below(item, source) else -1
         if start <= 0 or round((start - last) * side / tick, 6) < 1:
             where = "above" if side > 0 else "below"
             raise Refused(f"The trail's start must be {where} the market ({last:,.2f})")
         return start
 
-    def _value(self, mode: str, value: float | None, stop: float, last: float, item) -> float:
+    def _value(
+        self, mode: str, value: float | None, stop: float, last: float, contract, source: str
+    ) -> float:
         if value is None:
-            value = DEFAULT_VALUES.get(mode) or clicked_value(mode, stop, last, tick_rule(item.contract)(stop))
+            value = DEFAULT_VALUES.get(mode) or clicked_value(
+                mode, stop, last, _tick(source, contract, stop)
+            )
         self._check_value(mode, value)
         return value
 
-    def _dragged_value(self, trail: Trail, mode: str, stop: float) -> float:
+    async def _dragged_value(self, trail: Trail, mode: str, stop: float) -> float:
         # An atr's multiple and a number of candles are not distances
         if mode in ("atr", "candles"):
             return trail.value
         item = self._item(trail.con_id)
-        last = self.closer.last_price(item)
-        return self._value(mode, None, stop, last, item)
+        last = await self._spot(item, trail.source)
+        return self._value(mode, None, stop, last, item.contract, trail.source)
+
+
+def _below(item, source: str) -> bool:
+    """Whether the stop is under the price followed: a put's underlying stop
+    is over its underlying."""
+    if source == "underlying":
+        return item.contract.right[:1] != "P"
+    return item.position > 0
+
+
+def _tick(source: str, contract: Contract, price: float) -> float:
+    """The tick of the price followed: an underlying's goes to the cent."""
+    return SHARE_TICK if source == "underlying" else tick_rule(contract)(price)
+
+
+def _stop_price(trail: Trail, order) -> float:
+    """The price a stop of the trail is at."""
+    return underlying_price_of(order) if trail.source == "underlying" else order.auxPrice
 
 
 def _by_candles(mode: str, move: str) -> bool:

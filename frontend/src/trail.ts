@@ -126,7 +126,8 @@ export function valueProblem(mode: TrailMode): string {
 /** What the backend is sent to place a trail. */
 export type TrailRequest = {
   quantity: number
-  source: 'share' | 'premium'
+  // An option's `underlying`: its trail moves an Underlying stop
+  source: TrailRow['source']
   price: number
   mode: TrailMode
   value: number | null
@@ -138,14 +139,14 @@ export type TrailRequest = {
 export function trailRequestOf(
   click: { price: number; quantity: number },
   settings: TrailSettings,
-  option: boolean,
+  source: TrailRow['source'],
   interval: Interval,
   // What is typed as the start price, and the market a start not typed mirrors the stop about
   start: { text: string; last: number } = { text: '', last: click.price },
 ): TrailRequest {
   return {
     quantity: click.quantity,
-    source: option ? 'premium' : 'share',
+    source,
     price: click.price,
     mode: settings.mode,
     value: typedValue(settings),
@@ -212,10 +213,12 @@ export function editOf(form: TrailForm, trail: TrailRow, quantity: number): Trai
   return Object.keys(edit).length === 1 ? null : edit
 }
 
-/** The trails a chart draws the path of: its contract's, else its ticker's shares'. */
+/** The trails a chart draws the path of: its contract's, else those of its ticker's price, its shares' and its options' underlying. */
 export function trailsShown(trails: readonly TrailRow[], contract: { conId: number } | null, symbol: string): TrailRow[] {
   return trails.filter((trail) =>
-    contract !== null ? trail.con_id === contract.conId : trail.source === 'share' && trail.symbol === symbol,
+    contract !== null
+      ? trail.con_id === contract.conId && trail.source !== 'underlying'
+      : trail.source !== 'premium' && trail.symbol === symbol,
   )
 }
 

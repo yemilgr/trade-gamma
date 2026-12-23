@@ -145,7 +145,7 @@ class TrailRequest(BaseModel):
     `price` to the market."""
 
     quantity: FiniteFloat
-    source: Literal["share", "premium"]
+    source: Literal["share", "premium", "underlying"]
     price: FiniteFloat
     mode: Mode
     value: FiniteFloat | None = None

@@ -758,6 +758,41 @@ describe("a Managed Trail on the lines (spec 74)", () => {
     ...over,
   });
 
+  describe("on the option's underlying", () => {
+    const watching = (over: Partial<OrderRow> = {}) =>
+      order({
+        ...stop(), type: "MKT", stop: null, limit: null, underlying_stop: { price: 396, above: false }, ...over,
+      });
+    const onUnderlying = (over: Partial<TrailRow> = {}) => trail({ source: "underlying", distance: 4, stop: 396, ...over });
+    const lines = (trails: TrailRow[], rows = [watching()]) =>
+      tickerLines(stop().underlying!, account(rows), trails);
+
+    test("its Underlying stop's line says it trails, and names the contract", () => {
+      const [line] = lines([onUnderlying()]);
+      expect(lineLabel(line, line.price)).toBe(`TRAIL 396.00 · 4.00 behind · ${quantityLabel(line)}`);
+      expect(quantityLabel(line)).toContain("×");
+      expect(line).toMatchObject({ role: "sl", managed: true, paused: false, trail: { conId: stop().con_id, below: true } });
+    });
+
+    test("paused it says so, and the premium's stop is never its line", () => {
+      const [paused] = lines([onUnderlying({ state: "paused" })]);
+      expect(lineLabel(paused, paused.price)).toContain("TRAIL paused 396.00 · ");
+      expect(paused.paused).toBe(true);
+      expect(orderLines(TARGET, account([stop()]), [onUnderlying()])[0].managed).toBeUndefined();
+    });
+
+    test("waiting, one start line, however many stops", () => {
+      const rows = [watching(), watching({ id: 77, order_id: 77, qty: 1 })];
+      const found = lines([onUnderlying({ state: "waiting", start_price: 405 })], rows);
+      const [start, ...others] = found.filter((line) => line.start);
+      expect(others).toEqual([]);
+      expect(lineLabel(start, start.price)).toBe("TRAIL starts 405.00");
+      expect(priceDrag(start, 390, 400)).toMatchObject({
+        outside: `The trail's start on ${start.name} must be above the market (400.00)`,
+      });
+    });
+  });
+
   test("its stop says it trails and how far behind, in the stop color", () => {
     const [line] = orderLines(TARGET, account([stop()]), [trail()]);
     expect(lineLabel(line, line.price)).toBe("TRAIL 2.40 · 1.20 behind · 2");
