@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] `fut_order_ticket` in the Futures tab, apart from the shares'
-- [ ] The pending Open uses the preview's tick, multiplier and margin; its labels are in points and dollars
+- [ ] The pending Open uses the preview's tick, multiplier, margin and commission; its labels are in points and dollars
 - [ ] With no stop in the settings it's born with one at the distance remembered for futures, which can be dragged but not removed
 - [ ] The quantity is worked out again while a leg is dragged, with both caps, and Transmit waits for the backend's preview
 - [ ] It's dropped, with nothing sent, when the chart's future rolls, besides what drops one of shares

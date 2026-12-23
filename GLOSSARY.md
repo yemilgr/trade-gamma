@@ -15,7 +15,7 @@ El futuro de un producto de CME Group en USD (MNQ, ES, CL…) que sigue siempre 
 _Evitar_: futuro frontal, contrato (que es un vencimiento concreto)
 
 **Futuro de índice (index future)**:
-Un futuro sobre un índice de bolsa que se liquida en efectivo: ES, MES, NQ, MNQ, RTY, M2K, YM y MYM. Son los únicos futuros que se operan desde la app; los demás solo se ven, porque los de entrega física entran en su periodo de aviso antes del roll.
+Un futuro sobre un índice de bolsa que se liquida en efectivo: el S&P 500 (ES, MES, NES), el Nasdaq-100 (NQ, MNQ, NNQ), el Russell 2000 (RTY, M2K, N2K) y el Dow (YM, MYM, NDOW), cada uno en tres tamaños: E-mini, micro (la décima parte) y nano (la décima parte del micro). Son los únicos futuros que se operan desde la app; los demás solo se ven, porque los de entrega física entran en su periodo de aviso antes del roll.
 _Evitar_: índice (que es SPX, NDX o RUT, y no se opera)
 
 **Roll**:

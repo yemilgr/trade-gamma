@@ -422,22 +422,23 @@ def test_the_finest_ticks_are_kept_whole(api, ib, root, tick, average, last, sto
 
 
 def test_a_product_quoted_in_cents_breaks_even_at_its_quoted_price(api, ib):
-    # Corn at 450 cents a bushel, 5,000 bushels: IB says its average cost in dollars, 22,500
-    ib.add_future("ZC", exchange="CBOT", tick=0.25, multiplier="5000", magnifier=100)
+    # Corn at 450.10 cents a bushel, 5,000 bushels: IB says its average cost in dollars, 22,505, and its tick
+    # too, 0.0025 (as TWS answered on 2026-12-21), which is a quarter of a cent
+    ib.add_future("ZC", exchange="CBOT", tick=0.0025, multiplier="5000", magnifier=100)
     held = ib.future_month("ZC")
-    corn = {"market_price": 400.0, "average_cost": 22_500.0, "market_value": -20_000.0}
+    corn = {"market_price": 400.0, "average_cost": 22_505.0, "market_value": -20_000.0}
     api.portal.call(lambda: ib.set_holding(held, -1, **corn))  # on the app's loop, as IB would
 
     preview = api.get(f"/api/bracket/{held.conId}").json()
     response = act(api, "break-even-stop", held, quantity=-1)
 
-    assert (preview["average"], preview["last"]) == (450.0, 400.0)
+    assert (preview["average"], preview["last"], preview["tick"]) == (pytest.approx(450.1), 400.0, 0.25)
     assert response.json()["break_even"] == 450.0
     assert (ib.placed[0][1].action, ib.placed[0][1].auxPrice) == ("BUY", 450.0)
     told = account_with(api, lambda m: any(p["multiplier"] for p in m["positions"]))
     [row] = told["positions"]
     # What a point of the price is worth
-    assert (row["avg_price"], row["multiplier"]) == (450.0, 50.0)
+    assert (row["avg_price"], row["multiplier"], row["tick"]) == (pytest.approx(450.1), 50.0, 0.25)
 
 
 def test_a_fill_says_which_month_was_traded(api, ib):

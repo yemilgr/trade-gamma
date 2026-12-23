@@ -30,13 +30,16 @@ contratos            = floor(riesgo $ / pérdida por contrato)
 
 limitados por `floor(Presupuesto / Margen)` y por `floor(fondos disponibles / Margen)`, el más estricto. El Presupuesto limita el dinero inmovilizado; el Riesgo, la pérdida.
 
-Ejemplo con $50,000 de net liquidation y de cash, Riesgo del 1 % ($500), Presupuesto del 20 % ($10,000) y un Margen por contrato **inventado** para el ejemplo ($3,000 en MNQ, $30,000 en NQ):
+Ejemplo con $50,000 de net liquidation y de cash, Riesgo del 1 % ($500) y Presupuesto del 20 % ($10,000). Los Márgenes son los que dio IB el 21 de diciembre de 2026, redondeados ($9,600 en MNQ, $96,000 en NQ y $960 en NNQ):
 
 | Apertura | Distancia | Pérdida por contrato | Por Riesgo | Tope del Presupuesto | Resultado |
 | --- | --- | --- | --- | --- | --- |
-| Larga MNQ (×2) | 40 pts | $80 | 6 | 3 | **3** (limitada), pierde $240 en el stop |
-| Larga MNQ (×2) | 100 pts | $200 | 2 | 3 | **2**, pierde $400 |
+| Larga MNQ (×2) | 40 pts | $80 | 6 | 1 | **1** (limitada), pierde $80 en el stop |
+| Larga NNQ (×0.2) | 40 pts | $8 | 62 | 10 | **10** (limitada), pierde $80 |
+| Larga NNQ (×0.2) | 400 pts | $80 | 6 | 10 | **6**, pierde $480 |
 | Corta NQ (×20) | 40 pts | $800 | 0 | 0 | rechazada, sugiere `MNQ1!` |
+
+Con una cuenta de $8,700 y los mismos porcentajes, el Presupuesto ($1,740) no paga un MNQ: la Apertura se rechaza y sugiere `NNQ1!`.
 
 Lo que cambia respecto a las acciones:
 
@@ -53,13 +56,13 @@ Lo que cambia respecto a las acciones:
 1. As a trader, I want Ctrl+L and Ctrl+S on an index future's chart to open long and short, so that I trade it as I do a stock.
 2. As a trader, I want Ctrl+Shift+L and Ctrl+Shift+S to send it without confirmation, so that a fast entry is as fast as in a stock.
 3. As a trader, I want the order to go to the front month the chart follows, and the dialog to name it (`Open Long MNQ1! · Mar27`), so that I know what I buy.
-4. As a trader, I want only ES, MES, NQ, MNQ, RTY, M2K, YM and MYM tradable, so that I'm never left in a contract with physical delivery.
+4. As a trader, I want only the futures of the S&P 500 (ES, MES, NES), the Nasdaq-100 (NQ, MNQ, NNQ), the Russell 2000 (RTY, M2K, N2K) and the Dow (YM, MYM, NDOW) tradable, so that I'm never left in a contract with physical delivery.
 5. As a trader, I want any other future refused with the reason, so that I know it's charted only and not broken.
 6. As a trader, I want Buy Call and Buy Put refused on a future, saying options on futures aren't supported.
 7. As a trader, I want an Open refused while the future is closed, saying when it opens, so that nothing sized on Friday's price fills after Sunday's gap.
 8. As a trader, I want an Open at 20:00 or at 3:00 ET to work as at 10:00, with the order type I set, so that I can trade the overnight.
 9. As a trader, I want an Open refused when I hold the same product the other way, in any month, so that it never reduces or flips a holding.
-10. As a trader, I want MNQ allowed against NQ, and either against QQQ, so that I can hedge on purpose.
+10. As a trader, I want MNQ allowed against NQ or NNQ, and either against QQQ, so that I can hedge on purpose.
 11. As a trader, I want the Daily Loss Limit of the whole account to stop futures too.
 12. As a trader, I want IB's own reason shown when it has no quote (CBOT without a subscription), so that I know why YM can't be opened.
 
@@ -67,12 +70,12 @@ Lo que cambia respecto a las acciones:
 
 13. As a trader, I want every Open of a future to need a stop, so that a leveraged position never goes out unprotected.
 14. As a trader, I want to type the stop and the take profit, or have the settings give them, as in shares.
-15. As a trader, I want every price put on the product's tick (0.25 in MNQ, 0.1 in M2K, 1 in YM), so that IB doesn't turn the Bracket down.
+15. As a trader, I want every price put on the product's tick (0.25 in MNQ, 0.5 in NNQ, 0.1 in M2K, 1 in YM), so that IB doesn't turn the Bracket down.
 16. As a trader with a Risk set, I want a blank quantity sized by what each contract loses at the stop, multiplier included.
 17. As a trader, I want the quantity capped by the Budget counted in margin, so that one trade never ties up the account.
 18. As a trader, I want it capped by the available funds too, so that IB doesn't reject what the app sized.
 19. As a trader, I want the preview to say which cap applied (`capped by Budget`, `capped by available funds`).
-20. As a trader, I want an Open refused when the Risk can't cover one contract, naming the micro to try (`try MNQ1!`), and never have the app switch products by itself.
+20. As a trader, I want an Open refused when not one contract fits (by the Risk, the Budget or the available funds), naming the largest smaller size that would (`try MNQ1!`, `try NNQ1!`), and never have the app switch products by itself.
 21. As a trader with no Risk set, I want the Budget to size the Open by its margin.
 22. As a trader, I want a blank quantity refused when the Budget needs the margin and IB doesn't give it, so that it's never sized blind.
 23. As a trader, I want a typed quantity to go ahead without the margin, shown as `Margin N/A`.
@@ -83,6 +86,7 @@ Lo que cambia respecto a las acciones:
 
 26. As a trader, I want the margin and the notional in the dialog instead of a cost, so that I see what the position ties up and what it controls.
 27. As a trader, I want the Risk line to show points and dollars per contract.
+    - And, beside the loss at the stop, about what opening and closing costs in commissions, since on a nano it is a large part of what's at stake.
 28. As a trader, I want the lines on the chart to show points and dollars.
 29. As a trader, I want a Futures tab in Settings, Trading, with its own Budget, Risk, order type, stop loss, take profit and where it opens from.
 30. As a trader, I want a futures setting left empty to be off, never taken from Shares, so that a 2 % stop meant for stocks isn't 500 points of NQ.
@@ -110,8 +114,17 @@ Lo que cambia respecto a las acciones:
 
 ### Qué se opera
 
-- Los Futuros de índice son una lista fija en `futures.py`, con su micro: ES→MES, NQ→MNQ, RTY→M2K, YM→MYM. La página tiene la misma en `futures.ts`.
-- El rechazo de hoy (`_refuse_future`, `No trading for futures yet`) queda solo para los demás futuros: `CL1! is charted only: the app trades index futures (ES, NQ, RTY, YM and their micros)`.
+- Los Futuros de índice son una lista fija en `futures.py`, cada índice con sus tres tamaños, de mayor a menor. La página tiene la misma en `futures.ts`.
+
+  | Índice | E-mini | Micro | Nano |
+  | --- | --- | --- | --- |
+  | S&P 500 | ES | MES | NES |
+  | Nasdaq-100 | NQ | MNQ | NNQ |
+  | Russell 2000 | RTY | M2K | N2K |
+  | Dow | YM | MYM | NDOW |
+
+  Cada tamaño es la décima parte del anterior. Los nanos (E-nano) existen desde el 24 de agosto de 2026 y se liquidan en efectivo, con el mismo valor final que sus hermanos. Su tick es el doble en puntos que el del micro (0.5 en NNQ y NES).
+- El rechazo de hoy (`_refuse_future`, `No trading for futures yet`) queda solo para los demás futuros: `CL1! is charted only: the app trades index futures (ES, NQ, RTY, YM, their micros and nanos)`.
 - El contrato sale del resolvedor de continuos (`contracts.future`), con su tick, su multiplicador y sus sesiones. Nunca se envía una orden a un `CONTFUT`.
 - `contracts.underlying` sigue sin dar un futuro a quien no lo pide (GEX, liquidez, opciones). Las órdenes y la cotización de entrada (`entry_quote`) lo piden expresamente.
 
@@ -127,12 +140,13 @@ Lo que cambia respecto a las acciones:
 8. Stop: el escrito o el de `Stop loss %`. **Ninguno se rechaza siempre**, también con cantidad escrita o sin Riesgo: `An Open of a future needs a stop: type a Stop price or set Stop loss % in Settings, Trading, Futures`. Después, su lado, como en acciones.
 9. Dimensionado y take profit.
 
-Una cantidad en blanco que el Riesgo no cubre se rechaza nombrando el micro, si el producto no lo es ya: `Risk $500.00 can't cover one contract of NQ1!: it loses $800.00 at its stop; try MNQ1!`.
+Una cantidad en blanco en la que no cabe ni un contrato, por el Riesgo o por un tope, se rechaza nombrando el tamaño que sí cabría: el mayor de los más pequeños del mismo índice cuya pérdida en el stop, y cuyo Margen si se conoce, entran en todos los límites, contando una décima parte por tamaño. Es una estimación: al abrir ese, se calcula con su propio Margen. Si no cabe ninguno, no se sugiere nada. `Risk $500.00 can't cover one contract of NQ1!: it loses $800.00 at its stop; try MNQ1!`.
 
 ### Margen
 
 - Es el cambio del margen inicial de **un** contrato, por lado, según una orden de simulación de IB (*what-if*), que no se ejecuta. Pasa por `answers.answered` y por un punto único junto a `protective.send`: una simulación nunca puede salir sin su marca `whatIf`.
 - Se pide en segundo plano al mostrar un Futuro de índice en un gráfico, como hoy se calienta la ventana de opciones (`warm`), y se guarda 5 minutos por contrato, lado y modo de cuenta. Una vista previa sin margen reciente lo pide y espera como mucho 3 s.
+- La misma respuesta trae la **comisión** de una orden de un contrato ($0.61 en un micro y $0.46 en un nano, el 21 de diciembre de 2026). Se guarda con el Margen. IB no la da cuando la cuenta no puede con el contrato.
 - Un cambio de margen que falta o es ≤ 0 (la cartera ya compensa ese contrato) es un Margen desconocido.
 - Margen desconocido:
   - cantidad en blanco con Presupuesto → rechazo: `IB gave no margin for MNQ1!: type a quantity to size the order`;
@@ -181,15 +195,16 @@ Pestaña **Futures** en Trading, entre Shares y Options. Con valor del entorno y
 
 ### Vista previa y página
 
-- La respuesta de la vista previa de un futuro añade: `future` (`{root, contract_month, multiplier}`), `margin` (el total, o null), `margin_per_contract`, `notional`, y `cap` puede ser `available_funds`. `cost` no se enseña.
+- La respuesta de la vista previa de un futuro añade: `future` (`{root, contract_month, multiplier}`), `margin` (el total, o null), `margin_per_contract`, `notional`, `commission` (la estimada de abrir y cerrar toda la cantidad, o null), y `cap` puede ser `available_funds`. `cost` no se enseña.
 - El diálogo:
   - título `Open Long MNQ1! · Mar27`;
-  - `Margin $9,000.00` y `Notional $150,000.00`;
+  - `Margin $9,600.00` y `Notional $50,000.00`;
   - `Risk $500.00 (1%) · 40.00 pts = $80.00/contract`;
-  - `Loss at stop $240.00` y, si supera el Riesgo fijado, el aviso con cuántas veces (`$8,000.00: 16× your Risk`), que no bloquea Confirm;
+  - `Loss at stop $80.00 + about $1.22 in commissions`: la comisión de un contrato, por la cantidad, por dos órdenes. Sin comisión conocida, solo la pérdida. Es informativa: no cuenta en el Riesgo, ni en la cantidad, ni en el aviso de debajo. La barra de la Apertura pendiente la enseña igual;
+  - en la misma línea, si supera el Riesgo fijado, el aviso con cuántas veces (`$8,000.00: 16× your Risk`), que no bloquea Confirm;
   - sin stop, Confirm desactivado con el motivo del backend.
 - El recálculo en vivo (`openOrder.ts`) usa el tick y el multiplicador de la vista previa, no constantes.
-- Las etiquetas de las líneas de un futuro llevan puntos en lugar de porcentaje: `SL 24,960.00 · −40.00 pts · −$240`. Con los decimales del tick.
+- Las etiquetas de las líneas de un futuro llevan puntos en lugar de porcentaje: `SL 24,960.00 · −40.00 pts · −$80`. Con los decimales del tick.
 - La cotización del diálogo viene del vencimiento frontal.
 
 ### En el gráfico
@@ -223,7 +238,7 @@ Pestaña **Futures** en Trading, entre Shares y Options. Con valor del entorno y
   - Antecedentes: `test_risk_sizing.py`, `test_orders.py`, `test_api_futures.py`, `test_outside_rth.py`, `test_break_even_stop.py`, `test_protect.py`, `test_account.py`.
   - Aperturas: larga y corta al `FUT` frontal, con las patas en el tick de cada producto y `outsideRth` en todas; ninguna a un `CONTFUT`.
   - Rechazos: futuro que no es de índice, opción sobre un futuro, sin stop (en blanco y con cantidad), mercado cerrado, tenencia contraria en otro mes, límite diario. Y lo que no se rechaza: NQ contra MNQ, la acción ES contra `ES1!`, añadir en el mismo sentido.
-  - Tamaño: por Riesgo con el multiplicador, tope del Presupuesto y de los fondos disponibles, el micro sugerido, cada caso de Margen desconocido, cantidad escrita sin tope.
+  - Tamaño: por Riesgo con el multiplicador, tope del Presupuesto y de los fondos disponibles, el tamaño sugerido (el micro, el nano o ninguno), cada caso de Margen desconocido, cantidad escrita sin tope.
   - Horario: a las 20:00 ET respeta `MKT` y deja el stop en `STP`; a las 17:30 rechaza la Apertura y acepta el Cierre con su aviso.
   - Tenencias: Close, Close Half, BE Stop, BE Trail, protección, Bracket y arrastre de un `FUT` en su tick, también uno que no es el frontal; tick desconocido → nada enviado.
   - Ajustes: las siete claves, sus rangos y que no heredan de `ORDER_*`.
@@ -245,6 +260,7 @@ Pestaña **Futures** en Trading, entre Shares y Options. Con valor del entorno y
 
 ## Further Notes
 
-- El usuario solo tiene datos de CME en tiempo real. YM y MYM (CBOT) se rechazan por falta de cotización hasta que se suscriba.
-- El Riesgo es aproximado: no cuenta el deslizamiento ni las comisiones. Un stop no protege de un salto entre las 17:00 y las 18:00 ni en el fin de semana.
+- El usuario solo tiene datos de CME en tiempo real. YM, MYM y NDOW (CBOT) se rechazan por falta de cotización hasta que se suscriba.
+- El spread de un nano es mayor en proporción que el de su micro: el 21 de diciembre de 2026, a las 9:43 ET, NNQ 2.6 puntos y MNQ 0.5; NES 0.9 y MES 0.3. Un stop de pocos puntos lo nota.
+- El Riesgo es aproximado: no cuenta el deslizamiento ni las comisiones, que el diálogo enseña aparte. En un nano pesan: abrir y cerrar un NNQ cuesta unos $1.44 con el spread, y un stop a 40 puntos pierde $8. Un stop no protege de un salto entre las 17:00 y las 18:00 ni en el fin de semana.
 - El P&L del día es el de IB para toda la cuenta. IB decide cuándo empieza su día, que puede no ser las 18:00 ET.

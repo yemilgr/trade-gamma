@@ -12,7 +12,7 @@ ADR 0030 left continuous futures charted only. The user wants to open them long 
 
 ## Decision
 
-- Only **index futures** are traded: ES, MES, NQ, MNQ, RTY, M2K, YM and MYM, which settle in cash. The others stay charted only.
+- Only **index futures** are traded, which settle in cash: the S&P 500 (ES, MES, NES), the Nasdaq-100 (NQ, MNQ, NNQ), the Russell 2000 (RTY, M2K, N2K) and the Dow (YM, MYM, NDOW), each in its E-mini, micro and nano (added the same day: IB asks about $9,600 of margin for one MNQ, which a small account can't hold). The others stay charted only.
 - An Open goes to the front month the chart follows. A holding stays in its month at a roll: the app tells the user and never rolls or closes it. The chart draws only the holding of the month it follows; the old one is managed from the Account drawer.
 - The **Budget is counted in initial margin**, as IB's what-if order gives it for one contract. The second cap is IB's available funds, in place of the shares' buying power.
 - **Every Open of a future needs a stop**, whatever sizes it. Shares and options keep theirs optional.

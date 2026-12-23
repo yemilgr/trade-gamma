@@ -17,6 +17,7 @@ from .config import Config
 from .ib_conn import ib_end_time
 from .futures import (
     EXCHANGES,
+    SENT_DECIMALS,
     Month,
     first_session,
     front_month,
@@ -64,6 +65,7 @@ class FutureInfo(NamedTuple):
     and its sessions."""
 
     contract: Contract
+    # Of the price as it is quoted, which orders and candles are in
     min_tick: float
     multiplier: float
     name: str
@@ -318,14 +320,17 @@ class Contracts:
 
     @staticmethod
     def _info_of(details: ContractDetails) -> FutureInfo:
+        # 1, or 100 for a product quoted in cents, whose tick IB says in dollars
+        # (corn's is 0.0025, a quarter of a cent)
+        magnifier = details.priceMagnifier or 1
         return FutureInfo(
             details.contract,
-            details.minTick,
+            round(details.minTick * magnifier, SENT_DECIMALS),
             _multiplier(details.contract),
             details.longName,
             details.tradingSessions(),
             details.contractMonth or details.contract.lastTradeDateOrContractMonth[:6],
-            details.priceMagnifier or 1,
+            magnifier,
         )
 
     def known_future(self, symbol: str) -> FutureInfo | None:

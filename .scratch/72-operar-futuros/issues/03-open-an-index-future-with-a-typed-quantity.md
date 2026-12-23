@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] ES, MES, NQ, MNQ, RTY, M2K, YM and MYM are tradable, on both sides of the app; any other future is refused saying it's charted only, and a Buy Call / Buy Put on any future is refused
+- [ ] The four indices in their three sizes (ES, MES, NES; NQ, MNQ, NNQ; RTY, M2K, N2K; YM, MYM, NDOW) are tradable, by one list on each side of the app; the launcher finds the nanos and their charts open; any other future is refused saying it's charted only, and a Buy Call / Buy Put on any future is refused
 - [ ] The order goes to the front `FUT`, never to a `CONTFUT`; its legs are on the product's tick, GTC and with `outsideRth`, and the entry carries the Open's mark
 - [ ] The rules in the spec's order: Daily Loss Limit, opposite holding of the same product in any month, typed values, market open, entry price, stop and its side
-- [ ] NQ against MNQ, and the stock ES against ES1!, aren't opposite; adding the same way is allowed
+- [ ] NQ against MNQ, MNQ against NNQ, and the stock ES against ES1!, aren't opposite; adding the same way is allowed
 - [ ] Without a stop, typed or from the settings, it's refused, with a typed quantity too
 - [ ] Closed (17:00 to 18:00, weekend, IB's holidays) it's refused saying when it opens; at 20:00 ET it's sent with the order type set and an `STP` stop
 - [ ] The entry price only comes from a recent tick or a snapshot; with no quote, IB's reason is shown

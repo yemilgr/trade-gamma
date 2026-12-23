@@ -35,3 +35,6 @@ data/
 
 # tradingview/: the built extension
 tradingview/dist/
+
+# What the probes of IB answer: they show the account's balances
+.scratch/*/results/
