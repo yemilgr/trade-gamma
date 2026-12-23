@@ -14,4 +14,15 @@
 - [ ] Partial close, quantity changed and take profit added with a trail active
 - [ ] Pre-market and after hours with shares
 - [ ] `Hand to IB`, and whether its line follows IB's own moves
-- [ ] `docs/ARCHITECTURE.md`, `CLAUDE.md`, `README.md` and the shortcuts' help say what was built; ADR 0034's status and its "not checked" list are updated
+- [x] `docs/ARCHITECTURE.md`, `CLAUDE.md`, `README.md` and the shortcuts' help say what was built; ADR 0034's status and its "not checked" list are updated
+
+## Comments
+
+PAPER checks that the implementation couldn't do (no TWS), besides those above:
+
+- [ ] The desktop app's native dialog on quitting with an active trail: it shows, and `Cancel` keeps the app open
+- [ ] IB accepts the `%` `TRAIL` that `Hand to IB` sends
+- [ ] An option trailed by `ATR` or `Candles` on its premium for a long while: no pacing error from the history request made at each candle
+- [ ] Repeated changes of an Underlying stop's condition price: IB takes them, and the order keeps its condition
+- [ ] A rejected modification of a stop: whether IB leaves the order live or cancels it
+- [ ] The LIVE questions on screen: placing, editing, resuming and `Hand to IB`

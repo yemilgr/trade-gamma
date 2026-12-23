@@ -1,6 +1,6 @@
 # 34. The app moves a holding's trailing stop, over a real stop that rests at IB
 
-Date: 2026-12-23 · Status: accepted, not implemented yet · Spec 74 · Amends 0007 in "LIVE asks first" (once per trail, not per move), 0009 in "BE Trail sends a `TRAIL`", 0010 in "the trail shortcut sends a `TRAIL`" and 0026 in "a trailing stop has no form that works outside regular hours"
+Date: 2026-12-23 · Status: accepted, implemented; not checked against IB · Spec 74 · Amends 0007 in "LIVE asks first" (once per trail, not per move), 0009 in "BE Trail sends a `TRAIL`", 0010 in "the trail shortcut sends a `TRAIL`" and 0026 in "a trailing stop has no form that works outside regular hours"
 
 ## Context
 
@@ -14,7 +14,8 @@ The trailing stop was IB's `TRAIL`. The chart only knows where IB has moved it w
 - A stop moved in TWS while the app was away pauses the trail until the user resumes it.
 - The rule runs in the backend, on an interval of its own, so no chart needs to be open or stay on its interval.
 - LIVE asks once, when the trail is placed or edited, and says that the app will then move the stop by itself.
-- IB's `TRAIL` stays as something to convert to by hand (`Hand to IB`), for leaving the app closed.
+- IB's `TRAIL` stays as something to convert to by hand (`Hand to IB`), for leaving the app closed. Not for shares outside regular hours, where it would replace a stop that works with one that does not.
+- The price followed never contradicts the quote (an option's old print is not followed), and no sell stop is sent at or past the bid, nor a buy stop at or past the ask.
 
 ## Considered options
 
@@ -31,4 +32,11 @@ The trailing stop was IB's `TRAIL`. The chart only knows where IB has moved it w
 - Every path that cancels a stop and sends it again (0017, 0020) gives it a new order id: the trail belongs to the holding and has to follow the new order.
 - `Hand to IB` has the moment without a stop of 0017.
 - Outside regular hours the shares' stop is an `STP LMT` (0026) and may not fill.
-- **Not checked against IB**: changing one order's price as often as once a second for a long time, and doing it to an Underlying stop's condition.
+- **Not checked against IB**:
+  - changing one order's price as often as once a second for a long time;
+  - changing an Underlying stop's condition price again and again;
+  - whether IB cancels an order whose modification it rejects, which would leave no stop;
+  - whether IB accepts the `%` `TRAIL` that `Hand to IB` sends;
+  - the pacing of the history requests an option's candle trail makes at each candle;
+  - the desktop app's native warning on quitting;
+  - the LIVE questions as they look on screen.
