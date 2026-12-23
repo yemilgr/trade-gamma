@@ -24,7 +24,7 @@ import { detectorCharts, detectorContext, invalidatedCards, setupLines, type Tic
 import { setupWakes, unconfirmedEntry } from './setupWakes.ts'
 import { candleSession } from './time.ts'
 import type { TickersData } from './tickerData.ts'
-import type { AccountMessage, BookSample, Candle, Profile } from './types.ts'
+import type { AccountMessage, BookSample, Candle, Profile, TrailRow } from './types.ts'
 import type { ChartReplay } from './useReplay.ts'
 
 // How often the candles are looked at
@@ -49,6 +49,7 @@ type Args = {
   // What their states are told from
   fills: readonly FillMark[]
   account: AccountMessage | null
+  trails: readonly TrailRow[]
   tickers: TickersData
 }
 
@@ -125,13 +126,14 @@ export function useSetups(args: Args): Found {
       )
       // Not while replaying: the states stay as they were live
       if (!replay) {
-        const { fills, account, tickers } = latest.current
+        const { fills, account, trails, tickers } = latest.current
         const sources = detectorCharts(charts, false)
         const sourceOf = (symbol: string) => sources.find((chart) => chart.symbol === symbol)
         const facts: StateFacts = {
           now: now * 1000,
           fills,
           account,
+          trails,
           candlesOf: (symbol) => {
             const source = sourceOf(symbol)
             return source ? { candles: candlesOf(source.index), interval: source.interval } : null

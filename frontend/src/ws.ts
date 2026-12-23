@@ -19,6 +19,7 @@ import type {
   EntryQuoteMessage,
   ContractSpotMessage,
   InternalsMessage,
+  TrailNoticeMessage,
   TrailsMessage,
 } from './types.ts'
 
@@ -155,6 +156,7 @@ export function useBackendSocket(
       | FillMarkMessage
       | LogsMessage
       | InternalsMessage
+      | TrailNoticeMessage
       | TrailsMessage,
   ) => void,
   watchlist = false,

@@ -10,6 +10,7 @@ import {
   trailIntervalOf,
   trailRequestOf,
   trailsShown,
+  trailToast,
   typedValue,
   usesCandles,
 } from "./trail.ts";
@@ -34,6 +35,7 @@ const row = (over: Partial<TrailRow> = {}): TrailRow => ({
   distance: 1.2,
   quantity: 5,
   path: [[1000, 612.4]],
+  user_stop: 612.4,
   ...over,
 });
 
@@ -270,5 +272,17 @@ describe("handToIbRefusal (Hand to IB)", () => {
     expect(handToIbRefusal(row({ source: "underlying" }))).toBe(
       "IB has no trailing stop that moves an Underlying stop",
     );
+  });
+});
+
+describe("trailToast", () => {
+  const notice = (event: "started" | "paused" | "lost" | "resumed") =>
+    trailToast({ type: "trail_notice", con_id: 1, symbol: "SPY", event, text: "Trail on SPY paused" }, 3);
+
+  test("a pause and a lost price are errors, which nothing takes off screen; the rest are not", () => {
+    expect(notice("paused")).toEqual({ key: "trail:3", kind: "error", text: "Trail on SPY paused" });
+    expect(notice("lost").kind).toBe("error");
+    expect(notice("started").kind).toBe("info");
+    expect(notice("resumed").kind).toBe("info");
   });
 });

@@ -102,6 +102,7 @@ describe('fills', () => {
 
   test('say what was bought or sold, how many and at what price', () => {
     expect(fillText(filled())).toBe('Bought 10 SPY @ 598.42')
+    expect(fillText(filled({ action: 'SELL', trailing: true }))).toBe('Trailing stop filled: sold 10 SPY @ 598.42')
     expect(
       fillText(
         filled({

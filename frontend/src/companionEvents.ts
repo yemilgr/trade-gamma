@@ -78,12 +78,20 @@ function exitOf(order: OrderRow, row: PositionRow): { kind: 'stop' | 'target'; p
 /** When a holding's price gets near its stop or its take profit. */
 export class Proximity {
   private near = new Set<string>()
+  // Where each trailed stop was, to tell its own moves from the price's
+  private trailed = new Map<string, number>()
 
   /**
    * The exits the price entered the last 20 % of the way to. priceOf gives a
    * ticker's live price; an option, or a ticker with none, goes by the account's.
+   * A stop of a holding with a Managed Trail (`trails`) that got near by the
+   * trail moving it (spec 74) wakes nothing.
    */
-  look(account: AccountMessage | null, priceOf: (symbol: string) => number | null): Happened[] {
+  look(
+    account: AccountMessage | null,
+    priceOf: (symbol: string) => number | null,
+    trails: readonly { con_id: number }[] = [],
+  ): Happened[] {
     if (!account?.available || account.stale) return []
     const near = new Set<string>()
     const entered: Happened[] = []
@@ -99,12 +107,16 @@ export class Proximity {
         if (order.parent_id !== null && parents.has(order.parent_id)) continue
         const exit = exitOf(order, row)
         if (!exit) continue
+        // A trailed holding's stops are one: the app sends them again under new ids
+        const trailed = exit.kind === 'stop' && trails.some((trail) => trail.con_id === row.id)
+        const id = trailed ? `${row.id}:trail` : `${row.id}:${order.id}`
+        const before = trailed ? this.trailed.get(id) : undefined
+        if (trailed) this.trailed.set(id, exit.price)
         const way = Math.abs(exit.price - row.avg_price)
         if (way === 0 || Math.abs(price - exit.price) > way * NEAR + 1e-9) continue
         // A trailing stop moves: it is the same order, near still
-        const id = `${row.id}:${order.id}`
         near.add(id)
-        if (this.near.has(id)) continue
+        if (this.near.has(id) || (before !== undefined && before !== exit.price)) continue
         const name = exit.kind === 'stop' ? 'stop' : 'take profit'
         entered.push({
           symbol,
@@ -119,6 +131,7 @@ export class Proximity {
 
   reset() {
     this.near.clear()
+    this.trailed.clear()
   }
 }
 

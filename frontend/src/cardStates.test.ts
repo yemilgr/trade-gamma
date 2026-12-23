@@ -234,6 +234,18 @@ describe('a management card', () => {
     expect(stateOf(move(null), moved(599))).toBe('followed')
   })
 
+  it('Move stop is not followed by a trail’s move, only by where the user put its stop', () => {
+    const trailed = (userStop: number, orderStop: number) =>
+      facts('10:05', {
+        account: account([holding(100)], [stopOrder(orderStop)]),
+        trails: [{ con_id: 1, user_stop: userStop }],
+      })
+    // The trail took the stop where the card proposed it
+    expect(stateOf(move(), trailed(590, 599.5))).toBe('active')
+    // The user dragged it there, wherever the trail has it since
+    expect(stateOf(move(), trailed(599.5, 601))).toBe('followed')
+  })
+
   it('Move stop of an option goes by the underlying stop', () => {
     const call = { sec_type: 'OPT', expiry: '20261216', strike: 600, right: 'C' }
     const one = card('10:00', { action: 'Move stop', stop: 599.5, holding: 'QQQ 2026-12-16 600 C' })

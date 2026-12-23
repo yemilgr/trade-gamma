@@ -755,6 +755,7 @@ describe("a Managed Trail on the lines (spec 74)", () => {
     distance: 1.2,
     quantity: 2,
     path: [[0, 2.4]],
+    user_stop: 2.4,
     ...over,
   });
 

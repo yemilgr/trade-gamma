@@ -267,7 +267,7 @@ class Woken(Analysis):
 
 
 # How to read the holdings' exits, told in every request
-STOPS = """A stop or take profit's `price` is the price of what is held, an option's its premium. A stop with `underlying_at_or_below` or `underlying_at_or_above` instead sells the option once the underlying ticker is there: the holding has a stop, at a price of the ticker and never of the premium.
+STOPS = """A stop or take profit's `price` is the price of what is held, an option's its premium. A stop with `underlying_at_or_below` or `underlying_at_or_above` instead sells the option once the underlying ticker is there: the holding has a stop, at a price of the ticker and never of the premium. A stop with `trail` is moved by the app behind the price, only in the holding's favour, as `trail` says: a change of its price is not something the user did.
 """
 
 INSTRUCTIONS = f"""You are an intraday trading companion. You only advise: you cannot place, change or cancel orders.
@@ -470,8 +470,11 @@ class Companion:
         limits: Callable[[], Config],
         now: Callable[[], datetime],
         journal: Journal,
+        trails: Callable[[], list[dict]] = lambda: [],
     ):
         self.journal = journal
+        # The connected account's Managed Trails, as the pages see them
+        self.trails = trails
         self.engine = engine
         self.playbook = playbook
         self.account = account
@@ -763,7 +766,7 @@ class Companion:
 
     def _with_holdings(self, briefing: Briefing) -> Briefing:
         """The briefing with the ticker's holdings, whatever the page put there."""
-        holdings = holdings_of(self.account(), briefing.symbol)
+        holdings = holdings_of(self.account(), briefing.symbol, self.trails())
         missing = list(briefing.missing)
         if holdings is None:
             missing.append("Holdings: not available, so do not assume there are none")

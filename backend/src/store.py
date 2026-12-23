@@ -274,6 +274,7 @@ CREATE TABLE IF NOT EXISTS managed_trail (
     path TEXT NOT NULL,  -- JSON [[unix_s, price]], the stop's price since placed
     created_ms INTEGER NOT NULL,
     held_level REAL,  -- a dragged atr or candles trail: the level it must get past
+    user_stop REAL,  -- where the user last put the stop, the app's moves apart
     PRIMARY KEY (account, con_id)
 );
 CREATE TABLE IF NOT EXISTS kept_state (
@@ -1122,6 +1123,10 @@ class Store:
                     # A trail kept before it could be dragged by candles (spec 74)
                     if "held_level" not in {row[1] for row in db.execute("PRAGMA table_info(managed_trail)")}:
                         db.execute("ALTER TABLE managed_trail ADD COLUMN held_level REAL")
+                        db.commit()
+                    # ... or before it knew where the user had put the stop
+                    if "user_stop" not in {row[1] for row in db.execute("PRAGMA table_info(managed_trail)")}:
+                        db.execute("ALTER TABLE managed_trail ADD COLUMN user_stop REAL")
                         db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}

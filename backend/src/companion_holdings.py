@@ -24,7 +24,33 @@ def _price(row: dict) -> float | None:
     return round(row["avg_price"] * row["market_value"] / row["cost"], 4)
 
 
-def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
+def _how(trail: dict) -> dict:
+    """How a Managed Trail moves a stop (spec 74), in words."""
+    value, interval = trail["value"], trail["interval"]
+    extreme = "low" if trail["below"] else "high"
+    behind = {
+        "$": f"${value:,.2f}",
+        "%": f"{value:g}%",
+        "atr": f"{value:g}x the {interval} candle ATR",
+        "candles": f"at the {extreme} of the last {value:g} closed {interval} candles",
+    }[trail["mode"]]
+    state = trail["state"]
+    if state == "waiting":
+        state = f"waiting to start once the price reaches {trail['start_price']:,.2f}"
+    elif state == "paused":
+        state = "paused, not moving"
+    elif trail["lost"]:
+        state = "not moving: no price to follow"
+    follows = {"share": "share price", "premium": "premium", "underlying": "underlying"}
+    return {
+        "behind": behind,
+        "follows": f"the {follows[trail['source']]}",
+        "moves": f"at each {interval} candle close" if trail["move"] == "close" else "with the live price",
+        "state": state,
+    }
+
+
+def _exits(orders: list[dict], held: dict, trail: dict | None) -> tuple[list[dict], list[dict]]:
     """The stops and take profits on a holding. A leg of an entry still to
     fill (its parent is alive) protects nothing yet. An underlying stop has no
     `price`, which is the holding's own, but the underlying's (spec 69)."""
@@ -37,14 +63,18 @@ def _exits(orders: list[dict], held: dict) -> tuple[list[dict], list[dict]]:
         quantity = order["remaining"]
         kind = kind_of_row(order)
         if kind in ("stop", "trail"):
-            trailing = kind == "trail"
+            trailing = kind == "trail" or trail is not None
             stops.append({"price": order["stop"], "quantity": quantity, "trailing": trailing})
+            if trail is not None and kind == "stop":
+                stops[-1]["trail"] = _how(trail)
         elif kind == "underlying_stop":
             stop = order["underlying_stop"]
             side = "at_or_above" if stop["above"] else "at_or_below"
             stops.append(
-                {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": False}
+                {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": trail is not None}
             )
+            if trail is not None:
+                stops[-1]["trail"] = _how(trail)
         elif kind == "take_profit":
             price = order["limit"] if order["type"] == "LMT" else order["stop"]
             takes.append({"price": price, "quantity": quantity})
@@ -95,16 +125,18 @@ def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | N
     }
 
 
-def holdings_of(account: dict | None, symbol: str) -> list[dict] | None:
-    """What the account holds of a ticker, its options too; None while that
-    isn't known (nothing heard of the account, or IB dropped)."""
+def holdings_of(account: dict | None, symbol: str, trails: list[dict] = []) -> list[dict] | None:
+    """What the account holds of a ticker, its options too, their stops with
+    how the Managed Trails of `trails` move them; None while that isn't known
+    (nothing heard of the account, or IB dropped)."""
     if account is None or not account["available"] or account["stale"]:
         return None
     holdings = []
     for row in account["positions"]:
         if row["underlying"] != symbol or not row["qty"]:
             continue
-        stops, takes = _exits(account["orders"], row)
+        trail = next((one for one in trails if one["con_id"] == row["id"]), None)
+        stops, takes = _exits(account["orders"], row, trail)
         holdings.append(
             {
                 "contract": contract_name(row),

@@ -77,6 +77,10 @@ class Trail:
     wanted: float | None = field(default=None, metadata={"live": True})
     # The best price seen at or past the start of a waiting one
     reached: float | None = field(default=None, metadata={"live": True})
+    # Where the user last put the stop (placing, dragging or moving it in
+    # TWS): the app's own moves are not theirs, for the companion
+    user_stop: float | None = None
+    lost: bool = field(default=False, metadata={"live": True})  # told as lost
     sent_at: datetime | None = field(default=None, metadata={"live": True})
     failures: int = field(default=0, metadata={"live": True})
     moving: bool = field(default=False, metadata={"live": True})
@@ -144,6 +148,9 @@ class TrailEngine:
         # The market data line each trail holds, by account and conId
         self._lines: dict[tuple[str, int], tuple[Contract, Ticker, Callable]] = {}
         self._listeners: set[Callable[[dict], None]] = set()
+        # The trails' own stops by order id, to tell their fills by: one can
+        # come after its trail has ended
+        self._stops: dict[int, tuple[str, int]] = {}
         self._published: list = []
         # The account last connected: ib_async lists none while IB is gone,
         # and its trails are still drawn then
@@ -178,7 +185,10 @@ class TrailEngine:
 
     def interrupt(self):
         """IB is gone: no price is known until it sends one again."""
+        account = self._account()
         for trail in self._trails.values():
+            if trail.account == account:
+                self._lose(trail)
             trail.price = trail.wanted = trail.reached = None
         self.candles.reload()
         self._publish()
@@ -227,6 +237,7 @@ class TrailEngine:
                     ),
                     "quantity": trail.quantity,
                     "path": trail.path,
+                    "user_stop": trail.user_stop,
                 }
             )
         return rows
@@ -239,6 +250,53 @@ class TrailEngine:
         self._published = [row | {"path": list(row["path"])} for row in rows]
         for listener in list(self._listeners):
             listener({"type": "trails", "trails": rows})
+
+    # --- Notices ----------------------------------------------------------------
+
+    def trailed(self, order_id: int) -> bool:
+        """Whether an order is, or was until it ended, a trail's stop."""
+        return order_id in self._stops
+
+    def _watch(self, trail: Trail, stops):
+        for trade in stops:
+            if trade.order.orderId:
+                self._stops[trade.order.orderId] = (trail.account, trail.con_id)
+
+    def _unwatch(self, key: tuple[str, int]):
+        """The trail was taken away: what fills of its stop is not its doing."""
+        self._stops = {i: of for i, of in self._stops.items() if of != key}
+
+    def _tell(self, trail: Trail, event: str, text: str):
+        """A notice of what matters in a trail; its moves are none."""
+        item = self._item(trail.con_id)
+        name = trail.symbol
+        if item is not None and item.contract.secType == "OPT":
+            name += f" {item.contract.strike:g} {item.contract.right}"
+        message = {
+            "type": "trail_notice",
+            "con_id": trail.con_id,
+            "symbol": trail.symbol,
+            "event": event,
+            "text": f"Trail on {name}{text}",
+        }
+        for listener in list(self._listeners):
+            listener(message)
+
+    def _paused(self, trail: Trail):
+        stays = f"Its stop stays at {trail.stop:,.2f}"
+        why = {
+            "user": f" paused by you. {stays}",
+            "moved": f" paused: its stop was moved. It is at {trail.stop:,.2f}",
+            "rejected": f" paused: IB turned down {MAX_FAILURES} changes. {stays}",
+        }
+        self._tell(trail, "paused", why[trail.pause_reason])
+
+    def _lose(self, trail: Trail):
+        """The price it follows is gone; told once, and not of a paused one."""
+        if trail.price is None or trail.state == "paused":
+            return
+        trail.lost = True
+        self._tell(trail, "lost", f": price lost. Its stop stays at {trail.stop:,.2f}")
 
     # --- What the user asks -----------------------------------------------------
 
@@ -364,6 +422,7 @@ class TrailEngine:
             state="trailing" if how["start_price"] is None else "waiting",
             pause_reason=None,
             last_sent=price,
+            user_stop=price,
             path=[[int(self.now().timestamp()), price]],
             created_ms=int(self.now().timestamp() * 1000),
             quantity=self._size(
@@ -372,6 +431,7 @@ class TrailEngine:
             **how,
         )
         self._trails[trail.account, con_id] = trail
+        self._watch(trail, self.closer.trail_stops(con_id, how["source"] == "underlying"))
         await self._attach(trail)
         await self._save(trail.account, con_id)
         return trail
@@ -410,7 +470,7 @@ class TrailEngine:
                     value = await self._dragged_value(trail, mode, price)
                 trail.mode, trail.value = mode, value
                 trail.interval, trail.move = interval, move
-                before = trail.stop
+                before, trail.user_stop = trail.stop, price
                 self._moved_to(trail, price)
                 self._hold(trail, before)
             else:
@@ -440,7 +500,7 @@ class TrailEngine:
             underlying = trail.source == "underlying"
             price = await self.closer.drag_trail_stop(con_id, price, None, underlying)
             trail.value = await self._dragged_value(trail, trail.mode, price)
-            before = trail.stop
+            before, trail.user_stop = trail.stop, price
             self._moved_to(trail, price)
             self._hold(trail, before)
             trail.wanted = None
@@ -453,6 +513,7 @@ class TrailEngine:
         if trail.state != "paused":
             trail.state, trail.pause_reason = "paused", "user"
             trail.wanted = trail.reached = None
+            self._paused(trail)
             await self._save(trail.account, con_id)
             self._publish()
         return {"state": trail.state}
@@ -470,12 +531,15 @@ class TrailEngine:
             if len(set(prices)) > 1:
                 price = await self.closer.drag_trail_stop(con_id, price, None, underlying)
             self._moved_to(trail, price)
+            was_paused = trail.state == "paused"
             trail.state = "trailing" if trail.start_price is None else "waiting"
             # Trailing again from a stop moved elsewhere: no drag holds it
             if trail.pause_reason == "moved":
                 trail.held_level = None
             trail.pause_reason = None
             trail.failures, trail.wanted = 0, None
+            if was_paused:
+                self._tell(trail, "resumed", " resumed")
             await self._save(trail.account, con_id)
         self._publish()
         return {"state": trail.state}
@@ -493,6 +557,7 @@ class TrailEngine:
 
     async def end(self, con_id: int):
         trail = self._trail(con_id)
+        self._unwatch((trail.account, con_id))
         await self._end(trail.account, con_id)
 
     def replaced(self, con_id: int):
@@ -500,6 +565,7 @@ class TrailEngine:
         key = (self._account(), con_id)
         if self._trails.pop(key, None) is None:
             return
+        self._unwatch(key)
         self._release(key)
         self._spawn(self._save(*key), self._writes)
         self._publish()
@@ -543,6 +609,7 @@ class TrailEngine:
             trail.price = trail.wanted = trail.reached = None
             return
         if not self.ib.isConnected() or not getattr(self.ib, "upstream_available", True):
+            self._lose(trail)
             trail.price = trail.wanted = trail.reached = None
             return
         # Nothing is concluded from an account not yet heard whole, nor while
@@ -563,6 +630,11 @@ class TrailEngine:
             await self._end(*key)
             return
         trail.quantity = self._size(stops)
+        self._watch(trail, stops)
+        if trail.lost and trail.price is not None:
+            trail.lost = False
+            if trail.state != "paused":
+                self._tell(trail, "resumed", ": following the price again")
         if await self._follow_stop(trail, [_stop_price(trail, t.order) for t in stops]):
             return
         if underlying and await self._asleep(trail):
@@ -600,6 +672,7 @@ class TrailEngine:
         others = [p for p in prices if p != trail.stop]
         if not others:
             return False
+        moved = False
         if trail.state == "paused":
             price = max(prices) if trail.below else min(prices)
             if price == trail.stop:
@@ -608,9 +681,14 @@ class TrailEngine:
             price = others[0]
             # IB can take a change after it was given up on: the app's still
             if any(p != trail.last_sent for p in others):
+                moved = True
                 trail.state, trail.pause_reason = "paused", "moved"
                 log.info("Trail on %s paused: its stop was moved to %s", trail.symbol, price)
+        if price != trail.last_sent:
+            trail.user_stop = price
         self._moved_to(trail, price)
+        if moved:
+            self._paused(trail)
         trail.wanted = None
         await self._save(trail.account, trail.con_id)
         return True
@@ -625,6 +703,7 @@ class TrailEngine:
         if trail.state != "waiting" or trail.reached is None:
             return
         trail.since, trail.held_level = self.now(), None
+        self._tell(trail, "started", f" started: the price reached {trail.start_price:,.2f}")
         # One that moves at the close waits for the next
         trail.wanted = self._level(trail, trail.reached) if trail.move == "live" else None
         trail.state, trail.start_price, trail.reached = "trailing", None, None
@@ -744,6 +823,7 @@ class TrailEngine:
             log.warning("Trail on %s: %s", trail.symbol, refused)
             if trail.failures >= MAX_FAILURES:
                 trail.state, trail.pause_reason = "paused", "rejected"
+                self._paused(trail)
                 await self._save(*key)
         except ConnectionError as error:
             log.warning("Trail on %s: %s", trail.symbol, error)

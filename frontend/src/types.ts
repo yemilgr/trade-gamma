@@ -476,15 +476,27 @@ export type TrailRow = {
   distance: number | null
   quantity: number
   path: [number, number][]
+  // Where the user last put the stop, the trail's own moves apart
+  user_stop: number | null
 }
 
 export type TrailsMessage = { type: 'trails'; trails: TrailRow[] }
+
+// What matters in a trail; `text` is said as it comes
+export type TrailNoticeMessage = {
+  type: 'trail_notice'
+  con_id: number
+  symbol: string
+  event: 'started' | 'paused' | 'lost' | 'resumed'
+  text: string
+}
 
 // As a stop's preview, with the value and distance the trail would trail by
 export type TrailPreview = ProtectPreview & { value?: number | null; start_price?: number | null }
 
 export type ServerMessage =
   | TrailsMessage
+  | TrailNoticeMessage
   | LoadedMessage
   | OrderRejectedMessage
   | OrderDelayedMessage

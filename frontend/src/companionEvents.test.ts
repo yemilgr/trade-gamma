@@ -144,6 +144,26 @@ describe('Proximity', () => {
     expect(new Proximity().look(trailed, () => 611.9)).toHaveLength(1)
   })
 
+  it('is not woken by a trail that moves its own stop near the price', () => {
+    const proximity = new Proximity()
+    const trails = [{ con_id: 1 }]
+    const at = (stop: number) => account([position()], [order({ type: 'STP', stop })])
+    expect(proximity.look(at(590), () => 609, trails)).toEqual([])
+    // The trail takes the stop up to under the price: its doing, not the price's
+    expect(proximity.look(at(608), () => 609, trails)).toEqual([])
+    expect(proximity.look(at(608), () => 609, trails)).toEqual([])
+    // Away and back with the stop where it was: the price came to it
+    expect(proximity.look(at(608), () => 620, trails)).toEqual([])
+    expect(proximity.look(at(608), () => 609, trails)).toHaveLength(1)
+  })
+
+  it('takes a stop moved near the price with no trail for news', () => {
+    const proximity = new Proximity()
+    const at = (stop: number) => account([position()], [order({ type: 'STP', stop })])
+    expect(proximity.look(at(590), () => 609)).toEqual([])
+    expect(proximity.look(at(608), () => 609)).toHaveLength(1)
+  })
+
   it("uses an option's own price, not its ticker's", () => {
     // Bought at 4, now at 3.2: 80 % of the way to a stop of 3
     const option = position({ sec_type: 'OPT', avg_price: 4, cost: 800, market_value: 640, qty: 2 })

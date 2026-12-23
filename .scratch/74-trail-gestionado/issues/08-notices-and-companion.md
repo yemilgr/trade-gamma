@@ -6,6 +6,6 @@
 
 **Status:** ready-for-agent
 
-- [ ] A notice when it starts, pauses (with why), loses the price, resumes and fills; none for each move
-- [ ] A move of the trail neither wakes the companion nor counts in its journal as the user moving the stop
-- [ ] The companion's briefing says the stop is trailing and how
+- [x] A notice when it starts, pauses (with why), loses the price, resumes and fills; none for each move
+- [x] A move of the trail neither wakes the companion nor counts in its journal as the user moving the stop
+- [x] The companion's briefing says the stop is trailing and how

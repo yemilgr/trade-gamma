@@ -413,6 +413,8 @@ def create_app(
         lambda: settings.effective,
         now,
         journal,
+        # The engine is made below
+        trails=lambda: trails.rows(),
     )
     market_clock = MarketClock(contracts, MARKET_CLOCK, now)
     closer = Closer(
@@ -555,6 +557,8 @@ def create_app(
         account.held,
         underlying_price,
         contracts.future_info,
+        # The engine is made below
+        trailed=lambda order_id: trails.trailed(order_id),
     )
     # The executions IB sends no event for (TWS's, another client's) are in its answers
     account.on_executions = fills.catch_up

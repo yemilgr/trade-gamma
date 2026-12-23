@@ -77,6 +77,7 @@ class Fills:
         held: Callable[[], set[int] | None] = lambda: None,
         underlying_price: Callable[[str, datetime], Awaitable[float | None]] | None = None,
         future_info: Callable[[Contract], FutureInfo | None] = lambda contract: None,
+        trailed: Callable[[int], bool] = lambda order_id: False,
     ):
         self.ib = ib
         self.account = account
@@ -90,6 +91,8 @@ class Fills:
         self.underlying_price = underlying_price
         # What IB has said of a future month, None if it hasn't
         self.future_info = future_info
+        # Whether an order is a Managed Trail's stop (spec 74)
+        self.trailed = trailed
         # That price for each order and contract, asked once for all its pieces
         self._prices: dict[tuple, asyncio.Task] = {}
         # One execution is recorded and told at a time, so an order's marks go out in order
@@ -265,5 +268,7 @@ class Fills:
                 "action": action,
                 "shares": shares,
                 "price": price,
+                # The popup says it was the trail that sold (or bought back)
+                **({"trailing": True} if self.trailed(order_id) else {}),
             }
         )

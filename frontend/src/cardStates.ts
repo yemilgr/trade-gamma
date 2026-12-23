@@ -9,7 +9,7 @@ import type { FillMark } from './fillMarks.ts'
 import { isContinuous, rootOf } from './futures.ts'
 import type { Interval } from './interval.ts'
 import { candleEnd, dayET, minuteET, timeET } from './time.ts'
-import type { AccountMessage, Candle, OrderRow, PositionRow } from './types.ts'
+import type { AccountMessage, Candle, OrderRow, PositionRow, TrailRow } from './types.ts'
 
 export type CardState =
   | 'active'
@@ -32,6 +32,8 @@ export type StateFacts = {
   price: (symbol: string) => number | null
   // When each card's invalidation held (Unix seconds), by its id
   invalidated: ReadonlyMap<string, number>
+  // The Managed Trails (spec 74): their moves are not the user's
+  trails?: readonly Pick<TrailRow, 'con_id' | 'user_stop'>[]
 }
 
 type Account = { positions: readonly PositionRow[]; orders: readonly OrderRow[] }
@@ -151,16 +153,20 @@ function entryEnds(
 const sameHolding = (a: string | null | undefined, b: string | null | undefined) => !a || !b || a === b
 
 // Whether a stop of one of the holdings is within margin of the one the card
-// proposes; one with no price was at the average, which isn't recorded
+// proposes; one with no price was at the average, which isn't recorded. Of a
+// trailed holding it is where the user last put the stop that counts
 function stopMoved(card: RecommendationCard, facts: StateFacts, account: Account, held: PositionRow[]): boolean {
   const atr = facts.atr(card.symbol)
   const margin = atr === null ? 0.01 : PLAYBOOK.margin * atr
   return held.some((row) => {
     const proposed = card.stop ?? row.avg_price
+    const reached = (price: number | null) => price !== null && Math.abs(price - proposed) <= margin + 1e-9
+    const trail = facts.trails?.find((one) => one.con_id === row.id)
+    if (trail) return reached(trail.user_stop)
     return account.orders.some((order) => {
       if (order.con_id !== row.id || order.side !== (row.qty > 0 ? 'SELL' : 'BUY')) return false
       const price = order.underlying_stop?.price ?? (STOP_TYPES.includes(order.type) ? order.stop : null)
-      return price !== null && Math.abs(price - proposed) <= margin + 1e-9
+      return reached(price)
     })
   })
 }

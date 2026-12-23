@@ -262,7 +262,7 @@ import {
   type TickersData,
 } from './tickerData.ts'
 import { TrailDialog } from './components/TrailDialog.tsx'
-import { chosenInterval, readTrailSettings, trailIntervalOf, trailRequestOf, typedStart, type TrailRequest } from './trail.ts'
+import { chosenInterval, readTrailSettings, trailIntervalOf, trailRequestOf, typedStart, trailToast, type TrailRequest } from './trail.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
@@ -1637,6 +1637,7 @@ function App() {
     status: replaying ? null : heard,
     replaying,
     account,
+    trails,
     charts: reports,
     configs: layout.charts,
     active,
@@ -1668,6 +1669,7 @@ function App() {
     cards: companion.cards,
     fills: fillMarks,
     account,
+    trails,
     tickers,
   })
   // After the machine slept, or the page was out of sight a while, the charts
@@ -1721,6 +1723,10 @@ function App() {
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'trails') setTrails(message.trails)
+    else if (message.type === 'trail_notice') {
+      const serial = fillSerial.current++
+      setToasts((shown) => toastsAfter(shown, trailToast(message, serial)))
+    }
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'chain_quotes') setChainQuotes(message)
     else if (message.type === 'candle') {

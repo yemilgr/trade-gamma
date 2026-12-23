@@ -94,6 +94,8 @@ export type OrderFilledMessage = {
   action: 'BUY' | 'SELL'
   shares: number
   price: number
+  // It was a Managed Trail's stop (spec 74)
+  trailing?: boolean
 }
 
 export function isOrderFilled(message: { type: string }): message is OrderFilledMessage {
@@ -103,7 +105,8 @@ export function isOrderFilled(message: { type: string }): message is OrderFilled
 /** The popup's text, in English: `Bought 10 SPY @ 598.42`, `Sold 1 QQQ 06 Nov 26 670 C @ 1.73`. */
 export function fillText(fill: OrderFilledMessage): string {
   const verb = fill.action === 'BUY' ? 'Bought' : 'Sold'
-  return `${verb} ${formatQty(fill.shares)} ${instrumentName(fill)} @ ${formatPrice(fill.price)}`
+  const said = `${verb} ${formatQty(fill.shares)} ${instrumentName(fill)} @ ${formatPrice(fill.price)}`
+  return fill.trailing ? `Trailing stop filled: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said
 }
 
 /** The fill as a popup; `serial` tells apart the fills of one order that come apart. */

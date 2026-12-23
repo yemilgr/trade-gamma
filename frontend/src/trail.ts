@@ -5,7 +5,8 @@
 
 import type { Interval } from './interval.ts'
 import { prefs } from './prefs.ts'
-import type { TrailMode, TrailRow } from './types.ts'
+import type { Toast } from './toasts.ts'
+import type { TrailMode, TrailNoticeMessage, TrailRow } from './types.ts'
 
 /** Whether a trail trails at once or from a price on the profit side. */
 export type TrailStart = 'now' | 'price'
@@ -255,4 +256,10 @@ export function handToIbRefusal(trail: TrailRow): string | null {
   if (trail.source === "underlying") return "IB has no trailing stop that moves an Underlying stop";
   if (trail.start_price !== null) return "Hand to IB is offered once the trail has started";
   return null;
+}
+
+/** A trail's notice as a popup: a pause or a lost price stays among the errors. */
+export function trailToast(notice: TrailNoticeMessage, serial: number): Toast {
+  const kind = notice.event === 'paused' || notice.event === 'lost' ? 'error' : 'info'
+  return { key: `trail:${serial}`, kind, text: notice.text }
 }

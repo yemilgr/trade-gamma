@@ -55,7 +55,7 @@ import type { LoadedState } from './loaded.ts'
 import type { Hours } from './marketStatus.ts'
 import type { TickersData } from './tickerData.ts'
 import { dateET } from './time.ts'
-import type { AccountMessage, BookSample, Candle } from './types.ts'
+import type { AccountMessage, BookSample, Candle, TrailRow } from './types.ts'
 import type { ConnectionStatus } from './ws.ts'
 
 // How often what waits is asked
@@ -67,6 +67,8 @@ type Args = {
   // The backend's status as last heard
   status: ConnectionStatus | null
   account: AccountMessage | null
+  // The Managed Trails: a stop they move wakes nothing
+  trails: readonly TrailRow[]
   // What the layout's charts show and their configs, by their place, and the active one's
   charts: readonly (ShownChart | undefined)[]
   configs: readonly ChartConfig[]
@@ -238,7 +240,7 @@ export function useCompanion(args: Args) {
     const now = Date.now()
     if (!on || !inSession(now)) return
     const priceOf = (ticker: string) => args.tickers[ticker]?.spot ?? null
-    for (const near of proximity.look(args.account, priceOf)) queue.current.add(near, now)
+    for (const near of proximity.look(args.account, priceOf, args.trails)) queue.current.add(near, now)
     for (const hour of s4Wakes(args.account, now)) queue.current.add(hour, now)
     if (autoBusy.current) return
     const waiting = queue.current
