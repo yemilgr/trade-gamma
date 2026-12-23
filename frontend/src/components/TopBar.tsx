@@ -1,5 +1,5 @@
 import type { AlertPrefs } from '../alerts.ts'
-import type { GexLayers } from '../gexLayers.ts'
+import type { GexLayers, MetricChoice } from '../gexLayers.ts'
 import type { IndicatorLayers } from '../indicatorLayers.ts'
 import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indicators.ts'
 import type { RvolMode } from '../rvolMode.ts'
@@ -90,7 +90,7 @@ type Props = {
   onReplay: () => void
   onProfile: (label: string) => void
   onInterval: (interval: Interval) => void
-  onMetric: (metric: Metric, composite: boolean) => void
+  onMetric: (choice: MetricChoice) => void
   onGexLayers: (layers: GexLayers) => void
   onLayers: (layers: Layers) => void
   onIndicatorLayers: (layers: IndicatorLayers) => void

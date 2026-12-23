@@ -3,7 +3,7 @@ import type { GexLayers } from '../gexLayers.ts'
 import type { MetricProfile, Profile } from '../types.ts'
 import { gexLevels, hasAxisLabel, hasPill } from './levels.ts'
 
-const ALL_ON: GexLayers = { bars: true, composite: false, majors: [true, true], zeroGamma: true, expectedMove: true }
+const ALL_ON: GexLayers = { bars: true, composite: false, metricOff: false, majors: [true, true], zeroGamma: true, expectedMove: true }
 
 const VOL: MetricProfile = {
   bars: [],
@@ -64,6 +64,10 @@ describe('the lines of the GEX layers on', () => {
       'VOL− 0DTE 755',
       'VOL+ 1DTE 770',
     ])
+  })
+
+  test('only the expected move with both metrics off', () => {
+    expect(labels({ ...ALL_ON, metricOff: true })).toEqual(['EM 0DTE +3.92', 'EM 0DTE −3.92'])
   })
 
   test('the bars being off leaves the lines alone', () => {

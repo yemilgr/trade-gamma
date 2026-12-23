@@ -169,10 +169,11 @@ export function useAlerts({
     if (!inSession(symbol, now)) return
     const source = sourceChart(watched, symbol)
     if (!source) return
-    const { metric, gex: { composite } } = configs[source.index]
+    const { metric, gex: { composite, metricOff } } = configs[source.index]
     const orMinutes = configs[source.index].orMinutes
     const { latestSession } = charts[source.index]!
-    const gex = alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
+    // With both metrics off its levels aren't on the chart, so none is alerted of
+    const gex = metricOff ? null : alertGex(source, tickers[symbol]?.profile, metric, latestSession, loaded)
     const candle = candleLevels.of(prefs, source, orMinutes, () => candlesOf(source.index), now)
     const levels = alertLevels(prefs, { drawings: drawingsOf[symbol], gex: gex && { ...gex, composite }, candle })
     const crossed = crossings.price(symbol, price, levels, now)

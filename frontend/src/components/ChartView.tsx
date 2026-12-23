@@ -806,14 +806,16 @@ export function ChartView({
   const snapshotAt = frozen && !replaying && shownProfile ? Date.parse(shownProfile.ts) / 1000 : null
   // The GEX profile is of the day's levels: not drawn on daily candles
   const gexHidden = overlaysHidden || (loaded?.interval ?? requested.interval) === '1d'
-  const bars = shownProfile && !gexHidden ? shownProfile.metrics[metric].bars : NO_BARS
+  // Nothing of a metric is drawn with both off; the expected move still is
+  const metricHidden = gexHidden || gexLayers.metricOff
+  const bars = shownProfile && !metricHidden ? shownProfile.metrics[metric].bars : NO_BARS
   const strikes = shownProfile && !gexHidden ? shownProfile.strikes : NO_STRIKES
   const composite = useMemo(
     () =>
-      gexLayers.composite && shownProfile && !gexHidden
+      gexLayers.composite && shownProfile && !metricHidden
         ? { VOL: shownProfile.metrics.VOL.bars, OI: shownProfile.metrics.OI.bars }
         : null,
-    [gexLayers.composite, shownProfile, gexHidden],
+    [gexLayers.composite, shownProfile, metricHidden],
   )
   // The same array until the levels change, so the chart doesn't redraw its
   // price lines on each spot
@@ -877,7 +879,7 @@ export function ChartView({
     shownProfile?.data_mode === 'frozen' && 'close',
     shownProfile && shownProfile.discarded > 0 && `discarded: ${shownProfile.discarded}`,
     // With composite bars, each metric that has none
-    ...(shownProfile && !gexHidden ? (composite ? METRICS : [metric]) : []).map(
+    ...(shownProfile && !metricHidden ? (composite ? METRICS : [metric]) : []).map(
       (each) => !shownProfile!.metrics[each].bars.some((bar) => bar.net !== 0) && `no ${each} data`,
     ),
   ]
@@ -1385,7 +1387,7 @@ export function ChartView({
         loadButtons={inContract || idle || replaying || future ? NO_BUTTONS : loadButtons}
         onLoadButton={(button) => onToggleLoaded(buttonSymbol, button.kind, !button.on)}
         atrChip={inContract ? null : atrChip}
-        netGex={inContract || gexHidden ? null : netGex}
+        netGex={inContract || metricHidden ? null : netGex}
         netGexMetric={composite ? metric : null}
         levels={majors}
         maximize={maximize}

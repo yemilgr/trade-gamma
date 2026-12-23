@@ -8,6 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 const AT_FIRST: GexLayers = {
   bars: true,
   composite: false,
+  metricOff: false,
   majors: [true, true],
   zeroGamma: true,
   expectedMove: true,
@@ -19,6 +20,7 @@ describe('the GEX layers kept in the browser', () => {
     const layers: GexLayers = {
       bars: false,
       composite: true,
+      metricOff: false,
       majors: [true, false],
       zeroGamma: false,
       expectedMove: true,
@@ -51,6 +53,11 @@ describe('the GEX layers kept in the browser', () => {
     expect(loadGexLayers().composite).toBe(false)
   })
 
+  test('with both metrics off, never composite', () => {
+    stubStorage({ 'trade-gamma.gex-layers': '{"metricOff":true,"composite":true}' })
+    expect(loadGexLayers()).toEqual({ ...AT_FIRST, metricOff: true })
+  })
+
   test('as at first, and nothing fails, if the browser keeps nothing', () => {
     stubStorage('throws')
     expect(loadGexLayers()).toEqual(AT_FIRST)
@@ -59,17 +66,28 @@ describe('the GEX layers kept in the browser', () => {
 })
 
 describe('the metric buttons', () => {
+  const vol = { metric: 'VOL', composite: false, off: false } as const
+  const oi = { metric: 'OI', composite: false, off: false } as const
+  const both = { metric: 'VOL', composite: true, off: false } as const
+
   test('with both, the metric is VOL, whichever was on first', () => {
-    expect(pressMetric('VOL', false, 'OI')).toEqual({ metric: 'VOL', composite: true })
-    expect(pressMetric('OI', false, 'VOL')).toEqual({ metric: 'VOL', composite: true })
+    expect(pressMetric(vol, 'OI')).toEqual(both)
+    expect(pressMetric(oi, 'VOL')).toEqual(both)
   })
 
   test('with both, the one pressed goes and the other is left', () => {
-    expect(pressMetric('VOL', true, 'VOL')).toEqual({ metric: 'OI', composite: false })
-    expect(pressMetric('VOL', true, 'OI')).toEqual({ metric: 'VOL', composite: false })
+    expect(pressMetric(both, 'VOL')).toEqual(oi)
+    expect(pressMetric(both, 'OI')).toEqual(vol)
   })
 
-  test('the only one pressed stays', () => {
-    expect(pressMetric('OI', false, 'OI')).toEqual({ metric: 'OI', composite: false })
+  test('the only one on goes off, and the chart keeps it as its metric', () => {
+    expect(pressMetric(vol, 'VOL')).toEqual({ ...vol, off: true })
+    expect(pressMetric(oi, 'OI')).toEqual({ ...oi, off: true })
+  })
+
+  test('with both off, the one pressed comes back alone', () => {
+    expect(pressMetric({ ...vol, off: true }, 'OI')).toEqual(oi)
+    expect(pressMetric({ ...oi, off: true }, 'OI')).toEqual(oi)
+    expect(pressMetric({ ...oi, off: true }, 'VOL')).toEqual(vol)
   })
 })

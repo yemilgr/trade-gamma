@@ -10,6 +10,9 @@ export type GexLayers = {
   // Both metrics are chosen: the bars show VOL and OI at once, a segment each.
   // Off unless turned on
   composite: boolean
+  // Neither metric is chosen: nothing of one is drawn, nor alerted of. The
+  // chart's metric keeps the last one, for what needs one. Never with composite
+  metricOff: boolean
   // The 1st expiration's and the 2nd's
   majors: [boolean, boolean]
   zeroGamma: boolean
@@ -19,20 +22,22 @@ export type GexLayers = {
 // The kept state's key (ADR 0013)
 const KEY = 'gex-layers'
 
+// Which metrics the menu's buttons have on: metric's, both (composite) or
+// neither (off)
+export type MetricChoice = { metric: Metric; composite: boolean; off: boolean }
+
 /**
- * The metrics once the menu's button of one of them is pressed. VOL and OI can
- * both be on, for composite bars: then the metric is VOL, whichever was on
- * first, so what is of one metric (the net GEX, the companion) doesn't depend
- * on the order of the presses. With both, the one pressed goes. One is always
- * on.
+ * The choice once the menu's button of a metric is pressed, which turns it on
+ * or off. VOL and OI can both be on, for composite bars: then the metric is
+ * VOL, whichever was on first, so what is of one metric (the net GEX, the
+ * companion) doesn't depend on the order of the presses. Both can be off.
  */
-export function pressMetric(
-  metric: Metric,
-  composite: boolean,
-  pressed: Metric,
-): { metric: Metric; composite: boolean } {
-  if (composite) return { metric: pressed === 'VOL' ? 'OI' : 'VOL', composite: false }
-  return pressed === metric ? { metric, composite: false } : { metric: 'VOL', composite: true }
+export function pressMetric({ metric, composite, off }: MetricChoice, pressed: Metric): MetricChoice {
+  if (off) return { metric: pressed, composite: false, off: false }
+  if (composite) return { metric: pressed === 'VOL' ? 'OI' : 'VOL', composite: false, off: false }
+  return pressed === metric
+    ? { metric, composite: false, off: true }
+    : { metric: 'VOL', composite: true, off: false }
 }
 
 /**
@@ -51,7 +56,8 @@ export function gexLayersOf(value: unknown): GexLayers {
   const majors = Array.isArray(kept?.majors) ? kept.majors : []
   return {
     bars: on(kept?.bars),
-    composite: kept?.composite === true,
+    composite: kept?.composite === true && kept.metricOff !== true,
+    metricOff: kept?.metricOff === true,
     majors: [on(majors[0]), on(majors[1])],
     zeroGamma: on(kept?.zeroGamma),
     expectedMove: on(kept?.expectedMove),

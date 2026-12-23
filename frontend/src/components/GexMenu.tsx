@@ -1,4 +1,4 @@
-import { pressMetric, type GexLayers } from '../gexLayers.ts'
+import { pressMetric, type GexLayers, type MetricChoice } from '../gexLayers.ts'
 import { METRICS, type Metric } from '../types.ts'
 import { GexGlyph } from './icons.tsx'
 import { LineSample, Menu, MenuSwitch } from './Menu.tsx'
@@ -29,8 +29,8 @@ type Props = {
   // A replay (spec 64) chooses the profile by its clock
   replaying: boolean
   onProfile: (label: string) => void
-  // The chosen metric and whether both are on, as a press of their buttons leaves them
-  onMetric: (metric: Metric, composite: boolean) => void
+  // The metrics on, as a press of their buttons leaves them
+  onMetric: (choice: MetricChoice) => void
   onLayers: (layers: GexLayers) => void
 }
 
@@ -54,7 +54,7 @@ export function GexMenu({
       label="gex"
       icon={<GexGlyph />}
       title="GEX"
-      summary={`${layers.composite ? METRICS.join('+') : metric} · ${replaying ? 'replay' : profileLabel || 'latest'}`}
+      summary={`${layers.metricOff ? 'off' : layers.composite ? METRICS.join('+') : metric} · ${replaying ? 'replay' : profileLabel || 'latest'}`}
     >
       <div className="menu-row">
         <label htmlFor="profile">profile</label>
@@ -77,11 +77,12 @@ export function GexMenu({
             <button
               type="button"
               key={option}
-              aria-pressed={layers.composite || option === metric}
-              onClick={() => {
-                const next = pressMetric(metric, layers.composite, option)
-                onMetric(next.metric, next.composite)
-              }}
+              aria-pressed={!layers.metricOff && (layers.composite || option === metric)}
+              onClick={() =>
+                onMetric(
+                  pressMetric({ metric, composite: layers.composite, off: layers.metricOff }, option),
+                )
+              }
             >
               {option}
             </button>
@@ -92,6 +93,7 @@ export function GexMenu({
         <legend>show</legend>
         <MenuSwitch
           checked={layers.bars}
+          disabled={layers.metricOff}
           onChange={(bars) => onLayers({ ...layers, bars })}
           sample={
             layers.composite ? (
@@ -107,6 +109,7 @@ export function GexMenu({
           <MenuSwitch
             key={style}
             checked={layers.majors[index]}
+            disabled={layers.metricOff}
             onChange={(on) => {
               const majors: GexLayers['majors'] = [...layers.majors]
               majors[index] = on
@@ -120,8 +123,8 @@ export function GexMenu({
         ))}
         <MenuSwitch
           checked={layers.zeroGamma}
-          // Not drawn with both metrics
-          disabled={layers.composite}
+          // Not drawn with both metrics, nor with neither
+          disabled={layers.composite || layers.metricOff}
           onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
           sample={<LineSample color="--zero-gamma" style="dotted" />}
         >

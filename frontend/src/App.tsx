@@ -2326,8 +2326,8 @@ function App() {
           onReplay={toggleReplay}
           onProfile={(label) => activeChart()?.showProfile(label)}
           onInterval={applyInterval}
-          onMetric={(metric, composite) =>
-            changeActive({ metric, gex: { ...activeConfig.gex, composite } })
+          onMetric={({ metric, composite, off }) =>
+            changeActive({ metric, gex: { ...activeConfig.gex, composite, metricOff: off } })
           }
           onGexLayers={(gex) => changeActive({ gex })}
           onLayers={(liquidity) => changeActive({ liquidity })}

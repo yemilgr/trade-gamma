@@ -136,13 +136,15 @@ export function compositeLevels(metrics: Profile['metrics'], layers: GexLayers):
 /**
  * The lines a profile draws with a metric, or with composite bars those of
  * both (compositeLevels): its levels and the expected move's edges, those of
- * the layers on.
+ * the layers on. With both metrics off, the expected move's alone.
  */
 export function gexLevels(profile: Profile, metric: Metric, layers: GexLayers): Level[] {
   return [
-    ...(layers.composite
-      ? compositeLevels(profile.metrics, layers)
-      : profileLevels(metric, profile.metrics[metric], layers)),
+    ...(layers.metricOff
+      ? []
+      : layers.composite
+        ? compositeLevels(profile.metrics, layers)
+        : profileLevels(metric, profile.metrics[metric], layers)),
     ...(layers.expectedMove ? expectedMoveLevels(profile) : []),
   ]
 }
