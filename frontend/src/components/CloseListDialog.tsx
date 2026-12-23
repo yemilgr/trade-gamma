@@ -6,6 +6,7 @@ import type { Session } from '../marketStatus.ts'
 import type { AccountMessage, PositionRow } from '../types.ts'
 import { PnlText } from './accountRows.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
+import { ContractText } from './ContractText.tsx'
 
 type Props = {
   list: CloseList
@@ -126,7 +127,9 @@ export function CloseListDialog({ list, account, onChange, session, onNotice, on
                 className="close-list-row"
                 onClick={() => change({ selected: position.id })}
               >
-                <strong>{instrumentName(position)}</strong>
+                <strong>
+                  <ContractText text={instrumentName(position)} />
+                </strong>
                 <span className="close-list-qty">{formatQty(position.qty)}</span>
                 <span className={`close-list-pnl account-pnl-${pnlTone(position.unrealized)}`}>
                   <PnlText amount={position.unrealized} percent={position.unrealized_pct} />

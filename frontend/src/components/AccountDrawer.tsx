@@ -8,6 +8,7 @@ import {
 import type { ContractTarget } from "../contractChart.ts";
 import { InstrumentRow, PnlText } from "./accountRows.tsx";
 import { PositionsPanel } from "./PositionsPanel.tsx";
+import { ContractText } from "./ContractText.tsx";
 import type { PositionTabs } from "../positionTabs.ts";
 import {
   accountNotices,
@@ -648,7 +649,7 @@ function OrdersTable({
                     className="account-bracket-head"
                   >
                     <th scope="rowgroup" colSpan={7}>
-                      Bracket · {instrumentName(item.rows[0])}
+                      Bracket · <ContractText text={instrumentName(item.rows[0])} />
                       <span className="account-bracket-prices">
                         {bracketSummary(item.rows)}
                       </span>

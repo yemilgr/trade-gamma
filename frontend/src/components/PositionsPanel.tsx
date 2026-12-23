@@ -34,6 +34,7 @@ import { bracketDisabled } from "../pendingBracket.ts";
 import type { OrderRow, PositionRow } from "../types.ts";
 import { InstrumentRow, Pnl } from "./accountRows.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { ContractText } from "./ContractText.tsx";
 import {
   BracketGlyph,
   BreakEvenStopGlyph,
@@ -292,7 +293,7 @@ export function PositionsPanel({
       </div>
       {drag && (
         <div className="position-drag" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
-          {instrumentName(drag.row)}
+          <ContractText text={instrumentName(drag.row)} />
         </div>
       )}
       {menu && (

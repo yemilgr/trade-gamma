@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { ContractText } from './ContractText.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 
 type Props = {
@@ -46,7 +47,9 @@ export function ConfirmDialog({ question, confirm, detail, busy, onConfirm, onCa
           }
         }}
       >
-        <h2 id="confirm-question" data-dialog-handle>{question}</h2>
+        <h2 id="confirm-question" data-dialog-handle>
+          <ContractText text={question} />
+        </h2>
         {detail}
         <div className="confirm-actions">
           <button type="button" className="confirm-cancel" onClick={onCancel}>

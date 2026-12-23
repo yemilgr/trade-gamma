@@ -48,6 +48,7 @@ import {
 import type { ChainQuotesMessage } from '../types.ts'
 import type { ChainWatch } from '../ws.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
+import { ContractText } from './ContractText.tsx'
 
 type Props = {
   symbol: string
@@ -343,7 +344,7 @@ export function OpenDialog({
           {isOption && (
             <>
               <dt>Contract</dt>
-              <dd>{option ? describeContract(option) : '--'}</dd>
+              <dd>{option ? <ContractText text={describeContract(option)} /> : '--'}</dd>
             </>
           )}
           {!isOption && (

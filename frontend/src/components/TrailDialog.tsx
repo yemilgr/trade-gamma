@@ -4,6 +4,7 @@ import type { Session } from '../marketStatus.ts'
 import { editFormOf, editOf, handToIbRefusal, MANAGED_DETAIL, switchMode, type TrailEdit } from '../trail.ts'
 import type { TrailRow } from '../types.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { ContractText } from './ContractText.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { TrailFields } from './TrailPanel.tsx'
 
@@ -103,7 +104,9 @@ export function TrailDialog({ trail, name, quantity, mode, session, onNotice, on
           }
         }}
       >
-        <h2 id="trail-title" data-dialog-handle>Trailing stop on {name}</h2>
+        <h2 id="trail-title" data-dialog-handle>
+          Trailing stop on <ContractText text={name} />
+        </h2>
         {paused && trail.pause_reason && <p className="close-detail">{PAUSED[trail.pause_reason]}</p>}
         <div className="trail-fields">
           <TrailFields

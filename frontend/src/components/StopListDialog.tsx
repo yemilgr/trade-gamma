@@ -4,6 +4,7 @@ import { closeRows, selectedRow, stepSelection, type PickList } from '../closeLi
 import type { AccountMessage, PositionRow } from '../types.ts'
 import { stoppable, stopNow } from '../underlyingStop.ts'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
+import { ContractText } from './ContractText.tsx'
 
 type Props = {
   list: PickList
@@ -76,7 +77,9 @@ export function StopListDialog({ list, symbol, kind, account, onChange, onChoose
               onClick={() => onChange({ ...list, selected: position.id })}
               onDoubleClick={() => onChoose(position)}
             >
-              <strong>{instrumentName(position)}</strong>
+              <strong>
+                  <ContractText text={instrumentName(position)} />
+                </strong>
               <span className="close-list-qty">{formatQty(position.qty)}</span>
               <span className="close-list-order">{stopNow(position, account?.available ? account.orders : [])}</span>
             </li>

@@ -3252,6 +3252,15 @@ kbd {
   color: var(--position-bearish);
 }
 
+/* The C of a call and the P of a put, wherever `ContractText` writes a contract */
+.contract-call {
+  color: var(--position-bullish);
+}
+
+.contract-put {
+  color: var(--position-bearish);
+}
+
 .account-row-loads:focus-within {
   outline: 1px solid var(--spot);
   outline-offset: -1px;

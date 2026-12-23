@@ -10,6 +10,7 @@ import {
 } from "../account.ts";
 import { isOwnChartClick, OWN_CHART_CLICK } from "../shortcut.ts";
 import type { Instrument } from "../types.ts";
+import { ContractText } from "./ContractText.tsx";
 
 // The rows and cells the account drawer's tables share
 
@@ -67,7 +68,7 @@ export function InstrumentRow({
   className?: string;
   // Shown before the symbol, outside its button
   icon?: ReactNode;
-  // Which way a holding bets: its symbol's color
+  // Which way a holding bets: its symbol's color, but an option's, whose C or P is colored
   direction?: PositionDirection | null;
   // What else the row listens to (a holding's menu and drag)
   rowProps?: HTMLAttributes<HTMLTableRowElement>;
@@ -96,12 +97,12 @@ export function InstrumentRow({
         <button
           type="button"
           className={
-            direction ? `account-row-button account-symbol-${direction}` : "account-row-button"
+            direction && instrument.sec_type !== "OPT" ? `account-row-button account-symbol-${direction}` : "account-row-button"
           }
           disabled={!loads}
           title={!loads ? undefined : `Load ${contract?.name ?? ticker} (${OWN_CHART_CLICK.hint}: its own chart)`}
         >
-          {instrumentName(instrument)}
+          <ContractText text={instrumentName(instrument)} />
         </button>
       </td>
       {children}
