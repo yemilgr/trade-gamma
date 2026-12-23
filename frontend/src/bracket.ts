@@ -2,6 +2,7 @@
 // from the average price, what it would win or lose, where it may be, and the
 // last distances kept for the next one. Pure: pendingBracket.ts builds on it.
 
+import { priceDecimals } from './futures.ts'
 import { prefs } from './prefs.ts'
 
 export type LegKind = 'stop' | 'take_profit'
@@ -18,17 +19,21 @@ export type Context = {
   last: number
   tick: number
   option: boolean
+  // A future's, whose distances are kept apart
+  future?: boolean
 }
 
 // The distances from the average price a leg starts at, in percent: of loss for the stop, of gain for the take profit
 export type Distances = Record<LegKind, number>
-export type Remembered = { share: Distances; option: Distances }
+export type Remembered = { share: Distances; option: Distances; future: Distances }
 
 const KEY = 'bracket'
 
 export const DEFAULTS: Remembered = {
   share: { stop: 5, take_profit: 10 },
   option: { stop: 30, take_profit: 50 },
+  // A share's would be 1,250 points of NQ
+  future: { stop: 0.15, take_profit: 0.3 },
 }
 
 /** The price on the tick (floats: 2.3 / 0.01 is 229.99999999999997). */
@@ -69,17 +74,26 @@ export function readRemembered(kept: unknown): Remembered {
     return { stop: number(raw.stop, fallback.stop), take_profit: number(raw.take_profit, fallback.take_profit) }
   }
   const raw = typeof kept === 'object' && kept !== null ? (kept as Record<string, unknown>) : {}
-  return { share: read(raw.share, DEFAULTS.share), option: read(raw.option, DEFAULTS.option) }
+  return {
+    share: read(raw.share, DEFAULTS.share),
+    option: read(raw.option, DEFAULTS.option),
+    future: read(raw.future, DEFAULTS.future),
+  }
 }
 
 export function loadRemembered(): Remembered {
   return readRemembered(prefs.get(KEY))
 }
 
-/** Keeps the legs' distances as the ones the next Bracket starts with, for shares or options. */
-export function rememberDistances(option: boolean, distances: Partial<Distances>) {
+/** Which distances a Bracket starts with: a future's, an option's or shares'. */
+export function distancesKey(option: boolean, future: boolean): keyof Remembered {
+  return future ? 'future' : option ? 'option' : 'share'
+}
+
+/** Keeps the legs' distances as the ones the next Bracket starts with, for shares, options or futures. */
+export function rememberDistances(option: boolean, distances: Partial<Distances>, future = false) {
   const all = loadRemembered()
-  const key = option ? 'option' : 'share'
+  const key = distancesKey(option, future)
   prefs.set(KEY, { ...all, [key]: { ...all[key], ...distances } })
 }
 
@@ -87,7 +101,8 @@ export function rememberDistances(option: boolean, distances: Partial<Distances>
 export function distanceOf(kind: LegKind, price: number, ctx: Context): number {
   const percent = percentOf(price, ctx.average)
   const gain = ctx.long ? percent : -percent
-  return Math.round((kind === 'stop' ? -gain : gain) * 10) / 10
+  const places = ctx.future ? 100 : 10
+  return Math.round((kind === 'stop' ? -gain : gain) * places) / places
 }
 
 /** A signed percent: +12.0% / -5.0%. */
@@ -100,4 +115,19 @@ export function formatPercent(percent: number): string {
 export function formatResult(amount: number): string {
   const sign = amount > 0 ? '+' : amount < 0 ? '−' : ''
   return `${sign}$${Math.abs(amount).toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+}
+
+/**
+ * A future's price with what it is from the entry: `24,960.00 · −40.00 pts · −$80`, the price and the points with
+ * the decimals of its tick; no dollars while `result` is null.
+ */
+export function pointsLabel(price: number, average: number, long: boolean, tick: number, result: number | null): string {
+  const places = priceDecimals(tick)
+  const written = (value: number) =>
+    value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })
+  const gain = (long ? 1 : -1) * (price - average)
+  const sign = gain > 0 ? '+' : gain < 0 ? '−' : ''
+  const parts = [written(price), `${sign}${written(Math.abs(gain))} pts`]
+  if (result !== null) parts.push(formatResult(result))
+  return parts.join(' · ')
 }

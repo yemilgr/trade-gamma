@@ -857,9 +857,11 @@ function App() {
   // another chart that is active, a past session, a dialog, or nothing left to
   // protect
   const activeContract = contractOfChart(layout.charts[active])
+  const activeHolding = holdingOf(account, activeContract, activeConfig.symbol)
   const holdingProtection = protectionOf(
-    holdingOf(account, activeContract, activeConfig.symbol),
-    activeContract?.name ?? activeConfig.symbol,
+    activeHolding,
+    // A future's by its month, MNQ Dec26
+    activeContract?.name ?? (activeHolding?.sec_type === 'FUT' ? instrumentName(activeHolding) : activeConfig.symbol),
   )
   // An option chosen on its underlying's chart, at that ticker's price
   const optionProtection = (id: number) =>
@@ -877,7 +879,8 @@ function App() {
         ? {
             kind: armed.kind,
             protection:
-              armed.kind === 'trail'
+              // A future's trail is IB's: the app doesn't move one of its own (spec 74)
+              armed.kind === 'trail' && activeProtection.tick === undefined
                 ? { ...activeProtection, trail: trailSettings, trailStart, trailInterval, trailChart: activeConfig.interval }
                 : activeProtection,
           }
@@ -2114,7 +2117,7 @@ function App() {
     if (send === null) return
     sendingBracket.current = true
     // Kept as sent: a stop may be placed and its take profit then refused
-    rememberDistances(pending.option, keep)
+    rememberDistances(pending.option, keep, pending.tick !== undefined)
     const sent = send.to === 'bracket' ? placeBracket(send.id, send.body) : protectOrder(send.id, send.body)
     sent.then(
       (done) => {

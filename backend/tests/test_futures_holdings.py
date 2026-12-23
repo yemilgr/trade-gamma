@@ -455,3 +455,16 @@ def test_a_fill_says_which_month_was_traded(api, ib):
             pass
 
     assert (told["symbol"], told["contract_month"]) == ("MNQ", "202612")
+
+
+@pytest.mark.parametrize("month, followed", [(0, True), (1, False)])
+def test_a_row_says_whether_its_month_is_the_one_its_continuous_future_follows(serve, ports, ib, month, followed):
+    ib.accounts = ["DU815011"]
+    ib.add_future("MNQ")
+    held = hold(ib, month=month)
+    ib.open_orders = [make_trade(held, "SELL", 2, "STP", stop=24900.0)]
+
+    with serve(ports.listen()) as client:
+        told = account_with(client, lambda m: any(p.get("tick") for p in m["positions"]) and m["orders"])
+
+    assert (told["positions"][0]["followed"], told["orders"][0]["followed"]) == (followed, followed)

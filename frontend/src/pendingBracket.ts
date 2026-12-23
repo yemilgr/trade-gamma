@@ -16,8 +16,7 @@ import {
   type Context,
   type Distances,
   type LegKind,
-  type Remembered,
-} from './bracket.ts'
+  type Remembered, distancesKey, pointsLabel } from './bracket.ts'
 import { INDICES } from './launcher.ts'
 import { protectionOf, type ProtectRequest } from './protectiveOrders.ts'
 import { multiplierOf, onTick as snapped, tickAt } from './tick.ts'
@@ -31,7 +30,6 @@ const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const BESIDE_UNDERLYING =
   'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
 // Its chart doesn't draw a futures holding until spec 72's ticket 05
-const NOT_ON_A_FUTURE = 'Not available on a future yet'
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
@@ -122,7 +120,10 @@ export function missingLegs(position: PositionRow, orders: readonly OrderRow[]):
 
 /** Why the holding's Bracket button and menu entry are disabled, null if they aren't. */
 export function bracketDisabled(position: PositionRow, orders: readonly OrderRow[]): string | null {
-  if (position.sec_type === 'FUT') return NOT_ON_A_FUTURE
+  if (position.sec_type === 'FUT' && position.followed !== true) {
+    const chart = position.underlying ?? position.symbol
+    return position.followed === false ? `The chart of ${chart} follows another month` : `The front month of ${chart} is not known yet`
+  }
   if (underlyingStops(position, orders).length > 0) return BESIDE_UNDERLYING
   return missingLegs(position, orders).length === 0 ? BOTH_ON : null
 }
@@ -137,6 +138,7 @@ function context(pending: PendingBracket, price: number, size: number): Context 
     last: pending.last,
     tick: tickAt(price, pending),
     option: pending.option,
+    future: pending.tick !== undefined,
   }
 }
 
@@ -165,7 +167,7 @@ function byTheMarket(pending: PendingBracket, kind: LegKind): number {
 // Where a leg starts: its distance in percent from the average price, or by
 // the market if the market is past that
 function startingPrice(pending: PendingBracket, kind: LegKind, distances: Remembered): number {
-  const distance = distances[pending.option ? 'option' : 'share'][kind] / 100
+  const distance = distances[distancesKey(pending.option, pending.tick !== undefined)][kind] / 100
   const gain = kind === 'stop' ? -distance : distance
   const price = onTick(pending, pending.average * (1 + (pending.quantity > 0 ? gain : -gain)))
   return refusalOf(pending, kind, price) === null ? price : byTheMarket(pending, kind)
@@ -193,7 +195,8 @@ function emptyPending(
   if (!(last > 0)) return refuse(`${name} has no market price yet`)
   const pending: PendingBracket = {
     id: position.id,
-    symbol: position.symbol,
+    // The ticker whose chart shows it: a future's is its continuous future
+    symbol: position.sec_type === 'FUT' ? (position.underlying ?? position.symbol) : position.symbol,
     name,
     quantity: position.qty,
     option,
@@ -432,8 +435,12 @@ export function legViews(pending: PendingBracket): LegView[] {
     const price = pending.legs[kind]!
     const percent = percentOf(price, pending.average)
     const result = quantity === null ? null : legResult(price, context(pending, price, quantity))
-    const label = [`${PREFIXES[kind]} ${formatPrice(price)}`, formatPercent(percent)]
-    if (result !== null) label.push(formatResult(result))
+    const { tick, average } = pending
+    const label =
+      tick !== undefined
+        ? [`${PREFIXES[kind]} ${pointsLabel(price, average, pending.quantity > 0, tick, result)}`]
+        : [`${PREFIXES[kind]} ${formatPrice(price)}`, formatPercent(percent)]
+    if (tick === undefined && result !== null) label.push(formatResult(result))
     const refusal = refusalOf(pending, kind, price)
     return { kind, price, percent, quantity, result, refusal, label: label.join(' · ') }
   })
@@ -461,7 +468,8 @@ export function syncPending(pending: PendingBracket, account: AccountMessage | n
   if (pending.sending) return pending
   if (!account?.available || account.stale) return forgetRefusal(disarm(pending))
   const held = account.positions.find((position) => position.id === pending.id)
-  if (held === undefined || held.qty !== pending.quantity) return null
+  // A future that rolled: its chart follows another month now
+  if (held === undefined || held.qty !== pending.quantity || (held.sec_type === 'FUT' && held.followed === false)) return null
   const last = protectionOf(held, pending.name)?.last ?? pending.last
   const existing = existingLegs(held, account.orders)
   const underlying = underlyingStops(held, account.orders)

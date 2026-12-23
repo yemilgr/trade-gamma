@@ -157,6 +157,8 @@ class AccountStream:
         sleep: Callable,
         client_id: Callable[[], int],
         future: Callable[[Contract], Awaitable[FutureInfo]] | None = None,
+        front: Callable[[str], Awaitable[FutureInfo]] | None = None,
+        known_front: Callable[[str], FutureInfo | None] = lambda ticker: None,
     ):
         self.ib = ib
         # The effective client ID, which a settings change may move
@@ -166,6 +168,10 @@ class AccountStream:
         # What IB lists of a future month (`Contracts.future_month`), what it has
         # said, by conId, and what it is being asked (spec 72)
         self._future = future
+        # The front month of a continuous future's ticker (`Contracts.future`,
+        # `known_future`): a chart of it draws that month's holding alone
+        self._front = front
+        self._known_front = known_front
         self._futures: dict[int, FutureInfo] = {}
         self._asking: dict[int, asyncio.Task] = {}
         self.listeners: set[Listener] = set()
@@ -612,13 +618,22 @@ class AccountStream:
     def _month_fields(self, row: dict) -> dict:
         info = self._futures.get(row.get("con_id", row["id"]))
         if info is None:
-            return {"contract_month": None, "multiplier": None, "tick": None}
+            return {"contract_month": None, "multiplier": None, "tick": None, "followed": None}
         return {
             "contract_month": info.contract_month,
             # What a point of the price is worth
             "multiplier": info.point_value,
             "tick": info.min_tick,
+            "followed": self._followed(row),
         }
+
+    def _followed(self, row: dict) -> bool | None:
+        """Whether the row's month is the one its continuous future follows,
+        None until the front one is known."""
+        front = self._known_front(f"{row['symbol']}{SUFFIX}")
+        if front is None:
+            return None
+        return front.contract.conId == row.get("con_id", row["id"])
 
     async def _ask_month(self, con_id: int, symbol: str):
         """Ask IB what a future held or ordered is, and send the account again
@@ -627,12 +642,22 @@ class AccountStream:
             self._futures[con_id] = await self._future(
                 Contract(conId=con_id, secType="FUT", symbol=symbol)
             )
+            await self._ask_front(symbol)
             self._changed()
         except (LookupError, ConnectionError) as error:
             log.warning("IB didn't say which future %s [%s] is: %s", symbol, con_id, error)
             await self.sleep(MONTH_RETRY_SECONDS)
         finally:
             self._asking.pop(con_id, None)
+
+    async def _ask_front(self, symbol: str):
+        """Have the front month of a future's product known, if it has one."""
+        if self._front is None:
+            return
+        try:
+            await self._front(f"{symbol}{SUFFIX}")
+        except (LookupError, ConnectionError) as error:
+            log.warning("IB didn't say which month of %s is the front: %s", symbol, error)
 
     def _send_state(self):
         net_liquidation = self._balance(NET_LIQUIDATION_TAGS, "BASE")

@@ -404,6 +404,8 @@ def create_app(
         sleep=sleep,
         client_id=lambda: connection.config.ib_client_id,
         future=contracts.future_month,
+        front=contracts.future,
+        known_front=contracts.known_future,
     )
     journal = Journal(store, candle_cache, now=now)
     companion = Companion(

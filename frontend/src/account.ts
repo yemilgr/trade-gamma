@@ -8,7 +8,7 @@ import type {
   PositionRow,
   TradeSummaryRow,
 } from "./types.ts";
-import { monthName } from "./futures.ts";
+import { monthName, isContinuous } from "./futures.ts";
 import { prefs } from "./prefs.ts";
 import type { Session } from "./marketStatus.ts";
 import type { Values } from "./settings.ts";
@@ -148,6 +148,19 @@ export function instrumentName(instrument: Instrument): string {
   return `${symbol} ${expiryName(expiry)} ${strike} ${right}`;
 }
 
+/**
+ * Whether a holding or an order is of what a ticker's chart shows: the
+ * ticker's shares, or, on a continuous future's chart, the month it follows
+ * (spec 72), never another month's.
+ */
+export function onTickerChart(
+  row: Pick<PositionRow, "sec_type" | "symbol" | "underlying" | "followed">,
+  symbol: string,
+): boolean {
+  if (isContinuous(symbol)) return row.sec_type === "FUT" && row.followed === true && row.underlying === symbol;
+  return row.sec_type === "STK" && row.symbol === symbol;
+}
+
 /** The ticker a row loads in the chart, none for what isn't one (a future). */
 export function rowTicker(instrument: Instrument): string | null {
   return instrument.underlying;
@@ -167,7 +180,7 @@ export function heldPosition(
   const held =
     contract !== null
       ? account.positions.find((p) => p.id === contract.conId)
-      : account.positions.find((p) => p.sec_type === "STK" && p.symbol === symbol);
+      : account.positions.find((p) => onTickerChart(p, symbol));
   return held && held.qty !== 0 ? held : null;
 }
 

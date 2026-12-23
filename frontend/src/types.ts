@@ -53,6 +53,8 @@ export type Instrument = {
   contract_month?: string | null
   multiplier?: number | null
   tick?: number | null
+  // Whether it is the month its continuous future follows, the one its chart draws; null until known
+  followed?: boolean | null
 }
 
 // A holding of the account

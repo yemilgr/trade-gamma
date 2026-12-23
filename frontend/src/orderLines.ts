@@ -4,12 +4,14 @@
 // Underlying stop on its underlying's chart (spec 69). Pure: the drawing and the mouse are in chart/orderLinesPrimitive.ts
 // and GexChart.
 
-import { formatPrice, instrumentName, isStop } from './account.ts'
+import { formatPrice, instrumentName, isStop, onTickerChart } from './account.ts'
+import { pointsLabel } from './bracket.ts'
 import type { ContractTarget } from './contractChart.ts'
+import { isContinuous } from './futures.ts'
 import { INDICES } from './launcher.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { groupRowsOf } from './orderQuantity.ts'
-import { onTick, optionTick } from './tick.ts'
+import { onTick, tickAt, type Ticking } from './tick.ts'
 import type { AccountMessage, OrderRow, PositionRow, TrailRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
@@ -57,6 +59,9 @@ export type OrderLine = {
   // The tick at its price, and whether the option is an index's (always false for a stock)
   tick: number
   index: boolean
+  // A future's line: its own tick, and, of an order that closes the holding, what its points and dollars are from
+  step?: number
+  closing?: { average: number; long: boolean; multiplier: number }
 }
 
 const MIN_PRICE = 0.01
@@ -67,19 +72,19 @@ const MIN_PRICE = 0.01
 // sides (test_order_price.py's SNAPS, orderLines.test.ts) so they can't drift.
 
 /** A price on the tick (the backend snaps the same way). */
-export function snapToTick(price: number, index: boolean): number {
-  return onTick(price, { index })
+export function snapToTick(price: number, index: boolean, tick?: number): number {
+  return onTick(price, { index, tick })
 }
 
 // The nearest price on the tick above (or below) a reference, never at it
-function strictlyAbove(reference: number, index: boolean): number {
-  const near = snapToTick(reference, index)
-  return near > reference + 1e-9 ? near : snapToTick(near + optionTick(near, index), index)
+function strictlyAbove(reference: number, on: Ticking): number {
+  const near = onTick(reference, on)
+  return near > reference + 1e-9 ? near : onTick(near + tickAt(near, on), on)
 }
-function strictlyBelow(reference: number, index: boolean): number {
-  const near = snapToTick(reference, index)
-  const below = near < reference - 1e-9 ? near : snapToTick(near - optionTick(near - 0.01, index), index)
-  return Math.max(below, MIN_PRICE)
+function strictlyBelow(reference: number, on: Ticking): number {
+  const near = onTick(reference, on)
+  const below = near < reference - 1e-9 ? near : onTick(near - tickAt(near - 0.01, on), on)
+  return Math.max(below, on.tick ?? MIN_PRICE)
 }
 
 function sameInstrument(order: OrderRow, held: PositionRow): boolean {
@@ -125,7 +130,7 @@ function lockReason(order: OrderRow, stale: boolean): string | null {
 // else, if it closes the holding, the holding's average price per share.
 // With no holding (held undefined: a stock with no position, say) nothing is
 // closed, so an order that protects nothing is free above a cent
-function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefined, index: boolean): PriceRange {
+function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefined, on: Ticking): PriceRange {
   const free: PriceRange = { min: MIN_PRICE, max: null }
   if (order.type !== 'LMT' && !isStop(order.type)) return free
   // The entry of a Bracket: short of its take profit and beyond its stop loss
@@ -138,10 +143,10 @@ function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefi
       if (price === null) continue
       const up = leg.side === 'SELL'
       if ((leg.type === 'LMT') === up) {
-        const max = strictlyBelow(price, index)
+        const max = strictlyBelow(price, on)
         range.max = range.max === null ? max : Math.min(range.max, max)
       } else {
-        const min = strictlyAbove(price, index)
+        const min = strictlyAbove(price, on)
         range.min = Math.max(range.min ?? MIN_PRICE, min)
       }
     }
@@ -160,8 +165,8 @@ function rangeOf(order: OrderRow, orders: OrderRow[], held: PositionRow | undefi
   // Selling closes a long, whose profit lies above what it cost
   const up = order.side === 'SELL'
   const profit = order.type === 'LMT'
-  if (profit === up) return { min: strictlyAbove(reference, index), max: null }
-  return { min: MIN_PRICE, max: strictlyBelow(reference, index) }
+  if (profit === up) return { min: strictlyAbove(reference, on), max: null }
+  return { min: MIN_PRICE, max: strictlyBelow(reference, on) }
 }
 
 /** A line's quantity as its label ends: `2`, or `5 × 400 C` for an Underlying stop, whose contract isn't the chart's. */
@@ -171,12 +176,18 @@ export function quantityLabel(line: Pick<OrderLine, 'quantity' | 'underlying'>):
 
 /** A line's label with the price it is shown at (`TP 4.20 · 2`, `TRAIL 612.40 · 1.20 behind · 5`). */
 export function lineLabel(
-  line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying' | 'behind' | 'start'>,
+  line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying' | 'behind' | 'start' | 'step' | 'closing'>,
   price: number,
 ): string {
   if (line.start) return `${line.prefix} ${formatPrice(price)}`
   const behind = line.behind ? ` · ${line.behind} behind` : ''
-  return `${line.prefix} ${formatPrice(price)}${behind} · ${quantityLabel(line)}`
+  const { step, closing, quantity } = line
+  const said =
+    step !== undefined && closing !== undefined
+      ? pointsLabel(price, closing.average, closing.long, step,
+          (closing.long ? 1 : -1) * (price - closing.average) * quantity * closing.multiplier)
+      : formatPrice(price)
+  return `${line.prefix} ${said}${behind} · ${quantityLabel(line)}`
 }
 
 /**
@@ -205,7 +216,8 @@ export function orderLines(
 
 /**
  * The lines to draw on a ticker's chart (spec 34): the account's stock orders
- * on the symbol that have a price, newest first, the options on it left out.
+ * on the symbol that have a price, newest first, the options on it left out; on
+ * a continuous future's chart, the orders of the month it follows, on its tick.
  * The tick is a cent and the lines are named by the symbol. The holding, if
  * any, is the reference of an order that closes it; with none every order
  * that protects nothing is free above a cent.
@@ -218,9 +230,10 @@ export function stockLines(
   if (!account?.available) return []
   // Found by sec_type and symbol because order rows carry no conId; two
   // positions of the same symbol's stock are not told apart (the first wins)
-  const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
-  const orders = account.orders.filter((order) => order.sec_type === 'STK' && order.symbol === symbol)
-  return build(orders, account, held, symbol, false, trails)
+  const held = account.positions.find((p) => onTickerChart(p, symbol))
+  const orders = account.orders.filter((order) => onTickerChart(order, symbol))
+  const month = isContinuous(symbol) ? (held ?? orders[0]) : undefined
+  return build(orders, account, held, month ? instrumentName(month) : symbol, false, trails)
 }
 
 /**
@@ -284,7 +297,7 @@ export function heldEntry(
 ): HeldEntry | null {
   if (!account?.available) return null
   const held = account.positions.find((p) =>
-    contract !== null ? p.id === contract.conId : p.sec_type === 'STK' && p.symbol === symbol,
+    contract !== null ? p.id === contract.conId : onTickerChart(p, symbol),
   )
   if (!held || held.qty === 0 || !(held.avg_price > 0)) return null
   return { price: held.avg_price, long: held.qty > 0 }
@@ -317,6 +330,11 @@ function build(
     .map((order) => {
       const price = (order.stop ?? order.limit)!
       const role = roleOf(order)
+      // A future's tick is its own, whatever the price
+      const step = order.sec_type === 'FUT' ? (held?.tick ?? order.tick ?? undefined) : undefined
+      const on = { index, tick: step }
+      const closes = held !== undefined && order.side === (held.qty > 0 ? 'SELL' : 'BUY')
+      const multiplier = held?.multiplier
       const own = {
         ...common(order, account.stale),
         price,
@@ -324,9 +342,15 @@ function build(
         prefix: role === 'other' ? order.type : LABELS[role],
         name,
         underlying: null,
-        range: rangeOf(order, account.orders, held, index),
-        tick: optionTick(price, index),
+        range: rangeOf(order, account.orders, held, on),
+        tick: tickAt(price, on),
         index,
+        ...(step === undefined
+          ? {}
+          : {
+              step,
+              ...(closes && multiplier ? { closing: { average: held!.avg_price, long: held!.qty > 0, multiplier } } : {}),
+            }),
       }
       return { ...own, ...trailOf(order, trails, held) }
     })
@@ -454,13 +478,13 @@ export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
   if (line.trail && spot !== null) {
     // The stop short of the market, and its start price past it
     return line.trail.below === Boolean(line.start)
-      ? { min: strictlyAbove(spot, line.index), max: null }
-      : { min: MIN_PRICE, max: strictlyBelow(spot, line.index) }
+      ? { min: strictlyAbove(spot, { index: line.index, tick: line.step }), max: null }
+      : { min: MIN_PRICE, max: strictlyBelow(spot, { index: line.index, tick: line.step }) }
   }
   if (line.underlying === null || spot === null) return line.range
   return line.underlying.above
-    ? { min: strictlyAbove(spot, false), max: null }
-    : { min: MIN_PRICE, max: strictlyBelow(spot, false) }
+    ? { min: strictlyAbove(spot, { index: false }), max: null }
+    : { min: MIN_PRICE, max: strictlyBelow(spot, { index: false }) }
 }
 
 // What the line may not go to, in words
@@ -495,7 +519,7 @@ export function priceDrag(
   raw: number,
   spot: number | null = null,
 ): { price: number; outside: string | null } {
-  const snapped = Math.max(snapToTick(raw, line.index), MIN_PRICE)
+  const snapped = Math.max(snapToTick(raw, line.index, line.step), MIN_PRICE)
   const { min, max } = rangeAt(line, spot)
   const price = Math.min(Math.max(snapped, min ?? snapped), max ?? Infinity)
   return { price, outside: price === snapped ? null : outsideReason(line, snapped, spot) }

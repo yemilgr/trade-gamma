@@ -5,7 +5,8 @@
 // pointer is GexChart's. The backend decides (closing.py's `_check_protect`);
 // this mirrors its side rule so the bar shows a refusal before the click.
 
-import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
+import { formatPrice, onTickerChart, resendLine, underlyingStopsAt } from './account.ts'
+import { pointsLabel } from './bracket.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import type { Interval } from './interval.ts'
 import { INDICES } from './launcher.ts'
@@ -39,6 +40,9 @@ export type Protection = {
   index: boolean
   // A future's tick; none for the rest, whose own depends on the price
   tick?: number
+  // A future's, for what the bar says a price is from the entry
+  average?: number
+  multiplier?: number
   // The market price per share or contract, null while unknown
   last: number | null
   // An option's stop at a price of its underlying (underlyingStop.ts): the price,
@@ -81,7 +85,7 @@ export function protectionOf(held: PositionRow | undefined, name: string): Prote
     long: held.qty > 0,
     option,
     index: option && held.symbol in INDICES,
-    ...(future && held.tick ? { tick: held.tick } : {}),
+    ...(future && held.tick ? { tick: held.tick, average: held.avg_price, multiplier } : {}),
     last: last !== null && Number.isFinite(last) && last > 0 ? last : null,
   }
 }
@@ -149,7 +153,7 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
   const label =
     kind === 'trail'
       ? `${PREFIXES[kind]} ${formatPrice(price)} · ${behind}${on ? contractAndReplaced(on) : ''}`
-      : `${PREFIXES[kind]} ${formatPrice(price)}`
+      : `${PREFIXES[kind]} ${priceText(kind, price, protection)}`
   if (Number.isNaN(typed))
     return { kind, price, valid: false, reason: valueProblem(protection.trail!.mode), label: `${PREFIXES[kind]} ${formatPrice(price)}` }
   const last = protection.last
@@ -170,6 +174,13 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
         ? `A ${NAMES[kind]} must be above the market (${formatPrice(last)})`
         : null
   return { kind, price, valid: reason === null, reason, label }
+}
+
+// The price as the bar says it: a future's with its points and dollars from the entry, for the whole holding
+function priceText(kind: ProtectKind, price: number, { tick, average, multiplier, long, quantity }: Protection): string {
+  if (tick === undefined || average === undefined || multiplier === undefined || kind === 'trail') return formatPrice(price)
+  const result = (price - average) * quantity * multiplier
+  return pointsLabel(price, average, long, tick, result)
 }
 
 // An Underlying stop's: judged against its underlying's price, in the backend's words
@@ -215,7 +226,7 @@ export function nextArmed(current: ProtectKind | null, pressed: ProtectKind): Pr
 
 /**
  * The holding a chart can protect: the contract's when it shows one, else the
- * shares of its ticker (found by sec_type and symbol, as stockLines does).
+ * shares of its ticker, or a continuous future's followed month (`onTickerChart`).
  */
 export function holdingOf(
   account: AccountMessage | null,
@@ -224,7 +235,7 @@ export function holdingOf(
 ): PositionRow | undefined {
   if (!account?.available) return undefined
   if (contract !== null) return account.positions.find((p) => p.id === contract.conId)
-  return account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
+  return account.positions.find((p) => onTickerChart(p, symbol))
 }
 
 /** The LIVE confirmation's question. */

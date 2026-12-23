@@ -1367,7 +1367,11 @@ export function ChartView({
           shownEntry &&
           draws({
             id: entryLegs.position.id,
-            symbol: entryLegs.position.symbol,
+            // A future's chart is its continuous future's
+            symbol:
+              entryLegs.position.sec_type === 'FUT'
+                ? (entryLegs.position.underlying ?? entryLegs.position.symbol)
+                : entryLegs.position.symbol,
             option: entryLegs.position.sec_type === 'OPT',
           })
             ? entryLegs

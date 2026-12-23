@@ -2,6 +2,7 @@
 // of the account was executed, one per order. Pure.
 
 import { newPosition, type Position } from './drawings.ts'
+import { isContinuous, rootOf } from './futures.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { candleEnd, dayET } from './time.ts'
 import type { Candle } from './types.ts'
@@ -54,11 +55,14 @@ export function withMark(marks: readonly FillMark[], mark: FillMark): FillMark[]
   return marks.map((m, i) => (i === at ? mark : m))
 }
 
-/** The marks of the shares of a ticker, or of an option contract, as a chart of it shows; not a future's of the same symbol (ES). */
+/** The marks of the shares of a ticker, of a continuous future or of an option contract, as a chart of it shows: a stock and a future of one symbol (ES) don't share them. */
 export function marksOf(marks: readonly FillMark[], target: MarkTarget): FillMark[] {
+  if (target.kind === 'contract') return marks.filter((mark) => mark.con_id === target.conId)
+  // A continuous future's are every month's, each on the candles of when it was the front
+  const future = isContinuous(target.symbol)
   return marks.filter((mark) =>
-    target.kind === 'contract'
-      ? mark.con_id === target.conId
+    future
+      ? mark.sec_type === 'FUT' && mark.symbol === rootOf(target.symbol)
       : mark.sec_type !== 'OPT' && mark.sec_type !== 'FUT' && mark.symbol === target.symbol,
   )
 }
