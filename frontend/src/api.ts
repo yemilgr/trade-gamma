@@ -1,3 +1,4 @@
+import type { TrailRequest } from './trail.ts'
 import type { SnapshotAt } from './replay.ts'
 import type { Briefing, CompanionCall, CompanionStatus, JournalRow, Recorded } from './companion.ts'
 import type { Wake } from './companionEvents.ts'
@@ -13,6 +14,7 @@ import type {
   ProfileChoice,
   SearchMatch,
   ProtectPreview,
+  TrailPreview,
   ProtectResult,
 } from './types.ts'
 import type { ProtectRequest } from './protectiveOrders.ts'
@@ -430,6 +432,20 @@ export function fetchProtect(id: number, kind: string, price: number): Promise<P
  */
 export function protect(id: number, request: ProtectRequest): Promise<ProtectResult> {
   return post(`/api/protect/${id}`, request)
+}
+
+/** What placing a Managed Trail would do to a holding now; sends nothing (spec 74). */
+export function fetchTrail(id: number, { source, price, mode, value }: TrailRequest): Promise<TrailPreview> {
+  const typed = value === null ? '' : `&value=${value}`
+  return get(`/api/trail/${id}?source=${source}&price=${price}&mode=${encodeURIComponent(mode)}${typed}`)
+}
+
+/**
+ * Place a stop for the holding `id` that the backend then moves behind the
+ * price (spec 74, ADR 0034). Refused (a 409 with its reason) as `protect` is.
+ */
+export function placeTrail(id: number, request: TrailRequest): Promise<{ notice: string }> {
+  return post(`/api/trail/${id}`, request)
 }
 
 /** What a holding's pending Bracket starts from; sends nothing (specs 45 and 55). */

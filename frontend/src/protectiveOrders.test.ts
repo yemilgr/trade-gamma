@@ -14,7 +14,7 @@ import {
   trailDistance,
   type Protection,
 } from "./protectiveOrders.ts";
-import type { AccountMessage, PositionRow, ProtectPreview } from "./types.ts";
+import type { AccountMessage, PositionRow, TrailPreview } from "./types.ts";
 
 const SPY: PositionRow = {
   id: 756733,
@@ -173,6 +173,18 @@ describe("barAt: tick and label", () => {
     expect(barAt("stop", -3, long()).price).toBe(0.01);
   });
 
+  test("a trail's label has a typed value over the click's distance", () => {
+    const typed = (mode: "$" | "%", text: string) =>
+      long({ trail: { mode, values: { $: "", "%": "", [mode]: text } } });
+    expect(barAt("trail", 99.5, typed("$", "")).label).toBe("TRAIL 99.50 · 2.00");
+    expect(barAt("trail", 99.5, typed("$", "0.8")).label).toBe("TRAIL 99.50 · 0.80");
+    expect(barAt("trail", 99.5, typed("%", "2")).label).toBe("TRAIL 99.50 · 2%");
+    expect(barAt("trail", 99.5, typed("%", "200"))).toMatchObject({
+      valid: false,
+      reason: "The trail's value must be above zero and under 100",
+    });
+  });
+
   test("the label has the kind and the price, a trail also its distance", () => {
     expect(barAt("stop", 99, long()).label).toBe("STOP 99.00");
     expect(barAt("take_profit", 105, long()).label).toBe("TP 105.00");
@@ -234,7 +246,7 @@ describe("holdingOf", () => {
 });
 
 describe("the LIVE confirmation", () => {
-  const preview = (over: Partial<ProtectPreview>): ProtectPreview => ({
+  const preview = (over: Partial<TrailPreview>): TrailPreview => ({
     eligible: true,
     reason: null,
     price: 99,
@@ -263,12 +275,14 @@ describe("the LIVE confirmation", () => {
     );
   });
 
-  test("says what a trail will do, and that it replaces a stop", () => {
+  test("says what a trail will do, how far behind, and that the app will move it", () => {
+    const moved = "The app will then move this stop by itself, only in your favor";
     expect(protectDetail(preview({ price: 99.5, distance: 2 }), "trail")).toBe(
-      "Trails from 99.50, 2.00 behind for the whole holding",
+      `Creates a stop at 99.50 for the whole holding. Trails 2.00 behind the price. ${moved}`,
     );
-    expect(protectDetail(preview({ price: 99.5, distance: 2, action: "replace", replaces: "stop" }), "trail")).toBe(
-      "Trails from 99.50, 2.00 behind for the whole holding and replaces its stop or trailing stop",
+    const percent = preview({ price: 99.5, distance: 2, action: "replace", replaces: "stop", value: 2 });
+    expect(protectDetail(percent, "trail", "%")).toBe(
+      `Replaces its stop with a stop at 99.50. Trails 2% behind the price. ${moved}`,
     );
   });
 
@@ -278,7 +292,7 @@ describe("the LIVE confirmation", () => {
       "Replaces the underlying stop at 396.00 with a stop at 99.00",
     );
     expect(protectDetail(preview({ ...replacing, price: 99.5, distance: 2, replaces_underlying: [396] }), "trail")).toBe(
-      "Trails from 99.50, 2.00 behind for the whole holding and replaces the underlying stop at 396.00",
+      "Replaces the underlying stop at 396.00 with a stop at 99.50. Trails 2.00 behind the price. The app will then move this stop by itself, only in your favor",
     );
     expect(protectDetail(preview({ action: "replace", replaces: "trail", replaces_underlying: [396, 394] }), "stop")).toBe(
       "Replaces its trailing stop and the underlying stops at 396.00 and 394.00 with a stop at 99.00",

@@ -56,6 +56,9 @@ import { drawnOn } from '../pendingBracket.ts'
 import { instrumentOf } from '../pendingOpen.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
+import type { PlacedPath } from '../chart/trailPathPrimitive.ts'
+import type { TrailRow } from '../types.ts'
+import { placePath, trailsShown } from '../trail.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, isStaleProfile, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
@@ -169,6 +172,7 @@ const ROLL_NOTICE_MS = 60_000
 const NO_ORDER_LINES: OrderLine[] = []
 const NO_MOVES: readonly PendingMove[] = []
 const NO_PLACED_MARKS: readonly PlacedMark[] = []
+const NO_PATHS: PlacedPath[] = []
 const NO_CANDLES: Candle[] = []
 const NO_BUTTONS: LoadButton[] = []
 const NO_BARS: ProfileBar[] = []
@@ -254,6 +258,8 @@ type Props = {
   orderPending: readonly PendingMove[]
   // Every execution of today's session (spec 33), of which it marks those of what it shows
   fillMarks: readonly FillMark[]
+  // The account's Managed Trails (spec 74), whose paths the chart draws
+  trails: readonly TrailRow[]
   // The entries whose position was drawn (or are from before the page): the chart adds the ones it draws
   entriesDone: Set<string>
   onOrderMove: (line: OrderLine, price: number) => void
@@ -335,6 +341,7 @@ export function ChartView({
   entry,
   orderPending,
   fillMarks,
+  trails,
   entriesDone,
   onOrderMove,
   onOrderRejected,
@@ -1236,6 +1243,13 @@ export function ChartView({
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
     return placeMarks(marksOf(fillMarks, target), contractId !== null && contractCandles ? foldedCandles : drawnCandles)
   }, [config.fillMarks, replaying, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles])
+  // The trails' paths, where the order lines are drawn
+  const trailPaths = useMemo(() => {
+    if (!linesShown || !shown) return NO_PATHS
+    const on = contractId !== null ? { conId: contractId } : null
+    const candlesDrawn = contractId !== null && contractCandles ? foldedCandles : drawnCandles
+    return trailsShown(trails, on, shown.symbol).map((trail) => ({ points: placePath(trail.path, candlesDrawn) }))
+  }, [linesShown, shown, trails, contractId, contractCandles, foldedCandles, drawnCandles])
   // The position of each entry of this ticker (its shares, or an option's, which has it as underlying)
   // drawn once on its live chart, where the order was filled; a drawing the user deletes stays deleted
   useEffect(() => {
@@ -1328,6 +1342,7 @@ export function ChartView({
         livePrice={inContract ? null : (ofTicker?.spot ?? null)}
         orderPending={linesShown ? orderPending : NO_MOVES}
         fillMarks={placedMarks}
+        trailPaths={trailPaths}
         onOrderMove={onOrderMove}
         onOrderRejected={onOrderRejected}
         onOrderCancel={onOrderCancel}

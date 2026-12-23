@@ -19,6 +19,7 @@ import type {
   EntryQuoteMessage,
   ContractSpotMessage,
   InternalsMessage,
+  TrailsMessage,
 } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
@@ -153,7 +154,8 @@ export function useBackendSocket(
       | OrderDelayedMessage
       | FillMarkMessage
       | LogsMessage
-      | InternalsMessage,
+      | InternalsMessage
+      | TrailsMessage,
   ) => void,
   watchlist = false,
   entryWatch: EntryWatch | null = null,

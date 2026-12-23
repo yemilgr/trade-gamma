@@ -451,7 +451,37 @@ export type SettingsMessage = { type: 'settings' }
 // `frontend` is the version of the frontend's code (frontendVersion.ts)
 export type KeptStateMessage = { type: 'kept_state'; key: string; value: unknown; frontend?: string }
 
+export type TrailMode = '$' | '%'
+
+// A Managed Trail of the connected account (spec 74): how it trails, where its
+// stop is and was (`path`: instant in seconds, price). `lost`: no price to
+// follow, drawn as paused
+export type TrailRow = {
+  con_id: number
+  symbol: string
+  source: 'share' | 'premium' | 'underlying'
+  below: boolean
+  mode: TrailMode
+  value: number
+  interval: string
+  move: 'live' | 'close'
+  start_price: number | null
+  state: 'waiting' | 'trailing' | 'paused'
+  pause_reason: 'user' | 'moved' | 'rejected' | null
+  lost: boolean
+  stop: number
+  distance: number
+  quantity: number
+  path: [number, number][]
+}
+
+export type TrailsMessage = { type: 'trails'; trails: TrailRow[] }
+
+// As a stop's preview, with the value and distance the trail would trail by
+export type TrailPreview = ProtectPreview & { value?: number | null }
+
 export type ServerMessage =
+  | TrailsMessage
   | LoadedMessage
   | OrderRejectedMessage
   | OrderDelayedMessage

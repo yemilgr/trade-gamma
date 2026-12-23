@@ -10,7 +10,7 @@ import { INDICES } from './launcher.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { groupRowsOf } from './orderQuantity.ts'
 import { onTick, optionTick } from './tick.ts'
-import type { AccountMessage, OrderRow, PositionRow } from './types.ts'
+import type { AccountMessage, OrderRow, PositionRow, TrailRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
 // stop, any other priced order (locked)
@@ -40,6 +40,12 @@ export type OrderLine = {
   // is, its contract (`400 C`) and whether it stops a put, over that price;
   // null for any other line
   underlying: { symbol: string; contract: string; above: boolean } | null
+  // A trail's (spec 74): how far behind it is (`1.20`, `2.5%`), a Managed
+  // Trail's or IB's; a Managed Trail's stop is `managed`, `paused` with its
+  // trail (the line dashed)
+  behind?: string
+  managed?: boolean
+  paused?: boolean
   // Of an Underlying stop, without its side: that is rangeAt's
   range: PriceRange
   // The tick at its price, and whether the option is an index's (always false for a stock)
@@ -157,9 +163,10 @@ export function quantityLabel(line: Pick<OrderLine, 'quantity' | 'underlying'>):
   return line.underlying ? `${line.quantity} × ${line.underlying.contract}` : String(line.quantity)
 }
 
-/** A line's label with the price it is shown at (`TP 4.20 · 2`). */
-export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying'>, price: number): string {
-  return `${line.prefix} ${formatPrice(price)} · ${quantityLabel(line)}`
+/** A line's label with the price it is shown at (`TP 4.20 · 2`, `TRAIL 612.40 · 1.20 behind · 5`). */
+export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity' | 'underlying' | 'behind'>, price: number): string {
+  const behind = line.behind ? ` · ${line.behind} behind` : ''
+  return `${line.prefix} ${formatPrice(price)}${behind} · ${quantityLabel(line)}`
 }
 
 /**
@@ -168,7 +175,11 @@ export function lineLabel(line: Pick<OrderLine, 'prefix' | 'quantity' | 'underly
  * conId) that have a price, newest first. None while the position isn't in
  * the account. With the account stale every line is locked.
  */
-export function orderLines(target: ContractTarget, account: AccountMessage | null): OrderLine[] {
+export function orderLines(
+  target: ContractTarget,
+  account: AccountMessage | null,
+  trails: readonly TrailRow[] = NO_TRAILS,
+): OrderLine[] {
   if (!account?.available) return []
   const held = account.positions.find((position) => position.id === target.conId)
   if (!held) return []
@@ -178,6 +189,7 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
     held,
     target.name,
     held.symbol in INDICES,
+    trails,
   )
 }
 
@@ -188,13 +200,17 @@ export function orderLines(target: ContractTarget, account: AccountMessage | nul
  * any, is the reference of an order that closes it; with none every order
  * that protects nothing is free above a cent.
  */
-export function stockLines(symbol: string, account: AccountMessage | null): OrderLine[] {
+export function stockLines(
+  symbol: string,
+  account: AccountMessage | null,
+  trails: readonly TrailRow[] = NO_TRAILS,
+): OrderLine[] {
   if (!account?.available) return []
   // Found by sec_type and symbol because order rows carry no conId; two
   // positions of the same symbol's stock are not told apart (the first wins)
   const held = account.positions.find((p) => p.sec_type === 'STK' && p.symbol === symbol)
   const orders = account.orders.filter((order) => order.sec_type === 'STK' && order.symbol === symbol)
-  return build(orders, account, held, symbol, false)
+  return build(orders, account, held, symbol, false, trails)
 }
 
 /**
@@ -226,8 +242,12 @@ export function underlyingStopLines(symbol: string, account: AccountMessage | nu
 }
 
 /** All the lines of a ticker's chart, newest first: its shares' and its options' Underlying stops. */
-export function tickerLines(symbol: string, account: AccountMessage | null): OrderLine[] {
-  return [...stockLines(symbol, account), ...underlyingStopLines(symbol, account)].sort((a, b) => b.id - a.id)
+export function tickerLines(
+  symbol: string,
+  account: AccountMessage | null,
+  trails: readonly TrailRow[] = NO_TRAILS,
+): OrderLine[] {
+  return [...stockLines(symbol, account, trails), ...underlyingStopLines(symbol, account)].sort((a, b) => b.id - a.id)
 }
 
 // A holding's average entry price per unit, and its side
@@ -271,6 +291,7 @@ function build(
   held: PositionRow | undefined,
   name: string,
   index: boolean,
+  trails: readonly TrailRow[],
 ): OrderLine[] {
   return orders
     .filter((order) => (order.stop ?? order.limit) !== null)
@@ -278,7 +299,7 @@ function build(
     .map((order) => {
       const price = (order.stop ?? order.limit)!
       const role = roleOf(order)
-      return {
+      const own = {
         ...common(order, account.stale),
         price,
         role,
@@ -289,7 +310,44 @@ function build(
         tick: optionTick(price, index),
         index,
       }
+      return { ...own, ...trailOf(order, trails) }
     })
+}
+
+const NO_TRAILS: readonly TrailRow[] = []
+
+// What a trail makes of an order's line: IB's TRAIL says how far behind it is;
+// the stop a Managed Trail moves is this client's on the holding's closing side
+function trailOf(order: OrderRow, trails: readonly TrailRow[]): Partial<OrderLine> {
+  if (order.type === 'TRAIL') {
+    const behind =
+      order.trail_percent !== null && order.trail_percent !== undefined
+        ? `${order.trail_percent}%`
+        : order.trail_amount
+          ? formatPrice(order.trail_amount)
+          : undefined
+    return { role: 'sl', prefix: 'TRAIL', behind }
+  }
+  const trail = trails.find(
+    (one) =>
+      one.con_id === order.con_id &&
+      one.source !== 'underlying' &&
+      order.side === (one.below ? 'SELL' : 'BUY') &&
+      isStop(order.type) &&
+      order.modifiable &&
+      !order.underlying_stop,
+  )
+  if (!trail) return {}
+  const paused = trail.state === 'paused' || trail.lost
+  return {
+    role: 'sl',
+    prefix: paused ? 'TRAIL paused' : 'TRAIL',
+    behind: paused ? undefined : formatPrice(trail.distance),
+    managed: true,
+    paused,
+    // May lock a profit: the backend judges it by the market
+    range: { min: MIN_PRICE, max: null },
+  }
 }
 
 /** The lines that cancel each other, a list per group of two or more. */
@@ -385,6 +443,7 @@ export function dragStarted(from: { x: number; y: number }, to: { x: number; y: 
 
 // What the texts call the order
 function nounOf(line: OrderLine): string {
+  if (line.managed) return 'trailing stop'
   return line.underlying ? 'underlying stop' : NAMES[line.role]
 }
 
@@ -408,10 +467,11 @@ export function rejectionNotice(line: OrderLine, reason: string, price?: number)
 export function tickerLinesBySymbol(
   symbols: readonly string[],
   account: AccountMessage | null,
+  trails: readonly TrailRow[] = NO_TRAILS,
 ): Map<string, OrderLine[]> {
   const bySymbol = new Map<string, OrderLine[]>()
   for (const symbol of symbols) {
-    if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, tickerLines(symbol, account))
+    if (symbol !== '' && !bySymbol.has(symbol)) bySymbol.set(symbol, tickerLines(symbol, account, trails))
   }
   return bySymbol
 }

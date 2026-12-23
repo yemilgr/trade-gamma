@@ -27,7 +27,7 @@ import {
   quantityLabel,
   rangeAt,
 } from "./orderLines.ts";
-import type { AccountMessage, OrderRow, PositionRow } from "./types.ts";
+import type { AccountMessage, OrderRow, PositionRow, TrailRow } from "./types.ts";
 
 const TARGET: ContractTarget = {
   conId: 712345,
@@ -733,5 +733,76 @@ describe("underlyingStopLines: an option's Underlying stop on its underlying's c
     const pending = [{ id: row.id, price: 397 }];
     expect(settle(pending, [lineOf(row)])).toBe(pending);
     expect(settle(pending, [lineOf({ ...row, underlying_stop: { price: 397, above: false } })])).toEqual([]);
+  });
+});
+
+describe("a Managed Trail on the lines (spec 74)", () => {
+  const stop = () => order({ type: "STP", limit: null, stop: 2.4, con_id: TARGET.conId, qty: 2 });
+  const trail = (over: Partial<TrailRow> = {}): TrailRow => ({
+    con_id: TARGET.conId,
+    symbol: "SPY",
+    source: "premium",
+    below: true,
+    mode: "$",
+    value: 1.2,
+    interval: "5m",
+    move: "live",
+    start_price: null,
+    state: "trailing",
+    pause_reason: null,
+    lost: false,
+    stop: 2.4,
+    distance: 1.2,
+    quantity: 2,
+    path: [[0, 2.4]],
+    ...over,
+  });
+
+  test("its stop says it trails and how far behind, in the stop color", () => {
+    const [line] = orderLines(TARGET, account([stop()]), [trail()]);
+    expect(lineLabel(line, line.price)).toBe("TRAIL 2.40 · 1.20 behind · 2");
+    expect(line).toMatchObject({ role: "sl", paused: false, modifiable: true });
+  });
+
+  test("paused, or with no price to follow, it says so", () => {
+    for (const over of [{ state: "paused" as const }, { lost: true }]) {
+      const [line] = orderLines(TARGET, account([stop()]), [trail(over)]);
+      expect(lineLabel(line, line.price)).toBe("TRAIL paused 2.40 · 2");
+      expect(line.paused).toBe(true);
+    }
+  });
+
+  test("it may be dragged past what the holding cost: the backend judges it by the market", () => {
+    const [line] = orderLines(TARGET, account([stop()]), [trail()]);
+    expect(dropOutcome(line, 5)).toEqual({ kind: "send", price: 5, from: 2.4 });
+    expect(moveQuestion(line, 5)).toBe("Move the trailing stop on SPY 06 Nov 26 650 C from 2.40 to 5.00?");
+  });
+
+  test("only the holding's own stop on the closing side is the trail's", () => {
+    const other = order({ type: "STP", limit: null, stop: 2.4, con_id: 1 });
+    const buy = order({ type: "STP", limit: null, stop: 5, con_id: TARGET.conId, side: "BUY" });
+    const limit = order({ type: "LMT", limit: 9, con_id: TARGET.conId });
+    const lines = orderLines(TARGET, account([other, buy, limit]), [trail()]);
+    expect(lines.map((line) => line.prefix).sort()).toEqual(["LMT", "STP", "STP"]);
+  });
+
+  test("a ticker's chart has its shares'", () => {
+    const shares = position({ id: 5, sec_type: "STK", expiry: "", strike: 0, right: "" });
+    const order_ = order({ type: "STP", limit: null, stop: 640, con_id: 5, sec_type: "STK", expiry: "", strike: 0, right: "" });
+    const rows = [trail({ con_id: 5, source: "share" })];
+    const [line] = tickerLines("SPY", account([order_], [shares]), rows);
+    expect(line.prefix).toBe("TRAIL");
+    expect(tickerLinesBySymbol(["SPY"], account([order_], [shares]), rows).get("SPY")?.[0].prefix).toBe("TRAIL");
+  });
+
+  test("an IB TRAIL shows its distance in the stop color, still locked", () => {
+    const amount = order({ type: "TRAIL", limit: null, stop: 2.1, trail_amount: 0.4, modifiable: false });
+    const percent = order({ type: "TRAIL", limit: null, stop: 2, trail_amount: null, trail_percent: 2.5, modifiable: false });
+    const lines = orderLines(TARGET, account([amount, percent]));
+    expect(lines.map((line) => lineLabel(line, line.price))).toEqual([
+      "TRAIL 2.00 · 2.5% behind · 2",
+      "TRAIL 2.10 · 0.40 behind · 2",
+    ]);
+    expect(lines.every((line) => line.role === "sl" && !line.modifiable)).toBe(true);
   });
 });

@@ -30,6 +30,7 @@ KEPT_STATE_KEYS = frozenset(
         "logs",
         "drawing-styles",
         "bracket",
+        "trail",
         "chart-colors",
         "position-tabs",
         "alerts",

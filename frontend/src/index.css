@@ -4769,3 +4769,43 @@ summary.companion-group {
 .pending-bar-warning {
   color: var(--warning);
 }
+
+/* The armed trail's panel (spec 74), over its chart */
+.trail-panel {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.trail-panel-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.trail-panel-value {
+  width: 80px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.trail-panel-value[aria-invalid='true'] {
+  border-color: var(--negative);
+}

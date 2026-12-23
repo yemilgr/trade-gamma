@@ -75,6 +75,8 @@ import { loadDrawingStyles, rememberStyle, withLastStyle, rememberRectangleExten
 import { DrawingsPrimitive, type Box } from './drawingsPrimitive.ts'
 import { OrderLinesPrimitive } from './orderLinesPrimitive.ts'
 import { OrderBarPrimitive } from './orderBarPrimitive.ts'
+import { TrailPathPrimitive, type PlacedPath } from './trailPathPrimitive.ts'
+import { TrailPanel } from '../components/TrailPanel.tsx'
 import { PendingBracketPrimitive, type DrawnBracket } from './pendingBracketPrimitive.ts'
 import type { EntryAnchor } from './entryAnchor.ts'
 import { EntryLegButtons, type EntryLegsOnChart } from '../components/EntryLegButtons.tsx'
@@ -226,6 +228,8 @@ type Props = {
   // Underlying stop is kept on its side of while dragged; null until one is heard
   livePrice: number | null
   orderPending: readonly PendingMove[]
+  // The paths of the Managed Trails' stops (spec 74), on its candles
+  trailPaths: readonly PlacedPath[]
   // The fill marks (spec 33) drawn on its candles
   fillMarks: readonly PlacedMark[]
   // Hear a line dropped on a new price, and one dropped where it can't go
@@ -283,6 +287,7 @@ type Chart = {
   drawings: DrawingsPrimitive
   orderLines: OrderLinesPrimitive
   orderBar: OrderBarPrimitive
+  trailPaths: TrailPathPrimitive
   pendingBracket: PendingBracketPrimitive
   fillMarks: FillMarksPrimitive
   spotLine: IPriceLine | null
@@ -861,6 +866,7 @@ export function GexChart({
   livePrice,
   orderPending,
   fillMarks,
+  trailPaths,
   onOrderMove,
   onOrderRejected,
   onOrderCancel,
@@ -1051,6 +1057,9 @@ export function GexChart({
     const drawingsPrimitive = new DrawingsPrimitive(cssColor('--bg'))
     series.attachPrimitive(drawingsPrimitive)
     // Over the drawings: an order is the more urgent thing to grab
+    // A trail's path, under the order lines
+    const trailPathPrimitive = new TrailPathPrimitive(orderLineColors().loss)
+    series.attachPrimitive(trailPathPrimitive)
     const orderPrimitive = new OrderLinesPrimitive(orderLineColors())
     series.attachPrimitive(orderPrimitive)
     // The order bar of an armed protective order, over the order lines
@@ -1086,6 +1095,7 @@ export function GexChart({
       drawings: drawingsPrimitive,
       orderLines: orderPrimitive,
       orderBar: orderBarPrimitive,
+      trailPaths: trailPathPrimitive,
       pendingBracket: bracketPrimitive,
       fillMarks: fillMarksPrimitive,
       spotLine: null,
@@ -1702,6 +1712,9 @@ export function GexChart({
     current.orderLines.setPending(orderPending.map((move) => ({ ...move, outside: false })))
   }, [orderLines, orderPending, orderCancellable])
   useEffect(() => {
+    chartRef.current?.trailPaths.setPaths(trailPaths)
+  }, [trailPaths])
+  useEffect(() => {
     chartRef.current?.fillMarks.setMarks(fillMarks)
   }, [fillMarks])
   const bracketShown = bracket?.pending ?? null
@@ -1783,6 +1796,7 @@ export function GexChart({
     current.drawings.setLabelText(background)
     current.orderLines.setColors(orderLineColors())
     current.orderBar.setColors(orderLineColors())
+    current.trailPaths.setColor(orderLineColors().loss)
     current.pendingBracket.setColors(orderLineColors())
     current.fillMarks.setColors(fillMarkColors())
     tintSpot(current, true)
@@ -2043,6 +2057,7 @@ export function GexChart({
   return (
     <div className="gex-chart">
       <div className="gex-chart-canvas" ref={containerRef} />
+      {protect?.kind === 'trail' && protect.protection.trail && <TrailPanel settings={protect.protection.trail} />}
       {(() => {
         const target = drawings.find((drawing) => drawing.id === selectedDrawing)
         if (!target || !drawingBox || tool !== 'cursor') return null

@@ -219,7 +219,7 @@ export class OrderLinesPrimitive implements ISeriesPrimitive<Time> {
         const color = held && this.drag?.outside ? this.colors.plain : this.colorOf(line.role)
         const row = Math.round(y) + 0.5
         context.strokeStyle = color
-        context.setLineDash(line.modifiable ? [] : [3, 3])
+        context.setLineDash(line.modifiable && !line.paused ? [] : [3, 3])
         context.globalAlpha = line.modifiable ? 1 : 0.6
         context.beginPath()
         context.moveTo(0, row)

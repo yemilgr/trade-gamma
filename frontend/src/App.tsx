@@ -36,6 +36,8 @@ import {
   fetchBracket,
   fetchDrawings,
   fetchProtect,
+  fetchTrail,
+  placeTrail,
   cancelOrder,
   fetchFillMarks,
   fetchLiquidity,
@@ -175,7 +177,7 @@ import {
 } from './orderNotices.ts'
 import type { Session } from './marketStatus.ts'
 import { SettingsQueue } from './settingsSync.ts'
-import { CLIENT_ID, areSettingsUnapplied, isPrefsUnsaved, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
+import { CLIENT_ID, areSettingsUnapplied, isPrefsUnsaved, prefs, subscribePrefs, subscribeRemotePrefs } from './prefs.ts'
 import { ToastStack } from './components/ToastStack.tsx'
 import {
   dismissToast as dismissToastOf,
@@ -257,11 +259,12 @@ import {
   withLiveProfile,
   type TickersData,
 } from './tickerData.ts'
+import { readTrailSettings, trailRequestOf, type TrailRequest } from './trail.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile } from './types.ts'
+import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile, TrailRow } from './types.ts'
 import { loadRemembered, rememberDistances, type LegKind } from './bracket.ts'
 import {
   BracketAsks,
@@ -305,6 +308,7 @@ import {
 import { useSleep, useWake } from './wake.ts'
 
 const NO_LINES: OrderLine[] = []
+const NO_TRAILS: TrailRow[] = []
 const NO_STRINGS: string[] = []
 const NO_NUMBERS: number[] = []
 
@@ -477,6 +481,10 @@ function App() {
   const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
   // The order line whose quantity was clicked (ADR 0019), until the dialog is answered
   const [quantityAsk, setQuantityAsk] = useState<number | null>(null)
+  // The connected account's Managed Trails (spec 74), and the armed one's panel
+  const [trails, setTrails] = useState<TrailRow[]>(NO_TRAILS)
+  const keptTrail = useSyncExternalStore(subscribePrefs, () => prefs.get('trail'))
+  const trailSettings = useMemo(() => readTrailSettings(keptTrail), [keptTrail])
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
   // index; and, in LIVE, the one asked about first, with what it would do
   // An Underlying stop's says which option it is for (spec 73)
@@ -487,6 +495,7 @@ function App() {
     request: ProtectRequest
     protection: Protection
     detail: string
+    trail?: TrailRequest
   } | null>(null)
   // Whether the account drawer's Cancel dialog is open (it keeps its own state)
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
@@ -633,8 +642,9 @@ function App() {
       tickerLinesBySymbol(
         layout.charts.slice(0, chartCount(layout.kind)).map((chart) => chart.symbol),
         account,
+        trails,
       ),
-    [layout.charts, layout.kind, account],
+    [layout.charts, layout.kind, account, trails],
   )
   const activeChart = useCallback(() => chartRefs.current[active] ?? null, [active])
   // A dialog open: the page's own keys wait for it to close
@@ -769,9 +779,9 @@ function App() {
   // for the account is over once the account shows it
   const contractKey = contractTargets.map((target) => target?.conId ?? 0).join(',')
   const contractLines = useMemo(
-    () => contractTargets.map((target) => (target ? orderLinesOf(target, account) : NO_LINES)),
+    () => contractTargets.map((target) => (target ? orderLinesOf(target, account, trails) : NO_LINES)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [contractKey, account],
+    [contractKey, account, trails],
   )
   // The lines of each ticker's chart; the chart
   // showing a contract has the contract's instead
@@ -850,9 +860,12 @@ function App() {
       !dialogOpen &&
       view.linesShown &&
       activeProtection?.last != null
-        ? { kind: armed.kind, protection: activeProtection }
+        ? {
+            kind: armed.kind,
+            protection: armed.kind === 'trail' ? { ...activeProtection, trail: trailSettings } : activeProtection,
+          }
         : null,
-    [armed, active, dialogOpen, view.linesShown, activeProtection],
+    [armed, active, dialogOpen, view.linesShown, activeProtection, trailSettings],
   )
   if (armed !== null && armedOnActive === null) setArmed(null)
   const noticeInfo = useCallback((text: string) => {
@@ -860,9 +873,9 @@ function App() {
     setToasts((shown) => toastsAfter(shown, { key: `protect:${serial}`, kind: 'info', text }))
   }, [])
   const sendProtect = useCallback(
-    async (request: ProtectRequest, protection: Protection) => {
+    async (request: ProtectRequest, protection: Protection, trail?: TrailRequest) => {
       try {
-        const done = await protectOrder(protection.id, request)
+        const done = trail ? await placeTrail(protection.id, trail) : await protectOrder(protection.id, request)
         noticeInfo(done.notice)
       } catch (failure) {
         noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
@@ -876,20 +889,27 @@ function App() {
       if (armedOnActive === null) return
       const { protection } = armedOnActive
       setArmed(null)
+      // A trail is a Managed one (spec 74): the backend moves its stop
+      const trail =
+        request.kind === 'trail' && protection.trail
+          ? trailRequestOf(request, protection.trail, protection.option, activeConfig.interval)
+          : undefined
       if (account?.available && account.mode === 'live') {
         try {
-          const preview = await fetchProtect(protection.id, request.kind, request.price)
+          const preview = trail
+            ? await fetchTrail(protection.id, trail)
+            : await fetchProtect(protection.id, request.kind, request.price)
           if (!preview.eligible) {
             noticeMove(failureNotice(request.kind, protection, preview.reason ?? 'not possible'))
             return
           }
-          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind) })
+          setProtectAsk({ request, protection, detail: protectDetail(preview, request.kind, trail?.mode), trail })
         } catch (failure) {
           noticeMove(failureNotice(request.kind, protection, reasonOf(failure)))
         }
-      } else void sendProtect(request, protection)
+      } else void sendProtect(request, protection, trail)
     },
-    [armedOnActive, account, noticeMove, sendProtect],
+    [armedOnActive, account, activeConfig.interval, noticeMove, sendProtect],
   )
   // Into a replay of the session the active chart shows, or back to live. What
   // was being done about an order is left: nothing orders from a replay
@@ -1670,6 +1690,7 @@ function App() {
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
+    else if (message.type === 'trails') setTrails(message.trails)
     else if (message.type === 'entry_quote') setEntryQuote(message)
     else if (message.type === 'chain_quotes') setChainQuotes(message)
     else if (message.type === 'candle') {
@@ -2406,9 +2427,9 @@ function App() {
           }
           onCancel={() => setProtectAsk(null)}
           onConfirm={() => {
-            const { request, protection } = protectAsk
+            const { request, protection, trail } = protectAsk
             setProtectAsk(null)
-            void sendProtect(request, protection)
+            void sendProtect(request, protection, trail)
           }}
         />
       )}
@@ -2500,6 +2521,7 @@ function App() {
                 entry={heldEntry(contractTargets[index] ?? null, layout.charts[index]?.symbol ?? '', account)}
                 orderPending={waitingMove}
                 fillMarks={fillMarks}
+                trails={trails}
                 entriesDone={entriesDone}
                 onOrderMove={dropOrder}
                 onOrderRejected={rejectOrder}

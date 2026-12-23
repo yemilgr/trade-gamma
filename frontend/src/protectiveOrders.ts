@@ -8,8 +8,9 @@
 import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
 import { underlyingStopProblem } from './openOrder.ts'
 import { INDICES } from './launcher.ts'
+import { typedValue, valueProblem, type TrailSettings } from './trail.ts'
 import { exact, multiplierOf, onTick, tickAt } from './tick.ts'
-import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
+import type { AccountMessage, PositionRow, TrailMode, TrailPreview } from './types.ts'
 
 // An Underlying stop has the stop's shortcut, on the chart of its option's underlying (spec 73)
 export type ProtectKind = 'stop' | 'take_profit' | 'trail' | 'underlying_stop'
@@ -43,6 +44,8 @@ export type Protection = {
   // the side and the tick above are then the underlying's. `contract` is how many of
   // which (`5 × 400 C`) and `replaces` what it takes the place of
   underlying?: { symbol: string; contract: string; replaces: string[] }
+  // A trail's (spec 74): its panel, while its shortcut is armed
+  trail?: TrailSettings
 }
 
 /**
@@ -116,10 +119,15 @@ export type Bar = {
 export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
   const price = Math.max(onTick(raw, protection), tickAt(raw, protection))
   if (protection.underlying) return underlyingBarAt(price, protection, protection.underlying)
+  const typed = kind === 'trail' && protection.trail ? typedValue(protection.trail) : null
+  const behind =
+    typed !== null && protection.trail?.mode === '%'
+      ? `${typed}%`
+      : formatPrice(typed ?? trailDistance(price, protection))
   const label =
-    kind === 'trail'
-      ? `${PREFIXES[kind]} ${formatPrice(price)} · ${formatPrice(trailDistance(price, protection))}`
-      : `${PREFIXES[kind]} ${formatPrice(price)}`
+    kind === 'trail' ? `${PREFIXES[kind]} ${formatPrice(price)} · ${behind}` : `${PREFIXES[kind]} ${formatPrice(price)}`
+  if (Number.isNaN(typed))
+    return { kind, price, valid: false, reason: valueProblem(protection.trail!.mode), label: `${PREFIXES[kind]} ${formatPrice(price)}` }
   const last = protection.last
   if (last === null) return { kind, price, valid: false, reason: `${protection.name} has no market price yet`, label }
   const below = protection.long === (kind !== 'take_profit')
@@ -195,13 +203,22 @@ export function protectConfirm(kind: ProtectKind): string {
   return `Place ${NAMES[kind]}`
 }
 
-/** What the order will do with the holding's other orders, from the preview. */
-export function protectDetail(preview: ProtectPreview, kind: ProtectKind): string {
+/** What the order will do with the holding's other orders, from the preview; a trail's in `mode`. */
+export function protectDetail(preview: TrailPreview, kind: ProtectKind, mode: TrailMode = '$'): string {
   const resent = resendLine(preview.resends)
-  return [actionDetail(preview, kind), resent, preview.note].filter(Boolean).join('. ')
+  // A trail is placed as a stop is, which the app then moves
+  const action = actionDetail(preview, kind === 'trail' ? 'stop' : kind)
+  return [action, resent, preview.note, kind === 'trail' && trailDetail(preview, mode)].filter(Boolean).join('. ')
 }
 
-function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
+function trailDetail({ distance, value }: TrailPreview, mode: TrailMode): string {
+  const behind =
+    mode === '%' && value != null ? `${value}%` : distance === null ? null : formatPrice(distance)
+  const trails = behind === null ? '' : `Trails ${behind} behind the price. `
+  return `${trails}The app will then move this stop by itself, only in your favor`
+}
+
+function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
   const held = Math.abs(preview.quantity)
   const all =
     preview.size !== undefined && preview.size < held
@@ -221,11 +238,6 @@ function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
   const own = preview.replaces !== null || underlying.length === 0
   const replaced = (its: string) =>
     [own && its, underlying.length > 0 && `the ${underlyingStopsAt(underlying)}`].filter(Boolean).join(' and ')
-  if (kind === 'trail') {
-    const behind = preview.distance === null ? '' : `, ${formatPrice(preview.distance)} behind`
-    const replaces = preview.action === 'replace' ? ` and replaces ${replaced('its stop or trailing stop')}` : ''
-    return `Trails from ${formatPrice(preview.price)}${behind} ${all}${replaces}`
-  }
   if (preview.action === 'move') return `Moves the ${NAMES[kind]} to ${formatPrice(preview.price)}`
   if (preview.action === 'replace') {
     const its = preview.replaces === 'trail' ? 'its trailing stop' : 'its stop'
