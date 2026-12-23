@@ -258,20 +258,31 @@ describe("the stepped path on the candles", () => {
 
 describe("handToIbRefusal (Hand to IB)", () => {
   test("a trail that trails or is paused can go to IB", () => {
-    expect(handToIbRefusal(row())).toBeNull();
-    expect(handToIbRefusal(row({ state: "paused", pause_reason: "user" }))).toBeNull();
+    expect(handToIbRefusal(row(), "open")).toBeNull();
+    expect(handToIbRefusal(row({ state: "paused", pause_reason: "user" }), "open")).toBeNull();
   });
 
   test("not while it waits to start, saying why", () => {
-    expect(handToIbRefusal(row({ state: "waiting", start_price: 615 }))).toBe(
+    expect(handToIbRefusal(row({ state: "waiting", start_price: 615 }), "open")).toBe(
       "Hand to IB is offered once the trail has started",
     );
   });
 
   test("not on an Underlying stop, saying why", () => {
-    expect(handToIbRefusal(row({ source: "underlying" }))).toBe(
+    expect(handToIbRefusal(row({ source: "underlying" }), "open")).toBe(
       "IB has no trailing stop that moves an Underlying stop",
     );
+  });
+});
+
+describe("handToIbRefusal outside regular hours", () => {
+  test("not shares, whose stop works now and IB's trailing one would not", () => {
+    for (const session of ["pre", "post", "closed"] as const)
+      expect(handToIbRefusal(row(), session)).toBe("IB only works a trailing stop in regular hours: hand it over then");
+  });
+
+  test("an option can: its stop does not work then either", () => {
+    expect(handToIbRefusal(row({ source: "premium" }), "post")).toBeNull();
   });
 });
 

@@ -2459,6 +2459,7 @@ function App() {
           name={instrumentName(openedHolding)}
           quantity={openedHolding.qty}
           mode={account.mode}
+          session={marketSession}
           onNotice={noticeInfo}
           onClose={() => setTrailOpen(null)}
         />

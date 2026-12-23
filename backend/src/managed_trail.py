@@ -51,6 +51,12 @@ def mode_level(
     return level_of(mode, value, price, below)
 
 
+def most_protective(prices: list[float], below: bool) -> float:
+    """The highest of the prices for a stop under the price followed, else the
+    lowest."""
+    return max(prices) if below else min(prices)
+
+
 def level_of(mode: Mode, value: float, price: float, below: bool) -> float:
     """The mode's level with the price at `price`, not yet on the tick."""
     distance = value if mode == "$" else price * value / 100

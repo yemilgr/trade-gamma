@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { editTrail, handTrailToIb, pauseTrail, reasonOf, resumeTrail } from '../api.ts'
+import type { Session } from '../marketStatus.ts'
 import { editFormOf, editOf, handToIbRefusal, MANAGED_DETAIL, switchMode, type TrailEdit } from '../trail.ts'
 import type { TrailRow } from '../types.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -13,6 +14,8 @@ type Props = {
   name: string
   quantity: number
   mode: 'paper' | 'live'
+  // The market's session, for what only regular hours allow
+  session: Session
   // What was done with the holding's orders, to be told
   onNotice: (notice: string) => void
   onClose: () => void
@@ -27,7 +30,7 @@ const PAUSED = {
 const HAND_DETAIL = 'IB will then trail this stop itself, also with the app closed'
 
 /** A trail's panel, opened from its label (spec 74): change how it trails, pause it, resume it or hand it to IB. */
-export function TrailDialog({ trail, name, quantity, mode, onNotice, onClose }: Props) {
+export function TrailDialog({ trail, name, quantity, mode, session, onNotice, onClose }: Props) {
   const [form, setForm] = useState(() => editFormOf(trail))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +58,7 @@ export function TrailDialog({ trail, name, quantity, mode, onNotice, onClose }: 
   const save = (body: TrailEdit) => send(() => editTrail(trail.con_id, body))
   const resume = () => send(() => resumeTrail(trail.con_id))
   const hand = () => send(async () => onNotice((await handTrailToIb(trail.con_id, quantity)).notice))
-  const noHand = handToIbRefusal(trail)
+  const noHand = handToIbRefusal(trail, session)
 
   if (asked !== null) {
     return (

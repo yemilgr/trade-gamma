@@ -4,6 +4,7 @@
 // chart/trailPathPrimitive.ts.
 
 import type { Interval } from './interval.ts'
+import type { Session } from './marketStatus.ts'
 import { prefs } from './prefs.ts'
 import type { Toast } from './toasts.ts'
 import type { TrailMode, TrailNoticeMessage, TrailRow } from './types.ts'
@@ -55,10 +56,6 @@ export function readTrailSettings(kept: unknown): TrailSettings {
     move: raw.move === 'close' ? 'close' : 'live',
     start: raw.start === 'price' ? 'price' : 'now',
   }
-}
-
-export function loadTrailSettings(): TrailSettings {
-  return readTrailSettings(prefs.get(KEY))
 }
 
 export function saveTrailSettings(settings: TrailSettings) {
@@ -252,9 +249,11 @@ export function placePath(path: readonly (readonly [number, number])[], candles:
 export const MANAGED_DETAIL = "The app will then move this stop by itself, only in your favor";
 
 /** Why a trail can't be turned into IB's `TRAIL` (Hand to IB), null if it can. */
-export function handToIbRefusal(trail: TrailRow): string | null {
+export function handToIbRefusal(trail: TrailRow, session: Session): string | null {
   if (trail.source === "underlying") return "IB has no trailing stop that moves an Underlying stop";
   if (trail.start_price !== null) return "Hand to IB is offered once the trail has started";
+  // A share's stop works outside regular hours too; IB's trailing one does not
+  if (trail.source === "share" && session !== "open") return "IB only works a trailing stop in regular hours: hand it over then";
   return null;
 }
 

@@ -188,6 +188,9 @@ class AccountStream:
         # Whether IB has sent every holding since the connection began: until
         # then one not listed may only be late
         self.downloaded = False
+        # Whether IB has listed the open orders on this connection: until then
+        # an order not there may only be late
+        self.orders_downloaded = False
         self._listening = False
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
@@ -237,7 +240,7 @@ class AccountStream:
             self.ib.orderStatusEvent += self._on_order
             self.ib.execDetailsEvent += self._on_order
         self._stale = False
-        self.downloaded = False
+        self.downloaded = self.orders_downloaded = False
         # The new connection knows nothing of the old one's subscriptions
         self._single_pnl.clear()
         self._singles.clear()
@@ -275,6 +278,7 @@ class AccountStream:
         """IB dropped: what's known stays, marked stale. Nothing is
         cancelled: the connection that held the subscriptions is gone."""
         self._stale = True
+        self.orders_downloaded = False
         self._stop_polling()
         if self._refreshing:
             self._refreshing.cancel()
@@ -332,6 +336,7 @@ class AccountStream:
         except ConnectionError as error:
             log.warning("IB didn't give the open orders: %s", error)
             return
+        self.orders_downloaded = True
         live = [trade for trade in trades if self._is_live(trade)]
         self._orders = [self._order_row(trade) for trade in live]
         # What other applications have open, for the events to keep as they are

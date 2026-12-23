@@ -24,6 +24,7 @@ from ib_async.util import UNSET_DOUBLE
 from .answers import all_open_orders
 from .contracts import FutureInfo
 from .futures import SENT_DECIMALS, closed_until, decimals, month_name
+from .managed_trail import most_protective
 from .market_session import EXTENDED, SHARE_TICK, Session, limit_past, outside_rth, works_outside
 from .models import ET, multiplier
 from .options import on_tick
@@ -241,6 +242,9 @@ class Closer:
         self._trail_locks: dict[int, asyncio.Lock] = {}
         # The stops a trail is moving whose rejection it tells by itself
         self._trail_quiet: set[int] = set()
+        # The orders the user has asked to cancel, by order id: a replacement
+        # of one of them sends nothing in its place
+        self._user_cancels: set[int] = set()
 
     @asynccontextmanager
     async def working(self, con_id: int):
@@ -583,7 +587,9 @@ class Closer:
         if self.reject is not None:
             self.reject(trade, code, text)
 
-    async def break_even_preview(self, con_id: int, label: str = "BE Stop") -> dict:
+    async def break_even_preview(
+        self, con_id: int, label: str = "BE Stop", trailing: bool = False
+    ) -> dict:
         """What BE Stop (or the stop BE Trail starts with, `label`) would do
         now, for the dialog: nothing is sent. A holding no longer held is
         refused; any other reason it can't run is returned with `eligible`
@@ -594,7 +600,7 @@ class Closer:
         plan = self._plan(item)
         try:
             self._check_free(con_id)
-            await self._check_break_even(item, plan, label)
+            await self._check_break_even(item, plan, label, trailing)
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -629,16 +635,20 @@ class Closer:
         whole holding is created, in place of its underlying stop if it has one. `quantity` is the signed holding the trader
         confirmed. Never refused for risk. One action at a time per holding."""
         async with self.working(con_id):
-            return await self._break_even_stop(con_id, quantity)
+            done, _ = await self._break_even_stop(con_id, quantity)
+            return done
 
     async def _break_even_stop(
-        self, con_id: int, quantity: float, label: str = "BE Stop"
-    ) -> dict:
+        self, con_id: int, quantity: float, label: str = "BE Stop", trailing: bool = False
+    ) -> tuple[dict, float]:
+        """What was done, and the holding's price it was checked against."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
         plan = self._plan(item)
-        await self._check_break_even(item, plan, label)
+        last = await self._check_break_even(item, plan, label, trailing)
+        if trailing:
+            await self._check_trail_quote(item, plan.price)
         contract = self._routed(item.contract)
         name = self._name_of(contract)
         stops = self._stop_legs(contract, plan.action)
@@ -665,7 +675,7 @@ class Closer:
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
         notice += _noted(self._session_note("stop", extended))
-        return {
+        result = {
             "resends": _labels(resent),
             "action": done,
             "break_even": plan.price,
@@ -674,8 +684,13 @@ class Closer:
             "uncovered": uncovered,
             "notice": notice,
         }
+        return result, last
 
-    async def _check_break_even(self, item, plan: "BreakEven", label: str = "BE Stop"):
+    async def _check_break_even(
+        self, item, plan: "BreakEven", label: str = "BE Stop", trailing: bool = False
+    ) -> float:
+        """Refuse what can't be protected at break-even (`trailing`: and trailed
+        from there); the holding's price it was checked against."""
         contract = item.contract
         name = self._name_of(contract)
         if item.position < 0 and contract.secType == "OPT":
@@ -691,13 +706,14 @@ class Closer:
             for t in self._resting(contract)
         ):
             raise Refused("Already trailing")
-        managed = label == "BE Trail" and _app_trails(contract)
+        managed = trailing and _app_trails(contract)
         if managed and self.trails is not None and self.trails.has(contract.conId):
             raise Refused("Already trailing")
         last = self._last(item)
         # A trail needs a distance too, on the coarser tick of the two prices
         if not plan.in_profit(last) or (managed and plan.distance(last) < plan.tick):
             raise Refused("Not in profit yet")
+        return last
 
     def _stop_legs(self, contract, action: str) -> list[Trade]:
         """This client's resting stops on the closing side that protect what is
@@ -883,7 +899,7 @@ class Closer:
         item = await self._held_known(con_id, None)
         plan = self._plan(item)
         if _app_trails(item.contract):
-            seen = await self.break_even_preview(con_id, "BE Trail")
+            seen = await self.break_even_preview(con_id, "BE Trail", trailing=True)
             eligible = seen["eligible"]
             return seen | {
                 "managed": True,
@@ -892,7 +908,7 @@ class Closer:
             }
         try:
             self._check_free(con_id)
-            await self._check_break_even(item, plan, "BE Trail")
+            await self._check_break_even(item, plan, "BE Trail", trailing=True)
             reason = None
         except Refused as refused:
             reason = str(refused)
@@ -929,10 +945,8 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         plan = self._plan(item)
-        # Read before the stop is sent: the price moves while IB answers
-        last = self._last(item)
-        distance = plan.distance(last) if plan.in_profit(last) else None
-        done = await self._break_even_stop(con_id, quantity, "BE Trail")
+        done, last = await self._break_even_stop(con_id, quantity, "BE Trail", trailing=True)
+        distance = plan.distance(last)
         await self.trails.follow(con_id, done["break_even"], distance)
         rest = done["notice"].removeprefix(f"Stop at {plan.text(plan.price)}")
         return done | {
@@ -954,7 +968,7 @@ class Closer:
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
         plan = self._plan(item)
-        await self._check_break_even(item, plan, "BE Trail")
+        await self._check_break_even(item, plan, "BE Trail", trailing=True)
         contract = self._routed(item.contract)
         name = self._name_of(contract)
         distance = plan.distance(self._last(item))
@@ -1343,9 +1357,33 @@ class Closer:
     ) -> dict:
         """The stop a trail starts with, placed as `protect` places a stop, or
         an underlying stop. Within `working`."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = await self._held_known(con_id, quantity)
+        await self._check_trail_quote(item, price, underlying)
         if underlying:
             return await self._protect_underlying(con_id, price, quantity)
         return await self._protect(con_id, "stop", price, quantity)
+
+    async def _check_trail_quote(self, item, price: float, underlying: bool = False):
+        """Refuse a trail's stop at or past the side of the quote it would fill
+        at: a sell stop at the bid, a buy stop at the ask. With no quote to be
+        had, the market-side check of the price is left to stand."""
+        if self.price is None or (underlying and self.underlying is None):
+            return
+        if underlying:
+            contract = await self.underlying(item.contract.symbol)
+            below, tick = item.contract.right[:1] != "P", SHARE_TICK
+        else:
+            contract, plan = self._routed(item.contract), self._plan_at(item, price)
+            below, price, tick = plan.long, plan.price, plan.tick
+        try:
+            quote = await self.price(contract, "SELL" if below else "BUY")
+        except (Refused, ConnectionError):
+            return
+        if round((quote - on_tick(price, tick)) * (1 if below else -1) / tick, 6) < 1:
+            where = "below the bid" if below else "above the ask"
+            raise Refused(f"The stop must be {where} ({quote:,.2f})")
 
     async def move_trail_stop(
         self, con_id: int, price: float, quiet: bool, underlying: bool = False
@@ -1386,6 +1424,7 @@ class Closer:
             plan = self._plan_at(item, price)
             await self._check_protect(item, plan, "stop")
             price = plan.price
+        await self._check_trail_quote(item, price, underlying)
         stops = self.trail_stops(con_id, underlying)
         if not stops:
             raise Refused(f"{self._name_of(item.contract)} has no stop to move")
@@ -1402,11 +1441,17 @@ class Closer:
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         item = await self._held_known(con_id, quantity)
+        if item.contract.secType == "STK" and await self._extended(item.contract):
+            raise Refused(
+                "IB only works a trailing stop in regular hours: hand it over then. "
+                "The stop stays as it is"
+            )
         prices = [t.order.auxPrice for t in self.trail_stops(con_id)]
         if not prices:
             raise Refused(f"{self._name_of(item.contract)} has no stop to hand to IB")
-        plan = self._plan_at(item, max(prices) if item.position > 0 else min(prices))
+        plan = self._plan_at(item, most_protective(prices, item.position > 0))
         await self._check_protect(item, plan, "trail")
+        await self._check_trail_quote(item, plan.price)
         contract = self._routed(item.contract)
         name = self._name_of(contract)
         stops, trails, targets = self._protective(contract, plan)
@@ -1774,6 +1819,14 @@ class Closer:
                 f"The {_kinds(fills)} on {name} filled while it was being cancelled; nothing "
                 "was sent and nothing was put back: check the holding and its orders"
             )
+        theirs = [t for t in replaced if t.order.orderId in self._user_cancels]
+        if theirs:
+            done = [t for t in replaced if t.isDone() and t not in theirs]
+            lost = await self._restore(done, contract, name, last)
+            raise Refused(
+                f"The {_kinds(theirs)} on {name} was cancelled meanwhile; nothing else was sent"
+                f"{_put_back(done, lost) if done else ''}"
+            )
         if confirmed:
             return
         done = [t for t in replaced if t.isDone()]
@@ -1945,6 +1998,8 @@ class Closer:
                 f"The order on {name} was placed in TWS: IB only lets the master API "
                 "client (client ID 0) cancel those; set IB_CLIENT_ID=0 or cancel it in TWS"
             )
+        asked = {t.order.orderId for t in group if self._manageable(t)}
+        self._user_cancels |= asked
         for trade in group:
             self.ib.cancelOrder(trade.order)
             log.info(
@@ -1963,6 +2018,8 @@ class Closer:
                 if outside and self.client_id() != 0
                 else ""
             )
+            # Still live: a later replacement is not the one it cancelled
+            self._user_cancels -= {t.order.orderId for t in group if not t.isDone()}
             raise Refused(f"IB did not confirm cancelling the order on {name}{hint}")
         return {"cancelled": [_ident(t.order) for t in group]}
 

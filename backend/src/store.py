@@ -1120,14 +1120,6 @@ class Store:
                     if "bench" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
                         db.execute("ALTER TABLE companion_call ADD COLUMN bench INTEGER NOT NULL DEFAULT 0")
                         db.commit()
-                    # A trail kept before it could be dragged by candles (spec 74)
-                    if "held_level" not in {row[1] for row in db.execute("PRAGMA table_info(managed_trail)")}:
-                        db.execute("ALTER TABLE managed_trail ADD COLUMN held_level REAL")
-                        db.commit()
-                    # ... or before it knew where the user had put the stop
-                    if "user_stop" not in {row[1] for row in db.execute("PRAGMA table_info(managed_trail)")}:
-                        db.execute("ALTER TABLE managed_trail ADD COLUMN user_stop REAL")
-                        db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}
                     for name, kind in MANAGEMENT_COLUMNS.items():
