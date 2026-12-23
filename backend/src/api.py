@@ -50,6 +50,8 @@ from .orders import (
     QuantityRequest,
     BracketRequest,
     ProtectRequest,
+    TrailEditRequest,
+    TrailRequest,
 )
 from .refused import Refused, RefusedButSent, Unconfirmed
 from .fills import Fills, price_at
@@ -64,6 +66,7 @@ from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
 from .subscriptions import Subscriptions
+from .trail_engine import TrailEngine
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
@@ -241,6 +244,7 @@ async def receive_requests(
     chain_quotes: ChainQuotes,
     internals: Internals,
     loaded_message: Callable[[], dict],
+    trails: TrailEngine,
     logs: LogBuffer,
     on_subscribed: Callable[[list[str]], None] = lambda symbols: None,
 ):
@@ -253,6 +257,7 @@ async def receive_requests(
             kind = message.get("type") if isinstance(message, dict) else None
             if kind == "watch_account":
                 account.add(client)
+                trails.add(client)
                 continue
             if kind == "watch_loaded":
                 client(loaded_message())
@@ -423,6 +428,17 @@ def create_app(
         future=contracts.future_month,
         offset=lambda: settings.effective.order_outside_rth_offset_percent,
     )
+    trails = TrailEngine(
+        connection.ib,
+        closer,
+        store,
+        account,
+        subscriptions,
+        market_clock.session,
+        now=now,
+        sleep=sleep,
+    )
+    closer.trails = trails
     quotes = WatchlistQuotes(subscriptions, store, now=now, sleep=sleep)
     entry_quotes = EntryQuotes(subscriptions, now=now, sleep=sleep)
     chain_quotes = ChainQuotes(subscriptions, now=now, sleep=sleep)
@@ -567,6 +583,7 @@ def create_app(
             entry_quotes.interrupt()
             chain_quotes.interrupt()
             internals.interrupt()
+            trails.interrupt()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
@@ -582,6 +599,7 @@ def create_app(
             scheduler.interrupt()
             account.interrupt()
             internals.pause()
+            trails.interrupt()
         notify_clients(status_message(ib_status(), scheduler.market))
 
     def ib_status() -> IbStatus:
@@ -607,6 +625,7 @@ def create_app(
         rejections.start()
         fills.start()
         await connection.start()
+        await trails.start()
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
         watching_candles = asyncio.create_task(subscriptions.watch_candles())
@@ -621,6 +640,7 @@ def create_app(
         entry_quotes.stop()
         chain_quotes.stop()
         internals.stop()
+        await trails.stop()
         await connection.stop()
         rejections.stop()
         fills.stop()
@@ -633,6 +653,8 @@ def create_app(
     app = FastAPI(title="TradeGamma", lifespan=lifespan)
     app.state.settings = settings
     app.state.loaded = loaded
+    app.state.closer = closer
+    app.state.trails = trails
     app.state.subscriptions = subscriptions
     # A day of liquidity is several MB of JSON
     app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -769,6 +791,64 @@ def create_app(
             return await closer.protect(con_id, body.kind, body.price, body.quantity)
         finally:
             account.refresh_orders_soon()
+
+    @app.get("/api/trails")
+    async def get_trails():
+        """The connected account's Managed Trails (spec 74)."""
+        return {"trails": trails.rows()}
+
+    @app.get("/api/trail/{con_id}")
+    async def trail_preview(
+        con_id: int,
+        price: float,
+        mode: Literal["$", "%"],
+        source: Literal["share", "premium"] | None = None,
+        value: float | None = None,
+    ):
+        """What placing a Managed Trail would do to the holding now: as a
+        stop's preview, with the `value` and `distance` it would trail by.
+        Sends nothing."""
+        return await trails.preview(con_id, source, price, mode, value)
+
+    @app.post("/api/trail/{con_id}")
+    async def place_trail(con_id: int, body: TrailRequest):
+        """Place a Managed Trail (spec 74, ADR 0034): a stop at `price` that
+        the backend then moves behind the market, only in the holding's favour.
+        A 409 `{"error"}` when refused."""
+        require_ib()
+        try:
+            return await trails.place(con_id, body)
+        finally:
+            account.refresh_orders_soon()
+
+    @app.put("/api/trail/{con_id}")
+    async def edit_trail(con_id: int, body: TrailEditRequest):
+        """Change how a trail trails, or drag its stop (`stop`), which in `$`
+        and `%` changes the distance."""
+        require_ib()
+        try:
+            return await trails.edit(con_id, body)
+        finally:
+            account.refresh_orders_soon()
+
+    @app.post("/api/trail/{con_id}/pause")
+    async def pause_trail(con_id: int):
+        """The stop stays where it is until the trail is resumed."""
+        return await trails.pause(con_id)
+
+    @app.post("/api/trail/{con_id}/resume")
+    async def resume_trail(con_id: int):
+        """Trail again from the price now."""
+        require_ib()
+        try:
+            return await trails.resume(con_id)
+        finally:
+            account.refresh_orders_soon()
+
+    @app.delete("/api/trail/{con_id}", status_code=204)
+    async def end_trail(con_id: int):
+        """End the trail; its stop stays."""
+        await trails.end(con_id)
 
     @app.get("/api/bracket/{con_id}")
     async def bracket_preview(con_id: int):
@@ -1302,6 +1382,7 @@ def create_app(
                 chain_quotes,
                 internals,
                 loaded.message,
+                trails,
                 logs,
                 lambda symbols: [orders.warm(symbol) for symbol in symbols],
             )
@@ -1323,6 +1404,7 @@ def create_app(
             client_ids.pop(send, None)
             closed.cancel()
             account.remove(send)
+            trails.remove(send)
             quotes.unwatch(send)
             entry_quotes.unwatch(send)
             chain_quotes.unwatch(send)

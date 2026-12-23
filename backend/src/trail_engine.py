@@ -1,0 +1,599 @@
+"""The Managed Trails (spec 74, ADR 0034): a stop that rests at IB, whose price
+this moves behind the live one, only in the holding's favour, with no page
+open. A trail belongs to its holding (account and conId), not to an order id,
+and is kept in the store. Its orders go through `Closer`."""
+
+import asyncio
+import logging
+import sqlite3
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, fields
+from datetime import UTC, datetime
+
+from ib_async import IB, Contract, Ticker
+
+from .closing import Closer, routable
+from .level1 import line_key
+from .managed_trail import clicked_value, level_of, next_stop, trailed_distance
+from .market_session import Session
+from .refused import Refused
+from .spot import spot_price
+from .store import Store
+from .subscriptions import Subscriptions
+from .ticks import tick_rule
+
+log = logging.getLogger(__name__)
+
+# How often the trails are looked at. A value no other stream sleeps: the
+# tests' clock tells a poll from a wait by it
+CHECK_SECONDS = 0.21
+# The least between two changes of a stop
+CHANGE_SECONDS = 1.0
+# How many changes IB may turn down in a row before the trail pauses
+MAX_FAILURES = 3
+# The points kept of the stop's path
+MAX_PATH = 2000
+
+
+@dataclass
+class Trail:
+    """A trail as the store keeps it, and what is only known while it runs."""
+
+    account: str
+    con_id: int
+    symbol: str
+    source: str  # share, premium or underlying
+    below: bool  # the stop is under the price followed, else over it
+    mode: str
+    value: float
+    interval: str
+    move: str
+    start_price: float | None
+    state: str  # waiting, trailing or paused
+    pause_reason: str | None
+    last_sent: float
+    path: list
+    created_ms: int
+    # Not kept
+    price: float | None = field(default=None, metadata={"live": True})
+    wanted: float | None = field(default=None, metadata={"live": True})
+    sent_at: datetime | None = field(default=None, metadata={"live": True})
+    failures: int = field(default=0, metadata={"live": True})
+    moving: bool = field(default=False, metadata={"live": True})
+    quantity: int = field(default=0, metadata={"live": True})  # the stops' own
+
+    @property
+    def stop(self) -> float:
+        """The stop's price as IB last showed it."""
+        return self.path[-1][1]
+
+    def kept(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in fields(self) if not f.metadata.get("live")}
+
+    def better(self, a: float | None, b: float) -> float:
+        """The more protective of two levels."""
+        if a is None:
+            return b
+        return max(a, b) if self.below else min(a, b)
+
+
+class TrailEngine:
+    def __init__(
+        self,
+        ib: IB,
+        closer: Closer,
+        store: Store,
+        account,
+        subscriptions: Subscriptions,
+        session: Callable[[], Awaitable[Session]],
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable] = asyncio.sleep,
+    ):
+        self.ib = ib
+        self.closer = closer
+        self.store = store
+        self.account = account
+        self.subscriptions = subscriptions
+        self.session = session
+        self.now = now
+        self.sleep = sleep
+        self._trails: dict[tuple[str, int], Trail] = {}
+        # The market data line each trail holds, by account and conId
+        self._lines: dict[tuple[str, int], tuple[Contract, Ticker, Callable]] = {}
+        self._listeners: set[Callable[[dict], None]] = set()
+        self._published: list = []
+        # The account last connected: ib_async lists none while IB is gone,
+        # and its trails are still drawn then
+        self._connected_account = ""
+        # The moves under way, and the writes to the store
+        self._tasks: set[asyncio.Task] = set()
+        self._writes: set[asyncio.Task] = set()
+        self._loop: asyncio.Task | None = None
+        # One write at a time, each of the trail as it is by then
+        self._writing = asyncio.Lock()
+        subscriptions.on_reopen.append(self._reopen)
+
+    async def start(self):
+        try:
+            for row in await self.store.trails():
+                trail = Trail(**row)
+                self._trails[trail.account, trail.con_id] = trail
+        except (OSError, sqlite3.Error) as error:
+            log.warning("The stored trails were not read: %s", error)
+        self._loop = asyncio.create_task(self._run())
+
+    async def stop(self):
+        """Stop following; the stops stay at IB and the trails in the store."""
+        tasks = [*self._tasks, *([self._loop] if self._loop else [])]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, *self._writes, return_exceptions=True)
+        for key in list(self._lines):
+            self._release(key)
+        self._listeners.clear()
+
+    def interrupt(self):
+        """IB is gone: no price is known until it sends one again."""
+        for trail in self._trails.values():
+            trail.price = trail.wanted = None
+        self._publish()
+
+    # --- The pages ------------------------------------------------------------
+
+    def add(self, listener: Callable[[dict], None]):
+        self._listeners.add(listener)
+        listener({"type": "trails", "trails": self.rows()})
+
+    def remove(self, listener: Callable[[dict], None]):
+        self._listeners.discard(listener)
+
+    def rows(self) -> list[dict]:
+        """The connected account's trails, as the pages see them."""
+        account = self._account()
+        rows = []
+        for trail in self._trails.values():
+            if trail.account != account:
+                continue
+            item = self._item(trail.con_id)
+            tick = tick_rule(item.contract)(trail.stop) if item else 0.01
+            rows.append(
+                {
+                    "con_id": trail.con_id,
+                    "symbol": trail.symbol,
+                    "source": trail.source,
+                    "below": trail.below,
+                    "mode": trail.mode,
+                    "value": trail.value,
+                    "interval": trail.interval,
+                    "move": trail.move,
+                    "start_price": trail.start_price,
+                    "state": trail.state,
+                    "pause_reason": trail.pause_reason,
+                    # No price to follow: drawn as paused, resumes by itself
+                    "lost": trail.price is None,
+                    "stop": trail.stop,
+                    "distance": trailed_distance(
+                        trail.mode, trail.value, trail.stop, trail.below, tick
+                    ),
+                    "quantity": trail.quantity,
+                    "path": trail.path,
+                }
+            )
+        return rows
+
+    def _publish(self):
+        rows = self.rows()
+        if rows == self._published:
+            return
+        # The path is changed in place
+        self._published = [row | {"path": list(row["path"])} for row in rows]
+        for listener in list(self._listeners):
+            listener({"type": "trails", "trails": rows})
+
+    # --- What the user asks -----------------------------------------------------
+
+    def has(self, con_id: int) -> bool:
+        return (self._account(), con_id) in self._trails
+
+    async def preview(
+        self, con_id: int, source: str | None, price: float, mode: str, value: float | None
+    ) -> dict:
+        preview = await self.closer.protect_preview(con_id, "stop", price)
+        item = self._item(con_id)
+        try:
+            self._check_source(item, source)
+            if preview["eligible"]:
+                value = self._value(mode, value, preview["price"], preview["last"], item)
+        except Refused as refused:
+            preview |= {"eligible": False, "reason": str(refused)}
+        distance = None
+        if preview["eligible"]:
+            tick = tick_rule(item.contract)(preview["price"])
+            distance = trailed_distance(
+                mode, value, preview["price"], item.position > 0, tick
+            )
+        return preview | {"value": value, "distance": distance}
+
+    async def place(self, con_id: int, asked) -> dict:
+        async with self.closer.working(con_id):
+            item = self._item(con_id)
+            if item is None:
+                raise Refused("The holding is no longer held; nothing was sent")
+            source = self._check_source(item, asked.source)
+            # A typed value is checked before the stop is sent; without one the
+            # click's is read once it is, a tick from the market at least
+            if asked.value is not None:
+                self._check_value(asked.mode, asked.value)
+            done = await self.closer.place_trail_stop(con_id, asked.price, asked.quantity)
+            price = done["price"]
+            trail = Trail(
+                account=self._account(),
+                con_id=con_id,
+                symbol=item.contract.symbol,
+                source=source,
+                below=item.position > 0,
+                mode=asked.mode,
+                value=self._value(asked.mode, asked.value, price, self.closer.last_price(item), item),
+                interval="5m" if asked.interval == "1d" else asked.interval,
+                move=asked.move,
+                start_price=None,
+                state="trailing",
+                pause_reason=None,
+                last_sent=price,
+                path=[[int(self.now().timestamp()), price]],
+                created_ms=int(self.now().timestamp() * 1000),
+                quantity=self._size(self.closer.trail_stops(con_id)),
+            )
+            self._trails[trail.account, con_id] = trail
+            self._attach(trail)
+            await self._save(trail.account, con_id)
+        self._publish()
+        tick = tick_rule(item.contract)(price)
+        distance = trailed_distance(trail.mode, trail.value, price, trail.below, tick)
+        # What the stop's own notice adds: the take profit sent again, the session
+        rest = done["notice"].removeprefix(f"Stop at {price:,.2f}")
+        return done | {
+            "distance": distance,
+            "notice": f"Trailing from {price:,.2f}, {distance:,.2f} behind{rest}",
+        }
+
+    async def edit(self, con_id: int, asked) -> dict:
+        async with self.closer.working(con_id):
+            trail = self._trail(con_id)
+            mode = asked.mode or trail.mode
+            value = trail.value if asked.value is None else asked.value
+            if mode != trail.mode and asked.value is None and asked.stop is None:
+                raise Refused("A new mode needs its value")
+            if asked.value is not None:
+                self._check_value(mode, value)
+            if asked.stop is not None:
+                price = await self.closer.drag_trail_stop(con_id, asked.stop, asked.quantity)
+                if asked.value is None:
+                    value = self._dragged_value(trail, mode, price)
+                trail.mode, trail.value = mode, value
+                self._moved_to(trail, price)
+            else:
+                self.closer.check_held(con_id, asked.quantity)
+                trail.mode, trail.value = mode, value
+            trail.wanted = None
+            await self._save(trail.account, con_id)
+        self._publish()
+        return {"stop": trail.stop, "mode": trail.mode, "value": trail.value}
+
+    async def drag(self, con_id: int, price: float) -> float:
+        """The stop's line dragged as any order's is: the same as an edit."""
+        async with self.closer.working(con_id):
+            trail = self._trail(con_id)
+            price = await self.closer.drag_trail_stop(con_id, price, None)
+            trail.value = self._dragged_value(trail, trail.mode, price)
+            trail.wanted = None
+            self._moved_to(trail, price)
+            await self._save(trail.account, con_id)
+        self._publish()
+        return price
+
+    async def pause(self, con_id: int) -> dict:
+        trail = self._trail(con_id)
+        if trail.state != "paused":
+            trail.state, trail.pause_reason, trail.wanted = "paused", "user", None
+            await self._save(trail.account, con_id)
+            self._publish()
+        return {"state": trail.state}
+
+    async def resume(self, con_id: int) -> dict:
+        async with self.closer.working(con_id):
+            trail = self._trail(con_id)
+            stops = self.closer.trail_stops(con_id)
+            if not stops:
+                raise Refused("The holding has no stop to trail")
+            prices = [t.order.auxPrice for t in stops]
+            price = max(prices) if trail.below else min(prices)
+            # Stops left at different prices go to the most protective one
+            if len(set(prices)) > 1:
+                price = await self.closer.drag_trail_stop(con_id, price, None)
+            self._moved_to(trail, price)
+            trail.state, trail.pause_reason = "trailing", None
+            trail.failures, trail.wanted = 0, None
+            await self._save(trail.account, con_id)
+        self._publish()
+        return {"state": trail.state}
+
+    async def end(self, con_id: int):
+        trail = self._trail(con_id)
+        await self._end(trail.account, con_id)
+
+    def replaced(self, con_id: int):
+        """Another protection took the trail's stop's place: it is over."""
+        key = (self._account(), con_id)
+        if self._trails.pop(key, None) is None:
+            return
+        self._release(key)
+        self._spawn(self._save(*key), self._writes)
+        self._publish()
+
+    # --- Following --------------------------------------------------------------
+
+    async def _run(self):
+        while True:
+            try:
+                for trail in list(self._trails.values()):
+                    try:
+                        await self._look(trail)
+                    except Exception:  # noqa: BLE001 - nor the other trails
+                        log.exception("Looking at the trail on %s failed", trail.symbol)
+                self._publish()
+            except Exception:  # noqa: BLE001 - one bad look doesn't end the trails
+                log.exception("Looking at the trails failed")
+            await self.sleep(CHECK_SECONDS)
+
+    async def _look(self, trail: Trail):
+        """Where the trail stands now: over, paused, or with a stop to move."""
+        key = (trail.account, trail.con_id)
+        # Ended or replaced while another was being looked at
+        if self._trails.get(key) is not trail:
+            return
+        if trail.account != self._account():
+            self._release(key)
+            trail.price = trail.wanted = None
+            return
+        if not self.ib.isConnected() or not getattr(self.ib, "upstream_available", True):
+            trail.price = trail.wanted = None
+            return
+        # Nothing is concluded from an account not yet heard whole, nor while
+        # an action is between a cancel and a send
+        if not self.account.downloaded or self.account.held() is None:
+            return
+        if trail.moving or self.closer.busy(trail.con_id):
+            return
+        item = self._item(trail.con_id)
+        stops = self.closer.trail_stops(trail.con_id) if item else []
+        if not stops:
+            await self._end(*key)
+            return
+        self._attach(trail)
+        trail.quantity = self._size(stops)
+        if await self._follow_stop(trail, [t.order.auxPrice for t in stops]):
+            return
+        if trail.state != "trailing" or trail.price is None:
+            trail.wanted = None
+            return
+        self._aim(trail)
+        if trail.sent_at and (self.now() - trail.sent_at).total_seconds() < CHANGE_SECONDS:
+            return
+        target = self._target(trail, item.contract)
+        if target is None:
+            trail.wanted = None
+            return
+        trail.moving = True
+        self._spawn(self._move(trail, item.contract, target), self._tasks)
+
+    async def _follow_stop(self, trail: Trail, prices: list[float]) -> bool:
+        """Take in a stop that is not where the trail left it; whether there
+        was one. Moved elsewhere, it pauses the trail; a paused one's line
+        follows the most protective of its stops."""
+        others = [p for p in prices if p != trail.stop]
+        if not others:
+            return False
+        if trail.state == "paused":
+            price = max(prices) if trail.below else min(prices)
+            if price == trail.stop:
+                return False
+        else:
+            price = others[0]
+            # IB can take a change after it was given up on: the app's still
+            if any(p != trail.last_sent for p in others):
+                trail.state, trail.pause_reason = "paused", "moved"
+                log.info("Trail on %s paused: its stop was moved to %s", trail.symbol, price)
+        self._moved_to(trail, price)
+        trail.wanted = None
+        await self._save(trail.account, trail.con_id)
+        return True
+
+    def _aim(self, trail: Trail):
+        level = level_of(trail.mode, trail.value, trail.price, trail.below)
+        trail.wanted = trail.better(trail.wanted, level)
+
+    def _target(self, trail: Trail, contract: Contract) -> float | None:
+        if trail.wanted is None or trail.price is None:
+            return None
+        tick = tick_rule(contract)(trail.wanted)
+        return next_stop(trail.stop, trail.wanted, trail.price, tick, trail.below)
+
+    async def _move(self, trail: Trail, contract: Contract, price: float):
+        key = (trail.account, trail.con_id)
+        stop = trail.stop
+
+        def still() -> bool:
+            """Whether nothing has ended, paused or moved it since it was aimed."""
+            return self._trails.get(key) is trail and trail.state == "trailing" and trail.stop == stop
+
+        try:
+            # An option only trails in regular hours, when its price is one
+            if contract.secType == "OPT" and await self.session() != "open":
+                trail.wanted = None
+                return
+            if not still():
+                return
+            trail.sent_at = self.now()
+            trail.last_sent = price
+            # Kept before it is sent: a stop found there later is the app's
+            await self._save(*key)
+            quiet = trail.failures < MAX_FAILURES - 1
+            if not still() or not await self.closer.move_trail_stop(trail.con_id, price, quiet):
+                return
+            trail.failures = 0
+            self._moved_to(trail, price)
+            await self._save(*key)
+        except Refused as refused:
+            trail.failures += 1
+            trail.wanted = None
+            log.warning("Trail on %s: %s", trail.symbol, refused)
+            if trail.failures >= MAX_FAILURES:
+                trail.state, trail.pause_reason = "paused", "rejected"
+                await self._save(*key)
+        except ConnectionError as error:
+            log.warning("Trail on %s: %s", trail.symbol, error)
+        finally:
+            trail.moving = False
+            self._publish()
+
+    def _moved_to(self, trail: Trail, price: float):
+        trail.last_sent = price
+        if price == trail.stop:
+            return
+        at = int(self.now().timestamp())
+        if trail.path[-1][0] == at and len(trail.path) > 1:
+            trail.path[-1] = [at, price]
+        else:
+            trail.path.append([at, price])
+        if len(trail.path) > MAX_PATH:
+            # The older half is thinned out, its first point kept
+            half = MAX_PATH // 2
+            trail.path = trail.path[:-half:2] + trail.path[-half:]
+
+    # --- Prices -----------------------------------------------------------------
+
+    def _attach(self, trail: Trail):
+        key = (trail.account, trail.con_id)
+        item = self._item(trail.con_id)
+        if key in self._lines or item is None or not self.ib.isConnected():
+            return
+        contract = routable(item.contract)
+        ticker = self.subscriptions.hold_level_1(contract)
+
+        def on_update(ticker: Ticker):
+            self._on_price(key, ticker)
+
+        ticker.updateEvent += on_update
+        self._lines[key] = (contract, ticker, on_update)
+        on_update(ticker)
+
+    def _release(self, key: tuple[str, int]):
+        if key in self._lines:
+            contract, ticker, on_update = self._lines.pop(key)
+            ticker.updateEvent -= on_update
+            self.subscriptions.release_level_1(contract)
+
+    def _reopen(self):
+        """Listen to the lines' new tickers: they have been requested again."""
+        for key, (contract, ticker, on_update) in list(self._lines.items()):
+            ticker.updateEvent -= on_update
+            new = self.subscriptions.lines.ticker(line_key(contract))
+            new.updateEvent += on_update
+            self._lines[key] = (contract, new, on_update)
+
+    def _on_price(self, key: tuple[str, int], ticker: Ticker):
+        trail = self._trails.get(key)
+        if trail is None:
+            return
+        price = _live_price(ticker)
+        if price is None:
+            return
+        trail.price = price
+        # Every price counts, though the stop changes once a second
+        if trail.state == "trailing":
+            self._aim(trail)
+
+    # --- Helpers ----------------------------------------------------------------
+
+    def _account(self) -> str:
+        accounts = self.ib.managedAccounts()
+        if accounts:
+            self._connected_account = accounts[0]
+        return self._connected_account
+
+    def _item(self, con_id: int):
+        items = self.ib.portfolio(self._account())
+        return next((i for i in items if i.contract.conId == con_id and i.position), None)
+
+    @staticmethod
+    def _size(stops) -> int:
+        """How many the trail's stops are for."""
+        return sum(int(t.order.totalQuantity) for t in stops)
+
+    def _trail(self, con_id: int) -> Trail:
+        trail = self._trails.get((self._account(), con_id))
+        if trail is None:
+            raise Refused("There is no trail on that holding")
+        return trail
+
+    async def _end(self, account: str, con_id: int):
+        self._trails.pop((account, con_id), None)
+        self._release((account, con_id))
+        await self._save(account, con_id)
+        self._publish()
+
+    async def _save(self, account: str, con_id: int):
+        async with self._writing:
+            trail = self._trails.get((account, con_id))
+            try:
+                if trail is None:
+                    await self.store.delete_trail(account, con_id)
+                else:
+                    await self.store.save_trail(trail.kept())
+            except (OSError, sqlite3.Error) as error:
+                # It goes on in memory; a restart would not know of it
+                log.warning("The trail of %s was not stored: %s", con_id, error)
+
+    @staticmethod
+    def _spawn(coroutine, among: set):
+        task = asyncio.create_task(coroutine)
+        among.add(task)
+        task.add_done_callback(among.discard)
+
+    @staticmethod
+    def _check_source(item, source: str | None) -> str:
+        sources = {"STK": "share", "OPT": "premium"}
+        if item is None:
+            raise Refused("The holding is no longer held; nothing was sent")
+        found = sources.get(item.contract.secType)
+        if found is None:
+            raise Refused("Only shares and options are trailed here")
+        if source not in (None, found):
+            raise Refused(f"A trail of this holding follows its {found} price")
+        return found
+
+    @staticmethod
+    def _check_value(mode: str, value: float):
+        if value <= 0 or (mode == "%" and value >= 100):
+            top = " and under 100" if mode == "%" else ""
+            raise Refused(f"The trail's value must be above zero{top}")
+
+    def _value(self, mode: str, value: float | None, stop: float, last: float, item) -> float:
+        if value is None:
+            value = clicked_value(mode, stop, last, tick_rule(item.contract)(stop))
+        self._check_value(mode, value)
+        return value
+
+    def _dragged_value(self, trail: Trail, mode: str, stop: float) -> float:
+        item = self._item(trail.con_id)
+        last = self.closer.last_price(item)
+        return self._value(mode, None, stop, last, item)
+
+
+def _live_price(ticker: Ticker) -> float | None:
+    """The price a trail follows: the spot's (`spot_price`), but never the
+    close of another day."""
+    if not (ticker.last > 0 or ticker.hasBidAsk()):
+        return None
+    return spot_price(ticker)

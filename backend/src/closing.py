@@ -13,6 +13,7 @@ import copy
 import logging
 import math
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from operator import attrgetter
@@ -233,6 +234,34 @@ class Closer:
         # One price change at a time per order: two resent from the same stale
         # copy would undo each other
         self._changing: dict[int, asyncio.Lock] = {}
+        # The Managed Trails (`TrailEngine`, spec 74), None without them
+        self.trails = None
+        # One change at a time per holding between the trail's moves and the
+        # user's actions, which wait for a move in flight
+        self._trail_locks: dict[int, asyncio.Lock] = {}
+        # The stops a trail is moving whose rejection it tells by itself
+        self._trail_quiet: set[int] = set()
+
+    @asynccontextmanager
+    async def working(self, con_id: int):
+        """Hold the holding for one action: another meanwhile is refused."""
+        self._check_free(con_id)
+        self._closing.add(con_id)
+        try:
+            async with self._trail_locks.setdefault(con_id, asyncio.Lock()):
+                yield
+        finally:
+            self._closing.discard(con_id)
+
+    def busy(self, con_id: int) -> bool:
+        """Whether an action is running on the holding: its orders may be
+        between a cancel and a send."""
+        return con_id in self._closing
+
+    def _protection_replaced(self, con_id: int):
+        """An action put other protection on the holding: its trail is over."""
+        if self.trails is not None:
+            self.trails.replaced(con_id)
 
     async def close(
         self, con_id: int, quantity: float, half: bool, percent: int | None = None
@@ -244,12 +273,9 @@ class Closer:
         meanwhile is refused."""
         if con_id in self._closing:
             raise Refused("This holding is already being closed: wait for IB to answer")
-        self._closing.add(con_id)
-        timing = OrderTiming("Close", self.ib)
-        try:
+        async with self.working(con_id):
+            timing = OrderTiming("Close", self.ib)
             return await self._close(con_id, quantity, half, timing, percent)
-        finally:
-            self._closing.discard(con_id)
 
     async def _close(
         self, con_id: int, quantity: float, half: bool, timing: OrderTiming,
@@ -491,7 +517,10 @@ class Closer:
 
     def holds_rejection(self, order_id: int, code: int) -> bool:
         """Whether `Rejections` should keep quiet about this error: a Close
-        Half's market, turned down as a short sale while it has resends left."""
+        Half's market, turned down as a short sale while it has resends left,
+        and a trail's move that will be tried again."""
+        if order_id in self._trail_quiet:
+            return True
         return code == SHORT_SALE_REJECTION and self._half_retries.get(order_id, 0) > 0
 
     def _watch_half(self, contract, trade: Trade, quantity: float, name: str):
@@ -598,12 +627,8 @@ class Closer:
         legs of this client's Brackets are moved to it, else a GTC `STP` for the
         whole holding is created, in place of its underlying stop if it has one. `quantity` is the signed holding the trader
         confirmed. Never refused for risk. One action at a time per holding."""
-        self._check_free(con_id)
-        self._closing.add(con_id)
-        try:
+        async with self.working(con_id):
             return await self._break_even_stop(con_id, quantity)
-        finally:
-            self._closing.discard(con_id)
 
     async def _break_even_stop(self, con_id: int, quantity: float) -> dict:
         if not self.ib.isConnected():
@@ -632,6 +657,7 @@ class Closer:
             ids = [await self._create_stop(contract, plan, name, stops + underlying)]
             uncovered = plan.size - size
             done = "replace" if replacing else "create"
+        self._protection_replaced(con_id)
         notice = f"Stop at {plan.text(plan.price)}" + _replaced_notice(underlying)
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
@@ -879,12 +905,8 @@ class Closer:
         profit again beside it (spec 38); if one fails what was cancelled is put
         back. `quantity` is the signed holding the trader confirmed.
         One action at a time per holding."""
-        self._check_free(con_id)
-        self._closing.add(con_id)
-        try:
+        async with self.working(con_id):
             return await self._break_even_trail(con_id, quantity)
-        finally:
-            self._closing.discard(con_id)
 
     async def _break_even_trail(self, con_id: int, quantity: float) -> dict:
         if not self.ib.isConnected():
@@ -913,6 +935,7 @@ class Closer:
         sent = await self._swap(
             contract, name, stops + underlying, targets, trail, "the trailing stop"
         )
+        self._protection_replaced(con_id)
         return {
             "resends": _labels(targets),
             "action": "trail",
@@ -982,14 +1005,10 @@ class Closer:
         signed holding the trader confirmed. Never refused for risk. One action
         at a time per holding."""
         _check_kind(kind)
-        self._check_free(con_id)
-        self._closing.add(con_id)
-        try:
+        async with self.working(con_id):
             if kind == "underlying_stop":
                 return await self._protect_underlying(con_id, price, quantity)
             return await self._protect(con_id, kind, price, quantity)
-        finally:
-            self._closing.discard(con_id)
 
     # An underlying stop put on an open holding (spec 73, ADR 0033)
 
@@ -1058,6 +1077,7 @@ class Closer:
                 )
             ]
             text = describe_underlying_stop(contract, order)
+        self._protection_replaced(con_id)
         notice = f"Underlying stop at {text}"
         if replaced:
             notice += f"; replaces the {_kinds(replaced)}"
@@ -1231,6 +1251,8 @@ class Closer:
                 )
             ]
             notice = f"Trailing from {plan.text(plan.price)}, {plan.text(distance)} behind"
+        if kind != "take_profit":
+            self._protection_replaced(con_id)
         notice += _replaced_notice(underlying)
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _resent_notice(resent)
@@ -1248,6 +1270,64 @@ class Closer:
             "distance": distance,
             "notice": notice,
         }
+
+    # --- Managed Trails (spec 74, ADR 0034) -----------------------------------
+
+    def trail_stops(self, con_id: int) -> list[Trade]:
+        """The stops a Managed Trail moves: this client's that protect the
+        holding, found anew each time, as a resend gives one another id."""
+        item = self._holding(con_id, None)
+        return self._stop_legs(item.contract, self._plan(item).action)
+
+    def check_held(self, con_id: int, quantity: float):
+        """Refuse unless the holding is still the one the trader saw."""
+        self._holding(con_id, quantity)
+
+    def last_price(self, item) -> float:
+        """The holding's last price, which a protective order is checked against."""
+        return self._last(item)
+
+    async def place_trail_stop(self, con_id: int, price: float, quantity: float) -> dict:
+        """The stop a trail starts with, placed as `protect` places a stop.
+        Within `working`."""
+        return await self._protect(con_id, "stop", price, quantity)
+
+    async def move_trail_stop(self, con_id: int, price: float, quiet: bool) -> bool:
+        """The trail's own move of its stops to `price`; False, and nothing
+        sent, while an action runs on the holding. With `quiet` IB's rejection
+        is not told to the pages."""
+        if con_id in self._closing:
+            return False
+        async with self._trail_locks.setdefault(con_id, asyncio.Lock()):
+            if con_id in self._closing:
+                return False
+            stops = self.trail_stops(con_id)
+            if not stops:
+                return False
+            ids = {t.order.orderId for t in stops}
+            if quiet:
+                self._trail_quiet |= ids
+            try:
+                await self._move_orders(stops, price, self._name_of(stops[0].contract), label="Trail")
+            finally:
+                self._trail_quiet -= ids
+            return True
+
+    async def drag_trail_stop(self, con_id: int, price: float, quantity: float | None) -> float:
+        """Move a trail's stops where the user puts them, further from the
+        market too, only short of it; the price on the tick. Within
+        `working`."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = await self._held_known(con_id, quantity)
+        plan = self._plan_at(item, price)
+        await self._check_protect(item, plan, "stop")
+        contract = self._routed(item.contract)
+        stops = self.trail_stops(con_id)
+        if not stops:
+            raise Refused(f"{self._name_of(contract)} has no stop to move")
+        await self._move_orders(stops, plan.price, self._name_of(contract), label="Trail")
+        return plan.price
 
     # --- A Bracket put on a holding (spec 45, ADR 0015) -----------------------
 
@@ -1299,12 +1379,8 @@ class Closer:
         refused the stop stays, and the error says so. Never refused for risk."""
         if stop is None and take_profit is None:
             raise Refused("A Bracket needs a stop, a take profit or both")
-        self._check_free(con_id)
-        self._closing.add(con_id)
-        try:
+        async with self.working(con_id):
             return await self._bracket(con_id, stop, take_profit, quantity)
-        finally:
-            self._closing.discard(con_id)
 
     async def _bracket(
         self, con_id: int, stop: float | None, take_profit: float | None, quantity: float
@@ -1379,6 +1455,8 @@ class Closer:
                 if not notices:
                     raise
                 raise Refused(f"{notices[-1]}; the {_LABELS[kind]} was not placed: {refused}") from refused
+            if kind == "stop":
+                self._protection_replaced(item.contract.conId)
             old = []
             notices.append(f"{_LABELS[kind].capitalize()} at {plan.text(plan.price)}")
         if stop is not None and (note := self._session_note("stop", await self._extended(contract))):
@@ -1736,6 +1814,10 @@ class Closer:
         profit or a stop loss, or IB doesn't take the change."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
+        trailed = self._trailed(order_id)
+        if trailed is not None:
+            moved = await self.trails.drag(trailed.contract.conId, price)
+            return {"order_id": trailed.order.orderId, "price": moved}
         lock = self._changing.setdefault(order_id, asyncio.Lock())
         try:
             async with lock:
@@ -1743,6 +1825,19 @@ class Closer:
         finally:
             if not lock.locked() and self._changing.get(order_id) is lock:
                 del self._changing[order_id]
+
+    def _trailed(self, order_id: int) -> Trade | None:
+        """The order the list shows as `order_id` if it is a trail's stop: it
+        may go past what the holding cost, which a plain stop may not."""
+        if self.trails is None:
+            return None
+        for trade in self.ib.openTrades():
+            order = trade.order
+            if (order.permId or order.orderId) == order_id and self._manageable(trade):
+                con_id = trade.contract.conId
+                if self.trails.has(con_id) and trade in self.trail_stops(con_id):
+                    return trade
+        return None
 
     async def _change_price(self, order_id: int, price: float) -> dict:
         trades = await self._live_orders()
@@ -1879,8 +1974,12 @@ class Closer:
             raise ConnectionError("IB is disconnected")
         target, trades = await self._find_order(order_id)
         con_id = target.contract.conId
-        self._check_free(con_id)
-        self._closing.add(con_id)
+        async with self.working(con_id):
+            return await self._change_quantity_locked(order_id, quantity, target, trades)
+
+    async def _change_quantity_locked(
+        self, order_id: int, quantity: int, target: Trade, trades: list[Trade]
+    ) -> dict:
         # No price change meanwhile: resent from a stale copy it would undo this
         keys = sorted(t.order.permId or t.order.orderId for t in self._bracket_of(target, trades))
         locks = [(key, self._changing.setdefault(key, asyncio.Lock())) for key in keys]
@@ -1896,7 +1995,6 @@ class Closer:
             for key, lock in locks:
                 if not lock.locked() and self._changing.get(key) is lock:
                     del self._changing[key]
-            self._closing.discard(con_id)
 
     async def _find_order(self, order_id: int) -> tuple[Trade, list[Trade]]:
         """The live order the orders list shows as `order_id`, and all of them."""

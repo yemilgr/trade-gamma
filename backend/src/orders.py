@@ -136,6 +136,33 @@ class ProtectRequest(BaseModel):
     quantity: FiniteFloat
 
 
+class TrailRequest(BaseModel):
+    """A Managed Trail placed on the chart (spec 74): the price it follows
+    (`source`), the stop it starts with (`price`), how it trails and the holding
+    as shown (signed). With no `value` the click sets it: the distance from
+    `price` to the market."""
+
+    quantity: FiniteFloat
+    source: Literal["share", "premium"]
+    price: FiniteFloat
+    mode: Literal["$", "%"]
+    value: FiniteFloat | None = None
+    interval: str = "5m"
+    move: Literal["live"] = "live"
+    # Starting at a price is not built: one asked for is refused, not ignored
+    start_price: None = None
+
+
+class TrailEditRequest(BaseModel):
+    """A change to a Managed Trail: how it trails, or `stop`, where the user
+    drags it to."""
+
+    quantity: FiniteFloat
+    mode: Literal["$", "%"] | None = None
+    value: FiniteFloat | None = None
+    stop: FiniteFloat | None = None
+
+
 class PriceRequest(BaseModel):
     """The new price of a live order, dragged on the contract chart (spec 32)."""
 

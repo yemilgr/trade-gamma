@@ -257,6 +257,24 @@ CREATE TABLE IF NOT EXISTS bench_setup (
 );
 CREATE INDEX IF NOT EXISTS bench_setup_run ON bench_setup (run_id);
 
+CREATE TABLE IF NOT EXISTS managed_trail (
+    account TEXT NOT NULL,
+    con_id INTEGER NOT NULL,
+    symbol TEXT NOT NULL,
+    source TEXT NOT NULL,  -- share, premium or underlying: whose price it follows
+    below INTEGER NOT NULL,  -- the stop is under that price, else over it
+    mode TEXT NOT NULL,
+    value REAL NOT NULL,  -- the distance, percent, multiple or number of candles
+    interval TEXT NOT NULL,
+    move TEXT NOT NULL,  -- live or close
+    start_price REAL,
+    state TEXT NOT NULL,  -- waiting, trailing or paused
+    pause_reason TEXT,  -- user, moved or rejected
+    last_sent REAL NOT NULL,
+    path TEXT NOT NULL,  -- JSON [[unix_s, price]], the stop's price since placed
+    created_ms INTEGER NOT NULL,
+    PRIMARY KEY (account, con_id)
+);
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -296,6 +314,16 @@ class Store:
         self.path = path
         self._ready = False
         self._init = threading.Lock()
+
+    async def trails(self) -> list[dict]:
+        """Every Managed Trail kept (spec 74), of every account."""
+        return await asyncio.to_thread(self._trails)
+
+    async def save_trail(self, row: dict):
+        await asyncio.to_thread(self._save_trail, row)
+
+    async def delete_trail(self, account: str, con_id: int):
+        await asyncio.to_thread(self._delete_trail, account, con_id)
 
     async def save(self, snapshot: Snapshot) -> int:
         """Record snapshot, and return its id."""
@@ -970,6 +998,30 @@ class Store:
             return db.execute(
                 "SELECT COUNT(*) FROM companion_call WHERE session_date = ? AND NOT asked", (session,)
             ).fetchone()[0]
+
+    def _trails(self) -> list[dict]:
+        with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
+            found = db.execute("SELECT * FROM managed_trail").fetchall()
+        return [
+            dict(row) | {"below": bool(row["below"]), "path": json.loads(row["path"])}
+            for row in found
+        ]
+
+    def _save_trail(self, row: dict):
+        row = row | {"path": json.dumps(row["path"])}
+        with closing(self._connect()) as db, db:
+            db.execute(
+                f"INSERT OR REPLACE INTO managed_trail ({', '.join(row)})"
+                f" VALUES ({', '.join('?' * len(row))})",
+                tuple(row.values()),
+            )
+
+    def _delete_trail(self, account: str, con_id: int):
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "DELETE FROM managed_trail WHERE account = ? AND con_id = ?", (account, con_id)
+            )
 
     def _kept_state(self) -> dict[str, object]:
         with closing(self._connect()) as db:

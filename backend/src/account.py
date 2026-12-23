@@ -185,6 +185,9 @@ class AccountStream:
         self._polling: asyncio.Task | None = None
         self._message: dict | None = None
         self._stale = False
+        # Whether IB has sent every holding since the connection began: until
+        # then one not listed may only be late
+        self.downloaded = False
         self._listening = False
         self._last_sent: datetime | None = None
         self._pending: asyncio.Task | None = None
@@ -234,6 +237,7 @@ class AccountStream:
             self.ib.orderStatusEvent += self._on_order
             self.ib.execDetailsEvent += self._on_order
         self._stale = False
+        self.downloaded = False
         # The new connection knows nothing of the old one's subscriptions
         self._single_pnl.clear()
         self._singles.clear()
@@ -296,6 +300,7 @@ class AccountStream:
         except ConnectionError as error:
             self._give_up(str(error))
             return
+        self.downloaded = True
         self.ib.reqPnL(self._account)
         self._sync_singles()
         self._warn_of_missing()
