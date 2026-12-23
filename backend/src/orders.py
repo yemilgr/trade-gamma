@@ -927,6 +927,10 @@ class Orders:
         finally:
             self.ib.errorEvent -= on_error
         price = _entry_price(ticker, side)
+        # ib_async gives a snapshot the line's own Ticker, uncleared: one with no
+        # new quote still holds the old one, which its time tells
+        if ticker.time is not None and (self._now() - ticker.time).total_seconds() > fresh:
+            price = None
         if price is None:
             why = f": {said[0]}" if said else ""
             raise Refused(f"No price available for {symbol}; order not sent{why}")

@@ -278,3 +278,20 @@ def test_with_no_quote_the_reason_ib_gives_is_shown(trading, ib):
 def test_a_blank_quantity_needs_something_to_size_it(trading, ib):
     with trading() as client:
         assert "type a quantity" in refusal(client, quantity=None)
+
+
+def test_a_snapshot_that_brings_nothing_new_does_not_give_the_old_price(trading, ib, clock, monkeypatch):
+    """ib_async hands a snapshot the line's own Ticker without clearing it: with
+    no new quote it still holds the old one."""
+    with trading() as client, client.websocket_connect("/ws") as socket:
+        socket.send_json({"type": "watch_entry_quote", "symbol": "MNQ1!", "con_id": None})
+        socket.receive_json()
+        stale = clock.now() - timedelta(seconds=31)
+        client.portal.call(lambda: ib.tick("MNQZ6", at=stale, bid=25009.75, ask=25010.0))
+
+        async def silent(*contracts):
+            return [ib.market_data["MNQZ6"]]
+
+        monkeypatch.setattr(ib, "reqTickersAsync", silent)
+        assert refusal(client) == "No price available for MNQ1!; order not sent"
+    assert ib.placed == []

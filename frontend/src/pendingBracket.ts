@@ -16,7 +16,10 @@ import {
   type Context,
   type Distances,
   type LegKind,
-  type Remembered, distancesKey, pointsLabel } from './bracket.ts'
+  type Remembered,
+  distancesKey,
+  pointsLabel,
+} from './bracket.ts'
 import { INDICES } from './launcher.ts'
 import { protectionOf, type ProtectRequest } from './protectiveOrders.ts'
 import { multiplierOf, onTick as snapped, tickAt } from './tick.ts'
@@ -29,7 +32,6 @@ export const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP'
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const BESIDE_UNDERLYING =
   'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
-// Its chart doesn't draw a futures holding until spec 72's ticket 05
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
