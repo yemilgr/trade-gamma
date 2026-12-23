@@ -1,6 +1,6 @@
 # 73 · Stop del subyacente en una posición de opciones ya abierta
 
-Status: implemented; the PAPER check is pending ([ticket 01](issues/01-place-it-from-the-underlyings-chart.md))
+Status: implemented, closed by the user (2026-12-23)
 
 Vocabulario: [GLOSSARY.md](../../GLOSSARY.md) (**Stop del subyacente**, **Orden de protección**). ADR nuevo: [0033](../../docs/adr/0033-an-underlying-stop-can-be-put-on-an-open-holding.md). Parte del [spec 69](../69-riesgo-en-opciones/spec.md) (ADR 0028) y del [spec 37](../37-ordenes-de-proteccion/spec.md) (ADR 0010).
 

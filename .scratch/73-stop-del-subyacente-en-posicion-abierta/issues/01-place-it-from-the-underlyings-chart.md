@@ -4,14 +4,14 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-human (only the PAPER check is left)
+**Status:** done
 
 - [x] `POST` and `GET /api/protect/{con_id}` take the kind `underlying_stop`: created, moved, or in place of the holding's other orders, which are put back if IB turns it down
 - [x] Refused, with nothing cancelled: the wrong side, no price of the underlying, a sold option, shares, a holding that changed or filled meanwhile
 - [x] The list with several holdings, the bar with what it replaces, the LIVE question and the notices
 - [x] pytest against the fake IB and vitest of the models
 - [x] Docs: ADR 0033, `docs/ARCHITECTURE.md`, `GLOSSARY.md`, `README.md`
-- [ ] In PAPER, with the user (steps in Comments)
+- [x] In PAPER, with the user (steps in Comments)
 
 ## Comments
 
@@ -23,3 +23,4 @@
   5. Let the underlying cross it: IB sells the one left.
   6. The same with a put, over the price (`≥`).
   7. With a call and a put of the same ticker held, ⌥S opens the list; Enter arms the bar for the one selected.
+- 2026-12-23: the user tried it and accepted it ("sí funciona"), with no detail per step; the agent didn't see the orders in IB.

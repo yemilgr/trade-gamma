@@ -1,6 +1,6 @@
 # 33. An Underlying stop can be put on an option already held, from the underlying's chart
 
-Date: 2026-12-23 · Status: accepted, not checked in PAPER yet · Spec 73 · Amends 0010 in "the charts that draw order lines" and 0028, whose stop was only born with an Open
+Date: 2026-12-23 · Status: accepted · Spec 73 · Amends 0010 in "the charts that draw order lines" and 0028, whose stop was only born with an Open
 
 ## Context
 
@@ -26,4 +26,4 @@ ADR 0028 gave a bought option a stop at a price of its underlying, but only type
 
 - A holding protected this way has no exit in profit at IB.
 - There is a moment with no stop, between the cancel of the old orders and IB taking the new one, as in 0017.
-- **Not checked against IB**: a conditional market sell sent alone for a holding, not as a Bracket's leg.
+- A conditional market sell sent alone for a holding, not as a Bracket's leg: the user tried it and accepted it (2026-12-23), with no detail per check.
