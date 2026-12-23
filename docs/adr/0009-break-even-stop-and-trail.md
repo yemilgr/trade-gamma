@@ -1,6 +1,6 @@
 # 9. A holding's stop can be moved to break-even, or turned into a trailing stop
 
-Date: 2026-11-10 · Status: accepted, amended by 0017 · Amends 0007 in "quantity, side and type are never changed"
+Date: 2026-11-10 · Status: accepted, amended by 0017 and 0034 · Amends 0007 in "quantity, side and type are never changed"
 
 ## Context
 

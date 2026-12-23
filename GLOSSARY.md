@@ -230,6 +230,10 @@ _Evitar_: cierre de ayer (con un fin de semana o festivo de por medio no es ayer
 El rango verdadero medio de 14 sesiones, calculado al cierre anterior con el suavizado de Wilder sobre las barras diarias de IB (horario regular, alrededor de un año), como el `ta.atr(14)` de TradingView. El rango verdadero de una sesión incluye el hueco con el cierre de la sesión previa. Es un solo número para todo el día: la sesión en curso no entra, ni el pre-market. Necesita 15 barras diarias; con menos no hay ATR.
 _Evitar_: rango diario, volatilidad (que es la implícita de las opciones)
 
+**ATR de velas (Candle ATR)**:
+El rango verdadero medio de las últimas 14 velas cerradas de un intervalo intradía, con el suavizado de Wilder. Cambia con cada vela que cierra. Es la medida con la que un Trail gestionado calcula su distancia; no es el ATR, que sale de las barras diarias y es un solo número para todo el día.
+_Evitar_: ATR intradía, ATR a secas
+
 **Niveles de ATR**:
 Líneas a un porcentaje del ATR sobre y bajo el Cierre anterior (25 %, 50 %, 75 % y 100 %, cada par activable), dibujadas solo sobre la última sesión. Miden cuánto del rango diario típico lleva recorrido el precio; el de 100 % es "±1 ATR". No son el Movimiento esperado, que sale de las opciones y cuelga del precio del momento, no del Cierre anterior.
 _Evitar_: bandas de ATR, canal
@@ -412,12 +416,16 @@ Poner el stop de una tenencia entera en su precio medio, cuando el mercado ya es
 _Evitar_: stop a cero, breakeven
 
 **Trailing de break-even (Break-Even Trail)**:
-Cambiar el stop de una tenencia entera por un trailing stop que arranca en su precio medio y sigue al precio a la distancia que había entre el mercado y ese precio al pedirlo. El take profit de su Bracket se mantiene, y cuando uno de los dos se ejecuta el otro se cancela. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
+Cambiar el stop de una tenencia entera por un Trail gestionado que arranca en su precio medio y sigue al precio a la distancia que había entre el mercado y ese precio al pedirlo. El take profit de su Bracket se mantiene, y cuando uno de los dos se ejecuta el otro se cancela. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
 _Evitar_: trailing a cero
 
 **Orden de protección**:
-Un stop, un take profit o un trailing stop sobre una tenencia entera, puesto con un clic en el gráfico a un precio elegido a mano. Si la tenencia ya tiene una del mismo tipo, la mueve en vez de crear otra; un stop y un trailing se sustituyen entre sí. Nunca añade riesgo y el Límite de pérdida diaria nunca la bloquea.
+Un stop, un take profit o un Trail gestionado sobre una tenencia entera, puesto con un clic en el gráfico a un precio elegido a mano. Si la tenencia ya tiene una del mismo tipo, la mueve en vez de crear otra; un stop y un trailing se sustituyen entre sí. Nunca añade riesgo y el Límite de pérdida diaria nunca la bloquea.
 _Evitar_: orden condicionada, orden de salida
+
+**Trail gestionado (Managed Trail)**:
+Un stop de una tenencia que la app mueve detrás del precio, siempre a favor y nunca en contra. El stop es una orden real que descansa en IB: si la app se cierra o pierde la conexión, se queda en su último nivel y sigue protegiendo, pero deja de seguir al precio. En una opción sigue a su prima o al precio de su subyacente (entonces mueve su Stop del subyacente). Solo se aleja del precio si el usuario lo arrastra. Puede esperar a un precio de activación: hasta que se alcanza, es un stop fijo. Es distinto del trailing stop, que mueve IB también con la app cerrada.
+_Evitar_: trailing de la app, stop dinámico, trailing mental
 
 **Barra de orden**:
 La línea horizontal con el precio que sigue al cursor mientras está armado el atajo de una Orden de protección; roja donde la orden sería rechazada por quedar del lado equivocado del mercado. Un clic la coloca y la desarma.

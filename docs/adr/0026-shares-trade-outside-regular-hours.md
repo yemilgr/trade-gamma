@@ -1,6 +1,6 @@
 # 26. Orders of shares work in the pre-market and the post-market, as limits
 
-Date: 2026-12-15 · Status: accepted · Spec 66 · Amends 0006 in "a Close is at market" and 0009, 0010, 0015 in "a stop is an `STP`"
+Date: 2026-12-15 · Status: accepted, amended by 0034 · Spec 66 · Amends 0006 in "a Close is at market" and 0009, 0010, 0015 in "a stop is an `STP`"
 
 ## Context
 
