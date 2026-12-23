@@ -303,7 +303,7 @@ function ctrlShiftOnly(event: KeyboardEvent): boolean {
 export const OPEN_LONG: Shortcut = {
   hint: 'Ctrl L',
   keys: 'Control+L',
-  description: 'Open Long (shares)',
+  description: 'Open Long (shares or index future)',
   matches: (event) => ctrlOnly(event) && event.code === 'KeyL',
 }
 
@@ -311,7 +311,7 @@ export const OPEN_LONG: Shortcut = {
 export const OPEN_SHORT: Shortcut = {
   hint: 'Ctrl S',
   keys: 'Control+S',
-  description: 'Open Short (shares)',
+  description: 'Open Short (shares or index future)',
   matches: (event) => ctrlOnly(event) && event.code === 'KeyS',
 }
 
@@ -336,14 +336,14 @@ export const OPEN_PUT: Shortcut = {
 export const OPEN_LONG_AUTO: Shortcut = {
   hint: 'Ctrl ⇧ L',
   keys: 'Control+Shift+L',
-  description: 'Open Long (shares), no confirmation',
+  description: 'Open Long (shares or index future), no confirmation',
   matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyL',
 }
 
 export const OPEN_SHORT_AUTO: Shortcut = {
   hint: 'Ctrl ⇧ S',
   keys: 'Control+Shift+S',
-  description: 'Open Short (shares), no confirmation',
+  description: 'Open Short (shares or index future), no confirmation',
   matches: (event) => ctrlShiftOnly(event) && event.code === 'KeyS',
 }
 
