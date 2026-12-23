@@ -662,6 +662,7 @@ def create_app(
     app.state.loaded = loaded
     app.state.closer = closer
     app.state.trails = trails
+    app.state.rejections = rejections
     app.state.subscriptions = subscriptions
     # A day of liquidity is several MB of JSON
     app.add_middleware(GZipMiddleware, minimum_size=500)

@@ -54,6 +54,7 @@ async def test_the_header_is_the_accounts_values_and_pnl(ib, stream, messages):
         "net_liquidation": 2576.40,
         "cash": 2576.40,
         "buying_power": 17175.10,
+        "available_funds": None,
         "daily_pnl": 25.76,
         # 25.76 over what the day started with: 2576.40 - 25.76
         "daily_pnl_pct": pytest.approx(1.00994, abs=1e-5),

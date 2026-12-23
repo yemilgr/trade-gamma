@@ -1540,6 +1540,7 @@ def test_the_account_is_served_once_ib_has_sent_it(serve, ports, ib):
         "net_liquidation": 2576.40,
         "cash": 2576.40,
         "buying_power": 17175.10,
+        "available_funds": None,
         "daily_pnl": None,
         "daily_pnl_pct": None,
         "positions": [],

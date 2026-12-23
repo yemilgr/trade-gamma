@@ -28,7 +28,9 @@ import {
   openAction,
   describeCap,
   describeLossAtStop,
+  describeMargin,
   describeMaxLoss,
+  describeOverRisk,
   describeMonth,
   describeRisk,
   describeSession,
@@ -217,6 +219,8 @@ export function OpenDialog({
   const maxLoss = preview && describeMaxLoss(preview)
   const cap = preview && describeCap(preview)
   const month = describeMonth(preview)
+  const margin = preview && describeMargin(preview)
+  const overRisk = preview && describeOverRisk(preview)
   const session = preview && describeSession(preview)
   // The underlying's: the manual chain says it too, while a pick is previewed
   const iv = describeIv(symbol, recorded ?? manual)
@@ -395,6 +399,12 @@ export function OpenDialog({
             )}
             {cap && <div className="open-dialog-note">{cap}</div>}
           </dd>
+          {margin !== null && (
+            <>
+              <dt>Margin</dt>
+              <dd>{margin}</dd>
+            </>
+          )}
         </dl>
         <dl className="open-dialog-preview" aria-live="polite">
           <dt>Risk</dt>
@@ -416,6 +426,7 @@ export function OpenDialog({
               <dt>Loss at stop</dt>
               <dd className="open-dialog-loss">
                 <strong>{lossAtStop}</strong>
+                {overRisk !== null && <div className="open-dialog-note" role="status">{overRisk}</div>}
               </dd>
             </>
           )}

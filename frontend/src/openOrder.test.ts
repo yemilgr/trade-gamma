@@ -38,6 +38,8 @@ import {
   withLiveOption,
   describeCap,
   describeRisk,
+  describeMargin,
+  describeOverRisk,
   describeMonth,
   describeSession,
   describeTarget,
@@ -1012,5 +1014,62 @@ describe('an Open of an index future (spec 72)', () => {
     })
     const percent = { ...future, stop_price: null, stop_loss_percent: 0.15, take_profit_multiple: null, take_profit_percent: 0.3 }
     expect(withLivePrice(percent, 25010)).toMatchObject({ stop_loss: 24972.5, take_profit: 25085 })
+  })
+})
+
+describe('sizing an Open of a future (spec 72, ticket 04)', () => {
+  const sized: OpenPreview = {
+    symbol: 'MNQ1!', side: 'long', mode: 'paper', order_type: 'LMT', entry: 25000, quantity: 1, cost: 50000,
+    notional: 50000, stop_loss: 24960, take_profit: null, stop_loss_percent: null, take_profit_percent: null,
+    tick: 0.25, stop_price: 24960, take_profit_price: null, take_profit_multiple: null, loss_per_contract: 80,
+    loss_at_stop: 80, risk: { dollars: 500, percent: 1 }, sized_by: 'risk',
+    cap: { by: 'budget', dollars: 10000 }, caps: { budget: 10000, available_funds: 50000 },
+    future: { root: 'MNQ', contract_month: '202703', multiplier: 2 },
+    margin: 9600, margin_per_contract: 9600, commission: 1.22, commission_per_contract: 1.22,
+  }
+
+  test('the margin, and N/A without one', () => {
+    expect(describeMargin(sized)).toBe('$9,600.00')
+    expect(describeMargin({ ...sized, margin: null })).toBe('N/A')
+    expect(describeMargin({ ...sized, future: undefined })).toBeNull()
+  })
+
+  test('the loss at the stop with about what opening and closing costs', () => {
+    expect(describeLossAtStop(sized)).toBe('$80.00 + about $1.22 in commissions')
+    expect(describeLossAtStop({ ...sized, commission: null })).toBe('$80.00')
+  })
+
+  test('a typed quantity that loses more than the Risk is told, not blocked', () => {
+    const ten: OpenPreview = { ...sized, sized_by: 'typed', quantity: 100, loss_at_stop: 8000, cap: null, caps: null }
+    expect(describeOverRisk(ten)).toBe('$8,000.00: 16× your Risk')
+    expect(describeOverRisk(sized)).toBeNull()
+    expect(describeOverRisk({ ...ten, risk: null })).toBeNull()
+    expect(liveProblem(ten)).toBeNull()
+  })
+
+  test('the cap by the available funds is named', () => {
+    expect(describeCap({ ...sized, cap: { by: 'available_funds', dollars: 2000 } })).toBe('capped by available funds')
+  })
+
+  test('a live stop percent sizes it again by both caps, its margin and its commissions', () => {
+    const moving: OpenPreview = { ...sized, stop_price: null, stop_loss_percent: 0.04, caps: { budget: 100000, available_funds: 20000 }, cap: null }
+    // 0.04% of 25,000 is 10 points, 20 dollars: 25 contracts, and the funds pay for 2
+    expect(withLivePrice(moving, 25000.25)).toMatchObject({
+      quantity: 2, cap: { by: 'available_funds', dollars: 20000 }, margin: 19200, commission: 2.44,
+      loss_at_stop: 40,
+    })
+  })
+
+  test('with no Risk the Budget sizes it, which is no cap', () => {
+    const budget: OpenPreview = { ...sized, risk: null, sized_by: 'budget', caps: { budget: 30000, available_funds: 50000 }, cap: null }
+    expect(withLivePrice(budget, 25000.25)).toMatchObject({ quantity: 3, cap: null })
+  })
+
+  test('a live price that leaves no contract says why', () => {
+    const wide: OpenPreview = { ...sized, stop_price: 24700, caps: { budget: 10000, available_funds: 50000 } }
+    // 300.25 points are 600.50 dollars, more than the Risk
+    expect(liveProblem(withLivePrice(wide, 25000.25))).toBe('The Risk can’t cover one contract: it loses $600.50 at its stop')
+    const poor: OpenPreview = { ...sized, caps: { budget: 9000, available_funds: 50000 } }
+    expect(liveProblem(withLivePrice(poor, 25000.25))).toBe('Budget $9,000.00 can’t afford one contract: its margin is $9,600.00')
   })
 })

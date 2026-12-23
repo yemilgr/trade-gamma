@@ -29,6 +29,8 @@ export type SettingKey =
   | 'order_tp_r'
   | 'order_outside_rth_offset_percent'
   | 'order_ticket'
+  | 'fut_budget_percent'
+  | 'fut_risk_percent'
   | 'fut_order_type'
   | 'fut_sl_percent'
   | 'fut_tp_percent'
@@ -298,6 +300,30 @@ export const SETTINGS: readonly Setting[] = [
     max: 10,
     hint: "Outside regular hours stops and closes are sent as limits: how far past the stop's trigger, or the quote when closing, the limit is",
     effect: 'Read at each order',
+  },
+  {
+    key: 'fut_budget_percent', env: 'FUT_BUDGET_PERCENT',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Budget %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'The most margin an Open ties up, of the cash',
+    effect: 'Read at each order · Unset: no margin cap',
+  },
+  {
+    key: 'fut_risk_percent', env: 'FUT_RISK_PERCENT',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Risk %',
+    kind: 'number',
+    min: 0,
+    max: 100,
+    exclusiveMin: true,
+    hint: 'What a blank quantity loses at its stop, of the net liquidation',
+    effect: 'Read at each order · Unset: a blank quantity is sized by the Budget',
   },
   {
     key: 'fut_order_type', env: 'FUT_ORDER_TYPE',

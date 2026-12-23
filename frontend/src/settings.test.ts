@@ -56,6 +56,8 @@ describe('the table', () => {
       'order_tp_percent',
       'order_tp_r',
       'order_outside_rth_offset_percent',
+      'fut_budget_percent',
+      'fut_risk_percent',
       'fut_order_type',
       'fut_sl_percent',
       'fut_tp_percent',
@@ -220,7 +222,7 @@ describe('the Trading tabs', () => {
       'order_tp_r',
       'order_outside_rth_offset_percent',
     ])
-    expect(keysOf('Futures')).toEqual(['fut_order_type', 'fut_sl_percent', 'fut_tp_percent', 'fut_tp_r'])
+    expect(keysOf('Futures')).toEqual(['fut_budget_percent', 'fut_risk_percent', 'fut_order_type', 'fut_sl_percent', 'fut_tp_percent', 'fut_tp_r'])
     expect(keysOf('Options')).toEqual([
       'opt_budget_percent',
       'opt_risk_percent',
@@ -392,7 +394,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(44)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(46)
   })
 
   it('writes a value as a control holds it', () => {

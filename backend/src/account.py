@@ -651,6 +651,8 @@ class AccountStream:
             "net_liquidation": net_liquidation,
             "cash": self._balance(CASH_BALANCE_TAGS, "BASE"),
             "buying_power": self._balance(BUYING_POWER_TAGS, "USD"),
+            # What IB rejects an order by: the net liquidation less the margin in use
+            "available_funds": self._balance(("AvailableFunds",), "USD"),
             "daily_pnl": daily_pnl,
             "daily_pnl_pct": daily_pnl / started * 100 if started else None,
             "positions": self._with_months(positions),

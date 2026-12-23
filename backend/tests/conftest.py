@@ -46,6 +46,7 @@ from ib_async import (
     OptionChain,
     OptionComputation,
     Order,
+    OrderState,
     OrderStatus,
     PnL,
     PnLSingle,
@@ -179,6 +180,11 @@ class FakeIB:
         # Symbols whose market data the account has no subscription for: IB
         # answers a snapshot of one with error 354, and no prices
         self.not_subscribed: set[str] = set()
+        # What a what-if answers, by symbol: (initial margin change, commission)
+        self.margins: dict[str, tuple[float | None, float | None]] = {}
+        self.what_ifs: list[tuple[Contract, Order]] = []
+        self.unanswered_what_ifs: set[str] = set()
+        self.what_if_errors: dict[str, str] = {}
         self.errorEvent = Event("errorEvent")
         self.openOrderEvent = Event("openOrderEvent")
         self.orderStatusEvent = Event("orderStatusEvent")
@@ -398,6 +404,25 @@ class FakeIB:
             trade.orderStatus.status = "Inactive"
             self.errorEvent.emit(order.orderId, code, text, contract)
         return trade
+
+    async def whatIfOrderAsync(self, contract: Contract, order: Order) -> OrderState:
+        """IB simulates an order: the initial margin it would add and its
+        commission, by symbol (`margins`), and nothing placed. A symbol in
+        `unanswered_what_ifs` gets no answer; one with no margin set, IB's
+        unset values. A symbol in `what_if_errors` gets that error too, after
+        the margin, as when the account can't hold the contract."""
+        self.what_ifs.append((contract, order))
+        if contract.symbol in self.unanswered_what_ifs:
+            await asyncio.Future()
+        margin, commission = self.margins.get(contract.symbol, (None, None))
+        unset = 1.7976931348623157e308
+        state = OrderState(
+            initMarginChange=str(unset if margin is None else margin),
+            commission=unset if commission is None else commission,
+        )
+        if contract.symbol in self.what_if_errors:
+            self.errorEvent.emit(next(self._order_ids), 201, self.what_if_errors[contract.symbol], contract)
+        return state
 
     def cancelOrder(self, order: Order):
         self.cancelled.append(order)

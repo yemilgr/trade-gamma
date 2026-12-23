@@ -31,6 +31,7 @@ from .contracts import INDICES, Contracts, expiration_of
 from .futures import closed_until, is_continuous, is_overnight, root_of, sizes_of
 from .iv_context import IvHistory
 from .level1 import Level1Lines
+from .margins import Margin, Margins
 from .market_session import EXTENDED, SHARE_TICK, Session, outside_rth
 from .models import ET
 from .options import (
@@ -223,8 +224,10 @@ class Plan:
     # Shares per unit, and the option's contract data if it's one
     multiplier: float = 1
     option: dict | None = None
-    # An index future's (spec 72): {root, contract_month, multiplier}
+    # An index future's (spec 72): {root, contract_month, multiplier}, and the
+    # margin and commission of one of its contracts
     future: dict | None = None
+    margin: Margin = Margin()
     # What the legs were worked out from, so a page quoting the entry live can
     # work them out again
     stop_loss_percent: float | None = None
@@ -289,7 +292,14 @@ class Plan:
                 "loss_per_contract": self.loss_per_contract,
             }
         if self.future:
+            per, commission = self.margin
+            # Opening and closing: two orders a contract
+            each = None if commission is None else round(2 * commission, 4)
             told |= {
+                "margin": None if per is None else round(self.quantity * per, 2),
+                "margin_per_contract": per,
+                "commission": None if each is None else round(self.quantity * each, 2),
+                "commission_per_contract": each,
                 "future": self.future,
                 "notional": round(self.quantity * self.entry * self.multiplier, 2),
                 "loss_per_contract": self.loss_per_contract,
@@ -322,7 +332,10 @@ class Plan:
         sizing = self.sizing
         if sizing is None or sizing.by != "risk":
             return None
-        if self.option:
+        if self.future:
+            math_of = f"{self.stop_distance:,.2f} pts × {self.multiplier:g}"
+            loss = f"${self.loss_per_contract:,.2f} per contract ({math_of})"
+        elif self.option:
             loss = f"${self.loss_per_contract:,.2f} per contract ({self._loss_math()})"
         else:
             loss = f"${self.stop_distance:,.2f} per share"
@@ -336,7 +349,7 @@ class Plan:
         return line
 
     def _units(self, quantity: int) -> str:
-        if not self.option:
+        if not self.option and not self.future:
             return f"{quantity} sh"
         return f"{quantity} contract{'' if quantity == 1 else 's'}"
 
@@ -374,16 +387,20 @@ def futures_config(config: Config) -> Config:
     with nothing of theirs where one is unset."""
     return replace(
         config,
-        order_budget_percent=None,
+        order_budget_percent=config.fut_budget_percent,
         order_type=config.fut_order_type,
         order_sl_percent=config.fut_sl_percent,
         order_tp_percent=config.fut_tp_percent,
-        order_risk_percent=None,
+        order_risk_percent=config.fut_risk_percent,
         order_tp_r=config.fut_tp_r,
     )
 
 
-CAP_NAMES = {"budget": "Budget", "buying_power": "buying power"}
+CAP_NAMES = {
+    "budget": "Budget",
+    "buying_power": "buying power",
+    "available_funds": "available funds",
+}
 
 
 def _distance(entry: float, stop: float) -> float:
@@ -403,6 +420,32 @@ def _refuse_untradable_future(request: OpenRequest, symbol: str):
         )
     if request.option is not None or request.underlying_stop is not None:
         raise Refused(f"{symbol}: Options on futures aren't supported")
+
+
+def _smaller_size(
+    symbol: str,
+    loss: float,
+    margin: float | None,
+    risk: float | None,
+    budget: float | None,
+    funds: float | None,
+) -> str:
+    """`; try MNQ1!`: the largest smaller size of the index whose contract fits
+    every limit, or nothing. An estimate, each size a tenth of the one before:
+    opening it asks for its own margin."""
+    root = root_of(symbol)
+    sizes = sizes_of(root)
+    assert sizes is not None
+    for steps, smaller in enumerate(sizes[sizes.index(root) + 1 :], start=1):
+        tenth = 10**steps
+        fits = risk is None or round(loss / tenth, 6) <= risk
+        if margin is not None:
+            fits = fits and all(
+                limit is None or round(margin / tenth, 6) <= limit for limit in (budget, funds)
+            )
+        if fits:
+            return f"; try {smaller}1!"
+    return ""
 
 
 def _refuse_wrong_side(symbol: str, side: Side, entry: float, stop: float | None):
@@ -590,6 +633,8 @@ class Orders:
         self._session = session
         # How expensive each underlying's options are, for the IV filter
         self._iv = IvHistory(ib, now=now)
+        # What a contract of a future ties up (spec 72)
+        self._margins = Margins(ib, now)
         self._sending = False
         # The Bracket sent that IB hasn't taken yet
         self._sent: SentBracket | None = None
@@ -623,6 +668,9 @@ class Orders:
         return await self._spot(contract)
 
     async def _warm(self, symbol: str):
+        if is_continuous(symbol):
+            await self._warm_margin(symbol)
+            return
         try:
             contract = await self.contracts.underlying(symbol)
             session = await self.contracts.session(contract, self._now())
@@ -637,6 +685,20 @@ class Orders:
             raise
         except Exception as error:  # noqa: BLE001 - the preview asks again
             log.debug("Not warming the options of %s: %r", symbol, error)
+
+    async def _warm_margin(self, symbol: str):
+        """Ask for an index future's margin as its chart shows it, so its Open
+        doesn't wait."""
+        if sizes_of(root_of(symbol)) is None:
+            return
+        try:
+            mode = self._account()["mode"]
+            info = await self.contracts.future(symbol)
+            self._margins.warm(info.contract, mode)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - the preview asks again
+            log.debug("Not asking for the margin of %s: %r", symbol, error)
 
     async def preview(self, request: OpenRequest) -> dict:
         """What the Open would send, or why it's refused; sends nothing."""
@@ -778,6 +840,18 @@ class Orders:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         typed_stop = _typed_price(request.stop_price, "Stop price", tick)
         typed_target = _typed_price(request.take_profit_price, "Take profit price", tick)
+        blank = request.quantity is None
+        risk = self._risk(config, message)
+        budget = None
+        if blank:
+            if risk and risk["dollars"] is None:
+                raise Refused("Net liquidation is unknown: no Risk to size the order")
+            if config.order_budget_percent:
+                budget = self._budget(config, message)
+            elif not risk:
+                raise Refused(
+                    "Budget is not set: type a quantity or set it in Settings, Trading, Futures"
+                )
         now = self._now()
         if (opens := closed_until(info.sessions, now)) is not None:
             opens = opens.astimezone(ET)
@@ -797,9 +871,14 @@ class Orders:
         _refuse_wrong_side(symbol, request.side, entry, stop_loss)
         _refuse_losing_target(symbol, request.side, entry, typed_target)
         loss = round(_distance(entry, stop_loss) * multiplier, 2)
-        if request.quantity is None:
-            raise Refused(f"{symbol}: type a quantity")
-        sizing = Sizing(request.quantity, "typed")
+        action = "BUY" if request.side == "long" else "SELL"
+        margin = await self._margins.of(info.contract, action, message["mode"])
+        if request.quantity is not None:
+            sizing = Sizing(request.quantity, "typed")
+        else:
+            sizing = self._sized_future(
+                symbol, loss, margin.initial, risk, budget, message.get("available_funds")
+            )
         take_profit, multiple, percent = typed_target, None, None
         if typed_target is None:
             take_profit = target_price(request.side, entry, stop_loss, config, tick)
@@ -814,8 +893,10 @@ class Orders:
             stop_price=typed_stop,
             take_profit_price=typed_target,
             take_profit_multiple=multiple,
+            risk=risk,
             sizing=sizing,
             loss_per_contract=loss,
+            margin=margin,
             future={"root": root, "contract_month": info.contract_month, "multiplier": multiplier},
         )  # fmt: skip
 
@@ -850,6 +931,55 @@ class Orders:
             why = f": {said[0]}" if said else ""
             raise Refused(f"No price available for {symbol}; order not sent{why}")
         return price
+
+    @staticmethod
+    def _sized_future(
+        symbol: str,
+        loss: float,
+        margin: float | None,
+        risk: dict | None,
+        budget: float | None,
+        funds: float | None,
+    ) -> Sizing:
+        """How many contracts a blank quantity opens (spec 72): those that lose
+        the Risk at the stop, each `loss` of it, cut to what the Budget and the
+        available funds pay for in `margin`; with no Risk, what the Budget
+        pays for. Without the margin it's refused if there's a Budget, and
+        goes uncapped with a Risk alone. A refusal for not fitting one names
+        the largest smaller size of the index that would."""
+        dollars = risk and risk["dollars"]
+        uncapped = None
+        if dollars:
+            uncapped = math.floor(round(dollars / loss, 6))
+            if uncapped <= 0:
+                smaller = _smaller_size(symbol, loss, margin, dollars, budget, funds)
+                raise Refused(
+                    f"Risk ${dollars:,.2f} can't cover one contract of {symbol}: it loses "
+                    f"${loss:,.2f} at its stop{smaller}"
+                )
+        if margin is None and budget is not None:
+            raise Refused(f"IB gave no margin for {symbol}: type a quantity to size the order")
+        caps = {"budget": budget, "available_funds": None if margin is None else funds}
+        quantity, cut = uncapped, None
+        for name, available in caps.items():
+            if available is None:
+                continue
+            assert margin is not None
+            pays = max(math.floor(round(available / margin, 6)), 0)
+            if pays <= 0:
+                what = CAP_NAMES[name][0].upper() + CAP_NAMES[name][1:]
+                smaller = _smaller_size(symbol, loss, margin, dollars, budget, funds)
+                raise Refused(
+                    f"{what} ${available:,.2f} can't afford one contract of {symbol}: its "
+                    f"margin is ${margin:,.2f}{smaller}"
+                )
+            if quantity is None:
+                # The Budget sizes it: it isn't a cap of itself
+                quantity = pays
+            elif pays < quantity:
+                quantity, cut = pays, name
+        assert quantity is not None
+        return Sizing(quantity, "risk" if dollars else "budget", uncapped, caps, cut)
 
     @staticmethod
     def _opposite_future(symbol: str, root: str, side: Side, message: dict):

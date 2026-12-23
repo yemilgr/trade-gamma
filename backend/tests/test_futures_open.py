@@ -145,7 +145,7 @@ def test_an_underlying_stop_is_refused_on_a_future(trading, ib):
 
 @pytest.mark.parametrize("quantity", [2, None])
 def test_without_a_stop_nothing_is_opened(trading, ib, quantity):
-    with trading() as client:
+    with trading(fut_budget_percent=20.0) as client:
         error = refusal(client, stop_price=None, quantity=quantity)
 
     assert error == (

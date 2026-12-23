@@ -2409,7 +2409,11 @@ function App() {
           auto={openOrder.auto}
           mode={account?.available ? account.mode : null}
           riskSet={
-            (openOrder.kind === 'call' || openOrder.kind === 'put' ? limits?.optionsRisk : limits?.sharesRisk) != null
+            (openOrder.kind === 'call' || openOrder.kind === 'put'
+              ? limits?.optionsRisk
+              : isContinuous(openOrder.symbol)
+                ? limits?.futuresRisk
+                : limits?.sharesRisk) != null
           }
           onClose={() => setOpenOrder(null)}
           quote={entryQuote}

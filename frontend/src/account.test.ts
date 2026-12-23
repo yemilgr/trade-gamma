@@ -897,11 +897,12 @@ describe("trading limits", () => {
   test("limitsOf reads the percents, null for any not a number", () => {
     expect(
       limitsOf({ daily_loss_percent: 2, order_budget_percent: null, order_risk_percent: 1, opt_budget_percent: 0.5, opt_risk_percent: 3 }),
-    ).toEqual({ dailyLoss: 2, sharesBudget: null, sharesRisk: 1, optionsBudget: 0.5, optionsRisk: 3 });
+    ).toEqual({ dailyLoss: 2, sharesBudget: null, sharesRisk: 1, optionsBudget: 0.5, optionsRisk: 3, futuresRisk: null });
     expect(limitsOf({ opt_budget_percent: "x" as never })).toEqual({
       dailyLoss: null,
       sharesBudget: null,
       sharesRisk: null,
+      futuresRisk: null,
       optionsBudget: null,
       optionsRisk: null,
     });

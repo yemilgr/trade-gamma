@@ -5,8 +5,9 @@ place that needs to know, and the copies of an order the app sends again
 import copy
 from typing import Literal
 
-from ib_async import IB, Contract, MarketOrder, Order, PriceCondition, Trade
+from ib_async import IB, Contract, MarketOrder, Order, OrderState, PriceCondition, Trade
 
+from .answers import answered
 from .refused import Refused
 
 # The orderRef of a Close that can rest, a limit outside regular hours or a
@@ -144,6 +145,16 @@ def send(ib: IB, contract: Contract, order: Order) -> Trade:
     if contract.secType == "FUT" and order.orderType != "MKT":
         order.outsideRth = True
     return ib.placeOrder(contract, order)
+
+
+async def what_if(ib: IB, contract: Contract, order: Order) -> OrderState | None:
+    """What IB says an order would do, without sending it: every simulation of
+    the app goes through here, so none can leave unmarked, which would make it
+    a real order. None if IB ends it with an error and no answer."""
+    order.whatIf = True
+    return await answered(
+        ib.whatIfOrderAsync(contract, order), f"the margin of {contract.localSymbol}"
+    )
 
 
 def duplicate(order: Order) -> Order:
