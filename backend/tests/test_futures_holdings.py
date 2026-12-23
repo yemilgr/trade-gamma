@@ -248,7 +248,8 @@ def test_a_close_is_at_market_at_any_hour_the_future_trades(api, ib, clock, hour
     assert response.json().get("notice") is None
     ((contract, order),) = ib.placed
     assert (order.orderType, order.action, order.totalQuantity) == ("MKT", "SELL", 2)
-    assert (order.tif, order.outsideRth, contract.exchange) == ("DAY", True, "CME")
+    # IB ignores the mark on a market order and warns of it (2109), so it has none
+    assert (order.tif, order.outsideRth, contract.exchange) == ("DAY", False, "CME")
     assert stop.isDone()
 
 
@@ -295,7 +296,7 @@ def test_close_half_shrinks_the_stop_and_keeps_it_working_at_night(api, ib):
     assert response.status_code == 200, response.json()
     assert [(o.orderType, o.totalQuantity, o.outsideRth) for _, o in ib.placed] == [
         ("STP", 2, True),
-        ("MKT", 2, True),
+        ("MKT", 2, False),
     ]
 
 

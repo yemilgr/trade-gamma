@@ -158,7 +158,7 @@ Una cantidad en blanco en la que no cabe ni un contrato, por el Riesgo o por un 
 ### Órdenes
 
 - El Bracket es el de acciones: la entrada (`LMT` o `MKT`, según el ajuste), el stop `STP` y el take profit `LMT`, los tres GTC, enviados juntos, con la entrada marcada como Apertura.
-- Todas llevan `outsideRth`, porque el horario regular de IB en un futuro es solo una parte de su sesión. No hay conversión a `STP LMT` ni margen de precio: eso es de las acciones (ADR 0026).
+- Todas menos las de mercado llevan `outsideRth`, porque el horario regular de IB en un futuro es solo una parte de su sesión. No hay conversión a `STP LMT` ni margen de precio: eso es de las acciones (ADR 0026). Un `MKT` se ejecuta a cualquier hora sin la marca, y con ella IB avisa de que la ignora (2109; ticket 01).
 - Lo mismo vale para lo que se pone, mueve o reenvía después sobre una tenencia de futuros (Orden de protección, Bracket, BE Stop, BE Trail, reducción por un Close Half): un trailing stop también lleva `outsideRth`.
 - Un Cierre es un `MKT` DAY. Con el mercado cerrado se acepta y espera, con un aviso: `Close MNQ Mar27: sell 2 waits for the market to open (Sun 18:00 ET). What it closes has no stop meanwhile`.
 - **Por comprobar en PAPER** (tickets 01 y 08): que IB trabaje así los `STP`, `TRAIL` y `MKT` en el Overnight, y qué hace con un `MKT` enviado de 17:00 a 18:00.
@@ -236,7 +236,7 @@ Pestaña **Futures** en Trading, entre Shares y Options. Con valor del entorno y
 - Un buen test comprueba lo que obtiene quien llama: las órdenes que llegan al IB falso, la respuesta de la vista previa, el motivo de un rechazo, o lo que devuelve un modelo puro. No prueba ayudantes internos ni componentes React.
 - **Backend: los endpoints contra el `FakeIB`** (`tests/conftest.py`), que aprende a contestar a una orden *what-if* (con un margen, sin él, o sin contestar) y a dar `AvailableFunds`. Una *what-if* nunca cuenta como orden enviada.
   - Antecedentes: `test_risk_sizing.py`, `test_orders.py`, `test_api_futures.py`, `test_outside_rth.py`, `test_break_even_stop.py`, `test_protect.py`, `test_account.py`.
-  - Aperturas: larga y corta al `FUT` frontal, con las patas en el tick de cada producto y `outsideRth` en todas; ninguna a un `CONTFUT`.
+  - Aperturas: larga y corta al `FUT` frontal, con las patas en el tick de cada producto y `outsideRth` en todas menos las de mercado; ninguna a un `CONTFUT`.
   - Rechazos: futuro que no es de índice, opción sobre un futuro, sin stop (en blanco y con cantidad), mercado cerrado, tenencia contraria en otro mes, límite diario. Y lo que no se rechaza: NQ contra MNQ, la acción ES contra `ES1!`, añadir en el mismo sentido.
   - Tamaño: por Riesgo con el multiplicador, tope del Presupuesto y de los fondos disponibles, el tamaño sugerido (el micro, el nano o ninguno), cada caso de Margen desconocido, cantidad escrita sin tope.
   - Horario: a las 20:00 ET respeta `MKT` y deja el stop en `STP`; a las 17:30 rechaza la Apertura y acepta el Cierre con su aviso.

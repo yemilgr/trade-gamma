@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Answer:** `ticks.py` and `tick.ts` decide the tick; `protective.send` marks every order of a future `outsideRth`. Found on the way: IB's portfolio gives a future with no exchange, and the app routed it through SMART, so a Close would have been turned down; it goes to the product's own exchange now. The order lines' model (`orderLines.ts`) still knows shares and options only, as no future is drawn until ticket 05; meanwhile a futures holding's Bracket button is disabled, since its chart would be the stock's of the same symbol.
+**Answer:** `ticks.py` and `tick.ts` decide the tick; `protective.send` marks every order of a future `outsideRth`, but a market one since the check in PAPER (ticket 01): IB ignores the mark there and warns of it, which showed as "not working yet" on every Close. Found on the way: IB's portfolio gives a future with no exchange, and the app routed it through SMART, so a Close would have been turned down; it goes to the product's own exchange now. The order lines' model (`orderLines.ts`) still knows shares and options only, as no future is drawn until ticket 05; meanwhile a futures holding's Bracket button is disabled, since its chart would be the stock's of the same symbol.
 
 **Status:** done
 

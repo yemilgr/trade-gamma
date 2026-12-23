@@ -138,9 +138,10 @@ def refuse_unconditioned(order: Order):
 def send(ib: IB, contract: Contract, order: Order) -> Trade:
     """Place or modify an order: every order of the app goes through here. A
     future trades from 18:00 to 17:00 ET and IB's regular hours are only part
-    of that, so its orders always work outside them (spec 72)."""
+    of that, so its orders work outside them (spec 72), but a market one: it
+    fills at any hour without the mark, and IB warns of one that has it (2109)."""
     refuse_unconditioned(order)
-    if contract.secType == "FUT":
+    if contract.secType == "FUT" and order.orderType != "MKT":
         order.outsideRth = True
     return ib.placeOrder(contract, order)
 

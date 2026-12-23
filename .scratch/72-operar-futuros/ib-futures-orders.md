@@ -64,7 +64,7 @@ Miércoles 2026-12-23, 17:21 ET, con NNQ:
 | `TRAIL` | no | No saltó: el precio no llegó a su stop |
 | `STP` | sí y no | No saltó: el precio no llegó a su stop. Se aceptaron sin avisos |
 
-- **Fallo en la app (ticket 02)**: marca `outsideRth` en todos los `MKT` de futuros, y `rejections.py` enseña el 2109 como "todavía no funciona". Sería una alarma falsa en cada Cierre. Un `MKT` no necesita la marca.
+- **Fallo en la app (ticket 02)**: marca `outsideRth` en todos los `MKT` de futuros, y `rejections.py` enseña el 2109 como "todavía no funciona". Sería una alarma falsa en cada Cierre. Un `MKT` no necesita la marca. **Corregido**: `protective.send` ya no la pone en los `MKT`.
 - Con un NNQ abierto, el *what-if* de uno más da $974 y el de cerrarlo, **-$974**: un cambio ≤ 0 es un Margen desconocido, como dice la spec.
 - La cartera da `exchange=''` y `primaryExchange='CME'`, y el `averageCost` incluye la comisión de la compra (28,199 × 0.2 + 0.46).
 - La comisión de las ejecuciones de NNQ es $0.46, la del *what-if*.
