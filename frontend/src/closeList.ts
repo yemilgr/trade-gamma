@@ -14,6 +14,9 @@ export type CloseList = {
   percent: number;
 };
 
+/** What choosing a holding from a list needs, whatever is then done to it. */
+export type PickList = Omit<CloseList, "percent">;
+
 const held = (positions: PositionRow[]) =>
   positions.filter((position) => position.qty !== 0);
 
@@ -39,7 +42,7 @@ export function openCloseList(
  * row under Enter stays put.
  */
 export function closeRows(
-  list: CloseList,
+  list: PickList,
   positions: PositionRow[],
 ): PositionRow[] {
   const place = (id: number) => {
@@ -53,7 +56,7 @@ export function closeRows(
 
 /** The row Enter closes: none once the one selected is no longer held, so it never passes to another. */
 export function selectedRow(
-  list: CloseList,
+  list: PickList,
   rows: PositionRow[],
 ): PositionRow | null {
   return rows.find((row) => row.id === list.selected) ?? null;
@@ -61,7 +64,7 @@ export function selectedRow(
 
 /** The selection an arrow moves to, stopping at the ends; with none, the first going down and the last going up. */
 export function stepSelection(
-  list: CloseList,
+  list: PickList,
   rows: PositionRow[],
   step: 1 | -1,
 ): number | null {

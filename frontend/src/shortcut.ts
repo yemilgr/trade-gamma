@@ -367,7 +367,7 @@ export const OPEN_PUT_AUTO: Shortcut = {
 export const PLACE_STOP: Shortcut = {
   hint: IS_MAC ? '⌥S' : 'Alt S',
   keys: 'Alt+S',
-  description: 'Place a stop on the chart (click)',
+  description: "Place a stop on the chart (click): on a ticker's, its options' too, at the ticker's price",
   matches: (event) => altOnly(event) && event.code === 'KeyS',
 }
 

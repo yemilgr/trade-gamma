@@ -931,6 +931,8 @@ export function GexChart({
   })
   // The armed protective order, which the pointer's handlers go by too
   const protectRef = useRef({ protect, onProtect, onProtectRefused, onProtectCancel })
+  // How far down the pane its bar is, null with none
+  const barHeightRef = useRef<number | null>(null)
   useEffect(() => {
     protectRef.current = { protect, onProtect, onProtectRefused, onProtectCancel }
   })
@@ -1238,6 +1240,7 @@ export function GexChart({
     // The order bar at the pointer's height, on the pane; none off it
     const showBar = (point: { x: number; y: number } | null) => {
       const { protect: armed } = protectRef.current
+      barHeightRef.current = armed && point ? point.y : null
       const raw = armed && point ? series.coordinateToPrice(point.y) : null
       orderBarPrimitive.setBar(armed && raw !== null ? barAt(armed.kind, raw, armed.protection) : null)
       container.style.cursor = armed ? 'crosshair' : ''
@@ -1729,7 +1732,10 @@ export function GexChart({
   useEffect(() => {
     const current = chartRef.current
     if (!current) return
-    current.orderBar.setBar(null)
+    // The same one with the market or the account moved: judged again where it is
+    if (!protect) barHeightRef.current = null
+    const raw = barHeightRef.current === null ? null : current.series.coordinateToPrice(barHeightRef.current)
+    current.orderBar.setBar(protect && raw !== null ? barAt(protect.kind, raw, protect.protection) : null)
     if (containerRef.current) containerRef.current.style.cursor = protect ? 'crosshair' : ''
   }, [protect])
   useEffect(() => {

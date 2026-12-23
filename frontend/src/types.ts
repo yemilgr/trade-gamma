@@ -130,6 +130,10 @@ export type ProtectPreview = {
   replaces_underlying?: number[]
   // How many a new order is for: what the order beside it covers (ADR 0020)
   size?: number
+  // An Underlying stop's only (spec 73): the orders it takes the place of, a take
+  // profit too, and how much of the holding is left without it when it's moved
+  cancels?: string[]
+  uncovered?: number
   // The orders cancelled and sent again in the new order's OCA group (spec
   // 38): ['take profit'], ['stop', 'trailing stop'], none for a move
   resends?: string[]
@@ -141,7 +145,7 @@ export type ProtectPreview = {
 // after, the ids of the orders it left and the notice to show
 export type ProtectResult = {
   action: 'move' | 'replace' | 'create'
-  kind: 'stop' | 'take_profit' | 'trail'
+  kind: 'stop' | 'take_profit' | 'trail' | 'underlying_stop'
   price: number
   quantity: number
   order_ids: number[]

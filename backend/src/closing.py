@@ -40,6 +40,7 @@ from .protective import (
     send,
     underlying_price_of,
     underlying_stop_of,
+    underlying_stop_order,
 )
 from .refused import Refused
 from .ticks import TickAt, tick_rule
@@ -188,6 +189,7 @@ class Closer:
         price: Callable[[object, str], Awaitable[float]] | None = None,
         offset: Callable[[], float] = lambda: 0.5,
         underlying_price: Callable[[str], Awaitable[float]] | None = None,
+        underlying: Callable[[str], Awaitable[Contract]] | None = None,
         future: Callable[[Contract], Awaitable[FutureInfo]] | None = None,
     ):
         self.ib = ib
@@ -207,6 +209,9 @@ class Closer:
         # The price of a ticker now, which an underlying stop's is checked
         # against; raises with none
         self.underlying_price = underlying_price
+        # The contract of a ticker (`Contracts.underlying`), which an underlying
+        # stop's condition watches
+        self.underlying = underlying
         # What IB lists of a future month (`Contracts.future_month`), and what
         # it has said of those acted on, by conId (spec 72)
         self.future = future
@@ -929,13 +934,16 @@ class Closer:
     # --- Protective orders from the chart (spec 37, ADR 0010) -----------------
 
     async def protect_preview(self, con_id: int, kind: str, price: float) -> dict:
-        """What placing a `kind` ('stop', 'take_profit' or 'trail') at `price`
-        would do to the holding now, for the dialog: nothing is sent. A holding
+        """What placing a `kind` ('stop', 'take_profit', 'trail' or
+        'underlying_stop', whose price is the underlying's) at `price` would do
+        to the holding now, for the dialog: nothing is sent. A holding
         no longer held is refused; any other reason it can't run is returned
         with `eligible` false."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         _check_kind(kind)
+        if kind == "underlying_stop":
+            return await self._protect_underlying_preview(con_id, price)
         item = await self._held_known(con_id, None)
         plan = self._plan_at(item, price)
         try:
@@ -969,15 +977,181 @@ class Closer:
         """Place a stop, a take profit or a trailing stop for the whole holding
         at `price` (spec 37, ADR 0010): the orders of that kind it already has
         are moved, else one is created; a stop and a trailing stop replace each
-        other, and either an underlying stop. `quantity` is the signed holding the trader confirmed. Never
-        refused for risk. One action at a time per holding."""
+        other, and either an underlying stop. An `underlying_stop` is at a price
+        of the option's underlying (`_protect_underlying`). `quantity` is the
+        signed holding the trader confirmed. Never refused for risk. One action
+        at a time per holding."""
         _check_kind(kind)
         self._check_free(con_id)
         self._closing.add(con_id)
         try:
+            if kind == "underlying_stop":
+                return await self._protect_underlying(con_id, price, quantity)
             return await self._protect(con_id, kind, price, quantity)
         finally:
             self._closing.discard(con_id)
+
+    # An underlying stop put on an open holding (spec 73, ADR 0033)
+
+    async def _protect_underlying_preview(self, con_id: int, price: float) -> dict:
+        item = self._holding(con_id, None)
+        plan = self._plan(item)
+        price = on_tick(price, SHARE_TICK)
+        try:
+            self._check_free(con_id)
+            await self._check_underlying_stop(item, plan, price)
+            reason = None
+        except Refused as refused:
+            reason = str(refused)
+        moving, replaced = self._underlying_or_replaced(item.contract, plan)
+        covered = sum(_left(t) for t in moving) if moving else plan.size
+        return {
+            "eligible": reason is None,
+            "reason": reason,
+            "price": price,
+            "quantity": item.position,
+            "last": self._last(item),
+            "action": "move" if moving else "replace" if replaced else "create",
+            "resends": [],
+            "size": plan.size,
+            "uncovered": max(0, plan.size - covered),
+            "distance": None,
+            "replaces": None,
+            "replaces_underlying": _underlying_prices(replaced),
+            # Everything it takes the place of, a take profit too
+            "cancels": _labels(replaced),
+            "note": await self._regular_hours_note(),
+        }
+
+    async def _protect_underlying(self, con_id: int, price: float, quantity: float) -> dict:
+        """Put an underlying stop on a bought option, for the whole holding. If
+        underlying stops are all it has, they are moved, each with its own
+        quantity; else every order that protects it is cancelled first, its take
+        profit too (beside this stop IB would hold it back for margin, ADR
+        0028), and put back if IB turns the new one down."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        item = self._holding(con_id, quantity)
+        plan = self._plan(item)
+        price = on_tick(price, SHARE_TICK)
+        underlying = await self._check_underlying_stop(item, plan, price)
+        contract = self._routed(item.contract)
+        name = self._name_of(contract)
+        moving, replaced = self._underlying_or_replaced(contract, plan)
+        uncovered = 0
+        if moving:
+            uncovered = max(0, plan.size - sum(_left(t) for t in moving))
+            await self._move_underlying_stops(moving, price, name)
+            ids = [_ident(t.order) for t in moving]
+            text = describe_underlying_stop(contract, at_underlying_price(moving[0].order, price))
+        else:
+            order = underlying_stop_order(
+                plan.action, plan.size, price, underlying, _is_put(contract)
+            )
+            order.tif = "GTC"
+            # In no OCA group: it is the holding's only order, and IB doesn't
+            # let one in a group be resized (10326)
+            ids = [
+                await self._swap(
+                    contract, name, replaced, [], order, "the underlying stop", group="",
+                    last=self._last(item),
+                )
+            ]
+            text = describe_underlying_stop(contract, order)
+        notice = f"Underlying stop at {text}"
+        if replaced:
+            notice += f"; replaces the {_kinds(replaced)}"
+        notice += _uncovered_notice(uncovered, plan.size, name)
+        notice += _noted(await self._regular_hours_note())
+        return {
+            "resends": [],
+            "action": "move" if moving else "replace" if replaced else "create",
+            "kind": "underlying_stop",
+            "price": price,
+            "quantity": item.position,
+            "order_ids": ids,
+            "uncovered": uncovered,
+            "distance": None,
+            "notice": notice,
+        }
+
+    def _underlying_or_replaced(
+        self, contract, plan: "BreakEven"
+    ) -> tuple[list[Trade], list[Trade]]:
+        """The underlying stops a new one moves, when the holding has nothing
+        else; otherwise what it takes the place of."""
+        active = [t for t in _active_legs(self._resting(contract), plan.action) if kind_of(t.order)]
+        underlying = _of_kind("underlying_stop", active)
+        return (underlying, []) if underlying and len(underlying) == len(active) else ([], active)
+
+    async def _check_underlying_stop(self, item, plan: "BreakEven", price: float) -> Contract:
+        """Refuse an underlying stop the holding can't have, or one that would
+        fire at once; else the underlying it watches."""
+        contract = item.contract
+        name = self._name_of(contract)
+        if contract.secType != "OPT":
+            raise Refused(f"An underlying stop is for options only: {name} isn't one")
+        self._check_whole(item, name)
+        if price <= 0:
+            raise Refused("The price must be above zero")
+        if self.underlying is None or self.underlying_price is None:
+            raise Refused("There is no price of the underlying to check the stop against")
+        before = self._executed(contract)
+        underlying = await self.underlying(contract.symbol)
+        await self._refuse_unprotectable(contract, plan.action, name)
+        # The price is asked last, so it is of now, and can take 11 s: an order
+        # may have closed the holding meanwhile
+        spot = await self.underlying_price(contract.symbol)
+        refuse_wrong_side_of_underlying(contract.symbol, _is_put(contract), spot, price)
+        self._holding(item.contract.conId, item.position)
+        if self._filled_since(contract, before):
+            raise Refused(
+                f"An order on {name} filled meanwhile; nothing was sent: check the holding "
+                "and its orders"
+            )
+        return underlying
+
+    async def _move_underlying_stops(self, stops: list[Trade], price: float, name: str):
+        """Move each to `price`; if IB turns one down, those already moved go back."""
+        moved: list[tuple[Trade, float]] = []
+        for trade in stops:
+            before = underlying_price_of(trade.order)
+            if before is None or before == price:
+                continue
+            try:
+                await self._resend(
+                    trade, at_underlying_price(trade.order, price), underlying_price_of, "price", name
+                )
+            except Refused as refused:
+                lost = False
+                for other, old in moved:
+                    try:
+                        await self._resend(
+                            other, at_underlying_price(other.order, old), underlying_price_of,
+                            "price", name,
+                        )
+                    except Refused:
+                        lost = True
+                if lost:
+                    raise Refused(
+                        f"{refused}; the other underlying stops could not be put back: check "
+                        "them in TWS"
+                    ) from refused
+                if moved:
+                    raise Refused(
+                        f"{refused}; the underlying stops already moved were put back"
+                    ) from refused
+                raise
+            moved.append((trade, before))
+
+    async def _regular_hours_note(self) -> str | None:
+        """What to know of an underlying stop sent with the options' market closed."""
+        if self.session is None or await self.session() == "open":
+            return None
+        return (
+            "The stop only works in regular hours: if the underlying opens past it, the "
+            "option is sold at market at the open"
+        )
 
     async def _protect(self, con_id: int, kind: str, price: float, quantity: float) -> dict:
         if not self.ib.isConnected():
@@ -1235,16 +1409,21 @@ class Closer:
         """The underlying stops a new protective order of `kind` replaces."""
         return [] if kind == "take_profit" else self._underlying_stops(contract, plan.action)
 
-    async def _check_protect(self, item, plan: "BreakEven", kind: str):
-        contract = item.contract
-        name = self._name_of(contract)
-        if item.position < 0 and contract.secType == "OPT":
+    @staticmethod
+    def _check_whole(item, name: str):
+        """Refuse a holding no protective order goes on: a sold option, or a fraction."""
+        if item.position < 0 and item.contract.secType == "OPT":
             raise Refused(f"{name} is a short option: only long options are protected")
         if item.position != int(item.position):
             raise Refused(
                 f"{name}: the holding is {item.position:,} and only whole shares or "
                 "contracts can be protected here; use TWS"
             )
+
+    async def _check_protect(self, item, plan: "BreakEven", kind: str):
+        contract = item.contract
+        name = self._name_of(contract)
+        self._check_whole(item, name)
         await self._refuse_unprotectable(contract, plan.action, name)
         if kind == "take_profit":
             self._refuse_beside_underlying_stop(contract, plan.action, name)
@@ -1282,17 +1461,18 @@ class Closer:
         take profit; if a stop side fails, cancel what was sent and put back
         what was cancelled; if a take profit fails, keep the stop side sent (a
         take profit put back outside the group could fill beside it). An
-        explicit `group` is the one a Bracket's legs share. `last`, the holding's
+        explicit `group` is the one a Bracket's legs share, or none (""). `last`, the holding's
         price, restarts a trailing stop sent again where it has trailed to.
         Outside regular hours shares' orders are sent, and sent again, in the
         form that works then (`outside_rth`)."""
-        group = group or self._new_group(contract)
+        if group is None:
+            group = self._new_group(contract)
         extended = await self._extended(contract)
         adopted = partners
         replaced = old + adopted
         if replaced:
             await self._cancel_replaced(replaced, contract, name, last)
-        order.ocaGroup, order.ocaType = group, OCA_TYPE
+        order.ocaGroup, order.ocaType = group, OCA_TYPE if group else 0
         sends = [(order, what)] + [
             (_copy_order(t, group, last, self._tick_at(contract)), f"the {_noun(t)}")
             for t in adopted
@@ -2137,7 +2317,7 @@ class BreakEven:
 
 # The protective orders that can be asked for, as a message calls them
 _LABELS = {"stop": "stop", "take_profit": "take profit", "trail": "trailing stop"}
-# And the one that is only born with an Open, and replaced by the others
+# And the one at a price of the underlying, which has its own path
 _NOUNS = _LABELS | {"underlying_stop": "underlying stop"}
 
 
@@ -2150,13 +2330,22 @@ def _name(contract) -> str:
     return contract.localSymbol or contract.symbol
 
 
+def _is_put(contract) -> bool:
+    return contract.right[:1] == "P"
+
+
+def _left(trade: Trade) -> int:
+    """How many an order still has to fill."""
+    return int(trade.order.totalQuantity - (trade.orderStatus.filled or 0))
+
+
 def _partly_filled(name: str) -> str:
     """Why nothing is done to a holding some of whose Open is still to fill."""
     return f"{name} has a partly filled Open; try again once it fills or is cancelled"
 
 
 def _check_kind(kind: str):
-    if kind not in _LABELS:
+    if kind not in _NOUNS:
         raise Refused(f"Unknown protective order: {kind}")
 
 

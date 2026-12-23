@@ -130,7 +130,8 @@ import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { CloseDialog } from './components/CloseDialog.tsx'
 import { CloseListDialog } from './components/CloseListDialog.tsx'
-import { openCloseList, type CloseList } from './closeList.ts'
+import { openCloseList, type CloseList, type PickList } from './closeList.ts'
+import { StopListDialog } from './components/StopListDialog.tsx'
 import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
@@ -245,6 +246,7 @@ import {
   type ProtectRequest,
   type Protection,
 } from './protectiveOrders.ts'
+import { openStopList, stoppable, underlyingProtectionOf } from './underlyingStop.ts'
 import {
   CandleListeners,
   keepTickers,
@@ -477,7 +479,10 @@ function App() {
   const [quantityAsk, setQuantityAsk] = useState<number | null>(null)
   // A protective order's shortcut armed on a chart (spec 37), by the chart's
   // index; and, in LIVE, the one asked about first, with what it would do
-  const [armed, setArmed] = useState<{ kind: ProtectKind; index: number } | null>(null)
+  // An Underlying stop's says which option it is for (spec 73)
+  const [armed, setArmed] = useState<{ kind: ProtectKind; index: number; option?: number } | null>(null)
+  // The holdings of the active chart's ticker the stop's shortcut asks to choose from
+  const [stopList, setStopList] = useState<(PickList & { symbol: string }) | null>(null)
   const [protectAsk, setProtectAsk] = useState<{
     request: ProtectRequest
     protection: Protection
@@ -647,6 +652,7 @@ function App() {
     protectAsk !== null ||
     positionAction !== null ||
     closeList !== null ||
+    stopList !== null ||
     closeDialogOpen ||
     tabDialogOpen ||
     playbookOpen
@@ -827,10 +833,16 @@ function App() {
   // another chart that is active, a past session, a dialog, or nothing left to
   // protect
   const activeContract = contractOfChart(layout.charts[active])
-  const activeProtection = protectionOf(
+  const holdingProtection = protectionOf(
     holdingOf(account, activeContract, activeConfig.symbol),
     activeContract?.name ?? activeConfig.symbol,
   )
+  // An option chosen on its underlying's chart, at that ticker's price
+  const optionProtection = (id: number) =>
+    activeContract !== null
+      ? null
+      : underlyingProtectionOf(account, id, activeConfig.symbol, tickers[activeConfig.symbol]?.spot ?? null)
+  const activeProtection = armed?.option === undefined ? holdingProtection : optionProtection(armed.option)
   const armedOnActive = useMemo(
     () =>
       armed !== null &&
@@ -890,6 +902,7 @@ function App() {
     setOpenOrder(null)
     setPositionAction(null)
     setCloseList(null)
+    setStopList(null)
     setArmed(null)
     if (bracket !== null && !bracket.pending.sending) setBracket(null)
     setPlacedOpen((before) => before && discardPlaced(before))
@@ -913,6 +926,22 @@ function App() {
     return () => window.removeEventListener('click', drop)
   }, [replaying])
 
+  // The bar on the active chart: for `option`, bought on its ticker, else for its own holding
+  const arm = (kind: ProtectKind, option?: number) => {
+    const next = option === undefined ? kind : 'underlying_stop'
+    const protection = option === undefined ? holdingProtection : optionProtection(option)
+    const refusal = armRefusal(next, view.linesShown, protection)
+    if (refusal !== null) {
+      setArmed(null)
+      noticeMove(refusal)
+      return
+    }
+    // The drawing tool goes back to the cursor, as for another chart
+    setTool('cursor')
+    setSelectedDrawing(null)
+    setArmed({ kind: next, index: active, option })
+  }
+
   // The shortcuts arm the active chart: the same one again cancels, another
   // switches. Not where it can't be placed, which says why
   const armRef = useRef<(kind: ProtectKind) => void>(() => {})
@@ -920,16 +949,15 @@ function App() {
     armRef.current = (kind) => {
       const next = nextArmed(armedOnActive?.kind ?? null, kind)
       if (next === null) return setArmed(null)
-      const refusal = armRefusal(next, view.linesShown, activeProtection)
-      if (refusal !== null) {
+      // On a ticker's chart the stop may be its shares' or one of its options'
+      const rows = next === 'stop' && activeContract === null ? stoppable(account, activeConfig.symbol) : []
+      if (view.linesShown && rows.length > 1) {
         setArmed(null)
-        noticeMove(refusal)
+        const list = openStopList(account, activeConfig.symbol)
+        setStopList(list && { ...list, symbol: activeConfig.symbol })
         return
       }
-      // The drawing tool goes back to the cursor, as for another chart
-      setTool('cursor')
-      setSelectedDrawing(null)
-      setArmed({ kind: next, index: active })
+      arm(next, rows[0]?.sec_type === 'OPT' ? rows[0].id : undefined)
     }
   })
   // The cross on a pill: a single order is cancelled at once in PAPER, else
@@ -1111,6 +1139,7 @@ function App() {
       !confirmRemoveAll &&
       openOrder === null &&
       closeList === null &&
+      stopList === null &&
       !inTextField(event.target)
     // A liquidity layer of the active chart switched
     const toggle = (layer: 'map' | 'bubbles') =>
@@ -1163,6 +1192,7 @@ function App() {
         setConfirmRemoveAll(false)
         setOpenOrder(null)
         setCloseList(null)
+        setStopList(null)
         setSettingsOpen((open) => !open)
       } else if (LAUNCHER.matches(event)) {
         event.preventDefault()
@@ -1172,6 +1202,7 @@ function App() {
         setConfirmRemoveAll(false)
         setOpenOrder(null)
         setCloseList(null)
+        setStopList(null)
         setAdding(false)
         setLauncher((query) => (query === null ? '' : null))
       } else if (SHORTCUTS_HELP.matches(event)) {
@@ -1183,6 +1214,7 @@ function App() {
         setConfirmRemoveAll(false)
         setOpenOrder(null)
         setCloseList(null)
+        setStopList(null)
         setShortcutsOpen((open) => !open)
       } else if (ADD_CHART.matches(event)) {
         if (dialogOpen || typing) return
@@ -1356,6 +1388,7 @@ function App() {
     confirmRemoveAll,
     openOrder,
     closeList,
+    stopList,
     closeDialogOpen,
     activeSymbol,
     settingsOpen,
@@ -2571,6 +2604,19 @@ function App() {
             onCancel={() => setPositionAction(null)}
           />
         )
+      )}
+      {stopList !== null && (
+        <StopListDialog
+          list={stopList}
+          symbol={stopList.symbol}
+          account={account}
+          onChange={(list) => setStopList({ ...list, symbol: stopList.symbol })}
+          onChoose={(row) => {
+            setStopList(null)
+            arm('stop', row.sec_type === 'OPT' ? row.id : undefined)
+          }}
+          onClose={() => setStopList(null)}
+        />
       )}
       {closeList !== null && (
         <CloseListDialog

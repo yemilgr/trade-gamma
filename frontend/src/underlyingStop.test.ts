@@ -1,0 +1,122 @@
+import { describe, expect, test } from 'vitest'
+import {
+  armRefusal,
+  barAt,
+  nextArmed,
+  protectConfirm,
+  protectDetail,
+  protectQuestion,
+  refusalNotice,
+  requestOf,
+} from './protectiveOrders.ts'
+import type { AccountMessage, OrderRow, PositionRow, ProtectPreview } from './types.ts'
+import { openStopList, stopNow, stoppable, underlyingProtectionOf } from './underlyingStop.ts'
+
+const SHARES: PositionRow = {
+  id: 1, symbol: 'TSLA', sec_type: 'STK', underlying: 'TSLA', expiry: null, strike: null, right: null,
+  qty: 10, avg_price: 390, cost: 3900, market_value: 3980, unrealized: 80, unrealized_pct: 2,
+  realized: null, realized_pct: null,
+}
+const CALL: PositionRow = { ...SHARES, id: 2, sec_type: 'OPT', expiry: '20261106', strike: 400, right: 'C', qty: 5, avg_price: 3, market_value: 1750 }
+const PUT: PositionRow = { ...CALL, id: 3, strike: 396, right: 'P', qty: 2, market_value: 700 }
+
+const order = (over: Partial<OrderRow>): OrderRow =>
+  ({ id: 9, order_id: 9, parent_id: null, con_id: 2, symbol: 'TSLA', underlying: 'TSLA', side: 'SELL', type: 'STP', qty: 5, remaining: 5, stop: 2.1, ...over }) as OrderRow
+const WATCHING = order({ type: 'MKT', stop: null, underlying_stop: { price: 396, above: false } })
+
+const account = (positions: PositionRow[], orders: OrderRow[] = []) =>
+  ({ available: true, positions, orders }) as unknown as AccountMessage
+const on = (id: number, spot: number | null = 398, orders: OrderRow[] = []) =>
+  underlyingProtectionOf(account([SHARES, CALL, PUT], orders), id, 'TSLA', spot)!
+
+describe('stoppable', () => {
+  test("a ticker's shares and the options bought on it, no others", () => {
+    const other = { ...CALL, id: 4, symbol: 'SPY', underlying: 'SPY' }
+    const sold = { ...CALL, id: 5, qty: -1 }
+    const future = { ...SHARES, id: 6, sec_type: 'FUT', underlying: null }
+    expect(stoppable(account([SHARES, CALL, PUT, other, sold, future]), 'TSLA')).toEqual([SHARES, CALL, PUT])
+    expect(stoppable(null, 'TSLA')).toEqual([])
+  })
+
+  test('a list opens only with several to choose from', () => {
+    expect(openStopList(account([CALL]), 'TSLA')).toBeNull()
+    expect(openStopList(account([CALL, PUT, SHARES]), 'TSLA')).toMatchObject({ order: [1, 2, 3], selected: 1 })
+  })
+
+  test('says the stop each has now', () => {
+    expect(stopNow(CALL, [])).toBe('No stop')
+    expect(stopNow(CALL, [WATCHING])).toBe('Stop TSLA ≤ 396.00')
+    expect(stopNow(CALL, [order({}), order({ id: 10, order_id: 10, type: 'LMT' })])).toBe('Stop 2.10')
+    expect(stopNow(CALL, [order({ type: 'TRAIL' })])).toBe('Trailing stop')
+    expect(stopNow(PUT, [WATCHING])).toBe('No stop')
+  })
+})
+
+describe('the bar of an Underlying stop', () => {
+  test("a call's goes under the ticker's price and a put's over it", () => {
+    expect(barAt('underlying_stop', 396.004, on(2))).toMatchObject({ price: 396, valid: true, label: 'SL 396.00 · 5 × 400 C' })
+    expect(barAt('underlying_stop', 400, on(2)).reason).toBe('TSLA: underlying stop $400.00 must be below $398.00 for a call')
+    expect(barAt('underlying_stop', 398, on(2)).valid).toBe(false)
+    expect(barAt('underlying_stop', 400, on(3))).toMatchObject({ valid: true, label: 'SL 400.00 · 2 × 396 P' })
+    expect(barAt('underlying_stop', 396, on(3)).reason).toBe('TSLA: underlying stop $396.00 must be above $398.00 for a put')
+  })
+
+  test('says what it replaces before the click, and nothing when it moves its own', () => {
+    // The stop first, whatever the account's order
+    const pair = [order({ id: 10, order_id: 10, type: 'LMT' }), order({})]
+    expect(barAt('underlying_stop', 396, on(2, 398, pair)).label).toBe('SL 396.00 · 5 × 400 C · replaces stop and take profit')
+    const part = { ...WATCHING, remaining: 3 }
+    expect(barAt('underlying_stop', 397, on(2, 398, [part])).label).toBe('SL 397.00 · 3 × 400 C')
+  })
+
+  test("an index option's is on the cent, not on the option's tick", () => {
+    const spx = { ...CALL, symbol: 'SPX', underlying: 'SPX' }
+    const protection = underlyingProtectionOf(account([spx]), 2, 'SPX', 5000)!
+    expect(barAt('underlying_stop', 4990.12, protection).price).toBe(4990.12)
+  })
+
+  test("waits for the ticker's price, and is none for shares or another ticker", () => {
+    expect(armRefusal('underlying_stop', true, on(2, null))).toBe('TSLA has no market price yet')
+    expect(armRefusal('underlying_stop', true, on(2))).toBeNull()
+    expect(on(1)).toBeNull()
+    expect(underlyingProtectionOf(account([CALL]), 2, 'SPY', 398)).toBeNull()
+  })
+
+  test('its request is for the option, with the quantity held', () => {
+    const bar = barAt('underlying_stop', 396, on(2))
+    expect(on(2).id).toBe(2)
+    expect(requestOf(bar, on(2))).toEqual({ kind: 'underlying_stop', price: 396, quantity: 5 })
+    const wrong = barAt('underlying_stop', 400, on(2))
+    expect(requestOf(wrong, on(2))).toBeNull()
+    expect(refusalNotice(wrong, on(2))).toMatch(/^Couldn't place the underlying stop on TSLA .* 400 C: TSLA: /)
+  })
+
+  test("the stop's shortcut cancels it, another switches", () => {
+    expect(nextArmed('underlying_stop', 'stop')).toBeNull()
+    expect(nextArmed('underlying_stop', 'trail')).toBe('trail')
+  })
+})
+
+describe('the LIVE confirmation of an Underlying stop', () => {
+  const detail = (over: Partial<ProtectPreview>) =>
+    protectDetail(
+      { eligible: true, reason: null, price: 396, quantity: 5, size: 5, last: 3.5, action: 'create', distance: null, replaces: null, ...over },
+      'underlying_stop',
+    )
+
+  test('names the contract, the ticker and the price', () => {
+    expect(protectQuestion({ kind: 'underlying_stop', price: 396, quantity: 5 }, on(2))).toMatch(
+      /^Place an underlying stop on TSLA .* 400 C at TSLA 396\.00\?$/,
+    )
+    expect(protectConfirm('underlying_stop')).toBe('Place underlying stop')
+  })
+
+  test('says what it does with the orders of the holding', () => {
+    expect(detail({})).toBe('Creates an underlying stop at 396.00 for the whole holding')
+    expect(detail({ action: 'replace', cancels: ['stop', 'take profit'] })).toBe(
+      'Replaces its stop and take profit with an underlying stop at 396.00 for the whole holding',
+    )
+    expect(detail({ action: 'move', uncovered: 2 })).toBe('Moves the underlying stop to 396.00; 2 of 5 are not covered by it')
+    expect(detail({ note: 'Only in regular hours' })).toMatch(/holding\. Only in regular hours$/)
+  })
+})

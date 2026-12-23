@@ -1033,6 +1033,11 @@ kbd {
   cursor: pointer;
 }
 
+/* The stop's list (spec 73): no P&L, and the stop each has now */
+.stop-list-row {
+  grid-template-columns: minmax(0, 1fr) 48px 168px;
+}
+
 .close-list-row strong {
   overflow: hidden;
   text-overflow: ellipsis;

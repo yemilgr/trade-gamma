@@ -1,26 +1,28 @@
 // Protective orders from the chart (spec 37, ADR 0010): a stop, a take profit
-// or a trailing stop for a whole holding, placed with a shortcut and a click.
+// or a trailing stop for a whole holding, or a stop of an option at a price of
+// its underlying (underlyingStop.ts), placed with a shortcut and a click.
 // Pure: the bar that follows the cursor is chart/orderBarPrimitive.ts and the
 // pointer is GexChart's. The backend decides (closing.py's `_check_protect`);
 // this mirrors its side rule so the bar shows a refusal before the click.
 
 import { formatPrice, resendLine, underlyingStopsAt } from './account.ts'
+import { underlyingStopProblem } from './openOrder.ts'
 import { INDICES } from './launcher.ts'
 import { exact, multiplierOf, onTick, tickAt } from './tick.ts'
 import type { AccountMessage, PositionRow, ProtectPreview } from './types.ts'
 
-export type ProtectKind = 'stop' | 'take_profit' | 'trail'
-
-/** The three kinds, one shortcut each. */
-export const KINDS: readonly ProtectKind[] = ['stop', 'take_profit', 'trail']
+// An Underlying stop has the stop's shortcut, on the chart of its option's underlying (spec 73)
+export type ProtectKind = 'stop' | 'take_profit' | 'trail' | 'underlying_stop'
 
 // What each kind is called in a sentence, and its pill's prefix
 const NAMES: Record<ProtectKind, string> = {
   stop: 'stop',
   take_profit: 'take profit',
   trail: 'trailing stop',
+  underlying_stop: 'underlying stop',
 }
-const PREFIXES: Record<ProtectKind, string> = { stop: 'STOP', take_profit: 'TP', trail: 'TRAIL' }
+const named = (kind: ProtectKind) => `${kind === 'underlying_stop' ? 'an' : 'a'} ${NAMES[kind]}`
+const PREFIXES: Record<ProtectKind, string> = { stop: 'STOP', take_profit: 'TP', trail: 'TRAIL', underlying_stop: 'SL' }
 
 /** A holding that can be protected, as the bar needs it. */
 export type Protection = {
@@ -37,6 +39,10 @@ export type Protection = {
   tick?: number
   // The market price per share or contract, null while unknown
   last: number | null
+  // An option's stop at a price of its underlying (underlyingStop.ts): the price,
+  // the side and the tick above are then the underlying's. `contract` is how many of
+  // which (`5 × 400 C`) and `replaces` what it takes the place of
+  underlying?: { symbol: string; contract: string; replaces: string[] }
 }
 
 /**
@@ -77,9 +83,9 @@ export function armRefusal(
   drawn: boolean,
   protection: Protection | null,
 ): string | null {
-  if (!drawn) return `Open a contract chart or a ticker's latest session to place a ${NAMES[kind]}`
-  if (protection === null) return `There is no holding here to place a ${NAMES[kind]} on`
-  if (protection.last === null) return `${protection.name} has no market price yet`
+  if (!drawn) return `Open a contract chart or a ticker's latest session to place ${named(kind)}`
+  if (protection === null) return `There is no holding here to place ${named(kind)} on`
+  if (protection.last === null) return `${protection.underlying?.symbol ?? protection.name} has no market price yet`
   return null
 }
 
@@ -109,6 +115,7 @@ export type Bar = {
  */
 export function barAt(kind: ProtectKind, raw: number, protection: Protection): Bar {
   const price = Math.max(onTick(raw, protection), tickAt(raw, protection))
+  if (protection.underlying) return underlyingBarAt(price, protection, protection.underlying)
   const label =
     kind === 'trail'
       ? `${PREFIXES[kind]} ${formatPrice(price)} · ${formatPrice(trailDistance(price, protection))}`
@@ -127,6 +134,19 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
   return { kind, price, valid: reason === null, reason, label }
 }
 
+// An Underlying stop's: judged against its underlying's price, in the backend's words
+function underlyingBarAt(price: number, { last, long }: Protection, on: NonNullable<Protection['underlying']>): Bar {
+  const replaces = on.replaces.length > 0 ? ` · replaces ${listed(on.replaces)}` : ''
+  const label = `${PREFIXES.underlying_stop} ${formatPrice(price)} · ${on.contract}${replaces}`
+  const reason =
+    last === null ? `${on.symbol} has no market price yet` : underlyingStopProblem(on.symbol, price, last, !long)
+  return { kind: 'underlying_stop', price, valid: reason === null, reason, label }
+}
+
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
 /** What the backend is sent. */
 export type ProtectRequest = { kind: ProtectKind; price: number; quantity: number }
 
@@ -142,12 +162,12 @@ export function refusalNotice(bar: Bar, protection: Protection): string {
 
 /** What the one-shot bar says it is doing, for the arming notice. */
 export function armedHint(kind: ProtectKind): string {
-  return `Click to place a ${NAMES[kind]}: Esc cancels`
+  return `Click to place ${named(kind)}: Esc cancels`
 }
 
-/** Whether pressing the same kind's shortcut again cancels it (else it switches kind). */
+/** Whether pressing the same kind's shortcut again cancels it (else it switches kind); an Underlying stop's is the stop's. */
 export function nextArmed(current: ProtectKind | null, pressed: ProtectKind): ProtectKind | null {
-  return current === pressed ? null : pressed
+  return (current === 'underlying_stop' ? 'stop' : current) === pressed ? null : pressed
 }
 
 /**
@@ -166,7 +186,8 @@ export function holdingOf(
 
 /** The LIVE confirmation's question. */
 export function protectQuestion(request: ProtectRequest, protection: Protection): string {
-  return `Place a ${NAMES[request.kind]} on ${protection.name} at ${formatPrice(request.price)}?`
+  const at = protection.underlying ? `${protection.underlying.symbol} ` : ''
+  return `Place ${named(request.kind)} on ${protection.name} at ${at}${formatPrice(request.price)}?`
 }
 
 /** The confirm button's text. */
@@ -186,6 +207,15 @@ function actionDetail(preview: ProtectPreview, kind: ProtectKind): string {
     preview.size !== undefined && preview.size < held
       ? `for ${preview.size} of ${held}`
       : 'for the whole holding'
+  if (kind === 'underlying_stop') {
+    const at = `underlying stop${preview.action === 'move' ? ' to' : ' at'} ${formatPrice(preview.price)}`
+    if (preview.action === 'move')
+      return `Moves the ${at}${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
+    const cancels = [...new Set(preview.cancels ?? [])]
+    return cancels.length > 0
+      ? `Replaces its ${listed(cancels)} with an ${at} ${all}`
+      : `Creates an ${at} ${all}`
+  }
   const underlying = preview.replaces_underlying ?? []
   // Said only when there is one: with none of either, the backend replaces one of its own kind
   const own = preview.replaces !== null || underlying.length === 0

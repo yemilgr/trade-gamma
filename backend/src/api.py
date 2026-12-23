@@ -419,6 +419,7 @@ def create_app(
         session=market_clock.session,
         price=lambda contract, action: orders.closing_price(contract, action),
         underlying_price=lambda symbol: orders.underlying_price(symbol),
+        underlying=contracts.underlying,
         future=contracts.future_month,
         offset=lambda: settings.effective.order_outside_rth_offset_percent,
     )
@@ -752,7 +753,8 @@ def create_app(
 
     @app.get("/api/protect/{con_id}")
     async def protect_preview(con_id: int, kind: str, price: float):
-        """What a `kind` ('stop', 'take_profit' or 'trail') at `price` would do
+        """What a `kind` ('stop', 'take_profit', 'trail', or 'underlying_stop'
+        at a price of the option's underlying, spec 73) at `price` would do
         to the holding now (spec 37): the snapped `price`, `action` (`move`,
         `replace` or `create`), the trail `distance`, the prices of the underlying
         stops it replaces (`replaces_underlying`), and whether it is `eligible`, else the `reason`. Sends nothing."""
@@ -760,8 +762,8 @@ def create_app(
 
     @app.post("/api/protect/{con_id}")
     async def protect(con_id: int, body: ProtectRequest):
-        """Place a stop, a take profit or a trailing stop for the whole holding
-        (spec 37, ADR 0010); `quantity` is the signed holding the trader
+        """Place a stop, a take profit, a trailing stop or an underlying stop
+        for the whole holding (spec 37, ADR 0010; spec 73); `quantity` is the signed holding the trader
         confirmed. A 409 `{"error"}` when refused."""
         try:
             return await closer.protect(con_id, body.kind, body.price, body.quantity)

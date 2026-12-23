@@ -2,13 +2,16 @@
 the Bracket's stop is a market sell of the option with a condition on the
 underlying's price, through the API."""
 
+from datetime import datetime
+
 import pytest
 from conftest import make_trade
-from ib_async import Option, Order, PriceCondition
+from ib_async import Option, Order, PriceCondition, Stock
 from test_orders import account_of, paper_account, wait_for, with_trading
 from test_orders_options import TODAY, chain_of, line, refusal
 
 from src import protective
+from src.models import ET
 from src.refused import Refused
 
 TRADING = {"opt_budget_percent": 10.0, "daily_loss_percent": 5.0, "opt_tp_percent": 40.0}
@@ -784,3 +787,207 @@ def test_the_orders_list_says_it_can_be_moved(serve, ports, ib):
         movable = {row["id"]: row["modifiable"] for row in account_of(client)["orders"]}
 
     assert movable == {1: True, 2: False, 3: False, 4: False}
+
+
+# --- Put on a holding already open (spec 73) ----------------------------------------
+
+
+UNDERLYING = {"kind": "underlying_stop", "price": 397.0}
+TSLA_ID = 76792991
+
+
+def hold(ib, contract=CALL, quantity=4):
+    ib.set_holding(contract, quantity, market_price=3.5, average_cost=300)
+
+
+def bracket_of(ib, quantity=4, group="BE-1"):
+    """A stop and a take profit on the premium, sharing a group."""
+    shared = {"action": "SELL", "totalQuantity": quantity, "tif": "GTC", "ocaGroup": group, "ocaType": 2}
+    stop = ib.rest(CALL, Order(orderType="STP", auxPrice=1.0, permId=11, **shared))
+    target = ib.rest(CALL, Order(orderType="LMT", lmtPrice=5.0, permId=12, **shared))
+    return stop, target
+
+
+@pytest.mark.parametrize(
+    ("contract", "price", "above", "sign"),
+    [(CALL, 397.004, False, "≤"), (PUT, 399.004, True, "≥")],
+)
+def test_it_is_put_on_an_open_holding(client, ib, contract, price, above, sign):
+    hold(ib, contract)
+    body = {"kind": "underlying_stop", "price": price}
+    seen = client.get(f"/api/protect/{contract.conId}", params=body).json()
+    assert (seen["eligible"], seen["action"], seen["size"], seen["cancels"]) == (True, "create", 4, [])
+    assert seen["note"] is None and ib.placed == []
+
+    response = client.post(f"/api/protect/{contract.conId}", json={"quantity": 4, **body})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["notice"] == f"Underlying stop at TSLA {sign} {round(price, 2):.2f}"
+    [(sent_on, order)] = ib.placed
+    assert sent_on.conId == contract.conId and sent_on.exchange == "SMART"
+    assert (order.action, order.orderType, order.totalQuantity, order.tif) == ("SELL", "MKT", 4, "GTC")
+    assert (order.orderRef, order.parentId, order.ocaGroup, order.ocaType) == (MARK, 0, "", 0)
+    assert order.conditions == [
+        PriceCondition(
+            isMore=above, price=round(price, 2), conId=ib._stock_con_ids["TSLA"], exch="SMART"
+        )
+    ]
+    assert order.conditionsIgnoreRth is False and order.transmit is True
+
+
+def test_put_on_a_holding_it_replaces_its_stop_and_take_profit(client, ib):
+    hold(ib)
+    old = bracket_of(ib)
+    seen = preview_of(client, "protect", UNDERLYING)
+    assert (seen["action"], seen["cancels"]) == ("replace", ["stop", "take profit"])
+
+    response = act(client, "protect", UNDERLYING)
+
+    assert response.status_code == 200, response.text
+    assert "; replaces the stop and the take profit" in response.json()["notice"]
+    assert all(trade.isDone() for trade in old)
+    [left] = [t.order for t in ib.openTrades()]
+    assert (left.orderRef, left.totalQuantity) == (MARK, 4)
+
+
+def test_put_on_a_holding_it_replaces_a_trailing_stop(client, ib):
+    hold(ib)
+    assert act(client, "protect", TRAIL).status_code == 200
+
+    assert "replaces the trailing stop" in act(client, "protect", UNDERLYING).json()["notice"]
+    [left] = ib.openTrades()
+    assert left.order.orderRef == MARK
+
+
+def test_if_ib_turns_it_down_what_it_replaced_is_put_back_as_a_pair(client, ib):
+    hold(ib)
+    bracket_of(ib)
+    ib.rejects_types = {"MKT"}
+
+    assert "the stop and the take profit were put back" in refusal(act(client, "protect", UNDERLYING))
+    stop, target = (t.order for t in ib.openTrades())
+    assert (stop.orderType, stop.auxPrice, target.orderType, target.lmtPrice) == ("STP", 1.0, "LMT", 5.0)
+    assert stop.ocaGroup == target.ocaGroup != ""
+
+
+def test_the_one_it_has_is_moved_with_its_quantity(client, ib, resting):
+    hold(ib, quantity=6)
+    seen = preview_of(client, "protect", UNDERLYING)
+    assert (seen["action"], seen["uncovered"], seen["cancels"]) == ("move", 2, [])
+
+    response = act(client, "protect", UNDERLYING, quantity=6)
+
+    assert response.status_code == 200, response.text
+    assert "2 of 6" in response.json()["notice"]
+    [(_, sent)] = ib.placed
+    assert (sent.orderId, sent.totalQuantity) == (resting.order.orderId, 4)
+    assert sent.conditions[0].price == 397.0
+    assert ib.cancelled == []
+
+
+def test_several_are_all_moved(client, ib, resting):
+    hold(ib, quantity=7)
+    other = ib.rest(CALL, underlying_stop(3, price=394.0, permId=2), "PreSubmitted")
+
+    assert act(client, "protect", UNDERLYING, quantity=7).status_code == 200
+    assert [t.order.conditions[0].price for t in (resting, other)] == [397.0, 397.0]
+
+
+def test_if_the_second_is_not_moved_the_first_goes_back(client, ib, resting):
+    hold(ib, quantity=7)
+    other = ib.rest(CALL, underlying_stop(3, price=394.0, permId=2), "PreSubmitted")
+    place = ib.placeOrder
+
+    def placing(contract, order):
+        ib.modification_error = (201, "No") if order.orderId == other.order.orderId else None
+        return place(contract, order)
+
+    ib.placeOrder = placing
+
+    assert "already moved were put back" in refusal(act(client, "protect", UNDERLYING, quantity=7))
+    assert [t.order.conditions[0].price for t in (resting, other)] == [396.0, 394.0]
+
+
+def test_beside_another_stop_one_is_left_for_the_whole_holding(client, ib, resting):
+    hold(ib, quantity=8)
+    bracket_of(ib)
+
+    response = act(client, "protect", UNDERLYING, quantity=8)
+
+    assert response.status_code == 200, response.text
+    [left] = ib.openTrades()
+    assert (left.order.orderRef, left.order.totalQuantity) == (MARK, 8)
+
+
+@pytest.mark.parametrize(
+    ("contract", "price", "reason"),
+    [
+        (CALL, 398.0, "TSLA: underlying stop $398.00 must be below $398.00 for a call"),
+        (PUT, 397.0, "TSLA: underlying stop $397.00 must be above $398.00 for a put"),
+        (CALL, 0, "The price must be above zero"),
+        (Stock("TSLA", "SMART", "USD", conId=TSLA_ID), 397.0, "for options only"),
+    ],
+)
+def test_one_that_cannot_go_on_the_holding_is_refused(client, ib, contract, price, reason):
+    hold(ib, contract)
+    body = {"kind": "underlying_stop", "price": price}
+
+    assert reason in refusal(client.post(f"/api/protect/{contract.conId}", json={"quantity": 4, **body}))
+    seen = client.get(f"/api/protect/{contract.conId}", params=body).json()
+    assert seen["eligible"] is False and reason in seen["reason"]
+    assert ib.placed == [] and ib.cancelled == []
+
+
+def test_a_sold_option_and_a_changed_holding_are_refused(client, ib):
+    hold(ib, quantity=-4)
+    assert "short option" in refusal(act(client, "protect", UNDERLYING, quantity=-4))
+    hold(ib, quantity=3)
+    assert "is now 3, not 4" in refusal(act(client, "protect", UNDERLYING))
+    assert ib.placed == []
+
+
+def test_without_a_price_of_the_underlying_nothing_is_cancelled(client, ib):
+    hold(ib)
+    bracket_of(ib)
+    ib.snapshot_data["TSLA"] = {}
+
+    assert "No price available for TSLA" in refusal(act(client, "protect", UNDERLYING))
+    assert ib.placed == [] and ib.cancelled == []
+
+
+def test_if_the_stop_fills_while_the_underlying_is_priced_nothing_is_sent(client, ib):
+    hold(ib)
+    stop, _ = bracket_of(ib)
+    pricing = ib.reqTickersAsync
+
+    async def filling(*contracts):
+        stop.orderStatus.status, stop.orderStatus.filled = "Filled", 4
+        return await pricing(*contracts)
+
+    ib.reqTickersAsync = filling
+
+    assert "filled meanwhile" in refusal(act(client, "protect", UNDERLYING))
+    assert ib.placed == [] and ib.cancelled == []
+
+
+def test_outside_regular_hours_it_is_taken_and_says_when_it_works(client, ib, clock):
+    hold(ib)
+    clock.at = datetime(2026, 10, 22, 20, 30, tzinfo=ET)
+
+    assert "only works in regular hours" in preview_of(client, "protect", UNDERLYING)["note"]
+    response = act(client, "protect", UNDERLYING)
+    assert response.status_code == 200, response.text
+    assert "only works in regular hours" in response.json()["notice"]
+
+
+def test_put_on_an_index_option_it_watches_the_index(client, ib):
+    ib.snapshot_data["SPX"] = {"last": 5000.0}
+    call = Option("SPX", "20261106", 5000, "C", "SMART", "100", "USD", conId=5000, tradingClass="SPXW")
+    hold(ib, call)
+
+    body = {"kind": "underlying_stop", "price": 4990.0, "quantity": 4}
+    response = client.post(f"/api/protect/{call.conId}", json=body)
+
+    assert response.status_code == 200, response.text
+    [condition] = ib.placed[0][1].conditions
+    assert (condition.conId, condition.exch) == (ib._stock_con_ids["SPX"], "CBOE")

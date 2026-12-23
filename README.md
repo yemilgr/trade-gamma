@@ -198,7 +198,7 @@ Actúan sobre el gráfico activo.
 | `Ctrl S` | Open Short (acciones) |
 | `Ctrl C` | Buy Call |
 | `Ctrl P` | Buy Put |
-| `⌥S` | Colocar un stop con un clic |
+| `⌥S` | Colocar un stop con un clic; en el gráfico de un ticker, también el de sus opciones, al precio del subyacente |
 | `⌥P` | Colocar un take profit con un clic |
 | `⌥⇧S` | Colocar un trailing stop con un clic |
 | `⌥⇧B` | Stop de break-even |
