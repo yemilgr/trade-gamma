@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A notice when it starts, pauses (with why), loses the price, resumes and fills; none for each move
 - [x] A move of the trail neither wakes the companion nor counts in its journal as the user moving the stop
