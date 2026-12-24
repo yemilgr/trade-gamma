@@ -470,7 +470,7 @@ Las patas de un Bracket dibujadas en el gráfico y todavía sin enviar a IB: se 
 _Evitar_: borrador, orden no transmitida (que en TWS ya existe en IB), Posición (que es el plan dibujado)
 
 **Apertura pendiente**:
-Una Apertura de acciones dibujada en el gráfico y todavía sin enviar a IB (ajuste **Open shares from** en `Chart`): la entrada sigue al precio en vivo, su stop loss y su take profit se arrastran, se añaden o se quitan, y se envía con Transmit. No coexiste con un Bracket pendiente: hay una sola cosa pendiente a la vez, y no se guarda.
+Una Apertura de acciones o de un Futuro de índice dibujada en el gráfico y todavía sin enviar a IB (ajuste **Open shares from**, u **Open futures from**, en `Chart`): la entrada sigue al precio en vivo, su stop loss y su take profit se arrastran, se añaden o se quitan (el stop de un futuro no se quita), y se envía con Transmit. No coexiste con un Bracket pendiente: hay una sola cosa pendiente a la vez, y no se guarda.
 _Evitar_: borrador, orden no transmitida, Posición (que es el plan dibujado)
 
 **Límite de pérdida diaria (Daily Loss Limit)**:

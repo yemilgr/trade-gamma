@@ -493,7 +493,12 @@ export type ChartShown = {
   session: string | null
   // A contract chart whose candles failed to load
   failed?: boolean
+  // A continuous future's chart: the month it follows and its tick, null until IB has said
+  future?: ShownFuture | null
 }
+
+/** What a continuous future's chart knows of it: the month it follows and its tick. */
+export type ShownFuture = { month: string; tick: number }
 
 /** What a chart must show: the option's contract, or the shares' ticker. */
 export type Instrument = Pick<PendingBracket, 'id' | 'symbol' | 'option'>

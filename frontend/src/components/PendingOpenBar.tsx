@@ -25,8 +25,9 @@ export type OpenOnChart = {
   onDiscard: () => void
 }
 
-// Room the bar takes, to keep it on the pane
+// Room the bar takes, to keep it on the pane; a future's says more
 const HEIGHT = 130
+const FUTURE_HEIGHT = 170
 // Before there is an entry to sit by
 const NO_ENTRY: EntryAnchor = { y: 54, height: Infinity, axis: 0 }
 
@@ -48,11 +49,15 @@ export function PendingOpenBar({
   const shown = held ? legAt(open.pending, held.kind, held.raw) : open.pending
   const bar = openBar(shown, { account: open.account, mode: open.mode, quote: open.quote })
   const { y, height } = anchor ?? NO_ENTRY
-  const top = Math.max(4, Math.min(y - 14, height - HEIGHT))
-  const title = openTitle(shown.side, shown.symbol)
+  const { future } = bar
+  const top = Math.max(4, Math.min(y - 14, height - (future ? FUTURE_HEIGHT : HEIGHT)))
+  const month = future?.month ? ` · ${future.month}` : ''
+  const title = openTitle(shown.side, shown.symbol) + month
   const { bid, ask, spread } = bar.bidAsk
   const numbers = [
     bar.cost !== null && `Cost ${bar.cost}`,
+    !!future?.margin && `Margin ${future.margin}`,
+    !!future?.notional && `Notional ${future.notional}`,
     bar.risk !== null && `Risk ${bar.risk}`,
     bar.cap,
   ].filter(Boolean)
@@ -74,6 +79,7 @@ export function PendingOpenBar({
             // Another pending Open drops what was being typed
             key={open.id}
             shown={bar.quantity}
+            unit={future ? 'contracts' : 'sh'}
             value={shown.quantity}
             disabled={bar.sending}
             onChange={open.onQuantity}
@@ -81,6 +87,8 @@ export function PendingOpenBar({
         )}
       </TransmitRow>
       {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}
+      {future?.loss && <p>Loss at stop {future.loss}</p>}
+      {future?.overRisk && <p className="pending-bar-warning">{future.overRisk}</p>}
       {(bid !== null || ask !== null) && (
         <p className={open.quote?.stale ? 'open-dialog-stale' : undefined}>
           Bid / Ask <span className="open-dialog-bid">{bid ?? '--'}</span> /{' '}
@@ -99,17 +107,19 @@ export function PendingOpenBar({
 }
 
 /**
- * The shares by Transmit, a click making them a field: Enter or leaving it
+ * The shares or contracts by Transmit, a click making them a field: Enter or leaving it
  * takes what's typed (blank: the automatic quantity), Escape drops it. What
  * isn't a whole number above 0 changes nothing.
  */
 function QuantityField({
   shown,
+  unit,
   value,
   disabled,
   onChange,
 }: {
   shown: string
+  unit: 'sh' | 'contracts'
   value: number | null
   disabled: boolean
   onChange: (quantity: number | null) => void
@@ -122,10 +132,10 @@ function QuantityField({
         className="pending-bar-quantity"
         disabled={disabled}
         title={value === null ? 'Change the quantity' : 'Change the quantity (blank: automatic)'}
-        aria-label={`Quantity: ${shown} shares. Change`}
+        aria-label={`Quantity: ${shown} ${unit === 'sh' ? 'shares' : unit}. Change`}
         onClick={() => setText(shown.replace(/\D/g, ''))}
       >
-        {shown} sh
+        {shown} {unit}
       </button>
     )
   }

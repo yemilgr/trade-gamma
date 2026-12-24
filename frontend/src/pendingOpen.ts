@@ -1,13 +1,28 @@
-// The pending Open (spec 67): an Open of shares adjusted on its chart and sent
-// with Transmit. Nothing of it exists at IB, there is one thing pending at a
+// The pending Open (spec 67): an Open of shares, or of an index future (spec 72),
+// adjusted on its chart and sent with Transmit. Nothing of it exists at IB, there is one thing pending at a
 // time, and it sizes and refuses as the Open dialog does (openOrder.ts). Pure:
 // the lines, the bar and the mouse are the chart's.
 
 import { formatPrice } from './account.ts'
-import { formatPercent, formatResult, legResult, percentOf, snap, type LegKind, type Remembered } from './bracket.ts'
+import {
+  distancesKey,
+  formatPercent,
+  formatResult,
+  legResult,
+  percentOf,
+  pointsLabel,
+  snap,
+  type LegKind,
+  type Remembered,
+} from './bracket.ts'
+import { isContinuous } from './futures.ts'
 import {
   describeBidAsk,
   describeCap,
+  describeLossAtStop,
+  describeMargin,
+  describeMonth,
+  describeOverRisk,
   describeRisk,
   describeSession,
   formatDollars,
@@ -49,6 +64,9 @@ export type PendingOpen = {
   added: Partial<Record<LegKind, boolean>>
   // The stop is still to be added, at the first price
   needsStop: boolean
+  // A future's: the month its chart follows and its tick, null until the chart has said
+  month: string | null
+  tick: number | null
   // The distances kept of a Bracket (`loadRemembered()`)
   distances: Remembered
   // LIVE: when Transmit was clicked once and now waits for the second, else null
@@ -62,7 +80,7 @@ export type PendingOpen = {
 export type NewOpen = {
   symbol: string
   side: Side
-  // The Risk sizes it and the settings give no stop: it starts with one added
+  // It can't go without a stop and the settings give none: it starts with one added
   needsStop: boolean
   distances: Remembered
 }
@@ -80,6 +98,8 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
     basis: '',
     added: {},
     needsStop,
+    month: null,
+    tick: null,
     distances,
     confirming: null,
     sending: false,
@@ -87,12 +107,20 @@ export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen):
   }
 }
 
+// What its prices snap to: a cent for shares; a future's as the backend or its chart says, null until one has
+function tickOf({ symbol, preview, tick }: PendingOpen): number | null {
+  return isContinuous(symbol) ? (preview?.tick ?? tick) : TICK
+}
+
+const onItsTick = (price: number, tick: number) => Math.max(snap(price, tick), tick)
+
 function requestFor(pending: PendingOpen): OpenRequest {
-  const { symbol, side, quantity, typed } = pending
+  const { symbol, side, quantity, typed, month } = pending
   return {
     symbol,
     side,
     quantity,
+    ...(month === null ? {} : { contract_month: month }),
     ...(typed.stop === undefined ? {} : { stop_price: typed.stop }),
     ...(typed.take_profit === undefined ? {} : { take_profit_price: typed.take_profit }),
   }
@@ -103,7 +131,9 @@ function requestFor(pending: PendingOpen): OpenRequest {
  * `previewFailed` with the request; null while there is nothing worth asking.
  */
 export function previewWanted(pending: PendingOpen): OpenRequest | null {
-  if (pending.needsStop || openLegs(pending).some((leg) => leg.refusal !== null)) return null
+  // A future's born stop waits for a price: with none, the backend is asked all the same, to say why
+  const waiting = pending.needsStop && !(isContinuous(pending.symbol) && pending.price === null)
+  if (waiting || openLegs(pending).some((leg) => leg.refusal !== null)) return null
   return requestFor(pending)
 }
 
@@ -213,7 +243,7 @@ export function syncOpen(
   let next = price === null || price === pending.price ? pending : { ...pending, price }
   if (basis !== next.basis) next = outdated({ ...next, basis })
   if (!connected(account) && next.answered !== null) next = outdated(next)
-  if (next.needsStop && next.price !== null) next = addLeg({ ...next, needsStop: false }, 'stop')
+  if (next.needsStop && next.price !== null && tickOf(next) !== null) next = addLeg({ ...next, needsStop: false }, 'stop')
   if (next.confirming === null) return next
   const red = openLegs(next).some((leg) => leg.refusal !== null)
   return connected(account) && !red ? next : { ...next, confirming: null }
@@ -251,6 +281,9 @@ export function openLegs(pending: PendingOpen): OpenLeg[] {
     ? { stop: live.stop_loss, take_profit: live.take_profit }
     : pending.typed
   const stop = prices.stop
+  const future = isContinuous(pending.symbol)
+  const tick = tickOf(pending) ?? TICK
+  const multiplier = live?.future?.multiplier ?? 1
   return KINDS.flatMap((kind) => {
     const price = prices[kind]
     if (price === null || price === undefined) return []
@@ -259,22 +292,33 @@ export function openLegs(pending: PendingOpen): OpenLeg[] {
     const result =
       entry === null || size <= 0
         ? null
-        : legResult(price, { long: pending.side === 'long', size, multiplier: 1, average: entry, last: entry, tick: TICK, option: false })
-    const label = [`${PREFIXES[kind]} ${formatPrice(price)}`]
-    if (percent !== null) label.push(formatPercent(percent))
-    if (result !== null) label.push(formatResult(result))
+        : legResult(price, { long: pending.side === 'long', size, multiplier, average: entry, last: entry, tick, option: false })
+    // A future's reads in points and dollars, any other's with its percent
+    const points = future && entry !== null
+    const label = points
+      ? [`${PREFIXES[kind]} ${pointsLabel(price, entry, pending.side === 'long', tick, result)}`]
+      : [`${PREFIXES[kind]} ${formatPrice(price)}`]
+    if (!points && percent !== null) label.push(formatPercent(percent))
+    if (!points && result !== null) label.push(formatResult(result))
     if (kind === 'take_profit' && entry !== null && stop != null && stop !== entry)
       label.push(`${Number((Math.abs(price - entry) / Math.abs(entry - stop)).toFixed(1))}R`)
     const refusal = entry === null ? null : sideRefusal(pending.side, kind, price, entry)
-    return [{ kind, price, percent, result, removable: pending.added[kind] === true, refusal, label: label.join(' · ') }]
+    const removable = removableLeg(pending, kind)
+    return [{ kind, price, percent, result, removable, refusal, label: label.join(' · ') }]
   })
+}
+
+// A leg the user added can be removed, but not the stop a future can't go without
+function removableLeg(pending: PendingOpen, kind: LegKind): boolean {
+  return pending.added[kind] === true && !(kind === 'stop' && isContinuous(pending.symbol))
 }
 
 /** The leg at a raw price, on the tick; wherever it is, even on the wrong side of the entry. */
 export function dragLeg(pending: PendingOpen, kind: LegKind, raw: number): PendingOpen {
-  if (pending.sending) return pending
+  const tick = tickOf(pending)
+  if (pending.sending || tick === null) return pending
   const shown = openLegs(pending).find((leg) => leg.kind === kind)
-  const price = Math.max(snap(raw, TICK), TICK)
+  const price = onItsTick(raw, tick)
   if (shown === undefined || price === shown.price) return pending
   return { ...pending, typed: { ...pending.typed, [kind]: price }, confirming: null }
 }
@@ -295,13 +339,15 @@ export function missingLegs(pending: PendingOpen): LegKind[] {
 /** Adds a leg there is none of, at the distance kept from the entry. */
 export function addLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
   const entry = pending.price ?? pending.preview?.entry
-  if (pending.sending || entry === undefined || openLegs(pending).some((leg) => leg.kind === kind)) return pending
-  const distance = pending.distances.share[kind] / 100
+  const tick = tickOf(pending)
+  if (pending.sending || entry === undefined || tick === null) return pending
+  if (openLegs(pending).some((leg) => leg.kind === kind)) return pending
+  const distance = pending.distances[distancesKey(false, isContinuous(pending.symbol))][kind] / 100
   // The stop on the losing side of the entry, the take profit on the winning one
   const direction = (kind === 'stop' ? -1 : 1) * (pending.side === 'long' ? 1 : -1)
   return {
     ...pending,
-    typed: { ...pending.typed, [kind]: Math.max(snap(entry * (1 + direction * distance), TICK), TICK) },
+    typed: { ...pending.typed, [kind]: onItsTick(entry * (1 + direction * distance), tick) },
     added: { ...pending.added, [kind]: true },
     confirming: null,
   }
@@ -309,7 +355,7 @@ export function addLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
 
 /** The ✕ of an added leg's line. */
 export function removeLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
-  if (pending.sending || !pending.added[kind]) return pending
+  if (pending.sending || !removableLeg(pending, kind)) return pending
   const typed = { ...pending.typed }
   const added = { ...pending.added }
   delete typed[kind]
@@ -323,6 +369,7 @@ export type OpenBar = {
   quantity: string | null
   // It was typed, so blanking it goes back to the automatic one
   typed: boolean
+  // Shares' cost; a future shows what it ties up and controls instead
   cost: string | null
   risk: string | null
   cap: string | null
@@ -333,6 +380,30 @@ export type OpenBar = {
   sending: boolean
   // Why Transmit is disabled, null while sending or when it isn't
   reason: string | null
+  // A future's alone: its quantity is of contracts
+  future?: FutureBar
+}
+
+/** What a future's bar says besides (spec 72): each null until the backend has said. */
+export type FutureBar = {
+  // `Mar27`
+  month: string | null
+  margin: string | null
+  notional: string | null
+  // What it loses at its stop with its commissions, and how far past the Risk
+  loss: string | null
+  overRisk: string | null
+}
+
+function futureBar(live: OpenPreview | null): FutureBar {
+  const known = live?.future ? live : null
+  return {
+    month: describeMonth(known),
+    margin: known && describeMargin(known),
+    notional: known && formatDollars(known.notional!),
+    loss: known && describeLossAtStop(known),
+    overRisk: known && describeOverRisk(known),
+  }
 }
 
 function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: 'paper' | 'live' | null): string | null {
@@ -341,8 +412,13 @@ function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: '
   if (mode === null) return 'Account mode (PAPER / LIVE) unknown: wait for the account'
   const wrong = openLegs(pending).find((leg) => leg.refusal !== null)
   if (wrong) return wrong.refusal
-  if (pending.needsStop || pending.answered !== JSON.stringify(requestFor(pending))) return CHECKING
+  const answered = pending.answered === JSON.stringify(requestFor(pending))
+  // With no price the born stop never comes: IB's reason for that is the backend's refusal
+  if (pending.needsStop && !(answered && pending.price === null && pending.refusal !== null)) return CHECKING
+  if (!answered) return CHECKING
   if (pending.refusal !== null) return pending.refusal
+  // Nothing goes to a future's month the chart hasn't said it draws
+  if (isContinuous(pending.symbol) && pending.month === null) return 'Waiting for the chart’s contract month'
   const live = livePreview(pending)
   return live === null ? CHECKING : liveProblem(live)
 }
@@ -353,11 +429,12 @@ export function openBar(
 ): OpenBar {
   const live = livePreview(pending)
   const reason = pending.sending ? null : blockedBy(pending, account, mode)
+  const future = isContinuous(pending.symbol)
   return {
     mode,
     quantity: live && live.quantity.toLocaleString('en-US'),
     typed: pending.quantity !== null,
-    cost: live && formatDollars(live.cost),
+    cost: live && !future ? formatDollars(live.cost) : null,
     risk: live && describeRisk(live),
     cap: live && describeCap(live),
     bidAsk: describeBidAsk(quote),
@@ -366,6 +443,7 @@ export function openBar(
     disabled: pending.sending || reason !== null,
     sending: pending.sending,
     reason,
+    ...(future ? { future: futureBar(live) } : {}),
   }
 }
 
@@ -433,7 +511,14 @@ export function settlePlacedOpen<T extends PlacedOpen>(
   if (placed.pending.sending) return placed
   const arrived = shown === null ? null : arrivedOn(instrumentOf(placed.pending), placed, shown)
   if (arrived === null) return null
-  const pending = syncOpen(placed.pending, price, account, basis)
+  const seen = arrived ? (shown!.future ?? null) : null
+  // A future that rolled: its chart follows another month now
+  if (seen && placed.pending.month !== null && seen.month !== placed.pending.month) return null
+  const known =
+    seen === null || (seen.month === placed.pending.month && seen.tick === placed.pending.tick)
+      ? placed.pending
+      : { ...placed.pending, month: seen.month, tick: seen.tick }
+  const pending = syncOpen(known, price, account, basis)
   return pending === placed.pending && arrived === placed.arrived ? placed : { ...placed, pending, arrived }
 }
 
@@ -443,14 +528,17 @@ export function disarmOpen(pending: PendingOpen): PendingOpen {
 }
 
 /**
- * Whether an Open of shares goes on the chart (the setting `order_ticket`), and
- * whether it starts with a stop added: the Risk sizes it and the settings give
- * none, which the backend would refuse.
+ * Whether an Open of shares goes on the chart (the setting `order_ticket`; a
+ * future's is `fut_order_ticket`), and whether it starts with a stop added: the
+ * settings give none and the backend would refuse it, as it does a Risk-sized
+ * Open of shares and every future's.
  */
-export function openTicketOf(effective: Values): { onChart: boolean; needsStop: boolean } {
+export function openTicketOf(effective: Values, future = false): { onChart: boolean; needsStop: boolean } {
   return {
-    onChart: effective.order_ticket === 'chart',
-    needsStop: typeof effective.order_risk_percent === 'number' && !effective.order_sl_percent,
+    onChart: (future ? effective.fut_order_ticket : effective.order_ticket) === 'chart',
+    needsStop: future
+      ? !effective.fut_sl_percent
+      : typeof effective.order_risk_percent === 'number' && !effective.order_sl_percent,
   }
 }
 

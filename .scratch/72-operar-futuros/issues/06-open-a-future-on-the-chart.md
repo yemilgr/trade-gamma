@@ -4,11 +4,13 @@
 
 **Blocked by:** 04, 05
 
-**Status:** ready-for-agent
+**Answer:** the pending Open takes its month and tick from the chart's report (`ChartShown.future`), and sends that month, which the backend refuses after a roll; Transmit waits until the chart says it. The Open dialog doesn't send it. Not tried in the browser nor against IB.
 
-- [ ] `fut_order_ticket` in the Futures tab, apart from the shares'
-- [ ] The pending Open uses the preview's tick, multiplier, margin and commission; its labels are in points and dollars
-- [ ] With no stop in the settings it's born with one at the distance remembered for futures, which can be dragged but not removed
-- [ ] The quantity is worked out again while a leg is dragged, with both caps, and Transmit waits for the backend's preview
-- [ ] It's dropped, with nothing sent, when the chart's future rolls, besides what drops one of shares
-- [ ] vitest of the pending Open's model
+**Status:** done
+
+- [x] `fut_order_ticket` in the Futures tab, apart from the shares'
+- [x] The pending Open uses the preview's tick, multiplier, margin and commission; its labels are in points and dollars
+- [x] With no stop in the settings it's born with one at the distance remembered for futures, which can be dragged but not removed
+- [x] The quantity is worked out again while a leg is dragged, with both caps, and Transmit waits for the backend's preview
+- [x] It's dropped, with nothing sent, when the chart's future rolls, besides what drops one of shares
+- [x] vitest of the pending Open's model

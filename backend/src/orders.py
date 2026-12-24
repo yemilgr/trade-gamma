@@ -97,6 +97,8 @@ class OpenRequest(BaseModel):
     option: Literal["call", "put"] | None = None
     con_id: int | None = None
     underlying_stop: FiniteFloat | None = None
+    # A future's, from the chart: the month it draws (202703), which a roll must not change under it
+    contract_month: str | None = None
 
 
 class CloseRequest(BaseModel):
@@ -834,6 +836,9 @@ class Orders:
         info = await self.contracts.future(symbol)
         tick, multiplier = info.min_tick, info.multiplier
         root = root_of(symbol)
+        if request.contract_month not in (None, info.contract_month):
+            now_on = month_name(root, info.contract_month)
+            raise Refused(f"{symbol} rolled to {now_on}: nothing sent, start the Open again")
         self._daily_loss(config, message)
         self._opposite_future(symbol, root, request.side, message)
         if request.quantity is not None and request.quantity <= 0:

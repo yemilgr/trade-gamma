@@ -311,6 +311,12 @@ import {
 } from './ws.ts'
 import { useSleep, useWake } from './wake.ts'
 
+// Where an Open of shares and one of a future are set, and whether each starts with a stop added
+const openTicketsOf = (effective: Values) => ({
+  shares: openTicketOf(effective),
+  futures: openTicketOf(effective, true),
+})
+
 const NO_LINES: OrderLine[] = []
 const NO_TRAILS: TrailRow[] = []
 const NO_STRINGS: string[] = []
@@ -390,12 +396,12 @@ function App() {
   // The trading limits in effect, as the backend last said; a failed ask keeps the last
   const [limits, setLimits] = useState<TradingLimits | null>(null)
   // Where an Open of shares is set (spec 67), and whether one on the chart starts with a stop
-  const [openTicket, setOpenTicket] = useState(() => openTicketOf({}))
+  const [openTickets, setOpenTickets] = useState(() => openTicketsOf({}))
   const refreshLimits = useCallback(() => {
     fetchSettings().then(
       (answer) => {
         setLimits(limitsOf(answer.effective))
-        setOpenTicket(openTicketOf(answer.effective))
+        setOpenTickets(openTicketsOf(answer.effective))
       },
       () => {},
     )
@@ -738,6 +744,7 @@ function App() {
     indicatorStatuses: NOTHING_DRAWN,
     linesShown: true,
     pastSession: null,
+    future: null,
   }
   const shownReports = shownCharts.flatMap((index) => reports[index] ?? [])
   // A chart no longer shown says nothing: back, it opens anew
@@ -1985,6 +1992,7 @@ function App() {
       contract,
       symbol: asked ?? layout.charts[index].symbol,
       session: report && report.session !== report.latestSession ? report.session : null,
+      future: report && !report.failed ? report.future : null,
       // By its drawings' key, as the report may still be of what the chart showed before
       failed: contract !== null && !!report?.failed && report.drawingKey === drawingKeyOf({ conId: contract.conId }),
     }
@@ -2164,11 +2172,12 @@ function App() {
   // chart, on its ticker's latest session; the dialog otherwise, and for calls,
   // puts and the auto shortcuts. Either replaces what was pending
   const startOpen = (kind: OpenKind, symbol: string, auto: boolean) => {
-    // Index futures alone are traded, and not their options (spec 72); they open from the dialog so far
+    // Index futures alone are traded, and not their options (spec 72)
     const future = isContinuous(symbol)
     const refusal = future ? futureOpenRefusal(symbol, kind === 'call' || kind === 'put') : null
     if (refusal) return noticeMove(refusal)
-    if (auto || future || (kind !== 'long' && kind !== 'short') || !openTicket.onChart) {
+    const ticket = future ? openTickets.futures : openTickets.shares
+    if (auto || (kind !== 'long' && kind !== 'short') || !ticket.onChart) {
       setPlacedOpen((before) => before && discardPlaced(before))
       setOpenOrder({ kind, symbol, auto })
       return
@@ -2176,7 +2185,7 @@ function App() {
     if (sendingOpen.current) return noticeMove('Not while an Open is being sent')
     if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
     if (view.failed) return noticeMove(`${symbol} couldn’t load`)
-    const pending = newPendingOpen({ symbol, side: kind, needsStop: openTicket.needsStop, distances: loadRemembered() })
+    const pending = newPendingOpen({ symbol, side: kind, needsStop: ticket.needsStop, distances: loadRemembered() })
     bracketAsks.drop()
     setBracket(null)
     const watched = placedOpen?.pending.symbol ?? null

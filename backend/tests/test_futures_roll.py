@@ -111,6 +111,16 @@ def test_an_open_the_other_way_is_refused_naming_the_month_held(trading, ib, clo
         assert ib.placed == []
 
 
+def test_an_open_asked_for_a_month_the_roll_left_is_refused(trading, ib, clock):  # noqa: F811
+    clock.at = AFTER
+    with trading() as client:
+        told = refusal(client, contract_month="202612")
+
+        assert told == "MNQ1! rolled to MNQ Mar27: nothing sent, start the Open again"
+        assert ib.placed == []
+        assert place(client, contract_month="202703").status_code == 200
+
+
 def test_the_roll_reaches_the_page_when_a_chart_saw_it_first(holding, clock):
     with holding(BEFORE) as (client, _):
         settled(client)

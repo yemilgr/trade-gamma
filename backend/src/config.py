@@ -71,7 +71,7 @@ def _env_choice(name: str, choices: tuple[str, ...], default: str) -> str:
 
 ORDER_TYPES = ("MKT", "LMT")
 OPT_SELECTIONS = ("auto", "manual")
-# Where an Open of shares is set and sent from (spec 67)
+# Where an Open of shares, or of a future, is set and sent from (specs 67 and 72)
 ORDER_TICKETS = ("dialog", "chart")
 # What `order_outside_rth_offset_percent` may be
 OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX = 0.05, 10
@@ -141,6 +141,8 @@ class Config:
     # The index futures' (spec 72), apart from the shares': unset is off, never
     # theirs
     fut_order_type: str = "LMT"
+    # Where their Open Long / Open Short are set and sent, as `order_ticket`
+    fut_order_ticket: str = "dialog"
     fut_sl_percent: float | None = None
     fut_tp_percent: float | None = None
     fut_tp_r: float | None = None
@@ -235,6 +237,7 @@ class Config:
             opt_tp_percent=_env_optional_number("OPT_TP_PERCENT"),
             opt_risk_percent=opt_risk_percent,
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
+            fut_order_ticket=_env_choice("FUT_ORDER_TICKET", ORDER_TICKETS, cls.fut_order_ticket),
             fut_order_type=_env_choice("FUT_ORDER_TYPE", ORDER_TYPES, cls.fut_order_type),
             fut_sl_percent=_env_optional_number("FUT_SL_PERCENT"),
             fut_tp_percent=_env_optional_number("FUT_TP_PERCENT"),

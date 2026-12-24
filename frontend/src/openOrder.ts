@@ -114,6 +114,8 @@ export type OpenRequest = {
   option?: 'call' | 'put'
   con_id?: number
   underlying_stop?: number
+  // A future's from the chart: the month it draws, which the backend refuses to change (spec 72)
+  contract_month?: string
 }
 
 /** The request for what kind of Open, a quantity (null: an automatic one), for an option its contract, and the stop typed: a price of the shares, or of an option's underlying. */

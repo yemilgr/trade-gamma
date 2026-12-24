@@ -493,3 +493,131 @@ describe('a quantity typed on the chart', () => {
     expect(setQuantity(same, null)).toBe(same)
   })
 })
+
+describe('a pending Open of an index future (spec 72)', () => {
+  // MNQ: tick 0.25, $2 a point; settings: stop 0.15%, target 0.30%, a Risk of $500 capped by the Budget
+  const FUTURE: OpenPreview = {
+    ...PREVIEW,
+    symbol: 'MNQ1!',
+    entry: 25000,
+    quantity: 1,
+    cost: 50000,
+    notional: 50000,
+    stop_loss: 24960,
+    take_profit: 25080,
+    stop_loss_percent: 0.16,
+    take_profit_percent: 0.32,
+    tick: 0.25,
+    loss_at_stop: 80,
+    loss_per_contract: 80,
+    risk: { dollars: 500, percent: 1 },
+    sized_by: 'risk',
+    cap: { by: 'budget', dollars: 10000 },
+    caps: { budget: 10000, available_funds: 50000 },
+    future: { root: 'MNQ', contract_month: '202703', multiplier: 2 },
+    margin: 9600,
+    margin_per_contract: 9600,
+    commission: 1.22,
+    commission_per_contract: 1.22,
+  }
+  const MNQ = { month: '202703', tick: 0.25 }
+  const futureOpen = (over: Partial<Parameters<typeof newPendingOpen>[0]> = {}) =>
+    open({ symbol: 'MNQ1!', ...over })
+  // Its chart has said the month and the tick
+  const onFuture = (pending: PendingOpen, preview: OpenPreview = FUTURE) =>
+    previewed(preview, { ...pending, month: pending.month ?? MNQ.month, tick: MNQ.tick })
+
+  test('labels its legs in points and dollars, by the multiplier', () => {
+    expect(openLegs(onFuture(futureOpen())).map((leg) => leg.label)).toEqual([
+      'SL 24,960.00 · −40.00 pts · −$80',
+      'TP 25,080.00 · +80.00 pts · +$160 · 2R',
+    ])
+  })
+
+  test('drags a leg on the preview’s tick and sizes it again with both caps', () => {
+    const wide = { ...FUTURE, caps: { budget: 100000, available_funds: 30000 }, cap: null }
+    const dragged = dragLeg(onFuture(futureOpen(), wide), 'stop', 24950.1)
+    expect(dragged.typed).toEqual({ stop: 24950 })
+    // $500 / (50 pts × $2) = 5, the available funds pay for 3
+    expect(openBar(dragged, { account: ACCOUNT, mode: 'paper', quote: null })).toMatchObject({
+      quantity: '3',
+      cap: 'capped by available funds',
+      future: { margin: '$28,800.00' },
+      disabled: true,
+      reason: 'Checking…',
+    })
+  })
+
+  test('the bar says what it ties up and controls, what it loses and how far past the Risk', () => {
+    const typed = setQuantity(onFuture(futureOpen()), 10)
+    expect(openBar(typed, { account: ACCOUNT, mode: 'paper', quote: null })).toMatchObject({
+      cost: null,
+      future: {
+        month: 'Mar27',
+        margin: '$96,000.00',
+        notional: '$500,000.00',
+        loss: '$800.00 + about $12.20 in commissions',
+        overRisk: '$800.00: 1.6× your Risk',
+      },
+      risk: '$500.00 (1%) · 40.00 pts = $80.00/contract',
+    })
+  })
+
+  test('with no stop in the settings it is born with one at the futures’ distance, which stays', () => {
+    const born = syncOpen({ ...futureOpen({ needsStop: true }), tick: MNQ.tick }, 25000, ACCOUNT)
+    // 0.15% of 25,000 is 37.5 points
+    expect(born.typed).toEqual({ stop: 24962.5 })
+    expect(openLegs(born)[0].removable).toBe(false)
+    expect(removeLeg(born, 'stop')).toBe(born)
+    expect(dragLeg(born, 'stop', 24900).typed).toEqual({ stop: 24900 })
+  })
+
+  test('adds a take profit at the futures’ distance, which can be removed', () => {
+    const none = { ...FUTURE, take_profit: null, take_profit_percent: null }
+    const added = addLeg(onFuture(futureOpen(), none), 'take_profit')
+    expect(added.typed).toEqual({ take_profit: 25075 })
+    expect(openLegs(added).at(-1)!.removable).toBe(true)
+  })
+
+  test('waits for the chart’s tick before adding the stop', () => {
+    const waiting = syncOpen(futureOpen({ needsStop: true }), 25000, ACCOUNT)
+    expect(waiting.typed).toEqual({})
+    expect(previewWanted(waiting)).toBeNull()
+  })
+
+  test('takes the month and the tick from its chart, and is dropped when the future rolls', () => {
+    const shown: ChartShown = { contract: null, symbol: 'MNQ1!', session: null, future: MNQ }
+    const placed = { pending: futureOpen(), chart: 0, arrived: true }
+    const settled = settlePlacedOpen(placed, 25000, ACCOUNT, shown, '')!
+    expect([settled.pending.month, settled.pending.tick]).toEqual(['202703', 0.25])
+    // The chart still loading what IB lists changes nothing
+    expect(settlePlacedOpen(settled, 25000, ACCOUNT, { ...shown, future: null }, '')).not.toBeNull()
+    expect(settlePlacedOpen(settled, 25000, ACCOUNT, { ...shown, future: { ...MNQ, month: '202706' } }, '')).toBeNull()
+  })
+
+  test('names the month its chart draws, and waits until the chart says it', () => {
+    expect(previewWanted({ ...futureOpen(), month: '202703' })).toMatchObject({ contract_month: '202703' })
+    const unsaid = previewed(FUTURE, futureOpen())
+    expect(openBar(unsaid, { account: ACCOUNT, mode: 'paper', quote: null })).toMatchObject({
+      disabled: true,
+      reason: 'Waiting for the chart’s contract month',
+    })
+  })
+
+  test('with no quote to put the born stop at, asks all the same and says why it can’t', () => {
+    const born = futureOpen({ needsStop: true })
+    const asked = previewWanted(born)!
+    expect(asked).toEqual({ symbol: 'MNQ1!', side: 'long', quantity: null })
+    const refused = previewFailed(born, asked, 'No price available for MNQ1!; order not sent')
+    expect(openBar(refused, { account: ACCOUNT, mode: 'paper', quote: null }).reason).toBe(
+      'No price available for MNQ1!; order not sent',
+    )
+  })
+
+  test('goes on the chart by the futures’ own setting, always with a stop', () => {
+    const settings = { order_ticket: 'dialog', fut_order_ticket: 'chart' }
+    expect(openTicketOf(settings, true)).toEqual({ onChart: true, needsStop: true })
+    expect(openTicketOf({ ...settings, fut_sl_percent: 0.15 }, true)).toEqual({ onChart: true, needsStop: false })
+    expect(openTicketOf(settings, false).onChart).toBe(false)
+  })
+})

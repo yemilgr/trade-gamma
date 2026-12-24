@@ -53,6 +53,7 @@ import type { BracketOnChart } from './PendingBracketBar.tsx'
 import type { EntryLegsOnChart } from './EntryLegButtons.tsx'
 import type { OpenOnChart } from './PendingOpenBar.tsx'
 import { drawnOn } from '../pendingBracket.ts'
+import type { ShownFuture } from '../pendingBracket.ts'
 import { instrumentOf } from '../pendingOpen.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
@@ -138,6 +139,8 @@ export type ChartReport = {
   linesShown: boolean
   // The past session picked for it, null in the live view
   pastSession: string | null
+  // A continuous future's month and tick, null until IB has said (spec 72)
+  future: ShownFuture | null
 }
 
 // What the top bar and the shortcuts do to the chart
@@ -1028,6 +1031,8 @@ export function ChartView({
   const loadedSession = loaded?.session
   const shownSymbol = shown?.symbol ?? null
   const failed = error !== null
+  const followedMonth = ofFuture?.contract_month
+  const futureTick = ofFuture?.min_tick
   const report = useMemo<ChartReport>(
     () => ({
       requested: { symbol: requested.symbol, interval: requested.interval },
@@ -1047,6 +1052,7 @@ export function ChartView({
       indicatorStatuses,
       linesShown,
       pastSession: chosenSession,
+      future: followedMonth && futureTick ? { month: followedMonth, tick: futureTick } : null,
     }),
     [
       requested.symbol,
@@ -1066,6 +1072,8 @@ export function ChartView({
       indicatorStatuses,
       linesShown,
       chosenSession,
+      followedMonth,
+      futureTick,
     ],
   )
   useEffect(() => onReport(index, report), [index, report, onReport])

@@ -31,6 +31,7 @@ export type SettingKey =
   | 'order_ticket'
   | 'fut_budget_percent'
   | 'fut_risk_percent'
+  | 'fut_order_ticket'
   | 'fut_order_type'
   | 'fut_sl_percent'
   | 'fut_tp_percent'
@@ -324,6 +325,17 @@ export const SETTINGS: readonly Setting[] = [
     exclusiveMin: true,
     hint: 'What a blank quantity loses at its stop, of the net liquidation',
     effect: 'Read at each order · Unset: a blank quantity is sized by the Budget',
+  },
+  {
+    key: 'fut_order_ticket', env: 'FUT_ORDER_TICKET',
+    section: 'Trading',
+    tab: 'Futures',
+    label: 'Open futures from',
+    kind: 'choice',
+    options: ORDER_TICKETS,
+    optionLabels: { dialog: 'Dialog', chart: 'Chart' },
+    hint: 'Where Open Long and Open Short of futures are set and sent. The Ctrl+Shift shortcuts are not affected',
+    effect: APPLIES,
   },
   {
     key: 'fut_order_type', env: 'FUT_ORDER_TYPE',
