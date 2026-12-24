@@ -46,6 +46,22 @@ Abrir y cerrar un contrato cuesta dos comisiones y el spread: en NNQ $1.44, que 
 - ZCH7: multiplicador 5,000, `minTick` 0.0025, `priceMagnifier` 100. El tick real del maíz es un cuarto de centavo, así que **IB da el `minTick` en dólares y el precio en centavos**: el tick de lo que se cotiza es `minTick × priceMagnifier` (0.25). El ticket 02 usaba 0.0025; corregido en `Contracts._info_of`.
 - Sin comprobar: que el `averageCost` de la cartera venga en dólares. Haría falta comprar un contrato.
 
+## El Margen de noche
+
+Miércoles 2026-12-23, 18:31 ET: casi como de día, un 2 % más en el Nasdaq (MNQ $9,752, NNQ $975, NQ $97,509) y menos de un 1 % en el resto. No hay salto de margen diurno a nocturno.
+
+Jueves 2026-12-24, 6:17 ET, fase `stops`:
+
+- Un `STP` de venta **sin** `outsideRth` no saltó aunque el precio llegó a su nivel (28,221), esperando 10 s: sin la marca no protege de noche.
+- El mismo **con** `outsideRth` se aceptó, pero el precio no llegó en 10 minutos.
+
+Repetido a las 9:17 ET, con la marca primero:
+
+- **Con** `outsideRth`, un `STP` en 28,229.5 **saltó** y se ejecutó a 28,227.5.
+- **Sin** ella, otro en 28,224.5 no saltó aunque el precio llegó. Confirma la primera pasada.
+
+**La app hace bien en marcar los stops** de futuros: sin la marca no protegen de noche.
+
 ## Con el mercado cerrado
 
 Miércoles 2026-12-23, 17:21 ET, con NNQ:
@@ -71,6 +87,5 @@ Miércoles 2026-12-23, 17:21 ET, con NNQ:
 
 ## Pendiente
 
-- Que un `STP` salte de noche, con la marca y sin ella (fase `stops` del script).
-- El Margen de noche.
+- Que un `TRAIL` sin `outsideRth` salte o no de noche (el precio no llegó; la app siempre lo marca).
 - Un `LMT` de noche, y el fin de semana.

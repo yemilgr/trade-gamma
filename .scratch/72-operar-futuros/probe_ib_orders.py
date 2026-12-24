@@ -328,7 +328,7 @@ class Probe:
         await self.sleep(3)
         try:
             contract, tick = self.micro.contract, self.micro.min_tick
-            for mark in (False, True):
+            for mark in (True, False):
                 self.heading(f"A stop one tick under, outsideRth={mark}")
                 if not self.net():
                     await self.buy(False)
