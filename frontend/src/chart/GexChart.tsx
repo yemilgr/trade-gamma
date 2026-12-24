@@ -47,7 +47,7 @@ import type { RvolMode } from '../rvolMode.ts'
 import { intervalSeconds, type Interval } from '../interval.ts'
 import { followSpot } from '../liveCandle.ts'
 import type { MapMode } from '../layers.ts'
-import { isDuplicateDrag } from '../shortcut.ts'
+import { DISCARD_PENDING, isDuplicateDrag, TRANSMIT_PENDING } from '../shortcut.ts'
 import type { Bubbles } from '../liquidity.ts'
 import { resolveChartColors, type ChartColorOverrides } from '../chartColors.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
@@ -1638,6 +1638,15 @@ export function GexChart({
       if (event.key === 'Escape' && orderPress) {
         event.preventDefault()
         stopOrderDrag()
+        return
+      }
+      // A leg, its cross or a TP or SL held: what is pending isn't yet what is
+      // on screen, so it is neither sent nor discarded from a key
+      if (
+        (legPress || legCrossPress || buttonPressRef.current) &&
+        (TRANSMIT_PENDING.matches(event) || DISCARD_PENDING.matches(event))
+      ) {
+        event.preventDefault()
         return
       }
       // So with a TP or SL pressed, which adds nothing then

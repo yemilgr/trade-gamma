@@ -261,6 +261,18 @@ describe('Transmit', () => {
     expect(click(first.pending, 2000, 'live').send).not.toBeNull()
   })
 
+  test('the shortcut sends in LIVE at once, but nothing Transmit is off for', () => {
+    const key = (pending: PendingOpen, account = ACCOUNT) =>
+      transmit(pending, account, 'live', { at: 1000, detail: 1, confirmed: true })
+    const { pending, send } = key(previewed())
+    expect(send).not.toBeNull()
+    expect(pending).toMatchObject({ sending: true, confirming: null })
+    expect(key(pending).send).toBeNull()
+    // Not previewed yet since the drag
+    expect(key(dragLeg(previewed(), 'stop', 96)).send).toBeNull()
+    expect(key(previewed(), { ...ACCOUNT, stale: true } as AccountMessage).send).toBeNull()
+  })
+
   test('LIVE asks again after a drag, a red leg or IB lost', () => {
     const armed = click(previewed(), 1000, 'live').pending
     expect(dragLeg(armed, 'stop', 96).confirming).toBeNull()

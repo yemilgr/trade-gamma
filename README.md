@@ -201,6 +201,7 @@ Actúan sobre el gráfico activo.
 | `⌥S` | Colocar un stop con un clic; en el gráfico de un ticker, también el de sus opciones, al precio del subyacente |
 | `⌥P` | Colocar un take profit con un clic |
 | `⌥⇧S` | Colocar un trailing stop con un clic |
+| `⇧C` | Descartar la orden previsualizada en el gráfico (no toca las ya enviadas) |
 | `⌥⇧B` | Stop de break-even |
 | `⇧Esc` | Cerrar la mitad de la tenencia |
 | `⇧1`–`⇧9` | Cerrar del 10 % al 90 % |
@@ -215,6 +216,7 @@ Actúan sobre el gráfico activo.
 > | `Ctrl ⇧ S` | Open Short (acciones) |
 > | `Ctrl ⇧ C` | Buy Call |
 > | `Ctrl ⇧ P` | Buy Put |
+> | `⇧T` | Transmitir la orden previsualizada en el gráfico, también en LIVE |
 
 ## Desarrollo
 

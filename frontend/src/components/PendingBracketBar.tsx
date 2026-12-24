@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { LegKind } from '../bracket.ts'
 import type { EntryAnchor } from '../chart/entryAnchor.ts'
+import { DISCARD_PENDING, TRANSMIT_PENDING } from '../shortcut.ts'
 import type { Click, PendingBracket, TransmitBar } from '../pendingBracket.ts'
 
 /** A pending Bracket as its chart draws it, and what hears the chart's gestures. */
@@ -49,7 +50,8 @@ export function TransmitRow({
         type="button"
         className={label === 'Confirm LIVE' ? 'pending-bar-go pending-bar-confirm' : 'pending-bar-go'}
         disabled={disabled}
-        title={reason ?? undefined}
+        title={reason ?? `Transmit (${TRANSMIT_PENDING.hint})`}
+        aria-keyshortcuts={TRANSMIT_PENDING.keys}
         onClick={(event) => onTransmit({ at: performance.now(), detail: event.detail })}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.preventDefault()
@@ -61,7 +63,8 @@ export function TransmitRow({
         type="button"
         className="pending-bar-discard"
         disabled={sending}
-        title="Discard (Esc)"
+        title={`Discard (Esc or ${DISCARD_PENDING.hint})`}
+        aria-keyshortcuts={DISCARD_PENDING.keys}
         aria-label={discardLabel}
         onClick={onDiscard}
       >

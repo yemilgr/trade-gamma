@@ -352,6 +352,16 @@ describe('Transmit', () => {
     expect(transmitBar(first.pending, account())).toMatchObject({ label: 'Confirm LIVE', disabled: false })
     expect(transmit(first.pending, account(), 'live', click(2000)).send).not.toBeNull()
   })
+  test('the shortcut sends in LIVE at once, armed or not', () => {
+    const key = { ...click(1000), confirmed: true as const }
+    const { pending, send } = transmit(pendingOf(), account(), 'live', key)
+    expect(send).not.toBeNull()
+    expect(pending).toMatchObject({ sending: true, confirming: null })
+    expect(transmit(arm(), account(), 'live', key).send).not.toBeNull()
+    expect(transmit(pending, account(), 'live', key).send).toBeNull()
+    expect(transmit(dragLeg(pendingOf(), 'take_profit', 90), account(), 'live', key).send).toBeNull()
+    expect(transmit(pendingOf(), account([SPY], [], true), 'live', key).send).toBeNull()
+  })
   test('a double click on LIVE does not send', () => {
     const second = transmit(arm(), account(), 'live', click(1000 + CONFIRM_AFTER_MS + 100, 2))
     expect(second.send).toBeNull()

@@ -164,6 +164,8 @@ export type ChartViewHandle = {
    * is on; null if it shows another one.
    */
   samples: (symbol: string) => readonly BookSample[] | null
+  /** Whether it draws the pending Bracket or Open it was given: not while loading. */
+  drawsPending: () => boolean
 }
 
 // The same empty arrays each render, so the chart's effects don't rerun
@@ -1165,6 +1167,12 @@ export function ChartView({
     [crosshairs, index],
   )
 
+  // Whether it draws a pending Bracket, or the entry's TP and SL, of a holding
+  const draws = (of: Parameters<typeof drawnOn>[0]) =>
+    drawnOn(of, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
+  const drawnBracket = bracket && !loading && draws(bracket.pending) ? bracket : null
+  const drawnOpen = open && !loading && draws(instrumentOf(open.pending)) ? open : null
+
   useImperativeHandle(ref, () => ({
     load(ticker) {
       // Back to the live view, its profile asked for again even if it's the
@@ -1211,6 +1219,9 @@ export function ChartView({
     },
     samples(symbol) {
       return shown?.symbol === symbol ? mergedSamples : null
+    },
+    drawsPending() {
+      return drawnBracket !== null || drawnOpen !== null
     },
   }))
 
@@ -1288,10 +1299,6 @@ export function ChartView({
     }
   }, [fillMarks, entriesDone, markTicker, inContract, drawingsReady, loaded, candles, shownDrawings, onDrawingChange])
   const chartIndicators = overlaysHidden || inContract ? NO_INDICATORS : indicatorLayers
-
-  // Whether it draws a pending Bracket, or the entry's TP and SL, of a holding
-  const draws = (of: Parameters<typeof drawnOn>[0]) =>
-    drawnOn(of, { conId: contractId, symbol: shown?.symbol ?? null, linesShown })
 
   return (
     <div className="chart-view">
@@ -1377,10 +1384,8 @@ export function ChartView({
         onProtect={onProtect}
         onProtectRefused={onProtectRefused}
         onProtectCancel={onProtectCancel}
-        bracket={
-          bracket && !loading && draws(bracket.pending) ? bracket : null
-        }
-        open={open && !loading && draws(instrumentOf(open.pending)) ? open : null}
+        bracket={drawnBracket}
+        open={drawnOpen}
         entryLegs={
           entryLegs &&
           !loading &&

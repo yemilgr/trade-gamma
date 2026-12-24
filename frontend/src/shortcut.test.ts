@@ -51,6 +51,8 @@ import {
   TREND_TOOL,
   RECT_TOOL,
   TYPED_TICKER,
+  TRANSMIT_PENDING,
+  DISCARD_PENDING,
 } from './shortcut.ts'
 
 // A key press: no modifier unless given
@@ -722,6 +724,31 @@ describe('PLACE_STOP, PLACE_TAKE_PROFIT and PLACE_TRAIL', () => {
       const taken = SHORTCUTS.filter((s) => s.matches(event))
       expect(taken.every((s) => placing.includes(s))).toBe(true)
       expect(taken).toHaveLength(1)
+    }
+  })
+})
+
+describe('TRANSMIT_PENDING and DISCARD_PENDING', () => {
+  const both = [
+    [TRANSMIT_PENDING, 'T', 'KeyT'],
+    [DISCARD_PENDING, 'C', 'KeyC'],
+  ] as const
+
+  test('are Shift and the key alone', () => {
+    for (const [shortcut, key, code] of both) {
+      expect(shortcut.matches(press(key, code, { shiftKey: true }))).toBe(true)
+      expect(shortcut.matches(press(key.toLowerCase(), code))).toBe(false)
+      for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'isComposing']) {
+        expect(shortcut.matches(press(key, code, { shiftKey: true, [modifier]: true }))).toBe(false)
+      }
+      expect(shortcut.matches(press('X', 'KeyX', { shiftKey: true }))).toBe(false)
+    }
+  })
+
+  test('no other shortcut takes them but the typed ticker, theirs with nothing pending', () => {
+    for (const [shortcut, key, code] of both) {
+      const matched = SHORTCUTS.filter((other) => other.matches(press(key, code, { shiftKey: true })))
+      expect(matched).toEqual([TYPED_TICKER, shortcut])
     }
   })
 })

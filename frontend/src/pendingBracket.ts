@@ -703,8 +703,11 @@ function transmission(pending: PendingBracket): Transmission {
   return { to: 'protect', id, body: { kind, price: legs[kind]!, quantity } }
 }
 
-/** A click on Transmit: when (ms) and the event's `detail`, 2 or more for a double click. */
-export type Click = { at: number; detail: number }
+/**
+ * A click on Transmit: when (ms) and the event's `detail`, 2 or more for a
+ * double click. `confirmed`: from the shortcut, which LIVE sends on at once (ADR 0035).
+ */
+export type Click = { at: number; detail: number; confirmed?: true }
 
 export type Transmitted = { pending: PendingBracket } & (
   | { send: null; keep: null }
@@ -725,7 +728,8 @@ export function liveClick(confirming: number | null, at: number): 'arm' | 'wait'
 /**
  * A click on Transmit: the Bracket as it is after it, and the request to send
  * now, if any. PAPER sends on it; LIVE on a second one, deliberate (not a double
- * click, nor right after the first) and before the confirmation expires. Once
+ * click, nor right after the first) and before the confirmation expires, or on
+ * one `confirmed`. Once
  * there is a `send`, success discards the Bracket and a refusal goes to
  * `sendFailed`.
  */
@@ -733,11 +737,11 @@ export function transmit(
   pending: PendingBracket,
   account: AccountMessage | null,
   mode: 'paper' | 'live',
-  { at, detail }: Click,
+  { at, detail, confirmed }: Click,
 ): Transmitted {
   const nothing = (after: PendingBracket): Transmitted => ({ pending: after, send: null, keep: null })
   if (detail > 1 || transmitBar(pending, account).disabled) return nothing(pending)
-  if (mode === 'live') {
+  if (mode === 'live' && !confirmed) {
     const click = liveClick(pending.confirming, at)
     if (click === 'arm') return nothing({ ...pending, confirming: at })
     if (click === 'wait') return nothing(pending)

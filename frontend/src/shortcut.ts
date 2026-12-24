@@ -385,6 +385,29 @@ export const PLACE_TRAIL: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyS',
 }
 
+// Only Shift, by the key's place
+function shiftOnly(event: KeyboardEvent): boolean {
+  return event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing
+}
+
+// Sends the pending Bracket or Open drawn on a chart, in LIVE too with no
+// second press (ADR 0035). App takes it only with one pending: with none the
+// letter is TYPED_TICKER's
+export const TRANSMIT_PENDING: Shortcut = {
+  hint: IS_MAC ? '⇧T' : 'Shift T',
+  keys: 'Shift+T',
+  description: 'Transmit the order previewed on the chart, no confirmation',
+  matches: (event) => shiftOnly(event) && event.code === 'KeyT',
+}
+
+// Discards it, nothing sent: an order already at IB is never touched. Likewise
+export const DISCARD_PENDING: Shortcut = {
+  hint: IS_MAC ? '⇧C' : 'Shift C',
+  keys: 'Shift+C',
+  description: 'Discard the order previewed on the chart',
+  matches: (event) => shiftOnly(event) && event.code === 'KeyC',
+}
+
 // BE Stop of the active chart's holding, as the row's button: the dialog asks
 // first. By the key's place (a Mac types another character with ⌥⇧B)
 export const BREAK_EVEN_STOP: Shortcut = {
@@ -507,6 +530,8 @@ export const SHORTCUTS: Shortcut[] = [
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
+  TRANSMIT_PENDING,
+  DISCARD_PENDING,
   BREAK_EVEN_STOP,
   CLOSE_HALF,
   CLOSE_PARTIAL,

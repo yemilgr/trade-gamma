@@ -457,10 +457,10 @@ export function transmit(
   pending: PendingOpen,
   account: AccountMessage | null,
   mode: 'paper' | 'live' | null,
-  { at, detail }: Click,
+  { at, detail, confirmed }: Click,
 ): { pending: PendingOpen; send: OpenRequest | null } {
   if (detail > 1 || openBar(pending, { account, mode, quote: null }).disabled) return { pending, send: null }
-  if (mode === 'live') {
+  if (mode === 'live' && !confirmed) {
     const click = liveClick(pending.confirming, at)
     if (click === 'arm') return { pending: { ...pending, confirming: at }, send: null }
     if (click === 'wait') return { pending, send: null }

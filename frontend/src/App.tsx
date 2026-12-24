@@ -110,6 +110,7 @@ import {
   legAt,
   addLeg as addOpenLeg,
   newPendingOpen,
+  openBar,
   openFailureNotice,
   openTicketOf,
   pollPreview,
@@ -221,6 +222,8 @@ import {
   PLACE_STOP,
   PLACE_TAKE_PROFIT,
   PLACE_TRAIL,
+  TRANSMIT_PENDING,
+  DISCARD_PENDING,
   BREAK_EVEN_STOP,
   CLOSE_HALF,
   CLOSE_PARTIAL,
@@ -528,6 +531,8 @@ function App() {
   const openSerial = useRef(0)
   // Starts an Open from its shortcut, whose function is set once the charts are known
   const openRef = useRef<(kind: OpenKind, symbol: string, auto: boolean) => void>(() => {})
+  // Sends or discards what is pending from its shortcut, set likewise
+  const pendingKeysRef = useRef({ transmit: () => {}, discard: () => {} })
   // The Bracket asked for and not answered yet, which acts only if the user hasn't moved on
   const [bracketAsks] = useState(() => new BracketAsks())
   // When the last Escape that could be the first of Escape, Escape was pressed
@@ -1439,6 +1444,20 @@ function App() {
         // Nor does a Mac type ç in the field focused
         event.preventDefault()
         if (!dialogOpen) reconnectRef.current()
+      } else if (
+        // With nothing pending they are letters, which open the launcher
+        (TRANSMIT_PENDING.matches(event) || DISCARD_PENDING.matches(event)) &&
+        (bracket !== null || placedOpen !== null) &&
+        !dialogOpen &&
+        popupsOpen.current === 0 &&
+        !typing
+      ) {
+        // Marked handled by a chart whose leg is held
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        if (event.repeat || inReplay()) return
+        if (TRANSMIT_PENDING.matches(event)) pendingKeysRef.current.transmit()
+        else pendingKeysRef.current.discard()
       } else if (TYPED_TICKER.matches(event) && typedOutsideFieldsAndDialogs(event)) {
         event.preventDefault()
         setShortcutsOpen(false)
@@ -2302,6 +2321,27 @@ function App() {
     onTransmit: transmitPlacedOpen,
     onDiscard: () => changeOpen(placedOpen.id, discardOpen),
   }
+
+  // The shortcuts of what is pending: Transmit sends at once, in LIVE too (ADR
+  // 0035), but only what is on screen; discarding is the ✕'s
+  useEffect(() => {
+    pendingKeysRef.current = {
+      transmit: () => {
+        const on = bracket ?? placedOpen
+        if (on === null || on.pending.sending) return
+        const visible = (!maximized || on.chart === active) && chartRefs.current[on.chart]?.drawsPending()
+        if (!visible) return noticeMove('Not sent: the order previewed is not on screen')
+        const bar =
+          bracketOnChart?.bar ??
+          openBar(placedOpen!.pending, { account: shownAccount, mode: openOnChart!.mode, quote: openQuote })
+        if (bar.reason !== null) return noticeMove(`Not sent: ${bar.reason}`)
+        const click: Click = { at: performance.now(), detail: 1, confirmed: true }
+        if (bracket) transmitBracket(click)
+        else transmitPlacedOpen(click)
+      },
+      discard: () => (bracketOnChart ?? openOnChart)?.onDiscard(),
+    }
+  })
 
   // (the active chart's contract, whose name is the top bar's, is `activeContract` above)
 
