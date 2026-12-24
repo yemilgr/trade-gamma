@@ -69,10 +69,21 @@ Miércoles 2026-12-23, 17:21 ET, con NNQ:
 - La cartera da `exchange=''` y `primaryExchange='CME'`, y el `averageCost` incluye la comisión de la compra (28,199 × 0.2 + 0.46).
 - La comisión de las ejecuciones de NNQ es $0.46, la del *what-if*.
 
+## El `STP` de noche (miércoles 2026-12-23, 19:08 ET, NNQ Mar27)
+
+Fase `stops`: un `STP` de venta a un tick del mercado, una vez cada uno.
+
+| `outsideRth` | Stop | Qué hizo |
+| --- | --- | --- |
+| no | 28,187.5 | El precio llegó y **no saltó**: 10 s después seguía `PreSubmitted` |
+| sí | 28,191.5 | Saltó y se ejecutó a 28,188.5 |
+
+Un stop de futuros necesita la marca para trabajar de noche, que es lo que hace `protective.send`.
+
+El Margen de noche (18:30 ET) es como mucho un 2 % mayor que el de día: NNQ $975, NES $518, MNQ $9,752.
+
 ## Pendiente
 
-- Que un `STP` salte de noche, con la marca y sin ella (fase `stops` del script).
-- El Margen de noche.
 - Un `LMT` de noche, y el fin de semana.
 
 ## Desde la app (miércoles 2026-12-23, 18:54 ET, NES Mar27, PAPER)
