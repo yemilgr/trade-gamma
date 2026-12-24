@@ -10,6 +10,7 @@ import {
   type PositionAction,
   type RowTarget,
   type TradingLimits,
+  oldMonthNotices,
 } from './account.ts'
 import { loadPositionTabs, savePositionTabs } from './positionTabs.ts'
 import { loadAlertPrefs, saveAlertPrefs, type AlertPrefs } from './alerts.ts'
@@ -564,6 +565,8 @@ function App() {
   const [drawingsUnsaved, setDrawingsUnsaved] = useState(false)
   // The account as last heard, and whether its drawer is open and how tall
   const [account, setAccount] = useState<AccountMessage | null>(null)
+  // The holdings the roll left behind already told of, once each (spec 72)
+  const toldOldMonths = useRef<ReadonlySet<number>>(new Set())
   // Today's session's executions, which the charts mark (spec 33)
   const [fillMarks, setFillMarks] = useState<FillMark[]>([])
   // The entries whose position was drawn, or that were there before the page: never drawn again, deleted or not
@@ -892,6 +895,13 @@ function App() {
     const serial = fillSerial.current++
     setToasts((shown) => toastsAfter(shown, { key: `protect:${serial}`, kind: 'info', text }))
   }, [])
+
+  // A holding left in the old month is only told of: the app never closes or rolls it
+  useEffect(() => {
+    const { notices, told } = oldMonthNotices(account, toldOldMonths.current)
+    toldOldMonths.current = told
+    notices.forEach(noticeMove)
+  }, [account, noticeMove])
   const sendProtect = useCallback(
     async (request: ProtectRequest, protection: Protection, trail?: TrailRequest) => {
       try {

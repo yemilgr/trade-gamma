@@ -28,7 +28,7 @@ from .answers import answered
 from .closing import Refused  # one for every order: the API answers it with a 409
 from .config import Config
 from .contracts import INDICES, Contracts, expiration_of
-from .futures import closed_until, is_continuous, is_overnight, root_of, sizes_of
+from .futures import closed_until, is_continuous, is_overnight, month_name, root_of, sizes_of
 from .iv_context import IvHistory
 from .level1 import Level1Lines
 from .margins import Margin, Margins
@@ -991,13 +991,20 @@ class Orders:
         in any month: it's never netted by the app. A stock of the same symbol
         (ES) is another instrument."""
         way = 1 if side == "long" else -1
-        held = sum(
-            row["qty"]
+        against = [
+            row
             for row in message["positions"]
             if row["sec_type"] == "FUT" and row["symbol"] == root and row["qty"] * way < 0
-        )
-        if held:
-            described = f"{'long' if held > 0 else 'short'} {abs(held):,.0f}"
+        ]
+        if against:
+            # Each month is named, so one the roll left behind is told apart
+            months = " and ".join(
+                f"{abs(row['qty']):,.0f} {month_name(root, row['contract_month'])}"
+                if row.get("contract_month")
+                else f"{abs(row['qty']):,.0f}"
+                for row in sorted(against, key=lambda row: row.get("contract_month") or "")
+            )
+            described = f"{'long' if against[0]['qty'] > 0 else 'short'} {months}"
             raise Refused(f"{symbol}: already {described}; close it before opening {side}")
 
     @staticmethod

@@ -713,3 +713,39 @@ export function loadDrawer(): DrawerState {
 export function saveDrawer(state: DrawerState) {
   prefs.set(KEY, state);
 }
+
+// A calendar day (2026-12-18) as written of an expiration: `Dec 18`, or `Fri, Dec 18`
+function expirationDay(day: string, weekday?: "short"): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday,
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** What marks the row of a holding the roll left behind (spec 72), null for any other. */
+export function oldMonthMark(row: Pick<Instrument, "old_month_expires">): string | null {
+  return row.old_month_expires ? `Old month · expires ${expirationDay(row.old_month_expires)}` : null;
+}
+
+/**
+ * What to say of the holdings the roll left behind that weren't told of yet
+ * (`told`: their ids), and those told of now with them. The app never closes
+ * or rolls one: it only says.
+ */
+export function oldMonthNotices(
+  account: AccountMessage | null,
+  told: ReadonlySet<number>,
+): { notices: string[]; told: ReadonlySet<number> } {
+  const fresh = account?.available && !account.stale ? account.positions : [];
+  const untold = fresh.filter((row) => row.old_month_expires && row.qty !== 0 && !told.has(row.id));
+  if (!untold.length) return { notices: [], told };
+  return {
+    notices: untold.map(
+      (row) =>
+        `You still hold ${formatQty(Math.abs(row.qty))} ${instrumentName(row)}: it expires ${expirationDay(row.old_month_expires!, "short")}`,
+    ),
+    told: new Set([...told, ...untold.map((row) => row.id)]),
+  };
+}

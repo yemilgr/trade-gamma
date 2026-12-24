@@ -11,6 +11,7 @@ import {
   breakEvenTrailDisabled,
   formatAmount,
   formatQty,
+  oldMonthMark,
   instrumentName,
   positionDirection,
   positionTarget,
@@ -229,6 +230,7 @@ export function PositionsPanel({
                 key={row.id}
                 instrument={row}
                 direction={positionDirection(row)}
+                mark={oldMonthMark(row)}
                 onLoad={onLoad}
                 target={positionTarget(row)}
                 onLoadContract={onLoadContract}

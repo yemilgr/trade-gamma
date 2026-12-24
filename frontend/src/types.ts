@@ -55,6 +55,8 @@ export type Instrument = {
   tick?: number | null
   // Whether it is the month its continuous future follows, the one its chart draws; null until known
   followed?: boolean | null
+  // The last trading day (2026-12-18) of a month the roll left behind, else null
+  old_month_expires?: string | null
 }
 
 // A holding of the account

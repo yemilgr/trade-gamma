@@ -174,6 +174,10 @@ class AccountStream:
         self._known_front = known_front
         self._futures: dict[int, FutureInfo] = {}
         self._asking: dict[int, asyncio.Task] = {}
+        # The products whose front month IB didn't say, and when, and the
+        # asking of them again for a roll
+        self._front_failed: dict[str, datetime] = {}
+        self._rolling: asyncio.Task | None = None
         self.listeners: set[Listener] = set()
         # Called each time IB has answered with the day's executions
         self.on_executions: Callable[[], None] = lambda: None
@@ -274,6 +278,9 @@ class AccountStream:
             self._refreshing = None
         for asked in self._asking.values():
             asked.cancel()
+        if self._rolling:
+            self._rolling.cancel()
+            self._rolling = None
         if self._account and self.ib.isConnected():
             self.ib.cancelPnL(self._account)
             for con_id in self._singles:
@@ -333,6 +340,35 @@ class AccountStream:
             await self._poll_orders_once()
             if (self._orders, self._trades) != before:
                 self._changed()
+            self._watch_rolls()
+
+    def _watch_rolls(self):
+        """See in the background whether a future held or ordered has rolled,
+        which its old month is marked by, shown on a chart or not: the front
+        month is worked out again each session, asked of IB once."""
+        if self._front is None or (self._rolling and not self._rolling.done()):
+            return
+        held = [item.contract.conId for item in self.ib.portfolio(self._account)]
+        ordered = [row["con_id"] for row in self._orders]
+        # Those IB has said are CME Group's: the ones with a front month
+        symbols = {
+            info.contract.symbol
+            for info in map(self._futures.get, held + ordered)
+            if info and info.contract.exchange in EXCHANGES
+        }
+        if symbols:
+            self._rolling = asyncio.create_task(self._ask_fronts(symbols))
+
+    async def _ask_fronts(self, symbols: set[str]):
+        for symbol in sorted(symbols):
+            failed = self._front_failed.get(symbol)
+            if failed and (self.now() - failed).total_seconds() < MONTH_RETRY_SECONDS:
+                continue
+            await self._ask_front(symbol)
+        # Against what was last sent: a chart or a margin may have worked the new front out first
+        sent = self._message or {}
+        if any(self._with_months(rows) != rows for rows in (sent.get("positions", []), sent.get("orders", []))):
+            self._changed()
 
     async def _poll_orders_once(self):
         if not getattr(self.ib, "upstream_available", True):
@@ -618,14 +654,25 @@ class AccountStream:
     def _month_fields(self, row: dict) -> dict:
         info = self._futures.get(row.get("con_id", row["id"]))
         if info is None:
-            return {"contract_month": None, "multiplier": None, "tick": None, "followed": None}
+            unknown = ("contract_month", "multiplier", "tick", "followed", "old_month_expires")
+            return dict.fromkeys(unknown)
         return {
             "contract_month": info.contract_month,
             # What a point of the price is worth
             "multiplier": info.point_value,
             "tick": info.min_tick,
             "followed": self._followed(row),
+            "old_month_expires": self._old_month_expires(row, info),
         }
+
+    def _old_month_expires(self, row: dict, info: FutureInfo) -> str | None:
+        """The last trading day (2026-12-18) of a row's month that the roll
+        left behind (ADR 0031), None for the front one or a later one."""
+        front = self._known_front(f"{row['symbol']}{SUFFIX}")
+        day = info.contract.lastTradeDateOrContractMonth[:8]
+        if front is None or info.contract_month >= front.contract_month or len(day) != 8:
+            return None
+        return f"{day[:4]}-{day[4:6]}-{day[6:]}"
 
     def _followed(self, row: dict) -> bool | None:
         """Whether the row's month is the one its continuous future follows,
@@ -656,7 +703,9 @@ class AccountStream:
             return
         try:
             await self._front(f"{symbol}{SUFFIX}")
+            self._front_failed.pop(symbol, None)
         except (LookupError, ConnectionError) as error:
+            self._front_failed[symbol] = self.now()
             log.warning("IB didn't say which month of %s is the front: %s", symbol, error)
 
     def _send_state(self):

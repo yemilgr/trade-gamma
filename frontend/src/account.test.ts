@@ -17,6 +17,9 @@ import {
   netTone,
   sortTrades,
   instrumentName,
+  onTickerChart,
+  oldMonthMark,
+  oldMonthNotices,
   loadDrawer,
   MIN_DRAWER_HEIGHT,
   orderPrice,
@@ -981,5 +984,61 @@ describe("positionDirection", () => {
   test("nothing held has none", () => {
     expect(positionDirection(held(0))).toBeNull();
     expect(positionDirection(held(0, "P"))).toBeNull();
+  });
+});
+
+describe("a holding left behind by the roll (spec 72)", () => {
+  const held = (id: number, over: Partial<PositionRow> = {}) =>
+    ({
+      id,
+      symbol: "MNQ",
+      sec_type: "FUT",
+      underlying: "MNQ1!",
+      expiry: null,
+      strike: null,
+      right: null,
+      contract_month: "202612",
+      followed: false,
+      old_month_expires: "2026-12-18",
+      qty: 2,
+      ...over,
+    }) as PositionRow;
+  const account = (...positions: PositionRow[]) =>
+    ({ available: true, stale: false, positions }) as AccountMessage;
+
+  test("its row is marked with the day it expires", () => {
+    expect(oldMonthMark(held(1))).toBe("Old month · expires Dec 18");
+    expect(oldMonthMark(held(1, { old_month_expires: null }))).toBeNull();
+    expect(oldMonthMark(held(1, { old_month_expires: undefined }))).toBeNull();
+  });
+
+  test("is told of once, with how much is held", () => {
+    const first = oldMonthNotices(account(held(1)), new Set());
+    expect(first.notices).toEqual(["You still hold 2 MNQ Dec26: it expires Fri, Dec 18"]);
+    expect(oldMonthNotices(account(held(1)), first.told).notices).toEqual([]);
+  });
+
+  test("counts a short one, and tells each holding apart", () => {
+    const both = account(held(1, { qty: -3 }), held(2, { symbol: "ES", qty: 1 }));
+    expect(oldMonthNotices(both, new Set()).notices).toEqual([
+      "You still hold 3 MNQ Dec26: it expires Fri, Dec 18",
+      "You still hold 1 ES Dec26: it expires Fri, Dec 18",
+    ]);
+  });
+
+  test("says nothing of the front month, a closed holding, or an account not fresh", () => {
+    const quiet = [
+      account(held(1, { old_month_expires: null, followed: true })),
+      account(held(1, { qty: 0 })),
+      { ...account(held(1)), stale: true } as unknown as AccountMessage,
+      { ...account(held(1)), available: false } as unknown as AccountMessage,
+      null,
+    ];
+    for (const message of quiet) expect(oldMonthNotices(message, new Set()).notices).toEqual([]);
+  });
+
+  test("a row loads its continuous future, which draws nothing of it", () => {
+    expect(positionTarget(held(1))).toEqual({ kind: "ticker", symbol: "MNQ1!" });
+    expect(onTickerChart(held(1), "MNQ1!")).toBe(false);
   });
 });

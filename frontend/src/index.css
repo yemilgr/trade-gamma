@@ -3285,6 +3285,10 @@ kbd {
   color: var(--text-muted);
 }
 
+.account-row-mark {
+  margin-left: 8px;
+}
+
 .account-tag-buy {
   color: var(--positive);
 }

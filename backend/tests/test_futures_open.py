@@ -191,7 +191,7 @@ def test_a_holding_the_other_way_in_any_month_is_not_reduced_by_an_open(trading,
         wait_for(lambda: client.get("/api/account").json()["positions"])
         error = refusal(client)
 
-    assert error == "MNQ1!: already short 2; close it before opening long"
+    assert error == "MNQ1!: already short 2 MNQ Mar27; close it before opening long"
     assert ib.placed == []
 
 

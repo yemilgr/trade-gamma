@@ -56,6 +56,7 @@ export function InstrumentRow({
   onLoadContract,
   className,
   icon,
+  mark,
   direction,
   rowProps,
   children,
@@ -68,6 +69,8 @@ export function InstrumentRow({
   className?: string;
   // Shown before the symbol, outside its button
   icon?: ReactNode;
+  // What to know of the holding, after its name (a month the roll left behind)
+  mark?: string | null;
   // Which way a holding bets: its symbol's color, but an option's, whose C or P is colored
   direction?: PositionDirection | null;
   // What else the row listens to (a holding's menu and drag)
@@ -104,6 +107,7 @@ export function InstrumentRow({
         >
           <ContractText text={instrumentName(instrument)} />
         </button>
+        {mark && <span className="account-tag account-tag-stop account-row-mark">{mark}</span>}
       </td>
       {children}
     </tr>
