@@ -74,6 +74,17 @@ export function markText(mark: FillMark): string {
 }
 
 /**
+ * The candles of a ticker chart with those born after it loaded, which only the
+ * chart drew: without them, a mark of one falls on the last candle loaded. The
+ * same list when there are none.
+ */
+export function withOpened(candles: readonly Candle[], opened: readonly Candle[]): readonly Candle[] {
+  const last = candles.at(-1)?.time ?? -Infinity
+  const newer = opened.filter((candle) => candle.time > last)
+  return newer.length ? [...candles, ...newer] : candles
+}
+
+/**
  * The marks on the candles of a chart, each on the last candle that starts
  * at or before its time, on the same day (an option that didn't trade in that
  * minute has no candle for it, so it falls on the one before; a mark before

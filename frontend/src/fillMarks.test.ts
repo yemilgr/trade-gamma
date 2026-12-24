@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { entryPosition, entryPositionId, markText, marksOf, placeMarks, withMark, type FillMark } from './fillMarks.ts'
+import { entryPosition, entryPositionId, markText, marksOf, placeMarks, withMark, withOpened, type FillMark } from './fillMarks.ts'
 import type { Candle } from './types.ts'
 
 // 2026-11-09 09:30 ET (14:30 UTC), 5-minute candles
@@ -47,6 +47,18 @@ describe('marksOf', () => {
 
   test('a contract chart gets only its contract', () => {
     expect(marksOf([mark(), option, other], { kind: 'contract', conId: 928 })).toEqual([option])
+  })
+})
+
+describe('withOpened', () => {
+  test('a mark of a candle born after the chart loaded falls on it, not on the last one loaded', () => {
+    const born = [candle(OPEN + 4 * 300), candle(OPEN + 5 * 300)]
+    const [placed] = placeMarks([mark({ time: OPEN + 5 * 300 + 7 })], withOpened(CANDLES, born))
+    expect(placed.time).toBe(OPEN + 5 * 300)
+  })
+
+  test('candles the loaded ones already have are not repeated', () => {
+    expect(withOpened(CANDLES, [candle(OPEN + 900)])).toBe(CANDLES)
   })
 })
 

@@ -60,7 +60,7 @@ import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrder
 import type { PlacedPath } from '../chart/trailPathPrimitive.ts'
 import type { TrailRow } from '../types.ts'
 import { placePath, trailsShown } from '../trail.ts'
-import { entryPosition, entryPositionId, marksOf, placeMarks, type FillMark, type PlacedMark } from '../fillMarks.ts'
+import { entryPosition, entryPositionId, marksOf, placeMarks, withOpened, type FillMark, type PlacedMark } from '../fillMarks.ts'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, isStaleProfile, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
@@ -731,6 +731,8 @@ export function ChartView({
     }
   }, [symbol, frozenId])
 
+  // Those candles born since it loaded, which the fill marks are placed by too
+  const [openedCandles, setOpenedCandles] = useState<{ symbol: string; interval: Interval; candles: readonly Candle[] } | null>(null)
   // The live candles of the ticker and interval shown, in the live view
   const liveSymbol = !loading && loaded?.session === null ? loaded.symbol : null
   const liveInterval = loaded?.interval
@@ -738,6 +740,11 @@ export function ChartView({
     if (liveSymbol === null || liveInterval === undefined) return
     return candleListeners.listen(liveSymbol, liveInterval, (candle) => {
       chartRef.current?.updateCandle(candle)
+      setOpenedCandles((was) => {
+        const same = was?.symbol === liveSymbol && was.interval === liveInterval ? was.candles : NO_CANDLES
+        if (same.length && candle.time <= same[same.length - 1].time) return was
+        return { symbol: liveSymbol, interval: liveInterval, candles: [...same, candle] }
+      })
       // Only a new candle changes how far they go
       const time = candle.time
       setLiveCandle((last) =>
@@ -1249,12 +1256,17 @@ export function ChartView({
         ? candles
         : NO_CANDLES
   const markTicker = shown && shown.session === null ? shown.symbol : null
+  const tickerOpened =
+    openedCandles && markTicker === openedCandles.symbol && loaded?.interval === openedCandles.interval
+      ? openedCandles.candles
+      : NO_CANDLES
   const placedMarks = useMemo(() => {
     if (!config.fillMarks || replaying) return NO_PLACED_MARKS
     if (contractId === null && markTicker === null) return NO_PLACED_MARKS
     const target = contractId !== null ? ({ kind: 'contract', conId: contractId } as const) : ({ kind: 'ticker', symbol: markTicker! } as const)
-    return placeMarks(marksOf(fillMarks, target), contractId !== null && contractCandles ? foldedCandles : drawnCandles)
-  }, [config.fillMarks, replaying, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles])
+    const under = contractId !== null && contractCandles ? foldedCandles : withOpened(drawnCandles, tickerOpened)
+    return placeMarks(marksOf(fillMarks, target), under)
+  }, [config.fillMarks, replaying, fillMarks, contractId, markTicker, drawnCandles, contractCandles, foldedCandles, tickerOpened])
   // The trails' paths, where the order lines are drawn
   const trailPaths = useMemo(() => {
     if (!linesShown || !shown) return NO_PATHS
