@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 're
 import { fetchChain, placeOpen, previewOpen, reasonOf, sentReasonOf } from '../api.ts'
 import {
   autoConfirms,
+  confirmedOf,
   canConfirm,
   describeBidAsk,
   describeCost,
@@ -244,11 +245,11 @@ export function OpenDialog({
   }
 
   const confirm = () => {
-    if (sendingRef.current || !canConfirm({ preview, quantity, stop, sending, sent, mode })) return
+    if (sendingRef.current || !preview || !canConfirm({ preview, quantity, stop, sending, sent, mode })) return
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
-    placeOpen(requestNow()).then(
+    placeOpen(confirmedOf(requestNow(), preview)).then(
       () => {
         sendingRef.current = false
         onClose()

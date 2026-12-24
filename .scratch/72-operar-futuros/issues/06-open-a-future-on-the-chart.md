@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 05
 
-**Answer:** the pending Open takes its month and tick from the chart's report (`ChartShown.future`), and sends that month, which the backend refuses after a roll; Transmit waits until the chart says it. The Open dialog doesn't send it. Not tried in the browser nor against IB.
+**Answer:** the pending Open takes its month and tick from the chart's report (`ChartShown.future`), and sends that month, which the backend refuses after a roll; Transmit waits until the chart says it. The Open dialog sends the month of the preview it shows. Not tried in the browser nor against IB.
 
 **Status:** done
 

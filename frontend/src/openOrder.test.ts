@@ -10,6 +10,7 @@ import {
   openAction,
   describeLeg,
   requestOf,
+  confirmedOf,
   opensFromKey,
   parseQuantity,
   initialPick,
@@ -1073,3 +1074,11 @@ describe('sizing an Open of a future (spec 72, ticket 04)', () => {
     expect(liveProblem(withLivePrice(poor, 25000.25))).toBe('Budget $9,000.00 can’t afford one contract: its margin is $9,600.00')
   })
 })
+
+test("what is confirmed names the month a future's preview shows", () => {
+  const request = requestOf("long", "MNQ1!", 2);
+  const future = { future: { root: "MNQ", contract_month: "202703", multiplier: 2 } } as OpenPreview;
+  expect(confirmedOf(request, future)).toEqual({ ...request, contract_month: "202703" });
+  // Shares and options have none
+  expect(confirmedOf(request, {} as OpenPreview)).toEqual(request);
+});

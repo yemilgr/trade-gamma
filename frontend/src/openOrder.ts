@@ -114,8 +114,16 @@ export type OpenRequest = {
   option?: 'call' | 'put'
   con_id?: number
   underlying_stop?: number
-  // A future's from the chart: the month it draws, which the backend refuses to change (spec 72)
+  // A future's: the month the chart draws, or the dialog's preview shows, which the backend refuses to change (spec 72)
   contract_month?: string
+}
+
+/**
+ * What a Confirm sends of the request previewed: a future's names the month the
+ * preview shows, so a roll since then refuses it (spec 72).
+ */
+export function confirmedOf(request: OpenRequest, preview: OpenPreview): OpenRequest {
+  return preview.future ? { ...request, contract_month: preview.future.contract_month } : request
 }
 
 /** The request for what kind of Open, a quantity (null: an automatic one), for an option its contract, and the stop typed: a price of the shares, or of an option's underlying. */

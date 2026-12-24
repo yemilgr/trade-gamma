@@ -97,7 +97,7 @@ class OpenRequest(BaseModel):
     option: Literal["call", "put"] | None = None
     con_id: int | None = None
     underlying_stop: FiniteFloat | None = None
-    # A future's, from the chart: the month it draws (202703), which a roll must not change under it
+    # A future's from the page: the month it shows (202703), which a roll must not change under it
     contract_month: str | None = None
 
 
