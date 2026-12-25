@@ -167,6 +167,10 @@ def make_ib() -> IB:
     client = PriorityClient(ib.wrapper)
     client.apiEnd += ib.disconnectedEvent
     ib.client = client
+    # All ib_async does there is ask for the account summary, which nothing
+    # here reads, on each 1102 and without cancelling the last one: IB soon
+    # refuses them (Error 322, twice for each time it comes back)
+    ib.errorEvent -= ib._onError
     return ib
 
 

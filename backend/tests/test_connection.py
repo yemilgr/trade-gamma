@@ -7,7 +7,7 @@ import pytest
 from conftest import errors, until
 
 from src.config import Config
-from src.ib_conn import IBConnection, ib_end_time
+from src.ib_conn import IBConnection, ib_end_time, make_ib
 from src.models import ET
 
 
@@ -293,6 +293,16 @@ async def test_upstream_outage_and_recovery_with_data_maintained(connection_to, 
     ib.errorEvent.emit(-1, 1102, "maintained", None)
     assert ib.upstream_available
     assert changes == [False, True]
+
+
+async def test_recovery_does_not_ask_for_the_account_summary():
+    ib = make_ib()
+    sent = []
+    ib.client.getReqId = lambda: 1
+    ib.client.reqAccountSummary = lambda *args: sent.append(args)
+    ib.errorEvent.emit(-1, 1102, "maintained", None)
+    await asyncio.sleep(0)
+    assert sent == []
 
 
 def test_upstream_outage_is_reported_by_health_and_ib_requests_are_unavailable(serve, ports, ib):
