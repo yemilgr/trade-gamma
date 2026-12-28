@@ -512,21 +512,24 @@ class Probe:
         its trades if it filled only in part."""
         stock = await self.underlying()
         spot = await self.price(stock)
-        for over in (0.01, 0.015, 0.02, 0.03):
-            contract = await self.option("C", spot * over)
-            ticker = self.watch(contract)
+        # The thinnest offer is the likeliest to fill only in part
+        offers: list[tuple[float, float, int, Contract]] = []
+        for over in (-0.01, 0.0, 0.01, 0.02, 0.04):
+            tried = await self.option("C", spot * over)
+            ticker = self.watch(tried)
             await self.sleep(3)
-            if not (0 < ticker.ask <= 0.30 and ticker.askSize > 0):
-                continue
-            quantity = int(min(ticker.askSize * 3, 2000 / (ticker.ask * 100)))
-            if quantity > ticker.askSize:
-                break
-        else:
-            self.out("- no option under 0.30 offering less than $2,000 buys: nothing was sent")
+            if ticker.ask > 0 and ticker.askSize > 0:
+                # Far more than offered, so what is offered next doesn't fill it
+                quantity = int(min(max(ticker.askSize * 10, 100), 2000 / (ticker.ask * 100)))
+                if quantity > ticker.askSize:
+                    offers.append((ticker.askSize, ticker.ask, quantity, tried))
+        if not offers:
+            self.out("- no call offers less than $2,000 buys: nothing was sent")
             return None
-        self.heading(f"{contract.localSymbol}: BUY {quantity} at {ticker.ask}, {ticker.askSize:g} offered")
+        offered, ask, quantity, contract = min(offers, key=lambda offer: offer[0])
+        self.heading(f"{contract.localSymbol}: BUY {quantity} at {ask}, {offered:g} offered")
         entry, stop, target = await self.far_levels(contract, stock)
-        trades = self.conditional(contract, stock, True, entry, stop, target, quantity, limit=ticker.ask)
+        trades = self.conditional(contract, stock, True, entry, stop, target, quantity, limit=ask)
         for _ in range(150):
             if trades[0].isDone() or trades[0].orderStatus.filled:
                 break
