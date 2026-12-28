@@ -21,6 +21,8 @@ entries     DAY LMT and STP entries with GTC legs, shares and a future: resting,
             cancelled, and filled
 partial     a limit buy bigger than the size offered, cancelled once it has
             partly filled: what becomes of its child
+modify      the control of partial's last step: moves the stop of the child of a
+            buy that filled whole to a price already met. About a minute
 expire      run in the afternoon: leaves entries resting (and a partly filled
             one, if it gets one) and waits for IB to expire them, until 17:15 ET
 
@@ -67,7 +69,7 @@ NEAR = 0.05
 # How far one is that must not be, as a share of the price
 FAR = 0.05
 HERE = Path(__file__).resolve().parent
-PHASES = ("conditions", "conjunction", "fire", "entries", "partial", "expire")
+PHASES = ("conditions", "conjunction", "fire", "entries", "partial", "modify", "expire")
 
 
 class Stop(Exception):
@@ -301,6 +303,18 @@ class Probe:
             order.transmit = order is orders[-1]
         return [self.place(contract, order) for order in orders]
 
+    def exit_order(
+        self, contract: Contract, stock: Contract, stop: float, target: float, quantity: int
+    ) -> Order:
+        """The one sell of an option for its stop or its target."""
+        call = contract.right == "C"
+        child = protective.underlying_stop_order("SELL", quantity, stop, stock, not call)
+        child.conditions[0].conjunction = "o"
+        child.conditions.append(
+            PriceCondition(isMore=call, price=target, conId=stock.conId, exch=stock.exchange)
+        )
+        return child
+
     def conditional(
         self, contract: Contract, stock: Contract, above: bool, entry: float, stop: float, target: float,
         quantity: int = 1, limit: float | None = None,
@@ -316,11 +330,7 @@ class Probe:
             parent.conditionsIgnoreRth = False
         else:
             parent = LimitOrder("BUY", quantity, limit)
-        child = protective.underlying_stop_order("SELL", quantity, stop, stock, not call)
-        child.conditions[0].conjunction = "o"
-        child.conditions.append(
-            PriceCondition(isMore=call, price=target, conId=stock.conId, exch=stock.exchange)
-        )
+        child = self.exit_order(contract, stock, stop, target, quantity)
         return self.bracket(contract, parent, [("exit", child)])
 
     async def far_levels(self, contract: Contract, stock: Contract) -> tuple[float, float, float]:
@@ -572,9 +582,27 @@ class Probe:
         # A call's: the stop is the condition under
         stop = next(c for c in order.conditions if not c.isMore)
         stop.price = priced(stock, spot * (1 + FAR))
+        parent_id = child.order.parentId
         trade = self.place(child.contract, order)
-        fired = await self.settle(trade, 20)
-        self.told("it FIRED: the child works" if fired else "it did NOT fire", trade)
+        fired = await self.settle(trade, 60)
+        self.told("it FIRED: the child works" if fired else "it did NOT fire in 60 s", trade)
+        if not fired:
+            await self.reconnect()
+            for left in self.resting(parent_id):
+                self.shown(left)
+
+    async def modify(self):
+        stock = await self.underlying()
+        contract = await self.option("C")
+        _, stop, target = await self.far_levels(contract, stock)
+        self.heading(f"{contract.localSymbol}: a buy that fills whole, its child far from the price")
+        child = self.exit_order(contract, stock, stop, target, 1)
+        parent, child_trade = self.bracket(contract, MarketOrder("BUY", 1), [("exit", child)])
+        if not await self.settle(parent, 30):
+            raise Stop("The buy didn't fill")
+        await self.sleep(5)
+        self.refuse_rejected([child_trade])
+        await self.check_it_fires(child_trade, stock)
 
     async def expire(self):
         stock = await self.underlying()
