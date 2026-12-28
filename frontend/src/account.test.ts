@@ -550,6 +550,13 @@ describe("an option's Underlying stop in the orders list (spec 69)", () => {
     expect(orderTone(call)).toBe("stop");
   });
 
+  test("says the target it carries too (spec 75)", () => {
+    const both = { ...call, underlying_stop: { price: 396, above: false, target: 402 } };
+    expect(orderPrice(both)).toBe("TSLA ≤ 396.00 · TP ≥ 402.00");
+    const bear = { ...put, underlying_stop: { price: 400, above: true, target: 394 } };
+    expect(orderName(bear)).toBe("Stop · TSLA ≥ 400.00 · TP ≤ 394.00");
+  });
+
   test("any other order keeps its type", () => {
     const market = order(1, "MKT", null, null);
     expect(orderType(market)).toBe("MKT");
@@ -863,6 +870,13 @@ describe("break-even buttons and dialog", () => {
     ]);
     expect(breakEvenPlan("trail", { ...held, distance: 0.4, replaces_underlying: [396, 394] }).lines).toContain(
       "Replaces the underlying stops at 396.00 and 394.00",
+    );
+  });
+
+  test("the plan says the target that goes with the Underlying stop (spec 75)", () => {
+    const held = { eligible: true, reason: null, break_even: 12.34, quantity: 10, last: 12.74, replaces_underlying: [396], drops_targets: [402] };
+    expect(breakEvenPlan("stop", { ...held, action: "replace" }).lines).toContain(
+      "Replaces the underlying stop at 396.00 and its target at 402.00",
     );
   });
 

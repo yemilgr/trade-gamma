@@ -73,6 +73,9 @@ def _exits(orders: list[dict], held: dict, trail: dict | None) -> tuple[list[dic
             stops.append(
                 {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": trail is not None}
             )
+            if "target" in stop:
+                past = "at_or_below" if stop["above"] else "at_or_above"
+                takes.append({f"underlying_{past}": stop["target"], "quantity": quantity})
             if trail is not None:
                 stops[-1]["trail"] = _how(trail)
         elif kind == "take_profit":
@@ -95,10 +98,10 @@ def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | N
     def is_option(held: dict) -> bool:
         return held["contract"].endswith((" C", " P"))
 
-    def underlying(held: dict) -> list[float]:
+    def underlying(held: dict, orders: str = "stops") -> list[float]:
         return [
             price
-            for stop in held["stops"]
+            for stop in held[orders]
             for key, price in stop.items()
             if key.startswith("underlying_")
         ]
@@ -106,11 +109,12 @@ def exits_followed(holdings: list[dict] | None, price: float | None) -> dict | N
     held = min(holdings, key=lambda held: 0 if not is_option(held) else 1 if underlying(held) else 2)
     long = (held["quantity"] > 0) != held["contract"].endswith(" P")
     if is_option(held):
-        # Its take profits are premiums
-        stops, takes, premium = underlying(held), [], not underlying(held)
+        # Its take profits are premiums, but those at a price of its underlying
+        stops, takes = underlying(held), underlying(held, "take_profits")
+        premium = not stops
     else:
         stops = [stop["price"] for stop in held["stops"] if stop.get("price") is not None]
-        takes = [take["price"] for take in held["take_profits"]]
+        takes = [take["price"] for take in held["take_profits"] if "price" in take]
         premium = False
 
     def nearest(prices: list[float]) -> float | None:

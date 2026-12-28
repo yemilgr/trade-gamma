@@ -106,6 +106,8 @@ export type BreakEvenPreview = {
   uncovered?: number
   // The underlying's prices of the Underlying stops the new stop replaces (spec 69)
   replaces_underlying?: number[]
+  // And of the targets that go with them (spec 75)
+  drops_targets?: number[]
   // BE Trail only: how far behind the last price the stop starts, and whether
   // a take profit stays
   distance?: number | null
@@ -132,8 +134,10 @@ export type ProtectPreview = {
   action: 'move' | 'replace' | 'create'
   distance: number | null
   replaces: 'stop' | 'trail' | null
-  // The underlying's prices of the Underlying stops it replaces (spec 69)
+  // The underlying's prices of the Underlying stops it replaces (spec 69), and
+  // of the targets that go with them (spec 75)
   replaces_underlying?: number[]
+  drops_targets?: number[]
   // How many a new order is for: what the order beside it covers (ADR 0020)
   size?: number
   // An Underlying stop's only (spec 73): the orders it takes the place of, a take
@@ -195,7 +199,8 @@ export type OrderRow = Instrument & {
   underlying_stop?: UnderlyingStop | null
 }
 
-export type UnderlyingStop = { price: number; above: boolean }
+// target: the price of the underlying it takes its profit at, on the other side (spec 75)
+export type UnderlyingStop = { price: number; above: boolean; target?: number }
 
 // Today's trades in one instrument, from IB's executions: avg_buy and
 // avg_sell are per share, null with none on that side; realized is the P&L IB

@@ -192,9 +192,11 @@ class TrailEditRequest(BaseModel):
 
 
 class PriceRequest(BaseModel):
-    """The new price of a live order, dragged on the contract chart (spec 32)."""
+    """The new price of a live order, dragged on the contract chart (spec 32);
+    with `target`, that of an underlying stop's target (spec 75), not its stop."""
 
     price: FiniteFloat
+    target: bool = False
 
 
 class QuantityRequest(BaseModel):
@@ -669,7 +671,7 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
         stop = plan.underlying_stop
         legs.append(
             underlying_stop_order(
-                protective, plan.quantity, stop.price, stop.underlying, stop.above
+                protective, plan.quantity, stop.price, stop.underlying, stop.above, stop.target
             )
         )
     elif plan.stop_loss is not None:

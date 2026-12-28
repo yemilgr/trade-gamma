@@ -299,15 +299,17 @@ function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
     if (preview.action === 'move')
       return `Moves the ${at}${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
     const cancels = [...new Set(preview.cancels ?? [])]
+    const targets = preview.drops_targets ?? []
+    const without = targets.length > 0 ? `, without the target at ${targets.map(formatPrice).join(' and ')}` : ''
     return cancels.length > 0
-      ? `Replaces its ${listed(cancels)} with an ${at} ${all}`
+      ? `Replaces its ${listed(cancels)} with an ${at} ${all}${without}`
       : `Creates an ${at} ${all}`
   }
   const underlying = preview.replaces_underlying ?? []
   // Said only when there is one: with none of either, the backend replaces one of its own kind
   const own = preview.replaces !== null || underlying.length === 0
   const replaced = (its: string) =>
-    [own && its, underlying.length > 0 && `the ${underlyingStopsAt(underlying)}`].filter(Boolean).join(' and ')
+    [own && its, underlying.length > 0 && `the ${underlyingStopsAt(underlying, preview.drops_targets)}`].filter(Boolean).join(' and ')
   if (preview.action === 'move') return `Moves the ${NAMES[kind]} to ${formatPrice(preview.price)}`
   if (preview.action === 'replace') {
     const its = preview.replaces === 'trail' ? 'its trailing stop' : 'its stop'

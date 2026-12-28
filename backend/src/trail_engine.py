@@ -555,7 +555,7 @@ class TrailEngine:
             stops = self.closer.trail_stops(con_id, underlying)
             if not stops:
                 raise Refused("The holding has no stop to trail")
-            prices = [_stop_price(trail, t.order) for t in stops]
+            prices = [_stop_price(trail, t) for t in stops]
             price = most_protective(prices, trail.below)
             # Stops left at different prices go to the most protective one
             if len(set(prices)) > 1:
@@ -667,7 +667,7 @@ class TrailEngine:
             trail.lost = False
             if trail.state != "paused":
                 self._tell(trail, "resumed", ": following the price again")
-        if await self._follow_stop(trail, [_stop_price(trail, t.order) for t in stops]):
+        if await self._follow_stop(trail, [_stop_price(trail, t) for t in stops]):
             return
         if underlying and await self._asleep(trail):
             return
@@ -1064,9 +1064,11 @@ def _tick(source: str, contract: Contract, price: float) -> float:
     return SHARE_TICK if source == "underlying" else tick_rule(contract)(price)
 
 
-def _stop_price(trail: Trail, order) -> float:
+def _stop_price(trail: Trail, stop) -> float:
     """The price a stop of the trail is at."""
-    return underlying_price_of(order) if trail.source == "underlying" else order.auxPrice
+    if trail.source == "underlying":
+        return underlying_price_of(stop.order, stop.contract.right)
+    return stop.order.auxPrice
 
 
 def _by_candles(mode: str, move: str) -> bool:

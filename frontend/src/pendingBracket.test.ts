@@ -753,6 +753,14 @@ describe('a holding with an Underlying stop (spec 69, ticket 05)', () => {
     expect(send).toEqual({ to: 'protect', id: CALL.id, body: { kind: 'stop', price: pending.legs.stop, quantity: 2 } })
   })
 
+  test('the bar names the target that goes with it (spec 75)', () => {
+    const both = [watching({ underlying_stop: { price: 396, above: false, target: 402 } })]
+    const pending = pendingOf({ position: CALL, preview: BESIDE, orders: both, kinds: ['stop'] })
+    expect(transmitBar(pending, account([CALL], both)).note).toBe(
+      'Replaces the underlying stop at 396.00 and its target at 402.00',
+    )
+  })
+
   test('beside a take profit the bar says both', () => {
     const target = order({ ...TARGET, con_id: CALL.id, limit: 6, remaining: 2 })
     const pending = pendingOf({ position: CALL, preview: BESIDE, orders: [...orders, target], kinds: ['stop'] })

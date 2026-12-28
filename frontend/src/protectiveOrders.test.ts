@@ -331,6 +331,17 @@ describe("the LIVE confirmation", () => {
     );
   });
 
+  test("says the target that goes with the Underlying stop (spec 75)", () => {
+    const replacing = { action: "replace", replaces: null, replaces_underlying: [396], drops_targets: [402] } as const;
+    expect(protectDetail(preview({ ...replacing, replaces_underlying: [396], drops_targets: [402] }), "stop")).toBe(
+      "Replaces the underlying stop at 396.00 and its target at 402.00 with a stop at 99.00",
+    );
+    const over = preview({ action: "replace", price: 397, cancels: ["stop", "underlying stop"], drops_targets: [402] });
+    expect(protectDetail(over, "underlying_stop")).toBe(
+      "Replaces its stop and underlying stop with an underlying stop at 397.00 for the whole holding, without the target at 402.00",
+    );
+  });
+
   test("says what is resent in the OCA group, for the LIVE dialog", () => {
     expect(protectDetail(preview({ resends: ["take profit"] }), "stop")).toBe(
       "Creates a stop at 99.00 for the whole holding. The take profit is resent",

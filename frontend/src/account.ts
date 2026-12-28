@@ -364,16 +364,22 @@ export function breakEvenPlan(
       );
   }
   if (preview.replaces_underlying?.length)
-    lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying)}`);
+    lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying, preview.drops_targets)}`);
   const resent = resendLine(preview.resends);
   if (resent) lines.push(resent);
   if (preview.note) lines.push(preview.note);
   return { lines, refusal: null };
 }
 
-/** Underlying stops by the underlying's prices: `underlying stop at 396.00`, `underlying stops at 396.00 and 394.00`. */
-export function underlyingStopsAt(prices: readonly number[]): string {
-  return `underlying stop${prices.length === 1 ? "" : "s"} at ${prices.map(formatPrice).join(" and ")}`;
+/**
+ * Underlying stops by the underlying's prices: `underlying stop at 396.00`, `underlying stops at 396.00 and 394.00`,
+ * with the targets that go with them (`underlying stop at 396.00 and its target at 402.00`).
+ */
+export function underlyingStopsAt(prices: readonly number[], targets: readonly number[] = []): string {
+  const at = (values: readonly number[]) => values.map(formatPrice).join(" and ");
+  const stops = `underlying stop${prices.length === 1 ? "" : "s"} at ${at(prices)}`;
+  if (targets.length === 0) return stops;
+  return `${stops} and ${targets.length === 1 ? "its target" : "their targets"} at ${at(targets)}`;
 }
 
 /**
@@ -554,12 +560,16 @@ export function netTone(net: number): NetTone {
  * a stop-limit (`649.00 / 648.50`); `--` for a type with neither (market). A
  * trailing stop adds how far it trails (`1.74 (trail 0.25)`, `trail 2%` until
  * IB has worked out its stop). An Underlying stop's is the underlying's
- * (`TSLA ≤ 396.00`).
+ * (`TSLA ≤ 396.00`), its target's too (`TSLA ≤ 396.00 · TP ≥ 402.00`).
  */
 export function orderPrice(order: OrderRow): string {
   const watched = order.underlying_stop;
   const written = order.sec_type === "FUT" ? (price: number) => TICKED.format(price) : formatPrice;
-  if (watched) return `${order.symbol} ${watched.above ? "≥" : "≤"} ${formatPrice(watched.price)}`;
+  if (watched) {
+    const stop = `${order.symbol} ${watched.above ? "≥" : "≤"} ${formatPrice(watched.price)}`;
+    if (watched.target === undefined) return stop;
+    return `${stop} · TP ${watched.above ? "≤" : "≥"} ${formatPrice(watched.target)}`;
+  }
   const prices = [order.stop, order.limit].filter(
     (price): price is number => price !== null,
   );

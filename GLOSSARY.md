@@ -457,6 +457,10 @@ Las acciones enteras que el Riesgo paga a la distancia entre el precio de entrad
 El stop de una tenencia de opciones puesto a un precio del subyacente, no de la prima: cuando el subyacente lo cruza (hacia abajo en un call, hacia arriba en un put), la opción se vende a mercado. Se define en la Apertura o se pone después, sobre la tenencia ya abierta, en el gráfico del subyacente; entonces sustituye su stop y su take profit sobre la prima. Es el único stop de la tenencia: uno puesto después sobre la prima (stop, trailing o break-even) lo sustituye, y no admite un take profit ni un Bracket a su lado.
 _Evitar_: stop hipotético, stop mental, stop condicionado
 
+**Objetivo del subyacente (Underlying Target)**:
+El precio del subyacente al que una tenencia de opciones toma beneficio, al otro lado de su **Stop del subyacente** (hacia arriba en un call, hacia abajo en un put). Va en la misma orden que el stop, como una segunda condición unida con «o», así que la opción se vende una sola vez, a mercado, por el primero que se cruce. Solo lo pone la Entrada en espera de una opción, con el objetivo del dibujo. Se mueve sin mover el stop; lo quita todo lo que sustituye al Stop del subyacente por un stop sobre la prima.
+_Evitar_: take profit condicionado, objetivo de la prima
+
 **Pérdida por contrato (Loss per Contract)**:
 Lo que se estima que pierde un contrato comprado si el subyacente llega al Stop del subyacente: la delta del contrato por la distancia entre el precio del subyacente y el stop, por 100 acciones, y nunca más que la prima pagada. Es una estimación: no cuenta la gamma, el paso del tiempo, los cambios de volatilidad, el deslizamiento ni las comisiones.
 _Evitar_: pérdida máxima (que es la prima entera)

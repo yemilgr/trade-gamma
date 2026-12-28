@@ -61,6 +61,8 @@ export type PendingBracket = {
   existing: Existing
   // The underlying's prices of its Underlying stops, which a stop sent replaces (spec 69)
   underlying: number[]
+  // And those of their targets, which go with them (spec 75)
+  targets: number[]
   // What the backend said of a leg sent beside an order the holding has
   pairing: Pairing | null
   // LIVE: when Transmit was clicked once and now waits for the second, else null
@@ -108,6 +110,10 @@ function existingLegs(position: PositionRow, orders: readonly OrderRow[]): Exist
 // a stop takes their place, and no take profit goes beside them (ADR 0028)
 function underlyingStops(position: PositionRow, orders: readonly OrderRow[]): number[] {
   return protecting(position, orders).flatMap((order) => order.underlying_stop?.price ?? [])
+}
+
+function underlyingTargets(position: PositionRow, orders: readonly OrderRow[]): number[] {
+  return protecting(position, orders).flatMap((order) => order.underlying_stop?.target ?? [])
 }
 
 /**
@@ -209,6 +215,7 @@ function emptyPending(
     legs: {},
     existing: existingLegs(position, orders),
     underlying: underlyingStops(position, orders),
+    targets: underlyingTargets(position, orders),
     pairing: null,
     confirming: null,
     sending: false,
@@ -475,12 +482,15 @@ export function syncPending(pending: PendingBracket, account: AccountMessage | n
   const last = protectionOf(held, pending.name)?.last ?? pending.last
   const existing = existingLegs(held, account.orders)
   const underlying = underlyingStops(held, account.orders)
+  const targets = underlyingTargets(held, account.orders)
   const legs = { ...pending.legs }
   for (const kind of KINDS) if (existing[kind].length > 0) delete legs[kind]
   if (Object.keys(legs).length === 0) return null
-  const same = JSON.stringify([existing, underlying]) === JSON.stringify([pending.existing, pending.underlying])
+  const same =
+    JSON.stringify([existing, underlying, targets]) ===
+    JSON.stringify([pending.existing, pending.underlying, pending.targets])
   if (same && last === pending.last) return pending
-  const next = { ...pending, last, existing, underlying, legs }
+  const next = { ...pending, last, existing, underlying, targets, legs }
   const red = legViews(next).some((leg) => leg.refusal !== null)
   const synced = same && !red ? next : disarm(next)
   return last === pending.last ? synced : forgetRefusal(synced)
@@ -671,7 +681,7 @@ function resendNote(pending: PendingBracket): string | null {
 
 function noteOf(pending: PendingBracket): string | null {
   const replaces = pending.legs.stop !== undefined && pending.underlying.length > 0
-  const notes = [replaces && `Replaces the ${underlyingStopsAt(pending.underlying)}`, resendNote(pending)]
+  const notes = [replaces && `Replaces the ${underlyingStopsAt(pending.underlying, pending.targets)}`, resendNote(pending)]
   return notes.filter(Boolean).join(' · ') || null
 }
 

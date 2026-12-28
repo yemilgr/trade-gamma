@@ -4,13 +4,13 @@
 
 **Blocked by:** 01, 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The stop and the target are told apart by their side and the option's right, never by their order in the list
-- [ ] Each price can be changed alone; the other stays
-- [ ] The order is never sent with one of its conditions lost
-- [ ] Close, Close Half and a changed quantity keep both
-- [ ] A Managed Trail on the underlying, and a moved Underlying stop, keep the target
-- [ ] BE Stop, BE Trail, and a stop or a trail on the contract's chart drop it, and their previews say so
-- [ ] The account's rows and the companion's holdings give the target
-- [ ] `GLOSSARY.md` gets the term for a target at a price of the underlying
+- [x] The stop and the target are told apart by their side and the option's right, never by their order in the list
+- [x] Each price can be changed alone; the other stays
+- [x] The order is never sent with one of its conditions lost
+- [x] Close, Close Half and a changed quantity keep both
+- [x] A Managed Trail on the underlying, and a moved Underlying stop, keep the target
+- [x] BE Stop, BE Trail, and a stop or a trail on the contract's chart drop it, and their previews say so
+- [x] The account's rows and the companion's holdings give the target
+- [x] `GLOSSARY.md` gets the term for a target at a price of the underlying

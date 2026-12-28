@@ -909,13 +909,13 @@ def create_app(
     @app.put("/api/orders/{order_id}/price")
     async def change_order_price(order_id: int, body: PriceRequest):
         """Change the price of a live order (a limit's, a stop's trigger, the
-        underlying's an Underlying stop waits for) by resending it with only
-        that changed (spec 32, ADR 0007); `order_id` is the row's `id`. The
+        underlying's an Underlying stop waits for, or with `target` its
+        target's) by resending it with only that changed (spec 32, ADR 0007); `order_id` is the row's `id`. The
         price is snapped to the tick, and the order's
         `price` returned; a 409 `{"error"}` when refused or IB doesn't confirm."""
         require_ib()
         try:
-            return await closer.change_price(order_id, body.price)
+            return await closer.change_price(order_id, body.price, body.target)
         finally:
             account.refresh_orders_soon()
 

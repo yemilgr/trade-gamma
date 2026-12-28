@@ -72,3 +72,5 @@
        caffeinate -i uv run python ../.scratch/75-entrar-desde-un-dibujo/probe_ib_entry_orders.py expire --symbol PYPL
 
 2. Write the answer to "do options carry a target?" in the spec and ADR 0036. So far it is **yes**, so ticket 04 isn't `wontfix`.
+
+2026-12-28: every phase but `expire` has run (`../results/`). Options do carry a target: a sell with two conditions joined by "or" was taken as the child of a buy and fired at the stop and at the target; the first condition's conjunction is the one IB reads. A conditional `DAY` buy with a GTC child waits and buys at the touch. Conditions come back after a reconnection, a changed price and a changed quantity. Cancelling an entry takes its children; a partly filled one that is cancelled keeps its child for what was bought, which fired when its condition was moved to a met price (one run out of two didn't fire within its wait). Shares (AAPL) and a future take `DAY` `LMT` and `STP` entries with GTC legs. Still open: what IB says when an entry expires.

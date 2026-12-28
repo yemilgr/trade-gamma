@@ -4,12 +4,12 @@
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A `MKT` `DAY` buy with a price condition on the underlying, `≤` or `≥` by the side of the price; its stop a GTC child
-- [ ] `protective.send` refuses it without its condition; every copy keeps it
-- [ ] Premium and delta at the entry are pure functions, tested for a call and a put, both ways, with their bounds
-- [ ] The ranking, the filters and the strikes offered use the values at the entry; the remembered pick depends on the entry too
-- [ ] The Risk and the Budget size it with those values; the preview gives both the present and the estimated ones
-- [ ] The stop is judged against the drawn entry, not the present price
-- [ ] The account's rows say what a waiting entry waits for
+- [x] A `MKT` `DAY` buy with a price condition on the underlying, `≤` or `≥` by the side of the price; its stop a GTC child
+- [x] `protective.send` refuses it without its condition; every copy keeps it
+- [x] Premium and delta at the entry are pure functions, tested for a call and a put, both ways, with their bounds
+- [x] The ranking, the filters and the strikes offered use the values at the entry; the remembered pick depends on the entry too
+- [x] The Risk and the Budget size it with those values; the preview gives both the present and the estimated ones
+- [x] The stop is judged against the drawn entry, not the present price
+- [x] The account's rows say what a waiting entry waits for

@@ -44,7 +44,7 @@ En la barra del dibujo seleccionado (`DrawingStyleBar`), antes de Duplicate:
 |---|---|---|
 | Entrada | `LMT` si el precio tiene que retroceder hasta ella, `STP` si tiene que romperla | `MKT` de compra con condición de precio del subyacente |
 | Stop | `STP` en el stop del dibujo | Stop del subyacente en el stop del dibujo |
-| Objetivo | `LMT` en el objetivo del dibujo | segunda condición, con «o», en la orden del stop |
+| Objetivo | `LMT` en el objetivo del dibujo | segunda condición, con «o», en la orden del stop (IB lo admite, probado en PAPER el 2026-12-28) |
 | Caducidad | entrada `DAY`, protección `GTC` | igual |
 
 - El lado de la entrada: para un largo, `LMT` con el precio en la entrada o por encima y `STP` por debajo; para un corto, al revés. En opciones, la condición es `≤` o `≥` según el lado en que esté el subyacente.

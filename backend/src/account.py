@@ -491,7 +491,7 @@ class AccountStream:
             # Whether its quantity can be changed (ADR 0019)
             "resizable": resizable(order, self.client_id()),
             # The price of the underlying it stops at (spec 69), {price, above}
-            "underlying_stop": underlying_stop_of(order),
+            "underlying_stop": underlying_stop_of(order, trade.contract.right),
             # The drawing whose price a waiting entry waits for (spec 75)
             "drawing_id": drawing_of(order),
             # The price of the underlying a waiting option buys at, {price, above}
