@@ -655,6 +655,12 @@ class Probe:
             self.heading(f"{name}, at the end")
             for trade in trades:
                 self.told(role_of(trade.order), trade)
+        self.heading("What IB still has of each, after the close")
+        parents = {name: trades[0].order.orderId for name, trades in sent.items()}
+        for name, parent_id in parents.items():
+            self.out(f"- {name}: {await self.still_live(parent_id) or 'nothing'}")
+            for trade in self.resting(parent_id):
+                self.shown(trade)
 
     # --- The end --------------------------------------------------------------
 
