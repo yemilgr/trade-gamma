@@ -14,7 +14,7 @@
 - [ ] A partly filled entry that expires or is cancelled: whether its children stay for what was bought. If they go, the spec needs a rule for it before ticket 02 starts
 - [x] A `DAY` `LMT` and `STP` entry with GTC legs, for shares and for a future
 - [x] An `orderRef` with a mark and a UUID comes back whole
-- [ ] The answer to "do options carry a target?" is written in the spec and ADR 0036
+- [x] The answer to "do options carry a target?" is written in the spec and ADR 0036
 
 ## Comments
 
@@ -71,6 +71,3 @@
 
        caffeinate -i uv run python ../.scratch/75-entrar-desde-un-dibujo/probe_ib_entry_orders.py expire --symbol PYPL
 
-2. Write the answer to "do options carry a target?" in the spec and ADR 0036. So far it is **yes**, so ticket 04 isn't `wontfix`.
-
-2026-12-28: every phase but `expire` has run (`../results/`). Options do carry a target: a sell with two conditions joined by "or" was taken as the child of a buy and fired at the stop and at the target; the first condition's conjunction is the one IB reads. A conditional `DAY` buy with a GTC child waits and buys at the touch. Conditions come back after a reconnection, a changed price and a changed quantity. Cancelling an entry takes its children; a partly filled one that is cancelled keeps its child for what was bought, which fired when its condition was moved to a met price (one run out of two didn't fire within its wait). Shares (AAPL) and a future take `DAY` `LMT` and `STP` entries with GTC legs. Still open: what IB says when an entry expires.
