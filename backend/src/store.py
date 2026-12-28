@@ -823,7 +823,7 @@ class Store:
             found = db.execute(
                 "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
                 " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time),"
-                " MAX(order_ref = 'tk:open'),"
+                " MAX(order_ref = 'tk:open' OR order_ref LIKE 'tk:entry:%'),"
                 # The first of its executions that knows it
                 " (SELECT p.underlying_price FROM fill p WHERE p.order_key = fill.order_key"
                 "  AND p.con_id = fill.con_id AND p.action = fill.action"

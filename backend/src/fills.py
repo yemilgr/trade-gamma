@@ -27,7 +27,7 @@ from .contracts import FutureInfo
 from .answers import answered
 from .ib_conn import ib_end_time
 from .models import ET
-from .orders import OPEN_REF
+from .orders import opens
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -183,7 +183,7 @@ class Fills:
             if (
                 self.underlying_price is not None
                 and fill.contract.secType == "OPT"
-                and ref == OPEN_REF
+                and opens(ref)
                 and not await self.store.has_fill(execution.execId)
             ):
                 underlying = await self._underlying_at((key, fill.contract.conId), fill.contract.symbol, at)

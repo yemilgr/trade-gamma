@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker
+from ib_async import IB, Contract, LimitOrder, MarketOrder, Order, StopOrder, Ticker, Trade
 from pydantic import BaseModel, FiniteFloat, Field, model_validator
 
 from .candles import Interval
@@ -50,12 +50,20 @@ from .options import (
     tally,
     unavailable_measures,
 )
-from .protective import refuse_wrong_side_of_underlying, underlying_stop_order
+from .protective import (
+    ENTRY_REF,
+    drawing_of,
+    entry_ref,
+    refuse_wrong_side_of_underlying,
+    underlying_stop_order,
+)
 from .refused import Refused
 from .sent_bracket import SentBracket
 from .timing import OrderTiming, Timing as _Timing
 
 Side = Literal["long", "short"]
+# Where a waiting entry's price is, of the price now
+EntrySide = Literal["above", "below"]
 
 # How long the lines of the option contracts get to bring their quotes and greeks
 log = logging.getLogger(__name__)
@@ -87,7 +95,9 @@ class OpenRequest(BaseModel):
     ticker's options (always a long position: `side` is ignored), the contract
     the ranking's best unless `con_id` names one, and `underlying_stop` the
     price of the underlying its stop watches, if none, the settings' percent's
-    of the premium (spec 69)."""
+    of the premium (spec 69). With `entry_price`, the price a drawn position
+    enters at (spec 75), the Open waits there with the drawing's stop and target,
+    one per `drawing_id`, and `entry_side` is the one its preview gave."""
 
     symbol: str
     side: Side = "long"
@@ -99,6 +109,9 @@ class OpenRequest(BaseModel):
     underlying_stop: FiniteFloat | None = None
     # A future's from the page: the month it shows (202703), which a roll must not change under it
     contract_month: str | None = None
+    entry_price: FiniteFloat | None = None
+    entry_side: EntrySide | None = None
+    drawing_id: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{1,64}$")
 
 
 class CloseRequest(BaseModel):
@@ -212,6 +225,22 @@ class UnderlyingStop:
 
 
 @dataclass(frozen=True)
+class Wait:
+    """An Open that waits for the price of a drawn entry (spec 75, ADR 0036):
+    where that is, which the price `now` hasn't reached."""
+
+    price: float
+    drawing_id: str
+    now: float
+    # Whether the entry is over the price now
+    above: bool
+
+    @property
+    def side(self) -> EntrySide:
+        return "above" if self.above else "below"
+
+
+@dataclass(frozen=True)
 class Plan:
     """What an Open would send."""
 
@@ -253,6 +282,8 @@ class Plan:
     # far past its trigger the stop's limit is, in %
     session: Session = "open"
     outside_rth_offset: float | None = None
+    # One that waits for a drawn entry (spec 75); None enters at the price now
+    wait: Wait | None = None
 
     @property
     def action(self) -> str:
@@ -273,6 +304,13 @@ class Plan:
             "take_profit_percent": self.take_profit_percent or None,
             "tick": self.tick,
         }
+        if self.wait:
+            told |= {
+                "entry_price": self.wait.price,
+                "entry_side": self.wait.side,
+                "price": self.wait.now,
+                "drawing_id": self.wait.drawing_id,
+            }
         sizing = self.sizing
         if sizing is None:
             return told
@@ -474,6 +512,49 @@ def _loss_on_premium(entry: float, stop: float | None) -> float:
     return round((entry - (stop or 0.0)) * CONTRACT_MULTIPLIER, 2)
 
 
+def _waiting_the_other_way(symbol: str, row: dict, what: str) -> Refused:
+    way = "long" if row["qty"] > 0 else "short"
+    qty = f"{abs(row['qty']):,.0f}"
+    if row["sec_type"] == "OPT":
+        qty += f" {'call' if row['right'] == 'C' else 'put'}{'' if qty == '1' else 's'}"
+    return Refused(
+        f"{symbol}: an entry to go {way} {qty} is waiting; cancel it before opening {what}"
+    )
+
+
+def _wait(
+    request: OpenRequest, symbol: str, entry: float, price: float, stop: float, target: float
+) -> Wait:
+    """The wait for a drawn entry, with the price now. Refused with the entry's
+    stop or target on the wrong side of it, the price past either, or the entry
+    on another side of the price than the preview said. A call is a long, a put
+    a short."""
+    long = request.side == "long" if request.option is None else request.option == "call"
+    side: Side = "long" if long else "short"
+    _refuse_wrong_side(symbol, side, entry, stop)
+    _refuse_losing_target(symbol, side, entry, target)
+    for what, level, past in (("stop", stop, price <= stop), ("target", target, price >= target)):
+        if not long:
+            past = price >= stop if what == "stop" else price <= target
+        if past:
+            raise Refused(f"{symbol}: the price, ${price:,.2f}, is past the {what} ${level:,.2f}")
+    # At the entry a long counts as under it and a short as over: neither waits to break through
+    above = price < entry if long else price <= entry
+    assert request.drawing_id is not None
+    wait = Wait(entry, request.drawing_id, price, above)
+    if request.entry_side not in (None, wait.side):
+        raise Refused(
+            f"{symbol}: the price crossed the entry since the preview; nothing sent, preview again"
+        )
+    return wait
+
+
+def _waiting_type(side: Side, wait: Wait) -> str:
+    """A limit where the price has to come back to the entry, a stop where it
+    has to break through it."""
+    return "STP" if wait.above == (side == "long") else "LMT"
+
+
 def _refuse_losing_target(symbol: str, side: Side, entry: float, target: float | None):
     """Refuse a typed take profit at or short of the entry: it would fill at
     once, at a loss."""
@@ -546,8 +627,14 @@ def leg_prices(
     return stop, target_price(side, entry, stop, config, tick)
 
 
-# The orderRef of an Open's parent order
+# The orderRef of an Open's parent order; one that waits for a drawn entry has
+# its drawing's instead (`protective.entry_ref`)
 OPEN_REF = "tk:open"
+
+
+def opens(ref: str | None) -> bool:
+    """Whether an order with this orderRef is an Open's parent."""
+    return ref == OPEN_REF or (ref or "").startswith(ENTRY_REF)
 
 
 def bracket(ib: IB, plan: Plan) -> list[Order]:
@@ -556,10 +643,12 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
     activates the Bracket at once."""
     if plan.order_type == "MKT":
         parent: Order = MarketOrder(plan.action, plan.quantity)
+    elif plan.order_type == "STP":
+        parent = StopOrder(plan.action, plan.quantity, plan.entry)
     else:
         parent = LimitOrder(plan.action, plan.quantity, plan.entry)
     # Tells the fill marks this order opens a position (not the legs, nor a Close)
-    parent.orderRef = OPEN_REF
+    parent.orderRef = OPEN_REF if plan.wait is None else entry_ref(plan.wait.drawing_id)
     protective = "SELL" if plan.action == "BUY" else "BUY"
     legs: list[Order] = [parent]
     if plan.underlying_stop is not None:
@@ -575,7 +664,8 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
         legs.append(LimitOrder(protective, plan.quantity, plan.take_profit))
     parent.orderId = ib.client.getReqId()
     for leg in legs:
-        leg.tif = "GTC"
+        # A waiting entry lasts the session; what protects it, until cancelled
+        leg.tif = "DAY" if leg is parent and plan.wait else "GTC"
         leg.transmit = False
         if leg is not parent:
             leg.orderId = ib.client.getReqId()
@@ -717,6 +807,8 @@ class Orders:
         timing = OrderTiming(what, self.ib)
         try:
             message = self._account()
+            if request.entry_price is not None and request.entry_side is None:
+                raise Refused("A waiting entry is sent as previewed: preview it first")
             plan = await self._plan(request, message)
             timing.planned()
             if math_line := plan.risk_math():
@@ -754,6 +846,11 @@ class Orders:
         """The rules of an Open of shares, in order, and the plan they leave."""
         config = self.config()
         symbol = request.symbol.strip().upper()
+        if request.entry_price is None:
+            if request.drawing_id is not None or request.entry_side is not None:
+                raise Refused("A drawing's Open needs an entry price")
+        elif request.drawing_id is None:
+            raise Refused("A waiting entry needs the drawing it waits for")
         if is_continuous(symbol):
             return await self._plan_future(request, message, futures_config(config), symbol)
         if request.option is not None:
@@ -773,13 +870,19 @@ class Orders:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         typed_stop = _typed_price(request.stop_price, "Stop price")
         typed_target = _typed_price(request.take_profit_price, "Take profit price")
+        drawn = self._drawn_entry(request, symbol, typed_stop, typed_target, SHARE_TICK)
         blank = request.quantity is None
         risk, budget = self._funds(config, message, blank)
         session: Session = "open" if self._session is None else await self._session()
         # Outside regular hours IB works no market order: the Open is a limit
         # whatever the setting, and its Bracket works then too (spec 66)
         extended = session in EXTENDED
-        entry = await self._entry(contract, request.side, extended)
+        price = await self._entry(contract, request.side, extended)
+        entry = price if drawn is None else drawn
+        wait = None
+        if drawn is not None:
+            assert typed_stop is not None and typed_target is not None
+            wait = _wait(request, symbol, drawn, price, typed_stop, typed_target)
         stop_loss = typed_stop
         if stop_loss is None:
             stop_loss = _percent_leg(
@@ -810,8 +913,11 @@ class Orders:
             take_profit = target_price(request.side, entry, stop_loss, config, SHARE_TICK)
             multiple = (config.order_tp_r or None) if stop_loss is not None else None
             percent = config.order_tp_percent if multiple is None else None
+        order_type = "LMT" if extended else config.order_type
+        if wait:
+            order_type = _waiting_type(request.side, wait)
         return Plan(
-            contract, symbol, request.side, "LMT" if extended else config.order_type,
+            contract, symbol, request.side, order_type,
             entry, sizing.quantity, stop_loss, take_profit,
             stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
             take_profit_percent=percent,
@@ -823,6 +929,7 @@ class Orders:
             sizing=sizing,
             session=session,
             outside_rth_offset=config.order_outside_rth_offset_percent if extended else None,
+            wait=wait,
         )  # fmt: skip
 
     async def _plan_future(
@@ -845,6 +952,7 @@ class Orders:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         typed_stop = _typed_price(request.stop_price, "Stop price", tick)
         typed_target = _typed_price(request.take_profit_price, "Take profit price", tick)
+        drawn = self._drawn_entry(request, symbol, typed_stop, typed_target, tick)
         blank = request.quantity is None
         risk = self._risk(config, message)
         budget = None
@@ -861,7 +969,12 @@ class Orders:
         if (opens := closed_until(info.sessions, now)) is not None:
             opens = opens.astimezone(ET)
             raise Refused(f"{symbol} is closed: it opens {opens:%b} {opens.day}, {opens:%H:%M} ET")
-        entry = await self._future_entry(info.contract, symbol, request.side, info.sessions)
+        price = await self._future_entry(info.contract, symbol, request.side, info.sessions)
+        entry = price if drawn is None else drawn
+        wait = None
+        if drawn is not None:
+            assert typed_stop is not None and typed_target is not None
+            wait = _wait(request, symbol, drawn, price, typed_stop, typed_target)
         stop_loss = typed_stop
         if stop_loss is None:
             stop_loss = _percent_leg(
@@ -889,8 +1002,9 @@ class Orders:
             take_profit = target_price(request.side, entry, stop_loss, config, tick)
             multiple = config.order_tp_r or None
             percent = config.order_tp_percent if multiple is None else None
+        order_type = _waiting_type(request.side, wait) if wait else config.order_type
         return Plan(
-            info.contract, symbol, request.side, config.order_type,
+            info.contract, symbol, request.side, order_type,
             entry, sizing.quantity, stop_loss, take_profit, multiplier,
             stop_loss_percent=config.order_sl_percent if typed_stop is None else None,
             take_profit_percent=percent,
@@ -903,7 +1017,57 @@ class Orders:
             loss_per_contract=loss,
             margin=margin,
             future={"root": root, "contract_month": info.contract_month, "multiplier": multiplier},
+            wait=wait,
         )  # fmt: skip
+
+    def _waiting_entries(self) -> list[Trade]:
+        """This client's entries still waiting at IB, of the connected account."""
+        accounts = self.ib.managedAccounts()
+        account = accounts[0] if accounts else ""
+        return [
+            t
+            for t in self.ib.openTrades()
+            if drawing_of(t.order) is not None and t.order.account in ("", account)
+        ]
+
+    def _drawn_entry(
+        self,
+        request: OpenRequest,
+        symbol: str,
+        stop: float | None,
+        target: float | None,
+        tick: float,
+    ) -> float | None:
+        """The drawn entry on the tick, None for an Open at the price now.
+        Refused without the drawing's stop and target, or while the drawing's
+        entry is waiting already. Whether they're on their sides of it is the
+        caller's to judge."""
+        if request.entry_price is None:
+            return None
+        entry = _typed_price(request.entry_price, "Entry price", tick)
+        if stop is None or target is None:
+            raise Refused("A waiting entry needs a stop and a target")
+        if any(drawing_of(t.order) == request.drawing_id for t in self._waiting_entries()):
+            raise Refused(f"{symbol}: an entry of this drawing is already waiting")
+        return entry
+
+    def _waiting_rows(self) -> list[dict]:
+        """The waiting entries as the holdings they would become, for the rule
+        that refuses an Open the other way (ADR 0036)."""
+        rows = []
+        for trade in self._waiting_entries():
+            left = trade.order.totalQuantity - (trade.orderStatus.filled or 0)
+            if left > 0:
+                rows.append(
+                    {
+                        "symbol": trade.contract.symbol,
+                        "sec_type": trade.contract.secType,
+                        "right": trade.contract.right[:1],
+                        "qty": left if trade.order.action == "BUY" else -left,
+                        "waiting": True,
+                    }
+                )
+        return rows
 
     async def _future_entry(
         self, contract: Contract, symbol: str, side: Side, sessions: list
@@ -990,17 +1154,20 @@ class Orders:
         assert quantity is not None
         return Sizing(quantity, "risk" if dollars else "budget", uncapped, caps, cut)
 
-    @staticmethod
-    def _opposite_future(symbol: str, root: str, side: Side, message: dict):
+    def _opposite_future(self, symbol: str, root: str, side: Side, message: dict):
         """Refuse an Open against a holding of the same product the other way,
         in any month: it's never netted by the app. A stock of the same symbol
         (ES) is another instrument."""
         way = 1 if side == "long" else -1
         against = [
             row
-            for row in message["positions"]
+            for row in [*message["positions"], *self._waiting_rows()]
             if row["sec_type"] == "FUT" and row["symbol"] == root and row["qty"] * way < 0
         ]
+        if held := [row for row in against if not row.get("waiting")]:
+            against = held
+        elif against:
+            raise _waiting_the_other_way(symbol, against[0], side)
         if against:
             # Each month is named, so one the roll left behind is told apart
             months = " and ".join(
@@ -1580,16 +1747,18 @@ class Orders:
         if pnl <= -limit:
             raise Refused(f"Daily Loss Limit reached (day P&L {pnl:.2f} of {-limit:.2f})")
 
-    @staticmethod
-    def _opposite(symbol: str, way: int, what: str, message: dict, *, long_options_ok: bool = False):
+    def _opposite(
+        self, symbol: str, way: int, what: str, message: dict, *, long_options_ok: bool = False
+    ):
         """Refuse an Open against a holding of the same underlying the other
-        way, which would reduce or flip it: that's a Close. `way` is 1 for
+        way, which would reduce or flip it: that's a Close. A waiting entry
+        counts as the holding it would become. `way` is 1 for
         a bet on the underlying rising (shares long, a call bought or a put
         sold) and -1 for one on it falling (shares short, a put bought or a
         call sold); `what` names the Open. With `long_options_ok` (a Buy Call /
         Buy Put) the options held long don't count: a call and a put of one
         underlying, or at other strikes, may be held together."""
-        for row in message["positions"]:
+        for row in [*message["positions"], *self._waiting_rows()]:
             if row["symbol"] != symbol or row["sec_type"] not in ("STK", "OPT"):
                 continue
             if long_options_ok and row["sec_type"] == "OPT" and row["qty"] > 0:
@@ -1598,6 +1767,8 @@ class Orders:
             held_way = held if row["sec_type"] == "STK" or row["right"] == "C" else -held
             if held_way == way:
                 continue
+            if row.get("waiting"):
+                raise _waiting_the_other_way(symbol, row, what)
             qty = abs(row["qty"])
             described = f"{'long' if held > 0 else 'short'} {qty:,.0f}"
             if row["sec_type"] == "OPT":

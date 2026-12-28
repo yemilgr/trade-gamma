@@ -444,6 +444,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "modifiable": False,  # no client id: placed in TWS
         "resizable": False,
         "underlying_stop": None,
+        "drawing_id": None,
     }
 
 

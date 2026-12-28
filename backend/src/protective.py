@@ -16,6 +16,9 @@ CLOSE_REF = "tk:close"
 # The orderRef of an underlying stop: what it's known by, since its type is
 # any market order's
 UNDERLYING_STOP_REF = "tk:underlying-stop"
+# What the orderRef of an entry that waits for a drawn price starts with, the
+# drawing's id after it (spec 75): the app knows it by this after a restart
+ENTRY_REF = "tk:entry:"
 
 Kind = Literal["stop", "trail", "underlying_stop", "take_profit"]
 
@@ -35,9 +38,22 @@ _KIND_OF_OTHERS: dict[str, Kind] = {
 }
 
 
+def entry_ref(drawing_id: str) -> str:
+    """The orderRef of the entry that waits for a drawing's price."""
+    return ENTRY_REF + drawing_id
+
+
+def drawing_of(order: Order) -> str | None:
+    """The drawing whose price an entry waits for, None for any other order."""
+    ref = order.orderRef or ""
+    return ref[len(ENTRY_REF) :] if ref.startswith(ENTRY_REF) else None
+
+
 def kind_of(order: Order) -> Kind | None:
     """What an order on the closing side protects its holding as; None for a
-    Close that rests and for a type the app doesn't place."""
+    Close that rests, a waiting entry and a type the app doesn't place."""
+    if drawing_of(order) is not None:
+        return None
     if order.orderRef == UNDERLYING_STOP_REF:
         return "underlying_stop"
     return None if order.orderRef == CLOSE_REF else _KIND_OF_TYPE.get(order.orderType)
@@ -46,7 +62,10 @@ def kind_of(order: Order) -> Kind | None:
 def kind_of_row(row: dict) -> Kind | None:
     """What an order the account lists protects its holding as, whichever
     application placed it: by its type, so a Close that rests reads as a take
-    profit, but for an underlying stop, which the row tells."""
+    profit, but for an underlying stop, which the row tells, and a waiting
+    entry, which protects nothing."""
+    if row["drawing_id"] is not None:
+        return None
     if row["underlying_stop"]:
         return "underlying_stop"
     return _KIND_OF_TYPE.get(row["type"]) or _KIND_OF_OTHERS.get(row["type"])

@@ -33,6 +33,7 @@ from .protective import (
     Kind,
     at_underlying_price,
     describe_underlying_stop,
+    drawing_of,
     duplicate,
     identity_of,
     kind_of,
@@ -2748,7 +2749,10 @@ def _active_legs(resting: list[Trade], action: str) -> list[Trade]:
     return [
         t
         for t in resting
-        if t.order.action == action and t.order.parentId not in resting_ids
+        if t.order.action == action
+        and t.order.parentId not in resting_ids
+        # A waiting entry the other way protects nothing
+        and drawing_of(t.order) is None
     ]
 
 
