@@ -139,6 +139,7 @@ const CAUSES: Record<InternalsNotice, string> = {
   other_session: 'market data in use by another session',
   disconnected: 'TWS or Gateway disconnected',
   history: "trying IB's history again",
+  silent: 'IB is not sending them',
 }
 
 /** What a minute has of the market, or of each of both. */
@@ -156,6 +157,19 @@ function lacksAll(point: MinutePoint, market: MisMarket): boolean {
   return exchangesOf(point, market).every((exchange) => Object.values(exchange).every((value) => value === null))
 }
 
+/** The internals IB sends nothing of, as the minute shows them: "IB is not sending ADD or VOLD". */
+function notSent(point: MinutePoint, market: MisMarket): string {
+  const lacks = (...fields: (keyof MarketMinute)[]) =>
+    exchangesOf(point, market).some((exchange) => fields.some((field) => exchange[field] === null))
+  const names = [
+    ...(lacks('trin') ? ['TRIN'] : []),
+    ...(lacks('adv', 'dec') ? ['ADD'] : []),
+    ...(lacks('up_vol', 'down_vol') ? ['VOLD'] : []),
+  ]
+  const last = names.pop()
+  return `IB is not sending ${names.length ? `${names.join(', ')} or ${last}` : (last ?? CAUSES.silent)}`
+}
+
 /** What the panel says at now: point is the one the legend reads, with a score or none. */
 function noticeOf({ session, notice, at }: InternalsView, point: MinutePoint | undefined, now: number): string | null {
   const { open, market } = session
@@ -163,12 +177,14 @@ function noticeOf({ session, notice, at }: InternalsView, point: MinutePoint | u
     // Once closed, the day is whole without the backend
     if (notice === null || notice === 'no_backend') return null
     // What IB refuses may be of the other market; gone, or with no history, it left minutes before this one out
+    if (notice === 'silent') return lacksSome(point, market) ? `Some internals missing: ${notSent(point, market)}` : null
     const before = notice === 'disconnected' || notice === 'history'
     return before || lacksSome(point, market) ? `Some internals missing: ${CAUSES[notice]}` : null
   }
   if (point && !lacksAll(point, market)) {
     // Live, they take a moment to come after the open
     if (at === undefined && now < open + MINUTE) return null
+    if (notice === 'silent') return `No score: ${notSent(point, market)}`
     // They're recorded as they come, so a past session's are not IB's to refuse, nor has it a history of them
     const refused = at === undefined && (notice === 'subscription' || notice === 'other_session')
     return `No score without ADD and VOLD${refused ? `: ${CAUSES[notice]}` : ''}`

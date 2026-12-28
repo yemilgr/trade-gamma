@@ -56,6 +56,10 @@ QUIET_SECONDS = 60.0
 # (2026-11-11 to 12-15). How often IB sends one that doesn't change isn't known
 TRIN_QUIET_SECONDS = 1800.0
 
+# How long the TICK comes with nothing of a recorded internal before IB is taken
+# to send none of it: it does that with no error (AD, VOL and TRIN, 2026-12-28)
+SILENT_SECONDS = 300.0
+
 # How long before an index IB didn't place, or refused, is asked for again
 RETRY = timedelta(seconds=60)
 
@@ -102,9 +106,10 @@ Values = dict[tuple[Market, str], float]
 
 # Why some internals are missing: the account has no subscription to the
 # indices' data, another session of its user's is taking the market data (the
-# mobile app, another TWS), IB is down, or a history has to be asked for again
+# mobile app, another TWS), IB is down, it sends nothing of them while the TICK
+# comes, or a history has to be asked for again
 Refusal = Literal["subscription", "other_session"]
-Notice = Literal["disconnected", "history"] | Refusal
+Notice = Literal["disconnected", "history", "silent"] | Refusal
 
 
 class _History(NamedTuple):
@@ -250,6 +255,9 @@ class _Lines:
         if self._opening is not None:
             self._opening.cancel()
         self._retry_at = NEVER
+
+    def holds(self, symbol: str) -> bool:
+        return symbol in self._held
 
     def since(self, symbol: str) -> datetime | None:
         """Since when an index's line is followed without a gap, None if it
@@ -429,6 +437,12 @@ class _Recorder:
                   if minute == at - MINUTE and of[1] != "trin"}
         return before | heard
 
+    def heard_minute(self, of: tuple[Market, str]) -> int | None:
+        """The minute something of a value was last heard in, None if nothing
+        was since IB was last lost."""
+        latest = self._latest.get(of)
+        return None if latest is None else latest[0]
+
     @property
     def first(self) -> int | None:
         """The first minute of today with anything recorded."""
@@ -561,6 +575,10 @@ class Internals:
         self._live: dict[int, Values] = {}
         self._latest: Values = {}
         self._heard_at: dict[tuple[Market, str], datetime] = {}
+        # Since when each market's TICK comes without a break, and the indices
+        # IB was last seen sending nothing of
+        self._ticking: dict[Market, datetime] = {}
+        self._silent: list[str] = []
         # Those gone quiet today, until IB's history has the minutes missed
         self._gaps: set[tuple[Market, str]] = set()
         # What the minute in progress has only from the one before
@@ -665,6 +683,7 @@ class Internals:
         now = self.now()
         self._drop_quiet(now)
         self._turn(now)
+        self._tell_silent()
         self._send_progress(now)
         if (self._lines.up and getattr(self.ib, "upstream_available", True)
                 and _minute_of(now) != self._hours.read_in):
@@ -690,6 +709,8 @@ class Internals:
                 continue
             self._lines.heard(index.symbol)
             if self._hours.open_at(now):
+                if field == "tick" and (index.market, field) not in self._heard_at:
+                    self._ticking[index.market] = now
                 self._latest[index.market, field] = value
                 self._heard_at[index.market, field] = now
                 self._live.setdefault(_minute_of(now), {})[index.market, field] = value
@@ -721,6 +742,37 @@ class Internals:
             if of in self._carried and self._minute is not None:
                 self._carried.discard(of)
                 self._live[self._minute].pop(of, None)
+
+    def _not_sent(self) -> list[str]:
+        """The recorded indices IB sends nothing of while their market's TICK
+        comes."""
+        now = self.now()
+        if not self._hours.open_at(now):
+            return []
+        silent = []
+        for index in RECORDED:
+            if ((index.market, "tick") not in self._heard_at
+                    or not self._recorder.lines.holds(index.symbol)):
+                continue
+            field = next(iter(index.fields.values()))
+            since, lasts = self._ticking[index.market], SILENT_SECONDS
+            minute = self._recorder.heard_minute((index.market, field))
+            if minute is not None and minute >= _minute_of(self._hours.session.start):
+                since = max(since, datetime.fromtimestamp(minute, UTC))
+                # A TRIN can stay as it was
+                lasts = TRIN_QUIET_SECONDS if field == "trin" else SILENT_SECONDS
+            if (now - since).total_seconds() >= lasts:
+                silent.append(index.symbol)
+        return silent
+
+    def _tell_silent(self):
+        """Log which indices IB sends nothing of, as that changes."""
+        silent = self._not_sent()
+        if silent and silent != self._silent:
+            log.warning("IB is sending no %s while the TICK comes", ", ".join(silent))
+        elif self._silent and not silent:
+            log.info("The market internals IB sent nothing of are no longer told")
+        self._silent = silent
 
     def _turn(self, now: datetime):
         """If a minute ended since the last look, send it as it was left and
@@ -833,6 +885,8 @@ class Internals:
         for why in ("other_session", "subscription"):
             if why in refused:
                 return why
+        if day == self._hours.day and self._not_sent():
+            return "silent"
         return "history" if any(self._broken(index, day) for index in STREAMED) else None
 
     def _broken(self, index: InternalIndex, day: date | None) -> bool:

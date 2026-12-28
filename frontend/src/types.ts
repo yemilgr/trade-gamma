@@ -431,9 +431,10 @@ export type MarketMinute = {
 export type InternalMinute = { time: number; NYSE: MarketMinute; NASDAQ: MarketMinute }
 
 // Why internals are missing: no market data subscription for them, another session of the user's taking the
-// market data (the mobile app, another TWS), no IB, or a history that failed or lacks minutes the feed missed,
+// market data (the mobile app, another TWS), no IB, IB sending nothing of them with no error while the TICK
+// comes, or a history that failed or lacks minutes the feed missed,
 // which IB is asked for again
-export type InternalsNotice = 'subscription' | 'other_session' | 'disconnected' | 'history'
+export type InternalsNotice = 'subscription' | 'other_session' | 'disconnected' | 'history' | 'silent'
 
 // GET /api/internals: a regular session's, open and close its bounds (a half day closes at 13:00)
 export type Internals = {

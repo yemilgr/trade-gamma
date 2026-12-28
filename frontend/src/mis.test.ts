@@ -266,6 +266,15 @@ describe('the notice', () => {
     )
   })
 
+  it('names what IB sends nothing of while the TICK comes', () => {
+    const tick = [minute(150, { tick: 720 })]
+    expect(notice({ notice: 'silent' }, tick)).toBe('No score: IB is not sending TRIN, ADD or VOLD')
+    const scoring = [minute(150, { ...whole, trin: null })]
+    expect(notice({ notice: 'silent' }, scoring)).toBe('Some internals missing: IB is not sending TRIN')
+    // What isn't sent may be of the other market
+    expect(notice({ notice: 'silent' }, [minute(150, whole)])).toBeNull()
+  })
+
   it('says a history is missing however whole the last minute is: it lacks those before', () => {
     const missing = "Some internals missing: trying IB's history again"
     expect(notice({ notice: 'history' }, [minute(150, whole)])).toBe(missing)

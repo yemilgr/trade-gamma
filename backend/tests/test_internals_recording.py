@@ -558,3 +558,76 @@ async def test_watching_trin_shares_the_recorders_line(internals, ib):
     assert ib.market_data["TRIN-NYSE"].last == 1.25
     internals.unwatch(listener)
     assert "TRIN-NYSE" in ib.market_data
+
+
+# What IB sends nothing of, with no error
+
+
+async def ticking(internals: Internals, ib, clock, minutes: float, **others):
+    """The TICK of both markets comes every 30 s, and `others` with it: the
+    values of each index by its symbol's kind."""
+    for value in range(int(minutes * 2)):
+        clock.advance(30)
+        for suffix in ("NYSE", "NASD"):
+            ib.tick(f"TICK-{suffix}", last=float(value))
+            for kind, sent in others.items():
+                ib.tick(f"{kind}-{suffix}", **sent)
+        await internals.look()
+
+
+async def test_nothing_of_add_vold_and_trin_while_the_tick_comes_is_a_notice(
+    internals, ib, clock, caplog
+):
+    heard = []
+    internals.watch(heard.append)
+    await until(lambda: len(ib.market_data) == 8)
+
+    await ticking(internals, ib, clock, 4.5)
+    assert heard[-1]["notice"] is None
+
+    await ticking(internals, ib, clock, 1.5)
+    assert heard[-1]["notice"] == "silent"
+    assert (await internals.session())["notice"] == "silent"
+    [warning] = [w for w in warnings(caplog) if "IB is sending no" in w]
+    assert "AD-NYSE" in warning and "VOL-NASD" in warning and "TRIN-NYSE" in warning
+
+    both = {"bid": 844.0, "ask": 1896.0}
+    await ticking(internals, ib, clock, 1, AD=both, VOL=both, TRIN={"last": 0.9})
+    assert heard[-1]["notice"] is None
+
+
+async def test_one_that_stops_coming_is_the_notice_too(internals, ib, clock):
+    heard = []
+    internals.watch(heard.append)
+    await until(lambda: len(ib.market_data) == 8)
+    both = {"bid": 844.0, "ask": 1896.0}
+    await ticking(internals, ib, clock, 1, AD=both, VOL=both, TRIN={"last": 0.9})
+
+    # A TRIN can stay as it was far longer than an ADD or a VOLD
+    await ticking(internals, ib, clock, 7, VOL=both)
+
+    assert heard[-1]["notice"] == "silent"
+
+
+async def test_a_trin_that_stays_as_it_was_is_not_one_that_isnt_sent(internals, ib, clock):
+    heard = []
+    internals.watch(heard.append)
+    await until(lambda: len(ib.market_data) == 8)
+    both = {"bid": 844.0, "ask": 1896.0}
+    await ticking(internals, ib, clock, 1, AD=both, VOL=both, TRIN={"last": 0.9})
+
+    await ticking(internals, ib, clock, 10, AD=both, VOL=both)
+
+    assert heard[-1]["notice"] is None
+
+
+async def test_with_no_tick_either_it_is_not_said_of_the_others(internals, ib, clock):
+    heard = []
+    internals.watch(heard.append)
+    await until(lambda: len(ib.market_data) == 8)
+
+    for _ in range(12):
+        clock.advance(30)
+        await internals.look()
+
+    assert internals._notice(THURSDAY) is None
