@@ -549,6 +549,7 @@ class Probe:
         if found is None:
             return
         parent, child = found
+        stock = await self.underlying()
         self.heading("Cancelling the rest of a partly filled entry")
         await self.cancel(parent)
         await self.sleep(5)
@@ -558,6 +559,22 @@ class Probe:
         self.out(f"- still live at IB: {left or 'none'}")
         for trade in self.resting(parent.order.orderId):
             self.shown(trade)
+            await self.check_it_fires(trade, stock)
+
+    async def check_it_fires(self, child: Trade, stock: Contract):
+        """Whether a child left by its entry still works, or is only shown as
+        live: its stop is moved to where the underlying already is."""
+        self.heading("Moving the child's stop to a price already met")
+        self.told("the child, before", child)
+        spot = await self.price(stock)
+        order = protective.duplicate(child.order)
+        order.transmit = True
+        # A call's: the stop is the condition under
+        stop = next(c for c in order.conditions if not c.isMore)
+        stop.price = priced(stock, spot * (1 + FAR))
+        trade = self.place(child.contract, order)
+        fired = await self.settle(trade, 20)
+        self.told("it FIRED: the child works" if fired else "it did NOT fire", trade)
 
     async def expire(self):
         stock = await self.underlying()
