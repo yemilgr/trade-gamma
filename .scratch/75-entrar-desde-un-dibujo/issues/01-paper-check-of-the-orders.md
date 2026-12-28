@@ -10,7 +10,7 @@
 - [x] Which condition's conjunction IB reads, and the order in which it gives the two back
 - [x] A conditional `MKT` `DAY` buy with that GTC child: it waits, buys at the touch, and the child is active after it
 - [x] The conditions of both come back after a restart and survive a changed price and a changed quantity
-- [ ] When the entry is cancelled, or expires at the end of the session, its children go too. Written down: what IB says when it expires
+- [x] When the entry is cancelled, or expires at the end of the session, its children go too. Written down: what IB says when it expires
 - [ ] A partly filled entry that expires or is cancelled: whether its children stay for what was bought. If they go, the spec needs a rule for it before ticket 02 starts
 - [x] A `DAY` `LMT` and `STP` entry with GTC legs, for shares and for a future
 - [x] An `orderRef` with a mark and a UUID comes back whole
@@ -18,7 +18,7 @@
 
 ## Comments
 
-2026-12-28, in PAPER, in regular hours, with [`../probe_ib_entry_orders.py`](../probe_ib_entry_orders.py). What each run printed is in `../results/` (not in git). **Left: the `expire` phase**, which answers the two unticked boxes about expiry.
+2026-12-28, in PAPER, in regular hours, with [`../probe_ib_entry_orders.py`](../probe_ib_entry_orders.py). What each run printed is in `../results/` (not in git). **Left: a partly filled entry that expires** (see "The `expire` run").
 
 ### What was tested
 
@@ -30,7 +30,7 @@
 | `entries` | AAPL, NNQH7 | answered. A first run with SPY shares was rejected |
 | `partial` | PYPL call | three partial fills, after two runs that got none |
 | `modify` | SPY call | the control of `partial`'s last step |
-| `expire` | | **not run** |
+| `expire` | PYPL, NNQH7 | run at 15:32 ET. The partly filled option filled whole at 15:49 |
 
 ### What IB answered
 
@@ -59,15 +59,29 @@
 - This PAPER account can't buy SPY shares (error 201, no KID under MiFID). SPY options and single stocks are fine.
 - IB lists Flex options (`2SPY`) under `SMART` too, and rejects their orders: the option chain is the one whose trading class is the ticker's.
 
+### The `expire` run
+
+- All three unfilled entries ended `Cancelled`, with error 202 "Order Canceled - reason:" and an empty reason, and nothing of theirs was left at IB.
+
+| Entry | Entry cancelled (ET) | Its children cancelled (ET) |
+|---|---|---|
+| Shares (`LMT`, no `outsideRth`) | 16:00:14 | 16:33:30 |
+| Conditional option | 16:30:34 | 16:30:34 |
+| Future | 17:02 | 17:02 |
+
+- For 33 minutes the shares' stop and target stayed `PreSubmitted` with their entry already cancelled.
+- The partly filled option (BUY 100) filled whole, so its expiry wasn't seen. Its child read 1 while 1 was filled and 100 at the end. It stayed as a `GTC` sell until the probe cancelled it.
+
 ### Not tested
 
+- A partly filled entry that **expires**.
 - A partly filled entry of **shares or a future**, and its legs.
+- An expiry of shares with `outsideRth`.
 - A restart of TWS: "after a restart" was the script reconnecting, as the app's restart would.
 - Anything in LIVE.
 
 ### Still to do
 
-1. Run `expire` around 15:00 ET (it waits until 17:15 ET), from `backend/`:
+1. Run `expire` again about 15:55 ET, so the partly filled entry has less time to fill whole, from `backend/`:
 
        caffeinate -i uv run python ../.scratch/75-entrar-desde-un-dibujo/probe_ib_entry_orders.py expire --symbol PYPL
-

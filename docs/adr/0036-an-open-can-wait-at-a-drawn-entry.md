@@ -34,4 +34,5 @@ Every Open enters at the live price. The user plans on the chart with a long or 
 - A `LMT` can be touched and not fill, and a `STP` can fill past the entry. A gap can fill an entry with the price already past its stop, which then sells at once.
 - BE Stop and BE Trail replace an option's stop, and the target goes with it: the app says so first. A trail on the underlying moves only the stop's condition and keeps the target.
 - **Checked in PAPER** (spec 75, ticket 01, 2026-12-28): two conditions joined by "or", a conditional `DAY` buy with a GTC child, that the conditions survive a changed price, a changed quantity and a reconnection, that cancelling an entry takes its children, and that a partly filled one cancelled keeps its child, which still works.
-- **Not checked**: what IB says and does when an entry **expires** at the end of the session.
+- **Checked in PAPER** (the same day): an entry that **expires** unfilled is `Cancelled` with error 202 and no reason, and its children go with it: a conditional option at 16:30 ET with its child, a future at 17:02 with its legs, shares without `outsideRth` at 16:00 and their legs only at 16:33, listed `PreSubmitted` until then.
+- **Not checked**: a **partly filled** entry that expires, and an entry of shares with `outsideRth`.
