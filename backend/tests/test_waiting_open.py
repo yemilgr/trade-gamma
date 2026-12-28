@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 from conftest import make_trade
-from ib_async import LimitOrder, Stock
+from ib_async import LimitOrder, Stock, StopOrder
 from test_futures_open import quote, trading  # noqa: F401 - `trading` is a fixture
 from test_orders import SPY, TRADING, account_of, paper_account, wait_for, with_trading
 
@@ -316,3 +316,55 @@ def test_the_account_s_rows_say_which_drawing_waits(client, ib):
 
     assert rows()["LMTBUY"]["drawing_id"] == DRAWING
     assert rows()["STPSELL"]["drawing_id"] is None
+
+
+# --- Closing a holding beside a waiting entry -----------------------------------
+
+STAYS = "The waiting entry to buy 10 SPY stays"
+
+
+def held_with_stop(ib, client, quantity=100):
+    """Shares held with their stop, and a waiting entry adding to them."""
+    assert place(client).status_code == 200
+    entry, *legs = ib.my_trades
+    spy = entry.contract
+    ib.set_holding(spy, quantity, market_price=100.0, average_cost=95.0)
+    stop = ib.rest(spy, StopOrder("SELL", quantity, 94.0, tif="GTC"))
+    return stop, entry, legs
+
+
+def close(client, ib, quantity=100, **body):
+    con_id = ib.my_trades[0].contract.conId
+    response = client.post(f"/api/close/{con_id}", json={"quantity": quantity, **body})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("body", [{}, {"half": True}])
+def test_a_close_leaves_a_waiting_entry_and_says_so(client, ib, body):
+    stop, entry, legs = held_with_stop(ib, client)
+
+    done = close(client, ib, **body)
+
+    assert done["notice"] == STAYS
+    assert not any(trade.isDone() for trade in (entry, *legs))
+    assert [o.orderId for o in ib.cancelled] == ([] if body else [stop.order.orderId])
+    assert [o.totalQuantity for o in (entry.order, *(leg.order for leg in legs))] == [10, 10, 10]
+
+
+def test_one_partly_filled_is_cancelled_with_the_holding(client, ib):
+    stop, entry, legs = held_with_stop(ib, client)
+    entry.orderStatus.filled = 4
+
+    done = close(client, ib)
+
+    assert done.get("notice") is None
+    assert all(trade.isDone() for trade in (stop, entry, *legs))
+
+
+def test_a_close_with_no_waiting_entry_has_no_notice(client, ib):
+    ib.set_holding(SPY, 100, market_price=100.0, average_cost=95.0)
+
+    response = client.post(f"/api/close/{SPY.conId}", json={"quantity": 100})
+
+    assert response.json().get("notice") is None

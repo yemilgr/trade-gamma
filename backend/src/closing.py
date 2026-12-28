@@ -277,8 +277,9 @@ class Closer:
     ) -> dict:
         """Close the holding (or half of it, rounded up) at market, or shares
         outside regular hours at a limit past the quote (spec 66), which can
-        rest: `filled` tells and `notice` says so. `quantity` is the signed
-        holding the trader confirmed. One at a time per holding: another
+        rest: `filled` tells and `notice` says so, as it does of an entry that
+        waits on the same contract, which a Close leaves (spec 75). `quantity`
+        is the signed holding the trader confirmed. One at a time per holding: another
         meanwhile is refused."""
         if con_id in self._closing:
             raise Refused("This holding is already being closed: wait for IB to answer")
@@ -304,6 +305,7 @@ class Closer:
         size = abs(int(quantity))
         before = self._executed(contract)
         await self._refuse_if_outside_legs(contract, action, name)
+        stays = self._waiting_stays(contract, name)
         # Priced before any order is cancelled: with no price nothing is touched
         extended = await self._extended(contract)
         limit = None
@@ -358,14 +360,16 @@ class Closer:
         if shrunk:
             self._watch_half(contract, trade, quantity, name)
         done = {"action": action, "quantity": amount, "order_id": trade.order.orderId}
+        if stays:
+            done["notice"] = stays
         future = self._futures.get(contract.conId)
         opens = future and closed_until(future.sessions, self.now())
         if opens:
-            return done | {
-                "filled": False,
-                "notice": f"{label} {name}: {action.lower()} {amount:,} waits for the market to open "
-                f"({opens.astimezone(ET):%a %H:%M} ET). What it closes has no stop meanwhile",
-            }
+            waits = (
+                f"{label} {name}: {action.lower()} {amount:,} waits for the market to open "
+                f"({opens.astimezone(ET):%a %H:%M} ET). What it closes has no stop meanwhile"
+            )
+            return done | {"filled": False, "notice": _joined(waits, stays)}
         if limit is None:
             return done
         await self._wait_until(
@@ -386,7 +390,7 @@ class Closer:
                 f"({EXTENDED[extended]}) has not filled yet. What it closes has no stop "
                 "meanwhile: close again to reprice it, or cancel it in Orders"
             )
-        return done | {"limit": limit, "filled": filled, "notice": notice}
+        return done | {"limit": limit, "filled": filled, "notice": _joined(notice, stays)}
 
     async def _extended(self, contract) -> Session | None:
         """The pre-market or the post-market if that's where the market is and
@@ -2531,10 +2535,39 @@ class Closer:
         anything since `before`, what `_executed` said then."""
         return any(filled > before.get(key, 0) for key, filled in self._executed(contract).items())
 
+    def _kept_entries(self, contract) -> list[Trade]:
+        """The entries waiting on the contract with nothing filled, and their
+        legs, which a Close leaves: a plan of its own, protecting nothing held
+        (spec 75). One partly filled goes, as its legs protect what is sold."""
+        resting = self._resting(contract)
+        entries = {
+            (t.order.clientId, t.order.orderId): t
+            for t in resting
+            if drawing_of(t.order) is not None and not t.orderStatus.filled
+        }
+        return [
+            t
+            for t in resting
+            if (t.order.clientId, t.order.orderId) in entries
+            or (t.order.clientId, t.order.parentId) in entries
+        ]
+
+    def _waiting_stays(self, contract, name: str) -> str | None:
+        """What a Close says of the entries it leaves waiting, None with none."""
+        entries = [t.order for t in self._kept_entries(contract) if drawing_of(t.order) is not None]
+        if not entries:
+            return None
+        return ". ".join(
+            f"The waiting entry to {order.action.lower()} {order.totalQuantity:,.0f} {name} stays"
+            for order in entries
+        )
+
     async def _cancel_bracket(self, contract, name: str):
         """Cancel the holding's resting legs first: a stop left behind would
-        open the position again, reversed, when triggered."""
-        bracket = self._resting(contract)
+        open the position again, reversed, when triggered. A waiting entry
+        with nothing filled stays."""
+        kept = self._kept_entries(contract)
+        bracket = [t for t in self._resting(contract) if t not in kept]
         for trade in bracket:
             self.ib.cancelOrder(trade.order)
             log.info("Cancelling %s [%s] on %s", trade.order.orderType, trade.order.orderId, name)
@@ -2697,6 +2730,11 @@ _NOUNS = _LABELS | {"underlying_stop": "underlying stop"}
 def _price_text(price: float, tick: float) -> str:
     """A price as a message writes it: to the cent, or the decimals of a finer tick."""
     return f"{price:,.{max(2, decimals(tick, SENT_DECIMALS))}f}"
+
+
+def _joined(*notices: str | None) -> str | None:
+    """The notices there are as one, None with none."""
+    return ". ".join(n for n in notices if n) or None
 
 
 def _name(contract) -> str:

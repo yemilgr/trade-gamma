@@ -15,6 +15,7 @@ Every Open enters at the live price. The user plans on the chart with a long or 
 - The backend cancels a waiting entry when the price reaches the stop or the target first, and all of them when the Daily Loss Limit is reached. It never cancels one that has partly filled, whose stop could go with it.
 - The drawing is only the template. Once sent, moving or deleting it changes no order; a drawing has one waiting entry at most.
 - A waiting entry counts as the holding it would become in the rule that refuses opposite Opens (0006).
+- A Close or Close Half of the same contract **leaves it**, with its legs, and says so: it is a plan of its own, not the holding's protection. One already partly filled is cancelled by a full Close, as its legs protect what is being sold.
 - **A conditional buy is never sent, changed or sent again without its condition**: without it, it buys at once.
 
 ## Considered options

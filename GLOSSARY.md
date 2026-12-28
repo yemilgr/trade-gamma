@@ -404,7 +404,7 @@ Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones y en f
 _Evitar_: comprar, vender, posición (que es el plan dibujado), operación (que es una ejecución de la cinta), trade
 
 **Entrada en espera (Waiting Entry)**:
-Una Apertura enviada desde una posición dibujada que todavía no se ha ejecutado, porque espera a que el precio del subyacente toque la entrada del dibujo. Toma de él sus precios al enviarse y desde entonces es independiente: mover o borrar el dibujo no la cambia. Caduca al final de la sesión y se cancela antes si el precio toca el stop o el objetivo sin haber entrado, o si se alcanza el Límite de pérdida diaria. Hay una como mucho por dibujo.
+Una Apertura enviada desde una posición dibujada que todavía no se ha ejecutado, porque espera a que el precio del subyacente toque la entrada del dibujo. Toma de él sus precios al enviarse y desde entonces es independiente: mover o borrar el dibujo no la cambia. Caduca al final de la sesión y se cancela antes si el precio toca el stop o el objetivo sin haber entrado, o si se alcanza el Límite de pérdida diaria. Hay una como mucho por dibujo. Cerrar una tenencia del mismo contrato no la cancela.
 _Evitar_: posición pendiente, orden del dibujo, Bracket pendiente (que aún no se ha enviado)
 
 **Cierre (Close)**:

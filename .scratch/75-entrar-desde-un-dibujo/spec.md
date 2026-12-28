@@ -79,6 +79,7 @@ pérdida por contrato = min(|delta en la entrada| × |entrada − stop|, prima e
 | El precio toca el stop o el objetivo antes de entrar | la cancela y avisa |
 | Se alcanza el Límite de pérdida diaria | cancela todas las entradas en espera y avisa; no toca ninguna protección de una tenencia |
 | Se ha ejecutado en parte | no la cancela nunca |
+| Close o Close Half de una tenencia del mismo contrato | la deja, con su stop y su objetivo, y el aviso lo dice; si ya se ejecutó en parte, un Close entero la cancela |
 | App cerrada o sin conexión | nada; al volver mira el precio de entonces, no lo que pasó entre medias |
 | Fin de la sesión | la cancela IB; no se avisa como un error |
 | El usuario mueve o borra el dibujo | nada |
