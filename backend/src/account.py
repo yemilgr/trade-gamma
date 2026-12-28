@@ -14,7 +14,7 @@ from .closing import modifiable, resizable
 from .contracts import FutureInfo
 from .futures import EXCHANGES, SUFFIX
 from .models import ET, multiplier
-from .protective import drawing_of, underlying_stop_of
+from .protective import drawing_of, underlying_stop_of, waits_for
 from .streams import Listener
 
 log = logging.getLogger(__name__)
@@ -494,6 +494,8 @@ class AccountStream:
             "underlying_stop": underlying_stop_of(order),
             # The drawing whose price a waiting entry waits for (spec 75)
             "drawing_id": drawing_of(order),
+            # The price of the underlying a waiting option buys at, {price, above}
+            "waits_for": waits_for(order),
         }
 
     def _sync_singles(self):

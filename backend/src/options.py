@@ -7,7 +7,7 @@ the contracts' lines and acts on what this decides, and the manual selection
 import math
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isnan, log
 from statistics import mean
 from typing import NamedTuple
@@ -42,6 +42,9 @@ class Opt:
     delta: float
     gamma: float
     iv: float
+    # What the premium is estimated to be with the underlying at a drawn entry
+    # (`at_entry`), the quote and so the spread still those of now
+    estimate: float | None = None
 
     @property
     def mid(self) -> float:
@@ -70,6 +73,19 @@ def opt_of(ticker: Ticker) -> Opt:
         gamma=num(greeks.gamma) if greeks else 0.0,
         iv=num(greeks.impliedVol) if greeks else 0.0,
     )
+
+
+def at_entry(op: Opt, move: float) -> Opt:
+    """op as it is estimated with the underlying `move` dollars from where it is
+    (spec 75): its premium by delta and gamma, a tick at least, and its delta,
+    which stays within 0 and 1 for a call and -1 and 0 for a put. One with no
+    quote is left as it is."""
+    if op.mid <= 0:
+        return op
+    premium = op.mid + op.delta * move + op.gamma * move**2 / 2
+    low, high = (-1.0, 0.0) if op.contract.right[:1] == "P" else (0.0, 1.0)
+    delta = min(max(op.delta + op.gamma * move, low), high)
+    return replace(op, delta=delta, estimate=max(premium, 0.01))
 
 
 @dataclass(frozen=True)
@@ -132,7 +148,8 @@ def reject_reason(op: Opt, budget: float | None, criteria: Criteria) -> str | No
     if abs(op.delta) < criteria.min_abs_delta:
         return f"delta {abs(op.delta):.2f} < {criteria.min_abs_delta:.2f}"
     if budget is not None:
-        cost = op.ask * CONTRACT_MULTIPLIER
+        ask = op.ask if op.estimate is None else op.estimate + op.spread / 2
+        cost = ask * CONTRACT_MULTIPLIER
         if cost > budget:
             return f"budget ${cost:,.0f} > ${budget:,.0f}"
     return None

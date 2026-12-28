@@ -85,6 +85,14 @@ def underlying_stop_order(
     regular hours, when the option trades."""
     order = MarketOrder(action, quantity)
     order.orderRef = UNDERLYING_STOP_REF
+    return wait_for_underlying(order, price, underlying, above)
+
+
+def wait_for_underlying(
+    order: Order, price: float, underlying: Contract, above: bool
+) -> Order:
+    """The order, held back at IB until `underlying` is at or past `price` (over
+    it with `above`, else under it), in regular hours."""
     order.conditions = [
         PriceCondition(
             isMore=above, price=price, conId=underlying.conId, exch=underlying.exchange
@@ -92,6 +100,16 @@ def underlying_stop_order(
     ]
     order.conditionsIgnoreRth = False
     return order
+
+
+def waits_for(order: Order) -> dict | None:
+    """The price of the underlying a waiting entry buys at and whether it waits
+    for it `above`; None for any other order, an entry at its own price
+    included."""
+    condition = _price_condition(order)
+    if drawing_of(order) is None or condition is None:
+        return None
+    return {"price": condition.price, "above": condition.isMore}
 
 
 def _price_condition(order: Order) -> PriceCondition | None:
@@ -146,8 +164,15 @@ def describe_underlying_stop(contract: Contract, order: Order) -> str:
 
 
 def refuse_unconditioned(order: Order):
-    """Refuse an underlying stop that has lost its condition: sent, it would
-    sell at once."""
+    """Refuse an underlying stop, or a conditional buy, that has lost its
+    condition: sent, it would trade at once."""
+    # A waiting entry at market is always one that waits for its underlying
+    conditional = drawing_of(order) is not None and order.orderType == "MKT"
+    if conditional and _price_condition(order) is None:
+        raise Refused(
+            "A conditional buy without its condition would buy at once: it was not sent; "
+            "check the order in TWS"
+        )
     if order.orderRef == UNDERLYING_STOP_REF and _price_condition(order) is None:
         raise Refused(
             "An underlying stop without its condition would sell at once: it was not sent; "

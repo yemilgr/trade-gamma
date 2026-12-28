@@ -38,6 +38,7 @@ from .options import (
     CONTRACT_MULTIPLIER,
     Criteria,
     Opt,
+    at_entry,
     criteria_of,
     iv_capped,
     on_tick,
@@ -56,6 +57,7 @@ from .protective import (
     entry_ref,
     refuse_wrong_side_of_underlying,
     underlying_stop_order,
+    wait_for_underlying,
 )
 from .refused import Refused
 from .sent_bracket import SentBracket
@@ -97,7 +99,8 @@ class OpenRequest(BaseModel):
     price of the underlying its stop watches, if none, the settings' percent's
     of the premium (spec 69). With `entry_price`, the price a drawn position
     enters at (spec 75), the Open waits there with the drawing's stop and target,
-    one per `drawing_id`, and `entry_side` is the one its preview gave."""
+    one per `drawing_id`, and `entry_side` is the one its preview gave; an
+    option's entry and target are prices of the underlying, as its stop."""
 
     symbol: str
     side: Side = "long"
@@ -112,6 +115,7 @@ class OpenRequest(BaseModel):
     entry_price: FiniteFloat | None = None
     entry_side: EntrySide | None = None
     drawing_id: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{1,64}$")
+    underlying_target: FiniteFloat | None = None
 
 
 class CloseRequest(BaseModel):
@@ -221,7 +225,11 @@ class UnderlyingStop:
     underlying: Contract
     # Whether it waits for the underlying over the price (a put's)
     above: bool
+    # Where the loss at the stop is reckoned from: the underlying now, or the
+    # drawn entry of one that waits
     spot: float
+    # And the drawing's target, of one that waits
+    target: float | None = None
 
 
 @dataclass(frozen=True)
@@ -325,10 +333,12 @@ class Plan:
         }
         if self.option:
             stop = self.underlying_stop
+            if self.wait:
+                told["underlying_target"] = stop and stop.target
             return told | self.iv | {
                 "option": self.option,
                 "underlying_stop": stop and stop.price,
-                "spot": stop and stop.spot,
+                "spot": self.wait.now if self.wait else stop and stop.spot,
                 "loss_per_contract": self.loss_per_contract,
             }
         if self.future:
@@ -649,6 +659,10 @@ def bracket(ib: IB, plan: Plan) -> list[Order]:
         parent = LimitOrder(plan.action, plan.quantity, plan.entry)
     # Tells the fill marks this order opens a position (not the legs, nor a Close)
     parent.orderRef = OPEN_REF if plan.wait is None else entry_ref(plan.wait.drawing_id)
+    if plan.wait and plan.underlying_stop is not None:
+        # An option's: bought at market once its underlying is at the entry
+        stop = plan.underlying_stop
+        wait_for_underlying(parent, plan.wait.price, stop.underlying, plan.wait.above)
     protective = "SELL" if plan.action == "BUY" else "BUY"
     legs: list[Order] = [parent]
     if plan.underlying_stop is not None:
@@ -851,6 +865,10 @@ class Orders:
                 raise Refused("A drawing's Open needs an entry price")
         elif request.drawing_id is None:
             raise Refused("A waiting entry needs the drawing it waits for")
+        if request.underlying_target is not None and (
+            request.option is None or request.entry_price is None
+        ):
+            raise Refused("A target of the underlying is for a waiting Open of options only")
         if is_continuous(symbol):
             return await self._plan_future(request, message, futures_config(config), symbol)
         if request.option is not None:
@@ -1261,6 +1279,9 @@ class Orders:
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
         typed_stop = _typed_price(request.underlying_stop, "Underlying stop")
+        typed_target = _typed_price(request.underlying_target, "Underlying target")
+        drawn = self._drawn_entry(request, symbol, typed_stop, typed_target, SHARE_TICK)
+        put = request.option == "put"
         blank = request.quantity is None
         risk, budget = self._funds(config, message, blank)
         try:
@@ -1268,27 +1289,57 @@ class Orders:
         except ValueError as error:
             raise Refused(str(error)) from None
         timing = _Timing(f"option plan {symbol} {request.option}")
+        spot: float | None = None
+        wait: Wait | None = None
+
+        async def judge_stop() -> float:
+            """The underlying's price now, the typed or drawn stop judged by
+            it, or by the drawn entry."""
+            nonlocal wait
+            assert typed_stop is not None
+            price = await self._spot(contract)
+            if drawn is None:
+                refuse_wrong_side_of_underlying(symbol, put, price, typed_stop)
+            else:
+                assert typed_target is not None
+                refuse_wrong_side_of_underlying(symbol, put, drawn, typed_stop)
+                wait = _wait(request, symbol, drawn, price, typed_stop, typed_target)
+            return price
+
         # A typed stop is judged before a contract is looked for
-        spot = None
         if typed_stop is not None:
-            spot = await self._spot(contract)
+            spot = await judge_stop()
             timing.stage("spot")
-            refuse_wrong_side_of_underlying(symbol, request.option == "put", spot, typed_stop)
         # What the choice depends on: the same key, the same contract
         key = (
             symbol, request.option, message["mode"], config.opt_min_volume, config.opt_min_delta,
             config.opt_target_delta, config.opt_num_strikes, config.opt_allow_0dte,
             # The Risk leaves contracts out by what they lose at the stop
             risk and (risk["percent"], typed_stop, config.order_sl_percent),
+            # The values a waiting one is chosen by are those at its entry
+            drawn,
         )  # fmt: skip
         index = symbol in INDICES
 
+        def seen(op: Opt) -> Opt:
+            """A contract as it is chosen and sized: as quoted now, or, of one
+            that waits, as estimated with the underlying at the entry."""
+            if drawn is None:
+                return op
+            assert spot is not None
+            return at_entry(op, drawn - spot)
+
+        def premium_of(op: Opt) -> float:
+            return _option_price(op.mid if op.estimate is None else op.estimate, index)
+
         def loss_of(op: Opt) -> float:
             """What a contract quoted so loses at its stop."""
-            entry = _option_price(op.mid, index)
+            op = seen(op)
+            entry = premium_of(op)
             if typed_stop is not None:
                 assert spot is not None
-                return _loss_at_underlying(entry, round(op.delta, 4), spot, typed_stop)
+                reckoned_from = spot if drawn is None else drawn
+                return _loss_at_underlying(entry, round(op.delta, 4), reckoned_from, typed_stop)
             try:
                 percent = config.order_sl_percent
                 tick = option_tick(entry, index)
@@ -1299,7 +1350,10 @@ class Orders:
 
         def reject(op: Opt) -> str | None:
             """Why the filters, the Risk's among them, leave a contract out."""
-            reason = reject_reason(op, budget, criteria)
+            reason = reject_reason(seen(op), budget, criteria)
+            # Without it there is no estimate
+            if reason is None and drawn is not None and not op.gamma:
+                reason = "gamma missing"
             if reason is None and blank and risk:
                 reason = risk_reason(loss_of(op), risk["dollars"])
             return reason
@@ -1308,8 +1362,10 @@ class Orders:
         # choice picked, if recent, is quoted again
         picked = None if request.con_id is not None else self._pick(key)
         offered: list[Contract] = []
+        # The strikes offered are those around a waiting one's entry
+        around = spot if drawn is None else drawn
         if picked is None:
-            offered = await self._offered(contract, request, config, timing, spot)
+            offered = await self._offered(contract, request, config, timing, around)
         # The IV filter, for a remembered pick too (a cap may have been set
         # since), and before any quote: IB can take 30 s to answer it, and the
         # order is priced with what is quoted after
@@ -1331,23 +1387,26 @@ class Orders:
         elif picked is not None:
             chosen = await self._requoted(key, picked, reject, timing)
             if chosen is None:  # it fails the filters now: choose again
-                offered = await self._offered(contract, request, config, timing, spot)
+                offered = await self._offered(contract, request, config, timing, around)
         if chosen is None:
             chosen = await self._best(
-                offered, symbol, request.option, budget, criteria, reject, timing
+                offered, symbol, request.option, budget, criteria, reject, seen, timing
             )
             self._picks[key] = (time.monotonic(), chosen.contract)
         timing.done()
-        entry = _option_price(chosen.mid, index)
+        if typed_stop is not None:
+            # Read again: the choice can take seconds, and a stop the underlying
+            # has crossed meanwhile would sell what is bought at once
+            spot = await judge_stop()
+        estimated = seen(chosen)
+        entry = premium_of(estimated)
         tick = option_tick(entry, index)
         underlying_stop = None
         stop_percent, target_percent = config.order_sl_percent, config.order_tp_percent
         if typed_stop is not None:
-            # Read again: the choice can take seconds, and a stop the underlying
-            # has crossed meanwhile would sell what is bought at once
-            spot = await self._spot(contract)
-            refuse_wrong_side_of_underlying(symbol, request.option == "put", spot, typed_stop)
-            underlying_stop = UnderlyingStop(typed_stop, contract, request.option == "put", spot)
+            assert spot is not None
+            reckoned_from = spot if drawn is None else drawn
+            underlying_stop = UnderlyingStop(typed_stop, contract, put, reckoned_from, typed_target)
             # The only leg: the holding has no other stop, and beside this one
             # IB holds a take profit back for margin, as a short sale, so it
             # would never fill (spec 69, ticket 03)
@@ -1363,15 +1422,21 @@ class Orders:
             request.quantity, entry, loss, risk, budget, message["buying_power"]
         )
         bought = chosen.contract
+        # What a waiting one is quoted at now, beside the estimate at its entry
+        quoted_now = {} if drawn is None else {
+            "premium_now": _option_price(chosen.mid, index),
+            "delta_now": round(chosen.delta, 4),
+        }
         return Plan(
-            bought, symbol, "long", config.order_type, entry, sizing.quantity, stop_loss, take_profit,
+            bought, symbol, "long", "MKT" if wait else config.order_type, entry, sizing.quantity, stop_loss, take_profit,
             CONTRACT_MULTIPLIER,
             {
                 "expiration": expiration_of(bought).isoformat(),
                 "strike": bought.strike,
                 "right": bought.right,
-                "delta": round(chosen.delta, 4),
+                "delta": round(estimated.delta, 4),
                 "con_id": bought.conId,
+                **quoted_now,
             },
             stop_loss_percent=stop_percent,
             take_profit_percent=target_percent,
@@ -1381,6 +1446,7 @@ class Orders:
             iv=iv,
             underlying_stop=underlying_stop,
             loss_per_contract=loss,
+            wait=wait,
         )  # fmt: skip
 
     @classmethod
@@ -1483,18 +1549,21 @@ class Orders:
         budget: float | None,
         criteria: Criteria,
         reject: Callable[[Opt], str | None],
+        seen: Callable[[Opt], Opt],
         timing: "_Timing",
     ) -> Opt:
         """The candidate the ranking puts first of those `reject` (the filters
-        and the Risk's) lets through, or why none qualifies."""
+        and the Risk's) lets through, each ranked as `seen`, or why none
+        qualifies. Returned as quoted."""
         options = await self._quotes(candidates, timing, lambda op: reject(op) is None)
-        ranked = rank([op for op in options if reject(op) is None], budget, criteria)
+        ranked = rank([seen(op) for op in options if reject(op) is None], budget, criteria)
         timing.stage("rank")
         if not ranked:
             timing.done()
             why = tally(r for op in options if (r := reject(op)))
             raise Refused(f"No {symbol} {option} qualifies: {why}")
-        return ranked[0][0]
+        first = ranked[0][0].contract
+        return next(op for op in options if op.contract is first)
 
     async def _candidates(
         self,
@@ -1565,19 +1634,37 @@ class Orders:
         except Refused:
             budget = None  # the preview says so when it's needed
         timing = _Timing(f"option chain {symbol} {request.option}")
-        spot, candidates = await self._candidates(contract, request.option, config, timing)
+        drawn = _typed_price(request.entry_price, "Entry price")
+        now = None if drawn is None else await self._spot(contract)
+        around, candidates = await self._candidates(
+            contract, request.option, config, timing, drawn
+        )
+        spot = around if now is None else now
         if not candidates:
             raise Refused(f"No {symbol} {request.option}s to choose from")
         self.contracts.remember(candidates)
         iv = await self._iv_report(contract, criteria, timing)
         options = await self._quotes(candidates, timing)
-        ranked = rank(options, budget, criteria)
+        seen = options if drawn is None else [at_entry(op, drawn - spot) for op in options]
+        # One with no gamma has no estimate to be chosen by
+        ranked = rank([op for op in seen if drawn is None or op.gamma], budget, criteria)
         timing.stage("rank")
         timing.done()
         scores = {op.contract.conId: score for op, score in ranked}
         expirations: dict[str, list[dict]] = {}
-        for op in options:
+        index = symbol in INDICES
+        for op, there in zip(options, seen, strict=True):
             picked = op.contract
+            reason = reject_reason(there, budget, criteria)
+            at_the_entry = {}
+            if drawn is not None:
+                if reason is None and not op.gamma:
+                    reason = "gamma missing"
+                estimate = there.estimate
+                at_the_entry = {
+                    "entry_premium": None if estimate is None else _option_price(estimate, index),
+                    "entry_delta": round(there.delta, 4),
+                }
             expirations.setdefault(expiration_of(picked).isoformat(), []).append(
                 {
                     "con_id": picked.conId,
@@ -1591,7 +1678,8 @@ class Orders:
                     "score": (
                         round(scores[picked.conId] * 100) if picked.conId in scores else None
                     ),
-                    "reject": reject_reason(op, budget, criteria),
+                    "reject": reason,
+                    **at_the_entry,
                 }
             )
         return {

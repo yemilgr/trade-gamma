@@ -445,6 +445,7 @@ async def test_every_applications_live_orders_are_shown_newest_first(ib, stream,
         "resizable": False,
         "underlying_stop": None,
         "drawing_id": None,
+        "waits_for": None,
     }
 
 
