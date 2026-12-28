@@ -15,3 +15,11 @@
 - [ ] A `DAY` `LMT` and `STP` entry with GTC legs, for shares and for a future
 - [ ] An `orderRef` with a mark and a UUID comes back whole
 - [ ] The answer to "do options carry a target?" is written in the spec and ADR 0036
+
+## Comments
+
+2026-12-28: [`../probe_ib_entry_orders.py`](../probe_ib_entry_orders.py) is written and has only run against the fake IB: nothing has been asked of IB yet. With TWS on a PAPER account, in regular hours, from `backend/`:
+
+    uv run python ../.scratch/75-entrar-desde-un-dibujo/probe_ib_entry_orders.py PHASE
+
+`conditions`, `conjunction`, `fire`, `entries` and `partial`, then `expire` in the afternoon (it waits until 17:15 ET). "After a restart" is checked as the app's: the script reconnects, TWS isn't restarted. What each prints is kept in `../results/`. The note of what IB answered, and the answer in the spec and ADR 0036, come from those.
