@@ -308,6 +308,7 @@ def test_an_order_of_another_kind_doesn_t_count(client, ib):
 
 def test_the_account_s_rows_say_which_drawing_waits(client, ib):
     assert place(client).status_code == 200
+    ib.open_orders = list(ib.my_trades)
     client.portal.call(ib.orderStatusEvent.emit, ib.my_trades[0])
 
     rows = lambda: {row["type"] + row["side"]: row for row in account_of(client)["orders"]}  # noqa: E731

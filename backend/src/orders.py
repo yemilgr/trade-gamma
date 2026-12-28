@@ -545,9 +545,12 @@ def _wait(
     side: Side = "long" if long else "short"
     _refuse_wrong_side(symbol, side, entry, stop)
     _refuse_losing_target(symbol, side, entry, target)
-    for what, level, past in (("stop", stop, price <= stop), ("target", target, price >= target)):
-        if not long:
-            past = price >= stop if what == "stop" else price <= target
+    # A short's stop is over the price and its target under it
+    way = 1 if long else -1
+    for what, level, past in (
+        ("stop", stop, (price - stop) * way <= 0),
+        ("target", target, (price - target) * way >= 0),
+    ):
         if past:
             raise Refused(f"{symbol}: the price, ${price:,.2f}, is past the {what} ${level:,.2f}")
     # At the entry a long counts as under it and a short as over: neither waits to break through
@@ -1184,10 +1187,10 @@ class Orders:
             for row in [*message["positions"], *self._waiting_rows()]
             if row["sec_type"] == "FUT" and row["symbol"] == root and row["qty"] * way < 0
         ]
-        if held := [row for row in against if not row.get("waiting")]:
-            against = held
-        elif against:
+        held = [row for row in against if not row.get("waiting")]
+        if against and not held:
             raise _waiting_the_other_way(symbol, against[0], side)
+        against = held
         if against:
             # Each month is named, so one the roll left behind is told apart
             months = " and ".join(

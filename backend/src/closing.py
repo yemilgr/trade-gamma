@@ -918,6 +918,7 @@ class Closer:
             reason = None
         except Refused as refused:
             reason = str(refused)
+        underlying = self._underlying_stops(item.contract, plan.action)
         return {
             "managed": False,
             "eligible": reason is None,
@@ -927,12 +928,8 @@ class Closer:
             "last": self._last(item),
             "distance": None if reason else plan.distance(self._last(item)),
             "take_profit_kept": False if reason else bool(self._take_profits(item.contract, plan)),
-            "replaces_underlying": _underlying_prices(
-                self._underlying_stops(item.contract, plan.action)
-            ),
-            "drops_targets": _underlying_targets(
-                self._underlying_stops(item.contract, plan.action)
-            ),
+            "replaces_underlying": _underlying_prices(underlying),
+            "drops_targets": _underlying_targets(underlying),
             "resends": _labels(self._take_profits(item.contract, plan)),
             "uncovered": plan.size - _paired(plan.size, self._take_profits(item.contract, plan)),
             "note": self._session_note("trail", await self._extended(item.contract)),
@@ -1102,7 +1099,7 @@ class Closer:
             "distance": None,
             "replaces": None,
             "replaces_underlying": _underlying_prices(replaced),
-            # A move keeps the target
+            # None when the stops are moved: a move keeps the target
             "drops_targets": _underlying_targets(replaced),
             # Everything it takes the place of, a take profit too
             "cancels": _labels(replaced),

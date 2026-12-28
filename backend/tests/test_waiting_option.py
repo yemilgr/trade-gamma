@@ -272,8 +272,9 @@ def test_a_conditional_buy_without_its_condition_is_never_sent():
 
 def test_a_changed_quantity_keeps_the_entry_s_condition(client, ib):
     assert place(client).status_code == 200
+    ib.open_orders = list(ib.my_trades)
     client.portal.call(ib.orderStatusEvent.emit, ib.my_trades[0])
-    wait_for(lambda: account_of(client)["orders"])
+    wait_for(lambda: len(account_of(client)["orders"]) == 2)
     entry = orders(ib)[0]
 
     response = client.put(f"/api/orders/{entry.orderId}/quantity", json={"quantity": 3})
@@ -286,8 +287,9 @@ def test_a_changed_quantity_keeps_the_entry_s_condition(client, ib):
 
 def test_the_account_s_rows_say_what_it_waits_for(client, ib):
     assert place(client).status_code == 200
+    ib.open_orders = list(ib.my_trades)
     client.portal.call(ib.orderStatusEvent.emit, ib.my_trades[0])
-    wait_for(lambda: account_of(client)["orders"])
+    wait_for(lambda: len(account_of(client)["orders"]) == 2)
 
     rows = {row["side"]: row for row in account_of(client)["orders"]}
 
