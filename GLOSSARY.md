@@ -403,6 +403,10 @@ _Evitar_: configuración, localStorage, perfil
 Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones y en futuros de índice, la larga compra y la corta vende lo que no se tiene; en opciones, la apertura es siempre una compra: un call es la larga y un put la corta, y nunca se venden opciones al descubierto. La de un futuro de índice va siempre al vencimiento frontal y necesita un stop. **Apertura** es cualquiera de las dos: añade riesgo y nunca reduce ni invierte una tenencia en sentido contrario.
 _Evitar_: comprar, vender, posición (que es el plan dibujado), operación (que es una ejecución de la cinta), trade
 
+**Entrada en espera (Waiting Entry)**:
+Una Apertura enviada desde una posición dibujada que todavía no se ha ejecutado, porque espera a que el precio del subyacente toque la entrada del dibujo. Toma de él sus precios al enviarse y desde entonces es independiente: mover o borrar el dibujo no la cambia. Caduca al final de la sesión y se cancela antes si el precio toca el stop o el objetivo sin haber entrado, o si se alcanza el Límite de pérdida diaria. Hay una como mucho por dibujo.
+_Evitar_: posición pendiente, orden del dibujo, Bracket pendiente (que aún no se ha enviado)
+
 **Cierre (Close)**:
 Aplanar una tenencia, sea larga o corta, cancelando antes su Bracket. Nunca añade riesgo y el Límite de pérdida diaria nunca lo bloquea.
 _Evitar_: vender, salida
