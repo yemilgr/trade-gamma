@@ -205,13 +205,16 @@ class Probe:
         stock = await self.underlying()
         spot = await self.price(stock)
         chains = await self.ib.reqSecDefOptParamsAsync(stock.symbol, "", stock.secType, stock.conId)
-        chain = next((c for c in chains if c.exchange == "SMART"), None)
+        # IB also lists Flex options under SMART (2SPY), and rejects their orders
+        chain = next((c for c in chains if (c.exchange, c.tradingClass) == ("SMART", stock.symbol)), None)
         if chain is None:
             raise Stop(f"IB lists no options of {stock.symbol}")
         today = f"{self.now().astimezone(ET):%Y%m%d}"
         expiration = min(e for e in chain.expirations if e > today)
         for strike in sorted(chain.strikes, key=lambda k: abs(k - spot - strike_over)):
-            wanted = Option(stock.symbol, expiration, strike, right, "SMART", currency="USD")
+            wanted = Option(
+                stock.symbol, expiration, strike, right, "SMART", currency="USD", tradingClass=stock.symbol
+            )
             [found] = await self.ib.qualifyContractsAsync(wanted)
             if found is not None and found.conId:
                 return found
@@ -271,6 +274,11 @@ class Probe:
         self.tickers.clear()
         await self.ib.reqAllOpenOrdersAsync()
         await self.sleep(2)
+
+    def refuse_rejected(self, trades: list[Trade]):
+        """A rejected order answers nothing: stop instead of asking about it."""
+        if any(t.orderStatus.status in ("Inactive", "Cancelled", "ApiCancelled") for t in trades):
+            raise Stop("IB rejected what was sent (see above): this phase gave no answer")
 
     async def still_live(self, parent_id: int) -> list[str]:
         """What IB still has of an entry and its children, asked again."""
@@ -337,6 +345,7 @@ class Probe:
             await self.sleep(5)
             self.told("the buy", parent)
             self.told("the child", child)
+            self.refuse_rejected([parent, child])
 
             self.heading("Given back after reconnecting")
             await self.reconnect()
@@ -436,6 +445,7 @@ class Probe:
                 await self.sleep(2)
                 self.told("the buy, waiting", parent)
                 self.told("the child, waiting", child)
+                self.refuse_rejected([parent, child])
                 if not await self.settle(parent, 600):
                     self.told("the buy did NOT fill in 10 minutes", parent)
                     await self.cancel(parent)
@@ -470,6 +480,9 @@ class Probe:
                 trades = self.bracket(contract, order, self.share_legs(1, stop, target))
                 parent_id = trades[0].order.orderId
                 await self.sleep(5)
+                for name, trade in zip(("entry", "stop", "target"), trades, strict=True):
+                    self.told(name, trade)
+                self.refuse_rejected(trades)
                 await self.reconnect()
                 for trade in self.resting(parent_id):
                     self.shown(trade)
@@ -521,6 +534,7 @@ class Probe:
         filled = trades[0].orderStatus.filled
         self.told("the buy", trades[0])
         self.told("the child", trades[1])
+        self.refuse_rejected(trades)
         if not 0 < filled < quantity:
             self.out("- it did NOT fill in part: try again, or another --symbol")
             await self.cancel(trades[0])
@@ -560,6 +574,8 @@ class Probe:
         if found is not None:
             sent["partly filled option"] = found
         await self.sleep(5)
+        for trades in sent.values():
+            self.refuse_rejected(trades)
         seen: dict[int, str] = {}
         last = self.now().astimezone(ET).replace(hour=17, minute=15, second=0)
         self.out(f"- watching until {last:%H:%M} ET; Ctrl+C cancels them")
