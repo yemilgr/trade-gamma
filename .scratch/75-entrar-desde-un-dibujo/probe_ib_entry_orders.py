@@ -590,6 +590,21 @@ class Probe:
             await self.reconnect()
             for left in self.resting(parent_id):
                 self.shown(left)
+                await self.send_in_its_place(left)
+
+    async def send_in_its_place(self, child: Trade):
+        """The remedy for a child that doesn't fire: cancel it, and send the
+        same sell with no parent."""
+        self.heading("Cancelling it and sending the same sell on its own")
+        old = child.order
+        await self.cancel(child)
+        if not child.isDone():
+            return
+        order = MarketOrder(old.action, old.totalQuantity, tif="GTC", **protective.identity_of(old))
+        trade = self.place(child.contract, order)
+        fired = await self.settle(trade, 60)
+        self.told("the new sell FIRED" if fired else "the new sell did NOT fire in 60 s", trade)
+        await self.cancel(trade)
 
     async def modify(self):
         stock = await self.underlying()
