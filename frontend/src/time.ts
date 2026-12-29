@@ -242,5 +242,24 @@ export function monthLabelOf(session: string): string {
   return monthLabel.format(sessionDay(session))
 }
 
+/** A month's first date (2026-10-01), stepped by months */
+export function stepMonth(month: string, step: number): string {
+  const day = sessionDay(month)
+  day.setUTCMonth(day.getUTCMonth() + step)
+  return sessionOf(day)
+}
+
+/** The dates of a month, given its first, from Monday's column: null for the days before the 1st */
+export function monthGrid(month: string): (string | null)[] {
+  const first = sessionDay(month)
+  const blanks = (first.getUTCDay() + 6) % 7
+  const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  const prefix = month.slice(0, 8)
+  return [
+    ...Array<null>(blanks).fill(null),
+    ...Array.from({ length }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`),
+  ]
+}
+
 /** 9:35: a minute of the day, as a time. */
 export const clockOf = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`

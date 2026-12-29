@@ -47,7 +47,7 @@ function setup(kept: Record<string, unknown> = {}) {
 
 describe('the keys', () => {
   it('are those the backend keeps', () => {
-    expect(KEPT_KEYS).toHaveLength(21)
+    expect(KEPT_KEYS).toHaveLength(22)
     expect(isKeptKey('layout')).toBe(true)
     expect(isKeptKey('nope')).toBe(false)
   })

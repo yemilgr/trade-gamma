@@ -75,6 +75,7 @@ describe('figuresOf', () => {
     expect(figures.winRate).toBeCloseTo(2 / 3)
     expect(figures.withR).toBe(3)
     expect(figures.averageR).toBeCloseTo(1.05 / 3)
+    expect(figures.totalR).toBeCloseTo(1.05)
     expect(figures.pnl).toBe(155)
     expect(figures.profitFactor).toBeCloseTo(2.55)
   })
@@ -88,7 +89,7 @@ describe('figuresOf', () => {
   })
 
   it('has no rates with nothing to work them out from', () => {
-    expect(figuresOf([])).toEqual({ trades: 0, winRate: null, averageR: null, withR: 0, pnl: 0, profitFactor: null })
+    expect(figuresOf([])).toEqual({ trades: 0, winRate: null, averageR: null, totalR: null, withR: 0, pnl: 0, profitFactor: null })
   })
 })
 

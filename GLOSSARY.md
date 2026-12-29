@@ -490,7 +490,7 @@ El historial de las Idas y vueltas de la cuenta, vengan de la app o de TWS, con 
 _Evitar_: Diario del compañero (que es el de sus Recomendaciones), historial de la cuenta
 
 **Ida y vuelta (Round Trip)**:
-Todo lo que pasa con un contrato desde que la cuenta deja de estar plana en él hasta que vuelve a estarlo: lo que se añade y los cierres parciales son de la misma. Una ejecución que invierte la tenencia cierra una y empieza otra. Si se entró antes de que el Diario la conociera, su entrada es desconocida: cuenta el P&L que da IB, pero no tiene R ni hora. En la interfaz, «Trade».
+Todo lo que pasa con un contrato desde que la cuenta deja de estar plana en él hasta que vuelve a estarlo: lo que se añade y los cierres parciales son de la misma. Una ejecución que invierte la tenencia cierra una y empieza otra. Cuenta entera en la fecha ET de su cierre, aunque parte se cerrara antes. Si se entró antes de que el Diario la conociera, su entrada es desconocida: cuenta el P&L que da IB, pero no tiene R ni hora. En la interfaz, «Trade».
 _Evitar_: operación (que es una ejecución de la cinta), posición (que es el plan dibujado)
 
 **R**:

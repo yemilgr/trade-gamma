@@ -84,12 +84,19 @@ function firstDay(period: Period, now: Date): string {
 const kindOf = ({ sec_type }: Instrument): Kind =>
   sec_type === 'OPT' ? 'options' : sec_type === 'FUT' ? 'futures' : 'shares'
 
+/** The date (2026-12-28, ET) a trade was closed, the day it all counts on; null while held. */
+export const closeDate = ({ closed }: Pick<JournalTrade, 'closed'>): string | null =>
+  closed === null ? null : dateET(new Date(closed * 1000))
+
+/** The closed trades of a kind. */
+export const tradesOfKind = (trades: readonly JournalTrade[], kind: Kind): JournalTrade[] =>
+  trades.filter((trade) => trade.closed !== null && (kind === 'all' || kindOf(trade) === kind))
+
 /** The trades closed in a period (by ET dates) of a kind, the last closed first. */
 export function closedTrades(trades: readonly JournalTrade[], period: Period, kind: Kind, now: Date): JournalTrade[] {
   const first = firstDay(period, now)
-  return trades
-    .filter((trade) => trade.closed !== null && dateET(new Date(trade.closed * 1000)) >= first)
-    .filter((trade) => kind === 'all' || kindOf(trade) === kind)
+  return tradesOfKind(trades, kind)
+    .filter((trade) => (closeDate(trade) ?? '') >= first)
     .sort((a, b) => b.closed! - a.closed! || b.opened - a.opened)
 }
 
@@ -99,6 +106,7 @@ export type Figures = {
   winRate: number | null
   // Over the withR that had a stop
   averageR: number | null
+  totalR: number | null
   withR: number
   pnl: number
   // What was won over what was lost; null with nothing lost
@@ -118,6 +126,7 @@ export function figuresOf(trades: readonly JournalTrade[]): Figures {
     trades: known.length,
     winRate: wins + losses ? wins / (wins + losses) : null,
     averageR: rs.length ? sum(rs) / rs.length : null,
+    totalR: rs.length ? sum(rs) : null,
     withR: rs.length,
     pnl: sum(pnls),
     profitFactor: lost > 0 ? sum(pnls.filter((pnl) => pnl > 0)) / lost : null,

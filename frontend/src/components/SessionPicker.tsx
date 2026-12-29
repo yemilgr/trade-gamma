@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { isWeekend, monthLabelOf, sessionLabelOf, stepSession } from '../time.ts'
+import { isWeekend, monthGrid, monthLabelOf, sessionLabelOf, stepMonth, stepSession } from '../time.ts'
 import { CalendarGlyph } from './icons.tsx'
 import { useDismiss } from './useDismiss.ts'
 
@@ -13,25 +13,6 @@ type Props = {
   // The sessions with GEX recordings, marked on the calendar
   recorded: string[]
   onSession: (session: string) => void
-}
-
-// A month's first date, 2026-10-01, stepped by months
-function stepMonth(month: string, step: number): string {
-  const day = new Date(`${month}T12:00:00Z`)
-  day.setUTCMonth(day.getUTCMonth() + step)
-  return day.toISOString().slice(0, 10)
-}
-
-// The month's dates, from Monday's column: null for the days before the 1st
-function monthGrid(month: string): (string | null)[] {
-  const first = new Date(`${month}T12:00:00Z`)
-  const blanks = (first.getUTCDay() + 6) % 7
-  const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
-  const prefix = month.slice(0, 8)
-  return [
-    ...Array<null>(blanks).fill(null),
-    ...Array.from({ length }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`),
-  ]
 }
 
 /** The session shown, a step back or forward a weekday at a time, or any weekday up to the latest on a calendar. */

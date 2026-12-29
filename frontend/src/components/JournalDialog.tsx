@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatAvgPrice, formatPnlParts, formatQty, pnlTone, type RowTarget } from '../account.ts'
 import {
+  JOURNAL_VIEWS,
+  journalMonth,
+  leftOutText,
+  loadJournalView,
+  monthOf,
+  monthRange,
+  saveJournalView,
+  type JournalView,
+} from '../journalCalendar.ts'
+import {
   betOf,
   byHour,
   bySetup,
@@ -15,6 +25,7 @@ import {
   resultR,
   SETUPS,
   setupName,
+  tradesOfKind,
   type Group,
   type JournalTrade,
   type Kind,
@@ -22,9 +33,10 @@ import {
   type TradeSetup,
   type TradingJournal,
 } from '../tradeJournal.ts'
-import { dayET, timeET } from '../time.ts'
+import { dateET, dayET, monthLabelOf, sessionLabelOf, timeET } from '../time.ts'
 import { InstrumentRow } from './accountRows.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
+import { JournalCalendar } from './JournalCalendar.tsx'
 
 type Props = {
   // null until the backend answers
@@ -41,18 +53,36 @@ const money = (amount: number | null) => formatPnlParts(amount, null).amount
 
 /**
  * The trading journal (spec 77): the trades closed in a period, their figures,
- * by hour of entry and by setup, and each one, whose setup can be changed.
+ * by hour of entry and by setup, and each one, whose setup can be changed. In
+ * the calendar (spec 78), those of a month, or of the day selected on it.
  */
 export function JournalDialog({ journal, error, onSetup, onLoad, onClose }: Props) {
+  const [view, setView] = useState(loadJournalView)
+  // The calendar's: the current month with null, and the day selected on it
+  const [chosenMonth, setChosenMonth] = useState<string | null>(null)
+  const [chosenDay, setChosenDay] = useState<string | null>(null)
   const [period, setPeriod] = useState<Period>('today')
   const [kind, setKind] = useState<Kind>('all')
   const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => dialog.current?.focus(), [])
 
   const now = new Date()
-  const trades = closedTrades(journal?.trades ?? [], period, kind, now)
+  const today = dateET(now)
+  const all = journal?.trades ?? []
+  const month = chosenMonth ?? monthOf(today)
+  const calendar = view === 'calendar' ? journalMonth(tradesOfKind(all, kind), month) : null
+  // null too when it has none of the kind now chosen
+  const day =
+    calendar?.weeks.flatMap(({ days }) => days).find((each) => each?.date === chosenDay && each.trades.length > 0) ??
+    null
+  const trades = calendar ? (day ?? calendar).trades : closedTrades(all, period, kind, now)
   const figures = figuresOf(trades)
   const leftOut = trades.length - figures.trades
+
+  const chooseView = (chosen: JournalView) => {
+    setView(chosen)
+    saveJournalView(chosen)
+  }
 
   return (
     <DialogBackdrop onClose={onClose}>
@@ -74,7 +104,8 @@ export function JournalDialog({ journal, error, onSetup, onLoad, onClose }: Prop
           {journal?.mode && (
             <span className={`account-mode account-mode-${journal.mode}`}>{journal.mode.toUpperCase()}</span>
           )}
-          <Choice label="Period" names={PERIODS} value={period} onChange={setPeriod} />
+          <Choice label="View" names={JOURNAL_VIEWS} value={view} onChange={chooseView} />
+          {!calendar && <Choice label="Period" names={PERIODS} value={period} onChange={setPeriod} />}
           <Choice label="Instruments" names={KINDS} value={kind} onChange={setKind} />
           <button type="button" className="account-journal" onClick={onClose}>
             Close
@@ -85,60 +116,76 @@ export function JournalDialog({ journal, error, onSetup, onLoad, onClose }: Prop
             {error}
           </p>
         )}
-        <dl className="journal-figures">
-          <Figure name="Trades">{figures.trades}</Figure>
-          <Figure name="Win rate">{formatRate(figures.winRate)}</Figure>
-          <Figure
-            name="Avg R"
-            note={figures.trades > 0 ? `${figures.withR} of ${figures.trades} with a stop` : undefined}
-          >
-            {formatR(figures.averageR)}
-          </Figure>
-          <Figure name="Net P&L" tone={figures.trades ? pnlTone(figures.pnl) : 'neutral'}>
-            {money(figures.trades ? figures.pnl : null)}
-          </Figure>
-          <Figure name="Profit factor">{figures.profitFactor?.toFixed(2) ?? '--'}</Figure>
-        </dl>
-        {trades.length === 0 ? (
-          <p className="account-note account-empty">{emptyText(journal, error)}</p>
-        ) : (
-          <>
-            <div className="journal-groups">
-              <GroupTable title="Hour of entry (ET)" groups={byHour(trades)} />
-              <GroupTable title="Setup" groups={bySetup(trades)} />
-            </div>
-            <div className="account-table-scroll journal-trades" role="region" aria-label="Trades" tabIndex={0}>
-              <table className="account-table">
-                <caption>Trades</caption>
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th>Side</th>
-                    <th className="num">Qty</th>
-                    <th className="num">Entry</th>
-                    <th className="num">Exit</th>
-                    <th>Opened</th>
-                    <th>Closed</th>
-                    <th className="num">Net P&amp;L</th>
-                    <th className="num">R</th>
-                    <th>Setup</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trades.map((trade) => (
-                    <TradeRow key={trade.id} trade={trade} now={now} onSetup={onSetup} onLoad={onLoad} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {leftOut > 0 && (
-              <p className="close-detail">
-                {leftOut} {leftOut === 1 ? 'trade is' : 'trades are'} not in the figures: executions or IB's P&amp;L are
-                missing
-              </p>
-            )}
-          </>
-        )}
+        <div className={calendar ? 'journal-scroll' : 'journal-body'}>
+          {calendar && journal?.mode && (
+            <JournalCalendar
+              month={month}
+              calendar={calendar}
+              {...monthRange(all, now)}
+              today={today}
+              selected={day?.date ?? null}
+              onMonth={(chosen) => {
+                setChosenMonth(chosen)
+                setChosenDay(null)
+              }}
+              onSelect={setChosenDay}
+            />
+          )}
+          {calendar && <h3 className="journal-scope">{day ? sessionLabelOf(day.date) : monthLabelOf(month)}</h3>}
+          <dl className="journal-figures">
+            <Figure name="Trades">{figures.trades}</Figure>
+            <Figure name="Win rate">{formatRate(figures.winRate)}</Figure>
+            <Figure
+              name="Avg R"
+              note={figures.trades > 0 ? `${figures.withR} of ${figures.trades} with a stop` : undefined}
+            >
+              {formatR(figures.averageR)}
+            </Figure>
+            <Figure name="Net P&L" tone={figures.trades ? pnlTone(figures.pnl) : 'neutral'}>
+              {money(figures.trades ? figures.pnl : null)}
+            </Figure>
+            <Figure name="Profit factor">{figures.profitFactor?.toFixed(2) ?? '--'}</Figure>
+          </dl>
+          {trades.length === 0 ? (
+            <p className="account-note account-empty">{emptyText(journal, error)}</p>
+          ) : (
+            <>
+              <div className="journal-groups">
+                <GroupTable title="Hour of entry (ET)" groups={byHour(trades)} />
+                <GroupTable title="Setup" groups={bySetup(trades)} />
+              </div>
+              <div className="account-table-scroll journal-trades" role="region" aria-label="Trades" tabIndex={0}>
+                <table className="account-table">
+                  <caption>Trades</caption>
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Side</th>
+                      <th className="num">Qty</th>
+                      <th className="num">Entry</th>
+                      <th className="num">Exit</th>
+                      <th>Opened</th>
+                      <th>Closed</th>
+                      <th className="num">Net P&amp;L</th>
+                      <th className="num">R</th>
+                      <th>Setup</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map((trade) => (
+                      <TradeRow key={trade.id} trade={trade} now={now} onSetup={onSetup} onLoad={onLoad} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {leftOut > 0 && (
+                <p className="close-detail">
+                  {leftOutText(leftOut)}: executions or IB's P&amp;L are missing
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </DialogBackdrop>
   )
