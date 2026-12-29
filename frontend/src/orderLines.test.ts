@@ -632,6 +632,15 @@ describe("underlyingStopLines: an option's Underlying stop on its underlying's c
     expect(lineLabel(line, line.price)).toBe("SL 400.00 · 2 × 397.5 P");
   });
 
+  test("with only a target (spec 76), one take profit line whose cross cancels the order", () => {
+    const row = stop({ underlying_stop: { price: null, above: false, target: 402 } });
+    const lines = underlyingStopLines("TSLA", account([row], [held]));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ role: "tp", price: 402, target: true, resizable: true, id: -row.id });
+    expect(lines[0].removesTarget).toBeUndefined();
+    expect(cancelRowsOf(lines[0], account([row], [held]))).toEqual([row]);
+  });
+
   test("the other lines' labels have no contract", () => {
     const [line] = orderLines(TARGET, account([order()]));
     expect(quantityLabel(line)).toBe("2");

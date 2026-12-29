@@ -7,15 +7,16 @@
 
 import { formatPrice, onTickerChart, resendLine, underlyingStopsAt } from './account.ts'
 import { pointsLabel } from './bracket.ts'
-import { underlyingStopProblem } from './openOrder.ts'
+import { underlyingStopProblem, underlyingTargetProblem } from './openOrder.ts'
 import type { Interval } from './interval.ts'
 import { INDICES } from './launcher.ts'
 import { START_PROBLEM, startPriceOf, FACTORY, typedValue, valueProblem, type TrailRequest, type TrailSettings } from './trail.ts'
 import { exact, multiplierOf, onTick, tickAt } from './tick.ts'
 import type { AccountMessage, PositionRow, TrailPreview } from './types.ts'
 
-// An Underlying stop has the stop's shortcut, on the chart of its option's underlying (spec 73)
-export type ProtectKind = 'stop' | 'take_profit' | 'trail' | 'underlying_stop'
+// An option's stop and take profit at a price of its underlying have the stop's
+// and the take profit's shortcuts, on that ticker's chart (specs 73 and 76)
+export type ProtectKind = 'stop' | 'take_profit' | 'trail' | 'underlying_stop' | 'underlying_target'
 
 // What each kind is called in a sentence, and its pill's prefix
 const NAMES: Record<ProtectKind, string> = {
@@ -23,9 +24,10 @@ const NAMES: Record<ProtectKind, string> = {
   take_profit: 'take profit',
   trail: 'trailing stop',
   underlying_stop: 'underlying stop',
+  underlying_target: 'take profit',
 }
 const named = (kind: ProtectKind) => `${kind === 'underlying_stop' ? 'an' : 'a'} ${NAMES[kind]}`
-const PREFIXES: Record<ProtectKind, string> = { stop: 'STOP', take_profit: 'TP', trail: 'TRAIL', underlying_stop: 'SL' }
+const PREFIXES: Record<ProtectKind, string> = { stop: 'STOP', take_profit: 'TP', trail: 'TRAIL', underlying_stop: 'SL', underlying_target: 'TP' }
 
 /** A holding that can be protected, as the bar needs it. */
 export type Protection = {
@@ -147,7 +149,8 @@ export function barAt(kind: ProtectKind, raw: number, protection: Protection): B
   const price = Math.max(onTick(raw, protection), tickAt(raw, protection))
   // A trail on an underlying is a trail's bar, with what an Underlying stop's says
   const on = protection.underlying
-  if (on && !(kind === 'trail' && protection.trail)) return underlyingBarAt(price, protection, on)
+  if (on && !(kind === 'trail' && protection.trail))
+    return underlyingBarAt(kind === 'underlying_target' ? kind : 'underlying_stop', price, protection, on)
   const typed = kind === 'trail' && protection.trail ? typedValue(protection.trail) : null
   const behind = trailBehind(typed, price, protection)
   const label =
@@ -183,12 +186,17 @@ function priceText(kind: ProtectKind, price: number, { tick, average, multiplier
   return pointsLabel(price, average, long, tick, result)
 }
 
-// An Underlying stop's: judged against its underlying's price, in the backend's words
-function underlyingBarAt(price: number, { last, long }: Protection, on: NonNullable<Protection['underlying']>): Bar {
-  const label = `${PREFIXES.underlying_stop} ${formatPrice(price)}${contractAndReplaced(on)}`
-  const reason =
-    last === null ? `${on.symbol} has no market price yet` : underlyingStopProblem(on.symbol, price, last, !long)
-  return { kind: 'underlying_stop', price, valid: reason === null, reason, label }
+// An Underlying stop's, or its take profit's: judged against its underlying's price, in the backend's words
+function underlyingBarAt(
+  kind: 'underlying_stop' | 'underlying_target',
+  price: number,
+  { last, long }: Protection,
+  on: NonNullable<Protection['underlying']>,
+): Bar {
+  const label = `${PREFIXES[kind]} ${formatPrice(price)}${contractAndReplaced(on)}`
+  const problem = kind === 'underlying_target' ? underlyingTargetProblem : underlyingStopProblem
+  const reason = last === null ? `${on.symbol} has no market price yet` : problem(on.symbol, price, last, !long)
+  return { kind, price, valid: reason === null, reason, label }
 }
 
 // What an Underlying stop's label ends with: its contract and what it replaces
@@ -219,9 +227,10 @@ export function armedHint(kind: ProtectKind): string {
   return `Click to place ${named(kind)}: Esc cancels`
 }
 
-/** Whether pressing the same kind's shortcut again cancels it (else it switches kind); an Underlying stop's is the stop's. */
+/** Whether pressing the same kind's shortcut again cancels it (else it switches kind); one on an underlying has its kind's. */
 export function nextArmed(current: ProtectKind | null, pressed: ProtectKind): ProtectKind | null {
-  return (current === 'underlying_stop' ? 'stop' : current) === pressed ? null : pressed
+  const shortcut = current === 'underlying_stop' ? 'stop' : current === 'underlying_target' ? 'take_profit' : current
+  return shortcut === pressed ? null : pressed
 }
 
 /**
@@ -294,8 +303,19 @@ function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
     preview.size !== undefined && preview.size < held
       ? `for ${preview.size} of ${held}`
       : 'for the whole holding'
+  if (kind === 'underlying_target') {
+    const price = formatPrice(preview.price)
+    const short = preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''
+    if (preview.action === 'move') return `Moves the take profit on the underlying to ${price}${short}`
+    if (preview.action === 'add') return `Adds a take profit at ${price} to the underlying stop${short}`
+    const cancels = [...new Set(preview.cancels ?? [])]
+    const at = `a take profit on the underlying at ${price} ${all}`
+    return cancels.length > 0 ? `Replaces its ${listed(cancels)} with ${at}` : `Creates ${at}`
+  }
   if (kind === 'underlying_stop') {
     const at = `underlying stop${preview.action === 'move' ? ' to' : ' at'} ${formatPrice(preview.price)}`
+    if (preview.action === 'add')
+      return `Adds an ${at} to the take profit on the underlying${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
     if (preview.action === 'move')
       return `Moves the ${at}${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
     const cancels = [...new Set(preview.cancels ?? [])]
@@ -306,10 +326,11 @@ function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
       : `Creates an ${at} ${all}`
   }
   const underlying = preview.replaces_underlying ?? []
+  const onUnderlying = underlying.length > 0 || (preview.drops_targets?.length ?? 0) > 0
   // Said only when there is one: with none of either, the backend replaces one of its own kind
-  const own = preview.replaces !== null || underlying.length === 0
+  const own = preview.replaces !== null || !onUnderlying
   const replaced = (its: string) =>
-    [own && its, underlying.length > 0 && `the ${underlyingStopsAt(underlying, preview.drops_targets)}`].filter(Boolean).join(' and ')
+    [own && its, onUnderlying && `the ${underlyingStopsAt(underlying, preview.drops_targets)}`].filter(Boolean).join(' and ')
   if (preview.action === 'move') return `Moves the ${NAMES[kind]} to ${formatPrice(preview.price)}`
   if (preview.action === 'replace') {
     const its = preview.replaces === 'trail' ? 'its trailing stop' : 'its stop'

@@ -4,7 +4,7 @@
 // protectiveOrders.ts', and the backend decides (closing.py's
 // `_protect_underlying`).
 
-import { formatPrice, instrumentName, isStop } from './account.ts'
+import { formatPrice, instrumentName, isStop, isTargetAlone } from './account.ts'
 import { openCloseList, type PickList } from './closeList.ts'
 import { protecting } from './pendingBracket.ts'
 import type { Protection } from './protectiveOrders.ts'
@@ -30,6 +30,7 @@ export function openStopList(account: AccountMessage | null, symbol: string): Pi
 const NAMES = ['stop', 'trailing stop', 'take profit'] as const
 
 function nameOf(order: OrderRow): (typeof NAMES)[number] {
+  if (isTargetAlone(order)) return 'take profit'
   if (order.underlying_stop || isStop(order.type)) return 'stop'
   return order.type.startsWith('TRAIL') ? 'trailing stop' : 'take profit'
 }
@@ -40,28 +41,43 @@ export function stopNow(position: PositionRow, orders: readonly OrderRow[]): str
   if (stops.length === 0) return 'No stop'
   if (stops.length > 1) return `${stops.length} stops`
   const { underlying_stop: watched, underlying, type, stop } = stops[0]
-  if (watched) return `Stop ${underlying} ${watched.above ? '≥' : '≤'} ${formatPrice(watched.price)}`
+  if (watched) return `Stop ${underlying} ${watched.above ? '≥' : '≤'} ${formatPrice(watched.price!)}`
   if (!isStop(type)) return 'Trailing stop'
   return stop === null ? 'Stop' : `Stop ${formatPrice(stop)}`
+}
+
+/** Why a take profit on the underlying can't go on an option: it would take its stop's place (spec 76). */
+export function targetRefusal(account: AccountMessage | null, id: number, symbol: string): string | null {
+  const held = stoppable(account, symbol).find((row) => row.id === id && row.sec_type === 'OPT')
+  if (!account?.available || !held) return null
+  const legs = protecting(held, account.orders)
+  if (legs.some((order) => order.underlying_stop)) return null
+  const stop = legs.map(nameOf).find((name) => name !== 'take profit')
+  if (stop === undefined) return null
+  return `${instrumentName(held)} has a ${stop} on its premium: place a stop on the underlying first (⌥S), which replaces it`
 }
 
 /**
  * The option as the bar needs it on its underlying's chart, with the ticker at
  * `spot`: null when it can't have one (no option bought on that ticker). As a
  * long's for a call, which loses as the ticker falls, and as a short's for a put.
+ * With `target`, for its take profit there (spec 76).
  */
 export function underlyingProtectionOf(
   account: AccountMessage | null,
   id: number,
   symbol: string,
   spot: number | null,
+  target = false,
 ): Protection | null {
   const held = stoppable(account, symbol).find((row) => row.id === id && row.sec_type === 'OPT')
   if (!account?.available || !held || !Number.isInteger(held.qty) || held.strike === null || !held.right) return null
   const legs = protecting(held, account.orders)
-  // With nothing but Underlying stops they are moved, each with its quantity
-  const moves = legs.length > 0 && legs.every((order) => order.underlying_stop)
-  const covered = legs.reduce((sum, order) => sum + (order.remaining ?? order.qty), 0)
+  // With nothing but Underlying stops they are moved, each with its quantity; a
+  // target goes into them whatever else rests
+  const own = legs.filter((order) => order.underlying_stop)
+  const moves = own.length > 0 && (target || own.length === legs.length)
+  const covered = own.reduce((sum, order) => sum + (order.remaining ?? order.qty), 0)
   return {
     id: held.id,
     name: instrumentName(held),

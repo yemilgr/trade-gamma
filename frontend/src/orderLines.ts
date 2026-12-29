@@ -307,6 +307,18 @@ function stopAndTarget(
   if (!stop) return []
   const held = account.positions.find((position) => position.id === order.con_id)
   const entry = waitingParent(order, orders)?.waits_for
+  // Only a target (spec 76): one line, whose cross cancels the order
+  if (stop.price === null)
+    return [
+      {
+        ...optionLine(symbol, order, !stop.above, account.stale),
+        id: -order.id,
+        target: true,
+        price: stop.target!,
+        role: 'tp',
+        prefix: LABELS.tp,
+      },
+    ]
   const lines: OrderLine[] = [
     {
       ...optionLine(symbol, order, stop.above, account.stale),
@@ -345,7 +357,7 @@ function entryLine(symbol: string, order: OrderRow, orders: OrderRow[], stale: b
   const stop = orders.find((row) => row.parent_id === order.order_id && row.underlying_stop)?.underlying_stop
   const range: PriceRange = { min: MIN_PRICE, max: null }
   for (const [price, above] of [[stop?.price, !stop?.above], [stop?.target, stop?.above]] as const) {
-    if (price === undefined) continue
+    if (price === undefined || price === null) continue
     const side = beyond(price, above === true)
     range.min = Math.max(range.min!, side.min ?? MIN_PRICE)
     range.max = side.max ?? range.max

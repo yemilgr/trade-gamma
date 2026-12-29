@@ -244,3 +244,179 @@ def test_a_preview_with_no_target_drops_none(client, ib):
 
     assert preview_of(client, "protect", {"kind": "stop", "price": 2.0})["drops_targets"] == []
     assert preview_of(client, "break-even-stop", {})["drops_targets"] == []
+
+
+# --- A take profit put on a holding (spec 76) -----------------------------------
+
+PROFIT_MARK = "tk:underlying-target"
+TARGET = {"kind": "underlying_target", "price": 402.0}
+
+
+def put(client, body, quantity=4):
+    return client.post(f"/api/protect/{CALL.conId}", json={"quantity": quantity, **body})
+
+
+def premium(order_type, permId, **prices):
+    return Order(action="SELL", orderType=order_type, totalQuantity=4, tif="GTC", permId=permId, **prices)
+
+
+@pytest.fixture
+def bare(ib, client):
+    ib.set_holding(CALL, 4, market_price=3.5, average_cost=300)
+
+
+def test_with_no_stop_it_sells_at_market_at_the_target(client, ib, bare):
+    seen = client.get(f"/api/protect/{CALL.conId}", params=TARGET).json()
+    assert (seen["eligible"], seen["action"], seen["cancels"]) == (True, "create", [])
+
+    response = put(client, TARGET)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["notice"].startswith("Take profit at TSLA ≥ 402.00")
+    order = the_order(ib)
+    assert (order.orderRef, told(order)) == (PROFIT_MARK, [(True, 402.0, "a")])
+    assert (order.action, order.totalQuantity, order.tif, order.ocaGroup) == ("SELL", 4, "GTC", "")
+    client.portal.call(ib.orderStatusEvent.emit, ib.my_trades[0])
+    wait(lambda: rows(client))
+    assert list(rows(client).values()) == [{"price": None, "above": False, "target": 402.0}]
+    (holding,) = holdings_of(client.get("/api/account").json(), "TSLA")
+    assert holding["stops"] == []
+    assert holding["take_profits"] == [{"underlying_at_or_above": 402.0, "quantity": 4}]
+
+
+@pytest.mark.parametrize("target", [398.0, 397.0])
+def test_a_target_that_would_fire_at_once_is_refused(client, ib, bare, target):
+    response = put(client, {**TARGET, "price": target})
+
+    assert response.status_code == 409
+    assert "above" in response.json()["error"]
+    assert ib.placed == []
+
+
+def test_it_goes_into_the_stop_there_is(client, ib, bare):
+    stop = ib.rest(CALL, underlying_stop(permId=1), "PreSubmitted")
+    assert client.get(f"/api/protect/{CALL.conId}", params=TARGET).json()["action"] == "add"
+
+    response = put(client, TARGET)
+
+    assert response.status_code == 200, response.text
+    order = the_order(ib)
+    assert (order.orderRef, told(order)) == (TARGET_MARK, [(False, 396.0, "o"), (True, 402.0, "a")])
+    # The same order, changed: there was no moment without a stop
+    assert order.orderId == stop.order.orderId and not stop.isDone()
+
+
+def test_placed_again_it_moves(client, ib, held):
+    response = put(client, {**TARGET, "price": 404.0})
+
+    assert response.status_code == 200, response.text
+    assert told(the_order(ib)) == [(False, 396.0, "o"), (True, 404.0, "a")]
+
+
+def test_a_stop_goes_into_a_target_alone(client, ib, bare):
+    assert put(client, TARGET).status_code == 200
+
+    response = put(client, {"kind": "underlying_stop", "price": 396.0})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["action"] == "add"
+    order = the_order(ib)
+    assert (order.orderRef, told(order)) == (TARGET_MARK, [(False, 396.0, "o"), (True, 402.0, "a")])
+
+
+def test_it_replaces_a_take_profit_on_the_premium(client, ib, bare):
+    old = ib.rest(CALL, premium("LMT", 2, lmtPrice=6.0))
+    seen = client.get(f"/api/protect/{CALL.conId}", params=TARGET).json()
+    assert (seen["action"], seen["cancels"]) == ("replace", ["take profit"])
+
+    assert put(client, TARGET).status_code == 200
+
+    assert old.isDone()
+    assert told(the_order(ib)) == [(True, 402.0, "a")]
+
+
+@pytest.mark.parametrize(
+    ("order_type", "prices"), [("STP", {"auxPrice": 1.0}), ("TRAIL", {"auxPrice": 0.5, "trailStopPrice": 3.0})]
+)
+def test_a_stop_on_the_premium_refuses_it(client, ib, bare, order_type, prices):
+    old = ib.rest(CALL, premium(order_type, 2, **prices))
+
+    response = put(client, TARGET)
+
+    assert response.status_code == 409
+    assert "Alt+S" in response.json()["error"]
+    assert not old.isDone() and ib.placed == []
+
+
+def test_if_ib_turns_the_added_condition_down_the_stop_stays(client, ib, bare):
+    stop = ib.rest(CALL, underlying_stop(permId=1), "PreSubmitted")
+    ib.modification_error = (201, "Order rejected")
+
+    response = put(client, TARGET)
+
+    assert response.status_code == 409
+    assert "take profit" in response.json()["error"]
+    assert told(stop.order) == [(False, 396.0, "a")]
+    assert not stop.isDone()
+
+
+@pytest.mark.parametrize("target_only", [False, True])
+def test_cancelling_a_target_alone_cancels_the_order(client, ib, bare, target_only):
+    order = ib.rest(CALL, underlying_stop(ref=PROFIT_MARK, price=402.0, permId=1), "PreSubmitted")
+    order.order.conditions[0].isMore = True
+
+    response = client.delete("/api/orders/1", params={"target": target_only})
+
+    assert response.status_code == 200, response.text
+    assert order.isDone()
+
+
+def test_its_price_is_the_target_s_and_it_has_no_stop_to_move(client, ib, bare):
+    assert put(client, TARGET).status_code == 200
+    order_id = the_order(ib).orderId
+
+    moved = client.put(f"/api/orders/{order_id}/price", json={"price": 405.0, "target": True})
+    stop = client.put(f"/api/orders/{order_id}/price", json={"price": 396.0})
+
+    assert moved.status_code == 200, moved.text
+    assert stop.status_code == 409
+    assert told(the_order(ib)) == [(True, 405.0, "a")]
+
+
+def test_a_stop_on_the_contract_replaces_a_target_alone_and_says_so(client, ib, bare):
+    assert put(client, TARGET).status_code == 200
+    seen = preview_of(client, "protect", {"kind": "stop", "price": 2.0})
+    assert (seen["replaces_underlying"], seen["drops_targets"]) == ([], [402.0])
+
+    response = put(client, {"kind": "stop", "price": 2.0})
+
+    assert response.status_code == 200, response.text
+    assert "replaces the underlying take profit at 402.00" in response.json()["notice"]
+
+
+def test_a_take_profit_on_the_premium_is_refused_beside_a_target_alone(client, ib, bare):
+    assert put(client, TARGET).status_code == 200
+
+    response = put(client, {"kind": "take_profit", "price": 6.0})
+
+    assert response.status_code == 409
+    assert "take profit on the underlying" in response.json()["error"]
+
+
+def test_a_trail_placed_over_a_target_alone_gives_it_a_stop_and_keeps_it(api, ib, clock):
+    hold(ib)
+    ib.rest(
+        CALL,
+        Order(
+            action="SELL", orderType="MKT", totalQuantity=4, tif="GTC", orderRef=PROFIT_MARK, permId=1,
+            conditions=[PriceCondition(isMore=True, price=410.0, conId=TSLA_ID, exch="SMART")],
+        ),
+        "PreSubmitted",
+    )  # fmt: skip
+
+    response = place(api, price=396.0)
+
+    assert response.status_code == 200, response.text
+    follow(api, clock, ib, 402.0)
+    wait(lambda: the_order(ib).conditions[0].price == 398.0)
+    assert told(the_order(ib)) == [(False, 398.0, "o"), (True, 410.0, "a")]

@@ -12,7 +12,7 @@ import {
   requestOf,
 } from './protectiveOrders.ts'
 import type { AccountMessage, OrderRow, PositionRow, ProtectPreview } from './types.ts'
-import { openStopList, stopNow, stoppable, underlyingProtectionOf } from './underlyingStop.ts'
+import { openStopList, stopNow, stoppable, targetRefusal, underlyingProtectionOf } from './underlyingStop.ts'
 
 const SHARES: PositionRow = {
   id: 1, symbol: 'TSLA', sec_type: 'STK', underlying: 'TSLA', expiry: null, strike: null, right: null,
@@ -163,6 +163,51 @@ describe('the bar of a trail on the underlying (spec 74)', () => {
     )
     expect(protectDetail({ ...preview, value: 3 }, 'trail', { ...how, mode: 'candles', move: 'close' })).toContain(
       'Trails the high of the last 3 closed 5m candles',
+    )
+  })
+})
+
+describe('a take profit on the underlying (spec 76)', () => {
+  const PROFIT = order({ type: 'MKT', stop: null, underlying_stop: { price: null, above: false, target: 402 } })
+  const forTarget = (orders: OrderRow[] = []) =>
+    underlyingProtectionOf(account([SHARES, CALL, PUT], orders), 2, 'TSLA', 398, true)!
+
+  test('the bar is over the underlying for a call and under it for a put', () => {
+    expect(barAt('underlying_target', 402, forTarget())).toMatchObject({ valid: true, label: 'TP 402.00 · 5 × 400 C' })
+    expect(barAt('underlying_target', 397, forTarget()).reason).toMatch(/underlying target .* must be above/)
+    const put = underlyingProtectionOf(account([PUT]), 3, 'TSLA', 398, true)!
+    expect(barAt('underlying_target', 394, put).valid).toBe(true)
+    expect(barAt('underlying_target', 402, put).reason).toMatch(/must be below/)
+  })
+
+  test('it replaces only a take profit, and goes into the stop there is', () => {
+    const limit = order({ type: 'LMT', stop: null, limit: 6 })
+    expect(barAt('underlying_target', 402, forTarget([limit])).label).toBe('TP 402.00 · 5 × 400 C · replaces take profit')
+    expect(barAt('underlying_target', 402, forTarget([WATCHING])).label).toBe('TP 402.00 · 5 × 400 C')
+  })
+
+  test('a stop on the premium refuses it, unless there is one on the underlying', () => {
+    expect(targetRefusal(account([CALL], [order({})]), 2, 'TSLA')).toMatch(/has a stop on its premium/)
+    expect(targetRefusal(account([CALL], [order({ type: 'LMT' })]), 2, 'TSLA')).toBeNull()
+    expect(targetRefusal(account([CALL], [WATCHING]), 2, 'TSLA')).toBeNull()
+  })
+
+  test('a holding with only a target has no stop', () => {
+    expect(stopNow(CALL, [PROFIT])).toBe('No stop')
+    expect(underlyingProtectionOf(account([CALL], [PROFIT]), 2, 'TSLA', 398)!.underlying!.replaces).toEqual([])
+  })
+
+  test('its shortcut cancels it, and the confirmation says what happens', () => {
+    expect(nextArmed('underlying_target', 'take_profit')).toBeNull()
+    const detail = (action: ProtectPreview['action'], cancels: string[] = []) =>
+      protectDetail(
+        { eligible: true, reason: null, price: 402, quantity: 5, size: 5, last: 3.5, action, cancels, distance: null, replaces: null },
+        'underlying_target',
+      )
+    expect(detail('add')).toBe('Adds a take profit at 402.00 to the underlying stop')
+    expect(detail('move')).toBe('Moves the take profit on the underlying to 402.00')
+    expect(detail('replace', ['take profit'])).toBe(
+      'Replaces its take profit with a take profit on the underlying at 402.00 for the whole holding',
     )
   })
 })

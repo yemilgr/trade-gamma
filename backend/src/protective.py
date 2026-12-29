@@ -19,7 +19,9 @@ UNDERLYING_STOP_REF = "tk:underlying-stop"
 # And that of one that carries a target too (spec 75): with it, the app knows a
 # condition is missing when the order comes back with one
 UNDERLYING_TARGET_REF = "tk:underlying-stop+target"
-UNDERLYING_REFS = (UNDERLYING_STOP_REF, UNDERLYING_TARGET_REF)
+# And that of one with only a target, put on a holding with no stop (spec 76)
+UNDERLYING_PROFIT_REF = "tk:underlying-target"
+UNDERLYING_REFS = (UNDERLYING_STOP_REF, UNDERLYING_TARGET_REF, UNDERLYING_PROFIT_REF)
 # What the orderRef of an entry that waits for a drawn price starts with, the
 # drawing's id after it (spec 75): the app knows it by this after a restart
 ENTRY_REF = "tk:entry:"
@@ -89,22 +91,30 @@ def kind_of_row(row: dict) -> Kind | None:
 def on_loss_side(order: Order) -> bool:
     """Whether it stops a loss: sent before a take profit, so the holding is
     without it the least."""
-    return kind_of(order) in ("stop", "trail", "underlying_stop")
+    return (
+        kind_of(order) in ("stop", "trail", "underlying_stop")
+        and order.orderRef != UNDERLYING_PROFIT_REF
+    )
 
 
 def underlying_stop_order(
     action: str,
     quantity: float,
-    price: float,
+    price: float | None,
     underlying: Contract,
     above: bool,
     target: float | None = None,
 ) -> Order:
     """The market order that closes an option once its underlying is at or past
     `price` (over it with `above`, else under it), or at or past `target` on the
-    other side of it (spec 75): one order, so it sells once. The conditions only
-    count in regular hours, when the option trades."""
+    other side of it (spec 75): one order, so it sells once. With no `price` it
+    has only its target, `above` still being its stop's side (spec 76). The
+    conditions only count in regular hours, when the option trades."""
     order = MarketOrder(action, quantity)
+    if price is None:
+        assert target is not None
+        order.orderRef = UNDERLYING_PROFIT_REF
+        return wait_for_underlying(order, target, underlying, not above)
     order.orderRef = UNDERLYING_STOP_REF if target is None else UNDERLYING_TARGET_REF
     wait_for_underlying(order, price, underlying, above)
     if target is not None:
@@ -166,8 +176,11 @@ def _stop_and_target(
     """The conditions of an underlying stop on an option of `right`: which is
     the stop and which the target is told by their side, never by their order in
     the list. A call's stop waits for a fall, a put's for a rise. One with no
-    target has only its stop, whichever its side."""
+    target has only its stop, whichever its side, and one with only a target,
+    told by its reference, only that."""
     conditions = _price_conditions(order)
+    if order.orderRef == UNDERLYING_PROFIT_REF:
+        return None, (conditions[0] if conditions else None)
     if order.orderRef != UNDERLYING_TARGET_REF:
         return (conditions[0] if conditions else None), None
     put = right[:1] == "P"
@@ -179,10 +192,13 @@ def _stop_and_target(
 def underlying_stop_of(order: Order, right: str) -> dict | None:
     """The price of the underlying an underlying stop on an option of `right`
     waits for, whether it's `above` it and, with one, its `target`; None for any
-    other order, a conditional one placed in TWS included."""
+    other order, a conditional one placed in TWS included. With only a target,
+    `price` is None and `above` still its stop's side."""
     if order.orderRef not in UNDERLYING_REFS:
         return None
     stop, target = _stop_and_target(order, right)
+    if stop is None and target is not None and order.orderRef == UNDERLYING_PROFIT_REF:
+        return {"price": None, "above": not target.isMore, "target": target.price}
     if stop is None:
         return None
     told = {"price": stop.price, "above": stop.isMore}
@@ -205,12 +221,22 @@ def underlying_target_of(order: Order, right: str) -> float | None:
 
 def at_underlying_price(order: Order, right: str, price: float, target: bool = False) -> Order:
     """A copy of an underlying stop that waits for another price of the
-    underlying, its stop's or its `target`'s, the rest of it the same."""
+    underlying, its stop's or its `target`'s, the rest of it the same. The one
+    it hasn't got is added: one sell, on either of them."""
     moved = duplicate(order)
     stop, profit = _stop_and_target(moved, right)
     condition = profit if target else stop
-    assert condition is not None
-    condition.price = price
+    if condition is not None:
+        condition.price = price
+        return moved
+    other = stop if target else profit
+    assert other is not None
+    added = PriceCondition(isMore=not other.isMore, price=price, conId=other.conId, exch=other.exch)
+    pair = [other, added] if target else [added, other]
+    # IB reads the first condition's conjunction
+    pair[0].conjunction, pair[1].conjunction = "o", "a"
+    moved.conditions = pair
+    moved.orderRef = UNDERLYING_TARGET_REF
     return moved
 
 
@@ -247,12 +273,27 @@ def refuse_wrong_side_of_underlying(symbol: str, above: bool, spot: float, stop:
     )
 
 
+def refuse_wrong_side_of_target(symbol: str, put: bool, level: float, target: float):
+    """Refuse an underlying target at or short of the underlying's price: it
+    would fire at once. A call gains as the underlying rises, a put as it falls."""
+    if target < level if put else target > level:
+        return
+    raise Refused(
+        f"{symbol}: underlying target ${target:,.2f} must be "
+        f"{'below' if put else 'above'} ${level:,.2f}"
+    )
+
+
 def describe_underlying_stop(contract: Contract, order: Order) -> str:
-    """An underlying stop's price for a message: `TSLA ≤ 396.00`."""
+    """An underlying stop's price for a message, its target's with no stop:
+    `TSLA ≤ 396.00`."""
     stop = underlying_stop_of(order, contract.right)
     if stop is None:
         return f"{contract.symbol}, price unknown"
-    return f"{contract.symbol} {'≥' if stop['above'] else '≤'} {stop['price']:,.2f}"
+    price, above = stop["price"], stop["above"]
+    if price is None:
+        price, above = stop["target"], not above
+    return f"{contract.symbol} {'≥' if above else '≤'} {price:,.2f}"
 
 
 def refuse_unconditioned(order: Order):
@@ -266,7 +307,11 @@ def refuse_unconditioned(order: Order):
             "check the order in TWS"
         )
     sides = {c.isMore for c in _price_conditions(order)}
-    needed = {UNDERLYING_STOP_REF: 1, UNDERLYING_TARGET_REF: 2}.get(order.orderRef, 0)
+    needed = {
+        UNDERLYING_STOP_REF: 1,
+        UNDERLYING_TARGET_REF: 2,
+        UNDERLYING_PROFIT_REF: 1,
+    }.get(order.orderRef, 0)
     if len(sides) < needed:
         raise Refused(
             "An underlying stop without its conditions would sell at once, or lose its "

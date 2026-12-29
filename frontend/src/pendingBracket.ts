@@ -32,6 +32,8 @@ export const PREFIXES: Record<LegKind, string> = { stop: 'SL', take_profit: 'TP'
 const BOTH_ON = 'It already has a stop and a take profit: drag their lines'
 const BESIDE_UNDERLYING =
   'It has an Underlying stop, and IB would hold a take profit beside it back for margin: place a stop first, which replaces it'
+const BESIDE_UNDERLYING_TARGET =
+  'It has a take profit on its underlying, and IB would hold a second one back for margin: place a stop first, which replaces it'
 const NOT_CONNECTED = 'IB is not connected'
 /** A LIVE confirmation takes no second click sooner than this, so a double click doesn't send. */
 export const CONFIRM_AFTER_MS = 500
@@ -116,13 +118,19 @@ function underlyingTargets(position: PositionRow, orders: readonly OrderRow[]): 
   return protecting(position, orders).flatMap((order) => order.underlying_stop?.target ?? [])
 }
 
+// Why no take profit goes beside the orders on its underlying, by their prices; null with none
+function besideUnderlying(stops: readonly number[], targets: readonly number[]): string | null {
+  if (stops.length > 0) return BESIDE_UNDERLYING
+  return targets.length > 0 ? BESIDE_UNDERLYING_TARGET : null
+}
+
 /**
  * The legs the holding has no live order for and can have: what the entry
  * line's TP and SL buttons offer. No take profit beside an Underlying stop.
  */
 export function missingLegs(position: PositionRow, orders: readonly OrderRow[]): LegKind[] {
   const existing = existingLegs(position, orders)
-  const alone = underlyingStops(position, orders).length > 0
+  const alone = besideUnderlying(underlyingStops(position, orders), underlyingTargets(position, orders)) !== null
   return KINDS.filter((kind) => existing[kind].length === 0 && !(alone && kind === 'take_profit'))
 }
 
@@ -132,7 +140,8 @@ export function bracketDisabled(position: PositionRow, orders: readonly OrderRow
     const chart = position.underlying ?? position.symbol
     return position.followed === false ? `The chart of ${chart} follows another month` : `The front month of ${chart} is not known yet`
   }
-  if (underlyingStops(position, orders).length > 0) return BESIDE_UNDERLYING
+  const beside = besideUnderlying(underlyingStops(position, orders), underlyingTargets(position, orders))
+  if (beside !== null) return beside
   return missingLegs(position, orders).length === 0 ? BOTH_ON : null
 }
 
@@ -245,7 +254,8 @@ export function openPending({ position, preview, orders, distances, kinds = KIND
   const empty = emptyPending(position, orders, preview.average, preview.last)
   if (empty.pending === null) return empty
   const { pending } = empty
-  if (!stopAlone && pending.underlying.length > 0) return refuse(BESIDE_UNDERLYING)
+  const beside = besideUnderlying(pending.underlying, pending.targets)
+  if (!stopAlone && beside !== null) return refuse(beside)
   // The preview and the account may be a moment apart: either one having a leg counts
   const lacking = missingLegs(position, orders).filter(
     (kind) => preview[kind] === null && !(kind === 'stop' && preview.trailing),
@@ -382,7 +392,7 @@ export function addLeg(
   raw?: number,
 ): PendingBracket {
   if (pending.sending || pending.legs[kind] !== undefined || pending.existing[kind].length > 0) return pending
-  if (kind === 'take_profit' && pending.underlying.length > 0) return pending
+  if (kind === 'take_profit' && besideUnderlying(pending.underlying, pending.targets) !== null) return pending
   const price = raw === undefined ? startingPrice(pending, kind, distances) : onTick(pending, raw)
   return edited(pending, { ...pending.legs, [kind]: price })
 }
@@ -664,7 +674,8 @@ function blockedBy(pending: PendingBracket, account: AccountMessage | null): str
   if (!account?.available || account.stale) return NOT_CONNECTED
   const wrong = legViews(pending).find((leg) => leg.refusal !== null)
   if (wrong) return wrong.refusal
-  if (pending.legs.take_profit !== undefined && pending.underlying.length > 0) return BESIDE_UNDERLYING
+  const beside = besideUnderlying(pending.underlying, pending.targets)
+  if (pending.legs.take_profit !== undefined && beside !== null) return beside
   if (pairingKey(pending) === null) return null
   const pairing = currentPairing(pending)
   if (pairing === null) return 'Checking…'
@@ -680,7 +691,7 @@ function resendNote(pending: PendingBracket): string | null {
 }
 
 function noteOf(pending: PendingBracket): string | null {
-  const replaces = pending.legs.stop !== undefined && pending.underlying.length > 0
+  const replaces = pending.legs.stop !== undefined && besideUnderlying(pending.underlying, pending.targets) !== null
   const notes = [replaces && `Replaces the ${underlyingStopsAt(pending.underlying, pending.targets)}`, resendNote(pending)]
   return notes.filter(Boolean).join(' · ') || null
 }

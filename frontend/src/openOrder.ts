@@ -792,6 +792,12 @@ export function underlyingStopProblem(symbol: string, stop: number, spot: number
   return `${symbol}: underlying stop ${formatDollars(stop)} must be ${put ? 'above' : 'below'} ${formatDollars(spot)} for a ${put ? 'put' : 'call'}`
 }
 
+/** The backend's rule of an option's take profit at a price of its underlying: past it, on the profit side. */
+export function underlyingTargetProblem(symbol: string, target: number, spot: number, put: boolean): string | null {
+  if (put ? target < spot : target > spot) return null
+  return `${symbol}: underlying target ${formatDollars(target)} must be ${put ? 'below' : 'above'} ${formatDollars(spot)}`
+}
+
 function tooPoor(cap: { by: Cap; dollars: number }, unit: string, entry: number): string {
   return `${CAP_NAMES[cap.by].replace(/^b/, 'B')} ${formatDollars(cap.dollars)} can't afford one ${unit} at ${formatDollars(entry)}`
 }

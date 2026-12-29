@@ -55,7 +55,7 @@ def levels_of(entry: Trade, legs: list[Trade]) -> list[Level]:
     if entry.contract.secType == "OPT":
         for leg in legs:
             stop = underlying_stop_of(leg.order, entry.contract.right)
-            if stop is None:
+            if stop is None or stop["price"] is None:
                 continue
             # The stop is reached over the price for a put, under it for a call
             levels.append(Level("stop", stop["price"], not stop["above"]))

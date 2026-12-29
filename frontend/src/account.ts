@@ -363,8 +363,8 @@ export function breakEvenPlan(
         `${preview.uncovered} of ${Math.abs(preview.quantity)} stay without a ${preview.managed ? "stop" : "trailing stop"}`,
       );
   }
-  if (preview.replaces_underlying?.length)
-    lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying, preview.drops_targets)}`);
+  if (preview.replaces_underlying?.length || preview.drops_targets?.length)
+    lines.push(`Replaces the ${underlyingStopsAt(preview.replaces_underlying ?? [], preview.drops_targets)}`);
   const resent = resendLine(preview.resends);
   if (resent) lines.push(resent);
   if (preview.note) lines.push(preview.note);
@@ -373,10 +373,12 @@ export function breakEvenPlan(
 
 /**
  * Underlying stops by the underlying's prices: `underlying stop at 396.00`, `underlying stops at 396.00 and 394.00`,
- * with the targets that go with them (`underlying stop at 396.00 and its target at 402.00`).
+ * with the targets that go with them (`underlying stop at 396.00 and its target at 402.00`), or targets
+ * with no stop (`underlying take profit at 402.00`).
  */
 export function underlyingStopsAt(prices: readonly number[], targets: readonly number[] = []): string {
   const at = (values: readonly number[]) => values.map(formatPrice).join(" and ");
+  if (prices.length === 0 && targets.length > 0) return `underlying take profit at ${at(targets)}`;
   const stops = `underlying stop${prices.length === 1 ? "" : "s"} at ${at(prices)}`;
   if (targets.length === 0) return stops;
   return `${stops} and ${targets.length === 1 ? "its target" : "their targets"} at ${at(targets)}`;
@@ -474,16 +476,24 @@ export function isStop(type: string): boolean {
 
 /** Whether an order is a stop: by its type, or at a price of its underlying (spec 69). */
 export function isStopOrder(order: OrderRow): boolean {
-  return order.underlying_stop != null || isStop(order.type);
+  if (order.underlying_stop) return order.underlying_stop.price !== null;
+  return isStop(order.type);
+}
+
+/** Whether an order is an option's take profit at a price of its underlying, with no stop (spec 76). */
+export function isTargetAlone(order: OrderRow): boolean {
+  return order.underlying_stop != null && order.underlying_stop.price === null;
 }
 
 /** What colors an order's type in the orders list. */
 export function orderTone(order: OrderRow): TypeTone {
+  if (isTargetAlone(order)) return typeTone("LMT");
   return isStopOrder(order) ? "stop" : typeTone(order.type);
 }
 
 /** What the orders list calls an order's type: IB's, but for an Underlying stop, whose own is any market order's. */
 export function orderType(order: OrderRow): string {
+  if (isTargetAlone(order)) return "Take profit";
   return order.underlying_stop ? "Stop" : order.type;
 }
 
@@ -495,7 +505,7 @@ export function orderType(order: OrderRow): string {
  */
 export function legKind(row: OrderRow, inBracket = false): LegKind | null {
   if (row.parent_id === null && !inBracket) return null;
-  if (row.type === "LMT") return "profit";
+  if (row.type === "LMT" || isTargetAlone(row)) return "profit";
   if (isStopOrder(row) || (row.type === "TRAIL" && row.parent_id === null)) return "stop";
   return null;
 }
@@ -506,7 +516,7 @@ export function bracketSummary(rows: OrderRow[]): string {
   // With no parent among the rows they are all legs (a Bracket put on a holding)
   const leg = (row: OrderRow) => row.parent_id !== null || rows.every((other) => other.parent_id === null);
   const target = rows.find((row) => leg(row) && row.limit !== null);
-  const stop = rows.find((row) => leg(row) && (row.stop !== null || row.underlying_stop));
+  const stop = rows.find((row) => leg(row) && (row.stop !== null || (row.underlying_stop && !isTargetAlone(row))));
   if (target?.limit != null) parts.push(`TP ${formatPrice(target.limit)}`);
   if (stop?.stop != null) parts.push(`SL ${formatPrice(stop.stop)}`);
   else if (stop) parts.push(`SL ${orderPrice(stop)}`);
@@ -568,9 +578,11 @@ export function orderPrice(order: OrderRow): string {
   const watched = order.underlying_stop;
   const written = order.sec_type === "FUT" ? (price: number) => TICKED.format(price) : formatPrice;
   if (watched) {
+    const side = watched.above ? "≤" : "≥";
+    if (watched.price === null) return `${order.symbol} ${side} ${formatPrice(watched.target!)}`;
     const stop = `${order.symbol} ${watched.above ? "≥" : "≤"} ${formatPrice(watched.price)}`;
     if (watched.target === undefined) return stop;
-    return `${stop} · TP ${watched.above ? "≤" : "≥"} ${formatPrice(watched.target)}`;
+    return `${stop} · TP ${side} ${formatPrice(watched.target)}`;
   }
   const prices = [order.stop, order.limit].filter(
     (price): price is number => price !== null,

@@ -131,7 +131,7 @@ export type ProtectPreview = {
   price: number
   quantity: number
   last: number
-  action: 'move' | 'replace' | 'create'
+  action: 'move' | 'add' | 'replace' | 'create'
   distance: number | null
   replaces: 'stop' | 'trail' | null
   // The underlying's prices of the Underlying stops it replaces (spec 69), and
@@ -154,8 +154,8 @@ export type ProtectPreview = {
 // What a protective order did: the same fields as the preview that matter
 // after, the ids of the orders it left and the notice to show
 export type ProtectResult = {
-  action: 'move' | 'replace' | 'create'
-  kind: 'stop' | 'take_profit' | 'trail' | 'underlying_stop'
+  action: 'move' | 'add' | 'replace' | 'create'
+  kind: 'stop' | 'take_profit' | 'trail' | 'underlying_stop' | 'underlying_target'
   price: number
   quantity: number
   order_ids: number[]
@@ -204,7 +204,8 @@ export type OrderRow = Instrument & {
 }
 
 // target: the price of the underlying it takes its profit at, on the other side (spec 75)
-export type UnderlyingStop = { price: number; above: boolean; target?: number }
+// `price` is null with only a target (spec 76), `above` still being its stop's side
+export type UnderlyingStop = { price: number | null; above: boolean; target?: number }
 
 // Today's trades in one instrument, from IB's executions: avg_buy and
 // avg_sell are per share, null with none on that side; realized is the P&L IB

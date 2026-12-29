@@ -70,14 +70,16 @@ def _exits(orders: list[dict], held: dict, trail: dict | None) -> tuple[list[dic
         elif kind == "underlying_stop":
             stop = order["underlying_stop"]
             side = "at_or_above" if stop["above"] else "at_or_below"
-            stops.append(
-                {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": trail is not None}
-            )
+            # One with only a target has no stop to tell of
+            if stop["price"] is not None:
+                stops.append(
+                    {f"underlying_{side}": stop["price"], "quantity": quantity, "trailing": trail is not None}
+                )
+                if trail is not None:
+                    stops[-1]["trail"] = _how(trail)
             if "target" in stop:
                 past = "at_or_below" if stop["above"] else "at_or_above"
                 takes.append({f"underlying_{past}": stop["target"], "quantity": quantity})
-            if trail is not None:
-                stops[-1]["trail"] = _how(trail)
         elif kind == "take_profit":
             price = order["limit"] if order["type"] == "LMT" else order["stop"]
             takes.append({"price": price, "quantity": quantity})

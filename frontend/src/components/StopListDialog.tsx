@@ -10,8 +10,8 @@ type Props = {
   list: PickList
   // The ticker of the chart, whose shares and options are listed
   symbol: string
-  // The shortcut it is for: a stop's, or a trail's
-  kind: 'stop' | 'trail'
+  // The shortcut it is for: a stop's, a take profit's or a trail's
+  kind: 'stop' | 'take_profit' | 'trail'
   account: AccountMessage | null
   onChange: (list: PickList) => void
   onChoose: (position: PositionRow) => void
@@ -19,7 +19,7 @@ type Props = {
 }
 
 /**
- * The holdings of a ticker the stop's or the trail's shortcut can be for (spec 73), when
+ * The holdings of a ticker the stop's, the take profit's or the trail's shortcut can be for (specs 73 and 76), when
  * there are several: ↑ and ↓ pick one, Enter or a double click arms the bar
  * for it. Nothing is sent from here.
  */
@@ -57,7 +57,7 @@ export function StopListDialog({ list, symbol, kind, account, onChange, onChoose
         }}
       >
         <div className="close-list-head" data-dialog-handle>
-          <h2 id="stop-list-title">Place a {kind === 'trail' ? 'trailing stop' : 'stop'} · {symbol}</h2>
+          <h2 id="stop-list-title">Place a {kind === 'trail' ? 'trailing stop' : kind === 'take_profit' ? 'take profit' : 'stop'} · {symbol}</h2>
         </div>
         <ul
           ref={listbox}

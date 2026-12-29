@@ -1,6 +1,6 @@
 # 33. An Underlying stop can be put on an option already held, from the underlying's chart
 
-Date: 2026-12-23 · Status: accepted · Spec 73 · Amends 0010 in "the charts that draw order lines" and 0028, whose stop was only born with an Open
+Date: 2026-12-23 · Status: accepted · Spec 73 · Amended by 0037 (an exit in profit on the underlying) · Amends 0010 in "the charts that draw order lines" and 0028, whose stop was only born with an Open
 
 ## Context
 

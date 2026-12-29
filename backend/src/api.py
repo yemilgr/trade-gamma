@@ -801,7 +801,8 @@ def create_app(
     @app.get("/api/protect/{con_id}")
     async def protect_preview(con_id: int, kind: str, price: float):
         """What a `kind` ('stop', 'take_profit', 'trail', or 'underlying_stop'
-        at a price of the option's underlying, spec 73) at `price` would do
+        or 'underlying_target' at a price of the option's underlying, specs 73
+        and 76) at `price` would do
         to the holding now (spec 37): the snapped `price`, `action` (`move`,
         `replace` or `create`), the trail `distance`, the prices of the underlying
         stops it replaces (`replaces_underlying`), and whether it is `eligible`, else the `reason`. Sends nothing."""

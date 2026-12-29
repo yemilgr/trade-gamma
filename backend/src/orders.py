@@ -152,8 +152,8 @@ class BracketRequest(BaseModel):
 
 class ProtectRequest(BaseModel):
     """A protective order placed on the chart (spec 37): the `kind` ('stop',
-    'take_profit', 'trail' or 'underlying_stop', at a price of the option's
-    underlying), its `price` and the holding as shown (signed)."""
+    'take_profit', 'trail', 'underlying_stop' or 'underlying_target', the last
+    two at a price of the option's underlying), its `price` and the holding as shown (signed)."""
 
     kind: str
     price: FiniteFloat

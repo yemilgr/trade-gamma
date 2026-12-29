@@ -259,7 +259,7 @@ import {
   type ProtectRequest,
   type Protection,
 } from './protectiveOrders.ts'
-import { openStopList, stoppable, underlyingProtectionOf } from './underlyingStop.ts'
+import { openStopList, stoppable, targetRefusal, underlyingProtectionOf } from './underlyingStop.ts'
 import {
   CandleListeners,
   keepTickers,
@@ -529,7 +529,7 @@ function App() {
   // An Underlying stop's says which option it is for (spec 73)
   const [armed, setArmed] = useState<{ kind: ProtectKind; index: number; option?: number } | null>(null)
   // The holdings of the active chart's ticker the stop's shortcut asks to choose from
-  const [stopList, setStopList] = useState<(PickList & { symbol: string; kind: 'stop' | 'trail' }) | null>(null)
+  const [stopList, setStopList] = useState<(PickList & { symbol: string; kind: 'stop' | 'take_profit' | 'trail' }) | null>(null)
   const [protectAsk, setProtectAsk] = useState<{
     request: ProtectRequest
     protection: Protection
@@ -901,11 +901,17 @@ function App() {
     activeContract?.name ?? (activeHolding?.sec_type === 'FUT' ? instrumentName(activeHolding) : activeConfig.symbol),
   )
   // An option chosen on its underlying's chart, at that ticker's price
-  const optionProtection = (id: number) =>
+  const optionProtection = (id: number, kind: ProtectKind) =>
     activeContract !== null
       ? null
-      : underlyingProtectionOf(account, id, activeConfig.symbol, tickers[activeConfig.symbol]?.spot ?? null)
-  const activeProtection = armed?.option === undefined ? holdingProtection : optionProtection(armed.option)
+      : underlyingProtectionOf(
+          account,
+          id,
+          activeConfig.symbol,
+          tickers[activeConfig.symbol]?.spot ?? null,
+          kind === 'underlying_target',
+        )
+  const activeProtection = armed?.option === undefined ? holdingProtection : optionProtection(armed.option, armed.kind)
   const armedOnActive = useMemo(
     () =>
       armed !== null &&
@@ -1017,10 +1023,14 @@ function App() {
 
   // The bar on the active chart: for `option`, bought on its ticker, else for its own holding
   const arm = (kind: ProtectKind, option?: number) => {
-    // A trail is a trail on the underlying too; a stop there is an Underlying stop
-    const next = option !== undefined && kind === 'stop' ? 'underlying_stop' : kind
-    const protection = option === undefined ? holdingProtection : optionProtection(option)
-    const refusal = armRefusal(next, view.linesShown, protection)
+    // A trail is a trail on the underlying too; a stop or a take profit there is at the underlying's price
+    const onUnderlying = { stop: 'underlying_stop', take_profit: 'underlying_target' } as const
+    const next = option !== undefined && (kind === 'stop' || kind === 'take_profit') ? onUnderlying[kind] : kind
+    const protection = option === undefined ? holdingProtection : optionProtection(option, next)
+    const refusal =
+      (next === 'underlying_target' && option !== undefined
+        ? targetRefusal(account, option, activeConfig.symbol)
+        : null) ?? armRefusal(next, view.linesShown, protection)
     if (refusal !== null) {
       setArmed(null)
       noticeMove(refusal)
@@ -1040,8 +1050,8 @@ function App() {
     armRef.current = (kind) => {
       const next = nextArmed(armedOnActive?.kind ?? null, kind)
       if (next === null) return setArmed(null)
-      // On a ticker's chart a stop or a trail may be its shares' or one of its options'
-      const picks = next === 'stop' || next === 'trail' ? next : null
+      // On a ticker's chart each may be its shares' or one of its options'
+      const picks = next === 'stop' || next === 'take_profit' || next === 'trail' ? next : null
       const rows = picks && activeContract === null ? stoppable(account, activeConfig.symbol) : []
       if (picks && view.linesShown && rows.length > 1) {
         setArmed(null)

@@ -65,7 +65,8 @@ export class OrderBarPrimitive implements ISeriesPrimitive<Time> {
     if (!bar || !this.series || !this.chart) return
     const y = this.series.priceToCoordinate(bar.price)
     if (y === null) return
-    const color = bar.valid && bar.kind === 'take_profit' ? this.colors.profit : this.colors.loss
+    const profit = bar.kind === 'take_profit' || bar.kind === 'underlying_target'
+    const color = bar.valid && profit ? this.colors.profit : this.colors.loss
     const text = bar.valid ? bar.label : `${bar.label} ✕`
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       context.font = font()

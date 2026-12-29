@@ -199,7 +199,7 @@ Actúan sobre el gráfico activo.
 | `Ctrl C` | Buy Call |
 | `Ctrl P` | Buy Put |
 | `⌥S` | Colocar un stop con un clic; en el gráfico de un ticker, también el de sus opciones, al precio del subyacente |
-| `⌥P` | Colocar un take profit con un clic |
+| `⌥P` | Colocar un take profit con un clic; en el gráfico de un ticker, también el de sus opciones, al precio del subyacente |
 | `⌥⇧S` | Colocar un trailing stop con un clic |
 | `⇧C` | Descartar la orden previsualizada en el gráfico (no toca las ya enviadas) |
 | `⌥⇧B` | Stop de break-even |

@@ -390,7 +390,7 @@ export const PLACE_STOP: Shortcut = {
 export const PLACE_TAKE_PROFIT: Shortcut = {
   hint: IS_MAC ? '⌥P' : 'Alt P',
   keys: 'Alt+P',
-  description: 'Place a take profit on the chart (click)',
+  description: "Place a take profit on the chart (click): on a ticker's, its options' too, at the ticker's price",
   matches: (event) => altOnly(event) && event.code === 'KeyP',
 }
 
