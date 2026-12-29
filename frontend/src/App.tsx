@@ -233,7 +233,6 @@ import {
   CLOSE_PARTIAL,
   partialPercent,
   CLOSE_ALL,
-  isDoubleEscape,
   PREMARKET,
   RECT_TOOL,
   LONG_TOOL,
@@ -346,6 +345,16 @@ function inTextField(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+  )
+}
+
+// Whether the focus is on something Space presses or moves itself
+function onControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(
+      'button, a[href], select, input, summary, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="slider"], [role="checkbox"], [role="switch"]',
+    ) !== null
   )
 }
 
@@ -550,8 +559,6 @@ function App() {
   const pendingKeysRef = useRef({ transmit: () => {}, discard: () => {} })
   // The Bracket asked for and not answered yet, which acts only if the user hasn't moved on
   const [bracketAsks] = useState(() => new BracketAsks())
-  // When the last Escape that could be the first of Escape, Escape was pressed
-  const lastEscape = useRef<number | null>(null)
   // The ticker of the Open dialog, for the message handler: it shows IB's
   // rejection of its own Confirm, so the top bar doesn't
   const openSymbolRef = useRef<string | null>(null)
@@ -1351,39 +1358,20 @@ function App() {
         armRef.current(PLACE_STOP.matches(event) ? 'stop' : PLACE_TAKE_PROFIT.matches(event) ? 'take_profit' : 'trail')
       } else if (
         BREAK_EVEN_STOP.matches(event) ||
-        CLOSE_HALF.matches(event) ||
         CLOSE_ALL.matches(event) ||
+        // On a control, Space is its own
+        (CLOSE_HALF.matches(event) && !onControl(event.target)) ||
         CLOSE_PARTIAL.matches(event)
       ) {
-        // A popup's Escape (marked handled) or a dialog's is not ours, and
-        // doesn't count as the first of two
-        if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented || inTextField(event.target)) {
-          lastEscape.current = null
-          return
-        }
-        let kind: 'close' | 'half' | 'partial' | 'be-stop'
-        if (CLOSE_ALL.matches(event)) {
-          // Escape discards a pending Bracket first (not one being sent), and
-          // doesn't count as the first of two. An armed order bar, a drawing
-          // tool or a selected drawing take theirs before it
-          if ((bracket !== null || placedOpen !== null) && armed === null && tool === 'cursor' && selectedDrawing === null) {
-            event.preventDefault()
-            lastEscape.current = null
-            if (bracket && !bracket.pending.sending) setBracket(null)
-            setPlacedOpen((before) => before && discardPlaced(before))
-            return
-          }
-          const now = performance.now()
-          if (!isDoubleEscape(lastEscape.current, now)) {
-            lastEscape.current = now
-            return
-          }
-          lastEscape.current = null
-          kind = 'close'
-        } else {
-          lastEscape.current = null
-          kind = BREAK_EVEN_STOP.matches(event) ? 'be-stop' : CLOSE_HALF.matches(event) ? 'half' : 'partial'
-        }
+        // A popup's Escape (marked handled) or a dialog's is not ours
+        if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented || inTextField(event.target)) return
+        const kind: 'close' | 'half' | 'partial' | 'be-stop' = CLOSE_ALL.matches(event)
+          ? 'close'
+          : BREAK_EVEN_STOP.matches(event)
+            ? 'be-stop'
+            : CLOSE_HALF.matches(event)
+              ? 'half'
+              : 'partial'
         event.preventDefault()
         if (inReplay()) return
         const target = contractTargets[active] ?? null
@@ -1422,6 +1410,24 @@ function App() {
         // Nor does a Mac type ® in the field focused
         event.preventDefault()
         if (!dialogOpen) activeChart()?.resetView()
+      } else if (
+        // Escape discards a pending Bracket or Open (not one being sent). An
+        // armed order bar, a drawing tool or a selected drawing take theirs first
+        event.key === 'Escape' &&
+        !event.repeat &&
+        !event.shiftKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (bracket !== null || placedOpen !== null) &&
+        armed === null &&
+        tool === 'cursor' &&
+        selectedDrawing === null
+      ) {
+        if (dialogOpen || popupsOpen.current > 0 || event.defaultPrevented || inTextField(event.target)) return
+        event.preventDefault()
+        if (bracket && !bracket.pending.sending) setBracket(null)
+        setPlacedOpen((before) => before && discardPlaced(before))
       } else if (LIQUIDITY_MAP.matches(event)) {
         // Nor does a Mac type ¬ in the field focused
         event.preventDefault()

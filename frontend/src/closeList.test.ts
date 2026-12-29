@@ -99,9 +99,10 @@ describe("the selection", () => {
 });
 
 describe("listPercent", () => {
-  it("reads ⇧1–⇧9, ⇧Esc and ⇧0", () => {
+  it("reads ⇧1–⇧9, Space, ⇧Esc and ⇧0", () => {
     expect(listPercent(key({ code: "Digit3", shiftKey: true }))).toBe(30);
-    expect(listPercent(key({ key: "Escape", code: "Escape", shiftKey: true }))).toBe(50);
+    expect(listPercent(key({ key: " ", code: "Space" }))).toBe(50);
+    expect(listPercent(key({ key: "Escape", code: "Escape", shiftKey: true }))).toBe(100);
     expect(listPercent(key({ code: "Digit0", shiftKey: true }))).toBe(100);
   });
 

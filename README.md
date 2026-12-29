@@ -203,9 +203,9 @@ Actúan sobre el gráfico activo.
 | `⌥⇧S` | Colocar un trailing stop con un clic |
 | `⇧C` | Descartar la orden previsualizada en el gráfico (no toca las ya enviadas) |
 | `⌥⇧B` | Stop de break-even |
-| `⇧Esc` | Cerrar la mitad de la tenencia |
+| `Space` | Cerrar la mitad de la tenencia |
 | `⇧1`–`⇧9` | Cerrar del 10 % al 90 % |
-| `Esc` `Esc` | Cerrar la tenencia entera |
+| `⇧Esc` | Cerrar la tenencia entera |
 
 > [!CAUTION]
 > Estos atajos **envían la orden sin pedir confirmación**, en cuanto el cálculo está listo:

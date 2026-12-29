@@ -2,7 +2,7 @@
 // is selected and how much of each would close
 
 import { sortPositions } from "./account.ts";
-import { CLOSE_HALF, partialPercent } from "./shortcut.ts";
+import { CLOSE_ALL, CLOSE_HALF, partialPercent } from "./shortcut.ts";
 import type { PositionRow } from "./types.ts";
 
 export type CloseList = {
@@ -74,9 +74,10 @@ export function stepSelection(
   return rows[Math.min(Math.max(index + step, 0), rows.length - 1)].id;
 }
 
-/** The percent a key asks of the open list: ⇧1–⇧9 10–90, ⇧Esc 50, ⇧0 all. None for another key. */
+/** The percent a key asks of the open list: ⇧1–⇧9 10–90, Space 50, ⇧Esc or ⇧0 all. None for another key. */
 export function listPercent(event: KeyboardEvent): number | null {
   if (CLOSE_HALF.matches(event)) return 50;
+  if (CLOSE_ALL.matches(event)) return 100;
   const all =
     event.code === "Digit0" &&
     event.shiftKey &&

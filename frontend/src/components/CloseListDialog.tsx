@@ -23,7 +23,7 @@ type Props = {
  * The holdings a close shortcut lists (spec 61): ↑ and ↓ pick one and Enter
  * closes the list's percent of it at market (shares outside regular hours, at a
  * limit: spec 66), with no other question. ⇧1–⇧9,
- * ⇧Esc and ⇧0 change the percent; Escape, Cancel or a click outside send
+ * Space, ⇧Esc and ⇧0 change the percent; Escape, Cancel or a click outside send
  * nothing. If the backend refuses, the list stays with its reason.
  */
 export function CloseListDialog({ list, account, onChange, session, onNotice, onClose }: Props) {
@@ -83,7 +83,9 @@ export function CloseListDialog({ list, account, onChange, session, onNotice, on
         aria-modal="true"
         aria-labelledby="close-list-title"
         onKeyDown={(event) => {
-          const percent = listPercent(event.nativeEvent)
+          // On a button, Space is the button's own
+          const onButton = event.target instanceof HTMLButtonElement
+          const percent = onButton && event.code === 'Space' ? null : listPercent(event.nativeEvent)
           if (percent !== null) {
             event.preventDefault()
             change({ percent })
@@ -93,7 +95,7 @@ export function CloseListDialog({ list, account, onChange, session, onNotice, on
           } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             change({ selected: stepSelection(list, rows, event.key === 'ArrowDown' ? 1 : -1) })
-          } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+          } else if (event.key === 'Enter' && !onButton) {
             // On a button it's the button's own
             event.preventDefault()
             if (!event.repeat) void go(row)
@@ -149,7 +151,7 @@ export function CloseListDialog({ list, account, onChange, session, onNotice, on
           </p>
         )}
         <p className="close-detail">
-          ↑↓ select · Enter send {row && closesAt(row, session) === 'limit' ? 'at a limit (it may not fill at once)' : 'at market'} · ⇧1–⇧9, ⇧Esc (50%), ⇧0 (all) · Esc cancel
+          ↑↓ select · Enter send {row && closesAt(row, session) === 'limit' ? 'at a limit (it may not fill at once)' : 'at market'} · ⇧1–⇧9, Space (50%), ⇧Esc or ⇧0 (all) · Esc cancel
         </p>
         <div className="confirm-actions">
           <button type="button" className="confirm-cancel" onClick={cancel}>

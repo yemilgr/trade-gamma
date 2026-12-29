@@ -435,11 +435,11 @@ export const BREAK_EVEN_STOP: Shortcut = {
 
 // The close list on Close Half (spec 61): every holding, the active chart's selected
 export const CLOSE_HALF: Shortcut = {
-  hint: IS_MAC ? '⇧Esc' : 'Shift Esc',
-  keys: 'Shift+Escape',
+  hint: 'Space',
+  keys: 'Space',
   description: 'Close Half a position (pick it from a list)',
   matches: (event) =>
-    event.key === 'Escape' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey,
+    event.code === 'Space' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat,
 }
 
 /** The percent of the holding ⇧1–⇧9 closes (10–90), by the key's place: ⇧1 types !. None for another key. */
@@ -457,19 +457,13 @@ export const CLOSE_PARTIAL: Shortcut = {
   matches: (event) => partialPercent(event) !== null,
 }
 
-// The close list on a whole close: Escape twice. A single Escape is every other Escape's; whether this
-// press is the second is isDoubleEscape's
+// The close list on a whole close
 export const CLOSE_ALL: Shortcut = {
-  hint: 'Esc Esc',
-  keys: 'Escape Escape',
-  description: 'Close a position (press Escape twice, pick it from a list)',
+  hint: IS_MAC ? '⇧Esc' : 'Shift Esc',
+  keys: 'Shift+Escape',
+  description: 'Close a position (pick it from a list)',
   matches: (event) =>
-    event.key === 'Escape' &&
-    !event.repeat &&
-    !event.shiftKey &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey,
+    event.key === 'Escape' && event.shiftKey && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey,
 }
 
 // The replay of a session (spec 64), entered or left. By the key's place
@@ -505,14 +499,6 @@ export const REPLAY_FORWARD: Shortcut = {
 
 function shiftArrow(event: KeyboardEvent, key: string): boolean {
   return event.key === key && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-}
-
-/** Milliseconds within which a second Escape makes the double. */
-export const DOUBLE_ESCAPE_MS = 500
-
-/** Whether an Escape at `now` is the second of CLOSE_ALL, the first having been at `last` (null: none). */
-export function isDoubleEscape(last: number | null, now: number, window = DOUBLE_ESCAPE_MS): boolean {
-  return last !== null && now - last >= 0 && now - last <= window
 }
 
 // As the help lists them
@@ -551,9 +537,9 @@ export const SHORTCUTS: Shortcut[] = [
   TRANSMIT_PENDING,
   DISCARD_PENDING,
   BREAK_EVEN_STOP,
+  CLOSE_ALL,
   CLOSE_HALF,
   CLOSE_PARTIAL,
-  CLOSE_ALL,
   REPLAY_TOGGLE,
   REPLAY_PLAY,
   REPLAY_BACK,

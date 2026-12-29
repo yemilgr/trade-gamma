@@ -20,7 +20,6 @@ import {
   CLOSE_HALF,
   CLOSE_PARTIAL,
   partialPercent,
-  isDoubleEscape,
   HIDE_DRAWINGS,
   HIDE_OVERLAYS,
   HLINE_TOOL,
@@ -819,26 +818,18 @@ describe('CLOSE_PARTIAL', () => {
 })
 
 describe('CLOSE_HALF and CLOSE_ALL', () => {
-  test('Shift+Escape is Close Half, a bare Escape is not', () => {
-    expect(CLOSE_HALF.matches(press('Escape', 'Escape', { shiftKey: true }))).toBe(true)
-    expect(CLOSE_HALF.matches(press('Escape', 'Escape'))).toBe(false)
-    expect(CLOSE_HALF.matches(press('Escape', 'Escape', { shiftKey: true, altKey: true }))).toBe(false)
-    expect(CLOSE_HALF.matches(press('Enter', 'Enter', { shiftKey: true }))).toBe(false)
+  test('Space, not held down and with no modifier, is Close Half', () => {
+    expect(CLOSE_HALF.matches(press(' ', 'Space'))).toBe(true)
+    expect(CLOSE_HALF.matches(press(' ', 'Space', { repeat: true }))).toBe(false)
+    expect(CLOSE_HALF.matches(press(' ', 'Space', { shiftKey: true }))).toBe(false)
+    expect(CLOSE_HALF.matches(press(' ', 'Space', { metaKey: true }))).toBe(false)
   })
 
-  test('a bare Escape, not held down, is the press Close counts', () => {
-    expect(CLOSE_ALL.matches(press('Escape', 'Escape'))).toBe(true)
-    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { repeat: true }))).toBe(false)
-    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { shiftKey: true }))).toBe(false)
-    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { metaKey: true }))).toBe(false)
-  })
-
-  test('the second Escape within the window is the double, a first or a late one is not', () => {
-    expect(isDoubleEscape(null, 1000)).toBe(false)
-    expect(isDoubleEscape(1000, 1300)).toBe(true)
-    expect(isDoubleEscape(1000, 1500)).toBe(true)
-    expect(isDoubleEscape(1000, 1501)).toBe(false)
-    expect(isDoubleEscape(1000, 900)).toBe(false)
+  test('Shift+Escape is Close, a bare Escape is not', () => {
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { shiftKey: true }))).toBe(true)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape'))).toBe(false)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { shiftKey: true, repeat: true }))).toBe(false)
+    expect(CLOSE_ALL.matches(press('Escape', 'Escape', { shiftKey: true, altKey: true }))).toBe(false)
   })
 
   test('are in the help', () => {
