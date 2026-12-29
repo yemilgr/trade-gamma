@@ -37,6 +37,9 @@ npm test                # vitest: the kept state (src/prefs.ts, src/prefsBoot.ts
 # The test bench (spec 70): the setup detectors over the recorded sessions, against a running backend
 npm run bench -- QQQ SPY   # --list, --interval 5m, --set stopMargin=0.1, a date for one session; --help
 # --sample [count] also asks the model about a random sample (100): spends the user's subscription, only the user runs it
+
+# Whether the price respects the liquidity walls, over the recorded books (.scratch/09-mapa-de-liquidez/medicion-muros.md); takes some 15 minutes
+npm run walls -- QQQ SPY
 ```
 
 The TradingView extension (spec 59), in `tradingview/`, shows the backend's GEX on tradingview.com's charts in Chrome:
