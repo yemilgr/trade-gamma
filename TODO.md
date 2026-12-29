@@ -22,7 +22,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 
 ## Ejecución y riesgo
 
-- [ ] **Enviar la orden desde un dibujo Long/Short position:** botón "Place this" que cree el bracket con su entry, stop y target.
+- [x] **Enviar la orden desde un dibujo Long/Short position:** botón "Place this" que cree el bracket con su entry, stop y target.
 - [x] **Tamaño por riesgo:** cantidad calculada desde la distancia al stop (p. ej. arriesgar el 0,5 % de la cuenta), no solo por presupuesto. Hecho para acciones (spec 51: `Risk %` y Stop price en el diálogo); falta comprobarlo en PAPER (ticket 04). Las opciones irán en su propia spec.
 - [x] **Stop a break-even y trailing stop** con un clic.
 - [x] **Órdenes de protección desde el gráfico:** stop, take profit limit o trail con un atajo y un clic (spec 37). Comprobado en PAPER.
