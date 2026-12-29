@@ -66,6 +66,7 @@ from .search import Search
 from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
+from .trade_journal import SetupChoice, TradeJournal
 from .subscriptions import Subscriptions
 from .trail_candles import TrailCandles
 from .trail_engine import TrailEngine
@@ -575,8 +576,28 @@ def create_app(
         # The engine is made below
         trailed=lambda order_id: trails.trailed(order_id),
     )
+
+    async def option_delta(con_id: int) -> float | None:
+        return await orders.delta(await contracts.by_con_id(con_id))
+
+    trade_journal = TradeJournal(
+        connection.ib,
+        store,
+        account.last,
+        notify_clients,
+        now,
+        underlying_price,
+        option_delta,
+        orders.loss_sent,
+        contracts.future_info,
+    )
+
     # The executions IB sends no event for (TWS's, another client's) are in its answers
-    account.on_executions = fills.catch_up
+    def on_executions():
+        fills.catch_up()
+        trade_journal.on_executions()
+
+    account.on_executions = on_executions
     pruning: set[asyncio.Task] = set()
 
     # Each account message may show a position closed: its old marks go
@@ -590,6 +611,8 @@ def create_app(
             task.add_done_callback(pruning.discard)
 
     account.listeners.add(prune_fills)
+    # ... or a stop put on it
+    account.listeners.add(lambda message: trade_journal.wake())
 
     resubscribing: set[asyncio.Task] = set()
     starting_account: set[asyncio.Task] = set()
@@ -601,6 +624,7 @@ def create_app(
             scheduler.interrupt()
             subscriptions.interrupt()
             account.interrupt()
+            trade_journal.interrupt()
             quotes.interrupt()
             entry_quotes.interrupt()
             chain_quotes.interrupt()
@@ -620,6 +644,7 @@ def create_app(
         else:
             scheduler.interrupt()
             account.interrupt()
+            trade_journal.interrupt()
             internals.pause()
             trails.interrupt()
         notify_clients(status_message(ib_status(), scheduler.market))
@@ -646,6 +671,7 @@ def create_app(
         connection.on_connectivity.append(on_connectivity)
         rejections.start()
         fills.start()
+        trade_journal.start()
         await connection.start()
         await trails.start()
         entry_watch.start()
@@ -668,6 +694,7 @@ def create_app(
         await connection.stop()
         rejections.stop()
         fills.stop()
+        trade_journal.stop()
         connection.on_status.remove(on_ib_status)
         connection.on_connectivity.remove(on_connectivity)
         for task in resubscribing | starting_account:
@@ -960,6 +987,18 @@ def create_app(
         """The executions of today's session, an order's together (spec 33,
         ADR 0008): what the charts mark."""
         return {"marks": await store.fill_marks(now().astimezone(ET).date())}
+
+    @app.get("/api/trading-journal")
+    async def get_trading_journal():
+        """Every trade of the connected account, flat to flat (spec 77, ADR
+        0038): `{mode, trades}`, `mode` null while no account is known."""
+        return await trade_journal.told()
+
+    @app.put("/api/trading-journal/{trade_id}/setup", status_code=204, response_model=None)
+    async def set_trade_setup(trade_id: str, choice: SetupChoice):
+        """A trade's setup: the user's, or with `detected` the page's."""
+        if not await trade_journal.set_setup(trade_id, choice):
+            return JSONResponse({"error": "No such trade"}, status_code=404)
 
     @app.post("/api/orders/preview")
     async def preview_order(request: OpenRequest):

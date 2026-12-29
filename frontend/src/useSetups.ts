@@ -22,7 +22,8 @@ import type { ChartConfig } from './layout.ts'
 import { snapshotAt, type SnapshotAt } from './replay.ts'
 import { detectorCharts, detectorContext, invalidatedCards, setupLines, type TickerSetups } from './setupPanel.ts'
 import { setupWakes, unconfirmedEntry } from './setupWakes.ts'
-import { candleSession } from './time.ts'
+import { setupOf, type JournalTrade, type TakenCard, type TradeSetup } from './tradeJournal.ts'
+import { candleEnd, candleSession } from './time.ts'
 import type { TickersData } from './tickerData.ts'
 import type { AccountMessage, BookSample, Candle, Profile, TrailRow } from './types.ts'
 import type { ChartReplay } from './useReplay.ts'
@@ -51,6 +52,12 @@ type Args = {
   account: AccountMessage | null
   trails: readonly TrailRow[]
   tickers: TickersData
+  // The trades of today whose setup nobody has looked at (spec 77): worked out
+  // with the panel closed and the companion off too
+  unchecked: readonly JournalTrade[]
+  // All of them
+  trades: readonly JournalTrade[]
+  onTradeSetup: (id: string, setup: TradeSetup) => void
 }
 
 type Found = {
@@ -82,7 +89,8 @@ export function useSetups(args: Args): Found {
     marks: new Map<string, boolean>(),
   }))
 
-  const working = args.open || args.since !== null
+  const watching = args.open || args.since !== null
+  const working = watching || args.unchecked.length > 0
   useEffect(() => {
     if (!working) return
     // The session's snapshots, null until the first answer
@@ -124,6 +132,8 @@ export function useSetups(args: Args): Found {
       setInvalidated((before) =>
         JSON.stringify([...before]) === JSON.stringify([...invalidations]) ? before : invalidations,
       )
+      // The entries taken, for the journal's trades
+      const taken: TakenCard[] = []
       // Not while replaying: the states stay as they were live
       if (!replay) {
         const { fills, account, trails, tickers } = latest.current
@@ -148,6 +158,11 @@ export function useSetups(args: Args): Found {
         const { since, onWakes } = latest.current
         if (since !== null) onWakes(invalidationWakes(cards, facts, since))
         const worked = cardStates(cards, facts)
+        for (const card of cards) {
+          if (card.kind !== 'recommendation' || worked.get(card.id) !== 'taken') continue
+          const { symbol, rule, action, time } = card
+          taken.push({ symbol, rule, direction: action === 'Open Long' ? 'long' : 'short', time: Math.floor(time / 1000) })
+        }
         setStates((before) => (JSON.stringify([...before]) === JSON.stringify([...worked]) ? before : worked))
       }
       // The cards are of today's live prices, so a replay says nothing of them
@@ -160,7 +175,11 @@ export function useSetups(args: Args): Found {
           if (without !== null) cache.marks.set(card.id, without)
         }
       }
-      const found = detectorCharts(charts, replay !== null).map(({ index, symbol, interval }): TickerSetups => {
+      // With nobody looking at the setups, only those of the trades to check
+      const { open, since: watchingSince, unchecked } = latest.current
+      const wanted = (symbol: string) =>
+        open || watchingSince !== null || unchecked.some((trade) => trade.underlying === symbol)
+      const found = detectorCharts(charts, replay !== null).filter(({ symbol }) => wanted(symbol)).map(({ index, symbol, interval }): TickerSetups => {
         if (!hasConfirmation(interval)) return setupLines(symbol, null)
         const loading = cache.last.get(symbol) ?? { symbol, regime: null, lines: ['Loading…'] }
         const candles = candlesOf(index)
@@ -170,6 +189,7 @@ export function useSetups(args: Args): Found {
         if (!newest || candleSession(newest) !== session) {
           return { symbol, regime: null, lines: ['No candles of the session yet'] }
         }
+        const daily = atr(dailyOf(index), candles)
         const snapshots = replay ? (replay.tickers[symbol]?.snapshots ?? null) : snapshotsOf(symbol, session)
         if (!snapshots) return loading
         const config = configs[index]
@@ -183,7 +203,7 @@ export function useSetups(args: Args): Found {
           candles,
           interval,
           now,
-          atr: atr(dailyOf(index), candles),
+          atr: daily,
           orMinutes: rangeOf(config),
           contextAt: (time) => {
             const snapshot = snapshotAt(snapshots, time)
@@ -202,6 +222,13 @@ export function useSetups(args: Args): Found {
           mark(symbol, detection, candles, interval)
           const { since, onWakes } = latest.current
           if (!replay && since !== null) onWakes(setupWakes(symbol, detection, candles, interval, since, now))
+          // Judged once the chart has the candle of the entry, and the ATR the setups are measured by
+          if (!replay && daily !== null) {
+            for (const trade of unchecked) {
+              if (trade.underlying !== symbol || candleEnd(newest.time, interval) < trade.opened) continue
+              latest.current.onTradeSetup(trade.id, setupOf(trade, detection.signals, taken, latest.current.trades))
+            }
+          }
         }
         const lines = setupLines(symbol, detection)
         cache.last.set(symbol, lines)

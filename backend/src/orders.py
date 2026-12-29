@@ -758,6 +758,8 @@ class Orders:
         self._iv = IvHistory(ib, now=now)
         # What a contract of a future ties up (spec 72)
         self._margins = Margins(ib, now)
+        # What a contract of each option's Open sent loses at its stop, by order id
+        self._losses: dict[int, float] = {}
         self._sending = False
         # The Bracket sent that IB hasn't taken yet
         self._sent: SentBracket | None = None
@@ -846,12 +848,24 @@ class Orders:
                 log.info("%s %s: %s", plan.symbol, request.option or plan.side, math_line)
             with SentBracket(self.ib, plan.contract, bracket(self.ib, plan)) as self._sent:
                 entry = self._sent.send()
+                if plan.option and plan.loss_at_stop is not None:
+                    self._losses[entry.order.orderId] = plan.loss_at_stop
                 timing.placed(entry)
                 await self._sent.accepted()
             return plan.told(message["mode"]) | {"order_id": entry.order.orderId}
         finally:
             self._sent = None
             self._sending = False
+
+    def loss_sent(self, order_id: int) -> float | None:
+        """What a contract of the Open sent with this order id was reckoned to
+        lose at its stop; None if it had none, or wasn't sent since the start."""
+        return self._losses.get(order_id)
+
+    async def delta(self, contract: Contract) -> float | None:
+        """An option's delta now, None if IB doesn't send its greeks in time."""
+        [opt] = await self._quotes([contract])
+        return opt.delta or None
 
     def holds_rejection(self, order_id: int, code: int) -> bool:
         """Whether `Rejections` should keep quiet about this error: the refusal

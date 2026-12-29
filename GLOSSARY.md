@@ -303,7 +303,7 @@ Si una Recomendación sigue en pie. Se calcula en la página, no se guarda. Una 
 _Evitar_: cumplida, cancelada, vencida
 
 **Diario del compañero**:
-El registro de las llamadas al Compañero (con Recomendación o sin ella), de sus Recomendaciones, de lo que hizo el precio después y de la Medida de la gestión. No es un diario de las operaciones del usuario.
+El registro de las llamadas al Compañero (con Recomendación o sin ella), de sus Recomendaciones, de lo que hizo el precio después y de la Medida de la gestión. No es el Diario de operaciones.
 _Evitar_: diario de operaciones, historial
 
 **Medida de la gestión**:
@@ -484,6 +484,22 @@ _Evitar_: borrador, orden no transmitida, Posición (que es el plan dibujado)
 **Límite de pérdida diaria (Daily Loss Limit)**:
 El porcentaje del net liquidation que se puede perder en el día. Alcanzado, se rechazan las Aperturas, largas y cortas; también se rechazan si no se puede comprobar. Sin él configurado no se abre nada.
 _Evitar_: stop diario
+
+**Diario de operaciones (Trading Journal)**:
+El historial de las Idas y vueltas de la cuenta, vengan de la app o de TWS, con sus cifras: cuántas se ganan, su R media y su P&L, también por hora de entrada y por Setup. Las de paper y las de live nunca se suman.
+_Evitar_: Diario del compañero (que es el de sus Recomendaciones), historial de la cuenta
+
+**Ida y vuelta (Round Trip)**:
+Todo lo que pasa con un contrato desde que la cuenta deja de estar plana en él hasta que vuelve a estarlo: lo que se añade y los cierres parciales son de la misma. Una ejecución que invierte la tenencia cierra una y empieza otra. En la interfaz, «Trade».
+_Evitar_: operación (que es una ejecución de la cinta), posición (que es el plan dibujado)
+
+**R**:
+Lo que se perdía, en dinero, si se ejecutaba el primer stop que tuvo una Ida y vuelta; con un Stop del subyacente, su Pérdida por contrato estimada. Mover el stop no la cambia y añadir a la tenencia la aumenta en lo añadido. Sin stop no hay R. El resultado de una Ida y vuelta se da en múltiplos de ella.
+_Evitar_: Riesgo (que es el porcentaje que dimensiona una Apertura), R:R (que es del plan dibujado)
+
+**Scratch**:
+Una Ida y vuelta que ni gana ni pierde: su P&L neto queda a 0,1R o menos de cero o, sin R, es cero. No cuenta en el porcentaje de ganadoras.
+_Evitar_: break-even (que es un stop en el precio medio)
 
 **Rechazo de IB (IB rejection)**:
 El aviso de que IB ha rechazado, después de aceptarla la app, una orden que la app envió (margen insuficiente, por ejemplo). Se muestra fijo en la barra superior hasta que el usuario lo descarta, y solo para órdenes de esta app, no de otras aplicaciones.

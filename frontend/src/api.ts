@@ -20,6 +20,7 @@ import type {
 import type { ProtectRequest } from './protectiveOrders.ts'
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
+import type { TradeSetup, TradingJournal } from './tradeJournal.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
 import type { Interval } from './interval.ts'
@@ -225,6 +226,16 @@ export function fetchSession(symbol: string): Promise<string> {
 export async function fetchFillMarks(): Promise<FillMark[]> {
   const answer = await get<{ marks: FillMark[] }>('/api/fill-marks')
   return answer.marks
+}
+
+/** The connected account's trades, flat to flat (spec 77). */
+export function fetchTradingJournal(): Promise<TradingJournal> {
+  return get('/api/trading-journal')
+}
+
+/** A trade's setup: the user's, or with `detected` what the detectors found. */
+export function saveTradeSetup(id: string, setup: TradeSetup, detected = false): Promise<void> {
+  return write('PUT', `/api/trading-journal/${encodeURIComponent(id)}/setup`, { setup, detected })
 }
 
 /** The ticker's drawings, in the order they were made. */

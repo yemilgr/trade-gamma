@@ -1,6 +1,7 @@
 import type { LogsMessage } from './logs.ts'
 import type { LoadedMessage } from './loaded.ts'
 import type { FillMarkMessage } from './fillMarks.ts'
+import type { TradingJournalMessage } from './tradeJournal.ts'
 import type { EntryCancelledMessage, OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
@@ -512,6 +513,7 @@ export type TrailPreview = ProtectPreview & { value?: number | null; start_price
 export type ServerMessage =
   | TrailsMessage
   | TrailNoticeMessage
+  | TradingJournalMessage
   | LoadedMessage
   | OrderRejectedMessage
   | OrderDelayedMessage

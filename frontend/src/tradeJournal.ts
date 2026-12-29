@@ -1,0 +1,232 @@
+// The trading journal (spec 77, ADR 0038): the account's trades (Round Trips,
+// flat to flat) as the backend keeps them, their figures by period, hour of
+// entry and setup, and which setup a trade was entered on. Pure.
+
+import { tradeTarget, type RowTarget } from './account.ts'
+import type { Detection } from './detectors.ts'
+import { clockOf, dateET, minuteET } from './time.ts'
+import type { Instrument } from './types.ts'
+
+export const SETUPS = ['E1', 'E2', 'E3', 'E4', 'none'] as const
+export type TradeSetup = (typeof SETUPS)[number]
+
+export type JournalTrade = Instrument & {
+  // Of its first execution
+  id: string
+  con_id: number
+  // Of what was held: a put bought is long
+  side: 'long' | 'short'
+  // How many were entered in all, and the mean prices in and out
+  quantity: number
+  entry: number | null
+  exit: number | null
+  // Unix seconds; closed is null while it is held
+  opened: number
+  closed: number | null
+  // The executions kept don't add up to it: in no figure
+  incomplete: boolean
+  // An option held to its expiration
+  expired: boolean
+  // Net of commissions; null while held, or not known
+  pnl: number | null
+  // What its first stop risked, in dollars (1R); null with none
+  risk: number | null
+  // null while nobody has looked
+  setup: TradeSetup | null
+  // Whether the user said it
+  setup_chosen: boolean
+}
+
+export type TradingJournal = { mode: 'paper' | 'live' | null; trades: JournalTrade[] }
+export type TradingJournalMessage = { type: 'trading_journal' }
+
+export const PERIODS = { today: 'Today', week: 'This week', month: 'This month', all: 'All' } as const
+export type Period = keyof typeof PERIODS
+export const KINDS = { all: 'All', shares: 'Shares', options: 'Options', futures: 'Futures' } as const
+export type Kind = keyof typeof KINDS
+
+// A result this close to zero, in R, neither wins nor loses
+const SCRATCH_R = 0.1
+// A setup confirmed longer than this before the entry wasn't what it was taken on
+const SETUP_SECONDS = 5 * 60
+const OPEN = 9 * 60 + 30
+const CLOSE = 16 * 60
+
+/** The result in multiples of what was risked; null with no stop or no P&L. */
+export const resultR = ({ pnl, risk }: Pick<JournalTrade, 'pnl' | 'risk'>): number | null =>
+  pnl === null || risk === null || risk <= 0 ? null : pnl / risk
+
+export type Outcome = 'win' | 'loss' | 'scratch'
+
+/** How a trade ended; null if it isn't known, so it is in no figure. */
+export function outcomeOf(trade: JournalTrade): Outcome | null {
+  if (trade.closed === null || trade.incomplete || trade.pnl === null) return null
+  const r = resultR(trade)
+  if (r === null ? trade.pnl === 0 : Math.abs(r) <= SCRATCH_R + 1e-9) return 'scratch'
+  return trade.pnl > 0 ? 'win' : 'loss'
+}
+
+// The first day (2026-12-28) a period has, of the one now falls in
+function firstDay(period: Period, now: Date): string {
+  const today = dateET(now)
+  if (period === 'all') return ''
+  if (period === 'today') return today
+  if (period === 'month') return `${today.slice(0, 7)}-01`
+  const day = new Date(`${today}T12:00:00Z`)
+  // From its Monday
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7))
+  return day.toISOString().slice(0, 10)
+}
+
+const kindOf = ({ sec_type }: Instrument): Kind =>
+  sec_type === 'OPT' ? 'options' : sec_type === 'FUT' ? 'futures' : 'shares'
+
+/** The trades closed in a period (by ET dates) of a kind, the last closed first. */
+export function closedTrades(trades: readonly JournalTrade[], period: Period, kind: Kind, now: Date): JournalTrade[] {
+  const first = firstDay(period, now)
+  return trades
+    .filter((trade) => trade.closed !== null && dateET(new Date(trade.closed * 1000)) >= first)
+    .filter((trade) => kind === 'all' || kindOf(trade) === kind)
+    .sort((a, b) => b.closed! - a.closed! || b.opened - a.opened)
+}
+
+export type Figures = {
+  trades: number
+  // Of the ones that won or lost, 0 to 1; null with none
+  winRate: number | null
+  // Over the withR that had a stop
+  averageR: number | null
+  withR: number
+  pnl: number
+  // What was won over what was lost; null with nothing lost
+  profitFactor: number | null
+}
+
+/** The figures of the trades whose result is known. */
+export function figuresOf(trades: readonly JournalTrade[]): Figures {
+  const known = trades.filter((trade) => outcomeOf(trade) !== null)
+  const wins = known.filter((trade) => outcomeOf(trade) === 'win').length
+  const losses = known.filter((trade) => outcomeOf(trade) === 'loss').length
+  const rs = known.flatMap((trade) => resultR(trade) ?? [])
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+  const pnls = known.map((trade) => trade.pnl!)
+  const lost = -sum(pnls.filter((pnl) => pnl < 0))
+  return {
+    trades: known.length,
+    winRate: wins + losses ? wins / (wins + losses) : null,
+    averageR: rs.length ? sum(rs) / rs.length : null,
+    withR: rs.length,
+    pnl: sum(pnls),
+    profitFactor: lost > 0 ? sum(pnls.filter((pnl) => pnl > 0)) / lost : null,
+  }
+}
+
+export type Group = { name: string; figures: Figures }
+
+function grouped(trades: readonly JournalTrade[], order: readonly string[], nameOf: (trade: JournalTrade) => string): Group[] {
+  return order.flatMap((name) => {
+    const figures = figuresOf(trades.filter((trade) => nameOf(trade) === name))
+    return figures.trades ? [{ name, figures }] : []
+  })
+}
+
+// 9:30–10:30 and on to the close, an hour each but the last
+const HOURS = Array.from({ length: Math.ceil((CLOSE - OPEN) / 60) }, (_, n) => {
+  const start = OPEN + n * 60
+  return `${clockOf(start)}–${clockOf(Math.min(start + 60, CLOSE))}`
+})
+const PRE_MARKET = 'Pre-market'
+const AFTER_HOURS = 'After hours'
+
+/** The hour a trade was entered in, ET, in hours from the open. */
+export function hourOf({ opened }: Pick<JournalTrade, 'opened'>): string {
+  const minute = minuteET(opened)
+  if (minute < OPEN) return PRE_MARKET
+  return minute >= CLOSE ? AFTER_HOURS : HOURS[Math.floor((minute - OPEN) / 60)]
+}
+
+/** The figures by hour of entry, in order; only the hours with trades. */
+export const byHour = (trades: readonly JournalTrade[]): Group[] =>
+  grouped(trades, [PRE_MARKET, ...HOURS, AFTER_HOURS], hourOf)
+
+/** What a trade's setup is called. */
+export const setupName = (setup: TradeSetup | null): string =>
+  setup === null ? 'Not checked' : setup === 'none' ? 'No setup' : setup
+
+/** The figures by setup; only those with trades. */
+export const bySetup = (trades: readonly JournalTrade[]): Group[] =>
+  grouped(trades, [...SETUPS, null].map(setupName), ({ setup }) => setupName(setup))
+
+/** Which way a trade bets on its ticker: a put bought is short. */
+export function betOf({ side, right }: Pick<JournalTrade, 'side' | 'right'>): 'long' | 'short' {
+  if (right !== 'P') return side
+  return side === 'long' ? 'short' : 'long'
+}
+
+/**
+ * The trades entered today whose setup nobody has looked at. An incomplete
+ * one's entry isn't known.
+ */
+export const uncheckedTrades = (trades: readonly JournalTrade[], now: Date): JournalTrade[] =>
+  trades.filter(
+    (trade) =>
+      trade.setup === null &&
+      !trade.incomplete &&
+      trade.underlying !== null &&
+      dateET(new Date(trade.opened * 1000)) === dateET(now),
+  )
+
+// A recommendation taken: its ticker, side and rule, and when it was made (Unix seconds)
+export type TakenCard = { symbol: string; direction: 'long' | 'short'; rule: string; time: number }
+
+/**
+ * The setup a trade was entered on: the last one the detectors confirmed its
+ * way, blocked by nothing, in the 5 minutes before; else the rule of the
+ * recommendation taken with it; else none.
+ */
+export function setupOf(
+  trade: JournalTrade,
+  signals: Detection['signals'],
+  taken: readonly TakenCard[],
+  trades: readonly JournalTrade[] = [],
+): TradeSetup {
+  const bet = betOf(trade)
+  const signal = signals.findLast(
+    ({ direction, blocked, time }) =>
+      direction === bet && !blocked.length && time <= trade.opened && time >= trade.opened - SETUP_SECONDS,
+  )
+  if (signal) return signal.rule
+  const card = taken
+    .filter(({ symbol, direction, time }) => symbol === trade.underlying && direction === bet && time <= trade.opened)
+    // Taken by this trade, and not by one entered before it
+    .filter(
+      ({ time }) =>
+        !trades.some(
+          (other) =>
+            other.underlying === trade.underlying &&
+            betOf(other) === bet &&
+            other.opened >= time &&
+            other.opened < trade.opened,
+        ),
+    )
+    .sort((a, b) => b.time - a.time)[0]
+  return ((card?.rule.match(/\bE[1-4]\b/) ?? [])[0] as TradeSetup | undefined) ?? 'none'
+}
+
+/** What a trade's row loads: its option's contract, but its ticker once the option has expired. */
+export function journalTarget(trade: JournalTrade, now: Date): RowTarget | null {
+  const expired = trade.expiry !== null && trade.expiry.slice(0, 8) < dateET(now).replaceAll('-', '')
+  if ((expired || trade.expired) && trade.underlying !== null) return { kind: 'ticker', symbol: trade.underlying }
+  return tradeTarget({ ...trade, id: trade.con_id })
+}
+
+const MINUS = '−'
+
+/** `+1.25R`, `−0.40R`; `--` with none. */
+export function formatR(r: number | null): string {
+  if (r === null) return '--'
+  const rounded = Math.round(r * 100) / 100
+  return `${rounded < 0 ? MINUS : '+'}${Math.abs(rounded).toFixed(2)}R`
+}
+
+export const formatRate = (rate: number | null): string => (rate === null ? '--' : `${Math.round(rate * 100)}%`)

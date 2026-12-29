@@ -210,7 +210,7 @@ export function positionTarget(position: PositionRow): RowTarget | null {
  * What a Summary row (today's trades) loads: as a position's, an option's own
  * contract.
  */
-export function tradeTarget(trade: TradeSummaryRow): RowTarget | null {
+export function tradeTarget(trade: Instrument & { id: number }): RowTarget | null {
   const symbol = rowTicker(trade)
   if (symbol === null) return null
   if (trade.sec_type !== 'OPT') return { kind: 'ticker', symbol }

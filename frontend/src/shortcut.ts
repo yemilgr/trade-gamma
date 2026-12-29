@@ -134,6 +134,14 @@ export const LOGS: Shortcut = {
   matches: (event) => altOnly(event) && event.code === 'KeyD',
 }
 
+// Opens or closes the trading journal (spec 77). By the key's place: on a Mac, ⌥J types ∆
+export const JOURNAL: Shortcut = {
+  hint: IS_MAC ? '⌥J' : 'Alt J',
+  keys: 'Alt+J',
+  description: 'Open or close trading journal',
+  matches: (event) => altOnly(event) && event.code === 'KeyJ',
+}
+
 // Adds the active chart's ticker to the watchlist. By the key's place: on a Mac, ⌥W types ∑
 export const WATCHLIST_ADD: Shortcut = {
   hint: IS_MAC ? '⌥W' : 'Alt W',
@@ -511,6 +519,7 @@ export const SHORTCUTS: Shortcut[] = [
   LIQUIDITY_MAP,
   BUBBLES,
   ACCOUNT,
+  JOURNAL,
   WATCHLIST,
   WATCHLIST_ADD,
   LOGS,

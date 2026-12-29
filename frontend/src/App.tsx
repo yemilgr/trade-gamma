@@ -20,6 +20,7 @@ import { useAlerts } from './useAlerts.ts'
 import { useCompanion } from './useCompanion.ts'
 import { useReplay } from './useReplay.ts'
 import { useSetups } from './useSetups.ts'
+import { useTradingJournal } from './useTradingJournal.ts'
 import { useInternals } from './useInternals.ts'
 import { loadMisPrefs, panelSession, saveMisPrefs } from './mis.ts'
 import { ReplayBar } from './components/ReplayBar.tsx'
@@ -61,6 +62,7 @@ import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loa
 import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
 import { LogsPanel } from './components/LogsPanel.tsx'
+import { JournalDialog } from './components/JournalDialog.tsx'
 import { MarketPanel } from './components/MarketPanel.tsx'
 import { loadLogs, receiveLogs, saveLogs, type LogEntry } from './logs.ts'
 import {
@@ -199,6 +201,7 @@ import {
   ACCOUNT,
   WATCHLIST,
   WATCHLIST_ADD,
+  JOURNAL,
   LOGS,
   RECONNECT,
   ACTIVATE_CHART,
@@ -540,6 +543,8 @@ function App() {
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   // The holding a Close, Close Half or BE button, or its shortcut, asks about
   const [positionAction, setPositionAction] = useState<DialogAction | null>(null)
+  // The trading journal's dialog (spec 77)
+  const [journalOpen, setJournalOpen] = useState(false)
   // The holdings a close shortcut lists (spec 61)
   const [closeList, setCloseList] = useState<CloseList | null>(null)
   // The one pending Bracket of the app (spec 55), on one of the charts
@@ -709,6 +714,7 @@ function App() {
     stopList !== null ||
     closeDialogOpen ||
     tabDialogOpen ||
+    journalOpen ||
     playbookOpen
 
   // The active chart over the whole layout, or back (⌥+click; ⌥Enter does the same in the key handler)
@@ -1457,6 +1463,11 @@ function App() {
         // Nor does a Mac type å in the field focused
         event.preventDefault()
         if (!dialogOpen) toggleDrawer()
+      } else if (JOURNAL.matches(event)) {
+        // Nor does a Mac type ∆ in the field focused
+        event.preventDefault()
+        if (journalOpen) setJournalOpen(false)
+        else if (!dialogOpen) setJournalOpen(true)
       } else if (LOGS.matches(event)) {
         // Nor does a Mac type ∂ in the field focused
         event.preventDefault()
@@ -1513,6 +1524,7 @@ function App() {
     activeSymbol,
     settingsOpen,
     dialogOpen,
+    journalOpen,
     activeChart,
     addChartFrom,
     shownCount,
@@ -1719,6 +1731,8 @@ function App() {
     drawingsOf,
     onHolding: noticeAlert,
   })
+  // The account's trades (spec 77), whose setups the detectors look for
+  const tradingJournal = useTradingJournal(`${backendBacks} ${comebacks}`)
   // The setups its panel shows (spec 70), in the replay too
   const {
     setups,
@@ -1741,6 +1755,9 @@ function App() {
     account,
     trails,
     tickers,
+    unchecked: tradingJournal.unchecked,
+    trades: tradingJournal.journal?.trades ?? [],
+    onTradeSetup: tradingJournal.detected,
   })
   // After the machine slept, or the page was out of sight a while, the charts
   // may have missed candles: load them again
@@ -1794,6 +1811,7 @@ function App() {
     else if (message.type === 'logs') setLogEntries((before) => receiveLogs(before, message))
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
+    else if (message.type === 'trading_journal') tradingJournal.refresh()
     else if (message.type === 'trails') setTrails(message.trails)
     else if (message.type === 'trail_notice') {
       const serial = fillSerial.current++
@@ -2803,6 +2821,7 @@ function App() {
         positionTabs={positionTabs}
         onPositionTabs={setPositionTabs}
         onTabDialog={setTabDialogOpen}
+        onJournal={() => setJournalOpen(true)}
         onPositionAction={(action) =>
           action.kind === 'bracket' ? startBracket(action.row) : setPositionAction(action)
         }
@@ -2842,6 +2861,18 @@ function App() {
             arm(stopList.kind, row.sec_type === 'OPT' ? row.id : undefined)
           }}
           onClose={() => setStopList(null)}
+        />
+      )}
+      {journalOpen && (
+        <JournalDialog
+          journal={tradingJournal.journal}
+          error={tradingJournal.error}
+          onSetup={tradingJournal.choose}
+          onLoad={(target, ownChart) => {
+            setJournalOpen(false)
+            clickRow(target, ownChart)
+          }}
+          onClose={() => setJournalOpen(false)}
         />
       )}
       {closeList !== null && (

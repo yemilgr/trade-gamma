@@ -1057,6 +1057,126 @@ kbd {
   white-space: nowrap;
 }
 
+/* The trading journal (spec 77) */
+.journal-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(1080px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+}
+
+.dialog-backdrop:has(> .journal-dialog) {
+  padding-top: 6vh;
+}
+
+.journal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.journal-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.journal-head > :last-child {
+  margin-left: auto;
+}
+
+.journal-choice {
+  display: flex;
+  gap: 2px;
+}
+
+.journal-choice button {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.journal-choice button:hover {
+  color: var(--text);
+}
+
+.journal-choice button[aria-pressed='true'] {
+  border-color: var(--spot);
+  color: var(--text);
+}
+
+.journal-figures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.journal-figures dt {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.journal-figures dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-figures small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.journal-groups {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.journal-trades {
+  flex: 1 1 auto;
+  min-height: 120px;
+}
+
+.journal-left-out {
+  opacity: 0.6;
+}
+
+.journal-setup {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .journal-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The Open dialog (spec 25): quantity, preview and the backend's refusals */
 .open-dialog {
   display: flex;
@@ -3307,6 +3427,28 @@ kbd {
 
 .account-tag-stop {
   color: var(--warning);
+}
+
+/* The right panel's tabs, and the Summary's button to the journal */
+.account-activity-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.account-journal {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.account-journal:hover {
+  border-color: var(--spot);
 }
 
 /* The right panel: tabs over its table */

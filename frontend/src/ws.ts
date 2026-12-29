@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FillMarkMessage } from './fillMarks.ts'
+import type { TradingJournalMessage } from './tradeJournal.ts'
 import type { EntryCancelledMessage, OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
@@ -155,6 +156,7 @@ export function useBackendSocket(
       | OrderDelayedMessage
       | EntryCancelledMessage
       | FillMarkMessage
+      | TradingJournalMessage
       | LogsMessage
       | InternalsMessage
       | TrailNoticeMessage

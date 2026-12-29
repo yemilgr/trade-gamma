@@ -9,6 +9,7 @@ import {
   isOwnChartClick,
   OWN_CHART_CLICK,
   ACCOUNT,
+  JOURNAL,
   LOGS,
   ACTIVATE_CHART,
   ADD_CHART,
@@ -252,6 +253,15 @@ describe('ACCOUNT', () => {
 
   test('is in the help', () => {
     expect(SHORTCUTS).toContain(ACCOUNT)
+  })
+})
+
+describe('JOURNAL', () => {
+  test('is ⌥J alone, whatever the key types', () => {
+    expect(JOURNAL.matches(press('∆', 'KeyJ', { altKey: true }))).toBe(true)
+    expect(JOURNAL.matches(press('j', 'KeyJ'))).toBe(false)
+    expect(JOURNAL.matches(press('∆', 'KeyJ', { altKey: true, metaKey: true }))).toBe(false)
+    expect(SHORTCUTS).toContain(JOURNAL)
   })
 })
 

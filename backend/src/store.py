@@ -277,12 +277,71 @@ CREATE TABLE IF NOT EXISTS managed_trail (
     user_stop REAL,  -- where the user last put the stop, the app's moves apart
     PRIMARY KEY (account, con_id)
 );
+-- The trading journal (spec 77, ADR 0038): the account's executions, kept for
+-- good. commission and realized are NULL until IB's report; contract, the JSON
+-- of what names it, its multiplier included
+CREATE TABLE IF NOT EXISTS journal_execution (
+  account    TEXT NOT NULL,
+  exec_id    TEXT NOT NULL,
+  time       REAL NOT NULL,
+  con_id     INTEGER NOT NULL,
+  contract   TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  shares     REAL NOT NULL,
+  price      REAL NOT NULL,
+  commission REAL,
+  realized   REAL,
+  PRIMARY KEY (account, exec_id)
+);
+-- What the account held of a contract when the executions didn't add up to it
+CREATE TABLE IF NOT EXISTS journal_gap (
+  account  TEXT NOT NULL,
+  time     REAL NOT NULL,
+  con_id   INTEGER NOT NULL,
+  contract TEXT NOT NULL,
+  quantity REAL NOT NULL
+);
+-- What an option held to its expiration was worth a share
+CREATE TABLE IF NOT EXISTS journal_expiry (
+  account TEXT NOT NULL,
+  time    REAL NOT NULL,
+  con_id  INTEGER NOT NULL,
+  value   REAL NOT NULL,
+  PRIMARY KEY (account, con_id)
+);
+-- What the first stop risked, in dollars, of each quantity entered of a trade
+CREATE TABLE IF NOT EXISTS journal_risk (
+  account  TEXT NOT NULL,
+  trip     TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  dollars  REAL NOT NULL
+);
+-- A trade's setup, E1 to E4 or none: the one detected and the user's
+CREATE TABLE IF NOT EXISTS journal_setup (
+  account  TEXT NOT NULL,
+  trip     TEXT NOT NULL,
+  detected TEXT,
+  chosen   TEXT,
+  PRIMARY KEY (account, trip)
+);
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 """
+
+
+# The trading journal's tables (`journal_*`), their columns after the account,
+# and the ones a row is known by
+JOURNAL_COLUMNS = {
+    "execution": ("exec_id", "time", "con_id", "contract", "action", "shares", "price", "commission", "realized"),
+    "gap": ("time", "con_id", "contract", "quantity"),
+    "expiry": ("time", "con_id", "value"),
+    "risk": ("trip", "quantity", "dollars"),
+    "setup": ("trip", "detected", "chosen"),
+}
+JOURNAL_KEYS = {"execution": ("exec_id",), "expiry": ("con_id",), "setup": ("trip",)}
 
 
 # The recommendation table's columns added by spec 70
@@ -408,6 +467,16 @@ class Store:
         """Drop the executions of sessions before `session` whose contract is
         not among the held conIds (ADR 0012)."""
         await asyncio.to_thread(self._prune_fills, session, held)
+
+    async def journal(self, account: str) -> dict[str, list[tuple]]:
+        """What the trading journal keeps of an account (spec 77), a list of
+        rows, with no account, for each table; the executions as they came."""
+        return await asyncio.to_thread(self._journal, account)
+
+    async def save_journal(self, table: str, account: str, *values):
+        """Keep a row of a table of the trading journal (`JOURNAL_COLUMNS`),
+        in place of the one with its key."""
+        await asyncio.to_thread(self._save_journal, table, account, values)
 
     async def save_book_samples(self, symbol: str, session: date, samples: list[dict]):
         """Record samples of the book (book.py) of symbol in a session."""
@@ -850,6 +919,34 @@ class Store:
             }
             for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time, opens, underlying in found
         ]
+
+    def _journal(self, account: str) -> dict[str, list[tuple]]:
+        with closing(self._connect()) as db:
+            return {
+                table: db.execute(
+                    f"SELECT {', '.join(columns)} FROM journal_{table} WHERE account = ? ORDER BY rowid",
+                    (account,),
+                ).fetchall()
+                for table, columns in JOURNAL_COLUMNS.items()
+            }
+
+    def _save_journal(self, table: str, account: str, values: tuple):
+        columns = JOURNAL_COLUMNS[table]
+        keys = JOURNAL_KEYS.get(table)
+        # Updated and not replaced, so an execution keeps its place
+        rest = [column for column in columns if keys and column not in keys]
+        conflict = (
+            f" ON CONFLICT (account, {', '.join(keys)}) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in rest)
+            if keys
+            else ""
+        )
+        with closing(self._connect()) as db, db:
+            db.execute(
+                f"INSERT INTO journal_{table} (account, {', '.join(columns)})"
+                f" VALUES ({', '.join('?' * (len(columns) + 1))}){conflict}",
+                (account, *values),
+            )
 
     def _save_book_samples(self, symbol: str, session: date, samples: list[dict]):
         with closing(self._connect()) as db, db:

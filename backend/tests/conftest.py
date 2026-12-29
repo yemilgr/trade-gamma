@@ -189,6 +189,7 @@ class FakeIB:
         self.openOrderEvent = Event("openOrderEvent")
         self.orderStatusEvent = Event("orderStatusEvent")
         self.execDetailsEvent = Event("execDetailsEvent")
+        self.commissionReportEvent = Event("commissionReportEvent")
         # The accounts IB manages, the values it has sent of them, and every
         # subscription to the account requested (+updates, +pnl) and
         # cancelled (-pnl), in order

@@ -39,7 +39,7 @@ import {
   type DrawerState,
   type PnlTone,
 } from "../account.ts";
-import { ACCOUNT } from "../shortcut.ts";
+import { ACCOUNT, JOURNAL } from "../shortcut.ts";
 import type {
   AccountMessage,
   OrderRow,
@@ -77,6 +77,8 @@ type Props = {
   // The Managed Trails (spec 74)
   trails: readonly { con_id: number }[];
   onPositionAction: (action: PositionAction) => void;
+  // The Summary tab's Journal button
+  onJournal: () => void;
 };
 
 // Pixels a key press moves the drawer's edge
@@ -112,6 +114,7 @@ export function AccountDrawer({
   positionTabs,
   onPositionTabs,
   onTabDialog,
+  onJournal,
 }: Props) {
   const windowHeight = useWindowHeight();
   // The height while the edge is being dragged
@@ -219,6 +222,7 @@ export function AccountDrawer({
               onPositionAction={onPositionAction}
             />
             <ActivityPanel
+              onJournal={onJournal}
               account={account}
               tab={state.tab}
               onTab={onTab}
@@ -361,6 +365,7 @@ function ActivityPanel({
   onLoad,
   onLoadContract,
   onClosing,
+  onJournal,
 }: {
   account: Extract<AccountMessage, { available: true }>;
   tab: ActivityTab;
@@ -368,6 +373,7 @@ function ActivityPanel({
   onLoad: (symbol: string, ownChart: boolean) => void;
   onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   onClosing: (open: boolean) => void;
+  onJournal: () => void;
 }) {
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const step =
@@ -384,12 +390,13 @@ function ActivityPanel({
   };
   return (
     <div className="account-activity">
-      <div
-        className="account-tabs"
-        role="tablist"
-        aria-label="Activity"
-        onKeyDown={move}
-      >
+      <div className="account-activity-head">
+        <div
+          className="account-tabs"
+          role="tablist"
+          aria-label="Activity"
+          onKeyDown={move}
+        >
         {ACTIVITY_TABS.map((name) => (
           <button
             key={name}
@@ -416,6 +423,18 @@ function ActivityPanel({
             )}
           </button>
         ))}
+      </div>
+        {tab === "summary" && (
+          <button
+            type="button"
+            className="account-journal"
+            aria-keyshortcuts={JOURNAL.keys}
+            title={`Trading journal · ${JOURNAL.hint}`}
+            onClick={onJournal}
+          >
+            Journal
+          </button>
+        )}
       </div>
       <div
         id="activity-panel"
