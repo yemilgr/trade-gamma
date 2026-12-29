@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { PALETTE, paletteHex } from '../drawingPalette.ts'
 import {
   LINE_STYLES,
@@ -20,6 +20,8 @@ import { useDismiss } from './useDismiss.ts'
 const BAR_HEIGHT = 36
 const BAR_WIDTH = 292
 const ACTIONS_WIDTH = 108
+// And what each of a position's Enter buttons adds to them
+const ENTER_WIDTH = 32
 const GAP = 10
 
 const STYLE_LABEL: Record<LineStyle, string> = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' }
@@ -36,6 +38,17 @@ function Sample({ width, style }: { width: number; style: LineStyle }) {
   )
 }
 
+// The shares or futures (a share of a pie) and the options (a choice of two ways)
+const ENTER_ICONS: Record<EnterWith, ReactNode> = {
+  underlying: (
+    <>
+      <path d="M10 4a8 8 0 1 0 10 10H10z" />
+      <path d="M14 2a8 8 0 0 1 8 8h-8z" />
+    </>
+  ),
+  option: <path d="M3 12h6l6-6h5M9 12l6 6h5M17 3l3 3-3 3M17 15l3 3-3 3" />,
+}
+
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -49,7 +62,7 @@ function Icon({ children }: { children: ReactNode }) {
  * duplicate, lock and delete. It sits above the drawing's box
  * (below if there's no room), kept whole on the pane. Locked drawings
  * can still be duplicated. A position's has the buttons to enter from it first
- * (spec 75), which make it as wide as they need.
+ * (spec 75), their names as tooltips.
  */
 export function DrawingStyleBar({
   drawing,
@@ -78,10 +91,7 @@ export function DrawingStyleBar({
   const locked = drawing.locked === true
   const width = styled?.width ?? 1
   const style = styled?.style ?? 'solid'
-  const [measured, setMeasured] = useState(0)
-  const entering = enter.map((button) => button.label).join()
-  useLayoutEffect(() => setMeasured(root.current?.offsetWidth ?? 0), [entering])
-  const barWidth = styled ? BAR_WIDTH : Math.max(ACTIONS_WIDTH, enter.length ? measured : 0)
+  const barWidth = styled ? BAR_WIDTH : ACTIONS_WIDTH + enter.length * ENTER_WIDTH
   const left = Math.max(4, Math.min((box.left + box.right) / 2 - barWidth / 2, box.pane - barWidth - 4))
   const gap = styled ? GAP : 14
   const above = box.top - BAR_HEIGHT - gap
@@ -123,8 +133,16 @@ export function DrawingStyleBar({
         </>
       )}
       {enter.map(({ label, instrument, reason }) => (
-        <button key={label} type="button" className="dsb-button dsb-enter" disabled={reason !== null} title={reason ?? label} onClick={() => onEnter?.(instrument)}>
-          {label}
+        <button
+          key={label}
+          type="button"
+          className="dsb-button"
+          aria-label={label}
+          title={reason === null ? label : `${label}: ${reason}`}
+          disabled={reason !== null}
+          onClick={() => onEnter?.(instrument)}
+        >
+          <Icon>{ENTER_ICONS[instrument]}</Icon>
         </button>
       ))}
       <button type="button" className="dsb-button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate}>

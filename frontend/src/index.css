@@ -3950,12 +3950,6 @@ tr:hover .account-close button:disabled {
   cursor: default;
 }
 
-.dsb-enter {
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .dsb-swatch {
   width: 18px;
   height: 18px;
