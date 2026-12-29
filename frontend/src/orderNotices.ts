@@ -79,6 +79,25 @@ export function delayToast(delay: OrderDelayedMessage): Toast {
   }
 }
 
+/** A waiting entry the backend cancelled, its plan spoiled (spec 75): the price reached its stop or
+ * its target first, or the Daily Loss Limit is reached. */
+export type EntryCancelledMessage = {
+  type: 'entry_cancelled'
+  order_id: number
+  symbol: string
+  reason: 'stop' | 'target' | 'daily_loss'
+  text: string
+}
+
+export function isEntryCancelled(message: { type: string }): message is EntryCancelledMessage {
+  return message.type === 'entry_cancelled'
+}
+
+/** The cancel as a popup: one per entry. */
+export function entryCancelledToast(cancelled: EntryCancelledMessage): Toast {
+  return { key: `entry_cancelled:${cancelled.order_id}`, kind: 'info', text: cancelled.text }
+}
+
 /** A fill of the account, one per order (its pieces together), as the backend sends it. */
 export type OrderFilledMessage = {
   type: 'order_filled'

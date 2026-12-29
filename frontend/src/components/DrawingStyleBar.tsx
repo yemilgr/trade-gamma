@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { PALETTE, paletteHex } from '../drawingPalette.ts'
 import {
   LINE_STYLES,
@@ -12,6 +12,7 @@ import {
   type LineStyle,
   type Styleable,
 } from '../drawings.ts'
+import type { EnterButton } from '../drawnEntry.ts'
 import type { Box } from '../chart/drawingsPrimitive.ts'
 import { useDismiss } from './useDismiss.ts'
 
@@ -47,7 +48,8 @@ function Icon({ children }: { children: ReactNode }) {
  * The bar over a selected drawing: style controls where supported, then
  * duplicate, lock and delete. It sits above the drawing's box
  * (below if there's no room), kept whole on the pane. Locked drawings
- * can still be duplicated.
+ * can still be duplicated. A position's has the buttons to enter from it first
+ * (spec 75), which make it as wide as they need.
  */
 export function DrawingStyleBar({
   drawing,
@@ -56,6 +58,8 @@ export function DrawingStyleBar({
   onStyle,
   onDuplicate,
   onDelete,
+  enter = [],
+  onEnter,
 }: {
   drawing: Drawing
   box: Box
@@ -64,6 +68,8 @@ export function DrawingStyleBar({
   onStyle: (drawing: Styleable) => void
   onDuplicate: () => void
   onDelete: () => void
+  enter?: readonly EnterButton[]
+  onEnter?: () => void
 }) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -72,7 +78,9 @@ export function DrawingStyleBar({
   const locked = drawing.locked === true
   const width = styled?.width ?? 1
   const style = styled?.style ?? 'solid'
-  const barWidth = styled ? BAR_WIDTH : ACTIONS_WIDTH
+  const [measured, setMeasured] = useState(0)
+  useLayoutEffect(() => setMeasured(root.current?.offsetWidth ?? 0), [enter.length])
+  const barWidth = styled ? BAR_WIDTH : Math.max(ACTIONS_WIDTH, enter.length ? measured : 0)
   const left = Math.max(4, Math.min((box.left + box.right) / 2 - barWidth / 2, box.pane - barWidth - 4))
   const gap = styled ? GAP : 14
   const above = box.top - BAR_HEIGHT - gap
@@ -113,6 +121,11 @@ export function DrawingStyleBar({
           <span className="dsb-divider" aria-hidden="true" />
         </>
       )}
+      {enter.map(({ label, reason }) => (
+        <button key={label} type="button" className="dsb-button dsb-enter" disabled={reason !== null} title={reason ?? label} onClick={onEnter}>
+          {label}
+        </button>
+      ))}
       <button type="button" className="dsb-button" aria-label="Duplicate" title="Duplicate" onClick={onDuplicate}>
         <Icon>
           <rect x="9" y="9" width="11" height="11" rx="2" />

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LegKind } from '../bracket.ts'
+import type { Drawing } from '../drawings.ts'
 import type { EntryAnchor } from '../chart/entryAnchor.ts'
 import { openTitle, parseQuantity, type EntryQuote } from '../openOrder.ts'
 import type { Click } from '../pendingBracket.ts'
@@ -23,11 +24,15 @@ export type OpenOnChart = {
   onQuantity: (quantity: number | null) => void
   onTransmit: (click: Click) => void
   onDiscard: () => void
+  // The position it is entered from, as it is while dragged (spec 75), null once let go
+  onDrawingDrag: (drawing: Drawing | null) => void
 }
 
 // Room the bar takes, to keep it on the pane; a future's says more
 const HEIGHT = 130
 const FUTURE_HEIGHT = 170
+// A drawn entry's says how it waits and what to warn of
+const WAITS_HEIGHT = 56
 // Before there is an entry to sit by
 const NO_ENTRY: EntryAnchor = { y: 54, height: Infinity, axis: 0 }
 
@@ -50,7 +55,8 @@ export function PendingOpenBar({
   const bar = openBar(shown, { account: open.account, mode: open.mode, quote: open.quote })
   const { y, height } = anchor ?? NO_ENTRY
   const { future } = bar
-  const top = Math.max(4, Math.min(y - 14, height - (future ? FUTURE_HEIGHT : HEIGHT)))
+  const room = (future ? FUTURE_HEIGHT : HEIGHT) + (bar.waits ? WAITS_HEIGHT : 0)
+  const top = Math.max(4, Math.min(y - 14, height - room))
   const month = future?.month ? ` · ${future.month}` : ''
   const title = openTitle(shown.side, shown.symbol) + month
   const { bid, ask, spread } = bar.bidAsk
@@ -95,6 +101,12 @@ export function PendingOpenBar({
           <span className="open-dialog-ask">{ask ?? '--'}</span>
           {spread !== null && ` · ${spread}`}
         </p>
+      )}
+      {bar.waits && (
+        <>
+          {bar.waits.order !== null && <p>Waits at IB: {bar.waits.order}</p>}
+          <p className="pending-bar-warning">{bar.waits.warning}</p>
+        </>
       )}
       {bar.session !== null && <p className="pending-bar-warning">{bar.session}</p>}
       {bar.reason !== null && (

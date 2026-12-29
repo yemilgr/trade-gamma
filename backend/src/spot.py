@@ -41,6 +41,28 @@ def spot_price(ticker: Ticker) -> float | None:
     return None
 
 
+def quote_of(ticker: Ticker) -> tuple[float | None, float | None]:
+    """The line's bid and ask, each None until IB sends it."""
+    bid = ticker.bid if ticker.bid > 0 else None
+    ask = ticker.ask if ticker.ask > 0 else None
+    return bid, ask
+
+
+def live_price(ticker: Ticker) -> float | None:
+    """The price a trail follows and a waiting entry is judged by: the last, else the middle of the quote, never
+    the close of another day. A last outside the quote is an old print (an
+    option that has not traded for a while): the quote says where it is."""
+    last = ticker.last if ticker.last > 0 else None
+    bid, ask = quote_of(ticker)
+    if bid and ask:
+        return last if last and bid <= last <= ask else (bid + ask) / 2
+    if last and bid:
+        return max(last, bid)
+    if last and ask:
+        return min(last, ask)
+    return last
+
+
 async def current_spot(ib: IB, contract: Contract) -> float | None:
     """The spot now, from a one-off snapshot: ib_async keeps one request id
     per ticker and kind of request, so a second streaming line on contract

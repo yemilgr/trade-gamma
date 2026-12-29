@@ -21,7 +21,7 @@ import { prepend, sameView, viewOf } from '../earlier.ts'
 import { futureClosed, isContinuous, rollNotice, rootOf } from '../futures.ts'
 import { premarketNotice } from '../premarket.ts'
 import type { CrosshairSync } from '../crosshair.ts'
-import type { Drawing, Tool } from '../drawings.ts'
+import type { Drawing, Position, Tool } from '../drawings.ts'
 import type { Change } from '../drawingsSync.ts'
 import { MA_IDS, NOTHING_DRAWN, atrVsExpectedMove, perIndicator, type IndicatorStatuses } from '../indicators.ts'
 import type { Interval } from '../interval.ts'
@@ -302,6 +302,9 @@ type Props = {
   // Hears a change to a ticker's drawings, a drawing made (then selected)
   // and one selected
   onDrawingChange: (change: Change) => void
+  // The drawings whose entry waits at IB, and what hears a position's Enter button (spec 75)
+  waitingDrawings: ReadonlySet<string>
+  onEnterDrawn: (index: number, symbol: string, drawing: Position) => void
   onDrawingCreated: (id: string) => void
   onDrawingSelect: (id: string | null) => void
   // The right click menu's "Remove all drawings" (the page asks to confirm)
@@ -369,6 +372,8 @@ export function ChartView({
   loaded: loadedTickers,
   onToggleLoaded,
   onDrawingChange,
+  waitingDrawings,
+  onEnterDrawn,
   onDrawingCreated,
   onDrawingSelect,
   onRemoveAllDrawings,
@@ -1357,6 +1362,14 @@ export function ChartView({
           onDrawingCreated(drawing.id)
         }}
         onDrawingSelect={onDrawingSelect}
+        waitingDrawings={waitingDrawings}
+        // Entered only from a ticker's live chart: not a replay, a past session or profile, nor a contract's
+        enterOn={
+          replaying || chosenSession !== null || profileLabel !== null || inContract || loading ? null : (shown?.symbol ?? null)
+        }
+        onEnterDrawn={(drawing) => {
+          if (shown?.symbol) onEnterDrawn(index, shown.symbol, drawing)
+        }}
         onDrawingChange={(drawing) => {
           if (drawingKey !== null) onDrawingChange({ type: 'put', symbol: drawingKey, drawing })
         }}

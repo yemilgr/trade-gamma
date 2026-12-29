@@ -25,6 +25,7 @@ import { useCandleCountdown } from '../components/CandleCountdown.tsx'
 import { candleAt, type CrosshairPoint } from '../crosshair.ts'
 import { BubbleTooltip, Tooltip, VolumeTooltip, type Placement } from '../components/Tooltip.tsx'
 import {
+  type Position,
   drag as dragDrawing,
   newHorizontalLine,
   newPosition,
@@ -84,6 +85,7 @@ import { PendingBracketBar, type BracketOnChart } from '../components/PendingBra
 import type { LegKind } from '../bracket.ts'
 import { dragLeg, legViews, type PendingBracket } from '../pendingBracket.ts'
 import { legAt, missingLegs, openDrawn } from '../pendingOpen.ts'
+import { enterButtons } from '../drawnEntry.ts'
 import { PendingOpenBar, type OpenOnChart } from '../components/PendingOpenBar.tsx'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
 import type { PlacedMark } from '../fillMarks.ts'
@@ -208,6 +210,11 @@ type Props = {
   onDrawingChange: (drawing: Drawing) => void
   // Remove a drawing, by its id
   onDrawingRemove: (id: string) => void
+  // The drawings whose entry waits at IB, the ticker a position can be entered on here (null: none) and
+  // what hears its Enter button (spec 75)
+  waitingDrawings: ReadonlySet<string>
+  enterOn: string | null
+  onEnterDrawn: (drawing: Position) => void
   // The right click menu's "Remove all drawings", asked of the ticker's
   onRemoveAllDrawings: () => void
   // The right click menu's "Close chart"; null for the only chart
@@ -446,6 +453,8 @@ type PendingLines = {
   drawn: (drag: LegDrag | null) => DrawnBracket | null
   onDrag: (kind: LegKind, raw: number) => void
   onRemove: (kind: LegKind) => void
+  // Its lines are a drawing's (spec 75): the pointer goes through them to it
+  fixed?: boolean
 }
 
 function bracketDrawn(pending: PendingBracket): DrawnBracket {
@@ -459,6 +468,7 @@ function pendingLines(bracket: BracketOnChart | null, open: OpenOnChart | null):
     return {
       id,
       drawn: (drag) => openBracket(open, drag),
+      fixed: open.pending.drawn !== undefined,
       onDrag: (kind, raw) => open.onDrag(id, kind, raw),
       onRemove: (kind) => open.onRemove(id, kind),
     }
@@ -858,6 +868,9 @@ export function GexChart({
   onDrawingCreate,
   onDrawingSelect,
   onDrawingChange,
+  waitingDrawings,
+  enterOn,
+  onEnterDrawn,
   onDrawingRemove,
   onRemoveAllDrawings,
   onAddChart,
@@ -948,8 +961,10 @@ export function GexChart({
   // What is pending, which the pointer's handlers go by too, the leg held, and where its bar goes
   const lines = pendingLines(bracket, open)
   const linesRef = useRef(lines)
+  const pendingOpenRef = useRef(open)
   useEffect(() => {
     linesRef.current = lines
+    pendingOpenRef.current = open
   })
   const legDragRef = useRef<LegDrag | null>(null)
   // The leg held, for a pending Open's bar, whose quantity follows it
@@ -1326,7 +1341,7 @@ export function GexChart({
       }
       // A pending Bracket's or Open's cross and legs come before the live orders
       const pending = linesRef.current
-      if (pending) {
+      if (pending && !pending.fixed) {
         const cross = bracketPrimitive.crossAt(point.x, point.y)
         const leg = cross ?? bracketPrimitive.legAt(point.x, point.y)
         if (leg) {
@@ -1442,6 +1457,9 @@ export function GexChart({
         const { hit, from } = dragging
         dragging.now = dragDrawing(hit.drawing, hit.handle, from, to, axis)
         showDragged(dragging.now, dragging.copyId)
+        // The pending Open entered from it follows it
+        const pendingOpen = pendingOpenRef.current
+        if (!dragging.copyId && pendingOpen?.pending.drawn?.id === hit.drawing.id) pendingOpen.onDrawingDrag(dragging.now)
         return
       }
       // The line, rectangle or measure being drawn: its second point at the pointer
@@ -1467,7 +1485,7 @@ export function GexChart({
           : trailHit
             ? 'Edit trailing stop'
             : (orderHit?.lockReason ?? '')
-      const overPane = tool === 'cursor' && !measuring && point !== null && linesRef.current !== null
+      const overPane = tool === 'cursor' && !measuring && point !== null && linesRef.current !== null && !linesRef.current.fixed
       const legCross = overPane ? bracketPrimitive.crossAt(point.x, point.y) : null
       const leg = overPane ? bracketPrimitive.legAt(point.x, point.y) : null
       if (legCross) container.title = 'Remove leg'
@@ -1573,6 +1591,7 @@ export function GexChart({
       if (dragging) {
         const { hit, now, copyId } = dragging
         dragging = null
+        pendingOpenRef.current?.onDrawingDrag(null)
         holdChart(false)
         if (copyId) {
           if (now !== hit.drawing) drawingPropsRef.current.onDrawingCreate({ ...now, id: copyId })
@@ -2048,6 +2067,10 @@ export function GexChart({
     showDrawings(chartRef.current!.drawings, drawings, selectedDrawing, draftRef.current)
   }, [drawings, selectedDrawing, theme])
 
+  useEffect(() => {
+    chartRef.current!.drawings.setWaiting(waitingDrawings)
+  }, [waitingDrawings])
+
   // The selected drawing's box, followed as the chart pans and zooms
   useEffect(() => {
     const primitive = chartRef.current!.drawings
@@ -2102,6 +2125,12 @@ export function GexChart({
               onDrawingCreate(copy)
             }}
             onDelete={() => onDrawingRemove(target.id)}
+            {...(target.kind === 'long' || target.kind === 'short'
+              ? {
+                  enter: enterButtons({ symbol: enterOn, waiting: waitingDrawings.has(target.id) }),
+                  onEnter: () => onEnterDrawn(target),
+                }
+              : {})}
           />
         )
       })()}

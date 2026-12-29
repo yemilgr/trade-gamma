@@ -126,6 +126,7 @@ import {
   type PendingOpen,
   type PlacedOpen,
 } from './pendingOpen.ts'
+import { drawnFollows, waitingDrawings } from './drawnEntry.ts'
 import type { OpenOnChart } from './components/PendingOpenBar.tsx'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
@@ -141,7 +142,7 @@ import { BreakEvenDialog } from './components/BreakEvenDialog.tsx'
 import { TickerLauncher } from './components/TickerLauncher.tsx'
 import { TopBar } from './components/TopBar.tsx'
 import { PopupReport } from './components/useDismiss.ts'
-import { isLocked, type Drawing, type Tool } from './drawings.ts'
+import { isLocked, type Drawing, type Position, type Tool } from './drawings.ts'
 import { CrosshairSync } from './crosshair.ts'
 import { DrawingsQueue, withPending, type Change, type FlushResult } from './drawingsSync.ts'
 import { NOTHING_DRAWN } from './indicators.ts'
@@ -171,7 +172,9 @@ import { loadRecents, saveRecents } from './recents.ts'
 import { withMark, type FillMark } from './fillMarks.ts'
 import {
   delayToast,
+  entryCancelledToast,
   fillToast,
+  isEntryCancelled,
   isOrderDelayed,
   isOrderFilled,
   isOrderRejected,
@@ -526,6 +529,8 @@ function App() {
   const sendingBracket = useRef(false)
   // The one pending Open (spec 67), on one of the charts: never beside a pending Bracket
   const [placedOpen, setPlacedOpen] = useState<(PlacedOpen & { id: number }) | null>(null)
+  // The position being dragged that a pending Open is entered from (spec 75)
+  const [draggedDrawing, setDraggedDrawing] = useState<Drawing | null>(null)
   // As sendingBracket, and what tells a pending Open from the one before
   const sendingOpen = useRef(false)
   const openSerial = useRef(0)
@@ -1748,6 +1753,8 @@ function App() {
         setToasts((shown) => toastsAfter(shown, rejectionToast(message)))
     } else if (isOrderDelayed(message)) {
       setToasts((shown) => toastsAfter(shown, delayToast(message)))
+    } else if (isEntryCancelled(message)) {
+      setToasts((shown) => toastsAfter(shown, entryCancelledToast(message)))
     } else if (isOrderFilled(message)) {
       const serial = fillSerial.current++
       setToasts((shown) => toastsAfter(shown, fillToast(message, serial)))
@@ -2187,6 +2194,29 @@ function App() {
     onDiscard: () => workOnBracket(bracket.pending.id, (pending) => (pending.sending ? pending : null)),
   }
 
+  // Puts a pending Open on the chart it is started from, in the place of whatever was pending
+  const placePending = (pending: PendingOpen, index: number, from: ChartShown, arrived: boolean) => {
+    bracketAsks.drop()
+    setBracket(null)
+    const watched = placedOpen?.pending.symbol ?? null
+    setEntryQuote((quote) => quoteAfterStart(quote, watched, pending.symbol))
+    putDrawingToolAway()
+    openSerial.current += 1
+    // Below zero, apart from the con_id a pending Bracket goes by
+    setPlacedOpen({ id: -openSerial.current, pending, chart: index, arrived, ...(arrived ? {} : { from }) })
+  }
+
+  // The same from a drawn position (spec 75), on the live chart of its ticker, whose button asked
+  const enterDrawn = (index: number, symbol: string, drawing: Position) => {
+    if (sendingOpen.current) return noticeMove('Not while an Open is being sent')
+    if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
+    const from = chartShownAt(index)
+    if (!from) return
+    const side = drawing.kind
+    const pending = newPendingOpen({ symbol, side, needsStop: false, distances: loadRemembered(), drawn: drawing })
+    placePending(pending, index, from, true)
+  }
+
   // The pending Open (spec 67). Started from Open Long / Short on the active
   // chart, on its ticker's latest session; the dialog otherwise, and for calls,
   // puts and the auto shortcuts. Either replaces what was pending
@@ -2205,20 +2235,13 @@ function App() {
     if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
     if (view.failed) return noticeMove(`${symbol} couldn’t load`)
     const pending = newPendingOpen({ symbol, side: kind, needsStop: ticket.needsStop, distances: loadRemembered() })
-    bracketAsks.drop()
-    setBracket(null)
-    const watched = placedOpen?.pending.symbol ?? null
-    setEntryQuote((quote) => quoteAfterStart(quote, watched, symbol))
-    putDrawingToolAway()
     const from = chartShownAt(active)!
     const arrived = chartShows(instrumentOf(pending), from)
     if (!arrived) {
       if (from.contract) loadTicker(typedTicker(symbol))
       else activeChart()?.showSession(view.latestSession)
     }
-    openSerial.current += 1
-    // Below zero, apart from the con_id a pending Bracket goes by
-    setPlacedOpen({ id: -openSerial.current, pending, chart: active, arrived, ...(arrived ? {} : { from }) })
+    placePending(pending, active, from, arrived)
   }
   useEffect(() => {
     openRef.current = startOpen
@@ -2231,13 +2254,25 @@ function App() {
   // What the preview is asked under: the settings (saved here or by another page, and whether
   // the backend has them), the market's session and the backend's connection
   const previewBasis = JSON.stringify([settings, settingsUnsaved, marketSession, status])
+  // One of a drawn position follows it, while it is dragged too, and goes with it
+  const followDrawing = (placed: NonNullable<typeof placedOpen>) => {
+    const { pending } = placed
+    const drawings = drawingsOf[pending.symbol]
+    if (!pending.drawn || !drawings) return placed
+    const { id } = pending.drawn
+    const drawing = draggedDrawing?.id === id ? draggedDrawing : drawings.find((other) => other.id === id)
+    const followed = drawnFollows(pending, drawing as Position | undefined)
+    if (followed === pending) return placed
+    return followed && { ...placed, pending: followed }
+  }
+  const followedOpen = placedOpen && followDrawing(placedOpen)
   const settledOpen =
-    placedOpen &&
+    followedOpen &&
     settlePlacedOpen(
-      placedOpen,
-      livePrice(placedOpen.pending.side, openQuote),
+      followedOpen,
+      livePrice(followedOpen.pending.side, openQuote),
       shownAccount,
-      chartShownAt(placedOpen.chart),
+      chartShownAt(followedOpen.chart),
       previewBasis,
     )
   if (settledOpen !== placedOpen) setPlacedOpen(settledOpen)
@@ -2254,7 +2289,11 @@ function App() {
 
   // The backend's preview of it, asked again for other legs or another basis, with IB back and
   // every so often
-  const previewAsked = placedOpen && !placedOpen.pending.sending ? previewWanted(placedOpen.pending) : null
+  // Not while its drawing is dragged: it is asked once, for where it is let go
+  const previewAsked =
+    placedOpen && !placedOpen.pending.sending && !(placedOpen.pending.drawn && draggedDrawing)
+      ? previewWanted(placedOpen.pending)
+      : null
   const previewKey =
     previewAsked && shownAccount?.available && !shownAccount.stale
       ? `${placedOpen!.id}|${placedOpen!.pending.basis}|${JSON.stringify(previewAsked)}`
@@ -2305,6 +2344,9 @@ function App() {
     )
   }
 
+  // The drawings whose entry waits at IB
+  const waiting = useMemo(() => waitingDrawings(account), [account])
+
   const openOnChart: OpenOnChart | null = placedOpen && {
     id: placedOpen.id,
     pending: placedOpen.pending,
@@ -2320,6 +2362,7 @@ function App() {
     onQuantity: (quantity: number | null) => changeOpen(placedOpen.id, (pending) => setQuantity(pending, quantity)),
     onTransmit: transmitPlacedOpen,
     onDiscard: () => changeOpen(placedOpen.id, discardOpen),
+    onDrawingDrag: setDraggedDrawing,
   }
 
   // The shortcuts of what is pending: Transmit sends at once, in LIVE too (ADR
@@ -2669,6 +2712,8 @@ function App() {
                 onDrawingChange={changeDrawings}
                 onDrawingCreated={drawingCreated}
                 onDrawingSelect={setSelectedDrawing}
+                waitingDrawings={waiting}
+                onEnterDrawn={enterDrawn}
                 onRemoveAllDrawings={() => setConfirmRemoveAll(true)}
                 onAdd={shownCount < MAX_CHARTS ? addChartFrom : null}
                 onClose={shownCount > 1 ? closeChartAt : null}

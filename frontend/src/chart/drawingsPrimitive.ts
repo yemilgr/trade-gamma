@@ -73,6 +73,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private measure: Measure | null = null
   private boxListener: ((box: Box | null) => void) | null = null
   private lastBox: Box | null = null
+  private waiting: ReadonlySet<string> = new Set()
   private axisViews: ISeriesPrimitiveAxisView[] = []
   private candles: CandleTimes = { times: [], ends: [], interval: 0 }
   private chart: IChartApi | null = null
@@ -90,6 +91,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   /** The labels' text color, from the theme. */
   setLabelText(labelText: string) {
     this.labelText = labelText
+    this.requestUpdate?.()
+  }
+
+  /** The positions whose entry waits at IB (spec 75), which say so. */
+  setWaiting(ids: ReadonlySet<string>) {
+    this.waiting = ids
     this.requestUpdate?.()
   }
 
@@ -492,7 +499,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       context.restore()
     }
     pill(labels.target, levelY(targetY), '#34494d', '#93d3c7', 'TP ')
-    pill(labels.rr, entryY, '#292b35', '#d2d3d8', 'R:R ', '#43454e', '#d2d3d8')
+    pill(this.waiting.has(position.id) ? `${labels.rr} · waiting` : labels.rr, entryY, '#292b35', '#d2d3d8', 'R:R ', '#43454e', '#d2d3d8')
     pill(labels.stop, levelY(stopY), '#402f32', '#e3a18f', 'SL ', '#be7460')
   }
 }

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import {
   delayToast,
   dismissRejection,
+  entryCancelledToast,
+  isEntryCancelled,
   fillText,
   fillToast,
   isOrderDelayed,
@@ -132,5 +134,21 @@ describe('fills', () => {
       kind: 'error',
       text: 'IB rejected BUY SPY: Order rejected - reason: Insufficient margin (201)',
     })
+  })
+})
+
+describe('a waiting entry the backend cancelled', () => {
+  const cancelled = {
+    type: 'entry_cancelled' as const,
+    order_id: 7,
+    symbol: 'SPY',
+    reason: 'stop' as const,
+    text: 'Cancelled the waiting entry to buy 10 SPY: reached its stop at 96.00 before the entry',
+  }
+
+  test('is a popup with its reason, not an error', () => {
+    expect(isEntryCancelled(cancelled)).toBe(true)
+    expect(isEntryCancelled({ type: 'order_rejected' })).toBe(false)
+    expect(entryCancelledToast(cancelled)).toEqual({ key: 'entry_cancelled:7', kind: 'info', text: cancelled.text })
   })
 })

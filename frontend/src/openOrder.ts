@@ -37,7 +37,11 @@ export type OpenPreview = IvReport & {
   symbol: string
   side: Side
   mode: 'paper' | 'live'
-  order_type: 'MKT' | 'LMT'
+  order_type: 'MKT' | 'LMT' | 'STP' | 'STP LMT'
+  // A drawn entry's alone (spec 75): that price, which side of the price now it is on, and its drawing
+  entry_price?: number
+  entry_side?: 'above' | 'below'
+  drawing_id?: string
   entry: number
   quantity: number
   cost: number
@@ -116,6 +120,10 @@ export type OpenRequest = {
   underlying_stop?: number
   // A future's: the month the chart draws, or the dialog's preview shows, which the backend refuses to change (spec 72)
   contract_month?: string
+  // One that waits for a drawn entry (spec 75): the price, its drawing, and the side its preview gave
+  entry_price?: number
+  drawing_id?: string
+  entry_side?: 'above' | 'below'
 }
 
 /**

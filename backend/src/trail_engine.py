@@ -32,6 +32,7 @@ from .market_session import SHARE_TICK, Session
 from .options import on_tick
 from .protective import underlying_price_of
 from .refused import Refused
+from .spot import live_price, quote_of
 from .store import Store
 from .futures import ticker_of
 from .subscriptions import Subscriptions
@@ -932,11 +933,11 @@ class TrailEngine:
         trail = self._trails.get(key)
         if trail is None:
             return
-        price = _live_price(ticker)
+        price = live_price(ticker)
         if price is None:
             return
         trail.price, trail.stale = price, False
-        trail.bid, trail.ask = _quote(ticker)
+        trail.bid, trail.ask = quote_of(ticker)
         if trail.closed:
             return
         # Every price counts, though the stop changes once a second
@@ -1095,25 +1096,3 @@ def _distance(
         atr = wilder_atr(candles)
         return None if atr is None else on_tick(value * atr, tick)
     return trailed_distance(mode, value, stop, below, tick)
-
-
-def _quote(ticker: Ticker) -> tuple[float | None, float | None]:
-    """The line's bid and ask, each None until IB sends it."""
-    bid = ticker.bid if ticker.bid > 0 else None
-    ask = ticker.ask if ticker.ask > 0 else None
-    return bid, ask
-
-
-def _live_price(ticker: Ticker) -> float | None:
-    """The price a trail follows: the last, else the middle of the quote, never
-    the close of another day. A last outside the quote is an old print (an
-    option that has not traded for a while): the quote says where it is."""
-    last = ticker.last if ticker.last > 0 else None
-    bid, ask = _quote(ticker)
-    if bid and ask:
-        return last if last and bid <= last <= ask else (bid + ask) / 2
-    if last and bid:
-        return max(last, bid)
-    if last and ask:
-        return min(last, ask)
-    return last

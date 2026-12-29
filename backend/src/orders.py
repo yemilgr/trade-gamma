@@ -58,6 +58,7 @@ from .protective import (
     refuse_wrong_side_of_underlying,
     underlying_stop_order,
     wait_for_underlying,
+    waiting_entries,
 )
 from .refused import Refused
 from .sent_bracket import SentBracket
@@ -431,6 +432,17 @@ def options_config(config: Config) -> Config:
         order_risk_percent=config.opt_risk_percent,
         order_tp_r=None,
     )
+
+
+def daily_loss_reached(config: Config, message: dict) -> tuple[float, float] | None:
+    """The day's P&L and the Daily Loss Limit it has reached, as money lost;
+    None while it hasn't, or can't be told."""
+    net_liquidation = message.get("net_liquidation")
+    if not config.daily_loss_percent or net_liquidation is None or net_liquidation <= 0:
+        return None
+    limit = round(net_liquidation * config.daily_loss_percent / 100, 2)
+    pnl = message.get("daily_pnl") or 0.0
+    return (pnl, -limit) if pnl <= -limit else None
 
 
 def futures_config(config: Config) -> Config:
@@ -1043,16 +1055,6 @@ class Orders:
             wait=wait,
         )  # fmt: skip
 
-    def _waiting_entries(self) -> list[Trade]:
-        """This client's entries still waiting at IB, of the connected account."""
-        accounts = self.ib.managedAccounts()
-        account = accounts[0] if accounts else ""
-        return [
-            t
-            for t in self.ib.openTrades()
-            if drawing_of(t.order) is not None and t.order.account in ("", account)
-        ]
-
     def _drawn_entry(
         self,
         request: OpenRequest,
@@ -1070,7 +1072,7 @@ class Orders:
         entry = _typed_price(request.entry_price, "Entry price", tick)
         if stop is None or target is None:
             raise Refused("A waiting entry needs a stop and a target")
-        if any(drawing_of(t.order) == request.drawing_id for t in self._waiting_entries()):
+        if any(drawing_of(t.order) == request.drawing_id for t in waiting_entries(self.ib)):
             raise Refused(f"{symbol}: an entry of this drawing is already waiting")
         return entry
 
@@ -1078,7 +1080,7 @@ class Orders:
         """The waiting entries as the holdings they would become, for the rule
         that refuses an Open the other way (ADR 0036)."""
         rows = []
-        for trade in self._waiting_entries():
+        for trade in waiting_entries(self.ib):
             left = trade.order.totalQuantity - (trade.orderStatus.filled or 0)
             if left > 0:
                 rows.append(
@@ -1835,10 +1837,9 @@ class Orders:
         if net_liquidation is None or net_liquidation <= 0:
             why = "unknown" if net_liquidation is None else f"{net_liquidation:,.2f}"
             raise Refused(f"Daily Loss Limit can't be checked: net liquidation is {why}")
-        limit = round(net_liquidation * config.daily_loss_percent / 100, 2)
-        pnl = message["daily_pnl"] or 0.0
-        if pnl <= -limit:
-            raise Refused(f"Daily Loss Limit reached (day P&L {pnl:.2f} of {-limit:.2f})")
+        reached = daily_loss_reached(config, message)
+        if reached:
+            raise Refused(f"Daily Loss Limit reached (day P&L {reached[0]:.2f} of {reached[1]:.2f})")
 
     def _opposite(
         self, symbol: str, way: int, what: str, message: dict, *, long_options_ok: bool = False

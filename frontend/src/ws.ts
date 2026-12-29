@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FillMarkMessage } from './fillMarks.ts'
-import type { OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
+import type { EntryCancelledMessage, OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
 import type { Interval } from './interval.ts'
 import { watchMessage } from './quotes.ts'
 import { watchLogsMessage, type LogsMessage } from './logs.ts'
@@ -153,6 +153,7 @@ export function useBackendSocket(
       | LoadedMessage
       | OrderRejectedMessage
       | OrderDelayedMessage
+      | EntryCancelledMessage
       | FillMarkMessage
       | LogsMessage
       | InternalsMessage

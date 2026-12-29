@@ -15,6 +15,7 @@ import {
   type LegKind,
   type Remembered,
 } from './bracket.ts'
+import type { Position } from './drawings.ts'
 import { isContinuous } from './futures.ts'
 import {
   describeBidAsk,
@@ -75,6 +76,17 @@ export type PendingOpen = {
   sending: boolean
   // Why a Transmit was refused though its entry filled, or may still: it isn't sent again
   sent: string | null
+  // One of a drawn position (spec 75): it waits at IB for the drawing's entry, and `typed` holds its
+  // stop and target. None of its lines is moved here: the drawing is
+  drawn?: { id: string; entry: number }
+}
+
+// What the bar says of a drawn entry, which IB holds until its price
+const CLOSED_WARNING = 'With the app closed nothing cancels this entry, even if the plan is spoiled'
+const WAITING_NAMES: Partial<Record<OpenPreview['order_type'], string>> = {
+  LMT: 'Limit',
+  STP: 'Stop',
+  'STP LMT': 'Stop limit',
 }
 
 export type NewOpen = {
@@ -83,15 +95,18 @@ export type NewOpen = {
   // It can't go without a stop and the settings give none: it starts with one added
   needsStop: boolean
   distances: Remembered
+  // The position it is entered from
+  drawn?: Pick<Position, 'id' | 'entry' | 'stop' | 'target'>
 }
 
-export function newPendingOpen({ symbol, side, needsStop, distances }: NewOpen): PendingOpen {
+export function newPendingOpen({ symbol, side, needsStop, distances, drawn }: NewOpen): PendingOpen {
   return {
     symbol,
     side,
     price: null,
     quantity: null,
-    typed: {},
+    typed: drawn ? legsOf(drawn) : {},
+    ...(drawn ? { drawn: { id: drawn.id, entry: drawn.entry } } : {}),
     preview: null,
     answered: null,
     refusal: null,
@@ -114,13 +129,32 @@ function tickOf({ symbol, preview, tick }: PendingOpen): number | null {
 
 const onItsTick = (price: number, tick: number) => Math.max(snap(price, tick), tick)
 
+// Where it goes in: the live price, or the drawing's entry
+function entryOf(pending: PendingOpen): number | null {
+  const { drawn } = pending
+  return drawn ? onItsTick(drawn.entry, tickOf(pending) ?? TICK) : pending.price
+}
+
+// The legs typed. A drawing's are wherever it has them, so they are put on the tick, as the backend does
+function typedOf(pending: PendingOpen): PendingOpen['typed'] {
+  const { typed, drawn } = pending
+  const tick = tickOf(pending)
+  if (!drawn || tick === null) return typed
+  return Object.fromEntries(Object.entries(typed).map(([kind, price]) => [kind, onItsTick(price, tick)]))
+}
+
+/** A drawing's stop and target as the legs typed. */
+export const legsOf = ({ stop, target }: Pick<Position, 'stop' | 'target'>) => ({ stop, take_profit: target })
+
 function requestFor(pending: PendingOpen): OpenRequest {
-  const { symbol, side, quantity, typed, month } = pending
+  const { symbol, side, quantity, month, drawn } = pending
+  const typed = typedOf(pending)
   return {
     symbol,
     side,
     quantity,
     ...(month === null ? {} : { contract_month: month }),
+    ...(drawn ? { entry_price: entryOf(pending)!, drawing_id: drawn.id } : {}),
     ...(typed.stop === undefined ? {} : { stop_price: typed.stop }),
     ...(typed.take_profit === undefined ? {} : { take_profit_price: typed.take_profit }),
   }
@@ -145,7 +179,7 @@ function isCurrent(pending: PendingOpen, asked: OpenRequest, basis: string): boo
 // The quantity and the legs a Transmit would send, as shown
 function sends(pending: PendingOpen): string {
   const live = livePreview(pending)
-  return JSON.stringify(live && [live.quantity, live.stop_loss, live.take_profit])
+  return JSON.stringify(live && [live.quantity, live.entry, live.entry_side, live.stop_loss, live.take_profit])
 }
 
 /** The backend's answer; one that changes the quantity or a leg asks LIVE for its first click again. */
@@ -204,8 +238,9 @@ export function pollPreview(
  * priced as the dialog does; null before the backend has answered once.
  */
 export function livePreview(pending: PendingOpen): OpenPreview | null {
-  const { preview, quantity, typed } = pending
+  const { preview, quantity } = pending
   if (preview === null) return null
+  const typed = typedOf(pending)
   const target = typed.take_profit
   // Worked out again even at the previewed entry: a leg may have moved
   const worked = repriced(
@@ -217,7 +252,7 @@ export function livePreview(pending: PendingOpen): OpenPreview | null {
       take_profit_price: target ?? null,
       take_profit_multiple: target === undefined ? preview.take_profit_multiple : null,
     },
-    pending.price ?? preview.entry,
+    entryOf(pending) ?? preview.entry,
   )
   return target === undefined ? worked : { ...worked, take_profit: target }
 }
@@ -276,10 +311,10 @@ function sideRefusal(side: Side, kind: LegKind, price: number, entry: number): s
 /** The lines of the legs, the stop first. */
 export function openLegs(pending: PendingOpen): OpenLeg[] {
   const live = livePreview(pending)
-  const entry = live?.entry ?? pending.price
+  const entry = live?.entry ?? entryOf(pending)
   const prices: Partial<Record<LegKind, number | null>> = live
     ? { stop: live.stop_loss, take_profit: live.take_profit }
-    : pending.typed
+    : typedOf(pending)
   const stop = prices.stop
   const future = isContinuous(pending.symbol)
   const tick = tickOf(pending) ?? TICK
@@ -316,7 +351,7 @@ function removableLeg(pending: PendingOpen, kind: LegKind): boolean {
 /** The leg at a raw price, on the tick; wherever it is, even on the wrong side of the entry. */
 export function dragLeg(pending: PendingOpen, kind: LegKind, raw: number): PendingOpen {
   const tick = tickOf(pending)
-  if (pending.sending || tick === null) return pending
+  if (pending.sending || pending.drawn || tick === null) return pending
   const shown = openLegs(pending).find((leg) => leg.kind === kind)
   const price = onItsTick(raw, tick)
   if (shown === undefined || price === shown.price) return pending
@@ -331,7 +366,7 @@ export function setQuantity(pending: PendingOpen, quantity: number | null): Pend
 
 /** The legs the entry line's SL and TP buttons offer: none until the backend has said what the settings give. */
 export function missingLegs(pending: PendingOpen): LegKind[] {
-  if (pending.preview === null || pending.sending) return []
+  if (pending.preview === null || pending.sending || pending.drawn) return []
   const shown = openLegs(pending)
   return KINDS.filter((kind) => !shown.some((leg) => leg.kind === kind))
 }
@@ -340,7 +375,7 @@ export function missingLegs(pending: PendingOpen): LegKind[] {
 export function addLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
   const entry = pending.price ?? pending.preview?.entry
   const tick = tickOf(pending)
-  if (pending.sending || entry === undefined || tick === null) return pending
+  if (pending.sending || pending.drawn || entry === undefined || tick === null) return pending
   if (openLegs(pending).some((leg) => leg.kind === kind)) return pending
   const distance = pending.distances[distancesKey(false, isContinuous(pending.symbol))][kind] / 100
   // The stop on the losing side of the entry, the take profit on the winning one
@@ -382,6 +417,8 @@ export type OpenBar = {
   reason: string | null
   // A future's alone: its quantity is of contracts
   future?: FutureBar
+  // A drawn entry's alone: the order that waits (null until the backend has said) and what to warn of
+  waits?: { order: string | null; warning: string }
 }
 
 /** What a future's bar says besides (spec 72): each null until the backend has said. */
@@ -404,6 +441,11 @@ function futureBar(live: OpenPreview | null): FutureBar {
     loss: known && describeLossAtStop(known),
     overRisk: known && describeOverRisk(known),
   }
+}
+
+function waitingFor(live: OpenPreview | null): NonNullable<OpenBar['waits']> {
+  const name = live && WAITING_NAMES[live.order_type]
+  return { order: name ? `${name} at ${formatPrice(live.entry)}` : null, warning: CLOSED_WARNING }
 }
 
 function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: 'paper' | 'live' | null): string | null {
@@ -444,6 +486,7 @@ export function openBar(
     sending: pending.sending,
     reason,
     ...(future ? { future: futureBar(live) } : {}),
+    ...(pending.drawn ? { waits: waitingFor(live) } : {}),
   }
 }
 
@@ -465,7 +508,8 @@ export function transmit(
     if (click === 'arm') return { pending: { ...pending, confirming: at }, send: null }
     if (click === 'wait') return { pending, send: null }
   }
-  return { pending: { ...pending, confirming: null, sending: true }, send: requestFor(pending) }
+  const side = pending.drawn && { entry_side: pending.preview!.entry_side }
+  return { pending: { ...pending, confirming: null, sending: true }, send: { ...requestFor(pending), ...side } }
 }
 
 /** The backend or IB refused it: still there to try again, once previewed anew, but for one `sent` all the same, which is only to discard. */
@@ -553,7 +597,7 @@ export function quoteAfterStart(quote: EntryQuote | null, watched: string | null
 
 /** What its chart draws: the entry, the legs and the zones between them; null with no entry yet. */
 export function openDrawn(pending: PendingOpen) {
-  const average = livePreview(pending)?.entry ?? pending.price
+  const average = livePreview(pending)?.entry ?? entryOf(pending)
   return average === null ? null : { average, legs: openLegs(pending), sending: pending.sending, zones: true }
 }
 

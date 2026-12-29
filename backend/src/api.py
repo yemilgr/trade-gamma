@@ -72,6 +72,7 @@ from .trail_engine import TrailEngine
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
+from .entry_watch import EntryWatch
 from .internals import Internals
 from .watchlist import WatchlistQuotes
 
@@ -538,12 +539,24 @@ def create_app(
 
     loaded.on_change.append(on_loaded)
 
+    entry_watch = EntryWatch(
+        connection.ib,
+        lambda: connection.config.ib_client_id,
+        subscriptions,
+        contracts.underlying,
+        account,
+        lambda: settings.effective,
+        notify_clients,
+        sleep=sleep,
+    )
+
     rejections = Rejections(
         connection.ib,
         lambda: connection.config.ib_client_id,
         notify_clients,
         holds=lambda order_id, code: closer.holds_rejection(order_id, code)
-        or orders.holds_rejection(order_id, code),
+        or orders.holds_rejection(order_id, code)
+        or entry_watch.holds_rejection(order_id, code),
     )
 
     async def underlying_price(symbol: str, at: datetime) -> float | None:
@@ -635,6 +648,7 @@ def create_app(
         fills.start()
         await connection.start()
         await trails.start()
+        entry_watch.start()
         scheduler.on_market.append(subscriptions.on_market)
         await scheduler.start()
         watching_candles = asyncio.create_task(subscriptions.watch_candles())
@@ -650,6 +664,7 @@ def create_app(
         chain_quotes.stop()
         internals.stop()
         await trails.stop()
+        await entry_watch.stop()
         await connection.stop()
         rejections.stop()
         fills.stop()

@@ -57,7 +57,7 @@ from ib_async import (
     Trade,
 )
 
-from src import account, answers, book, internals, liquidity, trail_engine
+from src import account, answers, book, entry_watch, internals, liquidity, trail_engine
 from src.api import create_app
 from src.config import Config
 from src.ib_conn import IBConnection
@@ -1127,6 +1127,7 @@ POLL_SECONDS = frozenset(
         internals.CHECK_SECONDS,
         account.ORDERS_POLL_SECONDS,
         trail_engine.CHECK_SECONDS,
+        entry_watch.CHECK_SECONDS,
     }
 )
 

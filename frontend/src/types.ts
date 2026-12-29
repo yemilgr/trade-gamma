@@ -1,7 +1,7 @@
 import type { LogsMessage } from './logs.ts'
 import type { LoadedMessage } from './loaded.ts'
 import type { FillMarkMessage } from './fillMarks.ts'
-import type { OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
+import type { EntryCancelledMessage, OrderDelayedMessage, OrderRejectedMessage } from './orderNotices.ts'
 // What the backend sends over REST and /ws (docs/SPEC.md §7.8)
 
 import type { Interval } from './interval.ts'
@@ -197,6 +197,8 @@ export type OrderRow = Instrument & {
   // An option's stop at a price of its underlying (spec 69): sold with it at or under it, or over it
   // with `above`; null for any other order
   underlying_stop?: UnderlyingStop | null
+  // The drawing whose price a waiting entry waits for (spec 75); null for any other order
+  drawing_id?: string | null
 }
 
 // target: the price of the underlying it takes its profit at, on the other side (spec 75)
@@ -510,6 +512,7 @@ export type ServerMessage =
   | LoadedMessage
   | OrderRejectedMessage
   | OrderDelayedMessage
+  | EntryCancelledMessage
   | FillMarkMessage
   | StatusMessage
   | SettingsMessage

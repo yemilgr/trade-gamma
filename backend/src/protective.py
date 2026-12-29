@@ -53,6 +53,17 @@ def drawing_of(order: Order) -> str | None:
     return ref[len(ENTRY_REF) :] if ref.startswith(ENTRY_REF) else None
 
 
+def waiting_entries(ib: IB) -> list[Trade]:
+    """The app's entries still waiting at IB, of the connected account."""
+    accounts = ib.managedAccounts()
+    account = accounts[0] if accounts else ""
+    return [
+        t
+        for t in ib.openTrades()
+        if drawing_of(t.order) is not None and t.order.account in ("", account)
+    ]
+
+
 def kind_of(order: Order) -> Kind | None:
     """What an order on the closing side protects its holding as; None for a
     Close that rests, a waiting entry and a type the app doesn't place."""
