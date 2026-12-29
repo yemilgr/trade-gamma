@@ -12,7 +12,7 @@ import {
   type LineStyle,
   type Styleable,
 } from '../drawings.ts'
-import type { EnterButton } from '../drawnEntry.ts'
+import type { EnterButton, EnterWith } from '../drawnEntry.ts'
 import type { Box } from '../chart/drawingsPrimitive.ts'
 import { useDismiss } from './useDismiss.ts'
 
@@ -69,7 +69,7 @@ export function DrawingStyleBar({
   onDuplicate: () => void
   onDelete: () => void
   enter?: readonly EnterButton[]
-  onEnter?: () => void
+  onEnter?: (instrument: EnterWith) => void
 }) {
   const [menu, setMenu] = useState<Menu | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -79,7 +79,8 @@ export function DrawingStyleBar({
   const width = styled?.width ?? 1
   const style = styled?.style ?? 'solid'
   const [measured, setMeasured] = useState(0)
-  useLayoutEffect(() => setMeasured(root.current?.offsetWidth ?? 0), [enter.length])
+  const entering = enter.map((button) => button.label).join()
+  useLayoutEffect(() => setMeasured(root.current?.offsetWidth ?? 0), [entering])
   const barWidth = styled ? BAR_WIDTH : Math.max(ACTIONS_WIDTH, enter.length ? measured : 0)
   const left = Math.max(4, Math.min((box.left + box.right) / 2 - barWidth / 2, box.pane - barWidth - 4))
   const gap = styled ? GAP : 14
@@ -121,8 +122,8 @@ export function DrawingStyleBar({
           <span className="dsb-divider" aria-hidden="true" />
         </>
       )}
-      {enter.map(({ label, reason }) => (
-        <button key={label} type="button" className="dsb-button dsb-enter" disabled={reason !== null} title={reason ?? label} onClick={onEnter}>
+      {enter.map(({ label, instrument, reason }) => (
+        <button key={label} type="button" className="dsb-button dsb-enter" disabled={reason !== null} title={reason ?? label} onClick={() => onEnter?.(instrument)}>
           {label}
         </button>
       ))}

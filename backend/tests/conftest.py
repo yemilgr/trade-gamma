@@ -392,6 +392,7 @@ class FakeIB:
                     trade.order.lmtPrice = order.lmtPrice
                     trade.order.auxPrice = order.auxPrice
                     trade.order.conditions = copy.deepcopy(order.conditions)
+                    trade.order.orderRef = order.orderRef
                     trade.order.ocaGroup = order.ocaGroup
                     trade.order.ocaType = order.ocaType
                 if self.rejects_modifications:

@@ -199,6 +199,8 @@ export type OrderRow = Instrument & {
   underlying_stop?: UnderlyingStop | null
   // The drawing whose price a waiting entry waits for (spec 75); null for any other order
   drawing_id?: string | null
+  // The price of the underlying a waiting option buys at, over it with `above`; null for any other order
+  waits_for?: { price: number; above: boolean } | null
 }
 
 // target: the price of the underlying it takes its profit at, on the other side (spec 75)

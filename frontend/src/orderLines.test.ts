@@ -26,6 +26,7 @@ import {
   underlyingStopLines,
   quantityLabel,
   rangeAt,
+  orderIdOf,
 } from "./orderLines.ts";
 import type { AccountMessage, OrderRow, PositionRow, TrailRow } from "./types.ts";
 
@@ -884,4 +885,122 @@ describe("a Managed Trail on the lines (spec 74)", () => {
     ]);
     expect(lines.every((line) => line.role === "sl" && !line.modifiable)).toBe(true);
   });
+});
+
+describe("the lines of a waiting entry (spec 75)", () => {
+  const TSLA = { symbol: "TSLA", underlying: "TSLA", strike: 400, con_id: 400400 };
+  // As IB rests it: the conditional buy, and its stop with the target in one order
+  const entry = (over: Partial<OrderRow> = {}) =>
+    order({
+      ...TSLA, order_id: 900, id: 900, side: "BUY", type: "MKT", limit: null, stop: null, drawing_id: "abc",
+      waits_for: { price: 396, above: false }, remaining: 2, ...over,
+    });
+  const protection = (over: Partial<OrderRow> = {}) =>
+    order({
+      ...TSLA, order_id: 901, id: 901, type: "MKT", limit: null, stop: null, parent_id: 900,
+      underlying_stop: { price: 395.5, above: false, target: 402 }, ...over,
+    });
+  const linesOf = (...rows: OrderRow[]) => underlyingStopLines("TSLA", account(rows, []));
+  const byPrefix = (lines: ReturnType<typeof linesOf>) =>
+    Object.fromEntries(lines.map((line) => [line.prefix, line]));
+
+  test("an option's entry, stop and target, each naming the contract", () => {
+    const lines = linesOf(entry(), protection());
+
+    expect(lines.map((line) => lineLabel(line, line.price)).sort()).toEqual([
+      "ENTRY 396.00 · 2 × 400 C",
+      "SL 395.50 · 2 × 400 C",
+      "TP 402.00 · 2 × 400 C",
+    ]);
+  });
+
+  test("stop and target are two lines of one order: cancelled and linked together", () => {
+    const { SL, TP } = byPrefix(linesOf(entry(), protection()));
+
+    expect([orderIdOf(SL), orderIdOf(TP)]).toEqual([901, 901]);
+    expect(SL.id).not.toBe(TP.id);
+    expect(SL.group).toBe(TP.group);
+  });
+
+  test("the entry can't be dragged across the price, its stop or its target", () => {
+    const { ENTRY } = byPrefix(linesOf(entry(), protection()));
+
+    expect(rangeAt(ENTRY, 398)).toEqual({ min: 395.51, max: 397.99 });
+    expect(dropOutcome(ENTRY, 399, 398)).toEqual({
+      kind: "rejected",
+      reason: "The entry on TSLA 06 Nov 26 400 C must stay below the market (398.00)",
+    });
+    expect(dropOutcome(ENTRY, 395, 398)).toEqual({
+      kind: "rejected",
+      reason: "The entry on TSLA 06 Nov 26 400 C must be above 395.50",
+    });
+    expect(dropOutcome(ENTRY, 397, 398)).toEqual({ kind: "send", price: 397, from: 396 });
+  });
+
+  test("while it waits, the stop stays short of the entry and the target past it", () => {
+    const { SL, TP } = byPrefix(linesOf(entry(), protection()));
+
+    expect(rangeAt(SL, 398).max).toBe(395.99);
+    expect(rangeAt(TP, 398).min).toBe(398.01);
+  });
+
+  test("a put's are the other way round", () => {
+    const rows = [
+      entry({ right: "P", waits_for: { price: 400, above: true } }),
+      protection({ right: "P", underlying_stop: { price: 400.5, above: true, target: 394 } }),
+    ];
+    const { ENTRY, SL, TP } = byPrefix(linesOf(...rows));
+
+    expect(rangeAt(ENTRY, 398)).toEqual({ min: 398.01, max: 400.49 });
+    expect(rangeAt(SL, 398).min).toBe(400.01);
+    expect(rangeAt(TP, 398).max).toBe(397.99);
+  });
+
+  test("once the option is held, the target's line takes out only the target", () => {
+    const { SL, TP } = byPrefix(linesOf(protection()));
+    const rows = account([protection()], []);
+
+    expect(TP.removesTarget).toBe(true);
+    expect(SL.removesTarget).toBeUndefined();
+    expect(cancelRowsOf(TP, rows).map((row) => row.id)).toEqual([901]);
+  });
+
+  test("while it waits, the target's line cancels the whole Open", () => {
+    const { TP } = byPrefix(linesOf(entry(), protection()));
+
+    expect(TP.removesTarget).toBeUndefined();
+    expect(cancelRowsOf(TP, account([entry(), protection()], [])).map((row) => row.id).sort()).toEqual([900, 901]);
+  });
+
+  test("an entry partly filled has a held option: its target goes alone", () => {
+    const { TP } = byPrefix(linesOf(entry({ remaining: 1 }), protection()));
+
+    expect(TP.removesTarget).toBe(true);
+  });
+
+  test("an entry of shares is labelled, and stays on its side of the price", () => {
+    const stock = { symbol: "SPY", sec_type: "STK", underlying: "SPY", expiry: null, strike: null, right: null };
+    const waiting = order({ ...stock, side: "BUY", type: "LMT", limit: 98, drawing_id: "abc" });
+    const [line] = stockLines("SPY", account([waiting], []));
+
+    expect(lineLabel(line, line.price)).toBe("ENTRY 98.00 · 2");
+    expect(dropOutcome(line, 101, 100)).toEqual({
+      kind: "rejected",
+      reason: "The entry on SPY must stay below the market (100.00)",
+    });
+    const breakout = stockLines("SPY", account([{ ...waiting, type: "STP", limit: null, stop: 101 }], []))[0];
+    expect(rangeAt(breakout, 100).min).toBe(100.01);
+  });
+});
+
+test("a partly filled option's entry is locked (spec 75)", () => {
+  const rows = [
+    order({
+      symbol: "TSLA", underlying: "TSLA", strike: 400, order_id: 900, id: 900, side: "BUY", type: "MKT",
+      limit: null, stop: null, drawing_id: "abc", waits_for: { price: 396, above: false }, qty: 2, remaining: 1,
+    }),
+  ];
+  const [line] = underlyingStopLines("TSLA", account(rows, []));
+
+  expect(line).toMatchObject({ modifiable: false, lockReason: "Partly filled: it has already triggered" });
 });

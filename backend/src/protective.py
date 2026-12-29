@@ -214,6 +214,27 @@ def at_underlying_price(order: Order, right: str, price: float, target: bool = F
     return moved
 
 
+def at_entry_price(order: Order, price: float) -> Order:
+    """A copy of a waiting entry that waits for another price of the underlying."""
+    moved = duplicate(order)
+    condition = _price_condition(moved)
+    assert condition is not None
+    condition.price = price
+    return moved
+
+
+def without_target(order: Order, right: str) -> Order:
+    """A copy of an underlying stop with its target taken out, the stop as it
+    was (spec 75)."""
+    moved = duplicate(order)
+    stop, _ = _stop_and_target(moved, right)
+    assert stop is not None
+    stop.conjunction = "a"
+    moved.conditions = [stop]
+    moved.orderRef = UNDERLYING_STOP_REF
+    return moved
+
+
 def refuse_wrong_side_of_underlying(symbol: str, above: bool, spot: float, stop: float):
     """Refuse an underlying stop at or past the underlying's price: it would
     fire at once. A call loses as the underlying falls, a put (`above`) as it

@@ -15,8 +15,8 @@ import { onTick, tickAt, type Ticking } from './tick.ts'
 import type { AccountMessage, OrderRow, PositionRow, TrailRow } from './types.ts'
 
 // What a line is: a Bracket's take profit or stop loss, a plain limit or
-// stop, any other priced order (locked)
-export type OrderRole = 'tp' | 'sl' | 'lmt' | 'stp' | 'other'
+// stop, any other priced order (locked), or a waiting entry (spec 75)
+export type OrderRole = 'tp' | 'sl' | 'lmt' | 'stp' | 'other' | 'entry'
 
 // The prices a line may be dropped on, inclusive, on the tick; null: unbounded
 export type PriceRange = { min: number | null; max: number | null }
@@ -51,6 +51,14 @@ export type OrderLine = {
   // Of a Managed Trail's lines: its holding, whether it is under the price
   // (a long) and the signed holding as shown
   trail?: { conId: number; below: boolean; quantity: number }
+  // A waiting entry of shares' or futures': which side of the price it stays on (an option's
+  // says it in `underlying.above`)
+  waiting?: { above: boolean }
+  // An option's target (spec 75), the second line of its underlying stop's order: the line's id is
+  // that order's, negated (`orderIdOf`)
+  target?: boolean
+  // Of a held option's target: its cross takes out only the target
+  removesTarget?: boolean
   // The line of a waiting trail's start price, not an order: no cross, no
   // quantity
   start?: boolean
@@ -98,6 +106,7 @@ function sameInstrument(order: OrderRow, held: PositionRow): boolean {
 }
 
 function roleOf(order: OrderRow): OrderRole {
+  if (order.drawing_id) return 'entry'
   if (order.type === 'LMT') return order.parent_id !== null ? 'tp' : 'lmt'
   if (isStop(order.type)) return order.parent_id !== null ? 'sl' : 'stp'
   return 'other'
@@ -108,6 +117,7 @@ const LABELS: Record<Exclude<OrderRole, 'other'>, string> = {
   sl: 'SL',
   lmt: 'LMT',
   stp: 'STP',
+  entry: 'ENTRY',
 }
 const NAMES: Record<OrderRole, string> = {
   tp: 'take profit',
@@ -115,6 +125,7 @@ const NAMES: Record<OrderRole, string> = {
   lmt: 'limit order',
   stp: 'stop order',
   other: 'order',
+  entry: 'waiting entry',
 }
 
 function lockReason(order: OrderRow, stale: boolean): string | null {
@@ -237,9 +248,10 @@ export function stockLines(
 }
 
 /**
- * The Underlying stops of the options on a ticker (spec 69), as lines of the
- * ticker's chart, newest first: one per order, at the price of the underlying
- * it waits for, on the cent. With or without the holding: its entry may rest.
+ * What a ticker's chart draws of its options, newest first: their Underlying
+ * stops (spec 69), at the price of the underlying each waits for, on the cent,
+ * with or without the holding; the target that order carries (spec 75), a line
+ * of its own; and the entries waiting for a price of the underlying.
  */
 export function underlyingStopLines(
   symbol: string,
@@ -247,28 +259,109 @@ export function underlyingStopLines(
   trails: readonly TrailRow[] = NO_TRAILS,
 ): OrderLine[] {
   if (!account?.available) return []
-  const lines = account.orders
-    .flatMap((order): OrderLine[] => {
-      const stop = order.underlying_stop
-      if (!stop || order.underlying !== symbol) return []
-      const held = account.positions.find((position) => position.id === order.con_id)
-      return [
-        {
-          ...common(order, account.stale),
-          price: stop.price,
-          role: 'sl' as const,
-          prefix: LABELS.sl,
-          name: instrumentName(order),
-          underlying: { symbol, contract: `${order.strike} ${order.right}`, above: stop.above },
-          range: { min: MIN_PRICE, max: null },
-          tick: MIN_PRICE,
-          index: false,
-          ...underlyingTrailOf(order, trails, held),
-        },
-      ]
-    })
-    .sort((a, b) => b.id - a.id)
+  const mine = account.orders.filter((order) => order.underlying === symbol)
+  const lines = mine
+    .flatMap((order) => [...stopAndTarget(symbol, order, mine, account, trails), ...entryLine(symbol, order, mine, account.stale)])
+    .sort((a, b) => orderIdOf(b) - orderIdOf(a))
   return withStartLines(lines, trails)
+}
+
+/** The id of the order a line is of: what the backend is told. */
+export function orderIdOf(line: Pick<OrderLine, 'id' | 'target'>): number {
+  return line.target ? -line.id : line.id
+}
+
+// What the lines of an option's order say of it, on its underlying's chart
+function optionLine(symbol: string, order: OrderRow, above: boolean, stale: boolean) {
+  return {
+    ...common(order, stale),
+    name: instrumentName(order),
+    underlying: { symbol, contract: `${order.strike} ${order.right}`, above },
+    range: { min: MIN_PRICE, max: null } as PriceRange,
+    tick: MIN_PRICE,
+    index: false,
+  }
+}
+
+// The entry `order` hangs from while it still waits with nothing filled
+function waitingParent(order: OrderRow, orders: readonly OrderRow[]): OrderRow | undefined {
+  return orders.find(
+    (row) => row.order_id === order.parent_id && row.waits_for && (row.remaining ?? row.qty) === row.qty,
+  )
+}
+
+// Short of `price`, or past it with `above`
+const beyond = (price: number, above: boolean): PriceRange =>
+  above
+    ? { min: strictlyAbove(price, { index: false }), max: null }
+    : { min: MIN_PRICE, max: strictlyBelow(price, { index: false }) }
+
+function stopAndTarget(
+  symbol: string,
+  order: OrderRow,
+  orders: OrderRow[],
+  account: Extract<AccountMessage, { available: true }>,
+  trails: readonly TrailRow[],
+): OrderLine[] {
+  const stop = order.underlying_stop
+  if (!stop) return []
+  const held = account.positions.find((position) => position.id === order.con_id)
+  const entry = waitingParent(order, orders)?.waits_for
+  const lines: OrderLine[] = [
+    {
+      ...optionLine(symbol, order, stop.above, account.stale),
+      price: stop.price,
+      role: 'sl',
+      prefix: LABELS.sl,
+      // While its entry waits, both stay on their sides of it
+      ...(entry ? { range: beyond(entry.price, stop.above) } : {}),
+      ...underlyingTrailOf(order, trails, held),
+    },
+  ]
+  if (stop.target === undefined) return lines
+  // One order, two lines: linked, cancelled together
+  const group = lines[0].group ?? `order:${order.id}`
+  lines[0].group = group
+  return [
+    ...lines,
+    {
+      ...optionLine(symbol, order, !stop.above, account.stale),
+      id: -order.id,
+      target: true,
+      ...(entry ? { range: beyond(entry.price, !stop.above) } : { removesTarget: true }),
+      price: stop.target,
+      role: 'tp',
+      prefix: LABELS.tp,
+      resizable: false,
+      group,
+    },
+  ]
+}
+
+// The entry of an option that waits for a price of the underlying: it stays between its stop and its target
+function entryLine(symbol: string, order: OrderRow, orders: OrderRow[], stale: boolean): OrderLine[] {
+  const waits = order.waits_for
+  if (!waits) return []
+  const stop = orders.find((row) => row.parent_id === order.order_id && row.underlying_stop)?.underlying_stop
+  const range: PriceRange = { min: MIN_PRICE, max: null }
+  for (const [price, above] of [[stop?.price, !stop?.above], [stop?.target, stop?.above]] as const) {
+    if (price === undefined) continue
+    const side = beyond(price, above === true)
+    range.min = Math.max(range.min!, side.min ?? MIN_PRICE)
+    range.max = side.max ?? range.max
+  }
+  // Once partly filled it has triggered: a new price would hold back the rest
+  const filled = (order.remaining ?? order.qty) < order.qty
+  return [
+    {
+      ...optionLine(symbol, order, waits.above, stale),
+      ...(filled ? { modifiable: false, lockReason: 'Partly filled: it has already triggered' } : {}),
+      price: waits.price,
+      role: 'entry',
+      prefix: LABELS.entry,
+      range,
+    },
+  ]
 }
 
 /** All the lines of a ticker's chart, newest first: its shares' and its options' Underlying stops. */
@@ -342,6 +435,8 @@ function build(
         prefix: role === 'other' ? order.type : LABELS[role],
         name,
         underlying: null,
+        // A limit is come back to, a stop broken through
+        ...(order.drawing_id ? { waiting: { above: (order.type !== 'LMT') === (order.side === 'BUY') } } : {}),
         range: rangeOf(order, account.orders, held, on),
         tick: tickAt(price, on),
         index,
@@ -468,11 +563,19 @@ export function stacked(lines: readonly OrderLine[]): Placed[] {
   })
 }
 
+// Which side of the price a line stays on, over it or under it: an Underlying stop, its target and a
+// waiting entry. Null for any other
+function marketSide(line: OrderLine): boolean | null {
+  return line.underlying?.above ?? line.waiting?.above ?? null
+}
+
 /**
  * Where a line may go with its underlying at `spot`: an Underlying stop stays
  * short of it (under it, or over it for a put), as
- * protective.refuse_wrong_side_of_underlying has it. With no price heard it is
- * left to the backend, which asks IB for one. Any other line's is its own.
+ * protective.refuse_wrong_side_of_underlying has it, its target past it and a
+ * waiting entry on its side of it, within the line's own range. With no price
+ * heard it is left to the backend, which asks IB for one. Any other line's is
+ * its own.
  */
 export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
   if (line.trail && spot !== null) {
@@ -481,24 +584,33 @@ export function rangeAt(line: OrderLine, spot: number | null): PriceRange {
       ? { min: strictlyAbove(spot, { index: line.index, tick: line.step }), max: null }
       : { min: MIN_PRICE, max: strictlyBelow(spot, { index: line.index, tick: line.step }) }
   }
-  if (line.underlying === null || spot === null) return line.range
-  return line.underlying.above
-    ? { min: strictlyAbove(spot, { index: false }), max: null }
-    : { min: MIN_PRICE, max: strictlyBelow(spot, { index: false }) }
+  const above = marketSide(line)
+  if (above === null || spot === null) return line.range
+  const on = { index: line.index, tick: line.step }
+  const { min, max } = line.range
+  return above
+    ? { min: Math.max(min ?? MIN_PRICE, strictlyAbove(spot, on)), max }
+    : { min, max: Math.min(max ?? Infinity, strictlyBelow(spot, on)) }
 }
 
 // What the line may not go to, in words
 function outsideReason(line: OrderLine, price: number, spot: number | null): string | null {
-  if (line.underlying !== null && spot !== null)
-    return underlyingStopProblem(line.underlying.symbol, price, spot, line.underlying.above)
+  const above = marketSide(line)
+  const past = above !== null && spot !== null && (above ? price <= spot : price >= spot)
+  if (line.role === 'entry' && past)
+    return `The entry on ${line.name} must stay ${above ? 'above' : 'below'} the market (${formatPrice(spot!)})`
+  if (line.underlying !== null && line.role !== 'entry' && !line.target && past)
+    return underlyingStopProblem(line.underlying.symbol, price, spot!, line.underlying.above)
   if (line.trail && spot !== null) {
     const where = line.trail.below === Boolean(line.start) ? 'above' : 'below'
     const what = line.start ? "The trail's start" : 'A stop loss'
     return `${what} on ${line.name} must be ${where} the market (${formatPrice(spot)})`
   }
-  const { min, max } = line.range
-  const limit = line.role === 'tp' || line.role === 'lmt'
-  const what = `${limit ? 'A take profit' : 'A stop loss'} on ${line.name}`
+  const { min, max } = rangeAt(line, spot)
+  const what =
+    line.role === 'entry'
+      ? `The entry on ${line.name}`
+      : `${line.role === 'tp' || line.role === 'lmt' ? 'A take profit' : 'A stop loss'} on ${line.name}`
   if (min !== null && price < min) {
     return min === MIN_PRICE
       ? `${what} must be at least ${formatPrice(MIN_PRICE)}`
@@ -551,7 +663,7 @@ export function dragStarted(from: { x: number; y: number }, to: { x: number; y: 
 function nounOf(line: OrderLine): string {
   if (line.start) return "trail's start"
   if (line.managed) return 'trailing stop'
-  return line.underlying ? 'underlying stop' : NAMES[line.role]
+  return line.underlying && line.role === 'sl' ? 'underlying stop' : NAMES[line.role]
 }
 
 /** The LIVE confirmation's question. */
@@ -634,7 +746,10 @@ export function withoutMove(pending: readonly PendingMove[], id: number): Pendin
  * order is gone.
  */
 export function cancelRowsOf(line: OrderLine, account: AccountMessage | null): OrderRow[] {
-  return groupRowsOf(line.id, account?.available ? account.orders : [])
+  const orders = account?.available ? account.orders : []
+  // A held option's target goes alone: only its own order is touched
+  if (line.removesTarget) return orders.filter((order) => order.id === orderIdOf(line))
+  return groupRowsOf(orderIdOf(line), orders)
 }
 
 /** Whether the X may be used: any order of the account but not while IB is out. */

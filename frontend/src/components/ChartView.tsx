@@ -55,6 +55,7 @@ import type { OpenOnChart } from './PendingOpenBar.tsx'
 import { drawnOn } from '../pendingBracket.ts'
 import type { ShownFuture } from '../pendingBracket.ts'
 import { instrumentOf } from '../pendingOpen.ts'
+import type { EnterWith } from '../drawnEntry.ts'
 import { linesDrawn, type HeldEntry, type OrderLine, type PendingMove } from '../orderLines.ts'
 import type { ProtectKind, ProtectRequest, Protection } from '../protectiveOrders.ts'
 import type { PlacedPath } from '../chart/trailPathPrimitive.ts'
@@ -304,7 +305,7 @@ type Props = {
   onDrawingChange: (change: Change) => void
   // The drawings whose entry waits at IB, and what hears a position's Enter button (spec 75)
   waitingDrawings: ReadonlySet<string>
-  onEnterDrawn: (index: number, symbol: string, drawing: Position) => void
+  onEnterDrawn: (index: number, symbol: string, drawing: Position, instrument: EnterWith) => void
   onDrawingCreated: (id: string) => void
   onDrawingSelect: (id: string | null) => void
   // The right click menu's "Remove all drawings" (the page asks to confirm)
@@ -1367,8 +1368,8 @@ export function ChartView({
         enterOn={
           replaying || chosenSession !== null || profileLabel !== null || inContract || loading ? null : (shown?.symbol ?? null)
         }
-        onEnterDrawn={(drawing) => {
-          if (shown?.symbol) onEnterDrawn(index, shown.symbol, drawing)
+        onEnterDrawn={(drawing, instrument) => {
+          if (shown?.symbol) onEnterDrawn(index, shown.symbol, drawing, instrument)
         }}
         onDrawingChange={(drawing) => {
           if (drawingKey !== null) onDrawingChange({ type: 'put', symbol: drawingKey, drawing })

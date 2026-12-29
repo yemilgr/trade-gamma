@@ -514,8 +514,10 @@ export function bracketSummary(rows: OrderRow[]): string {
 }
 
 /** The cancel dialog's question. */
-export function cancelQuestion(rows: OrderRow[]): string {
+export function cancelQuestion(rows: OrderRow[], target = false): string {
   const name = instrumentName(rows[0]);
+  if (target) return `Remove the target of the underlying stop on ${name}?`;
+  if (rows.some((row) => row.drawing_id)) return `Cancel the waiting entry on ${name}?`;
   if (rows.length === 1 && rows[0].underlying_stop) return `Cancel the ${orderName(rows[0])} on ${name}?`;
   return rows.length > 1
     ? `Cancel the Bracket on ${name}?`

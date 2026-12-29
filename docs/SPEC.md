@@ -659,6 +659,11 @@ Spec 21, ADR 0003. Un cajón de toda la app (no de un gráfico), bajo la disposi
 - **Formatos** (`account.ts`): los saldos en dólares enteros (`$2,576`), el P&L con signo y dos decimales y su % (`+$25.76 (1.01%)`, con un menos de verdad `−`); `--` donde IB no manda el valor, nunca `$0`. Verde y rojo solo en el P&L.
 - **Avisos:** `Account data unavailable` si IB no tiene cuenta que leer; `stale: showing the last values heard` con IB caído o sin backend (la página marca el último estado como obsoleto si pierde el backend); `IB manages N accounts: showing the first` con más de una.
 
+### 8.8 Entrar desde un dibujo
+
+Una posición dibujada en el gráfico en vivo de un ticker envía una Apertura que espera en IB a que el precio toque su entrada (spec 75, ADR 0036), con acciones o futuros y con calls o puts, con los precios del dibujo. Sus líneas (entrada, stop y objetivo; las de una opción, en el subyacente y con su contrato en la etiqueta) se arrastran y se cancelan en el gráfico: la entrada no cruza el precio vivo, el stop ni el objetivo, y arrastrar no recalcula la cantidad. Con la opción en cartera, la cruz del objetivo quita solo el objetivo. El detalle está en `.scratch/75-entrar-desde-un-dibujo/spec.md`.
+
+
 ## 9. Tests
 
 Backend: pytest y pytest-asyncio, con un `ib_async.IB` falso como el de `trade-kit/tests/conftest.py`.

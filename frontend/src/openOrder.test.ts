@@ -1082,3 +1082,23 @@ test("what is confirmed names the month a future's preview shows", () => {
   // Shares and options have none
   expect(confirmedOf(request, {} as OpenPreview)).toEqual(request);
 });
+
+describe('what the dialog says of a waiting Open of options (spec 75)', () => {
+  const waiting = {
+    symbol: 'TSLA',
+    underlying_stop: 395.5,
+    underlying_target: 402,
+    entry_price: 396,
+    spot: 398,
+    option: { right: 'C' },
+  } as OpenPreview
+
+  test('its stop is measured from the drawn entry, not the price now', () => {
+    expect(describeStopLoss(waiting)).toBe('TSLA ≤ $395.50 · $0.50 away')
+  })
+
+  test('its target goes in the stop’s order, over a call’s and under a put’s', () => {
+    expect(describeTarget(waiting)).toBe('TSLA ≥ $402.00 · in the stop’s order')
+    expect(describeTarget({ ...waiting, option: { right: 'P' } } as OpenPreview)).toBe('TSLA ≤ $402.00 · in the stop’s order')
+  })
+})

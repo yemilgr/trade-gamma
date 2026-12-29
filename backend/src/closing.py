@@ -32,6 +32,7 @@ from .options import on_tick
 from .protective import (
     CLOSE_REF,
     Kind,
+    at_entry_price,
     at_underlying_price,
     describe_underlying_stop,
     drawing_of,
@@ -48,6 +49,7 @@ from .protective import (
     underlying_target_of,
     waits_for,
     watches_underlying,
+    without_target,
 )
 from .refused import Refused
 from .ticks import TickAt, tick_rule
@@ -97,7 +99,12 @@ def modifiable(order, client_id: int) -> bool:
     order has none until that client binds it), its own or, as the master
     client (ID 0), anyone's."""
     return (
-        (order.orderType in PRICE_FIELDS or watches_underlying(order))
+        (
+            order.orderType in PRICE_FIELDS
+            or watches_underlying(order)
+            # A waiting option's entry is a price of the underlying (spec 75)
+            or waits_for(order) is not None
+        )
         and order.orderId != 0
         and (order.clientId == client_id or client_id == 0)
     )
@@ -115,6 +122,12 @@ def routable(contract):
     routed = copy.copy(contract)
     routed.exchange = "SMART"
     return routed
+
+
+def _entry_price_of(order: Order) -> float | None:
+    """The price of the underlying a waiting option buys at."""
+    waits = waits_for(order)
+    return waits and waits["price"]
 
 
 def _at(trade: Trade, field: str, price: float, tick_at: TickAt) -> Order:
@@ -1993,12 +2006,15 @@ class Closer:
             for event in events:
                 event -= on_event
 
-    async def cancel(self, order_id: int) -> dict:
+    async def cancel(self, order_id: int, target_only: bool = False) -> dict:
         """Cancel a live order of the account, whichever application placed it,
         with its Bracket: a leg takes its sibling and a parent still resting
         with it, a parent its legs. `order_id` is the one the orders list
         shows (the permanent id, else the client's). Refused when IB doesn't
-        confirm every cancel."""
+        confirm every cancel. With `target_only`, only the target of a held
+        option's underlying stop goes (spec 75)."""
+        if target_only:
+            return await self._remove_target(order_id)
         trades = await self._live_orders()
         target = next(
             (t for t in trades if (t.order.permId or t.order.orderId) == order_id), None
@@ -2040,6 +2056,45 @@ class Closer:
             raise Refused(f"IB did not confirm cancelling the order on {name}{hint}")
         return {"cancelled": [_ident(t.order) for t in group]}
 
+    async def _remove_target(self, order_id: int) -> dict:
+        """Resend a held option's underlying stop without its target."""
+        if not self.ib.isConnected():
+            raise ConnectionError("IB is disconnected")
+        found, _ = await self._find_order(order_id)
+        # Not while its stop is being moved, by hand or by a trail: each resends the whole order
+        async with self._change_of(order_id), self.working(found.contract.conId):
+            trade, trades = await self._find_order(order_id)
+            order, contract = trade.order, trade.contract
+            await self._learn_order(trade)
+            name = self._name_of(contract)
+            if not watches_underlying(order) or underlying_target_of(order, contract.right) is None:
+                raise Refused(f"The order on {name} has no target")
+            self._refuse_unchangeable(order, name)
+            if any(
+                order.parentId
+                and t.order.orderId == order.parentId
+                and t.order.clientId == order.clientId
+                and drawing_of(t.order) is not None
+                and not t.orderStatus.filled
+                for t in trades
+            ):
+                raise Refused(f"The entry of {name} is still waiting: cancel the whole Open")
+            read = partial(underlying_target_of, right=contract.right)
+            await self._resend(trade, without_target(order, contract.right), read, "target", name)
+        return {"order_id": order.orderId}
+
+    def _refuse_unchangeable(self, order: Order, name: str):
+        """Refuse an order this connection can't send again."""
+        if order.orderId == 0:
+            raise Refused(
+                f"The order on {name} was placed in TWS and has no API id: change it in TWS"
+            )
+        if order.clientId != self.client_id() and self.client_id() != 0:
+            raise Refused(
+                f"The order on {name} belongs to another application: IB only lets the "
+                "master API client (client ID 0) change it; set IB_CLIENT_ID=0 or change it in TWS"
+            )
+
     async def change_price(self, order_id: int, price: float, target: bool = False) -> dict:
         """Resend a live order with only its price changed (spec 32, ADR 0007):
         a limit's price or a stop's trigger, snapped to the tick, or the price
@@ -2056,15 +2111,21 @@ class Closer:
         if trailed is not None:
             moved = await self.trails.drag(trailed.contract.conId, price)
             return {"order_id": trailed.order.orderId, "price": moved}
+        async with self._change_of(order_id):
+            if not target:
+                return await self._change_price(order_id, price)
+            # Not while a trail resends the same order with another stop
+            found, _ = await self._find_order(order_id)
+            async with self.working(found.contract.conId):
+                return await self._change_price(order_id, price, target=True)
+
+    @asynccontextmanager
+    async def _change_of(self, order_id: int):
+        """One change of a live order at a time: each resends all of it."""
         lock = self._changing.setdefault(order_id, asyncio.Lock())
         try:
             async with lock:
-                if not target:
-                    return await self._change_price(order_id, price)
-                # Not while a trail resends the same order with another stop
-                found, _ = await self._find_order(order_id)
-                async with self.working(found.contract.conId):
-                    return await self._change_price(order_id, price, target=True)
+                yield
         finally:
             if not lock.locked() and self._changing.get(order_id) is lock:
                 del self._changing[order_id]
@@ -2098,23 +2159,21 @@ class Closer:
         field = PRICE_FIELDS.get(order.orderType)
         if target and (not watching or underlying_target_of(order, contract.right) is None):
             raise Refused(f"The order on {name} has no target")
-        if field is None and not watching:
+        waits = waits_for(order)
+        if field is None and not watching and waits is None:
             raise Refused(f"A {order.orderType} order has no single price to change here")
-        if order.orderId == 0:
-            raise Refused(
-                f"The order on {name} was placed in TWS and has no API id: change it in TWS"
-            )
-        if order.clientId != self.client_id() and self.client_id() != 0:
-            raise Refused(
-                f"The order on {name} belongs to another application: IB only lets the "
-                "master API client (client ID 0) change it; set IB_CLIENT_ID=0 or change it in TWS"
-            )
+        self._refuse_unchangeable(order, name)
+        # A new condition would hold back what is still to be bought
+        if waits and target_trade.orderStatus.filled:
+            raise Refused(f"The entry of {name} has partly filled: its price can't be changed")
         # The price of the underlying, a stock or an index, goes to the cent
-        tick = SHARE_TICK if watching else self._tick_at(contract)(price)
+        tick = SHARE_TICK if watching or waits else self._tick_at(contract)(price)
         snapped = on_tick(price, tick)
         if snapped <= 0:
             raise Refused("The price must be above zero")
-        if target:
+        if waits:
+            price_of = _entry_price_of
+        elif target:
             price_of = partial(underlying_target_of, right=contract.right)
         elif watching:
             price_of = partial(underlying_price_of, right=contract.right)
@@ -2122,7 +2181,11 @@ class Closer:
             price_of = attrgetter(field)
         if snapped == price_of(order):
             return {"order_id": order.orderId, "price": snapped}
-        if watching:
+        if drawing_of(order) is not None and not target_trade.orderStatus.filled:
+            await self._refuse_crossing_entry(target_trade, trades, snapped, name)
+        if waits:
+            moved = at_entry_price(order, snapped)
+        elif watching:
             await self._refuse_wrong_side_of_underlying(target_trade, trades, snapped, target)
             moved = at_underlying_price(target_trade.order, contract.right, snapped, target)
         else:
@@ -2130,6 +2193,52 @@ class Closer:
             moved = _at(target_trade, field, snapped, self._tick_at(contract))
         await self._resend(target_trade, moved, price_of, "price", name)
         return {"order_id": order.orderId, "price": snapped}
+
+    async def _refuse_crossing_entry(
+        self, trade: Trade, trades: list[Trade], price: float, name: str
+    ):
+        """A waiting entry stays on its side of the price now, over it or under
+        it as it was sent; an option's, between its stop and its target too.
+        Those of shares and futures are orders of their own (`_refuse_past_legs`)."""
+        order, contract = trade.order, trade.contract
+        waits = waits_for(order)
+        if waits:
+            if self.underlying_price is None:
+                raise Refused("There is no price of the underlying to check the entry against")
+            above = waits["above"]
+            market = await self.underlying_price(contract.symbol)
+        else:
+            if self.price is None:
+                raise Refused(f"There is no price of {name} to check the entry against")
+            # A stop waits to be broken through, a limit to be come back to
+            above = (order.orderType != "LMT") == (order.action == "BUY")
+            market = await self.price(contract, order.action)
+        # A snapshot takes up to 11 s: it may have filled, or been cancelled
+        if trade.isDone():
+            raise Refused("That order is no longer open")
+        if price <= market if above else price >= market:
+            raise Refused(
+                f"The entry of {name} must stay {'above' if above else 'below'} "
+                f"the market (${market:,.2f})"
+            )
+        if not waits:
+            return
+        # A call's stop is under its entry and its target over it, a put's the other way
+        way = 1 if contract.right[:1] == "C" else -1
+        for leg in trades:
+            if leg.order.parentId != order.orderId or leg.order.clientId != order.clientId:
+                continue
+            stop = underlying_stop_of(leg.order, contract.right)
+            if stop is None:
+                continue
+            levels = [("stop", stop["price"], -way)]
+            if "target" in stop:
+                levels.append(("target", stop["target"], way))
+            for what, level, beyond in levels:
+                if (price - level) * beyond >= 0:
+                    raise Refused(
+                        f"The entry of {name} can't be moved past its {what} at ${level:,.2f}"
+                    )
 
     async def _refuse_wrong_side_of_underlying(
         self, trade: Trade, trades: list[Trade], price: float, target: bool

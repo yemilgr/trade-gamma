@@ -7,17 +7,20 @@ import { ConfirmDialog } from './ConfirmDialog.tsx'
 type Props = {
   // The order, or the Bracket's orders (any of them cancels them all), to cancel
   rows: OrderRow[]
+  // Only the target of a held option's underlying stop goes (spec 75)
+  target?: boolean
   onDone: () => void
   onCancel: () => void
 }
 
 /** Confirms cancelling an order of this app, or a whole Bracket. */
-export function CancelOrderDialog({ rows, onDone, onCancel }: Props) {
+export function CancelOrderDialog({ rows, target = false, onDone, onCancel }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Set at once, where `busy` waits for the next render: a second Enter
   // can't cancel twice
   const sending = useRef(false)
+  const waiting = rows.some((row) => row.drawing_id)
 
   const go = async () => {
     if (sending.current) return
@@ -25,7 +28,7 @@ export function CancelOrderDialog({ rows, onDone, onCancel }: Props) {
     setBusy(true)
     setError(null)
     try {
-      await cancelOrder(rows[0].id)
+      await cancelOrder(rows[0].id, target)
       onDone()
     } catch (failure) {
       setError(reasonOf(failure))
@@ -37,13 +40,16 @@ export function CancelOrderDialog({ rows, onDone, onCancel }: Props) {
 
   return (
     <ConfirmDialog
-      question={cancelQuestion(rows)}
-      confirm={rows.length > 1 ? 'Cancel Bracket' : 'Cancel order'}
+      question={cancelQuestion(rows, target)}
+      confirm={target ? 'Remove target' : waiting ? 'Cancel entry' : rows.length > 1 ? 'Cancel Bracket' : 'Cancel order'}
       busy={busy}
       detail={
         <>
+          {target && <p className="close-detail">The stop stays</p>}
           {rows.length > 1 && (
-            <p className="close-detail">Cancels its take profit and stop loss together</p>
+            <p className="close-detail">
+              {waiting ? 'Cancels the entry, its stop and its target together' : 'Cancels its take profit and stop loss together'}
+            </p>
           )}
           {error && (
             <p className="close-error" role="alert">

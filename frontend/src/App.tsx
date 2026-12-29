@@ -82,6 +82,7 @@ import {
 } from './components/ChartView.tsx'
 import {
   moveQuestion,
+  orderIdOf,
   orderLines as orderLinesOf,
   cancelNeedsAsk,
   cancelRowsOf,
@@ -101,7 +102,7 @@ import { CancelOrderDialog } from './components/CancelOrderDialog.tsx'
 import { QuantityDialog } from './components/QuantityDialog.tsx'
 import { resizeOf } from './orderQuantity.ts'
 import { OpenDialog } from './components/OpenDialog.tsx'
-import { livePrice, opensFromKey, quoteIsOf, type EntryQuote, type OpenKind } from './openOrder.ts'
+import { livePrice, opensFromKey, quoteIsOf, type DrawnPrices, type EntryQuote, type OpenKind } from './openOrder.ts'
 import {
   disarmOpen,
   discardOpen,
@@ -126,7 +127,7 @@ import {
   type PendingOpen,
   type PlacedOpen,
 } from './pendingOpen.ts'
-import { drawnFollows, waitingDrawings } from './drawnEntry.ts'
+import { drawnFollows, drawnPricesOf, waitingDrawings, type EnterWith } from './drawnEntry.ts'
 import type { OpenOnChart } from './components/PendingOpenBar.tsx'
 import { DrawingToolbar } from './components/DrawingToolbar.tsx'
 import { IntervalDialog } from './components/IntervalDialog.tsx'
@@ -321,6 +322,8 @@ import { useSleep, useWake } from './wake.ts'
 const openTicketsOf = (effective: Values) => ({
   shares: openTicketOf(effective),
   futures: openTicketOf(effective, true),
+  // The contract is picked in the Open dialog, so a drawn position's options go there (spec 75)
+  manualContract: effective.opt_selection === 'manual',
 })
 
 const NO_LINES: OrderLine[] = []
@@ -485,7 +488,12 @@ function App() {
   // Whether removing all of the ticker's drawings is being asked to confirm
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
   // The Open dialog (spec 25): the side and the ticker it opened on, null while closed
-  const [openOrder, setOpenOrder] = useState<{ kind: OpenKind; symbol: string; auto: boolean } | null>(null)
+  const [openOrder, setOpenOrder] = useState<{
+    kind: OpenKind
+    symbol: string
+    auto: boolean
+    drawn?: DrawnPrices
+  } | null>(null)
   // A line of a contract chart dropped on a new price (spec 32): the move
   // waiting for the account to show it, and, in LIVE, the one asked about first
   // The moves waiting for the account, one per line (a second drop doesn't
@@ -493,7 +501,7 @@ function App() {
   const [orderPending, setOrderPending] = useState<readonly PendingMove[]>([])
   // The LIVE question, with the contract it was asked on
   // The orders a click on a pill's cross waits to cancel (a Bracket's together)
-  const [cancelAsk, setCancelAsk] = useState<{ rows: OrderRow[]; lineId: number } | null>(null)
+  const [cancelAsk, setCancelAsk] = useState<{ rows: OrderRow[]; lineId: number; target?: boolean } | null>(null)
   const [orderAsk, setOrderAsk] = useState<{ line: OrderLine; price: number } | null>(null)
   // The order line whose quantity was clicked (ADR 0019), until the dialog is answered
   const [quantityAsk, setQuantityAsk] = useState<number | null>(null)
@@ -843,7 +851,7 @@ function App() {
       setOrderPending((before) => withMove(before, { id: line.id, price }))
       // A trail's start line is no order: it is the trail that is changed
       const change = async () => {
-        if (!line.start || !line.trail) return (await changeOrderPrice(line.id, price)).price
+        if (!line.start || !line.trail) return (await changeOrderPrice(orderIdOf(line), price, line.target)).price
         const done = await editTrail(line.trail.conId, { quantity: line.trail.quantity, start_price: price })
         return done.start_price ?? price
       }
@@ -1042,10 +1050,10 @@ function App() {
       const rows = cancelRowsOf(line, account)
       if (rows.length === 0) return
       if (cancelNeedsAsk(rows, account?.available === true && account.mode === 'live')) {
-        setCancelAsk({ rows, lineId: line.id })
+        setCancelAsk({ rows, lineId: line.id, target: line.removesTarget })
         return
       }
-      cancelOrder(rows[0].id).catch((failure) =>
+      cancelOrder(rows[0].id, line.removesTarget).catch((failure) =>
         noticeMove(`Couldn't cancel the ${line.prefix} on ${line.name}: ${reasonOf(failure)}`),
       )
     },
@@ -2207,13 +2215,19 @@ function App() {
   }
 
   // The same from a drawn position (spec 75), on the live chart of its ticker, whose button asked
-  const enterDrawn = (index: number, symbol: string, drawing: Position) => {
+  const enterDrawn = (index: number, symbol: string, drawing: Position, instrument: EnterWith) => {
     if (sendingOpen.current) return noticeMove('Not while an Open is being sent')
     if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
     const from = chartShownAt(index)
     if (!from) return
     const side = drawing.kind
-    const pending = newPendingOpen({ symbol, side, needsStop: false, distances: loadRemembered(), drawn: drawing })
+    const option = instrument === 'option'
+    if (option && openTickets.manualContract) {
+      setPlacedOpen((before) => before && discardPlaced(before))
+      setOpenOrder({ kind: side === 'long' ? 'call' : 'put', symbol, auto: false, drawn: drawnPricesOf(drawing) })
+      return
+    }
+    const pending = newPendingOpen({ symbol, side, needsStop: false, distances: loadRemembered(), drawn: drawing, option })
     placePending(pending, index, from, true)
   }
 
@@ -2247,7 +2261,8 @@ function App() {
     openRef.current = startOpen
   })
 
-  const openWatched = placedOpen?.pending.symbol ?? null
+  // An option's prices are the drawing's: its quote isn't needed
+  const openWatched = placedOpen && !placedOpen.pending.option ? placedOpen.pending.symbol : null
   // It follows the quote and the account, and goes once its chart shows something else
   const openQuote =
     openWatched !== null && quoteIsOf(entryQuote, { symbol: openWatched, con_id: null }) ? entryQuote : null
@@ -2512,6 +2527,7 @@ function App() {
           symbol={openOrder.symbol}
           kind={openOrder.kind}
           auto={openOrder.auto}
+          drawn={openOrder.drawn}
           mode={account?.available ? account.mode : null}
           riskSet={
             (openOrder.kind === 'call' || openOrder.kind === 'put'
@@ -2551,6 +2567,7 @@ function App() {
       {cancelAsk !== null && (
         <CancelOrderDialog
           rows={cancelAsk.rows}
+          target={cancelAsk.target}
           onDone={() => setCancelAsk(null)}
           onCancel={() => setCancelAsk(null)}
         />

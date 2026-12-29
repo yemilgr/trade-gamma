@@ -316,8 +316,9 @@ export async function closeHolding(
  * (a 409 with its reason) one IB doesn't confirm cancelling. Resolves with the
  * ids cancelled.
  */
-export async function cancelOrder(orderId: number): Promise<{ cancelled: number[] }> {
-  return post(`/api/orders/${orderId}`, undefined, 'DELETE')
+export async function cancelOrder(orderId: number, target = false): Promise<unknown> {
+  // With `target`, only the target of a held option's underlying stop goes (spec 75)
+  return post(`/api/orders/${orderId}${target ? '?target=true' : ''}`, undefined, 'DELETE')
 }
 
 /**
@@ -330,8 +331,9 @@ export async function cancelOrder(orderId: number): Promise<{ cancelled: number[
 export async function changeOrderPrice(
   orderId: number,
   price: number,
+  target = false,
 ): Promise<{ order_id: number; price: number }> {
-  return post(`/api/orders/${orderId}/price`, { price }, 'PUT')
+  return post(`/api/orders/${orderId}/price`, { price, ...(target ? { target } : {}) }, 'PUT')
 }
 
 /**

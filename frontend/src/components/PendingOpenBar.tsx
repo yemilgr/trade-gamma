@@ -4,7 +4,7 @@ import type { Drawing } from '../drawings.ts'
 import type { EntryAnchor } from '../chart/entryAnchor.ts'
 import { openTitle, parseQuantity, type EntryQuote } from '../openOrder.ts'
 import type { Click } from '../pendingBracket.ts'
-import { legAt, openBar, type PendingOpen } from '../pendingOpen.ts'
+import { kindOf, legAt, openBar, type PendingOpen } from '../pendingOpen.ts'
 import type { AccountMessage } from '../types.ts'
 import { TransmitRow } from './PendingBracketBar.tsx'
 
@@ -33,6 +33,8 @@ const HEIGHT = 130
 const FUTURE_HEIGHT = 170
 // A drawn entry's says how it waits and what to warn of
 const WAITS_HEIGHT = 56
+// An option's names its contract and its estimates
+const OPTION_HEIGHT = 70
 // Before there is an entry to sit by
 const NO_ENTRY: EntryAnchor = { y: 54, height: Infinity, axis: 0 }
 
@@ -55,10 +57,10 @@ export function PendingOpenBar({
   const bar = openBar(shown, { account: open.account, mode: open.mode, quote: open.quote })
   const { y, height } = anchor ?? NO_ENTRY
   const { future } = bar
-  const room = (future ? FUTURE_HEIGHT : HEIGHT) + (bar.waits ? WAITS_HEIGHT : 0)
+  const room = (future ? FUTURE_HEIGHT : HEIGHT) + (bar.waits ? WAITS_HEIGHT : 0) + (shown.option ? OPTION_HEIGHT : 0)
   const top = Math.max(4, Math.min(y - 14, height - room))
   const month = future?.month ? ` · ${future.month}` : ''
-  const title = openTitle(shown.side, shown.symbol) + month
+  const title = openTitle(kindOf(shown), shown.symbol) + month
   const { bid, ask, spread } = bar.bidAsk
   const numbers = [
     bar.cost !== null && `Cost ${bar.cost}`,
@@ -85,14 +87,31 @@ export function PendingOpenBar({
             // Another pending Open drops what was being typed
             key={open.id}
             shown={bar.quantity}
-            unit={future ? 'contracts' : 'sh'}
+            unit={future || shown.option ? 'contracts' : 'sh'}
             value={shown.quantity}
             disabled={bar.sending}
             onChange={open.onQuantity}
           />
         )}
       </TransmitRow>
+      {bar.option && (
+        <>
+          <p>{bar.option.contract}</p>
+          <p>{bar.option.estimates}</p>
+        </>
+      )}
       {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}
+      {bar.option && (
+        <>
+          {bar.option.loss !== null && <p>Loss at stop {bar.option.loss}</p>}
+          <p>{bar.option.target}</p>
+          {bar.option.warnings.map((warning) => (
+            <p key={warning} className="pending-bar-warning">
+              {warning}
+            </p>
+          ))}
+        </>
+      )}
       {future?.loss && <p>Loss at stop {future.loss}</p>}
       {future?.overRisk && <p className="pending-bar-warning">{future.overRisk}</p>}
       {(bid !== null || ask !== null) && (

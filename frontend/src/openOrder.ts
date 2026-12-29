@@ -15,6 +15,9 @@ export type OpenOption = {
   right: 'C' | 'P'
   delta: number
   con_id: number
+  // Of one that waits for a drawn entry (spec 75), where `delta` and the entry are the estimates there
+  premium_now?: number
+  delta_now?: number
 }
 
 /** The month an Open of an index future goes to, and what a point of its price is worth. */
@@ -72,6 +75,8 @@ export type OpenPreview = IvReport & {
  */
 export type OptionPreview = {
   underlying_stop: number | null
+  // A waiting one's (spec 75): the price of the underlying it takes its profit at, in the stop's order
+  underlying_target?: number | null
   spot: number | null
   loss_per_contract: number | null
 }
@@ -108,6 +113,17 @@ export type SharesPreview = {
   outside_rth_offset: number | null
 }
 
+/** A drawn position's three prices (spec 75), and its id. */
+export type DrawnPrices = { id: string; entry: number; stop: number; target: number }
+
+/** What an Open of options from those prices asks, besides its quantity and contract. */
+export function drawnRequest({ id, entry, stop, target }: DrawnPrices) {
+  return { entry_price: entry, drawing_id: id, underlying_stop: stop, underlying_target: target }
+}
+
+/** What a waiting entry is warned of, on the chart and in the dialog. */
+export const CLOSED_WARNING = 'With the app closed nothing cancels this entry, even if the plan is spoiled'
+
 /** An Open as asked: no quantity is the Risk's or the Budget's, no `stop_price` the settings' stop, no `take_profit_price` the settings' target; `con_id` names the option's contract. */
 export type OpenRequest = {
   symbol: string
@@ -118,6 +134,7 @@ export type OpenRequest = {
   option?: 'call' | 'put'
   con_id?: number
   underlying_stop?: number
+  underlying_target?: number
   // A future's: the month the chart draws, or the dialog's preview shows, which the backend refuses to change (spec 72)
   contract_month?: string
   // One that waits for a drawn entry (spec 75): the price, its drawing, and the side its preview gave
@@ -243,7 +260,9 @@ export function describeStopLoss(preview: OpenPreview | null): string {
   if (preview === null || stop == null || spot == null)
     return describeLeg(preview?.stop_loss ?? null, preview?.stop_loss_percent ?? null, 'stop')
   const side = option?.right === 'P' ? '≥' : '≤'
-  return `${preview.symbol} ${side} ${formatDollars(stop)} · ${formatDollars(stopDistance(spot, stop))} away`
+  // A waiting one's underlying is at its entry when the stop starts to count
+  const from = preview.entry_price ?? spot
+  return `${preview.symbol} ${side} ${formatDollars(stop)} · ${formatDollars(stopDistance(from, stop))} away`
 }
 
 /** What the Open loses at its stop; an estimate (`≈ $400.00`) for an Underlying stop. Null with no stop to say it of. */
@@ -274,6 +293,11 @@ export function describeMaxLoss(preview: OpenPreview): string | null {
 
 /** The take profit: `$204.00 · 2× stop distance` when that's what places it, else as any leg; none goes beside an Underlying stop. */
 export function describeTarget(preview: OpenPreview): string {
+  const target = preview.underlying_target
+  if (target != null) {
+    const side = preview.option?.right === 'P' ? '≤' : '≥'
+    return `${preview.symbol} ${side} ${formatDollars(target)} · in the stop’s order`
+  }
   if (preview.underlying_stop != null) return 'not sent with an Underlying stop'
   if (preview.future) return pointsLeg(preview, preview.take_profit, 'target')
   const multiple = preview.take_profit_multiple

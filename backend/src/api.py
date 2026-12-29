@@ -910,13 +910,14 @@ def create_app(
             account.refresh_orders_soon()
 
     @app.delete("/api/orders/{order_id}")
-    async def cancel_order(order_id: int):
+    async def cancel_order(order_id: int, target: bool = False):
         """Cancel a live order of the account, whichever application placed it,
         with the rest of its Bracket (`order_id` is the row's `id`); a 409
-        `{"error"}` when refused or IB doesn't confirm."""
+        `{"error"}` when refused or IB doesn't confirm. With `target`, only the
+        target of a held option's underlying stop goes (spec 75)."""
         require_ib()
         try:
-            return await closer.cancel(order_id)
+            return await closer.cancel(order_id, target)
         finally:
             # Also when IB was slow to confirm: the order may be gone by now
             account.refresh_orders_soon()

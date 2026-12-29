@@ -16,6 +16,9 @@ import {
   describeContract,
   describeIv,
   chainKey,
+  CLOSED_WARNING,
+  drawnRequest,
+  type DrawnPrices,
   expirationLabel,
   formatQuote,
   initialPick,
@@ -47,6 +50,7 @@ import {
   withLiveQuotes,
   type OpenKind,
   type OpenPreview,
+  type OpenRequest,
   type Pick,
 } from '../openOrder.ts'
 import { isContinuous } from '../futures.ts'
@@ -60,6 +64,9 @@ type Props = {
   kind: OpenKind
   // Sends as soon as the preview is ready, Cancel being all the dialog keeps
   auto?: boolean
+  // The drawn position it is entered from, with the manual selection (spec 75): an option that waits at
+  // IB for the underlying to touch its entry, with its stop and target
+  drawn?: DrawnPrices
   // The account's mode, once its message has come
   mode: 'paper' | 'live' | null
   // Whether a Risk is set for what it opens (specs 51 and 69): it sizes a blank quantity
@@ -96,6 +103,7 @@ export function OpenDialog({
   symbol,
   kind,
   auto = false,
+  drawn,
   mode,
   riskSet,
   onClose,
@@ -130,14 +138,16 @@ export function OpenDialog({
   const quantity = parseQuantity(text)
   const stop = parseStop(stopText)
   const key = `${text.trim()}|${stopText.trim()}`
-  const requestNow = () =>
-    requestOf(
+  const requestNow = (): OpenRequest => ({
+    ...requestOf(
       kind,
       symbol,
       quantity.type === 'quantity' ? quantity.value : null,
       conId,
       stop.type === 'price' ? stop.value : null,
-    )
+    ),
+    ...(drawn ? drawnRequest(drawn) : {}),
+  })
 
   useEffect(() => {
     input.current?.focus()
@@ -149,7 +159,7 @@ export function OpenDialog({
   useEffect(() => {
     if (!asked) return
     let current = true
-    fetchChain(requestOf(kind, symbol, null)).then(
+    fetchChain({ ...requestOf(kind, symbol, null), ...(drawn ? drawnRequest(drawn) : {}) }).then(
       (answer) => {
         if (!current) return
         setChain({ chain: answer, failure: null })
@@ -160,6 +170,8 @@ export function OpenDialog({
     return () => {
       current = false
     }
+    // The drawing can't change under a dialog
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, kind, asked])
 
   const manual = !auto && chain.chain?.selection === 'manual' ? chain.chain : null
@@ -210,11 +222,13 @@ export function OpenDialog({
   const shown = answer?.key === answerKey ? answer : null
   const recorded = shown?.preview ?? null
   const live = quoteIsOf(quote, target) ? quote : null
-  const price = recorded && live ? livePrice(kind, live) : null
+  // A waiting one's entry is estimated at the drawn price: the quote now says nothing of it
+  const price = recorded && live && !drawn ? livePrice(kind, live) : null
   // The contract's delta is the one the chain's table shows, streamed with it
   const delta =
     recorded?.option && manual ? chainDelta(manual, liveChain?.quotes ?? null, recorded.option.con_id) : null
-  const preview = recorded ? withLiveOption(withLivePrice(recorded, price), spot, delta) : null
+  const preview = !recorded || drawn ? recorded : withLiveOption(withLivePrice(recorded, price), spot, delta)
+  const about = drawn ? '≈ ' : ''
   const option = preview?.option
   const lossAtStop = preview && describeLossAtStop(preview)
   const maxLoss = preview && describeMaxLoss(preview)
@@ -249,7 +263,8 @@ export function OpenDialog({
     sendingRef.current = true
     setSending(true)
     setRefusal(null)
-    placeOpen(confirmedOf(requestNow(), preview)).then(
+    const sends = confirmedOf(requestNow(), preview)
+    placeOpen(drawn ? { ...sends, entry_side: preview.entry_side } : sends).then(
       () => {
         sendingRef.current = false
         onClose()
@@ -334,7 +349,7 @@ export function OpenDialog({
           />
         </label>
         )}
-        {!auto && (
+        {!auto && !drawn && (
           <label className="open-dialog-field" htmlFor={`${id}-stop`}>
             {isOption ? 'Underlying stop' : 'Stop price'}
             <input
@@ -377,6 +392,7 @@ export function OpenDialog({
           <dd className={stale ? 'open-dialog-stale' : undefined}>
             {preview ? (
               <>
+                {about}
                 {formatDollars(preview.entry)} ·{' '}
                 <span className={`term term-${preview.order_type === 'MKT' ? 'mkt' : 'lmt'}`}>{preview.order_type}</span>
                 {price !== null ? ' · live' : ''}
@@ -386,10 +402,21 @@ export function OpenDialog({
               '--'
             )}
           </dd>
+          {drawn && preview?.option && (
+            <>
+              <dt>At entry</dt>
+              <dd>≈ Δ {preview.option.delta.toFixed(2)}</dd>
+              <dt>Waits at IB</dt>
+              <dd>
+                {symbol} {preview.entry_side === 'above' ? '≥' : '≤'} {formatDollars(preview.entry_price!)}
+              </dd>
+            </>
+          )}
           <dt>{isFuture ? 'Notional' : 'Cost'}</dt>
           <dd>
             {cost ? (
               <>
+                {about}
                 <strong>{cost.quantity}</strong>
                 {cost.sum}
               </>
@@ -434,7 +461,10 @@ export function OpenDialog({
           {maxLoss !== null && (
             <>
               <dt>Max loss</dt>
-              <dd>{maxLoss}</dd>
+              <dd>
+                {about}
+                {maxLoss}
+              </dd>
             </>
           )}
           {iv.measures.map((measure) => (
@@ -449,6 +479,11 @@ export function OpenDialog({
             {iv.warnings.map((warning) => (
               <div key={warning}>{warning}</div>
             ))}
+          </div>
+        )}
+        {drawn && (
+          <div className="open-dialog-warning" role="status">
+            {CLOSED_WARNING}
           </div>
         )}
         {session && (

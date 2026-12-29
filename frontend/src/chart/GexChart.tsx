@@ -85,7 +85,7 @@ import { PendingBracketBar, type BracketOnChart } from '../components/PendingBra
 import type { LegKind } from '../bracket.ts'
 import { dragLeg, legViews, type PendingBracket } from '../pendingBracket.ts'
 import { legAt, missingLegs, openDrawn } from '../pendingOpen.ts'
-import { enterButtons } from '../drawnEntry.ts'
+import { enterButtons, type EnterWith } from '../drawnEntry.ts'
 import { PendingOpenBar, type OpenOnChart } from '../components/PendingOpenBar.tsx'
 import { FillMarksPrimitive } from './fillMarksPrimitive.ts'
 import type { PlacedMark } from '../fillMarks.ts'
@@ -214,7 +214,7 @@ type Props = {
   // what hears its Enter button (spec 75)
   waitingDrawings: ReadonlySet<string>
   enterOn: string | null
-  onEnterDrawn: (drawing: Position) => void
+  onEnterDrawn: (drawing: Position, instrument: EnterWith) => void
   // The right click menu's "Remove all drawings", asked of the ticker's
   onRemoveAllDrawings: () => void
   // The right click menu's "Close chart"; null for the only chart
@@ -2127,8 +2127,8 @@ export function GexChart({
             onDelete={() => onDrawingRemove(target.id)}
             {...(target.kind === 'long' || target.kind === 'short'
               ? {
-                  enter: enterButtons({ symbol: enterOn, waiting: waitingDrawings.has(target.id) }),
-                  onEnter: () => onEnterDrawn(target),
+                  enter: enterButtons({ symbol: enterOn, kind: target.kind, waiting: waitingDrawings.has(target.id) }),
+                  onEnter: (instrument: EnterWith) => onEnterDrawn(target, instrument),
                 }
               : {})}
           />

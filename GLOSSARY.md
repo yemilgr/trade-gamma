@@ -136,7 +136,7 @@ Un gráfico que muestra las velas de un contrato de opción de una posición abi
 _Evitar_: gráfico de opción, segundo gráfico
 
 **Línea de orden**:
-La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato (las de opciones) o en el gráfico de su ticker (las de acciones, nunca en una sesión pasada). Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado.
+La línea horizontal de una orden viva con precio (el take profit y el stop loss de un Bracket, o cualquier límite o stop) dibujada en un Gráfico de contrato (las de opciones) o en el gráfico de su ticker (las de acciones, nunca en una sesión pasada). Se arrastra para cambiar su precio, salvo las órdenes que esta conexión no puede modificar, que salen con un candado. En el gráfico del ticker salen también las de una Entrada en espera: su entrada y, de una opción, su stop y su objetivo del subyacente, con el contrato en la etiqueta.
 _Evitar_: marcador, handle
 
 **Marca de ejecución (Fill Mark)**:
@@ -458,7 +458,7 @@ El stop de una tenencia de opciones puesto a un precio del subyacente, no de la 
 _Evitar_: stop hipotético, stop mental, stop condicionado
 
 **Objetivo del subyacente (Underlying Target)**:
-El precio del subyacente al que una tenencia de opciones toma beneficio, al otro lado de su **Stop del subyacente** (hacia arriba en un call, hacia abajo en un put). Va en la misma orden que el stop, como una segunda condición unida con «o», así que la opción se vende una sola vez, a mercado, por el primero que se cruce. Solo lo pone la Entrada en espera de una opción, con el objetivo del dibujo. Se mueve sin mover el stop; lo quita todo lo que sustituye al Stop del subyacente por un stop sobre la prima.
+El precio del subyacente al que una tenencia de opciones toma beneficio, al otro lado de su **Stop del subyacente** (hacia arriba en un call, hacia abajo en un put). Va en la misma orden que el stop, como una segunda condición unida con «o», así que la opción se vende una sola vez, a mercado, por el primero que se cruce. Solo lo pone la Entrada en espera de una opción, con el objetivo del dibujo. Se mueve sin mover el stop; lo quita todo lo que sustituye al Stop del subyacente por un stop sobre la prima y, con la opción en cartera, la cruz de su línea, que quita solo el objetivo.
 _Evitar_: take profit condicionado, objetivo de la prima
 
 **Pérdida por contrato (Loss per Contract)**:

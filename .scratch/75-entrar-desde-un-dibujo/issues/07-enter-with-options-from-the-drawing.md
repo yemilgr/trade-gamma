@@ -4,10 +4,14 @@
 
 **Blocked by:** 03, 04, 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `Enter with calls` / `Enter with puts` on stocks, ETFs and indices; none on futures
-- [ ] The bar shows the contract, the quantity and, with `≈`, the premium, the delta and the loss at the stop, all at the entry
-- [ ] With the manual contract selection it opens the Open dialog with the drawing's prices
-- [ ] It says whether the target is sent
-- [ ] vitest of the model
+- [x] `Enter with calls` / `Enter with puts` on stocks, ETFs and indices; none on futures
+- [x] The bar shows the contract, the quantity and, with `≈`, the premium, the delta and the loss at the stop, all at the entry
+- [x] With the manual contract selection it opens the Open dialog with the drawing's prices
+- [x] It says whether the target is sent
+- [x] vitest of the model
+
+## Comments
+
+- Tried in the browser over the tests' fake IB: the two buttons, the calls' preview and Transmit. The manual selection's dialog, puts, an index and LIVE weren't tried there.
