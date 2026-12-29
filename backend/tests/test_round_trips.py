@@ -72,13 +72,16 @@ def test_without_ibs_report_of_a_close_the_pnl_is_not_known():
 def test_a_close_of_what_was_entered_before_the_journal_is_an_incomplete_trade_of_its_own():
     before, after = round_trips(
         [
-            execution(1, "SELL", 5, 100, realized=20),
+            execution(1, "SELL", 3, 100, realized=12),
+            execution(1.5, "SELL", 2, 100, realized=8),
             execution(2, "BUY", 10, 100),
             execution(3, "SELL", 10, 101, realized=8),
         ]
     )
 
-    assert (before.incomplete, before.long, before.closed, before.pnl, before.exits) == (True, True, 1, None, [(5, 100)])
+    assert (before.incomplete, before.long, before.closed, before.pnl, before.exits) == (
+        True, True, 1.5, None, [(3, 100), (2, 100)],
+    )
     assert (after.incomplete, after.long, after.entered, after.pnl) == (False, True, 10, 8)
 
 

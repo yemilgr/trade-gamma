@@ -114,12 +114,13 @@ def round_trips(
     `closed`. Executions of the same second keep the order they are given in."""
     trips: list[RoundTrip] = []
     open_trips: dict[int, RoundTrip] = {}
+    last: dict[int, RoundTrip] = {}
     # A gap or an expiry goes after the executions of its instant
     events = sorted([*corrected(executions), *gaps, *expiries], key=lambda e: (e.time, not isinstance(e, Execution)))
 
     def start(trip: RoundTrip) -> RoundTrip:
         trips.append(trip)
-        open_trips[trip.con_id] = trip
+        open_trips[trip.con_id] = last[trip.con_id] = trip
         return trip
 
     def end(trip: RoundTrip, time: float):
@@ -156,11 +157,12 @@ def round_trips(
             else:
                 trip.long = event.quantity > 0
         else:
-            _execute(event, trip, start, end)
+            _execute(event, trip, last.get(event.con_id), start, end)
     return trips
 
 
-def _execute(event: Execution, trip: RoundTrip | None, start, end):
+def _execute(event: Execution, trip: RoundTrip | None, before: RoundTrip | None, start, end):
+    """`before` is the contract's last trade, over or not."""
     size = event.contract["multiplier"]
     base, _ = revision_of(event.exec_id)
     left = event.signed
@@ -183,7 +185,11 @@ def _execute(event: Execution, trip: RoundTrip | None, start, end):
         base += ":r"
     elif trip is None and event.realized:
         # IB realizes nothing on what opens: this closed a holding whose
-        # entry isn't kept
+        # entry isn't kept. The closes that follow are of the same one
+        if before is not None and before.incomplete and not before.entries and before.long == (left < 0):
+            before.exits.append((abs(left), event.price))
+            before.closed = event.time
+            return
         trip = start(RoundTrip(base, event.con_id, event.contract, left < 0, event.time, incomplete=True, pnl=None))
         trip.exits.append((abs(left), event.price))
         trip.position = -left
