@@ -240,7 +240,7 @@ function TradeRow({
     <InstrumentRow
       instrument={trade}
       target={target}
-      mark={trade.incomplete ? 'Incomplete' : trade.expired ? 'Expired' : null}
+      mark={trade.incomplete ? 'Incomplete' : trade.entry_unknown ? 'Entry unknown' : trade.expired ? 'Expired' : null}
       onLoad={(symbol, ownChart) => onLoad({ kind: 'ticker', symbol }, ownChart)}
       onLoadContract={(contract, ownChart) => onLoad({ kind: 'contract', contract }, ownChart)}
       className={outcomeOf(trade) === null ? 'journal-left-out' : undefined}
@@ -249,7 +249,7 @@ function TradeRow({
       <td className="num">{formatQty(trade.quantity)}</td>
       <td className="num">{formatAvgPrice(trade.entry)}</td>
       <td className="num">{formatAvgPrice(trade.exit)}</td>
-      <td>{when(trade.opened)}</td>
+      <td>{trade.entry_unknown ? '--' : when(trade.opened)}</td>
       <td>{trade.closed === null ? '--' : when(trade.closed)}</td>
       <td className={`num account-pnl-${pnlTone(trade.pnl)}`}>{money(trade.pnl)}</td>
       <td className="num">{formatR(resultR(trade))}</td>
@@ -257,7 +257,7 @@ function TradeRow({
       <td onClick={(event) => event.stopPropagation()}>
         <select
           className="journal-setup"
-          aria-label={`Setup of ${trade.symbol}, ${when(trade.opened)}`}
+          aria-label={`Setup of ${trade.symbol}, ${when(trade.entry_unknown ? (trade.closed ?? trade.opened) : trade.opened)}`}
           value={trade.setup ?? ''}
           onChange={(event) => onSetup(trade.id, event.target.value as TradeSetup)}
         >

@@ -25,6 +25,9 @@ export type JournalTrade = Instrument & {
   closed: number | null
   // The executions kept don't add up to it: in no figure
   incomplete: boolean
+  // Held before the journal knew of it: its P&L is IB's, but when and at what
+  // price it was entered isn't known
+  entry_unknown: boolean
   // An option held to its expiration
   expired: boolean
   // Net of commissions; null while held, or not known
@@ -137,9 +140,11 @@ const HOURS = Array.from({ length: Math.ceil((CLOSE - OPEN) / 60) }, (_, n) => {
 })
 const PRE_MARKET = 'Pre-market'
 const AFTER_HOURS = 'After hours'
+const UNKNOWN = 'Unknown'
 
 /** The hour a trade was entered in, ET, in hours from the open. */
-export function hourOf({ opened }: Pick<JournalTrade, 'opened'>): string {
+export function hourOf({ opened, entry_unknown }: Pick<JournalTrade, 'opened' | 'entry_unknown'>): string {
+  if (entry_unknown) return UNKNOWN
   const minute = minuteET(opened)
   if (minute < OPEN) return PRE_MARKET
   return minute >= CLOSE ? AFTER_HOURS : HOURS[Math.floor((minute - OPEN) / 60)]
@@ -147,7 +152,7 @@ export function hourOf({ opened }: Pick<JournalTrade, 'opened'>): string {
 
 /** The figures by hour of entry, in order; only the hours with trades. */
 export const byHour = (trades: readonly JournalTrade[]): Group[] =>
-  grouped(trades, [PRE_MARKET, ...HOURS, AFTER_HOURS], hourOf)
+  grouped(trades, [PRE_MARKET, ...HOURS, AFTER_HOURS, UNKNOWN], hourOf)
 
 /** What a trade's setup is called. */
 export const setupName = (setup: TradeSetup | null): string =>
@@ -164,14 +169,15 @@ export function betOf({ side, right }: Pick<JournalTrade, 'side' | 'right'>): 'l
 }
 
 /**
- * The trades entered today whose setup nobody has looked at. An incomplete
- * one's entry isn't known.
+ * The trades entered today whose setup nobody has looked at, but for those
+ * whose entry isn't known.
  */
 export const uncheckedTrades = (trades: readonly JournalTrade[], now: Date): JournalTrade[] =>
   trades.filter(
     (trade) =>
       trade.setup === null &&
       !trade.incomplete &&
+      !trade.entry_unknown &&
       trade.underlying !== null &&
       dateET(new Date(trade.opened * 1000)) === dateET(now),
   )
@@ -203,6 +209,7 @@ export function setupOf(
       ({ time }) =>
         !trades.some(
           (other) =>
+            !other.entry_unknown &&
             other.underlying === trade.underlying &&
             betOf(other) === bet &&
             other.opened >= time &&

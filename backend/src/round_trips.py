@@ -5,6 +5,8 @@ journal keeps, never stored."""
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+# A holding found this soon after closes with no entry is what was left of it
+SAME_HOLDING_SECONDS = 24 * 3600
 # Quantities closer than this are the same
 SAME = 1e-9
 
@@ -58,6 +60,9 @@ class RoundTrip:
     opened: float
     closed: float | None = None
     incomplete: bool = False
+    # Held before the journal knew of it: what IB realized counts, but not
+    # when it opened, nor at what price
+    entry_unknown: bool = False
     expired: bool = False
     # What was entered, in order: the execution, how many and at what price
     entries: list[tuple[str, float, float]] = field(default_factory=list)
@@ -136,11 +141,21 @@ def round_trips(
             trip.exits.append((abs(trip.position), event.value))
             trip.pnl = None if trip.cash is None else trip.cash + trip.position * event.value * size
             trip.expired = True
+            # Nor can what an unknown entry made be known without IB saying it
+            trip.incomplete = trip.incomplete or trip.entry_unknown
             end(trip, event.time)
         elif isinstance(event, Gap):
             if abs((trip.position if trip else 0.0) - event.quantity) <= SAME:
                 continue
             if trip is None:
+                before = last.get(event.con_id)
+                if (
+                    _closes_only(before, event.quantity > 0)
+                    and event.time - before.closed <= SAME_HOLDING_SECONDS
+                ):
+                    before.closed, before.position = None, event.quantity
+                    open_trips[event.con_id] = before
+                    continue
                 trip = start(
                     RoundTrip(
                         f"gap:{event.con_id}:{event.time:.0f}",
@@ -148,8 +163,12 @@ def round_trips(
                         event.contract,
                         event.quantity > 0,
                         event.time,
+                        entry_unknown=True,
+                        cash=None,
                     )
                 )
+                trip.position = event.quantity
+                continue
             trip.incomplete, trip.pnl = True, None
             trip.position = event.quantity
             if abs(event.quantity) <= SAME:
@@ -159,6 +178,12 @@ def round_trips(
         else:
             _execute(event, trip, last.get(event.con_id), start, end)
     return trips
+
+
+def _closes_only(trip: RoundTrip | None, long: bool) -> bool:
+    """Whether a trade is only the closes of a holding of that side whose
+    entry isn't kept."""
+    return trip is not None and trip.entry_unknown and not trip.incomplete and not trip.entries and trip.long == long
 
 
 def _execute(event: Execution, trip: RoundTrip | None, before: RoundTrip | None, start, end):
@@ -186,11 +211,17 @@ def _execute(event: Execution, trip: RoundTrip | None, before: RoundTrip | None,
     elif trip is None and event.realized:
         # IB realizes nothing on what opens: this closed a holding whose
         # entry isn't kept. The closes that follow are of the same one
-        if before is not None and before.incomplete and not before.entries and before.long == (left < 0):
+        if _closes_only(before, left < 0):
             before.exits.append((abs(left), event.price))
             before.closed = event.time
+            before.pnl += event.realized
             return
-        trip = start(RoundTrip(base, event.con_id, event.contract, left < 0, event.time, incomplete=True, pnl=None))
+        trip = start(
+            RoundTrip(
+                base, event.con_id, event.contract, left < 0, event.time,
+                entry_unknown=True, pnl=event.realized, cash=None,
+            )
+        )  # fmt: skip
         trip.exits.append((abs(left), event.price))
         trip.position = -left
         end(trip, event.time)
@@ -212,18 +243,20 @@ def _pay(trip: RoundTrip, event: Execution, signed: float, size: float):
 
 def told(trip: RoundTrip, risk: float | None, setup: str | None, chosen: bool) -> dict:
     """A Round Trip as the page gets it."""
+    sold = sum(shares for shares, _ in trip.exits)
     contract = {key: value for key, value in trip.contract.items() if key not in ("multiplier", "trading_class")}
     return {
         **contract,
         "id": trip.id,
         "con_id": trip.con_id,
         "side": "long" if trip.long else "short",
-        "quantity": trip.entered or abs(trip.position) or sum(shares for shares, _ in trip.exits),
-        "entry": _average((shares, price) for _, shares, price in trip.entries),
+        "quantity": sold + abs(trip.position) if trip.entry_unknown else trip.entered,
+        "entry": None if trip.entry_unknown else _average((shares, price) for _, shares, price in trip.entries),
         "exit": _average(trip.exits),
         "opened": int(trip.opened),
         "closed": None if trip.closed is None else int(trip.closed),
         "incomplete": trip.incomplete,
+        "entry_unknown": trip.entry_unknown,
         "expired": trip.expired,
         "pnl": None if trip.pnl is None or trip.closed is None else round(trip.pnl, 2),
         "risk": risk,

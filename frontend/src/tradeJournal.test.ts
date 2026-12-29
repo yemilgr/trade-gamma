@@ -36,6 +36,7 @@ const trade = (over: Partial<JournalTrade> = {}): JournalTrade => ({
   opened: at('2026-12-29T10:00:00-05:00'),
   closed: at('2026-12-29T10:30:00-05:00'),
   incomplete: false,
+  entry_unknown: false,
   expired: false,
   pnl: 100,
   risk: 100,
@@ -78,6 +79,14 @@ describe('figuresOf', () => {
     expect(figures.profitFactor).toBeCloseTo(2.55)
   })
 
+  it('counts what a trade with its entry unknown made, but not in the average R nor in an hour', () => {
+    const trades = [trade({ pnl: 200 }), trade({ entry_unknown: true, pnl: -300, risk: null, setup: null })]
+
+    expect(figuresOf(trades)).toMatchObject({ trades: 2, winRate: 0.5, averageR: 2, withR: 1, pnl: -100 })
+    expect(byHour(trades).map(({ name }) => name)).toEqual(['9:30–10:30', 'Unknown'])
+    expect(uncheckedTrades(trades, NOW)).toEqual([])
+  })
+
   it('has no rates with nothing to work them out from', () => {
     expect(figuresOf([])).toEqual({ trades: 0, winRate: null, averageR: null, withR: 0, pnl: 0, profitFactor: null })
   })
@@ -112,7 +121,7 @@ describe('closedTrades', () => {
 
 describe('the groups', () => {
   it('has hours from the open, by the entry', () => {
-    const hour = (time: string) => hourOf({ opened: at(`2026-12-29T${time}:00-05:00`) })
+    const hour = (time: string) => hourOf({ opened: at(`2026-12-29T${time}:00-05:00`), entry_unknown: false })
     expect(hour('09:29')).toBe('Pre-market')
     expect(hour('09:30')).toBe('9:30–10:30')
     expect(hour('10:30')).toBe('10:30–11:30')

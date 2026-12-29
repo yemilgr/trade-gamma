@@ -216,7 +216,7 @@ class TradeJournal:
     def _told(self, trip: RoundTrip) -> dict:
         detected, chosen = self._setups.get(trip.id, (None, None))
         risked = sum(dollars for _, dollars in self._risks.get(trip.id, ()))
-        risk = round(risked, 2) if risked > 0 and not trip.incomplete else None
+        risk = round(risked, 2) if risked > 0 and not (trip.incomplete or trip.entry_unknown) else None
         return told(trip, risk, chosen or detected, chosen is not None)
 
     async def _take(self):
@@ -275,7 +275,7 @@ class TradeJournal:
         live = message is not None and message["available"] and not message["stale"]
         rows = message["orders"] if live else []
         for trip in self._all():
-            if trip.incomplete:
+            if trip.incomplete or trip.entry_unknown:
                 continue
             missing = trip.entered - sum(quantity for quantity, _ in self._risks.get(trip.id, ()))
             if missing <= SAME:

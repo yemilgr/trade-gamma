@@ -69,7 +69,7 @@ def test_without_ibs_report_of_a_close_the_pnl_is_not_known():
     assert trip.pnl is None
 
 
-def test_a_close_of_what_was_entered_before_the_journal_is_an_incomplete_trade_of_its_own():
+def test_the_closes_of_what_was_entered_before_the_journal_are_a_trade_with_its_pnl():
     before, after = round_trips(
         [
             execution(1, "SELL", 3, 100, realized=12),
@@ -79,10 +79,9 @@ def test_a_close_of_what_was_entered_before_the_journal_is_an_incomplete_trade_o
         ]
     )
 
-    assert (before.incomplete, before.long, before.closed, before.pnl, before.exits) == (
-        True, True, 1.5, None, [(3, 100), (2, 100)],
-    )
-    assert (after.incomplete, after.long, after.entered, after.pnl) == (False, True, 10, 8)
+    assert (before.entry_unknown, before.incomplete, before.long, before.closed) == (True, False, True, 1.5)
+    assert (before.pnl, before.exits) == (20, [(3, 100), (2, 100)])
+    assert (after.entry_unknown, after.long, after.entered, after.pnl) == (False, True, 10, 8)
 
 
 def test_what_does_not_add_up_is_incomplete_until_flat():
@@ -99,10 +98,31 @@ def test_what_does_not_add_up_is_incomplete_until_flat():
     assert [(t.incomplete, t.closed, t.pnl) for t in trips] == [(True, 3, None), (False, 5, 1)]
 
 
-def test_a_holding_with_no_execution_is_an_incomplete_trade():
-    [trip] = round_trips([], [Gap(2, 1, SHARES, -5)])
+def test_a_holding_with_no_execution_counts_what_its_closes_make():
+    [trip] = round_trips([execution(3, "BUY", 5, 100, realized=30)], [Gap(2, 1, SHARES, -5)])
 
-    assert (trip.incomplete, trip.long, trip.closed) == (True, False, None)
+    assert (trip.entry_unknown, trip.incomplete, trip.long) == (True, False, False)
+    assert (trip.closed, trip.pnl) == (3, 30)
+
+
+def test_what_is_left_of_a_holding_partly_closed_is_the_same_trade():
+    sales = [execution(1, "SELL", 5, 100, realized=20), execution(300, "SELL", 5, 101, realized=25)]
+
+    [trip] = round_trips(sales, [Gap(130, 1, SHARES, 5)])
+
+    assert (trip.entry_unknown, trip.closed, trip.pnl) == (True, 300, 45)
+
+
+def test_an_unknown_entry_that_stops_adding_up_is_incomplete():
+    [trip] = round_trips([], [Gap(2, 1, SHARES, 5), Gap(3, 1, SHARES, 0)])
+
+    assert (trip.incomplete, trip.closed, trip.pnl) == (True, 3, None)
+
+
+def test_an_unknown_entry_that_expires_is_incomplete():
+    [trip] = round_trips([], [Gap(2, 1, CALL, 1)], [Expiry(9, 1, 0.0)])
+
+    assert (trip.incomplete, trip.pnl) == (True, None)
 
 
 def test_a_gap_that_adds_up_after_all_changes_nothing():

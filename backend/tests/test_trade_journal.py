@@ -150,7 +150,7 @@ def test_a_first_stop_put_later_counts_if_it_stops_a_loss(api, ib, stop, risk):
         wait_for(lambda: trades(api)[0]["risk"] == risk)
 
 
-def test_a_holding_the_executions_do_not_explain_is_incomplete_after_a_while(api, ib, clock):
+def test_a_holding_the_executions_do_not_explain_has_its_entry_unknown_after_a_while(api, ib, clock):
     api.portal.call(lambda: ib.set_holding(SPY, 10, market_price=600, average_cost=598))
     wait_for(lambda: (r := api.get("/api/account")).status_code == 200 and r.json()["positions"])
     time.sleep(0.2)
@@ -159,7 +159,7 @@ def test_a_holding_the_executions_do_not_explain_is_incomplete_after_a_while(api
     clock.advance(121)
 
     [trade] = wait_for(lambda: trades(api))
-    assert (trade["incomplete"], trade["quantity"], trade["closed"]) == (True, 10, None)
+    assert (trade["entry_unknown"], trade["quantity"], trade["closed"]) == (True, 10, None)
 
 
 def test_an_option_no_longer_held_once_expired_closes_at_its_intrinsic_value(api, ib, clock):
