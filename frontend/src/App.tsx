@@ -236,6 +236,8 @@ import {
   isDoubleEscape,
   PREMARKET,
   RECT_TOOL,
+  LONG_TOOL,
+  SHORT_TOOL,
   RESET_VIEW,
   SETTINGS,
   SHORTCUTS_HELP,
@@ -1895,7 +1897,8 @@ function App() {
   }, [drawingKey, shownDrawings, selectedDrawing, changeDrawings])
 
   // The drawing keys, with no dialog open: ⌥H (Alt+H) the horizontal line,
-  // ⌥T (Alt+T) the trend line; with no popup open either (Escape closes it
+  // ⌥T (Alt+T) the trend line, ⌥⇧R the rectangle, ⌥⇧U and ⌥⇧D the long
+  // and short positions; with no popup open either (Escape closes it
   // and does no more), Escape back to the cursor (a trend line half drawn
   // goes with its tool), or else nothing selected; Delete or Backspace,
   // outside a text field, removes the drawing selected
@@ -1907,7 +1910,11 @@ function App() {
           ? 'trend'
           : RECT_TOOL.matches(event)
             ? 'rect'
-            : null
+            : LONG_TOOL.matches(event)
+              ? 'long'
+              : SHORT_TOOL.matches(event)
+                ? 'short'
+                : null
       if (HIDE_DRAWINGS.matches(event)) {
         event.preventDefault()
         if (!dialogOpen) {
@@ -1919,7 +1926,7 @@ function App() {
           setDrawingsHidden(!drawingsHidden)
         }
       } else if (toolKey) {
-        // Nor does a Mac type ˙, † or ‰ in the field focused
+        // Nor does a Mac type ˙, † or ‰ (nor the positions' dead keys) in the field focused
         event.preventDefault()
         if (!dialogOpen && drawingsReady) {
           setTool(toolKey)

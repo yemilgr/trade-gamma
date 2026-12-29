@@ -174,6 +174,22 @@ export const RECT_TOOL: Shortcut = {
   matches: (event) => altShiftOnly(event) && event.code === 'KeyR',
 }
 
+// A long position drawn (up), by the key's place: on a Mac, ⌥⇧U types ¨
+export const LONG_TOOL: Shortcut = {
+  hint: IS_MAC ? '⌥⇧U' : 'Alt Shift U',
+  keys: 'Alt+Shift+U',
+  description: 'Long position',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyU',
+}
+
+// And a short one (down). ⌥D alone is LOGS
+export const SHORT_TOOL: Shortcut = {
+  hint: IS_MAC ? '⌥⇧D' : 'Alt Shift D',
+  keys: 'Alt+Shift+D',
+  description: 'Short position',
+  matches: (event) => altShiftOnly(event) && event.code === 'KeyD',
+}
+
 // Shows or hides the premarket candles (spec 30). By the key's place: on a Mac, ⌥⇧E types ´ (or ´ dead)
 export const PREMARKET: Shortcut = {
   hint: IS_MAC ? '⌥⇧E' : 'Alt Shift E',
@@ -516,6 +532,8 @@ export const SHORTCUTS: Shortcut[] = [
   HLINE_TOOL,
   TREND_TOOL,
   RECT_TOOL,
+  LONG_TOOL,
+  SHORT_TOOL,
   HIDE_DRAWINGS,
   HIDE_OVERLAYS,
   PREMARKET,

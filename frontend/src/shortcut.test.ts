@@ -50,6 +50,8 @@ import {
   TYPED_INTERVAL,
   TREND_TOOL,
   RECT_TOOL,
+  LONG_TOOL,
+  SHORT_TOOL,
   TYPED_TICKER,
   TRANSMIT_PENDING,
   DISCARD_PENDING,
@@ -607,6 +609,31 @@ describe('RECT_TOOL', () => {
   })
 })
 
+describe.each([
+  ['LONG_TOOL', LONG_TOOL, 'KeyU', 'U'],
+  ['SHORT_TOOL', SHORT_TOOL, 'KeyD', 'D'],
+])('%s', (_, shortcut, code, letter) => {
+  test('is Alt and Shift with its key, whatever it types', () => {
+    for (const mac of [true, false]) {
+      for (const key of ['Dead', letter]) {
+        expect(shortcut.matches(press(key, code, { altKey: true, shiftKey: true }), mac)).toBe(true)
+      }
+    }
+  })
+
+  test('needs both, and neither ⌘ nor Ctrl', () => {
+    expect(shortcut.matches(press(letter, code, { altKey: true }))).toBe(false)
+    expect(shortcut.matches(press(letter, code, { shiftKey: true }))).toBe(false)
+    expect(shortcut.matches(press(letter, code, { altKey: true, shiftKey: true, metaKey: true }))).toBe(false)
+    expect(shortcut.matches(press(letter, code, { altKey: true, shiftKey: true, ctrlKey: true }))).toBe(false)
+  })
+})
+
+test('the positions are in the help, after the rectangle', () => {
+  expect(SHORTCUTS.indexOf(LONG_TOOL)).toBe(SHORTCUTS.indexOf(RECT_TOOL) + 1)
+  expect(SHORTCUTS.indexOf(SHORT_TOOL)).toBe(SHORTCUTS.indexOf(LONG_TOOL) + 1)
+})
+
 describe('isDuplicateDrag', () => {
   const base = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, button: 0 }
   test('is ⌘ on a Mac and Ctrl elsewhere, with the main button alone', () => {
@@ -651,8 +678,8 @@ describe('HIDE_DRAWINGS', () => {
     expect(HIDE_DRAWINGS.matches(press('H', 'KeyH', { metaKey: true, shiftKey: true }), true)).toBe(false)
   })
 
-  test('is in the help, after the rectangle', () => {
-    expect(SHORTCUTS.indexOf(HIDE_DRAWINGS)).toBe(SHORTCUTS.indexOf(RECT_TOOL) + 1)
+  test('is in the help, after the positions', () => {
+    expect(SHORTCUTS.indexOf(HIDE_DRAWINGS)).toBe(SHORTCUTS.indexOf(SHORT_TOOL) + 1)
   })
 })
 

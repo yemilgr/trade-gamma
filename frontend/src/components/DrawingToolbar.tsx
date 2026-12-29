@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Tool } from '../drawings.ts'
-import { HIDE_DRAWINGS, HLINE_TOOL, RECT_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
+import { HIDE_DRAWINGS, HLINE_TOOL, LONG_TOOL, RECT_TOOL, SHORT_TOOL, TREND_TOOL, type Shortcut } from '../shortcut.ts'
 import { Icon } from './icons.tsx'
 
 type Props = {
@@ -66,10 +66,11 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
     ),
   },
   // A position's two boxes, the target's larger, above its entry for a
-  // long one and below it for a short one; neither has a shortcut
+  // long one and below it for a short one
   {
     tool: 'long',
     name: 'Long position',
+    shortcut: LONG_TOOL,
     icon: (
       <>
         <rect x="3.5" y="3.5" width="13" height="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -80,6 +81,7 @@ const TOOLS: { tool: Tool; name: string; shortcut?: Shortcut; icon: ReactNode }[
   {
     tool: 'short',
     name: 'Short position',
+    shortcut: SHORT_TOOL,
     icon: (
       <>
         <rect x="3.5" y="3.5" width="13" height="5" fill="currentColor" fillOpacity="0.35" stroke="currentColor" strokeWidth="1.5" />
