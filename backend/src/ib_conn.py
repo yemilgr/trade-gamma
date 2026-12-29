@@ -15,6 +15,7 @@ from ib_async.ib import StartupFetchNONE
 from ib_async.wrapper import Wrapper
 
 from .config import Config
+from .protective import true_mark
 
 IbStatus = Literal["connected", "disconnected"]
 Mode = Literal["paper", "live"]
@@ -146,7 +147,8 @@ class OrderWrapper(Wrapper):
     its conditions too, and where IB has trailed a trailing stop to. Without
     them a condition changed in TWS would go on being shown at its old price,
     and be sent back to IB with the order's next change (spec 69, ticket 03),
-    and a trailing stop at the price it was sent with."""
+    and a trailing stop at the price it was sent with. An underlying order's
+    reference is set to what its conditions are (`protective.true_mark`)."""
 
     def openOrder(self, orderId, contract, order, orderState):
         known = self.trades.get(self.orderKey(order.clientId, order.orderId, order.permId))
@@ -157,6 +159,11 @@ class OrderWrapper(Wrapper):
             if 0 < order.trailStopPrice < UNSET_DOUBLE:
                 known.order.trailStopPrice = order.trailStopPrice
         super().openOrder(orderId, contract, order, orderState)
+        if not order.whatIf:
+            key = self.orderKey(order.clientId, order.orderId, order.permId)
+            trade = self.trades.get(key)
+            if trade:
+                trade.order.orderRef = true_mark(trade.order, trade.contract.right)
 
 
 def make_ib() -> IB:

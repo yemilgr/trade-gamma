@@ -107,14 +107,16 @@ def test_the_target_of_a_held_option_is_removed_alone(client, ib, held):
     order = the_order(ib)
     assert told(order) == [(False, 396.0, "a")]
     assert (order.orderRef, order.totalQuantity) == ("tk:underlying-stop", 4)
-    client.portal.call(ib.orderStatusEvent.emit, held)
-    wait_for(lambda: rows(client) == {1: {"price": 396.0, "above": False}})
+    # IB changes no number of conditions in a live order: another takes its place
+    assert held.isDone() and order.orderId != held.order.orderId
+    client.portal.call(ib.orderStatusEvent.emit, ib.my_trades[-1])
+    wait_for(lambda: list(rows(client).values()) == [{"price": 396.0, "above": False}])
 
 
 def test_there_is_no_target_to_remove_twice(client, ib, held):
-    client.delete("/api/orders/1?target=true")
+    again = client.delete("/api/orders/1?target=true").json()["order_id"]
 
-    assert "no target" in refusal(client.delete("/api/orders/1?target=true"))
+    assert "no target" in refusal(client.delete(f"/api/orders/{again}?target=true"))
 
 
 def test_a_waiting_entry_s_target_is_not_removed_alone(waiting_client, ib):

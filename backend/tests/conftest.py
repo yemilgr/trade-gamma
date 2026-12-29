@@ -379,6 +379,11 @@ class FakeIB:
                     self.errorEvent.emit(order.orderId, code, text, contract)
                     if code != 399:  # 399 is a warning: the order is still modified
                         return trade
+                # IB takes the reference of a modified order, but not another
+                # number of conditions (spec 76, seen in PAPER)
+                if len(order.conditions) != len(trade.order.conditions):
+                    trade.order.orderRef = order.orderRef
+                    return trade
                 if self.modifies_by_event:
                     stale = Trade(contract, copy.copy(trade.order), trade.orderStatus, [], [])
                     trade.order.lmtPrice = order.lmtPrice

@@ -204,7 +204,7 @@ describe('a take profit on the underlying (spec 76)', () => {
         { eligible: true, reason: null, price: 402, quantity: 5, size: 5, last: 3.5, action, cancels, distance: null, replaces: null },
         'underlying_target',
       )
-    expect(detail('add')).toBe('Adds a take profit at 402.00 to the underlying stop')
+    expect(detail('add')).toMatch(/^Adds a take profit at 402\.00 to the underlying stop\. The order is cancelled and sent again/)
     expect(detail('move')).toBe('Moves the take profit on the underlying to 402.00')
     expect(detail('replace', ['take profit'])).toBe(
       'Replaces its take profit with a take profit on the underlying at 402.00 for the whole holding',

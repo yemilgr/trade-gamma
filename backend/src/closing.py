@@ -890,6 +890,7 @@ class Closer:
                 errors.append(text)
 
         self.ib.errorEvent += on_error
+        conditions = len(order.conditions)
         timing = OrderTiming(f"{what} {name}", self.ib)
         timing.planned()
         try:
@@ -899,6 +900,7 @@ class Closer:
                 "BE: %s %s %s %s @ %s (ID: %s)",
                 order.orderType, order.action, order.totalQuantity, name,
                 underlying_price_of(order, contract.right)
+                or underlying_target_of(order, contract.right)
                 or (order.lmtPrice if order.orderType == "LMT" else order.auxPrice),
                 trade.order.orderId,
             )
@@ -915,6 +917,10 @@ class Closer:
             raise OrderFailed(f"IB rejected {what} on {name}", trade, "", False)
         if not settled:
             raise OrderFailed(f"IB did not confirm {what} on {name}", trade, "", False)
+        if len(trade.order.conditions) != conditions:
+            raise OrderFailed(
+                f"IB did not take every condition of {what} on {name}", trade, "", False
+            )
         return trade
 
     async def break_even_trail_preview(self, con_id: int) -> dict:
@@ -1157,8 +1163,7 @@ class Closer:
         uncovered = 0
         if moving:
             uncovered = max(0, plan.size - sum(_left(t) for t in moving))
-            await self._move_underlying_stops(moving, price, name, target)
-            ids = [_ident(t.order) for t in moving]
+            ids = await self._move_underlying_stops(moving, price, name, target)
         else:
             order = underlying_stop_order(
                 plan.action, plan.size, None if target else price, underlying, put,
@@ -1181,6 +1186,8 @@ class Closer:
         notice = f"{label} at {contract.symbol} {'≥' if over else '≤'} {price:,.2f}"
         if replaced:
             notice += f"; replaces the {_kinds(replaced)}{_lost_targets(replaced)}"
+        if action == "add":
+            notice += "; the order was cancelled and sent again"
         notice += _uncovered_notice(uncovered, plan.size, name)
         notice += _noted(await self._regular_hours_note(target))
         return {
@@ -1256,11 +1263,12 @@ class Closer:
 
     async def _move_underlying_stops(
         self, stops: list[Trade], price: float, name: str, target: bool = False
-    ):
+    ) -> list[int]:
         """Put the stop's price, or the `target`'s, at `price` in each, adding
         it where there is none; if IB turns one down, those already changed go
-        back."""
+        back. The ids of the orders as they are left."""
         changed: list[tuple[Trade, Order]] = []
+        ids = []
         what = "take profit" if target else "price"
         for trade in stops:
             right = trade.contract.right
@@ -1272,19 +1280,17 @@ class Closer:
             before = duplicate(trade.order)
             new = at_underlying_price(trade.order, right, price, target)
             if read(new) == told:
+                ids.append(_ident(trade.order))
                 continue
             try:
-                await self._resend(trade, new, read, what, name)
+                now = await self._change_underlying(trade, new, what, name)
             except Refused as refused:
                 lost = False
                 for other, old in changed:
                     back = duplicate(other.order)
                     back.conditions, back.orderRef = old.conditions, old.orderRef
                     try:
-                        await self._resend(
-                            other, back, partial(underlying_stop_of, right=other.contract.right),
-                            what, name,
-                        )
+                        await self._change_underlying(other, back, what, name)
                     except Refused:
                         lost = True
                 if lost:
@@ -1297,7 +1303,25 @@ class Closer:
                         f"{refused}; the underlying stops already moved were put back"
                     ) from refused
                 raise
-            changed.append((trade, before))
+            changed.append((now, before))
+            ids.append(_ident(now.order))
+        return ids
+
+    async def _change_underlying(self, trade: Trade, new: Order, what: str, name: str) -> Trade:
+        """Make a live underlying order as `new`, a changed copy of it. IB takes
+        a new price in a live order, but not one condition more (spec 76), so
+        with another number of them it is cancelled and sent again, put back if
+        IB turns the new one down. The order as it is left."""
+        if len(new.conditions) == len(trade.order.conditions):
+            read = partial(underlying_stop_of, right=trade.contract.right)
+            await self._resend(trade, new, read, what, name)
+            return trade
+        contract = self._routed(trade.contract)
+        order = _copy_order(trade, "", None, self._tick_at(contract))
+        order.conditions, order.orderRef = new.conditions, new.orderRef
+        label = "the underlying take profit" if what == "take profit" else "the underlying stop"
+        sent = await self._swap(contract, name, [trade], [], order, label, group="")
+        return next(t for t in self.ib.trades() if _ident(t.order) == sent)
 
     async def _regular_hours_note(self, target: bool = False) -> str | None:
         """What to know of an underlying stop sent with the options' market closed."""
@@ -2110,7 +2134,8 @@ class Closer:
         return {"cancelled": [_ident(t.order) for t in group]}
 
     async def _remove_target(self, order_id: int) -> dict:
-        """Resend a held option's underlying stop without its target."""
+        """Cancel a held option's underlying stop and send it again without its
+        target: IB doesn't change the number of conditions of a live order."""
         if not self.ib.isConnected():
             raise ConnectionError("IB is disconnected")
         found, _ = await self._find_order(order_id)
@@ -2132,9 +2157,11 @@ class Closer:
                 for t in trades
             ):
                 raise Refused(f"The entry of {name} is still waiting: cancel the whole Open")
-            read = partial(underlying_target_of, right=contract.right)
-            await self._resend(trade, without_target(order, contract.right), read, "target", name)
-        return {"order_id": order.orderId}
+            if trade.orderStatus.filled:
+                raise Refused(f"The order on {name} is already selling; nothing was sent")
+            new = without_target(order, contract.right)
+            now = await self._change_underlying(trade, new, "price", name)
+        return {"order_id": now.order.orderId}
 
     def _refuse_unchangeable(self, order: Order, name: str):
         """Refuse an order this connection can't send again."""

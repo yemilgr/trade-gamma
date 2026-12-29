@@ -189,6 +189,22 @@ def _stop_and_target(
     return stop, target
 
 
+def true_mark(order: Order, right: str) -> str:
+    """The reference an underlying order's conditions make it, on an option of
+    `right`. IB takes the reference of a modified order but not an added
+    condition (spec 76), so the two can disagree. Any other order's, and one
+    that lost every condition, is its own."""
+    conditions = _price_conditions(order)
+    if order.orderRef not in UNDERLYING_REFS:
+        return order.orderRef
+    if len({c.isMore for c in conditions}) == 2:
+        return UNDERLYING_TARGET_REF
+    if len(conditions) != 1 or order.orderRef != UNDERLYING_TARGET_REF:
+        return order.orderRef
+    stops = conditions[0].isMore == (right[:1] == "P")
+    return UNDERLYING_STOP_REF if stops else UNDERLYING_PROFIT_REF
+
+
 def underlying_stop_of(order: Order, right: str) -> dict | None:
     """The price of the underlying an underlying stop on an option of `right`
     waits for, whether it's `above` it and, with one, its `target`; None for any

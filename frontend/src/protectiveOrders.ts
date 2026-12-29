@@ -297,6 +297,9 @@ function trailsBy({ value, quantity }: TrailPreview, how: TrailHow, distance: nu
   return behind === null ? null : `${behind} behind ${price}`
 }
 
+// IB takes no condition more in a live order (spec 76)
+const RESENT = 'The order is cancelled and sent again, so for a moment there is none'
+
 function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
   const held = Math.abs(preview.quantity)
   const all =
@@ -307,7 +310,7 @@ function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
     const price = formatPrice(preview.price)
     const short = preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''
     if (preview.action === 'move') return `Moves the take profit on the underlying to ${price}${short}`
-    if (preview.action === 'add') return `Adds a take profit at ${price} to the underlying stop${short}`
+    if (preview.action === 'add') return `Adds a take profit at ${price} to the underlying stop${short}. ${RESENT}`
     const cancels = [...new Set(preview.cancels ?? [])]
     const at = `a take profit on the underlying at ${price} ${all}`
     return cancels.length > 0 ? `Replaces its ${listed(cancels)} with ${at}` : `Creates ${at}`
@@ -315,7 +318,7 @@ function actionDetail(preview: TrailPreview, kind: ProtectKind): string {
   if (kind === 'underlying_stop') {
     const at = `underlying stop${preview.action === 'move' ? ' to' : ' at'} ${formatPrice(preview.price)}`
     if (preview.action === 'add')
-      return `Adds an ${at} to the take profit on the underlying${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
+      return `Adds an ${at} to the take profit on the underlying${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}. ${RESENT}`
     if (preview.action === 'move')
       return `Moves the ${at}${preview.uncovered ? `; ${preview.uncovered} of ${held} are not covered by it` : ''}`
     const cancels = [...new Set(preview.cancels ?? [])]

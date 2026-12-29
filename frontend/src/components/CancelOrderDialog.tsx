@@ -45,7 +45,7 @@ export function CancelOrderDialog({ rows, target = false, onDone, onCancel }: Pr
       busy={busy}
       detail={
         <>
-          {target && <p className="close-detail">The stop stays</p>}
+          {target && <p className="close-detail">The order is cancelled and sent again with its stop only</p>}
           {rows.length > 1 && (
             <p className="close-detail">
               {waiting ? 'Cancels the entry, its stop and its target together' : 'Cancels its take profit and stop loss together'}

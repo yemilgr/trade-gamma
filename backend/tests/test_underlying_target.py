@@ -1,8 +1,10 @@
 """An option's Underlying stop that carries a target too (spec 75, ticket 04):
 one market sell with two conditions joined by "or"."""
 
+import copy
+
 import pytest
-from ib_async import IB, Order, PriceCondition
+from ib_async import IB, Order, OrderState, PriceCondition
 from test_protect import live
 from test_trail_engine import api, last, settle, trails, wait  # noqa: F401
 from test_underlying_stop import CALL, client, preview_of, rows, underlying_stop  # noqa: F401
@@ -12,6 +14,7 @@ from test_waiting_option import place as open_waiting
 
 from src import protective
 from src.companion_holdings import exits_followed, holdings_of
+from src.ib_conn import make_ib
 from src.refused import Refused
 
 TSLA_ID = 76792991
@@ -302,8 +305,10 @@ def test_it_goes_into_the_stop_there_is(client, ib, bare):
     assert response.status_code == 200, response.text
     order = the_order(ib)
     assert (order.orderRef, told(order)) == (TARGET_MARK, [(False, 396.0, "o"), (True, 402.0, "a")])
-    # The same order, changed: there was no moment without a stop
-    assert order.orderId == stop.order.orderId and not stop.isDone()
+    # IB takes no condition more in a live order: another one takes its place
+    assert stop.isDone() and order.orderId != stop.order.orderId
+    assert (order.totalQuantity, order.tif, order.ocaGroup) == (4, "GTC", "")
+    assert "cancelled and sent again" in response.json()["notice"]
 
 
 def test_placed_again_it_moves(client, ib, held):
@@ -348,16 +353,68 @@ def test_a_stop_on_the_premium_refuses_it(client, ib, bare, order_type, prices):
     assert not old.isDone() and ib.placed == []
 
 
-def test_if_ib_turns_the_added_condition_down_the_stop_stays(client, ib, bare):
+def answer_two_conditions(ib, monkeypatch, answer):
+    """What the fake IB does with a new order of two conditions."""
+    place_order = ib.placeOrder
+
+    def placing(contract, order):
+        trade = place_order(contract, order)
+        if len(order.conditions) == 2:
+            answer(trade)
+        return trade
+
+    monkeypatch.setattr(ib, "placeOrder", placing)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda trade: setattr(trade.orderStatus, "status", "Inactive"),
+        # It takes the order, with one condition less
+        lambda trade: setattr(trade.order, "conditions", trade.order.conditions[:1]),
+    ],
+)
+def test_if_ib_doesn_t_take_both_conditions_the_stop_is_put_back(client, ib, bare, monkeypatch, answer):
     stop = ib.rest(CALL, underlying_stop(permId=1), "PreSubmitted")
-    ib.modification_error = (201, "Order rejected")
+    answer_two_conditions(ib, monkeypatch, answer)
 
     response = put(client, TARGET)
 
     assert response.status_code == 409
-    assert "take profit" in response.json()["error"]
-    assert told(stop.order) == [(False, 396.0, "a")]
-    assert not stop.isDone()
+    assert "take profit" in response.json()["error"] and "put back" in response.json()["error"]
+    back = the_order(ib)
+    assert stop.isDone() and back.orderId != stop.order.orderId
+    assert (back.orderRef, told(back)) == ("tk:underlying-stop", [(False, 396.0, "a")])
+
+
+@pytest.mark.parametrize(
+    ("conditions", "right", "mark"),
+    [
+        ([(False, 396.0)], "C", "tk:underlying-stop"),
+        ([(True, 402.0)], "C", PROFIT_MARK),
+        ([(True, 400.0)], "P", "tk:underlying-stop"),
+        ([(False, 394.0)], "P", PROFIT_MARK),
+        ([(False, 396.0), (True, 402.0)], "C", TARGET_MARK),
+        # Every condition lost: the mark stays, and so it is never sent
+        ([], "C", TARGET_MARK),
+    ],
+)
+def test_an_order_ib_marked_apart_from_its_conditions_is_read_by_them(conditions, right, mark):
+    # What IB was seen to do: it takes the new mark and not the added condition
+    wrapper = make_ib().wrapper
+    contract = CALL if right == "C" else PUT
+    order = Order(orderId=5, clientId=1, permId=9, action="SELL", orderType="MKT", orderRef="tk:underlying-stop")
+    wrapper.openOrder(5, contract, order, OrderState(status="PreSubmitted"))
+    echoed = copy.copy(order)
+    echoed.orderRef = TARGET_MARK
+    echoed.conditions = [
+        PriceCondition(isMore=more, price=price, conId=TSLA_ID, exch="SMART") for more, price in conditions
+    ]
+
+    wrapper.openOrder(5, contract, echoed, OrderState(status="PreSubmitted"))
+
+    (trade,) = wrapper.trades.values()
+    assert trade.order.orderRef == mark
 
 
 @pytest.mark.parametrize("target_only", [False, True])
