@@ -80,12 +80,12 @@ export function delayToast(delay: OrderDelayedMessage): Toast {
 }
 
 /** A waiting entry the backend cancelled, its plan spoiled (spec 75): the price reached its stop or
- * its target first, or the Daily Loss Limit is reached. */
+ * its target first, the Daily Loss Limit is reached, or the Trading Brake stops the Opens (spec 80). */
 export type EntryCancelledMessage = {
   type: 'entry_cancelled'
   order_id: number
   symbol: string
-  reason: 'stop' | 'target' | 'daily_loss'
+  reason: 'stop' | 'target' | 'daily_loss' | 'losing_streak' | 'open_limit'
   text: string
 }
 

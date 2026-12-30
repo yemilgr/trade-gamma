@@ -507,10 +507,33 @@ export type TrailNoticeMessage = {
   text: string
 }
 
+// The Trading Brake's rules in force today, by the settings that hold them (spec 80); null is off
+export type BrakeRules = {
+  brake_losing_streak: number | null
+  brake_pause_minutes: number
+  brake_max_opens: number | null
+}
+
+// How the day goes against them. `mode` is null with no account connected
+export type BrakeMessage = {
+  type: 'brake'
+  mode: 'paper' | 'live' | null
+  rules: BrakeRules
+  losses: number
+  opens: number
+  waiting: number
+  // Unix seconds; null with no pause under way
+  paused_until: number | null
+}
+
+export type BrakeNoticeMessage = { type: 'brake_notice'; event: 'paused' | 'max_opens'; text: string }
+
 // As a stop's preview, with the value and distance the trail would trail by
 export type TrailPreview = ProtectPreview & { value?: number | null; start_price?: number | null }
 
 export type ServerMessage =
+  | BrakeMessage
+  | BrakeNoticeMessage
   | TrailsMessage
   | TrailNoticeMessage
   | TradingJournalMessage

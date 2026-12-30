@@ -22,6 +22,9 @@ export type SettingKey =
   | 'log_level'
   | 'order_budget_percent'
   | 'daily_loss_percent'
+  | 'brake_losing_streak'
+  | 'brake_pause_minutes'
+  | 'brake_max_opens'
   | 'order_type'
   | 'order_sl_percent'
   | 'order_tp_percent'
@@ -218,6 +221,41 @@ export const SETTINGS: readonly Setting[] = [
     max: 100,
     exclusiveMin: true,
     effect: 'Read at each order · Unset: nothing is opened',
+  },
+  {
+    key: 'brake_losing_streak', env: 'BRAKE_LOSING_STREAK',
+    section: 'Trading',
+    tab: 'General',
+    label: 'Losing streak',
+    kind: 'integer',
+    min: 1,
+    max: 1000,
+    offable: true,
+    hint: 'Losses in a row, in the whole account today, that pause the Opens. In LIVE a looser value applies from tomorrow',
+    effect: "Empty: the environment's value · off: no pause",
+  },
+  {
+    key: 'brake_pause_minutes', env: 'BRAKE_PAUSE_MINUTES',
+    section: 'Trading',
+    tab: 'General',
+    label: 'Pause (minutes)',
+    kind: 'integer',
+    min: 1,
+    max: 1440,
+    hint: 'From the close of the last loss, until midnight ET at most. It cancels the waiting entries',
+    effect: 'Read at each order',
+  },
+  {
+    key: 'brake_max_opens', env: 'BRAKE_MAX_OPENS',
+    section: 'Trading',
+    tab: 'General',
+    label: 'Max opens per day',
+    kind: 'integer',
+    min: 1,
+    max: 1000,
+    offable: true,
+    hint: 'Orders that entered something today, in the whole account; adding counts. In LIVE a looser value applies from tomorrow',
+    effect: "Empty: the environment's value · off: no maximum",
   },
   {
     key: 'order_budget_percent', env: 'ORDER_BUDGET_PERCENT',

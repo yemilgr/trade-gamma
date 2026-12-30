@@ -1,6 +1,6 @@
 """The waiting entries (spec 75, ADR 0036) whose plan is spoiled, cancelled
-with no page open: the price reached their stop or their target first, or the
-Daily Loss Limit is reached. One that has partly filled is left, as cancelling
+with no page open: the price reached their stop or their target first, the
+Daily Loss Limit is reached, or the Trading Brake stops the Opens (spec 80). One that has partly filled is left, as cancelling
 it could take its stop with it. Nothing is kept: what waits, and at what
 levels, is read from the orders at IB each time."""
 
@@ -91,6 +91,7 @@ class EntryWatch:
         config: Callable[[], Config],
         notify: Callable[[dict], None],
         sleep: Callable[[float], Awaitable] = asyncio.sleep,
+        brake: Callable[[], tuple[str, str] | None] = lambda: None,
     ):
         self.ib = ib
         self.client_id = client_id
@@ -100,6 +101,8 @@ class EntryWatch:
         self.config = config
         self.notify = notify
         self.sleep = sleep
+        # Why the Trading Brake cancels what waits, None while it doesn't
+        self.brake = brake
         # The line of each underlying with an entry waiting, by its key, and
         # the key each entry's price is on
         self._lines: dict[str, tuple[Contract, Ticker]] = {}
@@ -174,6 +177,7 @@ class EntryWatch:
             return
         await self._follow()
         self._on_account(self.account.last())
+        self._heed_brake()
         self._judge_prices()
 
     async def _follow(self):
@@ -239,6 +243,12 @@ class EntryWatch:
             return
         for entry in self._waiting():
             self._cancel(entry, "daily_loss", "the Daily Loss Limit is reached")
+
+    def _heed_brake(self):
+        if (stopped := self.brake()) is None:
+            return
+        for entry in self._waiting():
+            self._cancel(entry, *stopped)
 
     # --- Cancelling -------------------------------------------------------------
 

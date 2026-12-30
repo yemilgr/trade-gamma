@@ -49,6 +49,9 @@ describe('the table', () => {
       'premarket_candles',
       'log_level',
       'daily_loss_percent',
+      'brake_losing_streak',
+      'brake_pause_minutes',
+      'brake_max_opens',
       'order_budget_percent',
       'order_risk_percent',
       'order_ticket',
@@ -229,7 +232,7 @@ describe('the Trading tabs', () => {
   it('are General, Shares, Futures and Options, each with its fields', () => {
     expect(tabsOf('Trading')).toEqual(['General', 'Shares', 'Futures', 'Options'])
     const keysOf = (tab: string) => SETTINGS.filter((s) => s.section === 'Trading' && s.tab === tab).map((s) => s.key)
-    expect(keysOf('General')).toEqual(['daily_loss_percent'])
+    expect(keysOf('General')).toEqual(['daily_loss_percent', 'brake_losing_streak', 'brake_pause_minutes', 'brake_max_opens'])
     expect(keysOf('Shares')).toEqual([
       'order_budget_percent',
       'order_risk_percent',
@@ -413,7 +416,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(48)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(51)
   })
 
   it('writes a value as a control holds it', () => {

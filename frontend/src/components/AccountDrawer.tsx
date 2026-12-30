@@ -40,8 +40,10 @@ import {
   type PnlTone,
 } from "../account.ts";
 import { ACCOUNT, JOURNAL } from "../shortcut.ts";
+import { brakeTexts } from "../brake.ts";
 import type {
   AccountMessage,
+  BrakeMessage,
   OrderRow,
   TradeSummaryRow,
 } from "../types.ts";
@@ -56,6 +58,8 @@ type Props = {
   state: DrawerState;
   // The trading limits in effect; null until the backend has said
   limits: TradingLimits | null;
+  // The day against the Trading Brake's rules; null until the backend has said
+  brake: BrakeMessage | null;
   onToggle: () => void;
   // The height the drawer was dragged to, once the pointer is let go
   onHeight: (height: number) => void;
@@ -103,6 +107,7 @@ export function AccountDrawer({
   account,
   state,
   limits,
+  brake,
   onToggle,
   onHeight,
   onTab,
@@ -194,7 +199,7 @@ export function AccountDrawer({
       />
       <div id="account-body" className="account-body">
         <div className="account-bar">
-          <AccountHeader account={account} limits={limits} />
+          <AccountHeader account={account} limits={limits} brake={brake} />
           <button
             type="button"
             className="account-toggle"
@@ -249,9 +254,11 @@ function ModeBadge({ mode }: { mode: "paper" | "live" }) {
 function AccountHeader({
   account,
   limits,
+  brake,
 }: {
   account: AccountMessage | null;
   limits: TradingLimits | null;
+  brake: BrakeMessage | null;
 }) {
   if (account === null || !account.available) {
     return (
@@ -259,6 +266,7 @@ function AccountHeader({
     );
   }
   const tone = pnlTone(account.daily_pnl);
+  const { losses, opens, paused } = brakeTexts(brake);
   return (
     <>
       <dl className="account-header">
@@ -285,6 +293,27 @@ function AccountHeader({
             base={account.net_liquidation}
             known={limits !== null}
           />
+        </Field>
+        {paused !== null && (
+          <Field
+            label="Paused until"
+            tone="negative"
+            title="A losing streak: no Open is sent until then. Closes are"
+          >
+            {paused}
+          </Field>
+        )}
+        <Field
+          label="Losses in a row"
+          title="Today's, in the whole account, of those that pause the Opens"
+        >
+          {losses}
+        </Field>
+        <Field
+          label="Opens"
+          title="Orders that entered something today, in the whole account, of the most allowed. A waiting entry holds a place"
+        >
+          {opens}
         </Field>
         <Field
           label="Shares budget"

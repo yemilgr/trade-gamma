@@ -22,6 +22,8 @@ import type {
   InternalsMessage,
   TrailNoticeMessage,
   TrailsMessage,
+  BrakeMessage,
+  BrakeNoticeMessage,
 } from './types.ts'
 
 // The connection states the indicator shows (docs/SPEC.md §8.4)
@@ -160,7 +162,9 @@ export function useBackendSocket(
       | LogsMessage
       | InternalsMessage
       | TrailNoticeMessage
-      | TrailsMessage,
+      | TrailsMessage
+      | BrakeMessage
+      | BrakeNoticeMessage,
   ) => void,
   watchlist = false,
   entryWatch: EntryWatch | null = null,

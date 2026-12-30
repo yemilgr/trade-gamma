@@ -140,6 +140,7 @@ import { IntervalDialog } from './components/IntervalDialog.tsx'
 import { LayoutGrid } from './components/LayoutGrid.tsx'
 import type { ReconnectState } from './components/StatusBadge.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
+import { brakeToast } from './brake.ts'
 import { ShortcutsHelp } from './components/ShortcutsHelp.tsx'
 import { CloseDialog } from './components/CloseDialog.tsx'
 import { CloseListDialog } from './components/CloseListDialog.tsx'
@@ -283,7 +284,8 @@ import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverr
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
-import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile, TrailRow } from './types.ts'
+import type { AccountMessage,
+  BrakeMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile, TrailRow } from './types.ts'
 import { loadRemembered, rememberDistances, rememberUnderlying, type LegKind } from './bracket.ts'
 import {
   BracketAsks,
@@ -608,6 +610,8 @@ function App() {
   const [drawingsUnsaved, setDrawingsUnsaved] = useState(false)
   // The account as last heard, and whether its drawer is open and how tall
   const [account, setAccount] = useState<AccountMessage | null>(null)
+  // How the day goes against the Trading Brake's rules in force (spec 80)
+  const [brake, setBrake] = useState<BrakeMessage | null>(null)
   // The holdings the roll left behind already told of, once each (spec 72)
   const toldOldMonths = useRef<ReadonlySet<number>>(new Set())
   // Today's session's executions, which the charts mark (spec 33)
@@ -1817,6 +1821,11 @@ function App() {
     else if (message.type === 'loaded') setLoadedState(loadedOf(message))
     else if (message.type === 'account') setAccount(message)
     else if (message.type === 'trading_journal') tradingJournal.refresh()
+    else if (message.type === 'brake') setBrake(message)
+    else if (message.type === 'brake_notice') {
+      const serial = fillSerial.current++
+      setToasts((shown) => toastsAfter(shown, brakeToast(message, serial)))
+    }
     else if (message.type === 'trails') setTrails(message.trails)
     else if (message.type === 'trail_notice') {
       const serial = fillSerial.current++
@@ -2551,6 +2560,7 @@ function App() {
       {settingsOpen && (
         <SettingsDialog
           overrides={settings}
+          brake={brake}
           alertPrefs={alertPrefs}
           onAlertSaid={(tone, voice) => chooseAlertPrefs({ ...alertPrefs, tone, voice })}
           toastPrefs={toastPrefs}
@@ -2829,6 +2839,7 @@ function App() {
         account={shownAccount}
         state={drawer}
         limits={limits}
+        brake={brake}
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
         onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}

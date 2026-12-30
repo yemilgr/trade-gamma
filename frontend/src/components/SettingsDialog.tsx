@@ -15,6 +15,7 @@ import { DEFAULT_FONT, fontOf, FONTS, type FontId } from '../font.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
 import {
   draftsOf,
+  effectiveOf,
   envPlaceholder,
   unusedReason,
   optionLabel,
@@ -47,12 +48,17 @@ import {
   type Toast,
 } from '../toasts.ts'
 import { previewTone } from '../useAlertSound.ts'
+import { appliesTomorrow, tightens } from '../brake.ts'
+import type { BrakeMessage } from '../types.ts'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { ToastStack } from './ToastStack.tsx'
 
 type Props = {
   // The overrides kept (ADR 0013)
   overrides: Overrides
+  // The Trading Brake's rules in force (spec 80); null until the backend has said
+  brake: BrakeMessage | null
   // Sends the overrides to the backend and resolves with its refusal, if any; without one the dialog closes
   onSave: (overrides: Overrides) => Promise<SettingsRefusal | null>
   // The alerts' sound, their tone and their voice, which are chosen here
@@ -149,6 +155,7 @@ function VoiceOptions({ voices, chosen }: { voices: SpeechSynthesisVoice[]; chos
  */
 export function SettingsDialog({
   overrides,
+  brake,
   onSave,
   alertPrefs,
   onAlertSaid,
@@ -172,6 +179,8 @@ export function SettingsDialog({
   // The backend's refusal of the last Save, shown under its field until that is edited
   const [refusal, setRefusal] = useState<SettingsRefusal | null>(null)
   const [saving, setSaving] = useState(false)
+  // Whether it asks before tightening the Trading Brake, which LIVE holds for the day
+  const [asking, setAsking] = useState(false)
   const [sectionName, setSectionName] = useState(SECTIONS[0].name)
   const [tabChoice, setTabChoice] = useState<string | null>(null)
   const [tone, setTone] = useState<AlertTone>(alertPrefs.tone)
@@ -301,6 +310,11 @@ export function SettingsDialog({
       showSection(first, tabsWithErrors(errors, first)[0])
       return
     }
+    if (tightens(effectiveOf(env ?? {}, resolved), brake, effectiveOf(env ?? {}, overrides))) setAsking(true)
+    else send()
+  }
+  const send = () => {
+    setAsking(false)
     setSaving(true)
     onSave(resolved).then(
       (refused) => {
@@ -707,6 +721,7 @@ export function SettingsDialog({
                 const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)
                 const placeholder = envPlaceholder(env, setting.key)
                 const unused = unusedReason(setting, drafts, env)
+                const waits = env && appliesTomorrow(setting, effectiveOf(env, overrides), brake)
                 return (
                   <div key={setting.key} className="settings-field">
                     <label htmlFor={id} title={setting.hint}>
@@ -761,7 +776,7 @@ export function SettingsDialog({
                       )}
                     </div>
                     <p id={`${id}-note`} className="settings-note">
-                      {error ? <span className="settings-error">{error}</span> : (unused ?? setting.effect)}
+                      {error ? <span className="settings-error">{error}</span> : (unused ?? waits ?? setting.effect)}
                       {setting.kind === 'list' && !error && ' · Empty means none'}
                       {setting.hint && !error && ` · ${setting.hint}`}
                     </p>
@@ -789,6 +804,15 @@ export function SettingsDialog({
           </div>
         </div>
       </DialogBackdrop>
+      {asking && (
+        <ConfirmDialog
+          question="Tighten the Trading Brake?"
+          detail={<p>You can't loosen this until tomorrow.</p>}
+          confirm="Tighten"
+          onConfirm={send}
+          onCancel={() => setAsking(false)}
+        />
+      )}
     </>
   )
 }

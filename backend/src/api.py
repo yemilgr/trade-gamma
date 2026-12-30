@@ -39,7 +39,7 @@ from .config import Config
 from .contracts import INDICES, Contracts, NoHours, UnknownTicker
 from .futures import decimals, is_continuous
 from .ib_conn import IbStatus, IBConnection
-from .kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
+from .kept_state import BACKEND_KEYS, KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES, KeptStateBackup
 from .models import ET, iso_utc
 from .managed_trail import Mode
 from .orders import (
@@ -73,6 +73,7 @@ from .trail_engine import TrailEngine
 from .settings import SettingError, Settings, overrides_of, usable
 from .chain_quotes import ChainQuotes
 from .entry_quote import EntryQuotes
+from .brake import TradingBrake
 from .entry_watch import EntryWatch
 from .internals import Internals
 from .watchlist import WatchlistQuotes
@@ -249,6 +250,7 @@ async def receive_requests(
     internals: Internals,
     loaded_message: Callable[[], dict],
     trails: TrailEngine,
+    brake: TradingBrake,
     logs: LogBuffer,
     on_subscribed: Callable[[list[str]], None] = lambda symbols: None,
 ):
@@ -262,6 +264,7 @@ async def receive_requests(
             if kind == "watch_account":
                 account.add(client)
                 trails.add(client)
+                brake.add(client)
                 continue
             if kind == "watch_loaded":
                 client(loaded_message())
@@ -421,6 +424,11 @@ def create_app(
         trails=lambda: trails.rows(),
     )
     market_clock = MarketClock(contracts, MARKET_CLOCK, now)
+
+    def refuse_growing():
+        orders.refuse_over_daily_loss()
+        brake.refuse_growing()
+
     closer = Closer(
         connection.ib,
         lambda: connection.config.ib_client_id,
@@ -428,7 +436,7 @@ def create_app(
         sleep=sleep,
         reject=lambda trade, code, text: rejections.report(trade, code, text),
         live_unrealized=account.live_unrealized,
-        refuse_open=lambda: orders.refuse_over_daily_loss(),
+        refuse_open=refuse_growing,
         session=market_clock.session,
         price=lambda contract, action: orders.closing_price(contract, action),
         underlying_price=lambda symbol: orders.underlying_price(symbol),
@@ -461,6 +469,8 @@ def create_app(
         level_1=subscriptions.level_1_of,
         session=market_clock.session,
         lines=subscriptions.lines,
+        # The brake is made below, with the journal it reads
+        brake=lambda: brake.refuse_open(),
     )
     loaded = Loaded(lambda: list(scheduler.watchlist), lambda: list(subscriptions.liq_watchlist))
     scheduler = Scheduler(
@@ -540,6 +550,11 @@ def create_app(
 
     loaded.on_change.append(on_loaded)
 
+    # The watch looks at the orders all the time: the pages are told from there
+    def brake_spoils() -> tuple[str, str] | None:
+        brake.refresh()
+        return brake.spoils()
+
     entry_watch = EntryWatch(
         connection.ib,
         lambda: connection.config.ib_client_id,
@@ -549,6 +564,7 @@ def create_app(
         lambda: settings.effective,
         notify_clients,
         sleep=sleep,
+        brake=brake_spoils,
     )
 
     rejections = Rejections(
@@ -592,6 +608,16 @@ def create_app(
         contracts.future_info,
     )
 
+    brake = TradingBrake(
+        connection.ib,
+        trade_journal,
+        store,
+        lambda: settings.effective,
+        now,
+        kept_state_backup.changed,
+    )
+    settings.on_change.append(brake.apply)
+
     # The executions IB sends no event for (TWS's, another client's) are in its answers
     def on_executions():
         fills.catch_up()
@@ -630,6 +656,7 @@ def create_app(
             chain_quotes.interrupt()
             internals.interrupt()
             trails.interrupt()
+            brake.refresh()
         else:
             task = asyncio.create_task(subscriptions.resubscribe())
             resubscribing.add(task)
@@ -647,6 +674,7 @@ def create_app(
             trade_journal.interrupt()
             internals.pause()
             trails.interrupt()
+        brake.refresh()
         notify_clients(status_message(ib_status(), scheduler.market))
 
     def ib_status() -> IbStatus:
@@ -667,6 +695,7 @@ def create_app(
     async def lifespan(app: FastAPI):
         await kept_state_backup.restore()
         await load_settings()
+        await brake.load()
         connection.on_status.append(on_ib_status)
         connection.on_connectivity.append(on_connectivity)
         rejections.start()
@@ -706,6 +735,7 @@ def create_app(
     app.state.loaded = loaded
     app.state.closer = closer
     app.state.trails = trails
+    app.state.brake = brake
     app.state.rejections = rejections
     app.state.subscriptions = subscriptions
     # A day of liquidity is several MB of JSON
@@ -1264,6 +1294,7 @@ def create_app(
         await store.save_kept_state("settings", row)
         notify_kept_state("settings", row, client_id)
         kept_state_backup.changed()
+        await brake.save()
         await refresh(changed)
 
     @app.put("/api/settings", status_code=204, response_model=None)
@@ -1281,13 +1312,14 @@ def create_app(
     @app.get("/api/kept-state")
     async def kept_state():
         """Every key of the kept state that is held, with its value (ADR 0013)."""
-        return await store.kept_state()
+        kept = await store.kept_state()
+        return {key: value for key, value in kept.items() if key not in BACKEND_KEYS}
 
     @app.put("/api/kept-state/{key}", status_code=204, response_model=None)
     async def keep_state(key: str, body: KeptStateWrite):
         """Keep the value under the key, whole. 404 for a key the kept state
         doesn't hold, 413 for a value over MAX_KEPT_STATE_BYTES of JSON."""
-        if key not in KEPT_STATE_KEYS:
+        if key not in KEPT_STATE_KEYS - BACKEND_KEYS:
             return JSONResponse({"error": "Unknown key"}, status_code=404)
         if len(json.dumps(body.value).encode()) > MAX_KEPT_STATE_BYTES:
             return JSONResponse({"error": "Value too large"}, status_code=413)
@@ -1304,7 +1336,7 @@ def create_app(
     @app.delete("/api/kept-state/{key}", status_code=204, response_model=None)
     async def forget_state(key: str, client_id: str | None = None):
         """Forget the key, if it's kept; the other clients are told."""
-        if key not in KEPT_STATE_KEYS:
+        if key not in KEPT_STATE_KEYS - BACKEND_KEYS:
             return JSONResponse({"error": "Unknown key"}, status_code=404)
         if key == "settings":
             # No overrides: the environment's values again
@@ -1465,6 +1497,7 @@ def create_app(
                 internals,
                 loaded.message,
                 trails,
+                brake,
                 logs,
                 lambda symbols: [orders.warm(symbol) for symbol in symbols],
             )
@@ -1487,6 +1520,7 @@ def create_app(
             closed.cancel()
             account.remove(send)
             trails.remove(send)
+            brake.remove(send)
             quotes.unwatch(send)
             entry_quotes.unwatch(send)
             chain_quotes.unwatch(send)

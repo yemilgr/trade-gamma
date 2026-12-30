@@ -404,7 +404,7 @@ Abrir algo que gana si el precio sube (larga) o baja (corta). En acciones y en f
 _Evitar_: comprar, vender, posición (que es el plan dibujado), operación (que es una ejecución de la cinta), trade
 
 **Entrada en espera (Waiting Entry)**:
-Una Apertura enviada desde una posición dibujada que todavía no se ha ejecutado, porque espera a que el precio del subyacente toque la entrada del dibujo. Toma de él sus precios al enviarse y desde entonces es independiente: mover o borrar el dibujo no la cambia. Caduca al final de la sesión y se cancela antes si el precio toca el stop o el objetivo sin haber entrado, o si se alcanza el Límite de pérdida diaria. Hay una como mucho por dibujo. Cerrar una tenencia del mismo contrato no la cancela.
+Una Apertura enviada desde una posición dibujada que todavía no se ha ejecutado, porque espera a que el precio del subyacente toque la entrada del dibujo. Toma de él sus precios al enviarse y desde entonces es independiente: mover o borrar el dibujo no la cambia. Caduca al final de la sesión y se cancela antes si el precio toca el stop o el objetivo sin haber entrado, si se alcanza el Límite de pérdida diaria o si salta el Freno. Hay una como mucho por dibujo. Cerrar una tenencia del mismo contrato no la cancela.
 _Evitar_: posición pendiente, orden del dibujo, Bracket pendiente (que aún no se ha enviado)
 
 **Cierre (Close)**:
@@ -484,6 +484,18 @@ _Evitar_: borrador, orden no transmitida, Posición (que es el plan dibujado)
 **Límite de pérdida diaria (Daily Loss Limit)**:
 El porcentaje del net liquidation que se puede perder en el día. Alcanzado, se rechazan las Aperturas, largas y cortas; también se rechazan si no se puede comprobar. Sin él configurado no se abre nada.
 _Evitar_: stop diario
+
+**Freno (Trading Brake)**:
+Las dos reglas opcionales que rechazan Aperturas por cómo va el día, además del Límite de pérdida diaria: la Pausa por racha y el Máximo de Aperturas. Basta con que salte una. Cuenta todo lo que hace la cuenta conectada en la fecha ET, venga de la app o de TWS. En live, aflojarlo no vale hasta el día siguiente; endurecerlo vale al instante. Nunca bloquea un Cierre.
+_Evitar_: anti-tilt, bloqueo
+
+**Pausa por racha (Losing Streak Pause)**:
+La regla del Freno que rechaza Aperturas durante unos minutos tras varias Idas y vueltas perdedoras seguidas en el día, desde el cierre de la última. Un Scratch ni suma ni corta la racha; solo la corta una ganadora, así que tras la pausa otra pérdida empieza otra. Al empezar cancela las Entradas en espera.
+_Evitar_: cooldown, castigo
+
+**Máximo de Aperturas (Daily Open Limit)**:
+La regla del Freno que rechaza más Aperturas cuando el día ya tiene las permitidas. Cuenta cada orden de entrada con algo ejecutado, también la que añade a una tenencia; una Entrada en espera reserva su hueco mientras espera.
+_Evitar_: límite de operaciones (una operación es una ejecución de la cinta)
 
 **Diario de operaciones (Trading Journal)**:
 El historial de las Idas y vueltas de la cuenta, vengan de la app o de TWS, con sus cifras: cuántas se ganan, su R media y su P&L, también por hora de entrada y por Setup. Las de paper y las de live nunca se suman.

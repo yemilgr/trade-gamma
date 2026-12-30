@@ -1559,6 +1559,8 @@ def test_a_client_that_watches_the_account_is_sent_it_and_each_change(serve, por
         assert ws.receive_json()["net_liquidation"] == 2576.40
         # Its Managed Trails come with it (spec 74)
         assert ws.receive_json() == {"type": "trails", "trails": []}
+        # ... and how its Trading Brake is (spec 80)
+        assert ws.receive_json()["type"] == "brake"
 
         client.portal.call(lambda: ib.set_account_value("CashBalance", "10"))
         assert ws.receive_json()["cash"] == 10

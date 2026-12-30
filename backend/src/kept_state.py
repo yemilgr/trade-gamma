@@ -37,8 +37,11 @@ KEPT_STATE_KEYS = frozenset(
         "companion",
         "internals",
         "journal",
+        "brake",
     }
 )
+# Those the backend writes, and no page may (spec 80)
+BACKEND_KEYS = frozenset({"brake"})
 # The most a value's JSON takes, in bytes
 MAX_KEPT_STATE_BYTES = 256 * 1024
 # Seconds after a write before the file is written, so a burst is one dump

@@ -293,6 +293,7 @@ CREATE TABLE IF NOT EXISTS journal_execution (
   price      REAL NOT NULL,
   commission REAL,
   realized   REAL,
+  perm_id    INTEGER,
   PRIMARY KEY (account, exec_id)
 );
 -- What the account held of a contract when the executions didn't add up to it
@@ -337,7 +338,7 @@ CREATE TABLE IF NOT EXISTS kept_state (
 # The trading journal's tables (`journal_*`), their columns after the account,
 # and the ones a row is known by
 JOURNAL_COLUMNS = {
-    "execution": ("exec_id", "time", "con_id", "contract", "action", "shares", "price", "commission", "realized"),
+    "execution": ("exec_id", "time", "con_id", "contract", "action", "shares", "price", "commission", "realized", "perm_id"),
     "gap": ("time", "con_id", "contract", "quantity"),
     "expiry": ("time", "con_id", "value"),
     "risk": ("trip", "quantity", "dollars"),
@@ -1241,6 +1242,10 @@ class Store:
                         db.commit()
                     if "bench" not in {row[1] for row in db.execute("PRAGMA table_info(companion_call)")}:
                         db.execute("ALTER TABLE companion_call ADD COLUMN bench INTEGER NOT NULL DEFAULT 0")
+                        db.commit()
+                    # A trading journal from before it told the orders apart (spec 80)
+                    if "perm_id" not in {row[1] for row in db.execute("PRAGMA table_info(journal_execution)")}:
+                        db.execute("ALTER TABLE journal_execution ADD COLUMN perm_id INTEGER")
                         db.commit()
                     # A journal from before it measured the management (spec 70)
                     columns = {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}

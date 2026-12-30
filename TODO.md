@@ -29,7 +29,7 @@ Ideas para desarrollar poco a poco. Orden sugerido por impacto sobre esfuerzo: 1
 - [x] **Grupo OCA de las órdenes de protección:** IB rechaza (10327) meter en un grupo una orden viva, así que un stop y un take profit sueltos no conviven; las órdenes nacen agrupadas y la compañera sin grupo se sustituye (spec 38, ADR 0017). Comprobado en PAPER.
 - [x] **Cancelar una orden de protección** desde su pastilla en el gráfico (una ×); hoy un `STP` suelto se cancela desde TWS.
 - [x] **Diario de operaciones:** win rate, R medio y P&L por hora o por setup, a partir de la pestaña Summary. (spec 77, ADR 0038; falta comprobarlo en PAPER)
-- [ ] **Freno anti-tilt:** una pausa tras N pérdidas seguidas o un máximo de Aperturas al día, que complemente el Límite de pérdida diaria. La regla va en el backend, como las demás (ADR 0006), y nunca frena un Cierre.
+- [x] **Freno anti-tilt:** una pausa tras N pérdidas seguidas o un máximo de Aperturas al día, que complemente el Límite de pérdida diaria. La regla va en el backend, como las demás (ADR 0006), y nunca frena un Cierre. (spec 80, ADR 0040; falta comprobarlo en PAPER)
 
 ## Contexto de mercado
 

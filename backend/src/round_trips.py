@@ -24,6 +24,8 @@ class Execution:
     price: float
     commission: float | None = None
     realized: float | None = None
+    # IB's id of the order, the same for all its executions; None if unknown
+    perm_id: int | None = None
 
     @property
     def signed(self) -> float:

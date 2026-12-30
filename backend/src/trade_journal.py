@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
@@ -48,6 +49,16 @@ class SetupChoice(BaseModel):
 
     setup: Setup
     detected: bool = False
+
+
+@dataclass(frozen=True)
+class DayTrade:
+    """A trade closed today, as the Trading Brake looks at it (spec 80)."""
+
+    closed: datetime
+    # Net; None until IB's reports are in
+    pnl: float | None
+    risk: float | None
 
 
 def close_of(day: date) -> datetime:
@@ -90,12 +101,17 @@ class TradeJournal:
         self._risks: dict[str, list[tuple[float, float]]] = {}
         self._setups: dict[str, tuple[str | None, str | None]] = {}
         self._trips: list[RoundTrip] | None = None
+        # What `closed_today` and `opened_today` give, and of which day
+        self._day: tuple[date, list[DayTrade], set[int | str]] | None = None
         # Executions heard, and the order (client, id) of each, by its id
         # without the revision: what links an entry to its Bracket's legs
         self._heard: list[Fill] = []
         self._order_of: dict[str, tuple[int, int]] = {}
         # Whether IB has answered with the day's executions on this connection
         self._answered = False
+        # The executions heard, counted, and up to which they are kept
+        self._hearings = 0
+        self._kept_to = 0
         # What doesn't add up: (held, ours) and since when, by conId
         self._off: dict[int, tuple[tuple[float, float], datetime]] = {}
         # When something IB didn't answer may be asked again, and the tries
@@ -122,7 +138,9 @@ class TradeJournal:
 
     def on_executions(self):
         """IB has answered with the day's executions: none is missing."""
-        self._answered = True
+        if not self._answered:
+            self._answered = True
+            self._hearings += 1
         self.wake()
 
     def interrupt(self):
@@ -132,7 +150,54 @@ class TradeJournal:
 
     def _on_execution(self, trade, fill, *_):
         self._heard.append(fill)
+        self._hearings += 1
         self.wake()
+
+    def current(self) -> bool:
+        """Whether every execution of the day that IB has told of is kept."""
+        return self._answered and self._kept_to == self._hearings and self._here()
+
+    def _here(self) -> bool:
+        """Whether the journal loaded is the connected account's."""
+        return self._account is not None and self._account in self.ib.managedAccounts()[:1]
+
+    def _is_today(self, at: float) -> bool:
+        return datetime.fromtimestamp(at, ET).date() == self.now().astimezone(ET).date()
+
+    def closed_today(self) -> list[DayTrade]:
+        """The trades closed today, by their close; not the incomplete ones,
+        whose P&L will never be known."""
+        return self._of_today()[0]
+
+    def opened_today(self) -> set[int | str]:
+        """The orders that have entered something today, adding to what was
+        held too: by IB's id, or by the execution's where it isn't known."""
+        return self._of_today()[1]
+
+    def _of_today(self) -> tuple[list[DayTrade], set[int | str]]:
+        if not self._here():
+            return [], set()
+        today = self.now().astimezone(ET).date()
+        if self._day is None or self._day[0] != today:
+            self._day = (today, self._closed_today(), self._opened_today())
+        return self._day[1:]
+
+    def _closed_today(self) -> list[DayTrade]:
+        closed = [t for t in self._all() if t.closed and not t.incomplete and self._is_today(t.closed)]
+        trades = []
+        for trip in sorted(closed, key=lambda t: t.closed or 0):
+            told_as = self._told(trip)
+            closed_at = datetime.fromtimestamp(trip.closed or 0, ET)
+            trades.append(DayTrade(closed_at, told_as["pnl"], told_as["risk"]))
+        return trades
+
+    def _opened_today(self) -> set[int | str]:
+        entered = {entry.removesuffix(":r") for trip in self._all() for entry, _, _ in trip.entries}
+        return {
+            execution.perm_id or base
+            for execution in self._executions.values()
+            if self._is_today(execution.time) and (base := revision_of(execution.exec_id)[0]) in entered
+        }
 
     async def told(self) -> dict:
         """The trades of the connected account, or of the last one connected;
@@ -201,7 +266,7 @@ class TradeJournal:
         self._setups = {trip: (detected, chosen) for trip, detected, chosen in kept["setup"]}
         self._off.clear()
         self._again.clear()
-        self._trips = None
+        self._trips = self._day = None
         self._account = connected
 
     def _all(self) -> list[RoundTrip]:
@@ -210,7 +275,7 @@ class TradeJournal:
         return self._trips
 
     def _touch(self):
-        self._trips = None
+        self._trips = self._day = None
         self._changed = True
 
     def _told(self, trip: RoundTrip) -> dict:
@@ -223,6 +288,7 @@ class TradeJournal:
         """Keep the executions not kept yet, and the reports that came since."""
         assert self._account is not None
         heard, self._heard = self._heard, []
+        hearings = self._hearings
         for fill in [*self.ib.fills(), *heard]:
             execution = fill.execution
             if execution.acctNumber not in ("", self._account) or fill.contract.secType in SKIPPED:
@@ -233,20 +299,27 @@ class TradeJournal:
             # A report with no execution id hasn't come yet
             reported = bool(report and report.execId)
             kept = self._executions.get(execution.execId)
-            if kept is not None and (kept.realized is not None or not reported):
+            perm_id = execution.permId or (kept.perm_id if kept else None)
+            if (
+                kept is not None
+                and (kept.realized is not None or not reported)
+                and kept.perm_id == perm_id
+            ):
                 continue
             row = kept or self._execution(fill)
             row = Execution(
                 row.exec_id, row.time, row.con_id, row.contract, row.action, row.shares, row.price,
-                _number(report.commission) if reported else None,
-                _number(report.realizedPNL) if reported else None,
+                _number(report.commission) if reported else row.commission,
+                _number(report.realizedPNL) if reported else row.realized,
+                perm_id,
             )  # fmt: skip
             await self.store.save_journal(
                 "execution", self._account, row.exec_id, row.time, row.con_id, json.dumps(row.contract),
-                row.action, row.shares, row.price, row.commission, row.realized,
+                row.action, row.shares, row.price, row.commission, row.realized, row.perm_id,
             )  # fmt: skip
             self._executions[row.exec_id] = row
             self._touch()
+        self._kept_to = hearings
 
     def _execution(self, fill: Fill) -> Execution:
         execution, contract = fill.execution, fill.contract
@@ -290,6 +363,7 @@ class TradeJournal:
             dollars = round(loss * missing, 4)
             await self.store.save_journal("risk", self._account, trip.id, missing, dollars)
             self._risks.setdefault(trip.id, []).append((missing, dollars))
+            self._day = None
             self._changed = True
 
     def _last_order(self, trip: RoundTrip) -> tuple[int, int] | None:

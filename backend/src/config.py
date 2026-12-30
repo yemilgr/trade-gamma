@@ -75,6 +75,9 @@ OPT_SELECTIONS = ("auto", "manual")
 ORDER_TICKETS = ("dialog", "chart")
 # What `order_outside_rth_offset_percent` may be
 OFFSET_PERCENT_MIN, OFFSET_PERCENT_MAX = 0.05, 10
+# The highest losing streak and most Opens a day, and the longest pause, a day
+BRAKE_MOST = 1000
+BRAKE_PAUSE_MOST = 1440
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,11 @@ class Config:
     order_type: str = "LMT"
     order_sl_percent: float | None = None
     order_tp_percent: float | None = None
+    # The Trading Brake (spec 80): the losses in a row that pause the Opens, for
+    # how long, and the most Opens a day. None switches a rule off
+    brake_losing_streak: int | None = None
+    brake_pause_minutes: int = 30
+    brake_max_opens: int | None = None
     # The shares' only (spec 51): the % of net liquidation a blank quantity
     # risks at the stop, and the take profit as that many stop distances
     order_risk_percent: float | None = None
@@ -208,6 +216,21 @@ class Config:
             "setting",
             "ignored",
         )
+        streak, pause, max_opens = (
+            _env_cap(
+                name,
+                lambda n, most=most: n == int(n) and 1 <= n <= most,
+                f"a whole number from 1 to {most}",
+                warnings,
+                "setting",
+                then,
+            )
+            for name, most, then in (
+                ("BRAKE_LOSING_STREAK", BRAKE_MOST, "disabled"),
+                ("BRAKE_PAUSE_MINUTES", BRAKE_PAUSE_MOST, "ignored"),
+                ("BRAKE_MAX_OPENS", BRAKE_MOST, "disabled"),
+            )
+        )
         return cls(
             ib_host=os.getenv("IB_HOST", cls.ib_host),
             ib_client_id=_env_number("IB_CLIENT_ID", cls.ib_client_id),
@@ -225,6 +248,9 @@ class Config:
             liq_sample_seconds=_env_number("LIQ_SAMPLE_SECONDS", cls.liq_sample_seconds),
             order_budget_percent=_env_optional_number("ORDER_BUDGET_PERCENT"),
             daily_loss_percent=_env_optional_number("DAILY_LOSS_PERCENT"),
+            brake_losing_streak=None if streak is None else int(streak),
+            brake_pause_minutes=cls.brake_pause_minutes if pause is None else int(pause),
+            brake_max_opens=None if max_opens is None else int(max_opens),
             order_type=_env_choice("ORDER_TYPE", ORDER_TYPES, cls.order_type),
             order_sl_percent=_env_optional_number("ORDER_SL_PERCENT"),
             order_tp_percent=_env_optional_number("ORDER_TP_PERCENT"),

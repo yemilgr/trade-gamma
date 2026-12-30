@@ -743,6 +743,7 @@ class Orders:
         level_1: Callable[[Contract], Ticker | None] = lambda contract: None,
         session: Callable[[], Awaitable[Session]] | None = None,
         lines: Level1Lines | None = None,
+        brake: Callable[[], None] = lambda: None,
     ):
         self.ib = ib
         self.contracts = contracts
@@ -756,6 +757,8 @@ class Orders:
         self._level_1 = level_1
         # The market's session (`MarketClock.session`), regular hours without it
         self._session = session
+        # Raises while the Trading Brake refuses Opens (spec 80)
+        self._brake = brake
         # How expensive each underlying's options are, for the IV filter
         self._iv = IvHistory(ib, now=now)
         # What a contract of a future ties up (spec 72)
@@ -845,6 +848,8 @@ class Orders:
             if request.entry_price is not None and request.entry_side is None:
                 raise Refused("A waiting entry is sent as previewed: preview it first")
             plan = await self._plan(request, message)
+            # A trade may have closed while it was planned
+            self._brake()
             timing.planned()
             if math_line := plan.risk_math():
                 log.info("%s %s: %s", plan.symbol, request.option or plan.side, math_line)
@@ -917,6 +922,7 @@ class Orders:
             raise Refused(f"{symbol} is an index: it has no shares to open")
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
+        self._brake()
         self._opposite(symbol, 1 if request.side == "long" else -1, request.side, message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
@@ -999,6 +1005,7 @@ class Orders:
             now_on = month_name(root, info.contract_month)
             raise Refused(f"{symbol} rolled to {now_on}: nothing sent, start the Open again")
         self._daily_loss(config, message)
+        self._brake()
         self._opposite_future(symbol, root, request.side, message)
         if request.quantity is not None and request.quantity <= 0:
             raise Refused(f"Quantity must be positive (got {request.quantity})")
@@ -1297,6 +1304,7 @@ class Orders:
         assert request.option is not None
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
+        self._brake()
         # A call bets on the underlying rising, a put on it falling
         way = 1 if request.option == "call" else -1
         self._opposite(symbol, way, f"a {request.option}", message, long_options_ok=True)
@@ -1651,6 +1659,7 @@ class Orders:
             return {"selection": "auto"}
         contract = await self.contracts.underlying(symbol)
         self._daily_loss(config, message)
+        self._brake()
         try:
             criteria = criteria_of(config)
         except ValueError as error:

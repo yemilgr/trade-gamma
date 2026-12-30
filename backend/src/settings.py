@@ -11,6 +11,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .config import (
+    BRAKE_MOST,
+    BRAKE_PAUSE_MOST,
     OFFSET_PERCENT_MAX,
     OFFSET_PERCENT_MIN,
     OPT_SELECTIONS,
@@ -35,7 +37,7 @@ class SettingError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    kind: str  # text, int, float, tickers, level, optional, choice, bool
+    kind: str  # text, int, float, tickers, level, optional, optional_int, choice, bool
     low: float = 0
     high: float = 0
     # An optional number: low itself isn't valid; None (clearing it) always is
@@ -63,6 +65,10 @@ FIELDS: dict[str, Field] = {
     # Trading (spec 25)
     "order_budget_percent": Field("optional", 0, 100, exclusive_low=True),
     "daily_loss_percent": Field("optional", 0, 100, exclusive_low=True),
+    # The Trading Brake (spec 80)
+    "brake_losing_streak": Field("optional_int", 1, BRAKE_MOST),
+    "brake_pause_minutes": Field("int", 1, BRAKE_PAUSE_MOST),
+    "brake_max_opens": Field("optional_int", 1, BRAKE_MOST),
     "order_type": Field("choice", choices=ORDER_TYPES),
     "order_sl_percent": Field("optional", 0, 100),
     "order_tp_percent": Field("optional", 0, 100),
@@ -106,17 +112,17 @@ def _number(name: str, field: Field, value: Any):
         raise SettingError(name, f"{name} must be a number")
     if not math.isfinite(value):
         raise SettingError(name, f"{name} must be a finite number")
-    if field.kind == "int" and value != int(value):
+    if field.kind in ("int", "optional_int") and value != int(value):
         raise SettingError(name, f"{name} must be a whole number")
     if not field.low <= value <= field.high:
         raise SettingError(name, f"{name} must be between {field.low:g} and {field.high:g}")
-    return int(value) if field.kind == "int" else value
+    return int(value) if field.kind in ("int", "optional_int") else value
 
 
 def _valid(name: str, field: Field, value: Any):
     if field.kind in ("int", "float"):
         return _number(name, field, value)
-    if field.kind == "optional":
+    if field.kind in ("optional", "optional_int"):
         if value is None:
             return None
         number = _number(name, field, value)

@@ -9,7 +9,7 @@ import time
 from conftest import warnings
 
 from src import kept_state
-from src.kept_state import KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES
+from src.kept_state import BACKEND_KEYS, KEPT_STATE_KEYS, MAX_KEPT_STATE_BYTES
 from src.store import Store
 
 
@@ -55,12 +55,16 @@ def test_an_unknown_key_is_a_404_and_nothing_is_kept(serve, ports):
 
 
 def test_every_key_of_the_spec_is_accepted(serve, ports):
-    assert len(KEPT_STATE_KEYS) == 22
+    assert len(KEPT_STATE_KEYS) == 23
+    pages = KEPT_STATE_KEYS - BACKEND_KEYS
     with serve(ports.free()) as client:
-        for key in KEPT_STATE_KEYS:
+        for key in pages:
             value = {"version": 1, "overrides": {}} if key == "settings" else 1
             assert put(client, key, value).status_code == 204
-        assert set(client.get("/api/kept-state").json()) == KEPT_STATE_KEYS
+        assert set(client.get("/api/kept-state").json()) == pages
+        # The brake's rules in force are the backend's own (spec 80)
+        assert put(client, "brake", {}).status_code == 404
+        assert client.delete("/api/kept-state/brake").status_code == 404
 
 
 def test_a_value_over_the_cap_is_a_413_and_the_old_one_stays(serve, ports):
