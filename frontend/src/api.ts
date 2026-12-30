@@ -20,6 +20,7 @@ import type {
 import type { ProtectRequest } from './protectiveOrders.ts'
 import type { Drawing } from './drawings.ts'
 import type { FillMark } from './fillMarks.ts'
+import type { JournalCapital, Movement } from './performanceCurve.ts'
 import type { TradeSetup, TradingJournal } from './tradeJournal.ts'
 import type { Change } from './drawingsSync.ts'
 import type { WatchlistChange } from './watchlist.ts'
@@ -231,6 +232,16 @@ export async function fetchFillMarks(): Promise<FillMark[]> {
 /** The connected account's trades, flat to flat (spec 77). */
 export function fetchTradingJournal(): Promise<TradingJournal> {
   return get('/api/trading-journal')
+}
+
+/** The capital the user entered for the connected account (spec 82). */
+export function fetchJournalCapital(): Promise<JournalCapital> {
+  return get('/api/trading-journal/capital')
+}
+
+/** Keep it, in place of what there was. */
+export function saveJournalCapital(mode: 'paper' | 'live', starting: number, movements: Movement[]): Promise<void> {
+  return write('PUT', '/api/trading-journal/capital', { mode, starting, movements })
 }
 
 /** A trade's setup: the user's, or with `detected` what the detectors found. */

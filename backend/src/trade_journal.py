@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from ib_async import IB, Contract, Fill
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .account import TRAIL_TYPES, _contract_fields, _number
 from .contracts import FutureInfo
@@ -49,6 +49,27 @@ class SetupChoice(BaseModel):
 
     setup: Setup
     detected: bool = False
+
+
+class Movement(BaseModel):
+    """A deposit (over 0) or a withdrawal (under 0), in dollars, as its day starts."""
+
+    date: date
+    amount: float = Field(allow_inf_nan=False)
+
+
+class Capital(BaseModel):
+    """What the user says the account had as the journal began, and what has
+    moved in and out since (spec 82)."""
+
+    # Of the account the page shows: another may have connected meanwhile
+    mode: Literal["paper", "live"]
+    starting: float = Field(gt=0, allow_inf_nan=False)
+    movements: list[Movement] = Field(default=[], max_length=1000)
+
+
+class CapitalRefused(ValueError):
+    """The capital entered can't be: why."""
 
 
 @dataclass(frozen=True)
@@ -100,6 +121,8 @@ class TradeJournal:
         self._expiries: list[Expiry] = []
         self._risks: dict[str, list[tuple[float, float]]] = {}
         self._setups: dict[str, tuple[str | None, str | None]] = {}
+        # What the user says it had at the start, and its movements
+        self._capital: tuple[float, list[Movement]] | None = None
         self._trips: list[RoundTrip] | None = None
         # What `closed_today` and `opened_today` give, and of which day
         self._day: tuple[date, list[DayTrade], set[int | str]] | None = None
@@ -205,8 +228,69 @@ class TradeJournal:
         async with self._lock:
             await self._load()
             trips = [self._told(trip) for trip in self._all()]
-        mode = None if self._account is None else "paper" if self._account.startswith("D") else "live"
-        return {"mode": mode, "trades": trips}
+        return {"mode": self._mode(), "trades": trips}
+
+    def _mode(self) -> Literal["paper", "live"] | None:
+        return None if self._account is None else "paper" if self._account.startswith("D") else "live"
+
+    async def capital(self) -> dict:
+        """The capital the user entered for the account (`starting` None with
+        none), the journal's first day, which movements can't be before, and
+        the starting capital proposed."""
+        async with self._lock:
+            await self._load()
+            starting, movements = self._capital or (None, [])
+            first = self._first_day()
+            return {
+                "mode": self._mode(),
+                "first_day": first and first.isoformat(),
+                "starting": starting,
+                "movements": [movement.model_dump(mode="json") for movement in movements],
+                "proposed": self._proposed(),
+            }
+
+    async def set_capital(self, capital: Capital):
+        """Keep the account's capital, in place of what it had. Raises
+        CapitalRefused."""
+        async with self._lock:
+            await self._load()
+            if self._account is None or self._mode() != capital.mode:
+                raise CapitalRefused("Another account is connected: open the journal again")
+            first, today = self._first_day(), self.now().astimezone(ET).date()
+            for movement in capital.movements:
+                if movement.amount == 0:
+                    raise CapitalRefused("The amount must be over 0")
+                if movement.date > today:
+                    raise CapitalRefused("A deposit or withdrawal can't be in the future")
+                if first is None or movement.date < first:
+                    raise CapitalRefused(
+                        "Nothing before the journal's first day: it is part of the starting capital"
+                    )
+            movements = sorted(capital.movements, key=lambda movement: movement.date)
+            rows = json.dumps([[movement.date.isoformat(), movement.amount] for movement in movements])
+            await self.store.save_journal("capital", self._account, capital.starting, rows)
+            self._capital = (capital.starting, movements)
+        self.notify({"type": "trading_journal"})
+
+    def _first_day(self) -> date | None:
+        """The ET date of the first thing the journal knows of; None while empty."""
+        times = [*(e.time for e in self._executions.values()), *(gap.time for gap in self._gaps)]
+        return datetime.fromtimestamp(min(times), ET).date() if times else None
+
+    def _proposed(self) -> float | None:
+        """What the account had as the journal began, had nothing moved in or
+        out: its net liquidation less the journal's P&L and what is open. None
+        if IB hasn't told all of it."""
+        message = self.account()
+        if not message or not message["available"] or message["stale"] or message["account"] != self._account:
+            return None
+        amounts = [row["unrealized"] for row in message["positions"] if row["qty"]]
+        # What a trade still held has realized is in the net liquidation too
+        amounts += [trip.pnl for trip in self._all() if not trip.incomplete]
+        if message["net_liquidation"] is None or None in amounts:
+            return None
+        proposed = round(message["net_liquidation"] - sum(amounts), 2)
+        return proposed if proposed > 0 else None
 
     async def set_setup(self, trip_id: str, choice: SetupChoice) -> bool:
         """Keep a trade's setup, and whether there is such a trade. One
@@ -264,6 +348,9 @@ class TradeJournal:
         for trip, quantity, dollars in kept["risk"]:
             self._risks.setdefault(trip, []).append((quantity, dollars))
         self._setups = {trip: (detected, chosen) for trip, detected, chosen in kept["setup"]}
+        self._capital = None
+        for starting, movements in kept["capital"]:
+            self._capital = (starting, [Movement(date=day, amount=amount) for day, amount in json.loads(movements)])
         self._off.clear()
         self._again.clear()
         self._trips = self._day = None

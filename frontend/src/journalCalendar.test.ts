@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { dayNote, journalMonth, loadJournalView, monthRange, saveJournalView } from './journalCalendar.ts'
+import {
+  dayNote,
+  journalMonth,
+  loadJournalView,
+  loadPerformanceLook,
+  monthRange,
+  saveJournalView,
+  savePerformanceLook,
+} from './journalCalendar.ts'
 import { prefs } from './prefs.ts'
 import type { JournalTrade } from './tradeJournal.ts'
 
@@ -131,6 +139,20 @@ describe('the view kept', () => {
     saveJournalView('calendar')
     expect(loadJournalView()).toBe('calendar')
     prefs.set('journal', { version: 1, view: 'year' })
+    expect(loadJournalView()).toBe('list')
+  })
+})
+
+describe('the performance look', () => {
+  afterEach(() => prefs.remove('journal'))
+
+  it('is in percent with both indexes, and is kept beside the view', () => {
+    expect(loadPerformanceLook()).toEqual({ unit: 'percent', indexes: ['SPY', 'QQQ'] })
+    saveJournalView('performance')
+    savePerformanceLook({ unit: 'dollars', indexes: [] })
+    expect(loadPerformanceLook()).toEqual({ unit: 'dollars', indexes: [] })
+    saveJournalView('list')
+    expect(loadPerformanceLook().unit).toBe('dollars')
     expect(loadJournalView()).toBe('list')
   })
 })

@@ -327,6 +327,14 @@ CREATE TABLE IF NOT EXISTS journal_setup (
   chosen   TEXT,
   PRIMARY KEY (account, trip)
 );
+-- The capital the user entered (spec 82, ADR 0041): what the account had as the
+-- journal began, and movements, the JSON of its deposits (over 0) and
+-- withdrawals (under 0), [[date, amount]], oldest first
+CREATE TABLE IF NOT EXISTS journal_capital (
+  account   TEXT PRIMARY KEY,
+  starting  REAL NOT NULL,
+  movements TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kept_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -343,8 +351,10 @@ JOURNAL_COLUMNS = {
     "expiry": ("time", "con_id", "value"),
     "risk": ("trip", "quantity", "dollars"),
     "setup": ("trip", "detected", "chosen"),
+    "capital": ("starting", "movements"),
 }
-JOURNAL_KEYS = {"execution": ("exec_id",), "expiry": ("con_id",), "setup": ("trip",)}
+# With none, a row is only ever added; the capital is one row an account
+JOURNAL_KEYS = {"execution": ("exec_id",), "expiry": ("con_id",), "setup": ("trip",), "capital": ()}
 
 
 # The recommendation table's columns added by spec 70
@@ -955,11 +965,10 @@ class Store:
         columns = JOURNAL_COLUMNS[table]
         keys = JOURNAL_KEYS.get(table)
         # Updated and not replaced, so an execution keeps its place
-        rest = [column for column in columns if keys and column not in keys]
         conflict = (
-            f" ON CONFLICT (account, {', '.join(keys)}) DO UPDATE SET "
-            + ", ".join(f"{column} = excluded.{column}" for column in rest)
-            if keys
+            f" ON CONFLICT ({', '.join(('account', *keys))}) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in columns if column not in keys)
+            if keys is not None
             else ""
         )
         with closing(self._connect()) as db, db:

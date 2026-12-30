@@ -237,3 +237,61 @@ def test_an_underlying_stop_risks_what_the_open_reckoned_or_its_delta_by_the_dis
         return found[0]["risk"]
 
     assert asyncio.run(asyncio.wait_for(run(), 3)) == risk
+
+
+CAPITAL = "/api/trading-journal/capital"
+
+
+def put(api, starting=10_000, movements=(), mode="paper"):
+    body = {"mode": mode, "starting": starting, "movements": [{"date": d, "amount": a} for d, a in movements]}
+    return api.put(CAPITAL, json=body)
+
+
+def test_the_capital_entered_is_kept_whole_by_account(serve, ports, ib):
+    ib.accounts = ["DU815011"]
+    port = ports.listen()
+    today, yesterday = (day.date().isoformat() for day in (NOW, NOW - timedelta(days=1)))
+    with serve(port) as api:
+        heard(api, ib, fill(SPY, "a.1.01", "BOT", 10, 600, at=NOW - timedelta(days=1)))
+        wait_for(lambda: trades(api))
+        assert api.get(CAPITAL).json()["starting"] is None
+        assert put(api, 9_000, [(today, 1)]).status_code == 204
+        assert put(api, 10_000, [(today, -500), (yesterday, 9_000)]).status_code == 204
+    with serve(port) as api:
+        wait_for(lambda: trades(api))
+        kept = api.get(CAPITAL).json()
+    assert (kept["starting"], kept["first_day"]) == (10_000, yesterday)
+    # Oldest first
+    assert kept["movements"] == [{"date": yesterday, "amount": 9_000}, {"date": today, "amount": -500}]
+
+    ib.accounts = ["U815011"]
+    with serve(port) as api:
+        live = wait_for(lambda: (found := api.get(CAPITAL).json())["mode"] == "live" and found)
+        assert (live["starting"], live["movements"]) == (None, [])
+        # A page that still shows the paper account's
+        assert put(api).status_code == 409
+
+
+def test_a_movement_out_of_the_journals_days_is_refused(api, ib):
+    today = NOW.date().isoformat()
+    # The journal is empty: there is no first day
+    assert put(api, movements=[(today, 100)]).status_code == 409
+    heard(api, ib, fill(SPY, "a.1.01", "BOT", 10, 600))
+    wait_for(lambda: trades(api))
+
+    for day in (NOW - timedelta(days=1), NOW + timedelta(days=1)):
+        assert put(api, movements=[(day.date().isoformat(), 100)]).status_code == 409
+    assert put(api, movements=[(today, 0)]).status_code == 409
+    assert put(api, starting=0).status_code == 422
+    assert api.get(CAPITAL).json()["starting"] is None
+    assert put(api, movements=[(today, 100)]).status_code == 204
+
+
+def test_the_starting_capital_proposed_is_without_the_journals_pnl(api, ib):
+    assert api.get(CAPITAL).json()["proposed"] is None
+    heard(api, ib, fill(SPY, "a.1.01", "BOT", 10, 600), fill(SPY, "a.2.01", "SLD", 10, 601, realized=8))
+    wait_for(lambda: [t for t in trades(api) if t["closed"]])
+
+    api.portal.call(lambda: ib.set_account_value("NetLiquidationByCurrency", "1008"))
+
+    wait_for(lambda: api.get(CAPITAL).json()["proposed"] == 1000)

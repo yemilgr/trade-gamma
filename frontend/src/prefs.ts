@@ -30,7 +30,7 @@ export const KEPT_KEYS = [
   'companion', // companion.ts: whether its panel is open, its width and the voice that reads its cards
   'internals', // mis.ts: the market of the Market Internals Score and whether its components have lines
   'pnl-flash', // pnlFlash.ts: whether a holding's row and charts flash at steps of its P&L, and the steps
-  'journal', // journalCalendar.ts: the trading journal's view last used
+  'journal', // journalCalendar.ts: the trading journal's view last used, and its performance curve's unit and indexes
 ] as const
 
 export type KeptKey = (typeof KEPT_KEYS)[number]

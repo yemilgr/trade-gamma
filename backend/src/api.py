@@ -66,7 +66,7 @@ from .search import Search
 from .spot import NotSubscribed
 from .store import Store
 from .streams import Listener
-from .trade_journal import SetupChoice, TradeJournal
+from .trade_journal import Capital, CapitalRefused, SetupChoice, TradeJournal
 from .subscriptions import Subscriptions
 from .trail_candles import TrailCandles
 from .trail_engine import TrailEngine
@@ -1029,6 +1029,21 @@ def create_app(
         """A trade's setup: the user's, or with `detected` the page's."""
         if not await trade_journal.set_setup(trade_id, choice):
             return JSONResponse({"error": "No such trade"}, status_code=404)
+
+    @app.get("/api/trading-journal/capital")
+    async def get_journal_capital():
+        """The capital the user entered for the connected account (spec 82,
+        ADR 0041): `{mode, first_day, starting, movements, proposed}`,
+        `starting` null with none entered."""
+        return await trade_journal.capital()
+
+    @app.put("/api/trading-journal/capital", status_code=204, response_model=None)
+    async def set_journal_capital(capital: Capital):
+        """Keep it, whole; 409 with the reason if it can't be."""
+        try:
+            await trade_journal.set_capital(capital)
+        except CapitalRefused as error:
+            return JSONResponse({"error": str(error)}, status_code=409)
 
     @app.post("/api/orders/preview")
     async def preview_order(request: OpenRequest):

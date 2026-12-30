@@ -1,27 +1,48 @@
 // The trading journal's calendar (spec 78): a month's days with the figures of
-// the trades closed on each, and its weeks' totals; and the view last used.
-// Pure but for loadJournalView and saveJournalView.
+// the trades closed on each, and its weeks' totals; and what is kept of the
+// journal's look. Pure but for the load… and save… functions.
 
 import { pnlTone } from './account.ts'
+import { INDEX_IDS, type IndexId, type Unit } from './performanceCurve.ts'
 import { prefs } from './prefs.ts'
 import { dateET, isWeekend, monthGrid } from './time.ts'
 import { closeDate, figuresOf, type Figures, type JournalTrade } from './tradeJournal.ts'
 
-export const JOURNAL_VIEWS = { list: 'List', calendar: 'Calendar' } as const
+export const JOURNAL_VIEWS = { list: 'List', calendar: 'Calendar', performance: 'Performance' } as const
 export type JournalView = keyof typeof JOURNAL_VIEWS
 
 // The kept state's key (ADR 0013)
 const KEY = 'journal'
 
+function kept(): Record<string, unknown> {
+  const value = prefs.get(KEY)
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
 /** The view last used; the list with none kept. */
 export function loadJournalView(): JournalView {
-  const kept = prefs.get(KEY)
-  const { view } = (kept && typeof kept === 'object' ? kept : {}) as Record<string, unknown>
-  return view === 'calendar' ? 'calendar' : 'list'
+  const { view } = kept()
+  return view === 'calendar' || view === 'performance' ? view : 'list'
 }
 
 export function saveJournalView(view: JournalView): void {
-  prefs.set(KEY, { version: 1, view })
+  prefs.set(KEY, { ...kept(), version: 1, view })
+}
+
+// How the performance curve is seen (spec 82)
+export type PerformanceLook = { unit: Unit; indexes: IndexId[] }
+
+/** The unit and the indexes last seen; in percent with them all if none is kept. */
+export function loadPerformanceLook(): PerformanceLook {
+  const { unit, indexes } = kept()
+  return {
+    unit: unit === 'dollars' ? 'dollars' : 'percent',
+    indexes: Array.isArray(indexes) ? INDEX_IDS.filter((id) => indexes.includes(id)) : INDEX_IDS,
+  }
+}
+
+export function savePerformanceLook({ unit, indexes }: PerformanceLook): void {
+  prefs.set(KEY, { view: loadJournalView(), ...kept(), version: 1, unit, indexes })
 }
 
 export type JournalDay = {

@@ -1,6 +1,6 @@
 # 38. The trading journal keeps the account's executions
 
-Date: 2026-12-29 · Status: accepted; narrows 0003, and 0008 and 0012, whose retention still holds for the fill marks
+Date: 2026-12-29 · Status: accepted; narrows 0003, and 0008 and 0012, whose retention still holds for the fill marks; narrowed by 0041 (the capital the user enters is kept)
 
 ## Context
 

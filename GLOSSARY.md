@@ -517,6 +517,22 @@ _Evitar_: Riesgo (que es el porcentaje que dimensiona una Apertura), R:R (que es
 Una Ida y vuelta que ni gana ni pierde: su P&L neto queda a 0,1R o menos de cero o, sin R, es cero. No cuenta en el porcentaje de ganadoras.
 _Evitar_: break-even (que es un stop en el precio medio)
 
+**Curva de rendimiento (Performance)**:
+El P&L neto realizado de las Idas y vueltas, acumulado por la fecha ET de su cierre, en dólares o en porcentaje del capital. En porcentaje encadena lo que rinde cada día sobre el capital con que empieza, así que un Movimiento de capital no cuenta como ganancia ni pérdida. No incluye lo que sigue abierto.
+_Evitar_: curva de equity, curva de saldo (que incluirían lo abierto)
+
+**Capital inicial (Starting capital)**:
+El dinero de la cuenta al empezar el Diario de operaciones, escrito por el usuario. Cada cuenta tiene el suyo.
+_Evitar_: saldo, liquidación neta (que son los que da IB), Presupuesto
+
+**Movimiento de capital**:
+Un depósito o una retirada de la cuenta, con su fecha, escrito por el usuario. Cuenta desde el inicio de ese día.
+_Evitar_: transferencia, aportación
+
+**Índice de referencia**:
+Aquello con lo que se compara la Curva de rendimiento: el S&P 500, por el precio de SPY, o el Nasdaq-100, por el de QQQ, sin dividendos.
+_Evitar_: benchmark, Nasdaq a secas (que puede ser el Composite)
+
 **Rechazo de IB (IB rejection)**:
 El aviso de que IB ha rechazado, después de aceptarla la app, una orden que la app envió (margen insuficiente, por ejemplo). Se muestra fijo en la barra superior hasta que el usuario lo descarta, y solo para órdenes de esta app, no de otras aplicaciones.
 _Evitar_: error de orden, fallo

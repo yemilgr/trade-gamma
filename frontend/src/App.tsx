@@ -2910,6 +2910,8 @@ function App() {
         <JournalDialog
           journal={tradingJournal.journal}
           error={tradingJournal.error}
+          theme={theme}
+          font={font}
           onSetup={tradingJournal.choose}
           onLoad={(target, ownChart) => {
             setJournalOpen(false)

@@ -244,7 +244,8 @@ export function journalTarget(trade: JournalTrade, now: Date): RowTarget | null 
 
 const MINUS = '−'
 
-function formatSigned(value: number | null, unit: string): string {
+/** Signed, with two decimals and its unit; `--` with none. */
+export function formatSigned(value: number | null, unit: string): string {
   if (value === null) return '--'
   const rounded = Math.round(value * 100) / 100
   return `${rounded < 0 ? MINUS : '+'}${Math.abs(rounded).toFixed(2)}${unit}`
