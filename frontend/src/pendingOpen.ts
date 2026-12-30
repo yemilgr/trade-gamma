@@ -1,5 +1,5 @@
-// The pending Open (spec 67): an Open of shares, or of an index future (spec 72),
-// adjusted on its chart and sent with Transmit. Nothing of it exists at IB, there is one thing pending at a
+// The pending Open (spec 67): an Open of shares, of an index future (spec 72), or of
+// options on their underlying's chart (spec 79), adjusted on its chart and sent with Transmit. Nothing of it exists at IB, there is one thing pending at a
 // time, and it sizes and refuses as the Open dialog does (openOrder.ts). Pure:
 // the lines, the bar and the mouse are the chart's.
 
@@ -12,6 +12,7 @@ import {
   percentOf,
   pointsLabel,
   snap,
+  type Distances,
   type LegKind,
   type Remembered,
 } from './bracket.ts'
@@ -34,14 +35,17 @@ import {
   liveProblem,
   openTitle,
   repriced,
+  withLiveOption,
+  withLivePrice,
   type EntryQuote,
   type OpenPreview,
   type OpenRequest,
   type Side,
 } from './openOrder.ts'
+import type { Session } from './marketStatus.ts'
 import { arrivedOn, KINDS, liveClick, NAMES, PREFIXES, type ChartShown, type Click, type Instrument } from './pendingBracket.ts'
 import type { Values } from './settings.ts'
-import type { AccountMessage } from './types.ts'
+import type { AccountMessage, ChainQuotesMessage } from './types.ts'
 
 const TICK = 0.01
 const CHECKING = 'Checking…'
@@ -51,7 +55,7 @@ export const PREVIEW_EVERY_MS = 10_000
 export type PendingOpen = {
   symbol: string
   side: Side
-  // The live entry (ask for a long, bid for a short), null until quoted
+  // The live entry (ask for a long, bid for a short; of options, the underlying's last), null until quoted
   price: number | null
   // The shares typed on the chart, null for the automatic quantity (the Risk's or the Budget's)
   quantity: number | null
@@ -83,9 +87,14 @@ export type PendingOpen = {
   // One of a drawn position (spec 75): it waits at IB for the drawing's entry, and `typed` holds its
   // stop and target. None of its lines is moved here: the drawing is
   drawn?: { id: string; entry: number }
-  // A drawn entry's with options: a call of a long, a put of a short. Its prices are the underlying's
+  // With options: a call of a long, a put of a short. Its prices are the underlying's
   option?: 'call' | 'put'
+  // The live quote of an option's contract, but for a drawn entry's, whose premium is an estimate
+  premium?: Premium | null
 }
+
+/** What an option's contract is quoted at now: the middle, and its delta. */
+export type Premium = { con_id: number; mid: number | null; delta: number | null }
 
 // What the bar says of a drawn entry, which IB holds until its price
 const WAITING_NAMES: Partial<Record<OpenPreview['order_type'], string>> = {
@@ -102,7 +111,7 @@ export type NewOpen = {
   distances: Remembered
   // The position it is entered from
   drawn?: Pick<Position, 'id' | 'entry' | 'stop' | 'target'>
-  // With options (of a drawn position)
+  // With options: a call of a long, a put of a short
   option?: boolean
 }
 
@@ -154,12 +163,24 @@ function typedOf(pending: PendingOpen): PendingOpen['typed'] {
 /** A drawing's stop and target as the legs typed. */
 export const legsOf = ({ stop, target }: Pick<Position, 'stop' | 'target'>) => ({ stop, take_profit: target })
 
+/** Whether it buys an option now (spec 79): not one that waits for a drawn entry. */
+export const buysOption = (pending: PendingOpen) => pending.option !== undefined && !pending.drawn
+
 /** What it buys, as its title says: the call or put, else the side. */
 export const kindOf = (pending: PendingOpen) => pending.option ?? pending.side
 
 function requestFor(pending: PendingOpen): OpenRequest {
   const { symbol, side, quantity, month, drawn, option } = pending
   const typed = typedOf(pending)
+  if (option && !drawn)
+    return {
+      symbol,
+      side: 'long',
+      option,
+      quantity,
+      ...(typed.stop === undefined ? {} : { underlying_stop: typed.stop }),
+      ...(typed.take_profit === undefined ? {} : { underlying_target: typed.take_profit }),
+    }
   if (option)
     return {
       symbol,
@@ -262,7 +283,8 @@ export function pollPreview(
 export function livePreview(pending: PendingOpen): OpenPreview | null {
   const { preview, quantity } = pending
   if (preview === null) return null
-  // An option's entry is its premium, estimated by the backend: only a typed quantity changes it here
+  if (buysOption(pending)) return liveOption(pending, preview)
+  // A drawn option's entry is its premium, estimated by the backend: only a typed quantity changes it here
   if (pending.option) return quantity === null ? preview : sizedTo(preview, quantity)
   const typed = typedOf(pending)
   const target = typed.take_profit
@@ -279,6 +301,19 @@ export function livePreview(pending: PendingOpen): OpenPreview | null {
     entryOf(pending) ?? preview.entry,
   )
   return target === undefined ? worked : { ...worked, take_profit: target }
+}
+
+// An option bought now: its premium, its delta and its underlying as they are, with the legs where they were put
+function liveOption(pending: PendingOpen, preview: OpenPreview): OpenPreview {
+  const { quantity, typed, price } = pending
+  const premium = pending.premium?.con_id === preview.option?.con_id ? pending.premium : null
+  const asked: OpenPreview = {
+    ...preview,
+    ...(quantity === null ? {} : { quantity, sized_by: 'typed' as const, cap: null }),
+    underlying_stop: typed.stop ?? null,
+    underlying_target: typed.take_profit ?? null,
+  }
+  return withLiveOption(withLivePrice(asked, premium?.mid ?? null), price, premium?.delta ?? null)
 }
 
 function sizedTo(preview: OpenPreview, quantity: number): OpenPreview {
@@ -315,7 +350,11 @@ export function syncOpen(
   let next = price === null || price === pending.price ? pending : { ...pending, price }
   if (basis !== next.basis) next = outdated({ ...next, basis })
   if (!connected(account) && next.answered !== null) next = outdated(next)
-  if (next.needsStop && next.price !== null && tickOf(next) !== null) next = addLeg({ ...next, needsStop: false }, 'stop')
+  if (next.needsStop && next.price !== null && tickOf(next) !== null) {
+    next = addLeg({ ...next, needsStop: false }, 'stop')
+    // The settings' percents are of the premium: an option's take profit is born beside its stop
+    if (buysOption(next)) next = addLeg(next, 'take_profit')
+  }
   if (next.confirming === null) return next
   const red = openLegs(next).some((leg) => leg.refusal !== null)
   return connected(account) && !red ? next : { ...next, confirming: null }
@@ -338,11 +377,11 @@ export type OpenLeg = {
 }
 
 // The stop loses and the take profit wins: neither goes at the entry or past it
-function sideRefusal(side: Side, kind: LegKind, price: number, entry: number): string | null {
-  const below = (side === 'long') === (kind === 'stop')
+function sideRefusal(pending: PendingOpen, kind: LegKind, price: number, entry: number): string | null {
+  const below = (pending.side === 'long') === (kind === 'stop')
   if (below ? price < entry : price > entry) return null
   const name = NAMES[kind].replace(/^./, (first) => first.toUpperCase())
-  return `${name} ${formatDollars(price)} must be ${below ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${side}`
+  return `${name} ${formatDollars(price)} must be ${below ? 'below' : 'above'} the entry ${formatDollars(entry)} for a ${kindOf(pending)}`
 }
 
 /** The lines of the legs, the stop first. */
@@ -363,9 +402,11 @@ export function openLegs(pending: PendingOpen): OpenLeg[] {
     if (price === null || price === undefined) return []
     const percent = entry === null ? null : percentOf(price, entry)
     const size = priced?.quantity ?? 0
+    const refusal = entry === null ? null : sideRefusal(pending, kind, price, entry)
+    const estimate = buysOption(pending) && refusal === null ? optionResult(live, kind, price) : null
     const result =
       entry === null || size <= 0
-        ? null
+        ? estimate
         : legResult(price, { long: pending.side === 'long', size, multiplier, average: entry, last: entry, tick, option: false })
     // A future's reads in points and dollars, any other's with its percent
     const points = future && entry !== null
@@ -373,18 +414,24 @@ export function openLegs(pending: PendingOpen): OpenLeg[] {
       ? [`${PREFIXES[kind]} ${pointsLabel(price, entry, pending.side === 'long', tick, result)}`]
       : [`${PREFIXES[kind]} ${formatPrice(price)}`]
     if (!points && percent !== null) label.push(formatPercent(percent))
-    if (!points && result !== null) label.push(formatResult(result))
+    if (!points && result !== null) label.push(`${pending.option ? '≈ ' : ''}${formatResult(result)}`)
     if (kind === 'take_profit' && entry !== null && stop != null && stop !== entry)
       label.push(`${Number((Math.abs(price - entry) / Math.abs(entry - stop)).toFixed(1))}R`)
-    const refusal = entry === null ? null : sideRefusal(pending.side, kind, price, entry)
     const removable = removableLeg(pending, kind)
     return [{ kind, price, percent, result, removable, refusal, label: label.join(' · ') }]
   })
 }
 
-// A leg the user added can be removed, but not the stop a future can't go without
+// What an option bought now is estimated to lose at its stop or win at its target, by its delta alone
+function optionResult(live: OpenPreview | null, kind: LegKind, price: number): number | null {
+  if (!live?.option || live.quantity <= 0 || live.spot == null) return null
+  if (kind === 'stop') return live.loss_per_contract == null ? null : -live.quantity * live.loss_per_contract
+  return live.quantity * Math.abs(live.option.delta) * Math.abs(price - live.spot) * 100
+}
+
+// A leg the user added can be removed, but not the stop a future or an option can't go without
 function removableLeg(pending: PendingOpen, kind: LegKind): boolean {
-  return pending.added[kind] === true && !(kind === 'stop' && isContinuous(pending.symbol))
+  return pending.added[kind] === true && !(kind === 'stop' && (pending.option !== undefined || isContinuous(pending.symbol)))
 }
 
 /** The leg at a raw price, on the tick; wherever it is, even on the wrong side of the entry. */
@@ -412,11 +459,12 @@ export function missingLegs(pending: PendingOpen): LegKind[] {
 
 /** Adds a leg there is none of, at the distance kept from the entry. */
 export function addLeg(pending: PendingOpen, kind: LegKind): PendingOpen {
-  const entry = pending.price ?? pending.preview?.entry
+  // An option's preview gives the premium as its entry
+  const entry = pending.price ?? (pending.option ? pending.preview?.spot : pending.preview?.entry)
   const tick = tickOf(pending)
-  if (pending.sending || pending.drawn || entry === undefined || tick === null) return pending
+  if (pending.sending || pending.drawn || entry == null || tick === null) return pending
   if (openLegs(pending).some((leg) => leg.kind === kind)) return pending
-  const distance = pending.distances[distancesKey(false, isContinuous(pending.symbol))][kind] / 100
+  const distance = pending.distances[pending.option ? 'underlying' : distancesKey(false, isContinuous(pending.symbol))][kind] / 100
   // The stop on the losing side of the entry, the take profit on the winning one
   const direction = (kind === 'stop' ? -1 : 1) * (pending.side === 'long' ? 1 : -1)
   return {
@@ -458,15 +506,16 @@ export type OpenBar = {
   future?: FutureBar
   // A drawn entry's alone: the order that waits (null until the backend has said) and what to warn of
   waits?: { order: string | null; warning: string }
-  // A drawn entry with options' alone (null until the backend has said)
+  // An option's alone (null until the backend has said)
   option?: OptionBar | null
 }
 
-/** What an option's bar says besides (spec 75): its values are estimates at the entry. */
+/** What an option's bar says besides: a drawn entry's values are estimates there (spec 75). */
 export type OptionBar = {
   // `Oct 22 · 400 C · Δ 0.30`
   contract: string
-  estimates: string
+  // Its premium: how it is bought now, or what it is estimated to be at a drawn entry
+  premium: string
   loss: string | null
   // Whether the target is sent, and how
   target: string
@@ -503,7 +552,9 @@ function optionBar(pending: PendingOpen, live: OpenPreview | null): OptionBar | 
   const loss = describeLossAtStop(live)
   return {
     contract: describeContract(option),
-    estimates: `≈ ${formatDollars(live.entry)} premium · ≈ Δ ${option.delta.toFixed(2)} at ${formatPrice(live.entry_price ?? entryOf(pending)!)}`,
+    premium: buysOption(pending)
+      ? `Premium ${formatDollars(live.entry)} · ${live.order_type === 'MKT' ? 'market' : 'limit'} order`
+      : `≈ ${formatDollars(live.entry)} premium · ≈ Δ ${option.delta.toFixed(2)} at ${formatPrice(live.entry_price ?? entryOf(pending)!)}`,
     loss,
     target:
       target == null || stop == null
@@ -512,6 +563,10 @@ function optionBar(pending: PendingOpen, live: OpenPreview | null): OptionBar | 
     warnings: describeIv(symbol, live).warnings,
   }
 }
+
+// An option trades, and its stop and target count, in regular hours alone
+const OPTION_WAITS =
+  'Out of regular hours: the order waits for the open, where a gap past the stop would sell what is bought at once'
 
 function waitingFor(live: OpenPreview | null): NonNullable<OpenBar['waits']> {
   if (live?.option) {
@@ -529,6 +584,7 @@ function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: '
   const wrong = openLegs(pending).find((leg) => leg.refusal !== null)
   if (wrong) return wrong.refusal
   const answered = pending.answered === JSON.stringify(requestFor(pending))
+  if (pending.needsStop && pending.option) return `Waiting for the price of ${pending.symbol}`
   // With no price the born stop never comes: IB's reason for that is the backend's refusal
   if (pending.needsStop && !(answered && pending.price === null && pending.refusal !== null)) return CHECKING
   if (!answered) return CHECKING
@@ -541,7 +597,12 @@ function blockedBy(pending: PendingOpen, account: AccountMessage | null, mode: '
 
 export function openBar(
   pending: PendingOpen,
-  { account, mode, quote }: { account: AccountMessage | null; mode: 'paper' | 'live' | null; quote: EntryQuote | null },
+  {
+    account,
+    mode,
+    quote,
+    session = 'open',
+  }: { account: AccountMessage | null; mode: 'paper' | 'live' | null; quote: EntryQuote | null; session?: Session },
 ): OpenBar {
   const live = livePreview(pending)
   const reason = pending.sending ? null : blockedBy(pending, account, mode)
@@ -550,12 +611,12 @@ export function openBar(
     mode,
     quantity: live && live.quantity.toLocaleString('en-US'),
     typed: pending.quantity !== null,
-    cost: live && !future ? `${pending.option ? '≈ ' : ''}${formatDollars(live.cost)}` : null,
+    cost: live && !future ? `${pending.option && pending.drawn ? '≈ ' : ''}${formatDollars(live.cost)}` : null,
     risk: live && describeRisk(live),
     cap: live && describeCap(live),
-    // The quote watched is the ticker's, not the option's
-    bidAsk: describeBidAsk(pending.option ? null : quote),
-    session: live && describeSession(live),
+    // A drawn entry's option isn't quoted
+    bidAsk: describeBidAsk(pending.option && pending.drawn ? null : quote),
+    session: buysOption(pending) ? (session === 'open' ? null : OPTION_WAITS) : live && describeSession(live),
     label: pending.confirming === null ? 'Transmit' : 'Confirm LIVE',
     disabled: pending.sending || reason !== null,
     sending: pending.sending,
@@ -585,7 +646,50 @@ export function transmit(
     if (click === 'wait') return { pending, send: null }
   }
   const side = pending.drawn && { entry_side: pending.preview!.entry_side }
-  return { pending: { ...pending, confirming: null, sending: true }, send: { ...requestFor(pending), ...side } }
+  // The contract on screen, which the ranking could change by now
+  const contract = buysOption(pending) && { con_id: pending.preview!.option!.con_id }
+  return {
+    pending: { ...pending, confirming: null, sending: true },
+    send: { ...requestFor(pending), ...side, ...contract },
+  }
+}
+
+/** The distances from the underlying of the legs of an option sent now, for the next one to start with; null for any other. */
+export function sentDistances(pending: PendingOpen): Partial<Distances> | null {
+  const { price, typed } = pending
+  if (!buysOption(pending) || price === null) return null
+  const percent = (leg: number) => Math.round((Math.abs(leg - price) / price) * 10_000) / 100
+  // Under half a hundredth it would start at the price
+  return Object.fromEntries(
+    Object.entries(typed)
+      .map(([kind, leg]) => [kind, percent(leg)] as const)
+      .filter(([, distance]) => distance > 0),
+  )
+}
+
+/** The chain to quote for an option bought now (`watch_chain_quotes`): its underlying, and its contract once the backend has said it. */
+export function optionWatch(pending: PendingOpen | null): { symbol: string; con_ids: number[] } | null {
+  if (pending === null || !buysOption(pending)) return null
+  const conId = pending.preview?.option?.con_id
+  return { symbol: pending.symbol, con_ids: conId === undefined ? [] : [conId] }
+}
+
+/** The pending Open of an option with its contract's live quote, and that quote for its bar. */
+export function withChainQuotes(
+  pending: PendingOpen,
+  chain: ChainQuotesMessage | null,
+): { pending: PendingOpen; spot: number | null; quote: EntryQuote | null } {
+  if (!buysOption(pending) || chain === null || chain.symbol !== pending.symbol.trim().toUpperCase())
+    return { pending, spot: null, quote: null }
+  const heard = chain.quotes.find((row) => row.con_id === pending.preview?.option?.con_id)
+  if (!heard) return { pending, spot: chain.spot, quote: null }
+  const { con_id, bid, ask, delta } = heard
+  const mid = bid !== null && ask !== null && ask >= bid ? (bid + ask) / 2 : null
+  const quote = { symbol: chain.symbol, con_id, bid, ask, last: null, mid, subscribed: true, stale: chain.stale }
+  const before = pending.premium
+  if (pending.sending || (before?.con_id === con_id && before.mid === mid && before.delta === delta))
+    return { pending, spot: chain.spot, quote }
+  return { pending: { ...pending, premium: { con_id, mid, delta } }, spot: chain.spot, quote }
 }
 
 /** The backend or IB refused it: still there to try again, once previewed anew, but for one `sent` all the same, which is only to discard. */
@@ -649,7 +753,7 @@ export function disarmOpen(pending: PendingOpen): PendingOpen {
 
 /**
  * Whether an Open of shares goes on the chart (the setting `order_ticket`; a
- * future's is `fut_order_ticket`), and whether it starts with a stop added: the
+ * future's is `fut_order_ticket`, an option's `optionTicketOf`), and whether it starts with a stop added: the
  * settings give none and the backend would refuse it, as it does a Risk-sized
  * Open of shares and every future's.
  */
@@ -663,11 +767,19 @@ export function openTicketOf(effective: Values, future = false): { onChart: bool
 }
 
 /**
+ * The same of a Buy Call / Buy Put (`opt_order_ticket`, spec 79), always with a
+ * stop. The dialog has the chain the manual selection picks from.
+ */
+export function optionTicketOf(effective: Values): { onChart: boolean; needsStop: boolean } {
+  return { onChart: effective.opt_order_ticket === 'chart' && effective.opt_selection !== 'manual', needsStop: true }
+}
+
+/**
  * The quote to keep as an Open is started on `symbol`, `watched` being what
  * the pending Open before it quoted. The same watch isn't asked again and the
  * backend sends only changes, so its quote stays; any other is old news.
  */
-export function quoteAfterStart(quote: EntryQuote | null, watched: string | null, symbol: string): EntryQuote | null {
+export function quoteAfterStart<T>(quote: T | null, watched: string | null, symbol: string): T | null {
   return watched === symbol ? quote : null
 }
 

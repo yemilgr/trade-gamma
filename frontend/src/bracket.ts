@@ -25,7 +25,8 @@ export type Context = {
 
 // The distances from the average price a leg starts at, in percent: of loss for the stop, of gain for the take profit
 export type Distances = Record<LegKind, number>
-export type Remembered = { share: Distances; option: Distances; future: Distances }
+// `underlying`: those of an Open of options on its underlying's chart (spec 79), from the underlying's price
+export type Remembered = { share: Distances; option: Distances; future: Distances; underlying: Distances }
 
 const KEY = 'bracket'
 
@@ -34,6 +35,7 @@ export const DEFAULTS: Remembered = {
   option: { stop: 30, take_profit: 50 },
   // A share's would be 1,250 points of NQ
   future: { stop: 0.15, take_profit: 0.3 },
+  underlying: { stop: 0.5, take_profit: 1 },
 }
 
 /** The price on the tick (floats: 2.3 / 0.01 is 229.99999999999997). */
@@ -78,6 +80,7 @@ export function readRemembered(kept: unknown): Remembered {
     share: read(raw.share, DEFAULTS.share),
     option: read(raw.option, DEFAULTS.option),
     future: read(raw.future, DEFAULTS.future),
+    underlying: read(raw.underlying, DEFAULTS.underlying),
   }
 }
 
@@ -92,8 +95,16 @@ export function distancesKey(option: boolean, future: boolean): keyof Remembered
 
 /** Keeps the legs' distances as the ones the next Bracket starts with, for shares, options or futures. */
 export function rememberDistances(option: boolean, distances: Partial<Distances>, future = false) {
+  keep(distancesKey(option, future), distances)
+}
+
+/** The same for an Open of options sent from its underlying's chart (spec 79). */
+export function rememberUnderlying(distances: Partial<Distances>) {
+  keep('underlying', distances)
+}
+
+function keep(key: keyof Remembered, distances: Partial<Distances>) {
   const all = loadRemembered()
-  const key = distancesKey(option, future)
   prefs.set(KEY, { ...all, [key]: { ...all[key], ...distances } })
 }
 

@@ -138,6 +138,9 @@ class Config:
     # The % of net liquidation a blank quantity of options risks (spec 69)
     opt_risk_percent: float | None = None
     opt_selection: str = "auto"
+    # Where Buy Call / Buy Put are set and sent, as `order_ticket` (spec 79);
+    # with the manual selection the page always takes the dialog
+    opt_order_ticket: str = "dialog"
     # The index futures' (spec 72), apart from the shares': unset is off, never
     # theirs
     fut_order_type: str = "LMT"
@@ -237,6 +240,7 @@ class Config:
             opt_tp_percent=_env_optional_number("OPT_TP_PERCENT"),
             opt_risk_percent=opt_risk_percent,
             opt_selection=_env_choice("OPT_SELECTION", OPT_SELECTIONS, cls.opt_selection),
+            opt_order_ticket=_env_choice("OPT_ORDER_TICKET", ORDER_TICKETS, cls.opt_order_ticket),
             fut_order_ticket=_env_choice("FUT_ORDER_TICKET", ORDER_TICKETS, cls.fut_order_ticket),
             fut_order_type=_env_choice("FUT_ORDER_TYPE", ORDER_TYPES, cls.fut_order_type),
             fut_sl_percent=_env_optional_number("FUT_SL_PERCENT"),

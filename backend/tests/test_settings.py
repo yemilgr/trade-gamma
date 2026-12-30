@@ -74,7 +74,7 @@ def test_a_watchlist_holds_30_tickers_at_most():
 
 
 def test_there_are_the_tables_settings_and_not_the_port_nor_the_database():
-    assert len(FIELDS) == 47
+    assert len(FIELDS) == 48
     for field in ("api_port", "db_path", "nope"):
         with pytest.raises(SettingError) as raised:
             validate({field: 1})
@@ -449,3 +449,15 @@ def test_a_futures_order_ticket_is_its_own(monkeypatch):
     assert validate({"fut_order_ticket": " Chart "}) == {"fut_order_ticket": "chart"}
     with pytest.raises(SettingError):
         validate({"fut_order_ticket": "modal"})
+
+
+def test_the_options_order_ticket_is_its_own(monkeypatch):
+    monkeypatch.setenv("ORDER_TICKET", "chart")
+    monkeypatch.delenv("OPT_ORDER_TICKET", raising=False)
+    assert Config.from_env(None).opt_order_ticket == "dialog"
+    monkeypatch.setenv("OPT_ORDER_TICKET", "Chart")
+    assert Config.from_env(None).opt_order_ticket == "chart"
+
+    assert validate({"opt_order_ticket": " Chart "}) == {"opt_order_ticket": "chart"}
+    with pytest.raises(SettingError):
+        validate({"opt_order_ticket": "modal"})

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { LegKind } from '../bracket.ts'
 import type { Drawing } from '../drawings.ts'
 import type { EntryAnchor } from '../chart/entryAnchor.ts'
+import type { Session } from '../marketStatus.ts'
 import { openTitle, parseQuantity, type EntryQuote } from '../openOrder.ts'
 import type { Click } from '../pendingBracket.ts'
 import { kindOf, legAt, openBar, type PendingOpen } from '../pendingOpen.ts'
@@ -16,6 +17,8 @@ export type OpenOnChart = {
   account: AccountMessage | null
   mode: 'paper' | 'live' | null
   quote: EntryQuote | null
+  // The market's, which an option waits for
+  session: Session
   onDrag: (id: number, kind: LegKind, raw: number) => void
   onRemove: (id: number, kind: LegKind) => void
   // Its SL or TP button: at the distance kept, or where it was dropped
@@ -31,9 +34,9 @@ export type OpenOnChart = {
 // Room the bar takes, to keep it on the pane; a future's says more
 const HEIGHT = 130
 const FUTURE_HEIGHT = 170
-// A drawn entry's says how it waits and what to warn of
+// A drawn entry's says how it waits and what to warn of, and an option's bought now its quote and session
 const WAITS_HEIGHT = 56
-// An option's names its contract and its estimates
+// An option's names its contract and its premium
 const OPTION_HEIGHT = 70
 // Before there is an entry to sit by
 const NO_ENTRY: EntryAnchor = { y: 54, height: Infinity, axis: 0 }
@@ -54,10 +57,10 @@ export function PendingOpenBar({
   anchor: EntryAnchor | null
 }) {
   const shown = held ? legAt(open.pending, held.kind, held.raw) : open.pending
-  const bar = openBar(shown, { account: open.account, mode: open.mode, quote: open.quote })
+  const bar = openBar(shown, { account: open.account, mode: open.mode, quote: open.quote, session: open.session })
   const { y, height } = anchor ?? NO_ENTRY
   const { future } = bar
-  const room = (future ? FUTURE_HEIGHT : HEIGHT) + (bar.waits ? WAITS_HEIGHT : 0) + (shown.option ? OPTION_HEIGHT : 0)
+  const room = (future ? FUTURE_HEIGHT : HEIGHT) + (bar.waits || shown.option ? WAITS_HEIGHT : 0) + (shown.option ? OPTION_HEIGHT : 0)
   const top = Math.max(4, Math.min(y - 14, height - room))
   const month = future?.month ? ` · ${future.month}` : ''
   const title = openTitle(kindOf(shown), shown.symbol) + month
@@ -97,7 +100,7 @@ export function PendingOpenBar({
       {bar.option && (
         <>
           <p>{bar.option.contract}</p>
-          <p>{bar.option.estimates}</p>
+          <p>{bar.option.premium}</p>
         </>
       )}
       {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}

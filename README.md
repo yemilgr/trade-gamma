@@ -107,7 +107,7 @@ Cajón inferior (`⌥A`) con el modo de la cuenta (paper o live), saldo, P&L del
 
 ### Trading
 
-- **Abrir:** Open Long y Open Short de acciones; Buy Call y Buy Put, con selección de contrato automática o manual. La cantidad sale del presupuesto (o del riesgo, en acciones) si no la escribes.
+- **Abrir:** Open Long y Open Short de acciones; Buy Call y Buy Put, con selección de contrato automática o manual. Se ajustan en un diálogo o en el gráfico, según **Open … from** en **Settings** → Trading; las opciones, en el gráfico solo con la selección automática, con su stop y su take profit a precios del subyacente. La cantidad sale del presupuesto (o del riesgo, en acciones) si no la escribes.
 - **Cerrar:** todo, la mitad o un porcentaje de la tenencia.
 - **Proteger:** stop loss y take profit (bracket), stop de break-even, trailing desde break-even, y stop, take profit o trailing con un atajo y un clic en el gráfico. El trailing lo mueve la app mientras está abierta (`Hand to IB` lo pasa a un `TRAIL` de IB).
 - **Modificar:** arrastra la línea de una orden para cambiar su precio; cambia su cantidad desde la línea o la lista de órdenes.

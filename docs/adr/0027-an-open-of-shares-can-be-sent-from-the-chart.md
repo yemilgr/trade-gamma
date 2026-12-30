@@ -1,6 +1,6 @@
 # 27. An Open of shares can be adjusted and sent on the chart
 
-Date: 2026-12-16 · Status: accepted, amended by 0035 and 0036 · Amends 0022 in "Previewing an Open too"
+Date: 2026-12-16 · Status: accepted, amended by 0035, 0036 and 0039 · Amends 0022 in "Previewing an Open too"
 
 ## Context
 

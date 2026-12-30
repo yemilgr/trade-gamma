@@ -237,7 +237,7 @@ describe('a pending Open of a drawn position with options', () => {
     expect(shown).toMatchObject({ quantity: '2', cost: '≈ $60.00', bidAsk: { bid: null, ask: null, spread: null } })
     expect(shown.option).toEqual({
       contract: 'Oct 22 · 400 C · Δ 0.30',
-      estimates: '≈ $0.30 premium · ≈ Δ 0.30 at 396.00',
+      premium: '≈ $0.30 premium · ≈ Δ 0.30 at 396.00',
       loss: '≈ $30.00',
       target: 'Stop and target go as one order: a market sell at TSLA 395.50 or 402.00',
       warnings: [],

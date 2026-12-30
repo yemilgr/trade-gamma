@@ -76,6 +76,7 @@ FIELDS: dict[str, Field] = {
     "opt_sl_percent": Field("optional", 0, 100),
     "opt_tp_percent": Field("optional", 0, 100),
     "opt_selection": Field("choice", choices=OPT_SELECTIONS),
+    "opt_order_ticket": Field("choice", choices=ORDER_TICKETS),
     # The index futures' (spec 72)
     "fut_budget_percent": Field("optional", 0, 100, exclusive_low=True),
     "fut_risk_percent": Field("optional", 0, 100, exclusive_low=True),

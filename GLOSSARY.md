@@ -458,7 +458,7 @@ El stop de una tenencia de opciones puesto a un precio del subyacente, no de la 
 _Evitar_: stop hipotético, stop mental, stop condicionado
 
 **Objetivo del subyacente (Underlying Target)**:
-El precio del subyacente al que una tenencia de opciones toma beneficio, al otro lado de su **Stop del subyacente** (hacia arriba en un call, hacia abajo en un put). Va en la misma orden que el stop, como una segunda condición unida con «o», así que la opción se vende una sola vez, a mercado, por el primero que se cruce; sin stop, la orden lleva solo la suya. Lo pone la Entrada en espera de una opción, con el objetivo del dibujo, o se pone después sobre la tenencia ya abierta, en el gráfico del subyacente; entonces sustituye su take profit sobre la prima, y no se admite si la tenencia tiene un stop sobre la prima. Se mueve sin mover el stop; lo quita todo lo que sustituye al Stop del subyacente por un stop sobre la prima y, con la opción en cartera, la cruz de su línea, que quita solo el objetivo.
+El precio del subyacente al que una tenencia de opciones toma beneficio, al otro lado de su **Stop del subyacente** (hacia arriba en un call, hacia abajo en un put). Va en la misma orden que el stop, como una segunda condición unida con «o», así que la opción se vende una sola vez, a mercado, por el primero que se cruce; sin stop, la orden lleva solo la suya. Lo pone la Entrada en espera de una opción, con el objetivo del dibujo, o una Apertura pendiente de opciones, o se pone después sobre la tenencia ya abierta, en el gráfico del subyacente; entonces sustituye su take profit sobre la prima, y no se admite si la tenencia tiene un stop sobre la prima. Se mueve sin mover el stop; lo quita todo lo que sustituye al Stop del subyacente por un stop sobre la prima y, con la opción en cartera, la cruz de su línea, que quita solo el objetivo.
 _Evitar_: take profit condicionado, objetivo de la prima
 
 **Pérdida por contrato (Loss per Contract)**:
@@ -478,7 +478,7 @@ Las patas de un Bracket dibujadas en el gráfico y todavía sin enviar a IB: se 
 _Evitar_: borrador, orden no transmitida (que en TWS ya existe en IB), Posición (que es el plan dibujado)
 
 **Apertura pendiente**:
-Una Apertura de acciones o de un Futuro de índice dibujada en el gráfico y todavía sin enviar a IB (ajuste **Open shares from**, u **Open futures from**, en `Chart`): la entrada sigue al precio en vivo, su stop loss y su take profit se arrastran, se añaden o se quitan (el stop de un futuro no se quita), y se envía con Transmit. No coexiste con un Bracket pendiente: hay una sola cosa pendiente a la vez, y no se guarda.
+Una Apertura de acciones, de un Futuro de índice o de opciones dibujada en el gráfico y todavía sin enviar a IB (ajuste **Open shares from**, **Open futures from** u **Open options from**, en `Chart`): la entrada sigue al precio en vivo, su stop loss y su take profit se arrastran, se añaden o se quitan (el stop de un futuro o de una opción no se quita), y se envía con Transmit. La de opciones se dibuja en el gráfico del subyacente, con su Stop y su Objetivo del subyacente, y solo existe con la Selección de contrato automática. No coexiste con un Bracket pendiente: hay una sola cosa pendiente a la vez, y no se guarda.
 _Evitar_: borrador, orden no transmitida, Posición (que es el plan dibujado)
 
 **Límite de pérdida diaria (Daily Loss Limit)**:

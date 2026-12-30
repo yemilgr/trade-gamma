@@ -2148,11 +2148,11 @@ class Closer:
             if not watches_underlying(order) or underlying_target_of(order, contract.right) is None:
                 raise Refused(f"The order on {name} has no target")
             self._refuse_unchangeable(order, name)
+            # Sent again it hangs from no entry: with nothing bought it would sell what isn't held
             if any(
                 order.parentId
                 and t.order.orderId == order.parentId
                 and t.order.clientId == order.clientId
-                and drawing_of(t.order) is not None
                 and not t.orderStatus.filled
                 for t in trades
             ):

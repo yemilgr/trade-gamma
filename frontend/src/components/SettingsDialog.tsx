@@ -16,6 +16,7 @@ import { themeOf, type ThemeId } from '../theme.ts'
 import {
   draftsOf,
   envPlaceholder,
+  unusedReason,
   optionLabel,
   resolveDrafts,
   sectionOf,
@@ -705,6 +706,7 @@ export function SettingsDialog({
                 const text = drafts[setting.key]
                 const error = errors[setting.key] ?? (refusal?.field === setting.key ? refusal.error : undefined)
                 const placeholder = envPlaceholder(env, setting.key)
+                const unused = unusedReason(setting, drafts, env)
                 return (
                   <div key={setting.key} className="settings-field">
                     <label htmlFor={id} title={setting.hint}>
@@ -715,6 +717,8 @@ export function SettingsDialog({
                         <select
                           id={id}
                           value={text || inherited(setting, placeholder) || ''}
+                          disabled={unused !== null}
+                          aria-describedby={`${id}-note`}
                           onChange={(event) => {
                             if (event.target.value === '') reset(setting)
                             else change(setting, event.target.value)
@@ -757,7 +761,7 @@ export function SettingsDialog({
                       )}
                     </div>
                     <p id={`${id}-note`} className="settings-note">
-                      {error ? <span className="settings-error">{error}</span> : setting.effect}
+                      {error ? <span className="settings-error">{error}</span> : (unused ?? setting.effect)}
                       {setting.kind === 'list' && !error && ' · Empty means none'}
                       {setting.hint && !error && ` · ${setting.hint}`}
                     </p>

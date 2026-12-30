@@ -238,10 +238,10 @@ def test_a_put_s_stop_is_over_its_entry_and_its_target_under(client):
     assert "must be below the entry" in refusal(preview(client, PUT, underlying_target=401.0))
 
 
-def test_a_target_of_the_underlying_is_for_a_waiting_option(client):
+def test_a_target_of_the_underlying_needs_a_stop_beside_it(client):
     body = {"symbol": "TSLA", "option": "call", "underlying_target": 402.0}
 
-    assert "waiting" in refusal(client.post("/api/orders/preview", json=body))
+    assert "needs an Underlying stop" in refusal(client.post("/api/orders/preview", json=body))
 
 
 def test_it_is_refused_if_the_price_crossed_the_entry_since_the_preview(client, ib):

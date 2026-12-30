@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  unusedReason,
   draftsOf,
   effectiveOf,
   envPlaceholder,
@@ -69,6 +70,7 @@ describe('the table', () => {
       'opt_sl_percent',
       'opt_tp_percent',
       'opt_selection',
+      'opt_order_ticket',
       'opt_min_volume',
       'opt_min_delta',
       'opt_target_delta',
@@ -208,6 +210,21 @@ describe('the Trading section', () => {
   })
 })
 
+describe('Open options from', () => {
+  const setting = SETTINGS.find((s) => s.key === 'opt_order_ticket')!
+
+  it('does not count with the manual contract selection, typed or the environment’s', () => {
+    expect(unusedReason(setting, {}, { opt_selection: 'manual' })).toMatch(/always the dialog/)
+    expect(unusedReason(setting, { opt_selection: 'manual' }, { opt_selection: 'auto' })).toMatch(/always the dialog/)
+    expect(unusedReason(setting, { opt_selection: 'auto' }, { opt_selection: 'manual' })).toBeNull()
+    expect(unusedReason(setting, {}, { opt_selection: 'auto' })).toBeNull()
+  })
+
+  it('no other setting depends on another', () => {
+    expect(SETTINGS.filter((s) => unusedReason(s, { opt_selection: 'manual' }, null)).map((s) => s.key)).toEqual(['opt_order_ticket'])
+  })
+})
+
 describe('the Trading tabs', () => {
   it('are General, Shares, Futures and Options, each with its fields', () => {
     expect(tabsOf('Trading')).toEqual(['General', 'Shares', 'Futures', 'Options'])
@@ -231,6 +248,7 @@ describe('the Trading tabs', () => {
       'opt_sl_percent',
       'opt_tp_percent',
       'opt_selection',
+      'opt_order_ticket',
       'opt_min_volume',
       'opt_min_delta',
       'opt_target_delta',
@@ -395,7 +413,7 @@ describe("the dialog's model", () => {
       'Trading',
       'AI Companion',
     ])
-    expect(sections().flatMap((s) => s.settings)).toHaveLength(47)
+    expect(sections().flatMap((s) => s.settings)).toHaveLength(48)
   })
 
   it('writes a value as a control holds it', () => {

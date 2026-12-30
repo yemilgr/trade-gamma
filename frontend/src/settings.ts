@@ -32,6 +32,7 @@ export type SettingKey =
   | 'fut_budget_percent'
   | 'fut_risk_percent'
   | 'fut_order_ticket'
+  | 'opt_order_ticket'
   | 'fut_order_type'
   | 'fut_sl_percent'
   | 'fut_tp_percent'
@@ -95,6 +96,8 @@ export interface Setting {
   effect: string
   /** A note under the field's label (its tooltip), where the label isn't enough. */
   hint?: string
+  /** The value of another setting under which this one doesn't count, and what its note says then. */
+  unusedWith?: { key: SettingKey; value: string; why: string }
   /** `off` is a value too: an override of `null`, disabled whatever the environment sets. */
   offable?: boolean
 }
@@ -247,7 +250,7 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'choice',
     options: ORDER_TICKETS,
     optionLabels: { dialog: 'Dialog', chart: 'Chart' },
-    hint: 'Where Open Long and Open Short of shares are set and sent. Calls, puts and the Ctrl+Shift shortcuts are not affected',
+    hint: 'Where Open Long and Open Short of shares are set and sent. The Ctrl+Shift shortcuts are not affected',
     effect: APPLIES,
   },
   {
@@ -439,6 +442,18 @@ export const SETTINGS: readonly Setting[] = [
     kind: 'choice',
     options: OPT_SELECTIONS,
     effect: 'Read at each order',
+  },
+  {
+    key: 'opt_order_ticket', env: 'OPT_ORDER_TICKET',
+    section: 'Trading',
+    tab: 'Options',
+    label: 'Open options from',
+    kind: 'choice',
+    options: ORDER_TICKETS,
+    optionLabels: { dialog: 'Dialog', chart: 'Chart' },
+    hint: 'Where Buy Call and Buy Put are set and sent. On the chart their stop and take profit are prices of the underlying. The Ctrl+Shift shortcuts are not affected',
+    unusedWith: { key: 'opt_selection', value: 'manual', why: 'With the manual contract selection it is always the dialog' },
+    effect: APPLIES,
   },
   {
     key: 'opt_min_volume', env: 'OPT_MIN_VOLUME',
@@ -757,6 +772,13 @@ export function envPlaceholder(env: Values | null, key: SettingKey): string {
   // A list of no tickers (the recorded tickers' default)
   if (Array.isArray(value) && value.length === 0) return 'none'
   return formatSetting(value)
+}
+
+/** Why a setting doesn't count with what another says now (its text typed, else the environment's); null if it does. */
+export function unusedReason(setting: Setting, drafts: Partial<Record<SettingKey, string>>, env: Values | null): string | null {
+  const { unusedWith: with_ } = setting
+  if (!with_) return null
+  return (drafts[with_.key] || envPlaceholder(env, with_.key)) === with_.value ? with_.why : null
 }
 
 /** The controls' text for the overrides kept. */

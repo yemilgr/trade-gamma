@@ -55,6 +55,7 @@ from .protective import (
     ENTRY_REF,
     drawing_of,
     entry_ref,
+    refuse_wrong_side_of_target,
     refuse_wrong_side_of_underlying,
     underlying_stop_order,
     wait_for_underlying,
@@ -101,7 +102,9 @@ class OpenRequest(BaseModel):
     of the premium (spec 69). With `entry_price`, the price a drawn position
     enters at (spec 75), the Open waits there with the drawing's stop and target,
     one per `drawing_id`, and `entry_side` is the one its preview gave; an
-    option's entry and target are prices of the underlying, as its stop."""
+    option's entry and target are prices of the underlying, as its stop. An
+    option bought now takes an `underlying_target` too, beside its
+    `underlying_stop` and in the same order (spec 79)."""
 
     symbol: str
     side: Side = "long"
@@ -231,7 +234,7 @@ class UnderlyingStop:
     # Where the loss at the stop is reckoned from: the underlying now, or the
     # drawn entry of one that waits
     spot: float
-    # And the drawing's target, of one that waits
+    # And its target on the other side, in the same order
     target: float | None = None
 
 
@@ -336,11 +339,10 @@ class Plan:
         }
         if self.option:
             stop = self.underlying_stop
-            if self.wait:
-                told["underlying_target"] = stop and stop.target
             return told | self.iv | {
                 "option": self.option,
                 "underlying_stop": stop and stop.price,
+                "underlying_target": stop and stop.target,
                 "spot": self.wait.now if self.wait else stop and stop.spot,
                 "loss_per_contract": self.loss_per_contract,
             }
@@ -896,10 +898,11 @@ class Orders:
                 raise Refused("A drawing's Open needs an entry price")
         elif request.drawing_id is None:
             raise Refused("A waiting entry needs the drawing it waits for")
-        if request.underlying_target is not None and (
-            request.option is None or request.entry_price is None
-        ):
-            raise Refused("A target of the underlying is for a waiting Open of options only")
+        if request.underlying_target is not None:
+            if request.option is None:
+                raise Refused("A target of the underlying is for an Open of options only")
+            if request.underlying_stop is None and request.entry_price is None:
+                raise Refused("A target of the underlying needs an Underlying stop beside it")
         if is_continuous(symbol):
             return await self._plan_future(request, message, futures_config(config), symbol)
         if request.option is not None:
@@ -1314,13 +1317,15 @@ class Orders:
         wait: Wait | None = None
 
         async def judge_stop() -> float:
-            """The underlying's price now, the typed or drawn stop judged by
-            it, or by the drawn entry."""
+            """The underlying's price now, the typed or drawn stop and target
+            judged by it, or by the drawn entry."""
             nonlocal wait
             assert typed_stop is not None
             price = await self._spot(contract)
             if drawn is None:
                 refuse_wrong_side_of_underlying(symbol, put, price, typed_stop)
+                if typed_target is not None:
+                    refuse_wrong_side_of_target(symbol, put, price, typed_target)
             else:
                 assert typed_target is not None
                 refuse_wrong_side_of_underlying(symbol, put, drawn, typed_stop)

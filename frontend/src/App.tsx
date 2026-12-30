@@ -104,7 +104,7 @@ import { CancelOrderDialog } from './components/CancelOrderDialog.tsx'
 import { QuantityDialog } from './components/QuantityDialog.tsx'
 import { resizeOf } from './orderQuantity.ts'
 import { OpenDialog } from './components/OpenDialog.tsx'
-import { livePrice, opensFromKey, quoteIsOf, type DrawnPrices, type EntryQuote, type OpenKind } from './openOrder.ts'
+import { livePrice, opensFromKey, quoteIsOf, sideOf, type DrawnPrices, type EntryQuote, type OpenKind } from './openOrder.ts'
 import {
   disarmOpen,
   discardOpen,
@@ -116,6 +116,10 @@ import {
   openBar,
   openFailureNotice,
   openTicketOf,
+  optionTicketOf,
+  optionWatch,
+  sentDistances,
+  withChainQuotes,
   pollPreview,
   previewFailed,
   previewWanted,
@@ -280,7 +284,7 @@ import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
 import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile, TrailRow } from './types.ts'
-import { loadRemembered, rememberDistances, type LegKind } from './bracket.ts'
+import { loadRemembered, rememberDistances, rememberUnderlying, type LegKind } from './bracket.ts'
 import {
   BracketAsks,
   chartFor,
@@ -322,10 +326,11 @@ import {
 } from './ws.ts'
 import { useSleep, useWake } from './wake.ts'
 
-// Where an Open of shares and one of a future are set, and whether each starts with a stop added
+// Where an Open of shares, one of a future and one of options are set, and whether each starts with a stop added
 const openTicketsOf = (effective: Values) => ({
   shares: openTicketOf(effective),
   futures: openTicketOf(effective, true),
+  options: optionTicketOf(effective),
   // The contract is picked in the Open dialog, so a drawn position's options go there (spec 75)
   manualContract: effective.opt_selection === 'manual',
 })
@@ -1835,7 +1840,7 @@ function App() {
       setTickers((before) => receive(before, message))
     }
     // A dialog's watch, else the pending Open's shares
-  }, sidebar.open, entryWatch ?? (placedOpen && { symbol: placedOpen.pending.symbol, con_id: null }), chainWatch, logsPanel.open, internalsWanted)
+  }, sidebar.open, entryWatch ?? (placedOpen && { symbol: placedOpen.pending.symbol, con_id: null }), chainWatch ?? optionWatch(placedOpen?.pending ?? null), logsPanel.open, internalsWanted)
   useEffect(() => {
     if (status === 'no-backend') internals.live.backendGone()
   }, [status, internals])
@@ -2249,6 +2254,9 @@ function App() {
     setBracket(null)
     const watched = placedOpen?.pending.symbol ?? null
     setEntryQuote((quote) => quoteAfterStart(quote, watched, pending.symbol))
+    // An option's lines are born at the price heard: never at one left from before
+    const watchedChain = optionWatch(placedOpen?.pending ?? null)?.symbol ?? null
+    setChainQuotes((chain) => quoteAfterStart(chain, watchedChain, pending.symbol))
     putDrawingToolAway()
     openSerial.current += 1
     // Below zero, apart from the con_id a pending Bracket goes by
@@ -2273,15 +2281,16 @@ function App() {
   }
 
   // The pending Open (spec 67). Started from Open Long / Short on the active
-  // chart, on its ticker's latest session; the dialog otherwise, and for calls,
-  // puts and the auto shortcuts. Either replaces what was pending
+  // chart, on its ticker's latest session, or from Buy Call / Put on their
+  // underlying's (spec 79); the dialog otherwise, and for the auto shortcuts. Either replaces what was pending
   const startOpen = (kind: OpenKind, symbol: string, auto: boolean) => {
     // Index futures alone are traded, and not their options (spec 72)
     const future = isContinuous(symbol)
-    const refusal = future ? futureOpenRefusal(symbol, kind === 'call' || kind === 'put') : null
+    const option = kind === 'call' || kind === 'put'
+    const refusal = future ? futureOpenRefusal(symbol, option) : null
     if (refusal) return noticeMove(refusal)
-    const ticket = future ? openTickets.futures : openTickets.shares
-    if (auto || (kind !== 'long' && kind !== 'short') || !ticket.onChart) {
+    const ticket = future ? openTickets.futures : option ? openTickets.options : openTickets.shares
+    if (auto || !ticket.onChart) {
       setPlacedOpen((before) => before && discardPlaced(before))
       setOpenOrder({ kind, symbol, auto })
       return
@@ -2289,7 +2298,7 @@ function App() {
     if (sendingOpen.current) return noticeMove('Not while an Open is being sent')
     if (sendingBracket.current) return noticeMove('Not while a Bracket is being sent')
     if (view.failed) return noticeMove(`${symbol} couldn’t load`)
-    const pending = newPendingOpen({ symbol, side: kind, needsStop: ticket.needsStop, distances: loadRemembered() })
+    const pending = newPendingOpen({ symbol, side: sideOf(kind), needsStop: ticket.needsStop, distances: loadRemembered(), option })
     const from = chartShownAt(active)!
     const arrived = chartShows(instrumentOf(pending), from)
     if (!arrived) {
@@ -2302,7 +2311,7 @@ function App() {
     openRef.current = startOpen
   })
 
-  // An option's prices are the drawing's: its quote isn't needed
+  // An option's prices are its drawing's, or come with its chain's quotes
   const openWatched = placedOpen && !placedOpen.pending.option ? placedOpen.pending.symbol : null
   // It follows the quote and the account, and goes once its chart shows something else
   const openQuote =
@@ -2321,12 +2330,18 @@ function App() {
     if (followed === pending) return placed
     return followed && { ...placed, pending: followed }
   }
-  const followedOpen = placedOpen && followDrawing(placedOpen)
+  const drawnOpen = placedOpen && followDrawing(placedOpen)
+  // An option bought now follows its underlying and its contract's quote (spec 79)
+  const optionOpen = drawnOpen && withChainQuotes(drawnOpen.pending, chainQuotes)
+  const followedOpen =
+    drawnOpen && optionOpen && optionOpen.pending !== drawnOpen.pending
+      ? { ...drawnOpen, pending: optionOpen.pending }
+      : drawnOpen
   const settledOpen =
     followedOpen &&
     settlePlacedOpen(
       followedOpen,
-      livePrice(followedOpen.pending.side, openQuote),
+      optionOpen?.spot ?? livePrice(followedOpen.pending.side, openQuote),
       shownAccount,
       chartShownAt(followedOpen.chart),
       previewBasis,
@@ -2389,6 +2404,8 @@ function App() {
     placeOpen(send).then(
       () => {
         sendingOpen.current = false
+        const distances = sentDistances(pending)
+        if (distances) rememberUnderlying(distances)
         changeOpen(id, () => null)
       },
       (failure: unknown) => {
@@ -2408,7 +2425,8 @@ function App() {
     pending: placedOpen.pending,
     account: shownAccount,
     mode: shownAccount?.available ? shownAccount.mode : null,
-    quote: openQuote,
+    quote: optionOpen?.quote ?? openQuote,
+    session: marketSession,
     onDrag: (id: number, kind: LegKind, raw: number) => changeOpen(id, (pending) => dragOpenLeg(pending, kind, raw)),
     onRemove: (id: number, kind: LegKind) => changeOpen(id, (pending) => removeOpenLeg(pending, kind)),
     onAdd: (kind: LegKind, raw?: number) =>
