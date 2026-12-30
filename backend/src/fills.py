@@ -11,7 +11,8 @@ only come as answers to `reqExecutions`, for which ib_async emits no event:
 `catch_up` records them for the fill marks, with no popup.
 
 An option's Open is marked with what its underlying was worth then, which is
-where the chart of the ticker draws the entry.
+where the chart of the ticker draws the entry, and with the stop and the target
+of the underlying it had, which are the ones drawn with it.
 """
 
 import asyncio
@@ -28,6 +29,7 @@ from .answers import answered
 from .ib_conn import ib_end_time
 from .models import ET
 from .orders import opens
+from .protective import underlying_price_of, underlying_target_of, watches_underlying
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -176,14 +178,16 @@ class Fills:
         order = trade.order if trade is not None else None
         key = execution.permId or (order.permId or order.orderId if order else 0) or execution.orderId
         ref = (order.orderRef if order else execution.orderRef) or None
+        opened = fill.contract.secType == "OPT" and opens(ref)
+        # Now, before anything is waited for: the stop can be moved meanwhile
+        stop, target = self._levels_of(order or execution, fill.contract) if opened else (None, None)
         try:
             # Before the lock, which others wait for. The pieces of one order
             # wait on the same request, and so go on in the order they came
             underlying = None
             if (
                 self.underlying_price is not None
-                and fill.contract.secType == "OPT"
-                and opens(ref)
+                and opened
                 and not await self.store.has_fill(execution.execId)
             ):
                 underlying = await self._underlying_at((key, fill.contract.conId), fill.contract.symbol, at)
@@ -201,6 +205,8 @@ class Fills:
                         "price": execution.price,
                         "order_ref": ref,
                         "underlying_price": underlying,
+                        "underlying_stop": stop,
+                        "underlying_target": target,
                     },
                 )
                 self._kept.add(execution.execId)
@@ -213,6 +219,25 @@ class Fills:
         for mark in marks:
             # The mark's time is its order's first execution: this one's apart
             self.notify({"type": "fill_mark", "mark": mark, "executed": int(at.timestamp())})
+
+    def _levels_of(self, entry, contract: Contract) -> tuple[float | None, float | None]:
+        """The prices of the underlying that the order hung from `entry` (an
+        order, or an execution of it) stops and takes its profit at now; None
+        for one it hasn't, as with a stop on the premium."""
+        # Ids are each client's own, and TWS's orders have none
+        order = next(
+            (
+                t.order
+                for t in self.ib.openTrades()
+                if entry.orderId
+                and (t.order.parentId, t.order.clientId) == (entry.orderId, entry.clientId)
+                and watches_underlying(t.order)
+            ),
+            None,
+        )
+        if order is None:
+            return None, None
+        return underlying_price_of(order, contract.right), underlying_target_of(order, contract.right)
 
     async def _underlying_at(self, order: tuple, symbol: str, at: datetime) -> float | None:
         """The underlying's price when the order was first filled; None, with a

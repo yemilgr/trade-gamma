@@ -163,7 +163,7 @@ export type PositionView = { low: number; high: number; interval: number }
 // A new position's stop is this share of the prices on screen from its
 // entry, its target twice as far (R:R 2), and it's this many candles wide
 const POSITION_RISK = 0.1
-const POSITION_REWARD = 2
+export const POSITION_REWARD = 2
 const POSITION_CANDLES = 20
 
 /**

@@ -1,6 +1,8 @@
 """Every fill of the account reaches the page as one notice per order."""
 
+import sqlite3
 import time
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,6 +10,8 @@ from conftest import NOW, make_fill
 from ib_async import BarData, Option, Order, Stock, decoder
 
 from src.ib_conn import parse_execution_time
+from src.protective import underlying_stop_order
+from src.store import Store
 
 SPY = Stock("SPY", "SMART", "USD", conId=756733)
 CALL = Option("QQQ", "20261106", 670, "C", "SMART", "100", "USD", conId=928276543)
@@ -295,6 +299,98 @@ def test_a_mark_says_which_drawing_its_order_was_entered_from(api, ib):
         api.portal.call(ib.execDetailsEvent.emit, closing, make_fill(CALL, exec_id="c.1", side="SLD"))
         mark = next_mark(ws)
         assert (mark["opens"], mark["drawing_id"]) == (False, None)
+
+
+QQQ = Stock("QQQ", "SMART", "USD", conId=320227571)
+PUT = Option("QQQ", "20261106", 660, "P", "SMART", "100", "USD", conId=928276544)
+
+
+def leg(ib, entry, stop, target=None, contract=CALL):
+    """The order that waits for the underlying, hung from an Open."""
+    order = underlying_stop_order("SELL", 2, stop, QQQ, contract.right == "P", target)
+    order.parentId = entry.order.orderId
+    return ib.rest(contract, order, "PreSubmitted")
+
+
+def levels(mark):
+    return mark["underlying_stop"], mark["underlying_target"]
+
+
+@pytest.mark.parametrize(
+    ("contract", "stop", "target"), [(CALL, 665.0, 680.0), (PUT, 675.0, 655.0), (CALL, 665.0, None)]
+)
+def test_an_options_open_says_the_levels_of_the_underlying_it_was_sent_with(api, ib, contract, stop, target):
+    entry = open_call(ib)
+    leg(ib, entry, stop, target, contract)
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, entry, make_fill(contract, exec_id="l.1"))
+        mark = next_mark(ws)
+
+    assert levels(mark) == (stop, target)
+    assert marks(api) == [mark]
+
+
+def test_the_levels_are_those_of_the_first_piece(api, ib):
+    entry = open_call(ib)
+    child = leg(ib, entry, 665.0)
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, entry, make_fill(CALL, exec_id="l.1"))
+        next_mark(ws)
+        child.order = underlying_stop_order("SELL", 2, 668.0, QQQ, False, 690.0)
+        child.order.parentId, child.order.clientId = entry.order.orderId, entry.order.clientId
+        api.portal.call(ib.execDetailsEvent.emit, entry, make_fill(CALL, exec_id="l.2"))
+
+        # Not the first's stop with the second's target
+        assert levels(next_mark(ws)) == (665.0, None)
+
+
+def test_a_stop_on_the_premium_or_of_another_client_gives_no_levels(api, ib):
+    entry = open_call(ib)
+    premium = Order(action="SELL", totalQuantity=2, orderType="STP", auxPrice=0.8, parentId=entry.order.orderId)
+    ib.rest(CALL, premium)
+    leg(ib, entry, 665.0, 680.0).order.clientId = 99
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, entry, make_fill(CALL, exec_id="l.1"))
+
+        assert levels(next_mark(ws)) == (None, None)
+
+
+def test_an_answered_fill_of_an_option_has_its_levels_too(api, ib):
+    entry = open_call(ib)
+    leg(ib, entry, 665.0, 680.0)
+    late = make_fill(CALL, exec_id="r.9")
+    late.execution.orderRef = "tk:open"
+    late.execution.orderId, late.execution.clientId = entry.order.orderId, entry.order.clientId
+    ib.kept_fills = [late]
+
+    wait_for(lambda: marks(api))
+
+    assert levels(marks(api)[0]) == (665.0, 680.0)
+
+
+async def test_a_database_from_before_the_levels_keeps_its_fills(tmp_path):
+    path = tmp_path / "old.sqlite"
+    row = {
+        "exec_id": "a", "order_key": "9", "time": int(NOW.timestamp()), "con_id": 1, "symbol": "QQQ",
+        "sec_type": "OPT", "expiry": "20261106", "strike": 670, "right": "C", "action": "BUY",
+        "shares": 1, "price": 1.5, "order_ref": "tk:open", "underlying_price": 669.0,
+    }  # fmt: skip
+    await Store(path).save_fill(NOW.date(), row)
+    with closing(sqlite3.connect(path)) as db, db:
+        for column in ("underlying_target", "underlying_stop"):
+            db.execute(f"ALTER TABLE fill DROP COLUMN {column}")
+
+    store = Store(path)
+    [old] = await store.fill_marks(NOW.date())
+    assert (old["underlying"], *levels(old)) == (669.0, None, None)
+
+    await store.save_fill(
+        NOW.date(), row | {"exec_id": "b", "order_key": "10", "underlying_stop": 665.0, "underlying_target": 680.0}
+    )
+    assert levels((await store.fill_marks(NOW.date(), "10"))[0]) == (665.0, 680.0)
 
 
 def test_without_the_price_the_mark_goes_without_it(api, ib):

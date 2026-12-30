@@ -27,6 +27,10 @@ Además:
 - Índices (SPX…) también.
 - Fuera del horario regular se permite, avisando de que la compra espera a la apertura y de que un hueco puede cruzar el stop.
 
+## El dibujo de la entrada
+
+Al ejecutarse la compra, la posición que se dibuja en el subyacente nace con el stop y el take profit que tenía la orden (decidido con el usuario el 2026-12-30). Moverlos después no cambia el dibujo, que es el plan con el que se entró. Sin take profit, el objetivo va a 2R; sin stop del subyacente, el dibujo es el automático de siempre.
+
 ## Orden
 
 La entrada de siempre y, colgada de ella, una sola venta a mercado con las dos condiciones unidas con «o» (`tk:underlying-stop+target`), la del spec 75. Sin take profit, solo la del stop. El backend admite `underlying_target` sin entrada dibujada, siempre que haya `underlying_stop`, y juzga los dos contra el precio actual del subyacente.
@@ -43,4 +47,5 @@ Con la compra todavía sin ejecutar, no se puede quitar el take profit de esa or
 - [ ] Un call y un put desde el gráfico: la orden de protección queda en IB con las dos condiciones.
 - [ ] Salta el stop en uno y el take profit en el otro.
 - [ ] Con la compra `LMT` sin ejecutar, la cruz de `TP` se rechaza; cancelar la compra se lleva la orden de protección.
+- [ ] El dibujo de la entrada coincide con las líneas `SL` y `TP`.
 - [ ] Shift+T envía el contrato que muestra la barra.

@@ -167,6 +167,29 @@ describe('entryPosition', () => {
     expect(entryPosition(opening({ ...option, time: real.at(-1)!.time + 300 }), real, '5m')).toBeNull()
   })
 
+  test('has the stop and the target of the underlying its order had', () => {
+    const at = { time: OPEN + 310, underlying: 101 }
+    const call = { ...at, underlying_stop: 100.2, underlying_target: 104.5 }
+    expect(entryPosition(opening(call), real, '5m')).toMatchObject({ entry: 101, stop: 100.2, target: 104.5 })
+    const put = { ...at, right: 'P', underlying_stop: 101.6, underlying_target: 98 }
+    expect(entryPosition(opening(put), real, '5m')).toMatchObject({ kind: 'short', stop: 101.6, target: 98 })
+  })
+
+  test('with a stop and no target, the target goes twice as far', () => {
+    const at = { time: OPEN + 310, underlying: 101, underlying_target: null }
+    expect(entryPosition(opening({ ...at, underlying_stop: 100.2 }), real, '5m')).toMatchObject({ stop: 100.2, target: 102.6 })
+    expect(entryPosition(opening({ ...at, right: 'P', underlying_stop: 101.6 }), real, '5m')).toMatchObject({ stop: 101.6, target: 99.8 })
+    // Filled past its target already
+    expect(entryPosition(opening({ ...at, underlying_stop: 100.2, underlying_target: 100.9 }), real, '5m')).toMatchObject({ target: 102.6 })
+  })
+
+  test('without a stop of the underlying, or filled past it, is sized as a drawn one', () => {
+    const at = { time: OPEN + 310, underlying: 101 }
+    const drawn = entryPosition(opening(at), real, '5m')
+    expect(entryPosition(opening({ ...at, underlying_stop: null, underlying_target: null }), real, '5m')).toEqual(drawn)
+    expect(entryPosition(opening({ ...at, underlying_stop: 101.5, underlying_target: 104 }), real, '5m')).toEqual(drawn)
+  })
+
   test('nothing for an option entered from a drawing, which is on the chart already', () => {
     const drawn = { time: OPEN + 310, drawing_id: '0b8f7a52-6d0e-4c55-9a35-0d6a3c1f2e11' }
     expect(entryPosition(opening({ ...drawn, right: 'C' }), real, '5m')).toBeNull()

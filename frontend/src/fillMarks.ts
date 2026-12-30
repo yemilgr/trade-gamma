@@ -1,7 +1,7 @@
 // Fill marks (spec 33, ADR 0008): the triangles a chart draws where an order
 // of the account was executed, one per order. Pure.
 
-import { newPosition, type Position } from './drawings.ts'
+import { newPosition, POSITION_REWARD, roundPrice, type Position } from './drawings.ts'
 import { isContinuous, rootOf } from './futures.ts'
 import { intervalSeconds, type Interval } from './interval.ts'
 import { candleEnd, dayET } from './time.ts'
@@ -29,6 +29,9 @@ export type FillMark = {
   drawing_id?: string | null
   // What an option's underlying traded at when its Open was filled
   underlying?: number | null
+  // The prices of the underlying its stop and its target were at then, null for one it had not
+  underlying_stop?: number | null
+  underlying_target?: number | null
 }
 
 // executed: when the execution that made or grew the mark happened, Unix seconds
@@ -149,8 +152,9 @@ export function entryPositionId(mark: FillMark): string {
  * entered: long for a call bought, short for a put bought, from the instant of
  * the fill (drawn on the candle it falls in), its entry what the underlying
  * traded at then, the option's price being its premium. Without that, the close
- * of the candle of the fill, if it is among the candles. Sized like a drawn
- * one, by the prices of the last candles to the entry's. Null for shares, which
+ * of the candle of the fill, if it is among the candles. Its stop and target are
+ * the order's then, prices of the underlying (`atLevels`); with no such stop it is
+ * sized like a drawn one, by the prices of the last candles to the entry's. Null for shares, which
  * draw none, a mark that doesn't open, one entered from a drawing (already on the
  * chart), one an option's side makes no sense of,
  * one before the candles, or one with no price to enter at.
@@ -173,5 +177,15 @@ export function entryPosition(
   const low = Math.min(...around.map((c) => c.low), price)
   const high = Math.max(...around.map((c) => c.high), price)
   const view = { low, high, interval: intervalSeconds(interval) }
-  return { ...newPosition(entryPositionId(mark), kind, { time: mark.time, price }, view), onCandle: true }
+  return { ...atLevels(newPosition(entryPositionId(mark), kind, { time: mark.time, price }, view), mark), onCandle: true }
+}
+
+// The position with its order's stop and target. With no target, or one the entry is already past, it goes as many
+// stop distances away as a drawn one's. With no stop, or one the entry is already past, the position is left as it was
+function atLevels(position: Position, { underlying_stop: stop, underlying_target: target }: FillMark): Position {
+  const { kind, entry } = position
+  const up = kind === 'long' ? 1 : -1
+  if (stop == null || (entry - stop) * up <= 0) return position
+  const wins = target != null && (target - entry) * up > 0
+  return { ...position, stop, target: wins ? target : roundPrice(entry + POSITION_REWARD * (entry - stop)) }
 }

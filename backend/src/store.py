@@ -128,7 +128,9 @@ CREATE TABLE IF NOT EXISTS fill (
   shares       REAL NOT NULL,
   price        REAL NOT NULL,
   order_ref    TEXT,
-  underlying_price REAL
+  underlying_price REAL,
+  underlying_stop REAL,
+  underlying_target REAL
 );
 CREATE INDEX IF NOT EXISTS fill_order ON fill (session_date, order_key, con_id);
 
@@ -854,7 +856,7 @@ class Store:
     def _save_fill(self, session: date, fill: dict) -> bool:
         with closing(self._connect()) as db, db:
             added = db.execute(
-                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO fill VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     fill["exec_id"],
                     fill["order_key"],
@@ -871,6 +873,8 @@ class Store:
                     fill["price"],
                     fill.get("order_ref"),
                     fill.get("underlying_price"),
+                    fill.get("underlying_stop"),
+                    fill.get("underlying_target"),
                 ),
             )
         return added.rowcount > 0
@@ -899,8 +903,15 @@ class Store:
                 # The first of its executions that knows it
                 " (SELECT p.underlying_price FROM fill p WHERE p.order_key = fill.order_key"
                 "  AND p.con_id = fill.con_id AND p.action = fill.action"
-                "  AND p.underlying_price IS NOT NULL ORDER BY p.time LIMIT 1)"
-                " FROM fill WHERE session_date <= ? AND (? IS NULL OR order_key = ?)"
+                "  AND p.underlying_price IS NOT NULL ORDER BY p.time LIMIT 1),"
+                # Its stop and target, both of the first that had a stop: they may have moved since
+                + ",".join(
+                    f" (SELECT p.{level} FROM fill p WHERE p.order_key = fill.order_key"
+                    "  AND p.con_id = fill.con_id AND p.action = fill.action"
+                    "  AND p.underlying_stop IS NOT NULL ORDER BY p.time, p.rowid LIMIT 1)"
+                    for level in ("underlying_stop", "underlying_target")
+                )
+                +                " FROM fill WHERE session_date <= ? AND (? IS NULL OR order_key = ?)"
                 " GROUP BY order_key, con_id, action HAVING SUM(shares) > 0 ORDER BY MIN(time), order_key",
                 (session.isoformat(), order_key, order_key),
             ).fetchall()
@@ -920,10 +931,12 @@ class Store:
                 "opens": bool(opens),
                 "drawing_id": drawing_id,
                 "underlying": underlying,
+                "underlying_stop": stop,
+                "underlying_target": target,
             }
             for (
                 key, con_id, symbol, sec_type, expiry, strike, right, action,
-                shares, price, time, opens, drawing_id, underlying,
+                shares, price, time, opens, drawing_id, underlying, stop, target,
             ) in found
         ]
 
@@ -1211,6 +1224,11 @@ class Store:
                     if "underlying_price" not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
                         db.execute("ALTER TABLE fill ADD COLUMN underlying_price REAL")
                         db.commit()
+                    # ... or the stop and the target of the underlying it had then
+                    for column in ("underlying_stop", "underlying_target"):
+                        if column not in {row[1] for row in db.execute("PRAGMA table_info(fill)")}:
+                            db.execute(f"ALTER TABLE fill ADD COLUMN {column} REAL")
+                            db.commit()
                     # A database from before the recommendations knew their call (spec 70)
                     if "call_id" not in {row[1] for row in db.execute("PRAGMA table_info(recommendation)")}:
                         db.execute("ALTER TABLE recommendation ADD COLUMN call_id INTEGER")
