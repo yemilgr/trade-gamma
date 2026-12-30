@@ -32,6 +32,8 @@ export type JournalTrade = Instrument & {
   expired: boolean
   // Net of commissions; null while held, or not known
   pnl: number | null
+  // What all that was entered was for, in dollars; null if the entry isn't known
+  cost: number | null
   // What its first stop risked, in dollars (1R); null with none
   risk: number | null
   // null while nobody has looked
@@ -58,6 +60,10 @@ const CLOSE = 16 * 60
 /** The result in multiples of what was risked; null with no stop or no P&L. */
 export const resultR = ({ pnl, risk }: Pick<JournalTrade, 'pnl' | 'risk'>): number | null =>
   pnl === null || risk === null || risk <= 0 ? null : pnl / risk
+
+/** The result as a percentage of what was entered; null with no cost or no P&L. */
+export const resultPercent = ({ pnl, cost }: Pick<JournalTrade, 'pnl' | 'cost'>): number | null =>
+  pnl === null || cost === null || cost <= 0 ? null : (pnl / cost) * 100
 
 export type Outcome = 'win' | 'loss' | 'scratch'
 
@@ -238,11 +244,16 @@ export function journalTarget(trade: JournalTrade, now: Date): RowTarget | null 
 
 const MINUS = '−'
 
-/** `+1.25R`, `−0.40R`; `--` with none. */
-export function formatR(r: number | null): string {
-  if (r === null) return '--'
-  const rounded = Math.round(r * 100) / 100
-  return `${rounded < 0 ? MINUS : '+'}${Math.abs(rounded).toFixed(2)}R`
+function formatSigned(value: number | null, unit: string): string {
+  if (value === null) return '--'
+  const rounded = Math.round(value * 100) / 100
+  return `${rounded < 0 ? MINUS : '+'}${Math.abs(rounded).toFixed(2)}${unit}`
 }
+
+/** `+1.25R`, `−0.40R`; `--` with none. */
+export const formatR = (r: number | null): string => formatSigned(r, 'R')
+
+/** `+1.25%`, `−0.40%`; `--` with none. */
+export const formatPercent = (percent: number | null): string => formatSigned(percent, '%')
 
 export const formatRate = (rate: number | null): string => (rate === null ? '--' : `${Math.round(rate * 100)}%`)

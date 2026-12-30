@@ -6,11 +6,13 @@ import {
   bySetup,
   closedTrades,
   figuresOf,
+  formatPercent,
   formatR,
   formatRate,
   hourOf,
   journalTarget,
   outcomeOf,
+  resultPercent,
   setupOf,
   uncheckedTrades,
   type JournalTrade,
@@ -39,6 +41,7 @@ const trade = (over: Partial<JournalTrade> = {}): JournalTrade => ({
   entry_unknown: false,
   expired: false,
   pnl: 100,
+  cost: 6000,
   risk: 100,
   setup: 'E1',
   setup_chosen: false,
@@ -58,6 +61,21 @@ describe('outcomeOf', () => {
     expect(outcomeOf(trade({ closed: null }))).toBeNull()
     expect(outcomeOf(trade({ incomplete: true }))).toBeNull()
     expect(outcomeOf(trade({ pnl: null }))).toBeNull()
+  })
+})
+
+describe('resultPercent', () => {
+  it('is the P&L over the cost, its sign the gain whichever the side', () => {
+    expect(resultPercent(trade({ pnl: 75 }))).toBe(1.25)
+    expect(resultPercent(trade({ side: 'short', pnl: -24 }))).toBe(-0.4)
+    expect(formatPercent(1.25)).toBe('+1.25%')
+    expect(formatPercent(-0.4)).toBe('−0.40%')
+  })
+
+  it('is not known without the cost or the P&L', () => {
+    expect(resultPercent(trade({ cost: null }))).toBeNull()
+    expect(resultPercent(trade({ pnl: null }))).toBeNull()
+    expect(formatPercent(null)).toBe('--')
   })
 })
 

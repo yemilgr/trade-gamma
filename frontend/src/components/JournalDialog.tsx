@@ -16,12 +16,14 @@ import {
   bySetup,
   closedTrades,
   figuresOf,
+  formatPercent,
   formatR,
   formatRate,
   journalTarget,
   KINDS,
   outcomeOf,
   PERIODS,
+  resultPercent,
   resultR,
   SETUPS,
   setupName,
@@ -167,6 +169,7 @@ export function JournalDialog({ journal, error, onSetup, onLoad, onClose }: Prop
                       <th>Opened</th>
                       <th>Closed</th>
                       <th className="num">Net P&amp;L</th>
+                      <th className="num">P&amp;L %</th>
                       <th className="num">R</th>
                       <th>Setup</th>
                     </tr>
@@ -299,6 +302,7 @@ function TradeRow({
       <td>{trade.entry_unknown ? '--' : when(trade.opened)}</td>
       <td>{trade.closed === null ? '--' : when(trade.closed)}</td>
       <td className={`num account-pnl-${pnlTone(trade.pnl)}`}>{money(trade.pnl)}</td>
+      <td className={`num account-pnl-${pnlTone(trade.pnl)}`}>{formatPercent(resultPercent(trade))}</td>
       <td className="num">{formatR(resultR(trade))}</td>
       {/* The row's click loads its chart */}
       <td onClick={(event) => event.stopPropagation()}>

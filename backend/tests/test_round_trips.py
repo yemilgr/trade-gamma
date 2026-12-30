@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.round_trips import Execution, Expiry, Gap, round_trips
+from src.round_trips import Execution, Expiry, Gap, round_trips, told
 
 SHARES = {"symbol": "SPY", "sec_type": "STK", "multiplier": 1.0}
 CALL = {"symbol": "SPY", "sec_type": "OPT", "multiplier": 100.0}
@@ -137,3 +137,13 @@ def test_an_option_that_expires_closes_at_what_it_was_worth(value, pnl):
 
     assert trip.expired
     assert (trip.closed, trip.pnl) == (9, pnl)
+
+
+def test_the_cost_is_all_that_was_entered_by_the_multiplier_and_unknown_with_the_entry():
+    [shares] = round_trips([execution(1, "BUY", 10, 100), execution(2, "BUY", 5, 102)])
+    [option] = round_trips(
+        [execution(1, "SELL", 1, 2, contract=CALL), execution(2, "SELL", 2, 2.5, contract=CALL)]
+    )
+    [unknown] = round_trips([execution(1, "SELL", 3, 100, realized=12)])
+
+    assert [told(trip, None, None, False)["cost"] for trip in (shares, option, unknown)] == [1510, 700, None]

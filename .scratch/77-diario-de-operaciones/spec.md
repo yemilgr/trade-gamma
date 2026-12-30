@@ -21,6 +21,7 @@ Decisiones acordadas con el usuario (2026-12-29):
 7. **Incompletas**: lo que no cuadra con lo que tiene la cuenta sale como `Incomplete`, fuera de las cifras. No se inventan ejecuciones. 
    Lo que ya se tenía antes de que el diario lo conociera sale como `Entry unknown` (decidido con el usuario al verlo con datos reales): su P&L realizado de IB cuenta en `Trades`, `Win rate`, `Net P&L` y `Profit factor`, no en `Avg R`; por hora va en `Unknown`. Si luego deja de cuadrar o vence, es incompleta.
 8. **Vista**: diálogo `Trading journal`, con el botón `Journal` de la pestaña Summary o ⌥J. Periodos `Today`, `This week`, `This month`, `All` (por fecha de cierre) y filtro `All`, `Shares`, `Options`, `Futures`. Cifras: `Trades`, `Win rate`, `Avg R`, `Net P&L`, `Profit factor`. Tablas por hora de entrada (tramos de una hora desde las 9:30 ET, más `Pre-market` y `After hours`) y por setup. Un clic en una fila carga su gráfico.
+9. **P&L %** (pedido por el usuario el 2026-12-29): columna de cada fila, el P&L neto sobre el coste de entrada (precio × cantidad × multiplicador de todo lo entrado). En opciones es sobre la prima y en futuros sobre el nocional, no el margen. `--` sin P&L o con `Entry unknown`. Sin promedio en las cifras ni en las tablas.
 
 Fuera: notas, etiquetas propias, curva de P&L, CSV, importar historial antiguo de IB y el freno anti-tilt.
 

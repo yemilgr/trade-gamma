@@ -24,6 +24,7 @@ const closedAt = (closed: string | null, over: Partial<JournalTrade> = {}): Jour
   entry_unknown: false,
   expired: false,
   pnl: 100,
+  cost: 6000,
   risk: 100,
   setup: 'E1',
   setup_chosen: false,

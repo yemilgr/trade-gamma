@@ -77,6 +77,13 @@ class RoundTrip:
     def entered(self) -> float:
         return sum(shares for _, shares, _ in self.entries)
 
+    @property
+    def cost(self) -> float | None:
+        """What all that was entered was paid or taken in for, in dollars."""
+        if self.entry_unknown:
+            return None
+        return sum(shares * price for _, shares, price in self.entries) * self.contract["multiplier"]
+
     def entry_of_last(self, quantity: float) -> float | None:
         """The average price of the last `quantity` entered."""
         left, paid = quantity, 0.0
@@ -259,6 +266,7 @@ def told(trip: RoundTrip, risk: float | None, setup: str | None, chosen: bool) -
         "entry_unknown": trip.entry_unknown,
         "expired": trip.expired,
         "pnl": None if trip.pnl is None or trip.closed is None else round(trip.pnl, 2),
+        "cost": None if trip.cost is None else round(trip.cost, 2),
         "risk": risk,
         "setup": setup,
         "setup_chosen": chosen,
