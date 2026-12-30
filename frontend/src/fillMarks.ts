@@ -25,6 +25,8 @@ export type FillMark = {
   time: number
   // Its order opened a position (an Open of shares or a bought option), not a Close or an order of TWS's
   opens?: boolean
+  // The drawn position its order was entered from (spec 75), null for any other
+  drawing_id?: string | null
   // What an option's underlying traded at when its Open was filled
   underlying?: number | null
 }
@@ -149,7 +151,8 @@ export function entryPositionId(mark: FillMark): string {
  * traded at then, the option's price being its premium. Without that, the close
  * of the candle of the fill, if it is among the candles. Sized like a drawn
  * one, by the prices of the last candles to the entry's. Null for shares, which
- * draw none, a mark that doesn't open, one an option's side makes no sense of,
+ * draw none, a mark that doesn't open, one entered from a drawing (already on the
+ * chart), one an option's side makes no sense of,
  * one before the candles, or one with no price to enter at.
  */
 export function entryPosition(
@@ -157,7 +160,7 @@ export function entryPosition(
   candles: readonly Candle[],
   interval: Interval,
 ): Position | null {
-  if (!mark.opens || mark.sec_type !== 'OPT') return null
+  if (!mark.opens || mark.drawing_id || mark.sec_type !== 'OPT') return null
   if (mark.action !== 'BUY' || (mark.right !== 'C' && mark.right !== 'P')) return null
   const kind: Position['kind'] = mark.right === 'C' ? 'long' : 'short'
   const candle = candleAt(candles, mark.time)

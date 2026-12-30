@@ -167,6 +167,13 @@ describe('entryPosition', () => {
     expect(entryPosition(opening({ ...option, time: real.at(-1)!.time + 300 }), real, '5m')).toBeNull()
   })
 
+  test('nothing for an option entered from a drawing, which is on the chart already', () => {
+    const drawn = { time: OPEN + 310, drawing_id: '0b8f7a52-6d0e-4c55-9a35-0d6a3c1f2e11' }
+    expect(entryPosition(opening({ ...drawn, right: 'C' }), real, '5m')).toBeNull()
+    expect(entryPosition(opening({ ...drawn, right: 'P' }), real, '5m')).toBeNull()
+    expect(entryPosition(opening({ ...drawn, drawing_id: null }), real, '5m')).not.toBeNull()
+  })
+
   test('nothing for a close, a sold option, no candles or a fill before them', () => {
     expect(entryPosition(mark({ opens: false }), real, '5m')).toBeNull()
     expect(entryPosition(opening({ action: 'SELL' }), real, '5m')).toBeNull()

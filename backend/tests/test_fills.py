@@ -278,6 +278,25 @@ def test_an_options_open_says_what_the_underlying_was_worth_in_that_second(api, 
     assert {r.contract.symbol for r in second_requests(ib)} == {"QQQ"}
 
 
+def test_a_mark_says_which_drawing_its_order_was_entered_from(api, ib):
+    drawing = "0b8f7a52-6d0e-4c55-9a35-0d6a3c1f2e11"
+    drawn = open_call(ib, ref=f"tk:entry:{drawing}")
+    plain = open_call(ib, order_id=10, perm_id=902)
+    closing = open_call(ib, order_id=11, perm_id=903, ref="")
+    with api.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        api.portal.call(ib.execDetailsEvent.emit, drawn, make_fill(CALL, exec_id="d.1"))
+        mark = next_mark(ws)
+        assert (mark["opens"], mark["drawing_id"]) == (True, drawing)
+        assert marks(api) == [mark]
+        api.portal.call(ib.execDetailsEvent.emit, plain, make_fill(CALL, exec_id="p.1"))
+        mark = next_mark(ws)
+        assert (mark["opens"], mark["drawing_id"]) == (True, None)
+        api.portal.call(ib.execDetailsEvent.emit, closing, make_fill(CALL, exec_id="c.1", side="SLD"))
+        mark = next_mark(ws)
+        assert (mark["opens"], mark["drawing_id"]) == (False, None)
+
+
 def test_without_the_price_the_mark_goes_without_it(api, ib):
     ib.history_error = ConnectionError("no data")
     with api.websocket_connect("/ws") as ws:

@@ -893,6 +893,9 @@ class Store:
                 "SELECT order_key, con_id, symbol, sec_type, expiry, strike, opt_right, action,"
                 " SUM(shares), SUM(shares * price) / SUM(shares), MIN(time),"
                 " MAX(order_ref = 'tk:open' OR order_ref LIKE 'tk:entry:%'),"
+                # The drawing it was entered from (`protective.entry_ref`), if any
+                " MAX(CASE WHEN order_ref LIKE 'tk:entry:%'"
+                "  THEN SUBSTR(order_ref, LENGTH('tk:entry:') + 1) END),"
                 # The first of its executions that knows it
                 " (SELECT p.underlying_price FROM fill p WHERE p.order_key = fill.order_key"
                 "  AND p.con_id = fill.con_id AND p.action = fill.action"
@@ -915,9 +918,13 @@ class Store:
                 "price": price,
                 "time": time,
                 "opens": bool(opens),
+                "drawing_id": drawing_id,
                 "underlying": underlying,
             }
-            for key, con_id, symbol, sec_type, expiry, strike, right, action, shares, price, time, opens, underlying in found
+            for (
+                key, con_id, symbol, sec_type, expiry, strike, right, action,
+                shares, price, time, opens, drawing_id, underlying,
+            ) in found
         ]
 
     def _journal(self, account: str) -> dict[str, list[tuple]]:
