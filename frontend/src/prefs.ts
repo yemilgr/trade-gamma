@@ -29,6 +29,7 @@ export const KEPT_KEYS = [
   'alerts', // alerts.ts: the Alerts menu's switches
   'companion', // companion.ts: whether its panel is open, its width and the voice that reads its cards
   'internals', // mis.ts: the market of the Market Internals Score and whether its components have lines
+  'pnl-flash', // pnlFlash.ts: whether a holding's row and charts flash at steps of its P&L, and the steps
   'journal', // journalCalendar.ts: the trading journal's view last used
 ] as const
 

@@ -35,6 +35,7 @@ export const MOVED: readonly KeptKey[] = [
   'font',
   'internals',
   'journal',
+  'pnl-flash',
 ]
 
 // What of a Storage the import uses

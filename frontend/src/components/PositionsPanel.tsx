@@ -32,6 +32,7 @@ import {
   type PositionTabs,
 } from "../positionTabs.ts";
 import { bracketDisabled } from "../pendingBracket.ts";
+import type { PnlFlash } from "../pnlFlash.ts";
 import type { OrderRow, PositionRow } from "../types.ts";
 import { InstrumentRow, Pnl } from "./accountRows.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
@@ -67,6 +68,8 @@ type Drag = {
 
 type Props = {
   positions: PositionRow[];
+  // The steps of P&L just reached (spec 81), oldest first
+  pnlFlashes: readonly PnlFlash[];
   orders: OrderRow[];
   // The Managed Trails: a holding with one is not trailed again
   trails: readonly { con_id: number }[];
@@ -86,6 +89,7 @@ type Props = {
  */
 export function PositionsPanel({
   positions,
+  pnlFlashes,
   orders,
   trails,
   tabs,
@@ -113,6 +117,12 @@ export function PositionsPanel({
   const shown = positionsIn(positions, tabs, tabs.active);
   const names = allTabs(tabs);
   const countOf = (id: string) => positionsIn(positions, tabs, id).length;
+
+  // The two animations take turns, so a second flash restarts it with the row (and its drag) in place
+  const flashClass = (conId: number) => {
+    const flash = pnlFlashes.findLast(({ position }) => position.id === conId);
+    return flash ? `account-row-flash-${flash.serial % 2} pnl-flash-${flash.tone}` : null;
+  };
 
   const select = (id: string) => onTabs((before) => selectTab(before, id));
   const move = (conId: number, tab: string) =>
@@ -234,7 +244,11 @@ export function PositionsPanel({
                 onLoad={onLoad}
                 target={positionTarget(row)}
                 onLoadContract={onLoadContract}
-                className={drag?.row.id === row.id ? "account-row-dragging" : undefined}
+                className={
+                  [drag?.row.id === row.id ? "account-row-dragging" : null, flashClass(row.id)]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 rowProps={{
                   onContextMenu: (event) => {
                     event.preventDefault();

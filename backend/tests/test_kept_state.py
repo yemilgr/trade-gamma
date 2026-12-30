@@ -55,7 +55,7 @@ def test_an_unknown_key_is_a_404_and_nothing_is_kept(serve, ports):
 
 
 def test_every_key_of_the_spec_is_accepted(serve, ports):
-    assert len(KEPT_STATE_KEYS) == 23
+    assert len(KEPT_STATE_KEYS) == 24
     pages = KEPT_STATE_KEYS - BACKEND_KEYS
     with serve(ports.free()) as client:
         for key in pages:

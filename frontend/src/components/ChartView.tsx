@@ -62,6 +62,8 @@ import type { PlacedPath } from '../chart/trailPathPrimitive.ts'
 import type { TrailRow } from '../types.ts'
 import { placePath, trailsShown } from '../trail.ts'
 import { entryPosition, entryPositionId, marksOf, placeMarks, withOpened, type FillMark, type PlacedMark } from '../fillMarks.ts'
+import { flashesOn, type PnlFlash } from '../pnlFlash.ts'
+import { PnlFlashOverlay } from './PnlFlashOverlay.tsx'
 import { Legend, type Maximize } from './Legend.tsx'
 import { hasLiquidity, isStaleProfile, loadButton, type LoadButton, type LoadedState, type LoadKind } from '../loaded.ts'
 
@@ -264,6 +266,8 @@ type Props = {
   orderPending: readonly PendingMove[]
   // Every execution of today's session (spec 33), of which it marks those of what it shows
   fillMarks: readonly FillMark[]
+  // The steps of P&L the holdings just reached (spec 81), of which it shows those of what it shows
+  pnlFlashes: readonly PnlFlash[]
   // The account's Managed Trails (spec 74), whose paths the chart draws
   trails: readonly TrailRow[]
   // The entries whose position was drawn (or are from before the page): the chart adds the ones it draws
@@ -351,6 +355,7 @@ export function ChartView({
   entry,
   orderPending,
   fillMarks,
+  pnlFlashes,
   trails,
   entriesDone,
   onOrderMove,
@@ -1436,6 +1441,7 @@ export function ChartView({
         maximize={maximize}
         greeks={inContract && !replaying ? contractGreeks : undefined}
       />
+      {!replaying && <PnlFlashOverlay flashes={flashesOn(pnlFlashes, contract, shown?.symbol ?? '')} />}
     </div>
   )
 }

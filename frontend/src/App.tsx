@@ -29,6 +29,8 @@ import { loadCompanionPanel, saveCompanionPanel } from './companion.ts'
 import { CompanionPanel } from './components/CompanionPanel.tsx'
 import { PlaybookDialog } from './components/PlaybookDialog.tsx'
 import { useAlertSound } from './useAlertSound.ts'
+import { loadPnlFlashPrefs, savePnlFlashPrefs, type PnlFlashPrefs } from './pnlFlash.ts'
+import { usePnlFlash } from './usePnlFlash.ts'
 import { toneSeconds } from './alertSound.ts'
 import { installedVoices, speakAlert } from './speech.ts'
 import { contractOfChart, drawingKeyOf, positionClosed, type ContractTarget } from './contractChart.ts'
@@ -488,6 +490,12 @@ function App() {
     setToastPrefs(prefs)
     saveToastPrefs(prefs)
   }, [])
+  // Whether a holding flashes at steps of its P&L (spec 81), and the steps, kept
+  const [pnlFlashPrefs, setPnlFlashPrefs] = useState(loadPnlFlashPrefs)
+  const choosePnlFlashPrefs = useCallback((prefs: PnlFlashPrefs) => {
+    setPnlFlashPrefs(prefs)
+    savePnlFlashPrefs(prefs)
+  }, [])
   // Save: sent first; a refusal stores nothing and goes back to the dialog, anything else
   // (the backend down included) stores them and closes it
   const saveOverrides = useCallback(
@@ -757,6 +765,7 @@ function App() {
         } else if (key === 'layout') setLayout(loadLayout())
         else if (key === 'recents') setRecents(loadRecents())
         else if (key === 'toasts') setToastPrefs(loadToastPrefs())
+        else if (key === 'pnl-flash') setPnlFlashPrefs(loadPnlFlashPrefs())
         else if (key === 'alerts') setAlertPrefs(loadAlertPrefs())
         else if (key === 'internals') setMisPrefs(loadMisPrefs())
         else if (key === 'chart-colors') setChartColors(loadChartColors())
@@ -1910,6 +1919,7 @@ function App() {
   // Without the backend what's shown is the last it said, stale
   const shownAccount =
     account?.available && status === 'no-backend' ? { ...account, stale: true } : account
+  const pnlFlashes = usePnlFlash(shownAccount, pnlFlashPrefs)
   // IB, or the backend, back: the charts ask for their view again, to fill
   // the gap between the cache and the live candles, or to load what failed
   // without them. What's on screen stays while it loads
@@ -2565,6 +2575,8 @@ function App() {
           onAlertSaid={(tone, voice) => chooseAlertPrefs({ ...alertPrefs, tone, voice })}
           toastPrefs={toastPrefs}
           onToastPrefs={chooseToastPrefs}
+          pnlFlashPrefs={pnlFlashPrefs}
+          onPnlFlashPrefs={choosePnlFlashPrefs}
           voice={companionPanel.voice}
           onVoice={(voice) => setCompanionPanel((before) => ({ ...before, voice }))}
           autoRead={companionPanel.autoRead}
@@ -2766,6 +2778,7 @@ function App() {
                 entry={heldEntry(contractTargets[index] ?? null, layout.charts[index]?.symbol ?? '', account)}
                 orderPending={waitingMove}
                 fillMarks={fillMarks}
+                pnlFlashes={pnlFlashes}
                 trails={trails}
                 entriesDone={entriesDone}
                 onOrderMove={dropOrder}
@@ -2837,6 +2850,7 @@ function App() {
       )}
       <AccountDrawer
         account={shownAccount}
+        pnlFlashes={pnlFlashes}
         state={drawer}
         limits={limits}
         brake={brake}

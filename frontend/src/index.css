@@ -3774,6 +3774,105 @@ button.journal-day[aria-pressed='true'],
   opacity: 0.5;
 }
 
+/* A holding's P&L has just reached a step (spec 81). FLASH_MS in pnlFlash.ts is as long.
+   Two animations alike, which take turns: a change of name is what restarts one */
+.pnl-flash-positive {
+  --flash: var(--positive);
+}
+
+.pnl-flash-negative {
+  --flash: var(--negative);
+}
+
+.account-row-flash-0 td {
+  animation: account-row-flash-0 1.6s ease-out;
+}
+
+.account-row-flash-1 td {
+  animation: account-row-flash-1 1.6s ease-out;
+}
+
+@keyframes account-row-flash-0 {
+  0%,
+  20% {
+    background-color: color-mix(in srgb, var(--flash) 45%, transparent);
+  }
+}
+
+@keyframes account-row-flash-1 {
+  0%,
+  20% {
+    background-color: color-mix(in srgb, var(--flash) 45%, transparent);
+  }
+}
+
+/* The same on its charts: over the candles and the legend, but never in the pointer's way */
+.pnl-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pnl-flash-edges {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 2px var(--flash),
+    inset 0 0 36px color-mix(in srgb, var(--flash) 55%, transparent);
+  animation: pnl-flash-fade 1.6s ease-out forwards;
+}
+
+.pnl-flash-labels {
+  position: absolute;
+  /* Under the legend's first line */
+  top: 48px;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.pnl-flash-label {
+  padding: 3px 10px;
+  border: 1px solid var(--flash);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--flash);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  animation: pnl-flash-fade 1.6s ease-out forwards;
+}
+
+@keyframes pnl-flash-fade {
+  0%,
+  40% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Still there for as long, only without the fade */
+@media (prefers-reduced-motion: reduce) {
+  .account-row-flash-0 td,
+  .account-row-flash-1 td {
+    animation: none;
+    background-color: color-mix(in srgb, var(--flash) 30%, transparent);
+  }
+
+  .pnl-flash-edges,
+  .pnl-flash-label {
+    animation: none;
+  }
+}
+
 /* The name that follows the pointer; the tab under it is found through it */
 .position-drag {
   position: fixed;

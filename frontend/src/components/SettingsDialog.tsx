@@ -53,6 +53,14 @@ import type { BrakeMessage } from '../types.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { ToastStack } from './ToastStack.tsx'
+import {
+  DEFAULT_PNL_FLASH_PREFS,
+  parseSteps,
+  STEP_KINDS,
+  stepsText,
+  type PnlFlashPrefs,
+  type StepKind,
+} from '../pnlFlash.ts'
 
 type Props = {
   // The overrides kept (ADR 0013)
@@ -68,6 +76,9 @@ type Props = {
   // Where the popups show, how big and for how long: kept like the rest of the preferences
   toastPrefs: ToastPrefs
   onToastPrefs: (prefs: ToastPrefs) => void
+  // Whether a holding flashes at steps of its P&L (spec 81), and the steps
+  pnlFlashPrefs: PnlFlashPrefs
+  onPnlFlashPrefs: (prefs: PnlFlashPrefs) => void
   // The voice that reads the companion's cards; none is the automatic one
   voice?: string
   onVoice: (voice: string | undefined) => void
@@ -85,6 +96,12 @@ type Props = {
 }
 
 const SECTIONS = sections()
+// What each kind's steps are of
+const STEP_NOTES: Record<StepKind, string> = {
+  options: 'Of the premium paid',
+  shares: 'Of what the shares cost',
+  futures: "Of the contract's full value, not its margin",
+}
 // The popups' section is the browser's alone: not a backend setting
 const NOTIFICATIONS = 'Notifications'
 // The chart's colors are the browser's alone too
@@ -161,6 +178,8 @@ export function SettingsDialog({
   onAlertSaid,
   toastPrefs,
   onToastPrefs,
+  pnlFlashPrefs,
+  onPnlFlashPrefs,
   voice,
   onVoice,
   autoRead,
@@ -211,6 +230,12 @@ export function SettingsDialog({
   // The hex fields being typed in or left invalid; the others show their color
   const [hexTexts, setHexTexts] = useState<Partial<Record<ChartColorField, string>>>({})
   const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
+  const [flashOn, setFlashOn] = useState(pnlFlashPrefs.on)
+  const [stepTexts, setStepTexts] = useState<Record<StepKind, string>>(() => ({
+    options: stepsText(pnlFlashPrefs.options),
+    shares: stepsText(pnlFlashPrefs.shares),
+    futures: stepsText(pnlFlashPrefs.futures),
+  }))
 
   useEffect(() => {
     panel.current?.focus()
@@ -227,6 +252,17 @@ export function SettingsDialog({
 
   const { overrides: resolved, errors } = resolveDrafts(drafts)
   const parsedSeconds = parseSeconds(secondsText)
+  const parsedSteps = {
+    options: parseSteps(stepTexts.options),
+    shares: parseSteps(stepTexts.shares),
+    futures: parseSteps(stepTexts.futures),
+  }
+  const stepsOk = STEP_KINDS.every(({ id }) => parsedSteps[id].ok)
+  const saveFlashes = () => {
+    const { options, shares, futures } = parsedSteps
+    if (options.ok && shares.ok && futures.ok)
+      onPnlFlashPrefs({ on: flashOn, options: options.value, shares: shares.value, futures: futures.value })
+  }
   const previewPopups = () => {
     const serial = ++previewCount.current
     setPreviews(PREVIEW_TOASTS.map((t) => ({ ...t, key: `preview:${serial}:${t.kind}` })))
@@ -245,7 +281,7 @@ export function SettingsDialog({
   const withErrors = [
     ...sectionsWithErrors(errors),
     ...(anyBadHex ? [CHART] : []),
-    ...(parsedSeconds.ok ? [] : [NOTIFICATIONS]),
+    ...(parsedSeconds.ok && stepsOk ? [] : [NOTIFICATIONS]),
   ]
   const invalid = withErrors.length > 0
   const notifications = sectionName === NOTIFICATIONS
@@ -320,6 +356,7 @@ export function SettingsDialog({
       (refused) => {
         setSaving(false)
         if (!refused && parsedSeconds.ok) onToastPrefs({ place, size, style, seconds: parsedSeconds.value })
+        if (!refused) saveFlashes()
         if (!refused) onAlertSaid(tone, alertVoiceDraft || undefined)
         if (!refused) onVoice(voiceDraft || undefined)
         if (!refused) onAutoRead(autoReadDraft)
@@ -683,6 +720,61 @@ export function SettingsDialog({
                       )}
                     </p>
                   </div>
+                  <div className="settings-field">
+                    <div className="settings-control">
+                      <label htmlFor="pnl-flash-on">
+                        <input
+                          id="pnl-flash-on"
+                          type="checkbox"
+                          checked={flashOn}
+                          onChange={(event) => setFlashOn(event.target.checked)}
+                        />{' '}
+                        P&L flashes
+                      </label>
+                    </div>
+                    <p className="settings-note">
+                      A position's row and charts flash green or red as its unrealized P&L reaches each step · Applies
+                      when saved
+                    </p>
+                  </div>
+                  {STEP_KINDS.map(({ id, name }) => {
+                    const parsed = parsedSteps[id]
+                    const standard = stepsText(DEFAULT_PNL_FLASH_PREFS[id])
+                    return (
+                      <div key={id} className="settings-field">
+                        <label htmlFor={`pnl-steps-${id}`}>{name}</label>
+                        <div className="settings-control">
+                          <input
+                            id={`pnl-steps-${id}`}
+                            type="text"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={stepTexts[id]}
+                            aria-invalid={parsed.ok ? undefined : true}
+                            aria-describedby={`pnl-steps-${id}-note`}
+                            onChange={(event) => setStepTexts((before) => ({ ...before, [id]: event.target.value }))}
+                          />
+                          {stepTexts[id] !== standard && (
+                            <button
+                              type="button"
+                              className="settings-reset"
+                              aria-label={`Reset ${name} to its default`}
+                              onClick={() => setStepTexts((before) => ({ ...before, [id]: standard }))}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <p id={`pnl-steps-${id}-note`} className="settings-note">
+                          {parsed.ok ? (
+                            `${STEP_NOTES[id]}, in profit and in loss; past the last, the last gap repeats · Applies when saved`
+                          ) : (
+                            <span className="settings-error">{parsed.error}</span>
+                          )}
+                        </p>
+                      </div>
+                    )
+                  })}
                 </>
               )}
               {!own && section.name === COMPANION && canSpeak() && (

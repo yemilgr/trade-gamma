@@ -37,6 +37,7 @@ KEPT_STATE_KEYS = frozenset(
         "companion",
         "internals",
         "journal",
+        "pnl-flash",
         "brake",
     }
 )

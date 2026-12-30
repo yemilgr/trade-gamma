@@ -9,6 +9,7 @@ import type { ContractTarget } from "../contractChart.ts";
 import { InstrumentRow, PnlText } from "./accountRows.tsx";
 import { PositionsPanel } from "./PositionsPanel.tsx";
 import { ContractText } from "./ContractText.tsx";
+import type { PnlFlash } from "../pnlFlash.ts";
 import type { PositionTabs } from "../positionTabs.ts";
 import {
   accountNotices,
@@ -55,6 +56,8 @@ import { CancelOrderDialog } from "./CancelOrderDialog.tsx";
 type Props = {
   // As last heard; null before the backend has any
   account: AccountMessage | null;
+  // The steps of P&L just reached (spec 81), lit on their holdings' rows
+  pnlFlashes: readonly PnlFlash[];
   state: DrawerState;
   // The trading limits in effect; null until the backend has said
   limits: TradingLimits | null;
@@ -105,6 +108,7 @@ function useWindowHeight(): number {
  */
 export function AccountDrawer({
   account,
+  pnlFlashes,
   state,
   limits,
   brake,
@@ -217,6 +221,7 @@ export function AccountDrawer({
           <div className="account-tables">
             <PositionsPanel
               positions={account.positions}
+              pnlFlashes={pnlFlashes}
               orders={account.orders}
               trails={trails}
               tabs={positionTabs}

@@ -66,6 +66,11 @@ export function formatPnlParts(
   };
 }
 
+/** A step of P&L, signed and with no more decimals than it has: `+7.5%`, `−10%`. */
+export function formatPnlStep(percent: number): string {
+  return `${percent < 0 ? MINUS : "+"}${formatPercent(Math.abs(percent))}`;
+}
+
 export type SideTone = "buy" | "sell" | "other";
 export type TypeTone = "market" | "limit" | "stop" | "other";
 

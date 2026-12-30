@@ -357,6 +357,10 @@ _Evitar_: panel (que se evita para el gráfico), portafolio
 Lo que el broker dice que hay abierto en la cuenta: un valor (acción, opción o un vencimiento de un futuro) con su cantidad, su coste y su valor de mercado. No es un dibujo: no se confunde con la posición.
 _Evitar_: posición (que es el plan dibujado)
 
+**Flash de P&L (P&L flash)**:
+El destello breve, verde en ganancia y rojo en pérdida, de la fila de una tenencia y de sus gráficos cuando su P&L no realizado alcanza un **escalón**: un % elegido en los Ajustes para las opciones, las acciones o los futuros. Solo al alejarse de cero, y un escalón no se repite hasta que el P&L vuelve al anterior. No es una alerta: no suena ni abre un popup.
+_Evitar_: alerta, aviso
+
 **Tab de tenencias (position tab)**:
 Un grupo propio en el que el usuario reparte sus tenencias para organizarlas. **General** siempre está (se renombra, no se cierra) y recibe toda tenencia sin asignar y las de un tab que se cierra. Solo organiza lo que se ve: no cambia las órdenes ni los atajos.
 _Evitar_: carpeta, grupo, portafolio, watchlist
