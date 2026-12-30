@@ -5,11 +5,16 @@ import {
   flashesOn,
   flashLabel,
   NO_FLASH_STATE,
+  PACE_STEPS,
+  paceOf,
+  PACES,
   parseSteps,
   pnlFlashPrefsOf,
   SETTLE_MS,
+  STEP_KINDS,
   stepAt,
   stepsReached,
+  stepsSample,
   stepsText,
   type PnlFlash,
 } from './pnlFlash.ts'
@@ -210,6 +215,29 @@ describe('preferences', () => {
       on: false,
       options: [5, 10],
     })
+  })
+
+  test('tells the pace of the steps kept, and the ones of none', () => {
+    for (const { id: kind } of STEP_KINDS)
+      for (const { id: pace } of PACES) {
+        const { steps } = PACE_STEPS[kind][pace]
+        expect(paceOf(kind, steps)).toBe(pace)
+        // Each is one the field takes and that is read back as it was
+        expect(parseSteps(stepsText(steps))).toEqual({ ok: true, value: steps })
+      }
+    expect(paceOf('options', [5, 12])).toBe('custom')
+    expect(paceOf('shares', PACE_STEPS.options.slow.steps)).toBe('custom')
+  })
+
+  test('each pace goes on as its description says', () => {
+    const at = (steps: readonly number[], from: number) => [0, 1, 2].map((n) => stepAt(steps, steps.length + from + n))
+    expect(at(PACE_STEPS.options.slow.steps, 0)).toEqual([150, 200, 250])
+    expect(at(PACE_STEPS.options.aggressive.steps, 19)).toEqual([100, 105, 110])
+    expect(at(PACE_STEPS.shares.slow.steps, 0)).toEqual([10, 15, 20])
+    expect(at(PACE_STEPS.shares.aggressive.steps, 0)).toEqual([6, 7, 8])
+    expect(at(PACE_STEPS.futures.slow.steps, 0)).toEqual([2, 3, 4])
+    expect(at(PACE_STEPS.futures.aggressive.steps, 0)).toEqual([1.25, 1.5, 1.75])
+    expect(stepsSample([0.1])).toBe('±0.1%, ±0.2%, ±0.3%, ±0.4%…')
   })
 
   test('reads the steps typed', () => {

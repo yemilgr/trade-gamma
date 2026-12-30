@@ -829,6 +829,11 @@ kbd {
   gap: 8px;
 }
 
+/* A field under its dropdown */
+.settings-control + .settings-control {
+  margin-top: 6px;
+}
+
 .settings-control input,
 .settings-control select {
   flex: 1;

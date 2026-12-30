@@ -16,11 +16,13 @@ Decisiones acordadas con el usuario (2026-12-30):
 2. **Dónde**: la fila de la tenencia y sus gráficos, con los bordes iluminados y una etiqueta (`SPY 06 Nov 26 650 C +20%`). Una opción, en el gráfico de su contrato y en el de su subyacente; un futuro, solo si su vencimiento es el que sigue el gráfico.
 3. **Escalones**, iguales en ganancia y en pérdida, editables en Settings → Notifications junto al interruptor `P&L flashes` (encendido al principio):
 
-   | Tipo | Por defecto (%) |
-   |---|---|
-   | Opciones | 10, 20 … 100, 125, 150, 200, 250 |
-   | Acciones | 1, 2, 3, 5, 7.5, 10, 15, 20 |
-   | Futuros | 0.25, 0.5, 0.75, 1, 1.5, 2, 3 |
+   | Tipo | `Slow` | `Normal` (al principio) | `Aggressive` |
+   |---|---|---|---|
+   | Opciones | cada 25 hasta 100, luego cada 50 | cada 10 hasta 100, luego 125, 150 y cada 50 | cada 5, también pasado el 100 |
+   | Acciones | 2, 5 y cada 5 | 1, 2, 3, 5, 7.5, 10 y cada 5 | cada 0.5 hasta 5, luego cada 1 |
+   | Futuros | 0.5, 1 y cada 1 | cada 0.25 hasta 1, luego 1.5, 2 y cada 1 | cada 0.1 hasta 1, luego cada 0.25 |
+
+   Cada tipo tiene un desplegable con esos ritmos, que dicen de cuánto en cuánto suben, y `Custom`, que deja escribir los escalones. Solo se guardan los escalones: el ritmo es el que coincide con ellos, y `Custom` si no es ninguno.
 
    Tras el último se repite la distancia entre los dos últimos; uno solo vale por sus múltiplos. El % es el de la columna `Unrealized (%)`: en futuros, sobre el valor nocional.
 4. **Solo al alejarse de cero.** Un salto de varios escalones es un flash, el del más alto. Un escalón se rearma cuando el P&L vuelve al anterior (el primero, a cero).

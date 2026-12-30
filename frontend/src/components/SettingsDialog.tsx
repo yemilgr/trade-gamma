@@ -54,10 +54,14 @@ import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { ToastStack } from './ToastStack.tsx'
 import {
-  DEFAULT_PNL_FLASH_PREFS,
+  PACE_STEPS,
+  paceOf,
+  PACES,
   parseSteps,
   STEP_KINDS,
+  stepsSample,
   stepsText,
+  type Pace,
   type PnlFlashPrefs,
   type StepKind,
 } from '../pnlFlash.ts'
@@ -98,9 +102,9 @@ type Props = {
 const SECTIONS = sections()
 // What each kind's steps are of
 const STEP_NOTES: Record<StepKind, string> = {
-  options: 'Of the premium paid',
-  shares: 'Of what the shares cost',
-  futures: "Of the contract's full value, not its margin",
+  options: 'of the premium paid',
+  shares: 'of what the shares cost',
+  futures: "of the contract's full value, not its margin",
 }
 // The popups' section is the browser's alone: not a backend setting
 const NOTIFICATIONS = 'Notifications'
@@ -236,6 +240,17 @@ export function SettingsDialog({
     shares: stepsText(pnlFlashPrefs.shares),
     futures: stepsText(pnlFlashPrefs.futures),
   }))
+  // The pace chosen for each: its steps are the text's; custom shows the text to edit
+  const [paces, setPaces] = useState<Record<StepKind, Pace | 'custom'>>(() => ({
+    options: paceOf('options', pnlFlashPrefs.options),
+    shares: paceOf('shares', pnlFlashPrefs.shares),
+    futures: paceOf('futures', pnlFlashPrefs.futures),
+  }))
+  const choosePace = (kind: StepKind, pace: Pace | 'custom') => {
+    setPaces((before) => ({ ...before, [kind]: pace }))
+    // Custom starts at the steps of the pace it leaves
+    if (pace !== 'custom') setStepTexts((before) => ({ ...before, [kind]: stepsText(PACE_STEPS[kind][pace].steps) }))
+  }
 
   useEffect(() => {
     panel.current?.focus()
@@ -739,35 +754,54 @@ export function SettingsDialog({
                   </div>
                   {STEP_KINDS.map(({ id, name }) => {
                     const parsed = parsedSteps[id]
-                    const standard = stepsText(DEFAULT_PNL_FLASH_PREFS[id])
+                    const pace = paces[id]
                     return (
                       <div key={id} className="settings-field">
-                        <label htmlFor={`pnl-steps-${id}`}>{name}</label>
+                        <label htmlFor={`pnl-pace-${id}`}>{name} pace</label>
                         <div className="settings-control">
-                          <input
-                            id={`pnl-steps-${id}`}
-                            type="text"
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={stepTexts[id]}
-                            aria-invalid={parsed.ok ? undefined : true}
+                          <select
+                            id={`pnl-pace-${id}`}
+                            value={pace}
                             aria-describedby={`pnl-steps-${id}-note`}
-                            onChange={(event) => setStepTexts((before) => ({ ...before, [id]: event.target.value }))}
-                          />
-                          {stepTexts[id] !== standard && (
+                            onChange={(event) => choosePace(id, event.target.value as Pace | 'custom')}
+                          >
+                            {PACES.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} · {PACE_STEPS[id][p.id].text}
+                              </option>
+                            ))}
+                            <option value="custom">Custom…</option>
+                          </select>
+                          {pace !== 'normal' && (
                             <button
                               type="button"
                               className="settings-reset"
-                              aria-label={`Reset ${name} to its default`}
-                              onClick={() => setStepTexts((before) => ({ ...before, [id]: standard }))}
+                              aria-label={`Reset ${name} pace to its default`}
+                              onClick={() => choosePace(id, 'normal')}
                             >
                               Reset
                             </button>
                           )}
                         </div>
+                        {pace === 'custom' && (
+                          <div className="settings-control">
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={stepTexts[id]}
+                              aria-label={`${name} custom steps (%)`}
+                              aria-invalid={parsed.ok ? undefined : true}
+                              aria-describedby={`pnl-steps-${id}-note`}
+                              onChange={(event) => setStepTexts((before) => ({ ...before, [id]: event.target.value }))}
+                            />
+                          </div>
+                        )}
                         <p id={`pnl-steps-${id}-note`} className="settings-note">
                           {parsed.ok ? (
-                            `${STEP_NOTES[id]}, in profit and in loss; past the last, the last gap repeats · Applies when saved`
+                            `Flashes at ${stepsSample(parsed.value)} ${STEP_NOTES[id]}${
+                              pace === 'custom' ? '; past the last step, the last gap repeats' : ''
+                            } · Applies when saved`
                           ) : (
                             <span className="settings-error">{parsed.error}</span>
                           )}

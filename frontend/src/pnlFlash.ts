@@ -6,21 +6,54 @@ import { prefs } from './prefs.ts'
 import type { AccountMessage, PositionRow } from './types.ts'
 
 export const STEP_KINDS = [
-  { id: 'options', name: 'Options steps (%)' },
-  { id: 'shares', name: 'Shares steps (%)' },
-  { id: 'futures', name: 'Futures steps (%)' },
+  { id: 'options', name: 'Options' },
+  { id: 'shares', name: 'Shares' },
+  { id: 'futures', name: 'Futures' },
 ] as const
 
 export type StepKind = (typeof STEP_KINDS)[number]['id']
+
+export const PACES = [
+  { id: 'slow', name: 'Slow' },
+  { id: 'normal', name: 'Normal' },
+  { id: 'aggressive', name: 'Aggressive' },
+] as const
+
+export type Pace = (typeof PACES)[number]['id']
+
+/** The steps to choose from for each kind, and how they go up in words (spec 81). */
+export const PACE_STEPS: Record<StepKind, Record<Pace, { steps: readonly number[]; text: string }>> = {
+  options: {
+    slow: { steps: [25, 50, 75, 100, 150], text: 'Every 25% to 100%, then every 50%' },
+    normal: {
+      steps: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 200, 250],
+      text: 'Every 10% to 100%, then 125%, 150% and every 50%',
+    },
+    aggressive: { steps: [5], text: 'Every 5%, past 100% too' },
+  },
+  shares: {
+    slow: { steps: [2, 5, 10], text: '2%, 5%, then every 5%' },
+    normal: { steps: [1, 2, 3, 5, 7.5, 10, 15, 20], text: '1%, 2%, 3%, 5%, 7.5%, 10%, then every 5%' },
+    aggressive: { steps: [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6], text: 'Every 0.5% to 5%, then every 1%' },
+  },
+  // Of the notional, not of the margin: 0.25% of the ES at 6900 is some 17 points
+  futures: {
+    slow: { steps: [0.5, 1, 2], text: '0.5%, 1%, then every 1%' },
+    normal: { steps: [0.25, 0.5, 0.75, 1, 1.5, 2, 3], text: 'Every 0.25% to 1%, then 1.5%, 2% and every 1%' },
+    aggressive: {
+      steps: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25],
+      text: 'Every 0.1% to 1%, then every 0.25%',
+    },
+  },
+}
 
 export type PnlFlashPrefs = { on: boolean } & Record<StepKind, readonly number[]>
 
 export const DEFAULT_PNL_FLASH_PREFS: PnlFlashPrefs = {
   on: true,
-  options: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 200, 250],
-  shares: [1, 2, 3, 5, 7.5, 10, 15, 20],
-  // Of the notional, not of the margin: 0.25% of the ES at 6900 is some 17 points
-  futures: [0.25, 0.5, 0.75, 1, 1.5, 2, 3],
+  options: PACE_STEPS.options.normal.steps,
+  shares: PACE_STEPS.shares.normal.steps,
+  futures: PACE_STEPS.futures.normal.steps,
 }
 
 export const MAX_STEPS = 30
@@ -57,6 +90,17 @@ export function loadPnlFlashPrefs(): PnlFlashPrefs {
 /** Keeps them. */
 export function savePnlFlashPrefs(flashPrefs: PnlFlashPrefs) {
   prefs.set(KEY, { version: 1, ...flashPrefs })
+}
+
+/** The pace these steps are, `custom` for none: only the steps are kept. */
+export function paceOf(kind: StepKind, steps: readonly number[]): Pace | 'custom' {
+  return PACES.find(({ id }) => stepsText(PACE_STEPS[kind][id].steps) === stepsText(steps))?.id ?? 'custom'
+}
+
+/** The first steps it flashes at, for its description: `±10%, ±20%, ±30%…`. */
+export function stepsSample(steps: readonly number[]): string {
+  const first = [1, 2, 3, 4].map((n) => `±${Math.round(stepAt(steps, n) * 1000) / 1000}%`)
+  return `${first.join(', ')}…`
 }
 
 /** Steps as they are typed: `10, 20, 30`. */
