@@ -709,13 +709,159 @@ export function lossLimitUse(
   return { used, limit, share: Math.min(1, used / limit) };
 }
 
-/** The drawer's state: whether it's open, how tall it is when it is, and the tab shown. */
-export type DrawerState = { open: boolean; height: number; tab: ActivityTab };
+/** Tabs shown in one column of the drawer: the one in front and its share of the width. */
+export type DrawerColumn = { tabs: ActivityTab[]; active: ActivityTab; width: number };
+
+/**
+ * The drawer's state: whether it's open, how tall it is when it is, its columns
+ * of tabs left to right (every tab in exactly one) and the tab chosen last,
+ * the one in front where the columns don't fit and show as one.
+ */
+export type DrawerState = { open: boolean; height: number; tab: ActivityTab; columns: DrawerColumn[] };
+
+// The least a column is wide
+export const MIN_COLUMN_WIDTH = 320;
+// And what the edge between two takes (index.css)
+export const COLUMN_GAP = 21;
+
+// Where a dragged tab is let go: among a column's tabs (before the one at
+// `at`) or in a column of its own at one side of it
+export type TabTarget =
+  | { kind: "join"; column: number; at: number }
+  | { kind: "split"; column: number; side: "left" | "right" };
+
+const oneColumn = (active: ActivityTab): DrawerColumn[] => [
+  { tabs: [...ACTIVITY_TABS], active, width: 1 },
+];
+
+// The columns with their shares adding up to 1: under that, flex leaves a gap
+function filled(columns: DrawerColumn[]): DrawerColumn[] {
+  const total = columns.reduce((sum, column) => sum + column.width, 0);
+  return columns.map((column) => ({ ...column, width: column.width / total }));
+}
+
+/** The drawer with `tab` chosen: in front in its column. */
+export function selectTab(state: DrawerState, tab: ActivityTab): DrawerState {
+  return {
+    ...state,
+    tab,
+    columns: state.columns.map((column) =>
+      column.tabs.includes(tab) ? { ...column, active: tab } : column,
+    ),
+  };
+}
+
+/** The drawer with `tab` moved to `target`, chosen there; `state` itself if that changes nothing. */
+export function moveTab(state: DrawerState, tab: ActivityTab, target: TabTarget): DrawerState {
+  const from = state.columns.findIndex((column) => column.tabs.includes(tab));
+  const to = state.columns[target.column];
+  if (from < 0 || !to) return state;
+  // A column that is only this tab has nowhere to split it to beside itself
+  if (target.kind === "split" && from === target.column && to.tabs.length === 1) return state;
+  const columns = state.columns.map((column) => ({ ...column, tabs: [...column.tabs] }));
+  const source = columns[from];
+  const destination = columns[target.column];
+  const index = source.tabs.indexOf(tab);
+  source.tabs.splice(index, 1);
+  if (source.active === tab) source.active = source.tabs[Math.min(index, source.tabs.length - 1)];
+  if (target.kind === "join") {
+    const at = source === destination && index < target.at ? target.at - 1 : target.at;
+    if (source === destination && at === index) return state;
+    destination.tabs.splice(at, 0, tab);
+    destination.active = tab;
+  } else {
+    // The new column takes half of the one it was dropped on
+    destination.width /= 2;
+    const made: DrawerColumn = { tabs: [tab], active: tab, width: destination.width };
+    columns.splice(target.column + (target.side === "right" ? 1 : 0), 0, made);
+  }
+  const next = columns.filter((column) => column.tabs.length > 0);
+  // Back where it was: split off the side it already stood on alone
+  const same =
+    next.length === state.columns.length &&
+    next.every((column, i) => column.tabs.join() === state.columns[i].tabs.join());
+  return same ? state : { ...state, tab, columns: filled(next) };
+}
+
+/**
+ * A tab moved one way from the keyboard: out to a column of its own on that
+ * side if it shares one, else into the neighbour there.
+ */
+export function stepTab(state: DrawerState, tab: ActivityTab, step: 1 | -1): DrawerState {
+  const from = state.columns.findIndex((column) => column.tabs.includes(tab));
+  if (from < 0) return state;
+  if (state.columns[from].tabs.length > 1) {
+    return moveTab(state, tab, { kind: "split", column: from, side: step > 0 ? "right" : "left" });
+  }
+  const neighbour = state.columns[from + step];
+  if (!neighbour) return state;
+  return moveTab(state, tab, {
+    kind: "join",
+    column: from + step,
+    at: step > 0 ? 0 : neighbour.tabs.length,
+  });
+}
+
+/**
+ * The edge right of column `left` moved by `delta` pixels, the two columns
+ * beside it being `widths` pixels wide: neither under MIN_COLUMN_WIDTH, and the
+ * others keep theirs.
+ */
+export function resizeColumns(
+  columns: DrawerColumn[],
+  left: number,
+  widths: readonly [number, number],
+  delta: number,
+): DrawerColumn[] {
+  const pixels = widths[0] + widths[1];
+  if (!columns[left + 1] || pixels < 2 * MIN_COLUMN_WIDTH) return columns;
+  const first = Math.max(MIN_COLUMN_WIDTH, Math.min(widths[0] + delta, pixels - MIN_COLUMN_WIDTH));
+  const shares = columns[left].width + columns[left + 1].width;
+  const share = (shares * first) / pixels;
+  return columns.map((column, i) =>
+    i === left ? { ...column, width: share } : i === left + 1 ? { ...column, width: shares - share } : column,
+  );
+}
+
+/** The columns as `width` pixels can show them: as kept, or all in one where they don't fit. */
+export function fitColumns(state: DrawerState, width: number): DrawerColumn[] {
+  const count = state.columns.length;
+  if (count === 1 || width >= count * MIN_COLUMN_WIDTH + (count - 1) * COLUMN_GAP) return state.columns;
+  return [{ tabs: state.columns.flatMap((column) => column.tabs), active: state.tab, width: 1 }];
+}
+
+// The kept columns, if every tab is in exactly one of them; null otherwise
+function columnsOf(value: unknown): DrawerColumn[] | null {
+  if (!Array.isArray(value)) return null;
+  const columns: DrawerColumn[] = [];
+  for (const item of value as unknown[]) {
+    const kept = item && typeof item === "object" ? (item as Record<string, unknown>) : null;
+    if (!kept || !Array.isArray(kept.tabs)) return null;
+    const tabs: ActivityTab[] = [];
+    for (const name of kept.tabs as unknown[]) {
+      const tab = ACTIVITY_TABS.find((tab) => tab === name);
+      if (!tab) return null;
+      tabs.push(tab);
+    }
+    if (tabs.length === 0) return null;
+    const { width } = kept;
+    columns.push({
+      tabs,
+      active: tabs.find((tab) => tab === kept.active) ?? tabs[0],
+      width: typeof width === "number" && Number.isFinite(width) && width > 0 ? width : 1,
+    });
+  }
+  const all = columns.flatMap((column) => column.tabs);
+  return all.length === ACTIVITY_TABS.length && ACTIVITY_TABS.every((tab) => all.includes(tab))
+    ? filled(columns)
+    : null;
+}
 
 export const DEFAULT_DRAWER: DrawerState = {
   open: false,
   height: 280,
   tab: "positions",
+  columns: oneColumn("positions"),
 };
 
 /**
@@ -740,13 +886,16 @@ export function drawerOf(value: unknown): DrawerState {
       ? (value as Record<string, unknown>)
       : null;
   const height = kept?.height;
+  const tab = ACTIVITY_TABS.find((tab) => tab === kept?.tab) ?? DEFAULT_DRAWER.tab;
   return {
     open: kept?.open === true,
     height:
       typeof height === "number" && Number.isFinite(height) && height > 0
         ? height
         : DEFAULT_DRAWER.height,
-    tab: ACTIVITY_TABS.find((tab) => tab === kept?.tab) ?? DEFAULT_DRAWER.tab,
+    tab,
+    // Kept before there were columns: all together, on the tab it was on
+    columns: columnsOf(kept?.columns) ?? oneColumn(tab),
   };
 }
 

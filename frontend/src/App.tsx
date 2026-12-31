@@ -2871,7 +2871,7 @@ function App() {
         brake={brake}
         onToggle={toggleDrawer}
         onHeight={(height) => setDrawer((before) => ({ ...before, height }))}
-        onTab={(tab) => setDrawer((before) => ({ ...before, tab }))}
+        onArrange={setDrawer}
         onLoad={(symbol, ownChart) => clickRow({ kind: 'ticker', symbol }, ownChart)}
         onLoadContract={(contract, ownChart) => clickRow({ kind: 'contract', contract }, ownChart)}
         onClosing={setCloseDialogOpen}

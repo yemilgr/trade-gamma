@@ -31,6 +31,12 @@ import {
   orderTarget,
   tradeTarget,
   saveDrawer,
+  fitColumns,
+  moveTab,
+  resizeColumns,
+  selectTab,
+  stepTab,
+  type DrawerState,
   sortOrders,
   groupOrders,
   legKind,
@@ -258,17 +264,17 @@ describe("the drawer kept in the browser", () => {
 
   test("comes back as it was left", () => {
     stubStorage({});
-    saveDrawer({ open: true, height: 310, tab: "summary" });
-    expect(loadDrawer()).toEqual({ open: true, height: 310, tab: "summary" });
+    saveDrawer({ ...DEFAULT_DRAWER, open: true, height: 310, tab: "summary" });
+    expect(loadDrawer()).toMatchObject({ open: true, height: 310, tab: "summary" });
   });
 
   test("is read field by field: one that is not valid is as at first", () => {
-    expect(drawerOf({ open: "yes", height: 310 })).toEqual({
+    expect(drawerOf({ open: "yes", height: 310 })).toMatchObject({
       open: false,
       height: 310,
       tab: "positions",
     });
-    expect(drawerOf({ open: true, height: "tall" })).toEqual({
+    expect(drawerOf({ open: true, height: "tall" })).toMatchObject({
       open: true,
       height: DEFAULT_DRAWER.height,
       tab: "positions",
@@ -279,7 +285,7 @@ describe("the drawer kept in the browser", () => {
     expect(drawerOf({ open: true, height: NaN }).height).toBe(
       DEFAULT_DRAWER.height,
     );
-    expect(drawerOf({ open: true })).toEqual({
+    expect(drawerOf({ open: true })).toMatchObject({
       open: true,
       height: DEFAULT_DRAWER.height,
       tab: "positions",
@@ -298,8 +304,79 @@ describe("the drawer kept in the browser", () => {
     stubStorage("throws");
     expect(loadDrawer()).toEqual(DEFAULT_DRAWER);
     expect(() =>
-      saveDrawer({ open: true, height: 310, tab: "orders" }),
+      saveDrawer({ ...DEFAULT_DRAWER, open: true, height: 310, tab: "orders" }),
     ).not.toThrow();
+  });
+});
+
+describe("the drawer's columns of tabs", () => {
+  const layout = (state: DrawerState) =>
+    state.columns.map((column) => column.tabs.map((tab) => (tab === column.active ? `[${tab}]` : tab)).join(" "));
+  const split = (state: DrawerState) => moveTab(state, "orders", { kind: "split", column: 0, side: "right" });
+
+  test("gives a tab dropped on a side a column of its own, with half the width", () => {
+    const state = split(DEFAULT_DRAWER);
+    expect(layout(state)).toEqual(["[positions] summary", "[orders]"]);
+    expect(state.tab).toBe("orders");
+    expect(state.columns.map((column) => column.width)).toEqual([0.5, 0.5]);
+    expect(layout(moveTab(DEFAULT_DRAWER, "positions", { kind: "split", column: 0, side: "right" }))).toEqual([
+      "[orders] summary",
+      "[positions]",
+    ]);
+  });
+
+  test("joins a tab among another's, and drops the column left empty", () => {
+    const state = moveTab(split(DEFAULT_DRAWER), "orders", { kind: "join", column: 0, at: 0 });
+    expect(layout(state)).toEqual(["[orders] positions summary"]);
+    expect(state.columns[0].width).toBe(1);
+  });
+
+  test("reorders within a column", () => {
+    const state = moveTab(DEFAULT_DRAWER, "positions", { kind: "join", column: 0, at: 3 });
+    expect(layout(state)).toEqual(["orders summary [positions]"]);
+  });
+
+  test("is left as it was by a drop that changes nothing", () => {
+    const two = split(DEFAULT_DRAWER);
+    expect(moveTab(two, "orders", { kind: "split", column: 1, side: "left" })).toBe(two);
+    expect(moveTab(two, "orders", { kind: "split", column: 0, side: "right" })).toBe(two);
+    expect(moveTab(DEFAULT_DRAWER, "orders", { kind: "join", column: 0, at: 1 })).toBe(DEFAULT_DRAWER);
+    expect(moveTab(DEFAULT_DRAWER, "orders", { kind: "join", column: 0, at: 2 })).toBe(DEFAULT_DRAWER);
+  });
+
+  test("moves a tab from the keyboard out of its column, then into the neighbour", () => {
+    const out = stepTab(DEFAULT_DRAWER, "orders", -1);
+    expect(layout(out)).toEqual(["[orders]", "[positions] summary"]);
+    expect(layout(stepTab(out, "orders", 1))).toEqual(["[orders] positions summary"]);
+    expect(stepTab(out, "orders", -1)).toBe(out);
+  });
+
+  test("chooses a tab in its column", () => {
+    const state = selectTab(split(DEFAULT_DRAWER), "summary");
+    expect(layout(state)).toEqual(["positions [summary]", "[orders]"]);
+    expect(state.tab).toBe("summary");
+  });
+
+  test("shows as one column where they don't fit, on the tab chosen last", () => {
+    const state = split(DEFAULT_DRAWER);
+    expect(fitColumns(state, 661)).toBe(state.columns);
+    expect(fitColumns(state, 660)).toEqual([{ tabs: ["positions", "summary", "orders"], active: "orders", width: 1 }]);
+  });
+
+  test("moves an edge between two columns, neither under the least", () => {
+    const { columns } = split(DEFAULT_DRAWER);
+    const widths = (next: typeof columns) => next.map((column) => column.width);
+    expect(widths(resizeColumns(columns, 0, [500, 500], 100))).toEqual([0.6, 0.4]);
+    expect(widths(resizeColumns(columns, 0, [500, 500], -400))).toEqual([0.32, 0.6799999999999999]);
+    expect(resizeColumns(columns, 0, [300, 300], 50)).toBe(columns);
+  });
+
+  test("comes back as kept, and as one where a kept tab is missing or twice", () => {
+    const state = split(DEFAULT_DRAWER);
+    expect(drawerOf(state).columns).toEqual(state.columns);
+    for (const tabs of [["positions"], ["positions", "orders", "summary", "orders"], ["positions", "orders", "x"]]) {
+      expect(layout(drawerOf({ tab: "orders", columns: [{ tabs }] }))).toEqual(["positions [orders] summary"]);
+    }
   });
 });
 

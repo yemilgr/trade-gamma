@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { ContractTarget } from "../contractChart.ts";
 import { InstrumentRow, PnlText } from "./accountRows.tsx";
+import { DrawerColumns } from "./DrawerColumns.tsx";
 import { PositionsPanel } from "./PositionsPanel.tsx";
 import { ContractText } from "./ContractText.tsx";
 import type { PnlFlash } from "../pnlFlash.ts";
@@ -36,7 +37,6 @@ import {
   sideTone,
   sortTrades,
   orderTone,
-  ACTIVITY_TABS,
   type ActivityTab,
   type DrawerState,
   type PnlTone,
@@ -67,8 +67,8 @@ type Props = {
   onToggle: () => void;
   // The height the drawer was dragged to, once the pointer is let go
   onHeight: (height: number) => void;
-  // The tab of the right panel chosen
-  onTab: (tab: ActivityTab) => void;
+  // A tab chosen or moved, or the columns resized
+  onArrange: (change: (before: DrawerState) => DrawerState) => void;
   // A row clicked: the ticker of its underlying, to load in the active chart,
   // or with ownChart (⌘+click) in its own
   onLoad: (symbol: string, ownChart: boolean) => void;
@@ -87,6 +87,12 @@ type Props = {
   onPositionAction: (action: PositionAction) => void;
   // The Summary tab's Journal button
   onJournal: () => void;
+};
+
+const TAB_NAMES: Record<ActivityTab, string> = {
+  positions: "Positions",
+  orders: "Orders",
+  summary: "Today's trades",
 };
 
 // Pixels a key press moves the drawer's edge
@@ -115,7 +121,7 @@ export function AccountDrawer({
   brake,
   onToggle,
   onHeight,
-  onTab,
+  onArrange,
   onLoad,
   onLoadContract,
   onClosing,
@@ -222,29 +228,54 @@ export function AccountDrawer({
         {live && <AccountSummary account={live} limits={limits} brake={brake} />}
         <div className="account-main">
           {live ? (
-            <ActivityPanel
-              onJournal={onJournal}
-              account={live}
-              tab={state.tab}
-              onTab={onTab}
-              onLoad={onLoad}
-              onLoadContract={onLoadContract}
-              onClosing={onClosing}
-              positions={
-                <PositionsPanel
-                  positions={live.positions}
-                  pnlFlashes={pnlFlashes}
-                  orders={live.orders}
-                  trails={trails}
-                  tabs={positionTabs}
-                  onTabs={onPositionTabs}
-                  onDialog={onTabDialog}
-                  onLoad={onLoad}
-                  onLoadContract={onLoadContract}
-                  onPositionAction={onPositionAction}
-                />
+            <DrawerColumns
+              state={state}
+              onArrange={onArrange}
+              names={TAB_NAMES}
+              counts={{ positions: live.positions.length, orders: live.orders.length, summary: null }}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="account-journal"
+                    aria-keyshortcuts={JOURNAL.keys}
+                    title={`Trading journal · ${JOURNAL.hint}`}
+                    onClick={onJournal}
+                  >
+                    Journal
+                  </button>
+                  {toggle}
+                </>
               }
-              toggle={toggle}
+              panel={(tab) =>
+                tab === "positions" ? (
+                  <PositionsPanel
+                    positions={live.positions}
+                    pnlFlashes={pnlFlashes}
+                    orders={live.orders}
+                    trails={trails}
+                    tabs={positionTabs}
+                    onTabs={onPositionTabs}
+                    onDialog={onTabDialog}
+                    onLoad={onLoad}
+                    onLoadContract={onLoadContract}
+                    onPositionAction={onPositionAction}
+                  />
+                ) : tab === "orders" ? (
+                  <OrdersTable
+                    account={live}
+                    onLoad={onLoad}
+                    onLoadContract={onLoadContract}
+                    onClosing={onClosing}
+                  />
+                ) : (
+                  <TradesSummaryTable
+                    trades={live.trades}
+                    onLoad={onLoad}
+                    onLoadContract={onLoadContract}
+                  />
+                )
+              }
             />
           ) : (
             <div className="account-unavailable">
@@ -388,122 +419,6 @@ function Field({
   );
 }
 
-const TAB_NAMES: Record<ActivityTab, string> = {
-  positions: "Positions",
-  orders: "Orders",
-  summary: "Today's trades",
-};
-
-// Tabs over what's held, what's alive (orders) and what was done today (summary)
-function ActivityPanel({
-  account,
-  tab,
-  onTab,
-  onLoad,
-  onLoadContract,
-  onClosing,
-  onJournal,
-  positions,
-  toggle,
-}: {
-  // The Positions tab's panel
-  positions: React.ReactNode;
-  // What hides the drawer, at the tabs' end
-  toggle: React.ReactNode;
-  account: Extract<AccountMessage, { available: true }>;
-  tab: ActivityTab;
-  onTab: (tab: ActivityTab) => void;
-  onLoad: (symbol: string, ownChart: boolean) => void;
-  onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
-  onClosing: (open: boolean) => void;
-  onJournal: () => void;
-}) {
-  const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step =
-      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next =
-      ACTIVITY_TABS[
-        (ACTIVITY_TABS.indexOf(tab) + step + ACTIVITY_TABS.length) %
-          ACTIVITY_TABS.length
-      ];
-    onTab(next);
-    document.getElementById(`activity-tab-${next}`)?.focus();
-  };
-  return (
-    <div className="account-activity">
-      <div className="account-activity-head">
-        <div
-          className="account-tabs"
-          role="tablist"
-          aria-label="Activity"
-          onKeyDown={move}
-        >
-          {ACTIVITY_TABS.map((name) => {
-            const count =
-              name === "positions" ? account.positions.length : name === "orders" ? account.orders.length : null;
-            return (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                id={`activity-tab-${name}`}
-                aria-selected={tab === name}
-                aria-controls="activity-panel"
-                tabIndex={tab === name ? 0 : -1}
-                className="account-tab"
-                onClick={() => onTab(name)}
-              >
-                {TAB_NAMES[name]}
-                {count !== null && (
-                  <span className="account-tab-count" data-empty={count === 0 || undefined}>
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="account-activity-actions">
-          <button
-            type="button"
-            className="account-journal"
-            aria-keyshortcuts={JOURNAL.keys}
-            title={`Trading journal · ${JOURNAL.hint}`}
-            onClick={onJournal}
-          >
-            Journal
-          </button>
-          {toggle}
-        </div>
-      </div>
-      <div
-        id="activity-panel"
-        role="tabpanel"
-        aria-labelledby={`activity-tab-${tab}`}
-        className="account-activity-body"
-      >
-        {tab === "positions" ? (
-          positions
-        ) : tab === "orders" ? (
-          <OrdersTable
-            account={account}
-            onLoad={onLoad}
-            onLoadContract={onLoadContract}
-            onClosing={onClosing}
-          />
-        ) : (
-          <TradesSummaryTable
-            trades={account.trades}
-            onLoad={onLoad}
-            onLoadContract={onLoadContract}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
 
 function TradesSummaryTable({
   trades,

@@ -4184,6 +4184,104 @@ button.journal-day[aria-pressed='true'],
   flex-direction: column;
 }
 
+/* The tabs in columns (DrawerColumns) */
+.account-columns {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.account-column-resize {
+  flex: none;
+  width: 9px;
+  margin: 0 6px;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.account-column-resize:hover,
+.account-column-resize:focus-visible {
+  outline: 0;
+  background-image: linear-gradient(var(--spot), var(--spot));
+}
+
+/* MIN_COLUMN_WIDTH, unless there is only the one */
+.account-columns .account-activity {
+  position: relative;
+  flex-basis: 0;
+  min-width: 320px;
+}
+
+.account-columns .account-activity:only-child {
+  min-width: 0;
+}
+
+.account-columns .account-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.account-columns .account-tab {
+  white-space: nowrap;
+  touch-action: none;
+}
+
+/* Where the dragged tab would land: half a column, or a place among its tabs */
+.account-activity[data-drop]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  border: 1px solid var(--spot);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--spot) 18%, transparent);
+  pointer-events: none;
+}
+
+.account-activity[data-drop='left']::after {
+  left: 0;
+}
+
+.account-activity[data-drop='right']::after {
+  right: 0;
+}
+
+.account-activity-head[data-drop-join] {
+  background: color-mix(in srgb, var(--spot) 12%, transparent);
+}
+
+.account-tab[data-insert='before'] {
+  box-shadow: inset 2px 0 0 var(--spot);
+}
+
+.account-tab[data-insert='after'] {
+  box-shadow: inset -2px 0 0 var(--spot);
+}
+
+.account-columns[data-dragging],
+.account-columns[data-dragging] * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.account-tab-drag {
+  position: fixed;
+  z-index: 40;
+  padding: 4px 12px;
+  border: 1px solid var(--spot);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow-popup);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .account-tabs {
   display: flex;
   gap: 2px;
