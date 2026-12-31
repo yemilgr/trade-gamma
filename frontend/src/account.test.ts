@@ -5,6 +5,7 @@ import {
   clampDrawerHeight,
   DEFAULT_DRAWER,
   drawerOf,
+  lossLimitUse,
   formatAmount,
   limitParts,
   formatMoney,
@@ -230,6 +231,24 @@ describe("clampDrawerHeight", () => {
   });
 });
 
+describe("lossLimitUse", () => {
+  test("is what today's loss takes of the limit, a percent of Net Liq", () => {
+    expect(lossLimitUse(-171, 10, 6840)).toEqual({ used: 171, limit: 684, share: 0.25 });
+  });
+
+  test("uses nothing on a day in profit, and no more than all of it", () => {
+    expect(lossLimitUse(50, 10, 1000)).toEqual({ used: 0, limit: 100, share: 0 });
+    expect(lossLimitUse(-500, 10, 1000)?.share).toBe(1);
+  });
+
+  test("is unknown with no limit or a figure missing", () => {
+    expect(lossLimitUse(null, 10, 1000)).toBeNull();
+    expect(lossLimitUse(-1, null, 1000)).toBeNull();
+    expect(lossLimitUse(-1, 10, null)).toBeNull();
+    expect(lossLimitUse(-1, 10, 0)).toBeNull();
+  });
+});
+
 describe("the drawer kept in the browser", () => {
   test("is closed, at its default height, with nothing kept", () => {
     stubStorage({});
@@ -247,12 +266,12 @@ describe("the drawer kept in the browser", () => {
     expect(drawerOf({ open: "yes", height: 310 })).toEqual({
       open: false,
       height: 310,
-      tab: "orders",
+      tab: "positions",
     });
     expect(drawerOf({ open: true, height: "tall" })).toEqual({
       open: true,
       height: DEFAULT_DRAWER.height,
-      tab: "orders",
+      tab: "positions",
     });
     expect(drawerOf({ open: true, height: -5 }).height).toBe(
       DEFAULT_DRAWER.height,
@@ -263,9 +282,9 @@ describe("the drawer kept in the browser", () => {
     expect(drawerOf({ open: true })).toEqual({
       open: true,
       height: DEFAULT_DRAWER.height,
-      tab: "orders",
+      tab: "positions",
     });
-    expect(drawerOf({ tab: "trades" }).tab).toBe("orders");
+    expect(drawerOf({ tab: "trades" }).tab).toBe("positions");
   });
 
   test("is as at first if what was kept is not a drawer, or not even JSON", () => {

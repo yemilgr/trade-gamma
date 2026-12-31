@@ -47,10 +47,11 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
   return (
     <Menu
       id="liquidity"
-      label="liquidity"
+      label="Liquidity"
       icon={<LiquidityGlyph />}
-      title={`Liquidity · map ${LIQUIDITY_MAP.hint} · bubbles ${BUBBLES.hint}`}
-      summary={shown.join(' · ') || 'off'}
+      title={`Liquidity: ${shown.join(' and ') || 'off'} · map ${LIQUIDITY_MAP.hint} · bubbles ${BUBBLES.hint}`}
+      buttonClassName={shown.length === 0 ? 'menu-button-off' : undefined}
+      summary="Liquidity"
       keyShortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
     >
       <fieldset className="menu-group">

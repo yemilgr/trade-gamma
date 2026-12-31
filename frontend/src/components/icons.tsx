@@ -304,3 +304,28 @@ export function CancelBracketGlyph() {
     </ActionIcon>
   )
 }
+
+export function WatchlistGlyph() {
+  return (
+    <Icon size={18}>
+      <path d="M7 5h10M7 10h10M7 15h10M3 5h.5M3 10h.5M3 15h.5" {...stroke} strokeLinecap="round" />
+    </Icon>
+  )
+}
+
+export function JournalGlyph() {
+  return (
+    <Icon size={18}>
+      <path d="M5 3h8.5A1.5 1.5 0 0 1 15 4.5V17H6.5A1.5 1.5 0 0 1 5 15.500zM8 7h4M8 10h3" {...stroke} strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
+export function SettingsGlyph() {
+  return (
+    <Icon size={18}>
+      <path d="M10 2.5v3M10 14.500v3M2.5 10h3M14.500 10h3M4.700 4.700l2.100 2.100M13.200 13.200l2.100 2.100M15.300 4.700l-2.100 2.100M6.800 13.200l-2.100 2.100" {...stroke} strokeLinecap="round" />
+      <circle cx="10" cy="10" r="2.6" {...stroke} />
+    </Icon>
+  )
+}

@@ -32,6 +32,7 @@ import {
   type PositionTabs,
 } from "../positionTabs.ts";
 import { bracketDisabled } from "../pendingBracket.ts";
+import { stopNow } from "../underlyingStop.ts";
 import type { PnlFlash } from "../pnlFlash.ts";
 import type { OrderRow, PositionRow } from "../types.ts";
 import { InstrumentRow, Pnl } from "./accountRows.tsx";
@@ -231,6 +232,7 @@ export function PositionsPanel({
               <th className="num">Mkt Value</th>
               <th className="num">Unrealized (%)</th>
               <th className="num">Realized (%)</th>
+              <th>Stop</th>
               <th aria-label="Close"></th>
             </tr>
           </thead>
@@ -266,6 +268,7 @@ export function PositionsPanel({
                 <td className="num">{formatAmount(row.market_value)}</td>
                 <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
                 <Pnl amount={row.realized} percent={row.realized_pct} />
+                <StopCell position={row} orders={orders} />
                 <td className="account-close">
                   {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
                     const reason =
@@ -345,6 +348,13 @@ export function PositionsPanel({
       )}
     </div>
   );
+}
+
+// The stop the holding has now, warned of when it has none
+function StopCell({ position, orders }: { position: PositionRow; orders: OrderRow[] }) {
+  if (position.qty === 0) return <td>--</td>;
+  const stop = stopNow(position, orders);
+  return <td className={stop === "No stop" ? "account-no-stop" : undefined}>{stop}</td>;
 }
 
 function TabBar({

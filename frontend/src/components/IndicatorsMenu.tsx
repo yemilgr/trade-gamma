@@ -54,6 +54,9 @@ type Props = {
   onMaSource: (id: MaId, source: MaSource) => void
   // Whether the fill marks (spec 33) are drawn
   fillMarks: boolean
+  // The market panel, with the Market Internals Score, shown or not
+  marketOpen: boolean
+  onMarket: () => void
   onFillMarks: (on: boolean) => void
 }
 
@@ -72,11 +75,13 @@ export function IndicatorsMenu({
   onMaSource,
   fillMarks,
   onFillMarks,
+  marketOpen,
+  onMarket,
 }: Props) {
   return (
     <Menu
       id="indicators"
-      label="indicators"
+      label="Indicators"
       icon={<IndicatorsGlyph />}
       title="Indicators"
       summary="Indicators"
@@ -231,6 +236,18 @@ export function IndicatorsMenu({
           })}
         </fieldset>
       ))}
+      <fieldset className="menu-group">
+        <legend>Market</legend>
+        <MenuSwitch checked={marketOpen} onChange={onMarket} sample={<LineSample color="--mis-up" style="solid" />}>
+          <span
+            className="menu-switch-text"
+            title="From −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD and VOLD"
+          >
+            Market Internals Score
+            <span className="menu-note">in a panel under the charts</span>
+          </span>
+        </MenuSwitch>
+      </fieldset>
       <fieldset className="menu-group">
         <legend>Trades</legend>
         <MenuSwitch checked={fillMarks} onChange={onFillMarks} sample={<FillMarkSample />}>

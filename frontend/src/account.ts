@@ -688,17 +688,34 @@ export function accountNotices(message: AccountMessage | null): string[] {
 export const MIN_DRAWER_HEIGHT = 132;
 
 /** The tabs of the panel right of the positions. */
-export type ActivityTab = "orders" | "summary";
+export type ActivityTab = "positions" | "orders" | "summary";
 
-export const ACTIVITY_TABS: ActivityTab[] = ["orders", "summary"];
+export const ACTIVITY_TABS: ActivityTab[] = ["positions", "orders", "summary"];
 
-/** The drawer's state: whether it's open, how tall it is when it is, and its right panel's tab. */
+/**
+ * How much of the daily loss limit (a percent of Net Liq) the day's P&L has
+ * used: the dollars of each and the share of the two, 0 to 1. Null with no
+ * limit, or with either figure unknown.
+ */
+export function lossLimitUse(
+  pnl: number | null,
+  percent: number | null,
+  netLiquidation: number | null,
+): { used: number; limit: number; share: number } | null {
+  if (pnl === null || percent === null || netLiquidation === null) return null;
+  const limit = (netLiquidation * percent) / 100;
+  if (limit <= 0) return null;
+  const used = Math.max(0, -pnl);
+  return { used, limit, share: Math.min(1, used / limit) };
+}
+
+/** The drawer's state: whether it's open, how tall it is when it is, and the tab shown. */
 export type DrawerState = { open: boolean; height: number; tab: ActivityTab };
 
 export const DEFAULT_DRAWER: DrawerState = {
   open: false,
-  height: 240,
-  tab: "orders",
+  height: 280,
+  tab: "positions",
 };
 
 /**

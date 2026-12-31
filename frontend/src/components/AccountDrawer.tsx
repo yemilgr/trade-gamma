@@ -26,6 +26,7 @@ import {
   groupOrders,
   legKind,
   instrumentName,
+  lossLimitUse,
   netTone,
   orderPrice,
   orderType,
@@ -162,6 +163,21 @@ export function AccountDrawer({
     onHeight(clampDrawerHeight(height + step, windowHeight));
   };
 
+  const toggle = (
+    <button
+      type="button"
+      className="account-toggle"
+      aria-expanded
+      aria-controls="account-body"
+      aria-keyshortcuts={ACCOUNT.keys}
+      aria-label="Hide account"
+      title={toggleTitle}
+      onClick={onToggle}
+    >
+      <ChevronGlyph open />
+    </button>
+  );
+
   if (!state.open) {
     return (
       <section className="account-drawer" aria-label="Account">
@@ -182,6 +198,7 @@ export function AccountDrawer({
     );
   }
 
+  const live = account?.available ? account : null;
   return (
     <section
       className="account-drawer account-open"
@@ -202,46 +219,40 @@ export function AccountDrawer({
         onKeyDown={keyResize}
       />
       <div id="account-body" className="account-body">
-        <div className="account-bar">
-          <AccountHeader account={account} limits={limits} brake={brake} />
-          <button
-            type="button"
-            className="account-toggle"
-            aria-expanded
-            aria-controls="account-body"
-            aria-keyshortcuts={ACCOUNT.keys}
-            aria-label="Hide account"
-            title={toggleTitle}
-            onClick={onToggle}
-          >
-            <ChevronGlyph open />
-          </button>
-        </div>
-        {account?.available && (
-          <div className="account-tables">
-            <PositionsPanel
-              positions={account.positions}
-              pnlFlashes={pnlFlashes}
-              orders={account.orders}
-              trails={trails}
-              tabs={positionTabs}
-              onTabs={onPositionTabs}
-              onDialog={onTabDialog}
-              onLoad={onLoad}
-              onLoadContract={onLoadContract}
-              onPositionAction={onPositionAction}
-            />
+        {live && <AccountSummary account={live} limits={limits} brake={brake} />}
+        <div className="account-main">
+          {live ? (
             <ActivityPanel
               onJournal={onJournal}
-              account={account}
+              account={live}
               tab={state.tab}
               onTab={onTab}
               onLoad={onLoad}
               onLoadContract={onLoadContract}
               onClosing={onClosing}
+              positions={
+                <PositionsPanel
+                  positions={live.positions}
+                  pnlFlashes={pnlFlashes}
+                  orders={live.orders}
+                  trails={trails}
+                  tabs={positionTabs}
+                  onTabs={onPositionTabs}
+                  onDialog={onTabDialog}
+                  onLoad={onLoad}
+                  onLoadContract={onLoadContract}
+                  onPositionAction={onPositionAction}
+                />
+              }
+              toggle={toggle}
             />
-          </div>
-        )}
+          ) : (
+            <div className="account-unavailable">
+              <p className="account-note">{accountSummary(account)}</p>
+              {toggle}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -255,63 +266,65 @@ function ModeBadge({ mode }: { mode: "paper" | "live" }) {
   );
 }
 
-// The header's values, and what to warn of, all in the bar's one row
-function AccountHeader({
+// The day's P&L against its loss limit, then the account's values and limits
+function AccountSummary({
   account,
   limits,
   brake,
 }: {
-  account: AccountMessage | null;
+  account: Extract<AccountMessage, { available: true }>;
   limits: TradingLimits | null;
   brake: BrakeMessage | null;
 }) {
-  if (account === null || !account.available) {
-    return (
-      <p className="account-note account-bar-fill">{accountSummary(account)}</p>
-    );
-  }
   const tone = pnlTone(account.daily_pnl);
   const { losses, opens, paused } = brakeTexts(brake);
+  const loss = lossLimitUse(account.daily_pnl, limits?.dailyLoss ?? null, account.net_liquidation);
+  const notices = accountNotices(account);
   return (
-    <>
-      <dl className="account-header">
-        <Field label="Account">
-          {account.account} <ModeBadge mode={account.mode} />
-        </Field>
-        <Field label="Net Liq">{formatMoney(account.net_liquidation)}</Field>
-        <Field label="Cash">{formatMoney(account.cash)}</Field>
-        <Field label="Buying Power">{formatMoney(account.buying_power)}</Field>
-        <Field label="Daily P&L" tone={tone}>
-          <PnlText amount={account.daily_pnl} percent={account.daily_pnl_pct} />
-        </Field>
-      </dl>
-      <p className="account-note account-bar-notices">
-        {accountNotices(account).join(" · ")}
+    <div className="account-summary">
+      <p className="account-id">
+        {account.account} <ModeBadge mode={account.mode} />
       </p>
-      <dl className="account-header account-limits">
-        <Field
-          label="Daily loss limit"
-          title="Orders are refused once the day's P&L reaches this loss: a percent of Net Liq"
-        >
-          <LimitText
-            percent={limits?.dailyLoss ?? null}
-            base={account.net_liquidation}
-            known={limits !== null}
+      <dl className="account-day">
+        <dt>Today's P&amp;L</dt>
+        <dd className={`account-pnl-${tone}`}>
+          <PnlText amount={account.daily_pnl} percent={account.daily_pnl_pct} />
+        </dd>
+      </dl>
+      {notices.length > 0 && <p className="account-note">{notices.join(". ")}</p>}
+      {paused !== null && (
+        <p className="account-paused" title="A losing streak: no Open is sent until then. Closes are">
+          Opens paused until {paused}
+        </p>
+      )}
+      <div
+        className="account-loss"
+        title="Orders are refused once the day's P&L reaches this loss: a percent of Net Liq"
+      >
+        <span>Loss limit used</span>
+        <span>
+          {loss
+            ? `${formatMoney(loss.used)} of ${formatMoney(loss.limit)}`
+            : limits === null
+              ? "--"
+              : limits.dailyLoss === null
+                ? "No limit"
+                : "--"}
+        </span>
+        {loss && (
+          <progress
+            aria-label="Daily loss limit used"
+            className={loss.share >= 0.75 ? "account-loss-near" : undefined}
+            max={1}
+            value={loss.share}
           />
-        </Field>
-        {paused !== null && (
-          <Field
-            label="Paused until"
-            tone="negative"
-            title="A losing streak: no Open is sent until then. Closes are"
-          >
-            {paused}
-          </Field>
         )}
-        <Field
-          label="Losses in a row"
-          title="Today's, in the whole account, of those that pause the Opens"
-        >
+      </div>
+      <dl className="account-values">
+        <Field label="Net liquidation">{formatMoney(account.net_liquidation)}</Field>
+        <Field label="Cash">{formatMoney(account.cash)}</Field>
+        <Field label="Buying power">{formatMoney(account.buying_power)}</Field>
+        <Field label="Losses in a row" title="Today's, in the whole account, of those that pause the Opens">
           {losses}
         </Field>
         <Field
@@ -324,24 +337,13 @@ function AccountHeader({
           label="Shares budget"
           title="What a share order spends when no quantity is typed (the most it spends, with a Risk % set): a percent of cash"
         >
-          <LimitText
-            percent={limits?.sharesBudget ?? null}
-            base={account.cash}
-            known={limits !== null}
-          />
+          <LimitText percent={limits?.sharesBudget ?? null} base={account.cash} known={limits !== null} />
         </Field>
-        <Field
-          label="Options budget"
-          title="What an option order spends when no quantity is typed: a percent of cash"
-        >
-          <LimitText
-            percent={limits?.optionsBudget ?? null}
-            base={account.cash}
-            known={limits !== null}
-          />
+        <Field label="Options budget" title="What an option order spends when no quantity is typed: a percent of cash">
+          <LimitText percent={limits?.optionsBudget ?? null} base={account.cash} known={limits !== null} />
         </Field>
       </dl>
-    </>
+    </div>
   );
 }
 
@@ -387,11 +389,12 @@ function Field({
 }
 
 const TAB_NAMES: Record<ActivityTab, string> = {
+  positions: "Positions",
   orders: "Orders",
-  summary: "Summary",
+  summary: "Today's trades",
 };
 
-// The right panel: tabs over what's alive (orders) and what was done today (summary)
+// Tabs over what's held, what's alive (orders) and what was done today (summary)
 function ActivityPanel({
   account,
   tab,
@@ -400,7 +403,13 @@ function ActivityPanel({
   onLoadContract,
   onClosing,
   onJournal,
+  positions,
+  toggle,
 }: {
+  // The Positions tab's panel
+  positions: React.ReactNode;
+  // What hides the drawer, at the tabs' end
+  toggle: React.ReactNode;
   account: Extract<AccountMessage, { available: true }>;
   tab: ActivityTab;
   onTab: (tab: ActivityTab) => void;
@@ -431,34 +440,32 @@ function ActivityPanel({
           aria-label="Activity"
           onKeyDown={move}
         >
-        {ACTIVITY_TABS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            id={`activity-tab-${name}`}
-            aria-selected={tab === name}
-            aria-controls="activity-panel"
-            tabIndex={tab === name ? 0 : -1}
-            className="account-tab"
-            onClick={() => onTab(name)}
-          >
-            {TAB_NAMES[name]}
-            {name === "orders" && (
-              <span
-                className="account-tab-count"
-                data-empty={account.orders.length === 0 || undefined}
-                aria-label={`${account.orders.length} open ${
-                  account.orders.length === 1 ? "order" : "orders"
-                }`}
+          {ACTIVITY_TABS.map((name) => {
+            const count =
+              name === "positions" ? account.positions.length : name === "orders" ? account.orders.length : null;
+            return (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                id={`activity-tab-${name}`}
+                aria-selected={tab === name}
+                aria-controls="activity-panel"
+                tabIndex={tab === name ? 0 : -1}
+                className="account-tab"
+                onClick={() => onTab(name)}
               >
-                {account.orders.length}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-        {tab === "summary" && (
+                {TAB_NAMES[name]}
+                {count !== null && (
+                  <span className="account-tab-count" data-empty={count === 0 || undefined}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="account-activity-actions">
           <button
             type="button"
             className="account-journal"
@@ -468,7 +475,8 @@ function ActivityPanel({
           >
             Journal
           </button>
-        )}
+          {toggle}
+        </div>
       </div>
       <div
         id="activity-panel"
@@ -476,7 +484,9 @@ function ActivityPanel({
         aria-labelledby={`activity-tab-${tab}`}
         className="account-activity-body"
       >
-        {tab === "orders" ? (
+        {tab === "positions" ? (
+          positions
+        ) : tab === "orders" ? (
           <OrdersTable
             account={account}
             onLoad={onLoad}

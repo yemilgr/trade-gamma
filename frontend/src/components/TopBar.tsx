@@ -5,7 +5,9 @@ import type { AtrPercent, MaId, MaSource, MaSources, OrMinutes } from '../indica
 import type { RvolMode } from '../rvolMode.ts'
 import type { IndicatorStatuses } from '../indicators.ts'
 import type { Layers } from '../layers.ts'
-import { LAUNCHER, REPLAY_TOGGLE } from '../shortcut.ts'
+import { JOURNAL, LAUNCHER, REPLAY_TOGGLE, SETTINGS, WATCHLIST } from '../shortcut.ts'
+import { formatAvgPrice } from '../account.ts'
+import type { OpenKind } from '../openOrder.ts'
 import type { ThemeId } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
@@ -14,7 +16,7 @@ import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
 import { GexMenu } from './GexMenu.tsx'
-import { CompanionGlyph, SearchGlyph, ReplayGlyph } from './icons.tsx'
+import { CompanionGlyph, JournalGlyph, ReplayGlyph, SearchGlyph, SettingsGlyph, WatchlistGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
@@ -22,7 +24,7 @@ import { LiquidityMenu } from './LiquidityMenu.tsx'
 import { MarketStatus } from './MarketStatus.tsx'
 import { SessionPicker } from './SessionPicker.tsx'
 import { StatusBadge, type ReconnectState } from './StatusBadge.tsx'
-import { ThemeMenu } from './ThemeMenu.tsx'
+import { TradeMenu } from './TradeMenu.tsx'
 
 // Of the active chart, but for the layout, the page's, and the status and
 // the drawings not saved, which are the backend's
@@ -71,6 +73,15 @@ type Props = {
   alertPrefs: AlertPrefs
   // The page's theme
   theme: ThemeId
+  // The last price of the ticker shown; null when unknown
+  price: number | null
+  // The sidebar and the journal, each shown or hidden by its button
+  watchlistOpen: boolean
+  onWatchlist: () => void
+  onJournal: () => void
+  onSettings: () => void
+  // An Open asked from the Trade button, as its shortcut asks it
+  onTrade: (kind: OpenKind) => void
   // Whether a change to the drawings waits to be saved, the backend down or failing
   drawingsUnsaved: boolean
   // Whether a change to the watchlist waits to be saved
@@ -106,7 +117,6 @@ type Props = {
   onCompanion: () => void
   // The ticker is a continuous future (spec 71): charted only, so no replay, GEX, liquidity or companion
   future: boolean
-  onTheme: (theme: ThemeId) => void
 }
 
 export function TopBar({
@@ -136,6 +146,12 @@ export function TopBar({
   indicatorStatuses,
   alertPrefs,
   theme,
+  price,
+  watchlistOpen,
+  onWatchlist,
+  onJournal,
+  onSettings,
+  onTrade,
   drawingsUnsaved,
   watchlistUnsaved,
   settingsUnsaved,
@@ -163,7 +179,6 @@ export function TopBar({
   companionOpen,
   onCompanion,
   future,
-  onTheme,
 }: Props) {
   return (
     <header className="top-bar">
@@ -183,6 +198,7 @@ export function TopBar({
           </span>
           <span className="visually-hidden">ticker </span>
           {symbol}
+          {price !== null && <span className="ticker-price">{formatAvgPrice(price)}</span>}
         </button>
       </div>
       <SessionPicker
@@ -205,6 +221,7 @@ export function TopBar({
         </button>
       )}
       <IntervalMenu interval={interval} onInterval={onInterval} />
+      <span className="top-bar-sep" aria-hidden="true" />
       {!future && (
         <GexMenu
           profileLabels={profileLabels}
@@ -229,41 +246,68 @@ export function TopBar({
         onOrMinutes={onOrMinutes}
         atrPercents={atrPercents}
         onAtrPercents={onAtrPercents}
+        marketOpen={marketOpen}
+        onMarket={onMarket}
         maSources={maSources}
         onMaSource={onMaSource}
         fillMarks={fillMarks}
         onFillMarks={onFillMarks}
       />
-      <button
-        type="button"
-        className="menu-button"
-        title="Market Internals Score, from −100 to +100: how much of the market's stocks and volume is behind the move, out of its TICK, ADD and VOLD"
-        aria-pressed={marketOpen}
-        onClick={onMarket}
-      >
-        MIS
-      </button>
-      <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
-      {!future && (
-        <button
-          type="button"
-          className="menu-button"
-          aria-label="Companion"
-          title="Companion"
-          aria-pressed={companionOpen}
-          onClick={onCompanion}
-        >
-          <CompanionGlyph />
-        </button>
-      )}
-      <ThemeMenu theme={theme} onTheme={onTheme} />
       {drawingsUnsaved && <span className="top-bar-notice">drawings not saved</span>}
       {watchlistUnsaved && <span className="top-bar-notice">watchlist not saved</span>}
       {settingsUnsaved && <span className="top-bar-notice">settings not applied</span>}
       {prefsUnsaved && <span className="top-bar-notice">preferences not saved</span>}
       <div className="top-bar-end">
-        <MarketStatus connected={status === 'active'} onSession={onMarketSession} />
-        <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
+        <TradeMenu symbol={symbol} future={future} onTrade={onTrade} />
+        <button
+          type="button"
+          className="menu-button menu-button-icon"
+          aria-label="Watchlist"
+          title={`Watchlist · ${WATCHLIST.hint}`}
+          aria-keyshortcuts={WATCHLIST.keys}
+          aria-pressed={watchlistOpen}
+          onClick={onWatchlist}
+        >
+          <WatchlistGlyph />
+        </button>
+        <button
+          type="button"
+          className="menu-button menu-button-icon"
+          aria-label="Trading journal"
+          title={`Trading journal · ${JOURNAL.hint}`}
+          aria-keyshortcuts={JOURNAL.keys}
+          onClick={onJournal}
+        >
+          <JournalGlyph />
+        </button>
+        <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
+        {!future && (
+          <button
+            type="button"
+            className="menu-button menu-button-icon"
+            aria-label="Companion"
+            title="Companion"
+            aria-pressed={companionOpen}
+            onClick={onCompanion}
+          >
+            <CompanionGlyph />
+          </button>
+        )}
+        <button
+          type="button"
+          className="menu-button menu-button-icon"
+          aria-label="Settings"
+          title={`Settings · ${SETTINGS.hint}`}
+          aria-keyshortcuts={SETTINGS.keys}
+          onClick={onSettings}
+        >
+          <SettingsGlyph />
+        </button>
+        <span className="top-bar-sep" aria-hidden="true" />
+        <div className="top-bar-status">
+          <StatusBadge status={status} reconnecting={reconnecting} onReconnect={onReconnect} />
+          <MarketStatus connected={status === 'active'} onSession={onMarketSession} />
+        </div>
       </div>
     </header>
   )

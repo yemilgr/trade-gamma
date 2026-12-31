@@ -63,7 +63,7 @@ type Props = {
 export function AlertsMenu({ prefs, onPrefs }: Props) {
   const soundBlocked = useSoundBlocked()
   return (
-    <Menu id="alerts" label="Alerts" icon={<AlertsGlyph />} title="Alerts" summary="Alerts">
+    <Menu id="alerts" label="Alerts" icon={<AlertsGlyph />} title="Alerts" iconOnly alignEnd>
       <fieldset className="menu-group">
         <legend>alert on</legend>
         {ALERT_SWITCHES.map(({ id, name }) => (

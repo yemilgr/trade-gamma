@@ -2513,6 +2513,17 @@ function App() {
           fillMarks={activeConfig.fillMarks}
           indicatorStatuses={view.indicatorStatuses}
           theme={theme}
+          price={activeContract === null ? (tickers[view.shownSymbol ?? '']?.spot ?? null) : null}
+          watchlistOpen={sidebar.open}
+          onWatchlist={toggleSidebar}
+          onJournal={() => setJournalOpen(true)}
+          onSettings={() => setSettingsOpen(true)}
+          onTrade={(kind) => {
+            // As its shortcut does (never the unconfirmed one)
+            if (replaying) return noticeMove('Not while replaying a session')
+            if (activeSymbol === '') return noticeMove('Open a ticker in this chart first')
+            openRef.current(kind, activeSymbol, false)
+          }}
           drawingsUnsaved={drawingsUnsaved}
           watchlistUnsaved={watchlistUnsaved}
           settingsUnsaved={settingsUnsaved}
@@ -2537,7 +2548,6 @@ function App() {
           onAtrPercents={(atrPercents) => changeActive({ atrPercents })}
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
-          onTheme={chooseTheme}
           alertPrefs={alertPrefs}
           onAlertPrefs={chooseAlertPrefs}
           companionOpen={companionPanel.open}
@@ -2582,6 +2592,7 @@ function App() {
           autoRead={companionPanel.autoRead}
           onAutoRead={(autoRead) => setCompanionPanel((before) => ({ ...before, autoRead }))}
           theme={theme}
+          onTheme={chooseTheme}
           chartColors={chartColors}
           onChartColors={chooseChartColors}
           font={font}

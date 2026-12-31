@@ -2,7 +2,7 @@ import { RECONNECT } from '../shortcut.ts'
 import type { ConnectionStatus } from '../ws.ts'
 
 const LABELS: Record<ConnectionStatus, string> = {
-  active: 'Active',
+  active: 'IB connected',
   'ib-disconnected': 'IB disconnected',
   'no-backend': 'No backend',
 }

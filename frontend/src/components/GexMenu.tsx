@@ -51,10 +51,12 @@ export function GexMenu({
   return (
     <Menu
       id="gex"
-      label="gex"
+      label="GEX"
       icon={<GexGlyph />}
-      title="GEX"
-      summary={`${layers.metricOff ? 'off' : layers.composite ? METRICS.join('+') : metric} · ${replaying ? 'replay' : profileLabel || 'latest'}`}
+      title={`GEX · ${layers.metricOff ? 'off' : layers.composite ? METRICS.join('+') : metric} · ${replaying ? 'replay' : profileLabel || 'latest'}`}
+      buttonClassName={layers.metricOff ? 'menu-button-off' : undefined}
+      // A profile other than the latest is said: what's drawn is old
+      summary={!replaying && profileLabel ? `GEX ${profileLabel}` : 'GEX'}
     >
       <div className="menu-row">
         <label htmlFor="profile">profile</label>

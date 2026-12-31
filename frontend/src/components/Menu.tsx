@@ -10,11 +10,17 @@ type Props = {
   // The button's tooltip: the field's name, and its shortcuts if any
   title: string
   // What the button says of the settings inside
-  summary: ReactNode
+  summary?: ReactNode
   // The shortcuts that change them from outside, for aria-keyshortcuts
   keyShortcuts?: string
   // A class of the panel's own, for one laid out apart
   panelClassName?: string
+  // The button is its icon alone, named by the label
+  iconOnly?: boolean
+  // A class of the button's own
+  buttonClassName?: string
+  // The panel opens leftwards, for a button near the window's right edge
+  alignEnd?: boolean
   // The panel's contents, or a function of what closes it, for a choice that does
   children: ReactNode | ((close: () => void) => ReactNode)
 }
@@ -28,6 +34,9 @@ export function Menu({
   summary,
   keyShortcuts,
   panelClassName,
+  iconOnly,
+  buttonClassName,
+  alignEnd,
   children,
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -41,24 +50,29 @@ export function Menu({
       <button
         type="button"
         id={id}
-        className="menu-button"
+        className={['menu-button', iconOnly && 'menu-button-icon', buttonClassName].filter(Boolean).join(' ')}
+        aria-label={iconOnly ? label : undefined}
         title={title}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-keyshortcuts={keyShortcuts}
         onClick={() => setOpen(!open)}
       >
-        <span className="field-icon">{icon}</span>
-        {/* A button that says its name isn't read twice */}
-        {summary !== label && <span className="visually-hidden">{label} </span>}
-        {summary}
-        <span className="menu-caret" aria-hidden="true">
-          ▾
-        </span>
+        {icon && <span className="field-icon">{icon}</span>}
+        {!iconOnly && (
+          <>
+            {/* A button that says its name isn't read twice */}
+            {summary !== label && <span className="visually-hidden">{label} </span>}
+            {summary}
+            <span className="menu-caret" aria-hidden="true">
+              ▾
+            </span>
+          </>
+        )}
       </button>
       {open && (
         <div
-          className={panelClassName ? `menu-panel ${panelClassName}` : 'menu-panel'}
+          className={['menu-panel', alignEnd && 'menu-panel-end', panelClassName].filter(Boolean).join(' ')}
           role="dialog"
           aria-label={label}
         >

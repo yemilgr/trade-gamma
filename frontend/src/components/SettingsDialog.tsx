@@ -13,6 +13,7 @@ import {
 } from '../chartColors.ts'
 import { DEFAULT_FONT, fontOf, FONTS, type FontId } from '../font.ts'
 import { themeOf, type ThemeId } from '../theme.ts'
+import { ThemeList } from './ThemeList.tsx'
 import {
   draftsOf,
   effectiveOf,
@@ -91,6 +92,8 @@ type Props = {
   onAutoRead: (autoRead: boolean) => void
   // The active theme and the candle and background colors its user changed (kept per theme)
   theme: ThemeId
+  // Applies at once, like the menu it was
+  onTheme: (theme: ThemeId) => void
   chartColors: ChartColorOverrides
   onChartColors: (theme: ThemeId, colors: ThemeColors) => void
   // The app's font
@@ -189,6 +192,7 @@ export function SettingsDialog({
   autoRead,
   onAutoRead,
   theme,
+  onTheme,
   chartColors,
   onChartColors,
   font,
@@ -230,7 +234,13 @@ export function SettingsDialog({
   const previewCount = useRef(0)
   const [fontDraft, setFontDraft] = useState<FontId>(font)
   // The active theme's colors being edited: only the ones that differ from its template
-  const [colorDraft, setColorDraft] = useState<ThemeColors>(() => chartColors[theme] ?? {})
+  const [colorDrafts, setColorDrafts] = useState<Partial<Record<ThemeId, ThemeColors>>>({})
+  const colorDraft = colorDrafts[theme] ?? chartColors[theme] ?? {}
+  const setColorDraft = (change: ThemeColors | ((before: ThemeColors) => ThemeColors)) =>
+    setColorDrafts((drafts) => ({
+      ...drafts,
+      [theme]: typeof change === 'function' ? change(drafts[theme] ?? chartColors[theme] ?? {}) : change,
+    }))
   // The hex fields being typed in or left invalid; the others show their color
   const [hexTexts, setHexTexts] = useState<Partial<Record<ChartColorField, string>>>({})
   const [secondsText, setSecondsText] = useState(String(toastPrefs.seconds))
@@ -375,7 +385,8 @@ export function SettingsDialog({
         if (!refused) onAlertSaid(tone, alertVoiceDraft || undefined)
         if (!refused) onVoice(voiceDraft || undefined)
         if (!refused) onAutoRead(autoReadDraft)
-        if (!refused) onChartColors(theme, colorDraft)
+        if (!refused)
+          for (const [id, colors] of Object.entries(colorDrafts)) onChartColors(id as ThemeId, colors)
         if (!refused && fontDraft !== font) onFont(fontDraft)
         setRefusal(refused)
         const at = refused?.field ? sectionOf(refused.field) : undefined
@@ -463,6 +474,20 @@ export function SettingsDialog({
                       )}
                     </button>
                   ))}
+                </div>
+              )}
+              {appearance && (
+                <div className="settings-field">
+                  <span>Theme</span>
+                  <ThemeList
+                    theme={theme}
+                    onTheme={(id) => {
+                      // A hex left half typed was of the theme left
+                      setHexTexts({})
+                      onTheme(id)
+                    }}
+                  />
+                  <p className="settings-note">Colors of the whole app · Applies at once</p>
                 </div>
               )}
               {appearance && (
