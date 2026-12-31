@@ -19,6 +19,7 @@ import {
   type DrawerState,
   type TabTarget,
 } from "../account.ts";
+import { TabsHeadContext, type TabsHead } from "./tabsHead.ts";
 
 type Props = {
   state: DrawerState;
@@ -26,8 +27,9 @@ type Props = {
   names: Record<ActivityTab, string>;
   // Shown beside a tab's name; null for none
   counts: Record<ActivityTab, number | null>;
-  // What a tab's panel holds
-  panel: (tab: ActivityTab) => ReactNode;
+  // What a tab's panel holds; Positions has tabs of its own, in the row
+  panel: (tab: Exclude<ActivityTab, "positions">) => ReactNode;
+  positions: ReactNode;
   // At the end of the rightmost column's tabs
   actions: ReactNode;
 };
@@ -45,7 +47,9 @@ const KEY_STEP = 16;
  * from the keyboard), and the edges between columns are dragged. Where the
  * columns don't fit they show as one, where nothing is moved.
  */
-export function DrawerColumns({ state, onArrange, names, counts, panel, actions }: Props) {
+export function DrawerColumns({ state, onArrange, names, counts, panel, positions, actions }: Props) {
+  // Where the position tabs are drawn
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(Infinity);
   useLayoutEffect(() => {
@@ -139,7 +143,13 @@ export function DrawerColumns({ state, onArrange, names, counts, panel, actions 
   };
 
   const focusTab = (tab: ActivityTab) =>
-    requestAnimationFrame(() => document.getElementById(`activity-tab-${tab}`)?.focus());
+    requestAnimationFrame(() => {
+      const element =
+        tab === "positions"
+          ? root.current?.querySelector<HTMLElement>('[data-drawer-slot] [aria-selected="true"]')
+          : document.getElementById(`activity-tab-${tab}`);
+      element?.focus();
+    });
 
   const keyTab = (event: KeyboardEvent, column: DrawerColumn, tab: ActivityTab) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -157,6 +167,24 @@ export function DrawerColumns({ state, onArrange, names, counts, panel, actions 
     onArrange((before) => selectTab(before, next));
     focusTab(next);
   };
+
+  const headOf = (column: DrawerColumn): TabsHead => ({
+    host,
+    active: column.active === "positions",
+    choose: () => {
+      if (justDragged.current) return false;
+      onArrange((before) => selectTab(before, "positions"));
+      return true;
+    },
+    onPointerDown: (event) => startDrag(event, "positions"),
+    onKeyDown: (event, edge) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      const moving = event.altKey && event.shiftKey;
+      if (step === 0 || !(moving || (edge === step && column.tabs.length > 1))) return false;
+      keyTab(event, column, "positions");
+      return true;
+    },
+  });
 
   // The pixels of the two columns beside an edge
   const widthsAt = (left: number): [number, number] => {
@@ -228,6 +256,19 @@ export function DrawerColumns({ state, onArrange, names, counts, panel, actions 
                           ? "after"
                           : undefined
                       : undefined;
+                  if (tab === "positions") {
+                    return (
+                      <div
+                        key={tab}
+                        ref={setHost}
+                        role="presentation"
+                        className="account-tabs-positions"
+                        data-drawer-tab
+                        data-drawer-slot
+                        data-insert={insert}
+                      />
+                    );
+                  }
                   return (
                     <button
                       key={tab}
@@ -259,13 +300,19 @@ export function DrawerColumns({ state, onArrange, names, counts, panel, actions 
               </div>
               {index === columns.length - 1 && <div className="account-activity-actions">{actions}</div>}
             </div>
+            {/* Positions stays while another is in front: its tabs are in the row */}
             <div
               id={`activity-panel-${index}`}
-              role="tabpanel"
-              aria-labelledby={`activity-tab-${column.active}`}
+              role={column.active === "positions" ? undefined : "tabpanel"}
+              aria-labelledby={column.active === "positions" ? undefined : `activity-tab-${column.active}`}
               className="account-activity-body"
             >
-              {panel(column.active)}
+              {column.tabs.includes("positions") && (
+                <TabsHeadContext key="positions" value={headOf(column)}>
+                  {positions}
+                </TabsHeadContext>
+              )}
+              {column.active !== "positions" && <Fragment key={column.active}>{panel(column.active)}</Fragment>}
             </div>
           </div>
         </Fragment>

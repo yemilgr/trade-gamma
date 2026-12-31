@@ -232,7 +232,7 @@ export function AccountDrawer({
               state={state}
               onArrange={onArrange}
               names={TAB_NAMES}
-              counts={{ positions: live.positions.length, orders: live.orders.length, summary: null }}
+              counts={{ positions: null, orders: live.orders.length, summary: null }}
               actions={
                 <>
                   <button
@@ -247,8 +247,7 @@ export function AccountDrawer({
                   {toggle}
                 </>
               }
-              panel={(tab) =>
-                tab === "positions" ? (
+              positions={
                   <PositionsPanel
                     positions={live.positions}
                     pnlFlashes={pnlFlashes}
@@ -261,7 +260,9 @@ export function AccountDrawer({
                     onLoadContract={onLoadContract}
                     onPositionAction={onPositionAction}
                   />
-                ) : tab === "orders" ? (
+              }
+              panel={(tab) =>
+                tab === "orders" ? (
                   <OrdersTable
                     account={live}
                     onLoad={onLoad}

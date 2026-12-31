@@ -1,4 +1,6 @@
+import { createPortal } from "react-dom";
 import {
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -66,6 +68,7 @@ type Drag = {
   // The tab under the pointer, if it's one the row isn't already on
   over: string | null;
 };
+import { TabsHeadContext, type TabsHead } from "./tabsHead.ts";
 
 type Props = {
   positions: PositionRow[];
@@ -80,7 +83,8 @@ type Props = {
   onLoadContract: (contract: ContractTarget, ownChart: boolean) => void;
   onPositionAction: (action: PositionAction) => void;
   // Whether the question to close a tab is open, so the page's keys wait for it
-  onDialog: (open: boolean) => void;
+  onDialog: (open: boolean) => void
+;
 };
 
 /**
@@ -100,6 +104,8 @@ export function PositionsPanel({
   onPositionAction,
   onDialog,
 }: Props) {
+  // Its tabs are drawn in its column's row (DrawerColumns)
+  const head = useContext(TabsHeadContext)!;
   // The holding whose menu a right click opened, and where
   const [menu, setMenu] = useState<{ row: PositionRow; x: number; y: number } | null>(null);
   // The tab whose name is being typed
@@ -202,131 +208,140 @@ export function PositionsPanel({
   };
 
   return (
-    <div className="account-positions">
-      <TabBar
-        tabs={names}
-        active={tabs.active}
-        editing={editing}
-        over={drag?.over ?? null}
-        countOf={countOf}
-        onSelect={select}
-        onEdit={setEditing}
-        onRename={(id, name) => onTabs((before) => renameTab(before, id, name))}
-        onClose={askClose}
-        onCreate={create}
-      />
-      <div
-        id="positions-panel"
-        className="account-table-scroll"
-        role="tabpanel"
-        aria-labelledby={`positions-tab-${tabs.active}`}
-      >
-        <table className="account-table account-positions-table">
-          <caption>Positions</caption>
-          <thead>
-            <tr>
-              <th>Symbol</th>
-              <th className="num account-col-shaded">Qty</th>
-              <th className="num">Avg Price</th>
-              <th className="num account-col-shaded">Cost</th>
-              <th className="num">Mkt Value</th>
-              <th className="num">Unrealized (%)</th>
-              <th className="num">Realized (%)</th>
-              <th>Stop</th>
-              <th aria-label="Close"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {sortPositions(shown).map((row) => (
-              <InstrumentRow
-                key={row.id}
-                instrument={row}
-                direction={positionDirection(row)}
-                mark={oldMonthMark(row)}
-                onLoad={onLoad}
-                target={positionTarget(row)}
-                onLoadContract={onLoadContract}
-                className={
-                  [drag?.row.id === row.id ? "account-row-dragging" : null, flashClass(row.id)]
-                    .filter(Boolean)
-                    .join(" ") || undefined
-                }
-                rowProps={{
-                  onContextMenu: (event) => {
-                    event.preventDefault();
-                    setMenu({ row, x: event.clientX, y: event.clientY });
-                  },
-                  onPointerDown: (event) => startDrag(event, row),
-                  onClickCapture: (event) => {
-                    if (justDragged.current) event.stopPropagation();
-                  },
-                }}
-              >
-                <td className="num account-col-shaded">{formatQty(row.qty)}</td>
-                <td className="num">{formatAmount(row.avg_price)}</td>
-                <td className="num account-col-shaded">{formatAmount(row.cost)}</td>
-                <td className="num">{formatAmount(row.market_value)}</td>
-                <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
-                <Pnl amount={row.realized} percent={row.realized_pct} />
-                <StopCell position={row} orders={orders} />
-                <td className="account-close">
-                  {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
-                    const reason =
-                      kind === "be-stop"
-                        ? breakEvenDisabled(row, orders)
-                        : kind === "be-trail"
-                          ? breakEvenTrailDisabled(row, orders, trails)
-                          : kind === "bracket"
-                          ? bracketDisabled(row, orders)
-                          : null;
-                    const name =
-                      kind === "bracket"
-                        ? `Create a stop loss and a take profit on ${instrumentName(row)}`
-                        : `${label} ${instrumentName(row)}`;
-                    return (
-                      <button
-                        key={kind}
-                        type="button"
-                        disabled={reason !== null}
-                        title={reason ?? name}
-                        aria-label={name}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onPositionAction({ row, kind });
-                        }}
-                      >
-                        <Glyph />
-                      </button>
-                    );
-                  })}
-                </td>
-              </InstrumentRow>
-            ))}
-          </tbody>
-        </table>
-        {shown.length === 0 && (
-          <p className="account-note account-empty">
-            {tabs.tabs.length === 0 ? "No positions" : "No positions in this tab"}
-          </p>
+    <>
+      {head.host &&
+        createPortal(
+          <TabBar
+            head={head}
+            tabs={names}
+            active={tabs.active}
+            editing={editing}
+            over={drag?.over ?? null}
+            countOf={countOf}
+            onSelect={select}
+            onEdit={setEditing}
+            onRename={(id, name) => onTabs((before) => renameTab(before, id, name))}
+            onClose={askClose}
+            onCreate={create}
+          />,
+          head.host,
         )}
-      </div>
-      {drag && (
-        <div className="position-drag" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
-          <ContractText text={instrumentName(drag.row)} />
+      {head.active && (
+        <div className="account-positions">
+          <div
+            id="positions-panel"
+            className="account-table-scroll"
+            role="tabpanel"
+            aria-labelledby={`positions-tab-${tabs.active}`}
+          >
+            <table className="account-table account-positions-table">
+              <caption>Positions</caption>
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th className="num account-col-shaded">Qty</th>
+                  <th className="num">Avg Price</th>
+                  <th className="num account-col-shaded">Cost</th>
+                  <th className="num">Mkt Value</th>
+                  <th className="num">Unrealized (%)</th>
+                  <th className="num">Realized (%)</th>
+                  <th>Stop</th>
+                  <th aria-label="Close"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortPositions(shown).map((row) => (
+                  <InstrumentRow
+                    key={row.id}
+                    instrument={row}
+                    direction={positionDirection(row)}
+                    mark={oldMonthMark(row)}
+                    onLoad={onLoad}
+                    target={positionTarget(row)}
+                    onLoadContract={onLoadContract}
+                    className={
+                      [drag?.row.id === row.id ? "account-row-dragging" : null, flashClass(row.id)]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    rowProps={{
+                      onContextMenu: (event) => {
+                        event.preventDefault();
+                        setMenu({ row, x: event.clientX, y: event.clientY });
+                      },
+                      onPointerDown: (event) => startDrag(event, row),
+                      onClickCapture: (event) => {
+                        if (justDragged.current) event.stopPropagation();
+                      },
+                    }}
+                  >
+                    <td className="num account-col-shaded">{formatQty(row.qty)}</td>
+                    <td className="num">{formatAmount(row.avg_price)}</td>
+                    <td className="num account-col-shaded">{formatAmount(row.cost)}</td>
+                    <td className="num">{formatAmount(row.market_value)}</td>
+                    <Pnl amount={row.unrealized} percent={row.unrealized_pct} />
+                    <Pnl amount={row.realized} percent={row.realized_pct} />
+                    <StopCell position={row} orders={orders} />
+                    <td className="account-close">
+                      {ROW_ACTIONS.map(({ kind, label, Glyph }) => {
+                        const reason =
+                          kind === "be-stop"
+                            ? breakEvenDisabled(row, orders)
+                            : kind === "be-trail"
+                              ? breakEvenTrailDisabled(row, orders, trails)
+                              : kind === "bracket"
+                              ? bracketDisabled(row, orders)
+                              : null;
+                        const name =
+                          kind === "bracket"
+                            ? `Create a stop loss and a take profit on ${instrumentName(row)}`
+                            : `${label} ${instrumentName(row)}`;
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            disabled={reason !== null}
+                            title={reason ?? name}
+                            aria-label={name}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onPositionAction({ row, kind });
+                            }}
+                          >
+                            <Glyph />
+                          </button>
+                        );
+                      })}
+                    </td>
+                  </InstrumentRow>
+                ))}
+              </tbody>
+            </table>
+            {shown.length === 0 && (
+              <p className="account-note account-empty">
+                {tabs.tabs.length === 0 ? "No positions" : "No positions in this tab"}
+              </p>
+            )}
+          </div>
+          {drag && (
+            <div className="position-drag" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
+              <ContractText text={instrumentName(drag.row)} />
+            </div>
+          )}
+          {menu && (
+            <PositionMenu
+              row={menu.row}
+              orders={orders}
+              trails={trails}
+              at={menu}
+              // The tabs it isn't on: it was right clicked on the one shown
+              moveTo={names.filter((tab) => tab.id !== tabs.active)}
+              onMove={(tab) => move(menu.row.id, tab)}
+              onAction={onPositionAction}
+              onClose={() => setMenu(null)}
+            />
+          )}
         </div>
-      )}
-      {menu && (
-        <PositionMenu
-          row={menu.row}
-          orders={orders}
-          trails={trails}
-          at={menu}
-          // The tabs it isn't on: it was right clicked on the one shown
-          moveTo={names.filter((tab) => tab.id !== tabs.active)}
-          onMove={(tab) => move(menu.row.id, tab)}
-          onAction={onPositionAction}
-          onClose={() => setMenu(null)}
-        />
       )}
       {closing && (
         <ConfirmDialog
@@ -346,7 +361,7 @@ export function PositionsPanel({
           onCancel={() => setClosingId(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -358,6 +373,7 @@ function StopCell({ position, orders }: { position: PositionRow; orders: OrderRo
 }
 
 function TabBar({
+  head,
   tabs,
   active,
   editing,
@@ -369,6 +385,7 @@ function TabBar({
   onClose,
   onCreate,
 }: {
+  head: TabsHead;
   // General first
   tabs: PositionTab[];
   active: string;
@@ -385,6 +402,9 @@ function TabBar({
   const focusTab = (id: string) =>
     requestAnimationFrame(() => document.getElementById(`positions-tab-${id}`)?.focus());
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
+    const at = tabs.findIndex((tab) => tab.id === id);
+    const edge = event.key === "ArrowLeft" && at === 0 ? -1 : event.key === "ArrowRight" && at === tabs.length - 1 ? 1 : 0;
+    if (head.onKeyDown(event, edge)) return;
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (step !== 0) {
       event.preventDefault();
@@ -404,7 +424,6 @@ function TabBar({
   };
   return (
     <div className="position-tabs">
-      <div className="account-tabs" role="tablist" aria-label="Position tabs">
         {tabs.map(({ id, name }) => (
           <div
             key={id}
@@ -427,12 +446,15 @@ function TabBar({
                 type="button"
                 role="tab"
                 id={`positions-tab-${id}`}
-                aria-selected={active === id}
+                aria-selected={head.active && active === id}
                 aria-controls="positions-panel"
-                tabIndex={active === id ? 0 : -1}
+                tabIndex={head.active && active === id ? 0 : -1}
                 className="account-tab"
                 title="Double-click or F2 to rename"
-                onClick={() => onSelect(id)}
+                onPointerDown={head.onPointerDown}
+                onClick={() => {
+                  if (head.choose()) onSelect(id);
+                }}
                 onDoubleClick={() => onEdit(id)}
                 onKeyDown={(event) => onKeyDown(event, id)}
               >
@@ -457,13 +479,14 @@ function TabBar({
             )}
           </div>
         ))}
-      </div>
       <button
         type="button"
         className="position-tab-add"
         aria-label="New tab"
         title="New tab"
-        onClick={onCreate}
+        onClick={() => {
+          if (head.choose()) onCreate();
+        }}
       >
         +
       </button>

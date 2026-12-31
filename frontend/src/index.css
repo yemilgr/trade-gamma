@@ -4254,11 +4254,11 @@ button.journal-day[aria-pressed='true'],
   background: color-mix(in srgb, var(--spot) 12%, transparent);
 }
 
-.account-tab[data-insert='before'] {
+[data-insert='before'] {
   box-shadow: inset 2px 0 0 var(--spot);
 }
 
-.account-tab[data-insert='after'] {
+[data-insert='after'] {
   box-shadow: inset -2px 0 0 var(--spot);
 }
 
@@ -4335,17 +4335,17 @@ button.journal-day[aria-pressed='true'],
   flex: 1;
 }
 
+.account-tabs-positions {
+  display: flex;
+  flex: none;
+}
+
 .position-tabs {
   display: flex;
   flex: none;
   min-width: 0;
 }
 
-.position-tabs .account-tabs {
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
 
 .position-tab {
   display: flex;
