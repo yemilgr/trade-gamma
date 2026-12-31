@@ -3465,25 +3465,20 @@ button.journal-day[aria-pressed='true'],
   pointer-events: auto;
 }
 
-.legend-levels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.legend-read {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 4px var(--bg), 0 0 2px var(--bg);
 }
 
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
-  font-size: 11px;
-  white-space: nowrap;
+.legend-stale {
+  color: var(--warning);
+}
+
+.legend-scale {
+  color: var(--text-muted);
 }
 
 .legend-line {

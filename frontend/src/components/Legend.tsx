@@ -1,4 +1,3 @@
-import type { Level } from '../chart/levels.ts'
 import { MAXIMIZE_CHART } from '../shortcut.ts'
 import { MaximizeGlyph, RestoreGlyph } from './icons.tsx'
 import { typedTicker } from '../launcher.ts'
@@ -18,6 +17,12 @@ type Props = {
   interval: string
   // When the profile shown was taken (ISO-8601), live or not; null with none
   profileTs: string | null
+  // It is of an earlier day, on a chart of the latest session: said as a warning
+  staleProfile: boolean
+  // The price against the major levels (marketRead.ts); null with nothing to say
+  read: string | null
+  // The longest GEX bar's size, to read the others by; null with no bars
+  barScale: string | null
   // Why the chart or its profile failed to load, over its notices
   error: string | null
   // What's being loaded while it is, else what to know about what's shown
@@ -33,8 +38,6 @@ type Props = {
   netGex: NetGex | null
   // With composite bars, whose metric the net GEX is, to say it; else null
   netGexMetric: Metric | null
-  // The major levels on the chart
-  levels: Level[]
   // Whether the chart takes the whole layout, and what maximizes or
   // restores it; none with one chart
   maximize: Maximize | null
@@ -44,10 +47,10 @@ type Props = {
 
 /**
  * The chart's legend, at its top left: its ticker and interval, when its
- * profile was taken, its error or notices, and a label for each major
- * level with a sample of its line.
+ * profile was taken, its error or notices, where the price is among the
+ * major levels (each named on its line) and the net GEX.
  */
-export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, levels, maximize, greeks }: Props) {
+export function Legend({ symbol, interval, profileTs, error, notices, calculated, loadButtons, onLoadButton, atrChip, netGex, netGexMetric, staleProfile, read, barScale, maximize, greeks }: Props) {
   const toggleName = maximize?.maximized ? 'Restore layout' : 'Maximize chart'
   return (
     <div className="legend">
@@ -82,7 +85,12 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
             {button.label}
           </button>
         ))}
-        {profileTs && <span className="legend-time">GEX · {dayTimeET(profileTs)} ET</span>}
+        {profileTs && (
+          <span className={staleProfile ? 'legend-time legend-stale' : 'legend-time'}>
+            {staleProfile ? 'GEX is from ' : 'GEX · '}
+            {dayTimeET(profileTs)} ET
+          </span>
+        )}
         {calculated !== null && (
           // Keyed by the cycle, so one right after another starts over
           <span key={calculated} className="legend-calculated" role="status">
@@ -98,6 +106,7 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
           notices.length > 0 && <span className="legend-notice">{notices.join(' · ')}</span>
         )}
       </div>
+      {read && <p className="legend-read">{read}</p>}
       {netGex && (
         <div className="legend-net-gex">
           {netGexRows(netGex, netGexMetric).map((row) => (
@@ -109,22 +118,10 @@ export function Legend({ symbol, interval, profileTs, error, notices, calculated
               {row.label} {row.value}
             </span>
           ))}
+          {barScale && <span className="legend-scale">{barScale}</span>}
         </div>
       )}
       {greeks !== undefined && <GreeksPanel greeks={greeks} />}
-      {levels.length > 0 && (
-        <ul className="legend-levels">
-          {levels.map((level) => (
-            <li key={level.label} className="legend-item">
-              <span
-                className={`legend-line legend-line-${level.style}`}
-                style={{ color: `var(${level.color})` }}
-              />
-              {level.label}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }

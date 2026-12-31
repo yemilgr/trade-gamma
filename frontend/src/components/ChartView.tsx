@@ -16,6 +16,8 @@ import {
 } from '../api.ts'
 import { GexChart, type GexChartHandle } from '../chart/GexChart.tsx'
 import { gexLevels, type Level } from '../chart/levels.ts'
+import { marketRead } from '../marketRead.ts'
+import { formatNetGex } from '../netGex.ts'
 import { contractNotices, contractPrice, drawingKeyOf, entryLevel, foldSpot, type ContractTarget } from '../contractChart.ts'
 import { prepend, sameView, viewOf } from '../earlier.ts'
 import { futureClosed, isContinuous, rollNotice, rootOf } from '../futures.ts'
@@ -172,6 +174,16 @@ export type ChartViewHandle = {
 }
 
 // The same empty arrays each render, so the chart's effects don't rerun
+// The longest GEX bar of each metric drawn, `Longest bar $4.1B`: each has a scale of its own
+function barScale(metrics: Record<string, readonly { net: number }[]>): string | null {
+  const sizes = Object.entries(metrics).flatMap(([metric, bars]) => {
+    const largest = Math.max(0, ...bars.map(({ net }) => Math.abs(net)))
+    return largest > 0 ? [{ metric, size: formatNetGex(largest).slice(1) }] : []
+  })
+  if (sizes.length === 0) return null
+  return `Longest bar ${sizes.map(({ metric, size }) => (sizes.length > 1 ? `${metric} ${size}` : size)).join(', ')}`
+}
+
 // How long "GEX calculated" stays in the legend
 const CALCULATED_MS = 5000
 // How long a future's roll notice stays on the chart (spec 71)
@@ -1426,6 +1438,15 @@ export function ChartView({
         }}
       />
       <Legend
+        staleProfile={
+          shownProfile !== null &&
+          !replaying &&
+          chosenSession === null &&
+          profileLabel === null &&
+          dateET(new Date(shownProfile.ts)) < dateET(new Date())
+        }
+        read={inContract || metricHidden ? null : marketRead(spot, majors)}
+        barScale={inContract || metricHidden || !gexLayers.bars ? null : barScale(composite ?? { [metric]: bars })}
         symbol={contractName ?? shown?.symbol ?? requested.symbol}
         interval={shown?.interval ?? requested.interval}
         profileTs={shownProfile?.ts ?? null}
@@ -1437,7 +1458,6 @@ export function ChartView({
         atrChip={inContract ? null : atrChip}
         netGex={inContract || metricHidden ? null : netGex}
         netGexMetric={composite ? metric : null}
-        levels={majors}
         maximize={maximize}
         greeks={inContract && !replaying ? contractGreeks : undefined}
       />
