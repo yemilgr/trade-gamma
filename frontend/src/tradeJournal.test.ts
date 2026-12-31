@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Signal } from './detectors.ts'
 import {
   betOf,
+  byDay,
   byHour,
   bySetup,
   closedTrades,
@@ -14,6 +15,7 @@ import {
   outcomeOf,
   resultPercent,
   setupOf,
+  tapeOf,
   uncheckedTrades,
   type JournalTrade,
 } from './tradeJournal.ts'
@@ -233,5 +235,34 @@ describe('the formats', () => {
     expect(formatR(null)).toBe('--')
     expect(formatRate(2 / 3)).toBe('67%')
     expect(formatRate(null)).toBe('--')
+  })
+})
+
+describe('byDay', () => {
+  it('groups by the ET date of the close, in the order given, with its figures', () => {
+    const days = byDay([
+      trade({ id: 'b', closed: at('2026-12-29T11:00:00-05:00'), pnl: 50 }),
+      trade({ id: 'a', pnl: -100 }),
+      trade({ id: 'c', opened: at('2026-12-28T15:00:00-05:00'), closed: at('2026-12-28T15:30:00-05:00') }),
+    ])
+    expect(days.map(({ date, trades }) => [date, trades.map(({ id }) => id)])).toEqual([
+      ['2026-12-29', ['b', 'a']],
+      ['2026-12-28', ['c']],
+    ])
+    expect(days[0].figures.pnl).toBe(-50)
+  })
+})
+
+describe('tapeOf', () => {
+  it('has the known results, the first closed first, with no size without a stop', () => {
+    const bars = tapeOf([
+      trade({ id: 'b', closed: at('2026-12-29T11:00:00-05:00'), pnl: -100 }),
+      trade({ id: 'a', risk: null }),
+      trade({ id: 'incomplete', incomplete: true }),
+    ])
+    expect(bars.map(({ trade: { id }, outcome, r }) => [id, outcome, r])).toEqual([
+      ['a', 'win', null],
+      ['b', 'loss', -1],
+    ])
   })
 })

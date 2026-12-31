@@ -8,10 +8,12 @@ import {
   monthOf,
   monthRange,
   saveJournalView,
+  tradesText,
   type JournalView,
 } from '../journalCalendar.ts'
 import {
   betOf,
+  byDay,
   byHour,
   bySetup,
   closedTrades,
@@ -27,6 +29,7 @@ import {
   resultR,
   SETUPS,
   setupName,
+  tapeOf,
   tradesOfKind,
   type Group,
   type JournalTrade,
@@ -43,6 +46,7 @@ import { DialogBackdrop } from './DialogBackdrop.tsx'
 import { JournalCalendar } from './JournalCalendar.tsx'
 import { Choice, Figure } from './journalParts.tsx'
 import { JournalPerformance } from './JournalPerformance.tsx'
+import { JournalTape } from './JournalTape.tsx'
 
 type Props = {
   // null until the backend answers
@@ -58,6 +62,12 @@ type Props = {
 }
 
 const when = (time: number) => `${dayET(time)}, ${timeET(time)}`
+
+// When it was opened and closed, the date it opened only if it isn't the close's, which its group says
+function span({ opened, closed, entry_unknown }: JournalTrade): string {
+  const from = entry_unknown ? '--' : closed !== null && dayET(opened) === dayET(closed) ? timeET(opened) : when(opened)
+  return `${from} – ${closed === null ? '--' : timeET(closed)}`
+}
 const money = (amount: number | null) => formatPnlParts(amount, null).amount
 
 /**
@@ -115,19 +125,27 @@ export function JournalDialog({ journal, error, theme, font, onSetup, onLoad, on
           {journal?.mode && (
             <span className={`account-mode account-mode-${journal.mode}`}>{journal.mode.toUpperCase()}</span>
           )}
-          <Choice label="View" names={JOURNAL_VIEWS} value={view} onChange={chooseView} />
-          {view === 'list' && <Choice label="Period" names={PERIODS} value={period} onChange={setPeriod} />}
-          <Choice label="Instruments" names={KINDS} value={kind} onChange={setKind} />
+          <Choice
+            className="journal-views"
+            label="View"
+            names={JOURNAL_VIEWS}
+            value={view}
+            onChange={chooseView}
+          />
           <button type="button" className="account-journal" onClick={onClose}>
             Close
           </button>
+        </div>
+        <div className="journal-bar">
+          {view === 'list' && <Choice label="Period" names={PERIODS} value={period} onChange={setPeriod} />}
+          <Choice label="Instruments" names={KINDS} value={kind} onChange={setKind} />
         </div>
         {error && (
           <p className="close-error" role="alert">
             {error}
           </p>
         )}
-        <div className={view === 'list' ? 'journal-body' : 'journal-scroll'}>
+        <div className="journal-scroll">
           {calendar && journal?.mode && (
             <JournalCalendar
               month={month}
@@ -185,20 +203,23 @@ function Results({
   const leftOut = trades.length - figures.trades
   return (
     <>
-      <dl className="journal-figures">
-        <Figure name="Trades">{figures.trades}</Figure>
-        <Figure name="Win rate">{formatRate(figures.winRate)}</Figure>
-        <Figure
-          name="Avg R"
-          note={figures.trades > 0 ? `${figures.withR} of ${figures.trades} with a stop` : undefined}
-        >
-          {formatR(figures.averageR)}
-        </Figure>
-        <Figure name="Net P&L" tone={figures.trades ? pnlTone(figures.pnl) : 'neutral'}>
-          {money(figures.trades ? figures.pnl : null)}
-        </Figure>
-        <Figure name="Profit factor">{figures.profitFactor?.toFixed(2) ?? '--'}</Figure>
-      </dl>
+      <div className="journal-summary">
+        <dl className="journal-figures">
+          <Figure name="Net P&L" tone={figures.trades ? pnlTone(figures.pnl) : 'neutral'}>
+            {money(figures.trades ? figures.pnl : null)}
+          </Figure>
+          <Figure name="Trades">{figures.trades}</Figure>
+          <Figure name="Win rate">{formatRate(figures.winRate)}</Figure>
+          <Figure
+            name="Avg R"
+            note={figures.trades > 0 ? `${figures.withR} of ${figures.trades} with a stop` : undefined}
+          >
+            {formatR(figures.averageR)}
+          </Figure>
+          <Figure name="Profit factor">{figures.profitFactor?.toFixed(2) ?? '--'}</Figure>
+        </dl>
+        {figures.trades > 0 && <JournalTape bars={tapeOf(trades)} />}
+      </div>
       {trades.length === 0 ? (
         <p className="account-note account-empty">{empty}</p>
       ) : (
@@ -217,19 +238,32 @@ function Results({
                   <th className="num">Qty</th>
                   <th className="num">Entry</th>
                   <th className="num">Exit</th>
-                  <th>Opened</th>
-                  <th>Closed</th>
+                  <th>Time (ET)</th>
                   <th className="num">Net P&amp;L</th>
                   <th className="num">P&amp;L %</th>
                   <th className="num">R</th>
                   <th>Setup</th>
                 </tr>
               </thead>
-              <tbody>
-                {trades.map((trade) => (
-                  <TradeRow key={trade.id} trade={trade} now={now} onSetup={onSetup} onLoad={onLoad} />
-                ))}
-              </tbody>
+              {byDay(trades).map(({ date, trades: ofDay, figures: day }) => (
+                <tbody key={date}>
+                  <tr className="journal-date">
+                    <th colSpan={6} scope="rowgroup">
+                      {sessionLabelOf(date)}
+                      <small>{tradesText(ofDay.length)}</small>
+                    </th>
+                    <td className={`num account-pnl-${day.trades ? pnlTone(day.pnl) : 'neutral'}`}>
+                      {money(day.trades ? day.pnl : null)}
+                    </td>
+                    <td />
+                    <td className="num">{formatR(day.totalR)}</td>
+                    <td />
+                  </tr>
+                  {ofDay.map((trade) => (
+                    <TradeRow key={trade.id} trade={trade} now={now} onSetup={onSetup} onLoad={onLoad} />
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
           {leftOut > 0 && (
@@ -249,6 +283,7 @@ function emptyText(journal: TradingJournal | null, error: string | null): string
 }
 
 function GroupTable({ title, groups }: { title: string; groups: Group[] }) {
+  const largest = Math.max(...groups.map(({ figures }) => Math.abs(figures.pnl)))
   return (
     <div className="account-table-scroll">
       <table className="account-table">
@@ -260,6 +295,7 @@ function GroupTable({ title, groups }: { title: string; groups: Group[] }) {
             <th className="num">Win rate</th>
             <th className="num">Avg R</th>
             <th className="num">Net P&amp;L</th>
+            <th aria-hidden="true" />
           </tr>
         </thead>
         <tbody>
@@ -270,6 +306,17 @@ function GroupTable({ title, groups }: { title: string; groups: Group[] }) {
               <td className="num">{formatRate(figures.winRate)}</td>
               <td className="num">{formatR(figures.averageR)}</td>
               <td className={`num account-pnl-${pnlTone(figures.pnl)}`}>{money(figures.pnl)}</td>
+              {/* The same amount drawn, against the table's largest: losses left of the middle */}
+              <td className="journal-bar-cell" aria-hidden="true">
+                <span>
+                  {largest > 0 && (
+                    <i
+                      className={figures.pnl < 0 ? 'journal-bar-loss' : 'journal-bar-gain'}
+                      style={{ width: `${(Math.abs(figures.pnl) / largest) * 50}%` }}
+                    />
+                  )}
+                </span>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -300,19 +347,22 @@ function TradeRow({
       onLoadContract={(contract, ownChart) => onLoad({ kind: 'contract', contract }, ownChart)}
       className={outcomeOf(trade) === null ? 'journal-left-out' : undefined}
     >
-      <td className={`account-tag-${bet === 'long' ? 'buy' : 'sell'}`}>{bet === 'long' ? 'Long' : 'Short'}</td>
+      <td>
+        <span className={`journal-side account-tag-${bet === 'long' ? 'buy' : 'sell'}`}>
+          {bet === 'long' ? 'Long' : 'Short'}
+        </span>
+      </td>
       <td className="num">{formatQty(trade.quantity)}</td>
       <td className="num">{formatAvgPrice(trade.entry)}</td>
       <td className="num">{formatAvgPrice(trade.exit)}</td>
-      <td>{trade.entry_unknown ? '--' : when(trade.opened)}</td>
-      <td>{trade.closed === null ? '--' : when(trade.closed)}</td>
+      <td>{span(trade)}</td>
       <td className={`num account-pnl-${pnlTone(trade.pnl)}`}>{money(trade.pnl)}</td>
       <td className={`num account-pnl-${pnlTone(trade.pnl)}`}>{formatPercent(resultPercent(trade))}</td>
       <td className="num">{formatR(resultR(trade))}</td>
       {/* The row's click loads its chart */}
       <td onClick={(event) => event.stopPropagation()}>
         <select
-          className="journal-setup"
+          className={trade.setup === null ? 'journal-setup journal-setup-unchecked' : 'journal-setup'}
           aria-label={`Setup of ${trade.symbol}, ${when(trade.entry_unknown ? (trade.closed ?? trade.opened) : trade.opened)}`}
           value={trade.setup ?? ''}
           onChange={(event) => onSetup(trade.id, event.target.value as TradeSetup)}

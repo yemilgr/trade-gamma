@@ -8,14 +8,16 @@ export function Choice<T extends string>({
   names,
   value,
   onChange,
+  className = 'journal-choice',
 }: {
+  className?: string
   label: string
   names: Record<T, string>
   value: T
   onChange: (value: T) => void
 }) {
   return (
-    <div className="journal-choice" role="group" aria-label={label}>
+    <div className={className} role="group" aria-label={label}>
       {(Object.keys(names) as T[]).map((key) => (
         <button key={key} type="button" aria-pressed={key === value} onClick={() => onChange(key)}>
           {names[key]}

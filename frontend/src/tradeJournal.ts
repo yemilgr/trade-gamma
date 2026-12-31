@@ -169,6 +169,43 @@ export function hourOf({ opened, entry_unknown }: Pick<JournalTrade, 'opened' | 
 export const byHour = (trades: readonly JournalTrade[]): Group[] =>
   grouped(trades, [PRE_MARKET, ...HOURS, AFTER_HOURS, UNKNOWN], hourOf)
 
+export type Day = {
+  // 2026-12-28, ET
+  date: string
+  // In the order given
+  trades: JournalTrade[]
+  figures: Figures
+}
+
+/** Closed trades by the date they were closed on, in the order each date first appears. */
+export function byDay(trades: readonly JournalTrade[]): Day[] {
+  const dates = new Map<string, JournalTrade[]>()
+  for (const trade of trades) {
+    const date = closeDate(trade)
+    if (date === null) continue
+    const ofDate = dates.get(date)
+    if (ofDate) ofDate.push(trade)
+    else dates.set(date, [trade])
+  }
+  return [...dates].map(([date, ofDate]) => ({ date, trades: ofDate, figures: figuresOf(ofDate) }))
+}
+
+export type TapeBar = {
+  trade: JournalTrade
+  outcome: Outcome
+  // null with no stop: it has no size
+  r: number | null
+}
+
+/** The trades whose result is known, the first closed first. */
+export const tapeOf = (trades: readonly JournalTrade[]): TapeBar[] =>
+  trades
+    .flatMap((trade) => {
+      const outcome = outcomeOf(trade)
+      return outcome === null ? [] : [{ trade, outcome, r: resultR(trade) }]
+    })
+    .sort((a, b) => a.trade.closed! - b.trade.closed! || a.trade.opened - b.trade.opened)
+
 /** What a trade's setup is called. */
 export const setupName = (setup: TradeSetup | null): string =>
   setup === null ? 'Not checked' : setup === 'none' ? 'No setup' : setup

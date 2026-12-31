@@ -1080,7 +1080,7 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: min(1080px, 100%);
+  width: min(1120px, 100%);
   max-height: 100%;
   padding: 16px;
   border: 1px solid var(--border);
@@ -1099,26 +1099,63 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 .journal-head h2 {
-  margin: 0;
-  font-size: 14px;
+  margin: 0 0 10px;
+  font-size: 16px;
   font-weight: 600;
+}
+
+.journal-head > :is(.account-mode, .account-journal) {
+  margin-bottom: 10px;
 }
 
 .journal-head > :last-child {
   margin-left: auto;
 }
 
+/* The views are tabs on the head's rule; what filters them, segments below it */
+.journal-views {
+  display: flex;
+  align-self: flex-end;
+  margin-left: 12px;
+}
+
+.journal-views button {
+  padding: 4px 12px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.journal-views button:hover {
+  color: var(--text);
+}
+
+.journal-views button[aria-pressed='true'] {
+  border-bottom-color: var(--spot);
+  color: var(--text);
+}
+
 .journal-choice {
   display: flex;
   gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 .journal-choice button {
-  padding: 4px 10px;
-  border: 1px solid transparent;
+  padding: 3px 10px;
+  border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
@@ -1132,28 +1169,50 @@ kbd {
 }
 
 .journal-choice button[aria-pressed='true'] {
-  border-color: var(--spot);
+  background: color-mix(in srgb, var(--text) 12%, var(--panel));
   color: var(--text);
+}
+
+/* The period's result: the figures, and beside them each trade that made it */
+.journal-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 16px 32px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 .journal-figures {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  flex: 0 0 320px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: space-between;
+  gap: 10px 16px;
   margin: 0;
 }
 
 .journal-figures dt {
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 600;
 }
 
 .journal-figures dd {
-  margin: 2px 0 0;
-  font-size: 20px;
+  margin: 0;
+  font-size: 17px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.journal-figures > :first-child {
+  grid-column: 1 / -1;
+}
+
+.journal-figures > :first-child dd {
+  font-size: 36px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
 .journal-figures small {
@@ -1161,6 +1220,90 @@ kbd {
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 400;
+}
+
+.journal-tape {
+  display: flex;
+  flex: 1 1 360px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.journal-tape figcaption {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* Room on the right for the scale */
+.journal-tape-plot {
+  position: relative;
+  flex: 1;
+  min-height: 110px;
+  padding-right: 28px;
+}
+
+.journal-tape-plot svg {
+  position: absolute;
+  width: calc(100% - 28px);
+  height: 100%;
+  overflow: visible;
+}
+
+.journal-tape-plot > span {
+  position: absolute;
+  right: 0;
+  translate: 0 -50%;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.journal-tape line {
+  vector-effect: non-scaling-stroke;
+}
+
+.journal-tape-zero {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.journal-tape-stop {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.journal-tape g line {
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.journal-tape g rect {
+  fill: currentColor;
+}
+
+.journal-tape g .journal-tape-hit {
+  fill: transparent;
+}
+
+.journal-tape g:hover .journal-tape-hit {
+  fill: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.journal-tape-win {
+  color: var(--positive);
+}
+
+.journal-tape-loss {
+  color: var(--negative);
+}
+
+.journal-tape-scratch {
+  color: var(--text-muted);
 }
 
 .journal-groups {
@@ -1171,9 +1314,74 @@ kbd {
   gap: 12px;
 }
 
-.journal-trades {
-  flex: 1 1 auto;
-  min-height: 120px;
+/* In the journal: headers in sentence case, rows with more air */
+.journal-dialog .account-table th {
+  padding: 6px 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.journal-dialog .account-table td {
+  padding: 4px 8px;
+}
+
+.journal-bar-cell {
+  width: 72px;
+}
+
+.journal-bar-cell span {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 8px;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+}
+
+.journal-bar-cell i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.journal-bar-gain {
+  left: 50%;
+  border-radius: 0 2px 2px 0;
+  background: var(--positive);
+}
+
+.journal-bar-loss {
+  right: 50%;
+  border-radius: 2px 0 0 2px;
+  background: var(--negative);
+}
+
+/* The dialog scrolls, not the table, so its header stays at the dialog's top */
+.journal-dialog .journal-trades {
+  overflow: visible;
+}
+
+.journal-dialog .journal-date > * {
+  position: static;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 4%, var(--panel));
+  font-weight: 600;
+}
+
+.journal-dialog .journal-date th {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.journal-date small {
+  margin-left: 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.journal-side {
+  font-weight: 600;
 }
 
 .journal-left-out {
@@ -1182,16 +1390,23 @@ kbd {
 
 .journal-setup {
   padding: 1px 4px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 4px;
-  background: var(--panel);
+  background: transparent;
   color: var(--text);
   font-size: 12px;
+  cursor: pointer;
 }
 
-/* The list's trades scroll by themselves; the calendar scrolls with all under it (spec 78) */
-.journal-body {
-  display: contents;
+.journal-setup:is(:hover, :focus-visible) {
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+/* Still to be looked at */
+.journal-setup-unchecked {
+  border-color: var(--warning);
+  color: var(--warning);
 }
 
 .journal-scroll {
@@ -1200,6 +1415,7 @@ kbd {
   flex-direction: column;
   gap: 12px;
   min-height: 0;
+  padding-right: 6px;
   overflow-y: auto;
 }
 
@@ -1478,6 +1694,14 @@ button.journal-day[aria-pressed='true'],
 @media (max-width: 760px) {
   .journal-groups {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .journal-figures {
+    flex-basis: 100%;
+  }
+
+  .journal-dialog .journal-trades {
+    overflow-x: auto;
   }
 }
 
