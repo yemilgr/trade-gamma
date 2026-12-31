@@ -13,7 +13,7 @@ type Props = {
  * The interval dialog: a field for the interval and, under it, what it
  * understands of what's typed. Enter applies it, if it's one; nothing is
  * applied on its own, so a 1 on its way to 15 loads nothing. Escape or a
- * click outside closes it.
+ * × closes it.
  */
 export function IntervalDialog({ initialText, onApply, onClose }: Props) {
   const [text, setText] = useState(initialText)
@@ -29,11 +29,23 @@ export function IntervalDialog({ initialText, onApply, onClose }: Props) {
   }, [])
 
   return (
-    <DialogBackdrop onClose={onClose} field={input}>
+    <DialogBackdrop field={input}>
       <div className="interval-dialog" role="dialog" aria-modal="true" aria-label="Interval">
-        <label htmlFor={`${id}-field`} className="interval-dialog-title" data-dialog-handle>
-          Interval
-        </label>
+        <div className="dialog-titlebar" data-dialog-handle>
+          <label htmlFor={`${id}-field`} className="interval-dialog-title">
+            Interval
+          </label>
+          <button
+            type="button"
+            className="dialog-close"
+            aria-label="Close"
+            title="Close"
+            tabIndex={-1}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
         <input
           ref={input}
           id={`${id}-field`}

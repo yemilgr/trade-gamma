@@ -17,7 +17,7 @@ type Props = {
 
 /**
  * A question to go ahead with something that can't be undone, or not.
- * Cancel, Escape or a click outside cancel it; the focus starts on the button
+ * Cancel or Escape cancel it; the focus starts on the button
  * that goes ahead (once it's enabled), so Enter accepts, and goes back where
  * it was once it closes.
  */
@@ -34,7 +34,7 @@ export function ConfirmDialog({ question, confirm, detail, busy, onConfirm, onCa
   }, [busy])
 
   return (
-    <DialogBackdrop onClose={onCancel}>
+    <DialogBackdrop>
       <div
         className="confirm-dialog"
         role="alertdialog"

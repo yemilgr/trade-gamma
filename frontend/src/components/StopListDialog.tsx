@@ -36,7 +36,7 @@ export function StopListDialog({ list, symbol, kind, account, onChange, onChoose
   }, [list.selected])
 
   return (
-    <DialogBackdrop onClose={onClose} field={listbox}>
+    <DialogBackdrop field={listbox}>
       <div
         className="close-list"
         role="dialog"

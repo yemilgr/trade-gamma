@@ -88,7 +88,7 @@ export function TrailDialog({ trail, name, quantity, mode, session, onNotice, on
     else void save(edit)
   }
   return (
-    <DialogBackdrop onClose={onClose}>
+    <DialogBackdrop>
       <div
         className="confirm-dialog"
         role="dialog"

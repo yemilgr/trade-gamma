@@ -8,7 +8,7 @@ type Props = {
 
 /**
  * The companion's playbook, edited as Markdown (spec 63). Save or ⌘S writes it
- * and closes; Cancel, Escape or a click outside close it, asking first if
+ * and closes; Cancel or Escape close it, asking first if
  * something changed. No key reaches the page's shortcuts from here.
  */
 export function PlaybookDialog({ onClose }: Props) {
@@ -76,7 +76,7 @@ export function PlaybookDialog({ onClose }: Props) {
   }
 
   return (
-    <DialogBackdrop onClose={close} field={field}>
+    <DialogBackdrop field={field}>
       <div
         className="playbook-dialog"
         role="dialog"

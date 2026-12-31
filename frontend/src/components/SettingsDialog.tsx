@@ -176,7 +176,7 @@ function VoiceOptions({ voices, chosen }: { voices: SpeechSynthesisVoice[]; chos
  * per field with its control (the environment's value as placeholder), Reset
  * when it has an override and a note of when it takes effect. Nothing is
  * applied while editing: Save hands the overrides over and closes; Cancel,
- * Escape or a click outside discard them.
+ * Escape or Cancel discard them.
  */
 export function SettingsDialog({
   overrides,
@@ -406,7 +406,7 @@ export function SettingsDialog({
         prefs={{ place, size, style, seconds: parsedSeconds.ok ? parsedSeconds.value : DEFAULT_TOAST_PREFS.seconds }}
         onDismiss={dismissPreview}
       />
-      <DialogBackdrop onClose={onClose}>
+      <DialogBackdrop>
         <div
           ref={panel}
           className="settings"

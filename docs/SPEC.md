@@ -498,7 +498,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
   - desplegable **indicadores**, como el de **liquidez**; el botón resume los encendidos que se dibujan por su título, en orden (`VWAP · 20 · 200`), o `ninguno` (también mientras carga un ticker, sin velas): uno con aviso no se dibuja, así que no cuenta. El resumen, los avisos y las líneas salen de las mismas velas, las cargadas y las vivas: la vela en curso que completa N velas dibuja la media, la nombra en el resumen y le quita el aviso; el panel tiene un interruptor por indicador (**VWAP**, **SMA 20**, **SMA 50** y **SMA 200**), cada uno con una muestra de su línea en su color y, si lo tiene, su aviso atenuado: una media con velas pero menos de N dice "pocas velas a {intervalo}" (`pocas velas a 1h`), y el VWAP con velas y ninguna con volumen (un índice) dice "sin volumen" y su interruptor sale deshabilitado. El aviso no cambia lo guardado: el VWAP encendido vuelve a verse en un ticker con volumen. Cada gráfico recuerda cuáles están encendidos (`indicatorLayers.ts`), y si no puede, o la primera vez, ninguno;
   - "drawings not saved" mientras un cambio de los dibujos espera a guardarse y, a la derecha, el indicador de estado.
   - Todo, menos **layout**, el aviso de los dibujos y el estado, es del gráfico activo: lo enseña y lo cambia.
-- **Barra lateral de dibujo** (spec 15, `DrawingToolbar`), del gráfico activo: una columna de 40 px a la izquierda de los gráficos, bajo la barra superior, que le quita ese ancho. Un botón con icono por herramienta, el cursor primero, luego la línea horizontal, la línea de tendencia y las posiciones larga y corta, con `aria-pressed` en la activa y un tooltip con su nombre y su atajo (`Horizontal line · ⌥H`, `Trend line · ⌥T`, `Long position · ⌥⇧U`, `Short position · ⌥⇧D`); abajo, **Remove all drawings**, deshabilitado sin dibujos, que pide confirmación (`ConfirmDialog`: `Remove all drawings of SPY?`, con **Cancel**, que tiene el foco, y **Remove**; Escape o un clic fuera cancelan). Todo deshabilitado mientras carga un ticker o hasta que lleguen sus dibujos (también si no se pudieron cargar: así **Remove all drawings** no borra lo que no se ve).
+- **Barra lateral de dibujo** (spec 15, `DrawingToolbar`), del gráfico activo: una columna de 40 px a la izquierda de los gráficos, bajo la barra superior, que le quita ese ancho. Un botón con icono por herramienta, el cursor primero, luego la línea horizontal, la línea de tendencia y las posiciones larga y corta, con `aria-pressed` en la activa y un tooltip con su nombre y su atajo (`Horizontal line · ⌥H`, `Trend line · ⌥T`, `Long position · ⌥⇧U`, `Short position · ⌥⇧D`); abajo, **Remove all drawings**, deshabilitado sin dibujos, que pide confirmación (`ConfirmDialog`: `Remove all drawings of SPY?`, con **Cancel**, que tiene el foco, y **Remove**; Escape o **Cancel** cancelan; un clic fuera no hace nada). Todo deshabilitado mientras carga un ticker o hasta que lleguen sus dibujos (también si no se pudieron cargar: así **Remove all drawings** no borra lo que no se ve).
 - **Leyenda** de cada gráfico, arriba a la izquierda: su ticker y su intervalo (`SPY · 5m`), con más de un gráfico el botón de maximizar y restaurar (`Maximize chart · ⌥Enter`, `Restore layout · ⌥Enter`), el día y la hora (ET) de la foto del perfil que muestra (`GEX · 24 oct, 15:44:12 ET`), su error o sus avisos, y una etiqueta por cada nivel mayor visible.
 - **Gráficos:** ocupan el resto de la pantalla, en la disposición elegida.
 
@@ -577,7 +577,7 @@ React + Vite + TypeScript, con Lightweight Charts v5. El estado se lleva con Rea
 
 Detalle en `.scratch/04-lanzador-de-tickers/spec.md`.
 
-- **Abrir y cerrar:** ⌘K en Mac y Ctrl+K en el resto, desde cualquier parte de la página y sin que se abra la búsqueda del navegador; también con un clic en el botón del ticker. El mismo atajo, Esc o un clic fuera lo cierran sin cambiar nada. Se abre con el campo vacío y con el foco; al cerrarse, el foco vuelve a donde estaba.
+- **Abrir y cerrar:** ⌘K en Mac y Ctrl+K en el resto, desde cualquier parte de la página y sin que se abra la búsqueda del navegador; también con un clic en el botón del ticker. El mismo atajo, Esc o su botón **×** lo cierran sin cambiar nada; un clic fuera no hace nada. Se abre con el campo vacío y con el foco; al cerrarse, el foco vuelve a donde estaba.
 - **Tickers recientes:** los que cargaron bien en este navegador, el último primero, sin repetirse y hasta 8. Se guardan en el Estado guardado (llave `recents`); si no se pueden leer, la lista empieza vacía. Un ticker que da error no entra. La página abre con el primero de ellos (el último que cargó bien), o con SPY si no hay ninguno.
 - **Filas:**
   - Con el campo vacío, la sección RECIENTES con todos.
@@ -635,7 +635,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - con el foco en un gráfico, el foco sigue al gráfico activo, también con ⌥1–⌥6.
 - **Ayuda:**
   - una ventana con cada atajo, lo que hace y sus teclas;
-  - se cierra con el mismo atajo, con Esc o con un clic fuera;
+  - se cierra con el mismo atajo, con Esc o con su botón **×**; un clic fuera no hace nada;
   - al cerrarse, el foco vuelve a donde estaba.
   - ⌘/ vale también con Shift, porque en un teclado español `/` es Shift+7.
 - **Letras y dígitos:**
@@ -646,7 +646,7 @@ Funcionan desde cualquier parte de la página, en lugar de lo que haría el nave
   - un diálogo pequeño y centrado, como el lanzador: un campo etiquetado "Intervalo", con el foco y el cursor tras el dígito, y debajo lo que entiende (`parseInterval`, en `interval.ts`): su nombre ("10 minutos", "1 hora"), "no disponible" atenuado, o nada con el campo vacío, anunciado (`aria-live`);
   - un número solo son minutos; `m` y `h`, sin distinguir mayúsculas y sin espacios, marcan minutos y horas, y una unidad sola vale 1 (`h` = 1h); los ceros a la izquierda no cuentan (`05` = 5m); 60, 120, 180 y 240 son 1h, 2h, 3h y 4h; todo lo demás (`7`, `90`, `0`, `8h`, `2x`) es "no disponible";
   - Enter aplica el intervalo entendido, como el desplegable **velas**, también en una sesión o un perfil pasados; el que ya se pidió solo cierra el cuadro; con "no disponible" o vacío no hace nada; nada se aplica solo, por una pausa;
-  - Esc o un clic fuera lo cierran sin cambiar nada; al cerrarse, el foco vuelve a donde estaba.
+  - Esc o su botón **×** lo cierran sin cambiar nada (un clic fuera no hace nada); al cerrarse, el foco vuelve a donde estaba.
   - El desplegable **velas** lo recuerda al pie: "escribe un número · 0–9".
 - Nunca hay dos diálogos a la vez: abrir el lanzador o el cuadro cierra la ayuda, y abrir la ayuda o el lanzador (⌘K) cierra los otros, también la confirmación de **Remove all drawings**; con ella abierta, las letras y los dígitos no abren nada.
 

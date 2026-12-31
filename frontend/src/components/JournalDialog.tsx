@@ -106,7 +106,7 @@ export function JournalDialog({ journal, error, theme, font, onSetup, onLoad, on
   )
 
   return (
-    <DialogBackdrop onClose={onClose}>
+    <DialogBackdrop>
       <div
         ref={dialog}
         className="journal-dialog"

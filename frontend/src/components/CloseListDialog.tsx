@@ -23,7 +23,7 @@ type Props = {
  * The holdings a close shortcut lists (spec 61): ↑ and ↓ pick one and Enter
  * closes the list's percent of it at market (shares outside regular hours, at a
  * limit: spec 66), with no other question. ⇧1–⇧9,
- * Space, ⇧Esc and ⇧0 change the percent; Escape, Cancel or a click outside send
+ * Space, ⇧Esc and ⇧0 change the percent; Escape or Cancel send
  * nothing. If the backend refuses, the list stays with its reason.
  */
 export function CloseListDialog({ list, account, onChange, session, onNotice, onClose }: Props) {
@@ -76,7 +76,7 @@ export function CloseListDialog({ list, account, onChange, session, onNotice, on
   const percentText = list.percent === 100 ? 'all' : `${list.percent}%`
 
   return (
-    <DialogBackdrop onClose={cancel} field={listbox}>
+    <DialogBackdrop field={listbox}>
       <div
         className="close-list"
         role="dialog"

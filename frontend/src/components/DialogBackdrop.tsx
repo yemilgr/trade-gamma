@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type R
 import { dragOffset, startsDrag, type Offset, type Rect } from '../dialogDrag.ts'
 
 type Props = {
-  onClose: () => void
   // The dialog's text field, if it has one: it keeps the focus, whatever in
   // the dialog is clicked
   field?: RefObject<HTMLElement | null>
@@ -15,13 +14,14 @@ type Drag = { pointerX: number; pointerY: number; start: Offset; rect: Rect }
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight })
 
 /**
- * What the app's dialogs sit on (`.dialog-backdrop`): a mousedown on it
- * closes the dialog, and once the dialog closes the focus goes back where it
+ * What the app's dialogs sit on (`.dialog-backdrop`): a mousedown on it does
+ * nothing (only the dialog's button or Escape closes it), Escape reaches the
+ * dialog even with the focus lost, and once the dialog closes the focus goes back where it
  * was as it opened. The dialog is dragged by its handle (`data-dialog-handle`,
  * dialogDrag.ts), the focus staying where it is; it opens in its place again
  * each time.
  */
-export function DialogBackdrop({ onClose, field, children }: Props) {
+export function DialogBackdrop({ field, children }: Props) {
   // Where the focus was before the dialog took it
   const [focused] = useState(() => document.activeElement)
   const backdrop = useRef<HTMLDivElement>(null)
@@ -58,6 +58,24 @@ export function DialogBackdrop({ onClose, field, children }: Props) {
     }
   }, [drag])
 
+  // A click on a text of the dialog, or a button disabled while it sends, leaves
+  // the focus on the page, where the dialog's own Escape doesn't hear it: the
+  // topmost dialog is given it then
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.target !== document.body) return
+      const own = backdrop.current
+      if (!own || [...document.querySelectorAll('.dialog-backdrop')].at(-1) !== own) return
+      const to = field?.current ?? own.firstElementChild
+      if (!to) return
+      event.preventDefault()
+      event.stopPropagation()
+      to.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [field])
+
   // A window made smaller keeps a moved dialog on screen
   useEffect(() => {
     const keep = () => {
@@ -81,10 +99,8 @@ export function DialogBackdrop({ onClose, field, children }: Props) {
       onMouseDown={(event) => {
         const target = event.target
         if (target === event.currentTarget) {
-          // On mousedown, with its default stopped, so the focus put back as
-          // the dialog closes stays there
+          // With its default stopped, so the focus stays in the dialog
           event.preventDefault()
-          onClose()
         } else if (event.button === 0 && target instanceof Element && startsDrag(target)) {
           // With its default stopped, so the focus stays where it is (the
           // button Enter accepts, the field typed in)

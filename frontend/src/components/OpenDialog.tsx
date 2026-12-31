@@ -96,7 +96,7 @@ const PREVIEW_DELAY_MS = 250
  * (blank is the Risk's or the Budget's), the price of the stop, the shares'
  * or the one of an option's underlying (blank is the settings'), and Confirm, which places the order with its
  * Bracket and closes once IB accepts it. The backend's refusals show under
- * the form. Escape or a click outside cancels, sending nothing; while an
+ * the form. Escape or Cancel cancels, sending nothing; while an
  * order is being sent it can't be cancelled or confirmed again.
  */
 export function OpenDialog({
@@ -288,7 +288,7 @@ export function OpenDialog({
   }, [auto, refusal, preview, sending, mode])
 
   return (
-    <DialogBackdrop onClose={close} field={input}>
+    <DialogBackdrop field={input}>
       <form
         className="open-dialog"
         role="dialog"

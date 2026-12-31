@@ -8,7 +8,7 @@ type Props = {
 
 /**
  * The shortcuts' help: what each one does and its keys. Escape or a click
- * outside closes it, as its own shortcut does (in App).
+ * outside does nothing; its button and its own shortcut (in App) close it too.
  */
 export function ShortcutsHelp({ onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
@@ -18,7 +18,7 @@ export function ShortcutsHelp({ onClose }: Props) {
   }, [])
 
   return (
-    <DialogBackdrop onClose={onClose}>
+    <DialogBackdrop>
       <div
         ref={panel}
         className="shortcuts"
@@ -33,7 +33,12 @@ export function ShortcutsHelp({ onClose }: Props) {
           }
         }}
       >
-        <h2 id="shortcuts-title" data-dialog-handle>Keyboard shortcuts</h2>
+        <div className="dialog-titlebar" data-dialog-handle>
+          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+          <button type="button" className="dialog-close" aria-label="Close" title="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
         <dl className="shortcuts-list">
           {SHORTCUTS.map((shortcut) => (
             <div key={shortcut.description} className="shortcuts-row">

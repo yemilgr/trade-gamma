@@ -67,7 +67,7 @@ function tagOf(ticker: Ticker): string {
 /**
  * The ticker launcher: a search field over the recent tickers that match
  * what's typed, what IB finds for it, and what's typed, to load as it is.
- * Up and down choose, Enter or a click loads, Escape or a click outside
+ * Up and down choose, Enter or a click loads, Escape or ×
  * closes.
  */
 export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, onClose }: Props) {
@@ -141,7 +141,7 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
   }
 
   return (
-    <DialogBackdrop onClose={onClose} field={input}>
+    <DialogBackdrop field={input}>
       <div className="launcher" role="dialog" aria-modal="true" aria-label={mode === 'add' ? 'Add to watchlist' : 'Change ticker'}>
         <div className="launcher-search" data-dialog-handle>
           <input
@@ -175,7 +175,16 @@ export function TickerLauncher({ initialQuery, recents, mode = 'load', onLoad, o
               }
             }}
           />
-          <kbd>Esc</kbd>
+          <button
+            type="button"
+            className="dialog-close"
+            aria-label="Close"
+            title="Close"
+            tabIndex={-1}
+            onClick={onClose}
+          >
+            ×
+          </button>
         </div>
         <div className="launcher-tabs" role="tablist" aria-label="Kind of ticker">
           {TABS.map((candidate) => (
