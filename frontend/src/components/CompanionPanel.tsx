@@ -355,9 +355,18 @@ export function CompanionPanel(props: Props) {
       />
       <div className="companion-head">
         <label>
-          <input type="checkbox" checked={on} onChange={(event) => onOn(event.target.checked)} />
           <RobotGlyph active={on} />
           Companion
+          <input
+            type="checkbox"
+            role="switch"
+            className="companion-switch"
+            checked={on}
+            onChange={(event) => onOn(event.target.checked)}
+          />
+          <span className="companion-switch-state" aria-hidden="true">
+            {on ? 'On' : 'Off'}
+          </span>
         </label>
         <div className="companion-head-actions">
           <button type="button" className="logs-button" aria-haspopup="dialog" onClick={props.onPlaybook}>

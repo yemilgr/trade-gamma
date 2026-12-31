@@ -129,7 +129,7 @@ export function IndicatorsMenu({
                       disabled={off}
                       onClick={() => onMaSource(maId, source)}
                     >
-                      {source === 'current' ? 'C' : 'D'}
+                      {source === 'current' ? 'Chart' : 'Day'}
                     </button>
                   ))}
                 </div>

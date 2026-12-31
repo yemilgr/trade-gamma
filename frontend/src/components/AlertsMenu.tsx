@@ -20,14 +20,18 @@ const SAMPLES: Record<AlertSwitch, ReactNode> = {
   rvol: <LineSample color="--rvol-high" style="solid" />,
 }
 
-// What a switch needs that a ticker may not have, said under it
-const NEEDS: Partial<Record<AlertSwitch, string>> = {
-  premarketRange: 'Needs pre-market candles on the chart',
-  zeroGamma: 'Needs GEX loaded',
-  majors: 'Needs GEX loaded',
-  walls: 'Needs liquidity loaded',
-  wallsGone: 'Needs liquidity loaded',
+// What a switch needs that the active chart may not have, said under it while it lacks it
+const NEEDS: Partial<Record<AlertSwitch, keyof Loaded>> = {
+  zeroGamma: 'gex',
+  majors: 'gex',
+  walls: 'liquidity',
+  wallsGone: 'liquidity',
 }
+const PREMARKET_NEED = 'Needs pre-market candles on the chart'
+const NEED_NOTES: Record<keyof Loaded, string> = { gex: 'Needs GEX loaded', liquidity: 'Needs liquidity loaded' }
+
+// What the active chart's ticker has loaded
+export type Loaded = { gex: boolean; liquidity: boolean }
 
 /** The system notification's switch, which asks for the permission and says if there is none. */
 function NotificationSwitch({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
@@ -57,40 +61,46 @@ function NotificationSwitch({ checked, onChange }: { checked: boolean; onChange:
 type Props = {
   prefs: AlertPrefs
   onPrefs: (prefs: AlertPrefs) => void
+  loaded: Loaded
 }
 
 /** What pops up an alert (spec 56): one for the whole app, a switch for each kind, and how else it is said. */
-export function AlertsMenu({ prefs, onPrefs }: Props) {
+export function AlertsMenu({ prefs, onPrefs, loaded }: Props) {
   const soundBlocked = useSoundBlocked()
   return (
     <Menu id="alerts" label="Alerts" icon={<AlertsGlyph />} title="Alerts" iconOnly alignEnd>
       <fieldset className="menu-group">
-        <legend>alert on</legend>
-        {ALERT_SWITCHES.map(({ id, name }) => (
+        <legend>Alert on</legend>
+        {ALERT_SWITCHES.map(({ id, name }) => {
+          const need = NEEDS[id]
+          return (
           <MenuSwitch
             key={id}
             checked={prefs[id]}
             onChange={(on) => onPrefs({ ...prefs, [id]: on })}
             sample={SAMPLES[id]}
           >
-            <span className="menu-switch-text">
+            <span
+              className="menu-switch-text"
+              title={id === 'premarketRange' ? PREMARKET_NEED : undefined}
+            >
               {name}
-              {NEEDS[id] && <span className="menu-note">{NEEDS[id]}</span>}
+              {need && !loaded[need] && <span className="menu-note">{NEED_NOTES[need]}</span>}
             </span>
           </MenuSwitch>
-        ))}
+          )
+        })}
       </fieldset>
       <fieldset className="menu-group">
-        <legend>also in</legend>
+        <legend>Also in</legend>
         <MenuSwitch checked={prefs.premarket} onChange={(premarket) => onPrefs({ ...prefs, premarket })} sample={null}>
-          <span className="menu-switch-text">
+          <span className="menu-switch-text" title={PREMARKET_NEED}>
             Pre-market
-            <span className="menu-note">Needs pre-market candles on the chart</span>
           </span>
         </MenuSwitch>
       </fieldset>
       <fieldset className="menu-group">
-        <legend>notify with</legend>
+        <legend>Notify with</legend>
         <MenuSwitch checked={prefs.sound} onChange={(sound) => onPrefs({ ...prefs, sound })} sample={null}>
           <span className="menu-switch-text">
             Sound

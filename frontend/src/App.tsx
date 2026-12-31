@@ -60,7 +60,7 @@ import {
   sentReasonOf,
   setLoaded,
 } from './api.ts'
-import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind } from './loaded.ts'
+import { loadedOf, NOTHING_LOADED, type LoadedState, type LoadKind, isLoaded } from './loaded.ts'
 import { isStale, type Quote } from './quotes.ts'
 import { WatchlistSidebar } from './components/WatchlistSidebar.tsx'
 import { LogsPanel } from './components/LogsPanel.tsx'
@@ -2549,6 +2549,10 @@ function App() {
           onMaSource={(id, source) => changeActive({ maSources: { ...activeConfig.maSources, [id]: source } })}
           onFillMarks={(fillMarks) => changeActive({ fillMarks })}
           alertPrefs={alertPrefs}
+          alertNeeds={{
+            gex: view.dtes.length > 0,
+            liquidity: isLoaded(loaded, view.shownSymbol ?? '', 'liquidity'),
+          }}
           onAlertPrefs={chooseAlertPrefs}
           companionOpen={companionPanel.open}
           onCompanion={() => setCompanionPanel((before) => ({ ...before, open: !before.open }))}

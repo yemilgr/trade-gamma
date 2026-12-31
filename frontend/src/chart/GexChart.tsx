@@ -25,10 +25,12 @@ import { useCandleCountdown } from '../components/CandleCountdown.tsx'
 import { candleAt, type CrosshairPoint } from '../crosshair.ts'
 import { BubbleTooltip, Tooltip, VolumeTooltip, type Placement } from '../components/Tooltip.tsx'
 import {
+  type PositionView,
   type Position,
   drag as dragDrawing,
   newHorizontalLine,
   newPosition,
+  roundPrice,
   toggleExtended,
   isLocked,
   duplicate,
@@ -206,6 +208,8 @@ type Props = {
   // Hear a drawing made with the tool on, one selected (or none, by a click
   // on nothing) and one dragged, once let go
   onDrawingCreate: (drawing: Drawing) => void
+  // Whether a drawing made now would be kept and shown
+  canDraw: boolean
   onDrawingSelect: (id: string | null) => void
   onDrawingChange: (drawing: Drawing) => void
   // Remove a drawing, by its id
@@ -866,6 +870,7 @@ export function GexChart({
   selectedDrawing,
   tool,
   onDrawingCreate,
+  canDraw,
   onDrawingSelect,
   onDrawingChange,
   waitingDrawings,
@@ -906,7 +911,16 @@ export function GexChart({
   // The selected drawing's box on the pane, which its style bar sits by
   const [drawingBox, setDrawingBox] = useState<Box | null>(null)
   // The right click menu, open at a point of the pane
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{
+    x: number
+    y: number
+    width: number
+    height: number
+    // What was under the click, to draw there; null off the price scale
+    price: number | null
+    point: Point | null
+    view: PositionView | null
+  } | null>(null)
   // Live candles are placed among the bubbles by the interval they're of
   const intervalRef = useRef(interval)
   // The theme and its color overrides as the chart is created
@@ -1707,11 +1721,19 @@ export function GexChart({
       const hit = drawingsPrimitive.drawingAt(event.clientX - box.left, event.clientY - box.top)
       event.preventDefault()
       if (!hit) {
+        const x = event.clientX - box.left
+        const y = event.clientY - box.top
+        const high = series.coordinateToPrice(0)
+        const low = series.coordinateToPrice(chart.paneSize().height)
+        const axis = drawingsPrimitive.axis()
         setContextMenu({
-          x: event.clientX - box.left,
-          y: event.clientY - box.top,
+          x,
+          y,
           width: box.width,
           height: box.height,
+          price: drawingsPrimitive.anchorAt(x, y)?.price ?? null,
+          point: pointAt(x, y),
+          view: high === null || low === null || !axis ? null : { low, high, interval: axis.interval },
         })
         return
       }
@@ -2139,6 +2161,22 @@ export function GexChart({
           at={contextMenu}
           pane={contextMenu}
           hasDrawings={drawings.length > 0}
+          here={
+            canDraw && contextMenu.price !== null
+              ? {
+                  price: roundPrice(contextMenu.price),
+                  onLine: () =>
+                    onDrawingCreate(
+                      withLastStyle(newHorizontalLine(crypto.randomUUID(), contextMenu.price!), loadDrawingStyles()),
+                    ),
+                  onPosition:
+                    contextMenu.point && contextMenu.view
+                      ? (kind) =>
+                          onDrawingCreate(newPosition(crypto.randomUUID(), kind, contextMenu.point!, contextMenu.view!))
+                      : null,
+                }
+              : null
+          }
           onResetView={() => chartRef.current && resetView(chartRef.current)}
           onRemoveAll={onRemoveAllDrawings}
           onAddChart={onAddChart}

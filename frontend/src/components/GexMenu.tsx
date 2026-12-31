@@ -59,21 +59,21 @@ export function GexMenu({
       summary={!replaying && profileLabel ? `GEX ${profileLabel}` : 'GEX'}
     >
       <div className="menu-row">
-        <label htmlFor="profile">profile</label>
+        <label htmlFor="profile">Profile</label>
         <select
           id="profile"
           value={replaying ? '' : profileLabel}
           disabled={replaying}
           onChange={(event) => onProfile(event.target.value)}
         >
-          <option value="">{replaying ? 'replay clock' : 'latest'}</option>
+          <option value="">{replaying ? 'Replay clock' : 'Latest'}</option>
           {profileLabels.map((label) => (
             <option key={label}>{label}</option>
           ))}
         </select>
       </div>
       <div className="menu-row">
-        <span id="gex-metric">metric</span>
+        <span id="gex-metric">Metric</span>
         <div className="menu-segmented" role="group" aria-labelledby="gex-metric">
           {METRICS.map((option) => (
             <button
@@ -92,7 +92,7 @@ export function GexMenu({
         </div>
       </div>
       <fieldset className="menu-group">
-        <legend>show</legend>
+        <legend>Show</legend>
         <MenuSwitch
           checked={layers.bars}
           disabled={layers.metricOff}
@@ -105,7 +105,7 @@ export function GexMenu({
             )
           }
         >
-          bars
+          Bars
         </MenuSwitch>
         {MAJOR_STYLES.map((style, index) => (
           <MenuSwitch
@@ -119,7 +119,7 @@ export function GexMenu({
             }}
             sample={<LineSample color={colors.major} style={style} />}
           >
-            majors{' '}
+            Majors{' '}
             {dtes[index] !== undefined ? `${dtes[index]}DTE` : `${ORDINALS[index]} exp.`}
           </MenuSwitch>
         ))}
@@ -130,14 +130,14 @@ export function GexMenu({
           onChange={(zeroGamma) => onLayers({ ...layers, zeroGamma })}
           sample={<LineSample color="--zero-gamma" style="dotted" />}
         >
-          zero gamma and zones{layers.composite && ' · one metric only'}
+          Zero gamma and zones{layers.composite && ' · one metric only'}
         </MenuSwitch>
         <MenuSwitch
           checked={layers.expectedMove}
           onChange={(expectedMove) => onLayers({ ...layers, expectedMove })}
           sample={<LineSample color="--expected-move" style="dotted" />}
         >
-          expected move
+          Expected move
         </MenuSwitch>
       </fieldset>
     </Menu>

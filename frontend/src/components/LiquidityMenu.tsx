@@ -19,6 +19,9 @@ function rampSample(theme: ThemeId): string {
   return `linear-gradient(to right, ${[0.1, 0.4, 0.7, 1].map((intensity) => heatColor(intensity, ramp)).join(', ')})`
 }
 
+// A name as the menu writes it: the tooltips say them lower case
+const capitalized = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+
 // 99.5, not 99.49999999999999
 function percentLabel(fraction: number): string {
   return (Math.round(fraction * 1000) / 10).toLocaleString('en-US')
@@ -55,14 +58,14 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
       keyShortcuts={`${LIQUIDITY_MAP.keys} ${BUBBLES.keys}`}
     >
       <fieldset className="menu-group">
-        <legend>show</legend>
+        <legend>Show</legend>
         <MenuSwitch
           checked={layers.map}
           onChange={(map) => onLayers({ ...layers, map })}
           sample={<span className="menu-ramp" style={{ background: rampSample(theme) }} />}
           hint={LIQUIDITY_MAP.hint}
         >
-          map
+          Map
         </MenuSwitch>
         <MenuSwitch
           checked={layers.bubbles}
@@ -70,11 +73,11 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
           sample={<span className="menu-bubble menu-bubble-buy" />}
           hint={BUBBLES.hint}
         >
-          bubbles
+          Bubbles
         </MenuSwitch>
       </fieldset>
       <fieldset className="menu-group" disabled={!layers.bubbles}>
-        <legend>bubbles of</legend>
+        <legend>Bubbles of</legend>
         {(Object.keys(BUBBLE_KINDS) as BubbleKind[]).map((kind) => (
           <MenuSwitch
             key={kind}
@@ -82,12 +85,12 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
             onChange={(on) => onLayers({ ...layers, kinds: { ...layers.kinds, [kind]: on } })}
             sample={<span className={`menu-bubble menu-bubble-${kind}`} />}
           >
-            {BUBBLE_KINDS[kind]}
+            {capitalized(BUBBLE_KINDS[kind])}
           </MenuSwitch>
         ))}
       </fieldset>
       <div className="menu-row">
-        <label htmlFor="bubble-percentile">bubbles from</label>
+        <label htmlFor="bubble-percentile">Bubbles from</label>
         <select
           id="bubble-percentile"
           value={layers.bubblePercentile}
@@ -102,7 +105,7 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
         </select>
       </div>
       <div className="menu-row">
-        <label htmlFor="map-mode">map as</label>
+        <label htmlFor="map-mode">Map as</label>
         <select
           id="map-mode"
           value={layers.mapMode}
@@ -111,7 +114,7 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
         >
           {(Object.keys(MAP_MODES) as MapMode[]).map((mode) => (
             <option key={mode} value={mode}>
-              {MAP_MODES[mode]}
+              {capitalized(MAP_MODES[mode])}
             </option>
           ))}
         </select>
@@ -119,7 +122,7 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
       {walls ? (
         <>
           <div className="menu-row">
-            <label htmlFor="wall-floor">walls from</label>
+            <label htmlFor="wall-floor">Walls from</label>
             <select
               id="wall-floor"
               value={layers.wallFloor}
@@ -134,7 +137,7 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
             </select>
           </div>
           <div className="menu-row">
-            <label htmlFor="wall-seconds">walls held</label>
+            <label htmlFor="wall-seconds">Walls held</label>
             <select
               id="wall-seconds"
               value={layers.wallSeconds}
@@ -151,7 +154,7 @@ export function LiquidityMenu({ layers, theme, onLayers }: Props) {
         </>
       ) : (
         <div className="menu-row">
-          <label htmlFor="map-floor">map from</label>
+          <label htmlFor="map-floor">Map from</label>
           <select
             id="map-floor"
             value={layers.mapFloor}

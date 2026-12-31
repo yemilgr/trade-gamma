@@ -9,6 +9,8 @@ type Props = {
   pane: { width: number; height: number }
   // Whether the ticker has drawings to remove
   hasDrawings: boolean
+  // What can be drawn at the price clicked, to the tick; null where nothing can
+  here: { price: number; onLine: () => void; onPosition: ((kind: 'long' | 'short') => void) | null } | null
   onResetView: () => void
   onRemoveAll: () => void
   // Adds a chart to the layout; null with no room
@@ -18,8 +20,8 @@ type Props = {
   onClose: () => void
 }
 
-/** The menu a right click on the chart opens: reset its view, remove all of the ticker's drawings, add a chart, close it. */
-export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveAll, onAddChart, onCloseChart, onClose }: Props) {
+/** The menu a right click on the chart opens: draw a line or a position at the price, reset its view, remove all of the ticker's drawings, add a chart, close it. */
+export function ChartContextMenu({ at, pane, hasDrawings, here, onResetView, onRemoveAll, onAddChart, onCloseChart, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const { left, top } = menuPosition(at, pane)
   const close = useCallback(() => onClose(), [onClose])
@@ -44,6 +46,35 @@ export function ChartContextMenu({ at, pane, hasDrawings, onResetView, onRemoveA
       style={{ left, top }}
       onContextMenu={(event) => event.preventDefault()}
     >
+      {here && (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              here.onLine()
+            }}
+          >
+            <span>Add line at {here.price.toFixed(2)}</span>
+          </button>
+          {here.onPosition &&
+            (['long', 'short'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onClose()
+                  here.onPosition?.(kind)
+                }}
+              >
+                <span>Draw {kind} position here</span>
+              </button>
+            ))}
+          <hr />
+        </>
+      )}
       <button
         type="button"
         role="menuitem"

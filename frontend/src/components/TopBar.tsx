@@ -71,6 +71,8 @@ type Props = {
   indicatorStatuses: IndicatorStatuses
   // What pops up an alert, one for the whole app
   alertPrefs: AlertPrefs
+  // What the ticker shown has loaded, which some alerts need
+  alertNeeds: { gex: boolean; liquidity: boolean }
   // The page's theme
   theme: ThemeId
   // The last price of the ticker shown; null when unknown
@@ -145,6 +147,7 @@ export function TopBar({
   fillMarks,
   indicatorStatuses,
   alertPrefs,
+  alertNeeds,
   theme,
   price,
   watchlistOpen,
@@ -280,7 +283,7 @@ export function TopBar({
         >
           <JournalGlyph />
         </button>
-        <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} />
+        <AlertsMenu prefs={alertPrefs} onPrefs={onAlertPrefs} loaded={alertNeeds} />
         {!future && (
           <button
             type="button"

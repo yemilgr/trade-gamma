@@ -1379,6 +1379,7 @@ export function ChartView({
           onDrawingChange({ type: 'put', symbol: drawingKey, drawing })
           onDrawingCreated(drawing.id)
         }}
+        canDraw={drawingKey !== null && drawingsReady && !drawingsHidden}
         onDrawingSelect={onDrawingSelect}
         waitingDrawings={waitingDrawings}
         // Entered only from a ticker's live chart: not a replay, a past session or profile, nor a contract's
