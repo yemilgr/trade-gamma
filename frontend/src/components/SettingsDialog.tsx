@@ -12,8 +12,7 @@ import {
   type ThemeColors,
 } from '../chartColors.ts'
 import { DEFAULT_FONT, fontOf, FONTS, type FontId } from '../font.ts'
-import { themeOf, type ThemeId } from '../theme.ts'
-import { ThemeList } from './ThemeList.tsx'
+import { sideOf, themeOf, THEMES, type ThemeId, type ThemePair, type ThemeSide } from '../theme.ts'
 import {
   draftsOf,
   effectiveOf,
@@ -92,8 +91,10 @@ type Props = {
   onAutoRead: (autoRead: boolean) => void
   // The active theme and the candle and background colors its user changed (kept per theme)
   theme: ThemeId
-  // Applies at once, like the menu it was
-  onTheme: (theme: ThemeId) => void
+  // The light and the dark theme of the top bar's button
+  themePair: ThemePair
+  // Applies at once if it's of the side shown
+  onSideTheme: (side: ThemeSide, theme: ThemeId) => void
   chartColors: ChartColorOverrides
   onChartColors: (theme: ThemeId, colors: ThemeColors) => void
   // The app's font
@@ -192,7 +193,8 @@ export function SettingsDialog({
   autoRead,
   onAutoRead,
   theme,
-  onTheme,
+  themePair,
+  onSideTheme,
   chartColors,
   onChartColors,
   font,
@@ -476,19 +478,38 @@ export function SettingsDialog({
                   ))}
                 </div>
               )}
+              {appearance &&
+                (['light', 'dark'] as const).map((side) => (
+                  <div key={side} className="settings-field">
+                    <label htmlFor={`theme-${side}`}>{side === 'light' ? 'Light theme' : 'Dark theme'}</label>
+                    <div className="settings-control">
+                      <ThemeSwatch id={themePair[side]} />
+                      <select
+                        id={`theme-${side}`}
+                        value={themePair[side]}
+                        onChange={(event) => {
+                          // A hex left half typed was of the theme left
+                          setHexTexts({})
+                          onSideTheme(side, event.target.value as ThemeId)
+                        }}
+                      >
+                        {[true, false].map((light) => (
+                          <optgroup key={String(light)} label={light ? 'Light' : 'Dark'}>
+                            {THEMES.filter((t) => t.light === light).map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                ))}
               {appearance && (
-                <div className="settings-field">
-                  <span>Theme</span>
-                  <ThemeList
-                    theme={theme}
-                    onTheme={(id) => {
-                      // A hex left half typed was of the theme left
-                      setHexTexts({})
-                      onTheme(id)
-                    }}
-                  />
-                  <p className="settings-note">Colors of the whole app · Applies at once</p>
-                </div>
+                <p className="settings-note">
+                  Showing the {sideOf(theme, themePair)} theme · The button in the top bar switches between them
+                </p>
               )}
               {appearance && (
                 <div className="settings-field">
@@ -971,4 +992,15 @@ export function SettingsDialog({
 /** The option the environment's value is, so the select needs no blank one that repeats it (Reset clears the override). */
 function inherited(setting: Setting, placeholder: string | undefined): string | undefined {
   return (setting.options ?? []).find((o) => o.toLowerCase() === (placeholder ?? '').toLowerCase())
+}
+
+// A sample of a theme drawn in its own tokens (data-theme), whatever the page's is
+function ThemeSwatch({ id }: { id: ThemeId }) {
+  return (
+    <span className="theme-swatch" data-theme={id} aria-hidden="true">
+      <span className="theme-candle theme-candle-up" />
+      <span className="theme-candle theme-candle-down" />
+      <span className="theme-candle theme-candle-up" />
+    </span>
+  )
 }

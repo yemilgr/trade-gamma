@@ -3590,37 +3590,6 @@ button.journal-day[aria-pressed='true'],
 }
 
 /* The theme menu: a row per theme, with a sample drawn in the theme's own tokens */
-.theme-list {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.theme-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.theme-row:hover {
-  background: var(--selected);
-}
-
-.theme-row[aria-pressed='true'] {
-  border-color: var(--spot);
-}
-
-.theme-row:focus-visible {
-  outline: 1px solid var(--spot);
-  outline-offset: -1px;
-}
-
 /* 48 x 28: the theme's background and grid, three candles and their volume.
    data-theme on it gives its tokens, whatever the page's theme is */
 .theme-swatch {

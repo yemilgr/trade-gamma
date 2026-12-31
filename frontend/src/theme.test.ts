@@ -6,6 +6,9 @@ import { stubStorage } from "./prefsTestStorage.ts";
 import {
   DEFAULT_THEME,
   loadTheme,
+  pairOf,
+  sideOf,
+  DEFAULT_PAIR,
   saveTheme,
   themeOf,
   THEMES,
@@ -28,6 +31,28 @@ function stubCopy(throws = false) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("the light and the dark theme", () => {
+  test("are the defaults, with the theme in use on the side of its kind", () => {
+    expect(pairOf(undefined, "midnight")).toEqual(DEFAULT_PAIR);
+    expect(pairOf(undefined, "slate")).toEqual({ light: "daylight", dark: "slate" });
+    expect(pairOf(null, "sora")).toEqual({ light: "sora", dark: "midnight" });
+  });
+
+  test("are as kept, any theme on either side, a bad one as with none", () => {
+    expect(pairOf({ light: "mono", dark: "deep" }, "sora")).toEqual({ light: "mono", dark: "deep" });
+    expect(pairOf({ light: "x", dark: "deep" }, "pastel")).toEqual({ light: "pastel", dark: "deep" });
+  });
+
+  test("put the theme in use on the pair's side, else on the side of its kind", () => {
+    const pair = { light: "mono", dark: "daylight" } as const;
+    expect(sideOf("mono", pair)).toBe("light");
+    expect(sideOf("daylight", pair)).toBe("dark");
+    expect(sideOf("sora", pair)).toBe("light");
+    expect(sideOf("deep", pair)).toBe("dark");
+    expect(THEMES.filter((theme) => theme.light).map((theme) => theme.id)).toEqual(["daylight", "sora", "pastel"]);
+  });
+});
 
 describe("themeOf", () => {
   test("a valid id is that theme", () => {

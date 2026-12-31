@@ -284,7 +284,17 @@ import { TrailDialog } from './components/TrailDialog.tsx'
 import { chosenInterval, readTrailSettings, trailIntervalOf, trailRequestOf, typedStart, trailToast, type TrailRequest } from './trail.ts'
 import { loadChartColors, saveChartColors, withThemeColors, type ChartColorOverrides, type ThemeColors } from './chartColors.ts'
 import { applyFont, loadFont, saveFont, type FontId } from './font.ts'
-import { applyTheme, cacheTheme, loadTheme, saveTheme, type ThemeId } from './theme.ts'
+import {
+  applyTheme,
+  cacheTheme,
+  loadTheme,
+  loadThemePair,
+  saveTheme,
+  saveThemePair,
+  sideOf as themeSideOf,
+  type ThemeId,
+  type ThemeSide,
+} from './theme.ts'
 import { guessLatestSession } from './time.ts'
 import type { AccountMessage,
   BrakeMessage, BracketPreview, ChainQuotesMessage, OrderRow, PositionRow, Profile, TrailRow } from './types.ts'
@@ -381,6 +391,23 @@ function App() {
     saveTheme(id)
     setTheme(id)
   }, [])
+  // The light and the dark theme the top bar's button goes between, kept
+  const [themePair, setThemePair] = useState(() => loadThemePair(loadTheme()))
+  const themeSide = themeSideOf(theme, themePair)
+  // The pair is kept here too: derived from the theme in use, it would change with it
+  const toggleTheme = useCallback(() => {
+    saveThemePair(themePair)
+    chooseTheme(themePair[themeSide === 'dark' ? 'light' : 'dark'])
+  }, [themePair, themeSide, chooseTheme])
+  const chooseSideTheme = useCallback(
+    (side: ThemeSide, id: ThemeId) => {
+      const next = { ...themePair, [side]: id }
+      setThemePair(next)
+      saveThemePair(next)
+      if (side === themeSide) chooseTheme(id)
+    },
+    [themePair, themeSide, chooseTheme],
+  )
   // The font kept, applied before the first render (main.tsx). The state
   // changes once it's applied, so the charts write with it as they hear of it
   const [font, setFont] = useState(loadFont)
@@ -753,7 +780,8 @@ function App() {
   useEffect(
     () =>
       subscribeRemotePrefs((key) => {
-        if (key === 'theme') {
+        if (key === 'theme-pair') setThemePair(loadThemePair(loadTheme()))
+        else if (key === 'theme') {
           const id = loadTheme()
           // Applied now, as chooseTheme does, so the charts read its colors as they get it
           applyTheme(id)
@@ -2517,6 +2545,8 @@ function App() {
           watchlistOpen={sidebar.open}
           onWatchlist={toggleSidebar}
           onJournal={() => setJournalOpen(true)}
+          themeSide={themeSide}
+          onToggleTheme={toggleTheme}
           onSettings={() => setSettingsOpen(true)}
           onTrade={(kind) => {
             // As its shortcut does (never the unconfirmed one)
@@ -2596,7 +2626,8 @@ function App() {
           autoRead={companionPanel.autoRead}
           onAutoRead={(autoRead) => setCompanionPanel((before) => ({ ...before, autoRead }))}
           theme={theme}
-          onTheme={chooseTheme}
+          themePair={themePair}
+          onSideTheme={chooseSideTheme}
           chartColors={chartColors}
           onChartColors={chooseChartColors}
           font={font}

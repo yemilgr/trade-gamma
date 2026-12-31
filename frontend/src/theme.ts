@@ -8,6 +8,7 @@ export type ThemeId = 'midnight' | 'slate' | 'mono' | 'daylight' | 'sora' | 'pas
 export interface Theme {
   id: ThemeId
   name: string
+  light: boolean
   /** The liquidity map's ramp: transparent dark blue, cyan, yellow, opaque white. */
   ramp: Ramp
 }
@@ -34,24 +35,28 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'midnight',
     name: 'Midnight',
+    light: false,
     ramp: DARK_RAMP,
   },
   // Dark, like Midnight: only its look differs, so it has Midnight's ramp
   {
     id: 'slate',
     name: 'Slate',
+    light: false,
     ramp: DARK_RAMP,
   },
   // Black, with white up candles and slate-blue down ones: Midnight's ramp too
   {
     id: 'mono',
     name: 'Mono',
+    light: false,
     ramp: DARK_RAMP,
   },
   // Light: its ramp darkens with the intensity, so the strongest walls stand out on white
   {
     id: 'daylight',
     name: 'Daylight',
+    light: true,
     ramp: LIGHT_RAMP,
   },
   // Light gray, with pale and slate candles, translucent, black wicks and
@@ -59,6 +64,7 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'sora',
     name: 'Sora',
+    light: true,
     ramp: LIGHT_RAMP,
   },
   // White, with solid pastel candles, blue up and pink down, dark gray wicks
@@ -66,6 +72,7 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'pastel',
     name: 'Pastel',
+    light: true,
     ramp: LIGHT_RAMP,
   },
   // Near black, with neon green up candles and purple down ones, gray wicks
@@ -73,11 +80,21 @@ export const THEMES: readonly Theme[] = [
   {
     id: 'deep',
     name: 'Deep',
+    light: false,
     ramp: DARK_RAMP,
   },
 ]
 
 export const DEFAULT_THEME: ThemeId = 'midnight'
+
+/** The theme of each side of the top bar's light / dark button. */
+export type ThemePair = { light: ThemeId; dark: ThemeId }
+export type ThemeSide = keyof ThemePair
+
+export const DEFAULT_PAIR: ThemePair = { light: 'daylight', dark: DEFAULT_THEME }
+
+// Where the kept state has the pair
+const PAIR_KEY = 'theme-pair'
 
 // Where this browser keeps it
 const KEY = 'theme'
@@ -93,6 +110,33 @@ export function themeOf(value: unknown): Theme {
 /** The theme kept, Midnight if none is. */
 export function loadTheme(): ThemeId {
   return themeOf(prefs.get(KEY)).id
+}
+
+/**
+ * The pair a value read names, any theme on either side. A side it names none
+ * for is the theme in use, if it's of that kind, else the side's default.
+ */
+export function pairOf(value: unknown, current: ThemeId): ThemePair {
+  const kept = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+  const side = (name: ThemeSide) =>
+    THEMES.find(({ id }) => id === kept?.[name])?.id ??
+    (themeOf(current).light === (name === 'light') ? current : DEFAULT_PAIR[name])
+  return { light: side('light'), dark: side('dark') }
+}
+
+/** The side the theme in use is on: the pair's, else by its own kind. */
+export function sideOf(current: ThemeId, pair: ThemePair): ThemeSide {
+  if (current === pair.dark) return 'dark'
+  if (current === pair.light) return 'light'
+  return themeOf(current).light ? 'light' : 'dark'
+}
+
+export function loadThemePair(current: ThemeId): ThemePair {
+  return pairOf(prefs.get(PAIR_KEY), current)
+}
+
+export function saveThemePair(pair: ThemePair) {
+  prefs.set(PAIR_KEY, pair)
 }
 
 /** Keeps it, and its copy for the page start. */

@@ -321,7 +321,24 @@ export function JournalGlyph() {
   )
 }
 
+export function MoonGlyph() {
+  return (
+    <Icon size={18}>
+      <path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3z" {...stroke} strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 export function SettingsGlyph() {
+  return (
+    <Icon size={18}>
+      <path d="M8.600 2.500h2.800l.4 2 1.300.55 1.700-1.150 2 2-1.150 1.700.55 1.300 2 .4v2.800l-2 .4-.55 1.300 1.150 1.700-2 2-1.700-1.150-1.300.55-.4 2H8.600l-.4-2-1.300-.55-1.700 1.150-2-2 1.150-1.700-.55-1.300-2-.4V8.600l2-.4.55-1.300L3.200 5.200l2-2 1.700 1.150 1.300-.55z" {...stroke} strokeLinejoin="round" />
+      <circle cx="10" cy="10" r="2.6" {...stroke} />
+    </Icon>
+  )
+}
+
+export function SunGlyph() {
   return (
     <Icon size={18}>
       <path d="M10 2.5v3M10 14.500v3M2.5 10h3M14.500 10h3M4.700 4.700l2.100 2.100M13.200 13.200l2.100 2.100M15.300 4.700l-2.100 2.100M6.800 13.200l-2.100 2.100" {...stroke} strokeLinecap="round" />

@@ -14,6 +14,7 @@ const PREFIX = 'trade-gamma.'
 export const MOVED: readonly KeptKey[] = [
   'settings',
   'theme',
+  'theme-pair',
   'layout',
   'liquidity-layers',
   'gex-layers',

@@ -8,7 +8,7 @@ import type { Layers } from '../layers.ts'
 import { JOURNAL, LAUNCHER, REPLAY_TOGGLE, SETTINGS, WATCHLIST } from '../shortcut.ts'
 import { formatAvgPrice } from '../account.ts'
 import type { OpenKind } from '../openOrder.ts'
-import type { ThemeId } from '../theme.ts'
+import type { ThemeId, ThemeSide } from '../theme.ts'
 import type { Interval } from '../interval.ts'
 import type { LayoutKind, Sync, SyncGroup } from '../layout.ts'
 import type { Session } from '../marketStatus.ts'
@@ -16,7 +16,7 @@ import type { Metric } from '../types.ts'
 import type { ConnectionStatus } from '../ws.ts'
 import { AlertsMenu } from './AlertsMenu.tsx'
 import { GexMenu } from './GexMenu.tsx'
-import { CompanionGlyph, JournalGlyph, ReplayGlyph, SearchGlyph, SettingsGlyph, WatchlistGlyph } from './icons.tsx'
+import { CompanionGlyph, JournalGlyph, ReplayGlyph, MoonGlyph, SearchGlyph, SettingsGlyph, SunGlyph, WatchlistGlyph } from './icons.tsx'
 import { IndicatorsMenu } from './IndicatorsMenu.tsx'
 import { IntervalMenu } from './IntervalMenu.tsx'
 import { LayoutMenu } from './LayoutMenu.tsx'
@@ -82,6 +82,9 @@ type Props = {
   onWatchlist: () => void
   onJournal: () => void
   onSettings: () => void
+  // Which of the pair's themes is shown, and the switch to the other
+  themeSide: ThemeSide
+  onToggleTheme: () => void
   // An Open asked from the Trade button, as its shortcut asks it
   onTrade: (kind: OpenKind) => void
   // Whether a change to the drawings waits to be saved, the backend down or failing
@@ -154,6 +157,8 @@ export function TopBar({
   onWatchlist,
   onJournal,
   onSettings,
+  themeSide,
+  onToggleTheme,
   onTrade,
   drawingsUnsaved,
   watchlistUnsaved,
@@ -296,6 +301,15 @@ export function TopBar({
             <CompanionGlyph />
           </button>
         )}
+        <button
+          type="button"
+          className="menu-button menu-button-icon"
+          aria-label={themeSide === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
+          title={themeSide === 'dark' ? 'Light theme' : 'Dark theme'}
+          onClick={onToggleTheme}
+        >
+          {themeSide === 'dark' ? <SunGlyph /> : <MoonGlyph />}
+        </button>
         <button
           type="button"
           className="menu-button menu-button-icon"

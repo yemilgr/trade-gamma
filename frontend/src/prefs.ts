@@ -10,6 +10,7 @@ import { fetchKeptState, forgetKeptState, keepState, refusedForGood } from './ap
 export const KEPT_KEYS = [
   'settings', // settings.ts: the overrides
   'theme', // theme.ts
+  'theme-pair', // theme.ts: the light and the dark theme of the top bar's button
   'font', // font.ts: the app's font
   'layout', // layout.ts
   'liquidity-layers', // layers.ts
