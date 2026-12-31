@@ -2453,7 +2453,7 @@ button.journal-day[aria-pressed='true'],
 
 /* Short text toggle buttons (the opening range's minutes), beside a switch */
 .menu-segmented-source button {
-  width: 28px;
+  width: 40px;
   height: 22px;
   font-size: 11px;
 }
